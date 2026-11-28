@@ -13,9 +13,10 @@ export interface ProAccess {
   relayOrigin(): string | null;
   /**
    * The relay's short-lived credential (revision 4), fetched or reused while valid; throws a typed error when there's no
-   * session (signed out) or Pro ended.
+   * session (signed out) or Pro ended. `rejected`: the token the relay just refused (401/403): fetch a new one rather
+   * than hand that one back (the AI service asks once, then gives up).
    */
-  aiCredential(signal?: AbortSignal): Promise<AiCredential>;
+  aiCredential(signal?: AbortSignal, rejected?: string): Promise<AiCredential>;
   /** Terno AI is paused by the guard until then (ms), learned from the relay's `ai_guard`; null when it isn't */
   pausedUntil(): number | null;
   notePaused(until: number): void;
