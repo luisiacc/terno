@@ -24,11 +24,11 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
       <p id="first-run-pro-hint" className="mb-2 text-xs text-muted-foreground" data-testid="first-run-pro-hint">
         {t("firstRun.pro.hint")}
       </p>
-      <RadioGroup aria-label={t("firstRun.pro.features")} aria-describedby="first-run-pro-hint" value={value} onValueChange={(v) => onValueChange(v as ProFeature)} className="gap-1.5" data-testid="first-run-pro-features">
+      <RadioGroup aria-label={t("firstRun.pro.features")} aria-describedby="first-run-pro-hint" value={value} onValueChange={(v) => onValueChange(v as ProFeature)} className="gap-1" data-testid="first-run-pro-features">
         {PRO_FEATURES.map((f) => {
           const n = PRO_FEATURE_N[f];
           return (
-            <RadioCard key={f} value={f} data-testid={`first-run-pro-${f}`} className="w-full flex-col items-start gap-0.5 px-3 py-2">
+            <RadioCard key={f} value={f} data-testid={`first-run-pro-${f}`} className="w-full flex-col items-start gap-0.5 px-3 py-1.5">
               <span className="text-sm font-medium">{t(`firstRun.pro.${n}.pain`)}</span>
               <span className="text-xs text-muted-foreground">{richT(`firstRun.pro.${n}.fix`, { b: strong })}</span>
             </RadioCard>
@@ -43,12 +43,12 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 export function ProBuy({ onBuy }: { onBuy: () => void }) {
   const monthly = useApp((s) => s.plan.offer.monthly);
   return (
-    <div className="mt-auto pt-5" data-testid="first-run-pro-buy">
+    <div className="mt-auto pt-4" data-testid="first-run-pro-buy">
       <Button size="lg" className="w-full" onClick={onBuy} data-testid="first-run-get-pro">
         {t("pro.get", { price: proPrice(monthly) })}
       </Button>
       <p className="mt-2 text-center text-xs text-muted-foreground">{t("firstRun.pro.terms")}</p>
-      <div className="hairline-t mt-4 grid gap-1.5 pt-3 text-xs text-muted-foreground">
+      <div className="hairline-t mt-3 grid gap-1.5 pt-2.5 text-xs text-muted-foreground">
         <p>{t("firstRun.pro.free")}</p>
         <p>{t("firstRun.pro.privacy")}</p>
       </div>

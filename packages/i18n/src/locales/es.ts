@@ -1232,7 +1232,7 @@ const es = {
   "firstRun.pro.5.note3.title": "¿Sin respuesta? Vuelve",
   "firstRun.pro.5.note3.body": "Elif lleva cuatro días sin responder. Si sigue sin hacerlo, vuelve a tu bandeja de entrada.",
   "firstRun.pro.6.pain": "Está en tu correo, en algún sitio.",
-  "firstRun.pro.6.fix": "<b>Pregunta a tu correo</b> lo encuentra y responde, con los correos de los que salió.",
+  "firstRun.pro.6.fix": "<b>Pregunta a tu correo</b> responde, citando los correos.",
   "firstRun.pro.6.label": "Pregunta a tu correo",
   "firstRun.pro.6.headline": "Sabes que está ahí. La búsqueda encuentra 30 correos.",
   "firstRun.pro.6.line": "Pregunta con tus palabras. Terno lee los correos que coinciden y responde, citando cada uno.",
