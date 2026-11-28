@@ -130,3 +130,43 @@ Not exercised live: webhooks (Creem can't reach a local Worker), a refund or cha
 ## The dev Worker's port (2026-11-28)
 
 The owner: a server we start makes sure its port is free. `scripts/dev-port.mjs` picks 8789, or the next port free on both 127.0.0.1 and ::1, and `dev.mjs` passes it to wrangler with Creem's return address (`--var PUBLIC_ORIGIN`, applied after `.dev.vars`). Codex's review: **taken** wrangler listens on 127.0.0.1 only, so the script holds ::1 at that port for the Worker's lifetime and passes its connections on (a program taking ::1 later can't get the browser's return to `localhost`); a failure to bind 127.0.0.1 is never read as free; on a fallback port the message also gives the smoke command's `--origin`; the IPv6 tests skip without IPv6. **Not taken:** two launches in the same instant picking the same port (rare, and the ::1 hold now makes the second one see it taken). Tests: `test/dev-port.test.ts`. A live run: `node` on `[::1]:8789`, `workerd` on `127.0.0.1:8789`, and `http://localhost:8789` answered by the Worker over ::1.
+
+## When we deploy (checklist, 2026-11-28)
+
+The owner: "take note of the things to do when we deploy". Nothing here is done yet; the Worker has only run locally.
+
+**Speed of Terno AI (the owner's concern: a person waiting on a summary or a draft must not wait on the relay)**
+- [ ] Cut the relay's request path to at most two database round trips before the provider: the credential and the account's subscriptions read in one D1 batch; the reservation written already as `dispatched` (no separate `dispatch()` write). Today it is about six sequential queries.
+- [ ] Take the stale-reservation sweep and the 10-minute Creem resync off the request path: run them after the response (`waitUntil`), and inline only when a reservation is refused (sweep, then try once more), so correctness never depends on `waitUntil` (revision 11). Today a request can wait on Creem's API every 10 minutes per account.
+- [ ] Turn on Smart Placement (or place the Worker by the D1 primary) so each round trip is local; consider D1 read replication for the credential and subscription reads.
+- [ ] Measure time to first token through the relay against the provider directly, on staging, from a few regions; add it as a perf gate so it can't creep back.
+- [ ] Revisit `ai_busy` near the $50 guard: a person's request can wait about 5 s twice there. Fine only if it stays that rare.
+
+**Environments and secrets**
+- [ ] `staging` and `production` in `wrangler.jsonc`, each with its own D1 and migrations; the local-only start guard (test key, test base URL) stays for dev.
+- [ ] Secrets through `wrangler secret`: Creem live key per environment, product id(s), Ed25519 signing key with its `keyId`, the code HMAC secret, the webhook secret, the AI upstream keys (Terno's own accounts, not a developer's).
+- [ ] A key-rotation plan for the entitlement signing key (the app trusts keys by `keyId`).
+- [ ] `PUBLIC_ORIGIN` on an HTTPS domain (Creem refuses bare IPs), and its DNS.
+
+**Billing**
+- [ ] Register Creem's webhook (`/v1/billing/webhook`) for checkout, subscription, refund and dispute events, with its secret; watch the first real ones.
+- [ ] The live product (and the yearly price, once decided).
+- [ ] Exercise live what the local run couldn't: webhooks, a refund, a chargeback, a renewal, a cancellation, the portal.
+
+**Sign-in mail**
+- [ ] A real `MailSink` on Cloudflare Email Service (sender domain, SPF, DKIM, DMARC); the dev outbox stays dev-only.
+
+**The app**
+- [ ] Release builds get `TERNO_CLOUD_URL` and `TERNO_ENTITLEMENT_KEYS` through `scripts/release-env.mjs` (plan 85 revision 12); dev, demo and test builds get none; a bundle scan proves it.
+- [ ] Desktop: an acknowledged opener for checkout and the portal (plan 297's Codex review #2 deferred it).
+- [ ] The packaged smoke: no cloud traffic and no checkout without a cloud URL; one with it.
+- [ ] The web build's checkout (out of scope until now).
+
+**Privacy and compliance**
+- [ ] Zero-data-retention terms with Anthropic and OpenAI, TypeSafe AI's retention in writing; the disclosure says what's true (plan 85 revision 5).
+- [ ] Ask Google's verification team whether the relay needs a new CASA assessment (plan 85 decision 14).
+- [ ] The site's terms: what happens at the guard (AI pauses until the period ends), and that Terno AI is the only provider under Pro.
+- [ ] Google and Microsoft ID-token sign-in (`openid email`) after their scope reviews (plan 50 §12.2; revision 4 deferred it).
+
+**Operations**
+- [ ] Rate-limit bindings on installs, codes and webhooks; logs kept short with Logpush off; D1 Time Travel on; an alert on relay error rates and on accounts reaching the guard.
