@@ -24,6 +24,8 @@ export interface DevServerOptions {
   aiFactory?: AiFactory;
   /** plan 146: this run's keys for Dev mode; only `main.ts` reads them from the environment */
   devAi?: DevAiKeys;
+  /** plan 297: where Pro's checkout opens (E2E's fake one, or a developer's); unset, nothing offers Pro */
+  proOffer?: { checkoutUrl: string };
   autoSync?: boolean;
   lookup?: LookupAll;
   /** E2E: let accounts added through the demo registry become the owner */
@@ -75,6 +77,7 @@ export async function startDevServer(o: DevServerOptions): Promise<DevServer> {
     aiFactory: o.aiFactory,
     demoAi: true,
     devAi: o.devAi,
+    proOffer: o.proOffer,
     lookup: o.lookup,
     allowDemoOwnerClaims: o.ownerClaims,
     now: o.now,

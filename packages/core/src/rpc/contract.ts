@@ -2,6 +2,7 @@ import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
+import type { PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
 import { isValidEmail, MAX_RECIPIENTS } from "../address";
@@ -383,6 +384,8 @@ export interface Bootstrap {
   demoCorpus?: string | null;
   /** plan 146: which of Dev mode's variables are set; null, and no section, outside a local build. Never a value. */
   devAi?: Record<DevAiProvider, boolean> | null;
+  /** plan 297: the plan and whether Pro can be offered here (absent from an older backend: Free, no offer) */
+  plan?: PlanState;
   /** plan 17: the quick filters this backend knows (absent from an older one: plan 15's unread, attachments, starred) */
   filters?: ListFilter[];
   version: string;
@@ -832,6 +835,8 @@ const profileLanguage = z.string().max(8);
 
 export const contract = {
   "app.bootstrap": m<Bootstrap>()(empty),
+  /** plan 297: opens Pro's checkout in the browser from an explicit click; refused unless the offer applies (rev. 9) */
+  "plan.checkout": m<{ ok: true }>()(empty),
   /** plan 116: the windows' language (what a forward is written in while the setting follows the system) */
   "app.locale": m<{ ok: true }>()(z.object({ locale: z.enum(LOCALE_IDS) }).strict()),
   "app.export": m<MailboxExport>()(empty),

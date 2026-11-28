@@ -1,7 +1,8 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
-import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { planState } from "./plan";
+import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -534,9 +535,21 @@ export function createHandlers(b: Backend): Handlers {
         demo: b.demo,
         demoCorpus: b.demo && ctx.origin !== "mcp" ? await store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null) : null,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
+        plan: ctx.origin === "mcp" ? undefined : planState(b),
         version: b.options.version,
         now: b.now(),
       };
+    },
+
+    // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here
+    "plan.checkout": async () => {
+      const [settings, owner] = await Promise.all([readSettings(store), store.owner.get()]);
+      const url = b.options.proOffer?.checkoutUrl;
+      const eligible = proOfferEligible({ state: planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo, hasOwner: owner !== null });
+      if (!url || !eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
+      if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
+      await b.options.openExternal(url);
+      return { ok: true as const };
     },
 
     "app.export": () => exportMailbox(b),

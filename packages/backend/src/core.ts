@@ -106,6 +106,11 @@ export interface BackendCoreOptions {
   demoAi?: boolean;
   /** plan 146: a local build: the environment's keys, for Dev mode. Never set in a packaged app or the web build. */
   devAi?: DevAiKeys;
+  /**
+   * Plan 297: where Pro's checkout opens. Unset (the default, and every release build until plan 50's server exists),
+   * nothing offers Pro; a local build, a test or the rating harness sets it.
+   */
+  proOffer?: { checkoutUrl: string };
   /** demo build: no owner identity (defaults to true with the demo provider registry) */
   demo?: boolean;
   /** backend-dev E2E only: let the demo registry's no-op verification establish an owner */
