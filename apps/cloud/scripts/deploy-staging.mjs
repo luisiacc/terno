@@ -2,36 +2,41 @@
  * `pnpm --filter @terno/cloud deploy:staging` (plan 302): deploys the Pro server to cloud.staging.terno.app, Creem's test
  * mode only.
  *
- *   --creem-key-file <path>      a file holding Creem's TEST key (needed once; kept in .staging.json after)
+ *   --creem-key-file <path>      a file holding Creem's TEST key (needed once; kept with staging's state after)
  *   --webhook-secret-file <path> Creem's webhook signing secret for the staging endpoint (once it's registered)
  *   --env-file <path>            where the AI keys are (default: this checkout's .env, else the main checkout's)
- *   --allow-email <address>      an address that gets real sign-in mail on staging (repeatable; kept in .staging.json)
+ *   --allow-email <address>      an address that gets real sign-in mail on staging (repeatable; kept with the state)
  *   --disallow-email <address>   takes one off that list
+ *   --new-identity               make staging a new signing key and code secret (only when its state is lost)
  *
- * It makes staging's own signing key and code secret on the first run and keeps them, with the Creem key, in
- * `.staging.json` (this user only, gitignored); the signing key's public half goes to `staging-public-key.json`
- * (committed: the app trusts staging's entitlements with it). Then it checks the configuration with the Worker's own rule,
- * applies the D1 migrations and checks none is left, deploys the code with its secrets in one step (a private temporary
- * file, removed after), waits for HTTPS on the custom domain, and runs the smoke without waiting for a payment. No secret
- * is printed. Rerunning deploys new code with the same secrets; there's no blanket rotation (plan 302 revision 12).
+ * Staging's state (its Creem key, signing key, code secret, webhook secret and mail list) lives in one private file
+ * outside any checkout, `~/.config/terno/staging.json` (review #3: every worktree deploys the same staging). The signing
+ * key's public half goes to `staging-public-key.json` (committed: the app trusts staging's entitlements with it), written
+ * only once a deploy has succeeded. It checks that wrangler.jsonc names staging's own Worker, account, address and
+ * database and the Worker's own rule accepts the configuration, applies the D1 migrations and checks none is left,
+ * deploys the code with its secrets in one step (a private temporary file, removed after, whatever happens), waits for
+ * the new version to serve at the address, and runs the smoke without waiting for a payment. No secret is printed.
  */
 import { spawnSync } from "node:child_process";
 import { Resolver } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { get as httpsGet } from "node:https";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { newSigningKey } from "@terno/cloud-protocol";
 import { withDotEnv } from "../../../scripts/release-env.mjs";
 import { configProblem } from "../src/config.ts";
 
-const here = new URL("../", import.meta.url);
-const cwd = fileURLToPath(here);
+const cwd = fileURLToPath(new URL("../", import.meta.url));
 const ORIGIN = "https://cloud.staging.terno.app";
 const AI_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"];
+/** review #1: what staging is, checked in wrangler.jsonc before anything remote is touched */
+const STAGING = { name: "terno-cloud-staging", account: "802fd788c38b61ced43dfa6721c72075", route: "cloud.staging.terno.app", database: "terno-cloud-staging", databaseId: "ab1c0dfe-45d7-4861-bc95-8ee2927de5b0" };
+const CONFIG = join(cwd, "wrangler.jsonc");
+const PUBLIC_KEY_FILE = join(cwd, "staging-public-key.json");
 
 const { values } = parseArgs({
   // `pnpm deploy:staging -- --flag` passes the "--" through
@@ -42,23 +47,9 @@ const { values } = parseArgs({
     "env-file": { type: "string" },
     "allow-email": { type: "string", multiple: true },
     "disallow-email": { type: "string", multiple: true },
+    "new-identity": { type: "boolean", default: false },
   },
 });
-
-/**
- * The .env with the AI keys: this checkout's, else the main checkout's (a git worktree has no .env of its own). The
- * main checkout is the parent of git's common directory.
- */
-function defaultEnvFile() {
-  const own = new URL("../../.env", here);
-  if (existsSync(own)) return own;
-  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: fileURLToPath(here), encoding: "utf8" });
-  if (common.status === 0) {
-    const main = new URL("../.env", `file://${common.stdout.trim()}/`);
-    if (existsSync(main)) return main;
-  }
-  return own;
-}
 
 function fail(message) {
   console.error(`deploy:staging: ${message}`);
@@ -72,13 +63,34 @@ const readSecret = (path, what) => {
   }
 };
 
-// staging's own secrets, kept for the next deploy
-const stateFile = new URL(".staging.json", here);
+/**
+ * The .env with the AI keys: this checkout's, else the main checkout's (a git worktree has no .env of its own). The
+ * main checkout is the parent of git's common directory (paths, never URLs: a name may hold # or %).
+ */
+function defaultEnvFile() {
+  const own = resolve(cwd, "../../.env");
+  if (existsSync(own)) return own;
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
+  if (common.status === 0) {
+    const main = join(dirname(common.stdout.trim()), ".env");
+    if (existsSync(main)) return main;
+  }
+  return own;
+}
+
+// staging's state, one file for every checkout; a worktree's older copy moves there once
+const stateDir = join(homedir(), ".config", "terno");
+const stateFile = join(stateDir, "staging.json");
+const legacy = join(cwd, ".staging.json");
+mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+if (!existsSync(stateFile) && existsSync(legacy)) renameSync(legacy, stateFile);
 const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : {};
 if (values["creem-key-file"]) state.creemKey = readSecret(values["creem-key-file"], "the Creem key file");
 if (!state.creemKey?.startsWith("creem_test_") || /\s/.test(state.creemKey)) fail("staging needs Creem's TEST key (creem_test_…): pass --creem-key-file <path>");
 if (values["webhook-secret-file"]) state.webhookSecret = readSecret(values["webhook-secret-file"], "the webhook secret file");
 if (!state.signing) {
+  // review #3: staging already has an identity the app trusts; never replace it by accident
+  if (existsSync(PUBLIC_KEY_FILE) && !values["new-identity"]) fail(`staging's state (${stateFile}) is missing, but staging already has a signing key. Restore that file, or pass --new-identity to make new ones (the app must then trust the new public key).`);
   const made = await newSigningKey();
   state.signing = { keyId: `staging-${new Date().toISOString().slice(0, 10)}`, ...made };
 }
@@ -94,12 +106,11 @@ for (const a of values["disallow-email"] ?? []) allowed.delete(a.trim().toLowerC
 state.signInAllow = [...allowed].sort();
 writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 });
 chmodSync(stateFile, 0o600);
-writeFileSync(new URL("staging-public-key.json", here), `${JSON.stringify([{ keyId: state.signing.keyId, publicKey: state.signing.publicKey }], null, 2)}\n`);
 
-const envFile = values["env-file"] ? new URL(values["env-file"], `file://${process.cwd()}/`) : defaultEnvFile();
+const envFile = values["env-file"] ? resolve(process.cwd(), values["env-file"]) : defaultEnvFile();
 const dotenv = existsSync(envFile) ? withDotEnv({}, envFile) : {};
 const ai = Object.fromEntries(AI_KEYS.filter((k) => dotenv[k]).map((k) => [k, dotenv[k]]));
-if (!Object.keys(ai).length) fail(`no AI keys in ${fileURLToPath(envFile)} (pass --env-file)`);
+if (!Object.keys(ai).length) fail(`no AI keys in ${envFile} (pass --env-file)`);
 
 const secrets = {
   CREEM_API_KEY: state.creemKey,
@@ -111,32 +122,48 @@ const secrets = {
   ...ai,
 };
 
-// the staging vars, read from wrangler.jsonc, with the secrets: the Worker's own rule must accept them
-const config = JSON.parse(readFileSync(new URL("wrangler.jsonc", here), "utf8").replace(/^\s*\/\/.*$/gm, ""));
-const problem = configProblem({ ...config.env.staging.vars, ...secrets });
+// review #1: wrangler.jsonc must name staging's own Worker, account, address and database, and the Worker's own rule
+// must accept its vars with the secrets
+const config = JSON.parse(readFileSync(CONFIG, "utf8").replace(/^\s*\/\/.*$/gm, ""));
+const staging = config.env?.staging ?? {};
+const db = staging.d1_databases?.[0] ?? {};
+if (staging.name !== STAGING.name || staging.account_id !== STAGING.account || staging.routes?.length !== 1 || staging.routes[0].pattern !== STAGING.route || staging.d1_databases?.length !== 1 || db.database_name !== STAGING.database || db.database_id !== STAGING.databaseId) {
+  fail("wrangler.jsonc's env.staging doesn't name staging's own Worker, account, address and database; refusing to touch anything");
+}
+const problem = configProblem({ ...staging.vars, ...secrets });
 if (problem) fail(`refusing to deploy: ${problem}`);
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-const wrangler = (args, o = {}) => spawnSync("wrangler", args, { cwd, env, encoding: "utf8", ...o });
+// review #1 and #2: nothing in the environment picks another account or Worker, and wrangler never logs what it uploads
+for (const k of Object.keys(env)) if (k === "CLOUDFLARE_ACCOUNT_ID" || k === "CF_ACCOUNT_ID" || k.startsWith("WRANGLER_")) delete env[k];
+env.WRANGLER_LOG_SANITIZE = "true";
+const wrangler = (args, o = {}) => spawnSync("wrangler", [...args, "--config", CONFIG, "--env", "staging"], { cwd, env, encoding: "utf8", ...o });
 
 console.log("deploy:staging: applying migrations to the staging database…");
-const applied = wrangler(["d1", "migrations", "apply", "DB", "--remote", "--env", "staging"], { stdio: "inherit" });
+const applied = wrangler(["d1", "migrations", "apply", "DB", "--remote"], { stdio: "inherit" });
 if (applied.status !== 0) fail("the migrations didn't apply");
 // revision 3: a declined prompt returns normally, so check nothing is left
-const pending = wrangler(["d1", "migrations", "list", "DB", "--remote", "--env", "staging"]);
+const pending = wrangler(["d1", "migrations", "list", "DB", "--remote"]);
 if (pending.status !== 0 || !/No migrations to apply/i.test(`${pending.stdout}${pending.stderr}`)) fail("migrations are still pending on staging");
 
 console.log("deploy:staging: deploying the code with its secrets…");
 const dir = mkdtempSync(join(tmpdir(), "terno-staging-"));
 const secretsFile = join(dir, "secrets.json");
+let deployed;
 try {
   writeFileSync(secretsFile, JSON.stringify(secrets), { mode: 0o600 });
-  const deployed = wrangler(["deploy", "--env", "staging", "--secrets-file", secretsFile], { stdio: "inherit" });
-  if (deployed.status !== 0) fail("wrangler deploy failed");
+  deployed = wrangler(["deploy", "--secrets-file", secretsFile], { stdio: ["ignore", "pipe", "inherit"] });
 } finally {
+  // review #2: removed before anything can exit
   rmSync(dir, { recursive: true, force: true });
 }
+process.stdout.write(deployed.stdout ?? "");
+if (deployed.status !== 0) fail("wrangler deploy failed");
+const version = /Current Version ID:\s*([0-9a-f-]{36})/.exec(deployed.stdout ?? "")?.[1];
+if (!version) fail("wrangler didn't say which version it deployed");
+// the app trusts this key from now on (review #3: only once the deploy has succeeded)
+writeFileSync(PUBLIC_KEY_FILE, `${JSON.stringify([{ keyId: state.signing.keyId, publicKey: state.signing.publicKey }], null, 2)}\n`);
 
 // revision 2: the custom domain's DNS record and certificate can take a few minutes the first time. Asked through a
 // public resolver: this machine's may still hold "no such name" from before the record existed (terno.app caches that
@@ -146,16 +173,18 @@ const publicDns = new Resolver();
 publicDns.setServers(["1.1.1.1", "1.0.0.1"]);
 const lookupPublic = (hostname, options, callback) =>
   publicDns.resolve4(hostname, (error, addresses) => (error ? callback(error) : options.all ? callback(null, addresses.map((address) => ({ address, family: 4 }))) : callback(null, addresses[0], 4)));
-/** the Worker's own 404 for a route that doesn't exist: it's deployed and serving at its address */
-const answers = () =>
-  new Promise((resolve) => {
-    const req = httpsGet(`${ORIGIN}/v1/not-a-route`, { lookup: lookupPublic, timeout: 10_000 }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 404 && Boolean(res.headers["x-request-id"]));
+/** review #7: the home page names the version serving; this deploy's, not the one before */
+const serving = (lookupFn) => () =>
+  new Promise((done) => {
+    const req = httpsGet(`${ORIGIN}/`, { lookup: lookupFn, timeout: 10_000 }, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => done(res.statusCode === 200 && body.includes(`<code>${version.slice(0, 8)}</code>`)));
     });
     req.on("timeout", () => req.destroy());
-    req.on("error", () => resolve(false));
+    req.on("error", () => done(false));
   });
+const answers = serving(lookupPublic);
 const waitFor = async (what, check, minutes) => {
   const deadline = Date.now() + minutes * 60_000;
   while (!(await check())) {
@@ -163,16 +192,17 @@ const waitFor = async (what, check, minutes) => {
     await new Promise((r) => setTimeout(r, 5_000));
   }
 };
-console.log(`deploy:staging: waiting for ${ORIGIN} over HTTPS…`);
+console.log(`deploy:staging: waiting for ${ORIGIN} to serve version ${version}…`);
 await waitFor(`${ORIGIN} didn't answer`, answers, 10);
 const resolvesHere = () => lookup(HOST).then(() => true, () => false);
 if (!(await resolvesHere())) {
   console.log(`deploy:staging: ${ORIGIN} is serving; this machine's DNS still remembers the name as missing (up to 30 minutes after it was first looked up). The smoke runs once it clears.`);
   await waitFor("this machine's DNS didn't clear", resolvesHere, 35);
 }
+await waitFor(`${ORIGIN} didn't serve version ${version} here`, serving(undefined), 5);
 
 console.log("deploy:staging: smoke (an install and a checkout; no payment awaited)…");
-const smoke = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/smoke.mjs", here)), "--origin", ORIGIN, "--no-wait"], { cwd, env, stdio: "inherit" });
+const smoke = spawnSync(process.execPath, [join(cwd, "scripts/smoke.mjs"), "--origin", ORIGIN, "--no-wait"], { cwd, env, stdio: "inherit" });
 if (smoke.status !== 0) fail("the smoke failed");
 console.log(`deploy:staging: done. ${ORIGIN} is serving.${state.webhookSecret ? "" : " Creem's webhook isn't set up yet: register it and rerun with --webhook-secret-file."}`);
 console.log(`deploy:staging: real sign-in mail goes to ${state.signInAllow.length} address${state.signInAllow.length === 1 ? "" : "es"} (--allow-email adds one); @example.com stays in the outbox.`);

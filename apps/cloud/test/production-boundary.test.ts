@@ -55,7 +55,8 @@ describe("plan 298 §1: production stays out of reach", () => {
 
   it("plan 302: on staging the Worker answers only at its own address, codes only for test addresses, and no webhook without its secret", async () => {
     const origin = "https://cloud.staging.terno.app";
-    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app, Other@Terno.app" };
+    // review #8: an admin token that would open the admin in dev, so only staging's own rule keeps it shut
+    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app, Other@Terno.app", ADMIN_TOKEN: "a".repeat(40) };
     const elsewhere = await startWorker({ vars });
     try {
       // a workers.dev or any other address: nothing
