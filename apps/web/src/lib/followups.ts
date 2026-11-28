@@ -132,8 +132,8 @@ export function followupWhen(row: FollowupRow, now = Date.now()): string | null 
 }
 
 /** What a row says: its most urgent, and how many more. */
-export function rowLine(rows: readonly FollowupRow[] | undefined, now = Date.now()): string | null {
-  if (!rows?.length || !on()) return null;
+export function rowLine(rows: readonly FollowupRow[] | undefined, now = Date.now(), offered = on()): string | null {
+  if (!rows?.length || !offered) return null;
   // (the second QA round: the row shows who owes a promise of theirs, so its line doesn't name them again)
   const line = followupLine(mostUrgent(rows)!, now, { bare: true });
   return rows.length > 1 ? `${line} +${rows.length - 1}` : line;
