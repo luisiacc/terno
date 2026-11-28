@@ -123,7 +123,8 @@ export class ReplyService {
     this.running.set(p.threadId, entry);
     let going = false;
     try {
-      if (this.blockedBy?.kind === "auth") return { status: "none" };
+      // plan 298: Terno AI's pause too, until it ends (settingsChanged clears it)
+      if (this.blockedBy?.kind === "auth" || this.blockedBy?.kind === "paused") return { status: "none" };
       const clearGeneration = this.b.store.replies.clearGeneration();
       const now = await this.eligible(p.threadId);
       if (!now) {
@@ -229,7 +230,7 @@ export class ReplyService {
       const limited = error instanceof DailyLimitError || error instanceof MonthlyLimitError;
       if (entry.dismissed) await write("dismissed", null).catch(() => null);
       // plan 150: nothing set up isn't a verdict on this thread: no row, so it can run once something is
-      else if (!entry.dropped && !limited && !(error instanceof AiError && (error.kind === "cancelled" || error.kind === "not_configured"))) {
+      else if (!entry.dropped && !limited && !(error instanceof AiError && (error.kind === "cancelled" || error.kind === "not_configured" || error.kind === "paused"))) {
         // "no retry" survives a restart, until the thread changes (revision 8)
         await write("failed", null).catch(() => null);
       }
