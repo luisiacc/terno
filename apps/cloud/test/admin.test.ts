@@ -330,6 +330,25 @@ describe("plan 301: the pages", () => {
   });
 });
 
+describe("plan 302: the admin on a deployed environment's data", () => {
+  it("every page says whose data it is, so staging's never passes for this machine's", async () => {
+    const remote = await startWorker({ vars: { ADMIN_TOKEN: TOKEN, ADMIN_TARGET: "Staging" } });
+    try {
+      const res = await remote.fetch(`/admin/login?code=${encodeURIComponent(loginCode(Date.now() + 60_000))}`, { redirect: "manual" });
+      const c = res.headers.get("set-cookie")!.split(";")[0]!;
+      const page = await (await remote.fetch("/admin", { headers: { cookie: c } })).text();
+      expect(page).toContain("Staging's data");
+      expect(page).toContain("<title>Overview · Terno Pro admin · Staging</title>");
+      expect(page).not.toContain("Local · Creem test mode");
+      // and a sign-in page before the cookie, too
+      expect(await (await remote.fetch("/admin")).text()).toContain("Staging's data");
+    } finally {
+      await remote.dispose();
+    }
+    expect(await (await get("/admin", cookie)).text()).toContain("Local · Creem test mode");
+  });
+});
+
 describe("plan 301: the mock data (revision 12)", () => {
   it("review #9: seeded just after a month starts, the grant's requests all fall in that month's bucket", () => {
     const now = Date.UTC(2026, 11, 1, 0, 10);

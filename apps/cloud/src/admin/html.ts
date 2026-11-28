@@ -102,7 +102,17 @@ details.action form{display:grid;gap:8px;margin-top:10px}
 details.action label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
 `;
 
-/** A whole page: the header, the title, and the body. */
-export function page(title: string, body: Html): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/log")}">Log</a></nav><span class="muted">Local · Creem test mode</span></header><main>${body}</main>`}</body></html>`;
+/** What a page function makes: its title and body; the response wraps them (`page`). */
+export interface PageContent {
+  title: string;
+  body: Html;
+}
+
+/**
+ * A whole page: the header, the title, and the body. `where` says whose data this is: this machine's, or (plan 302,
+ * `pnpm admin:staging`) a deployed environment's, which the header marks so nobody mistakes one for the other.
+ */
+export function page({ title, body }: PageContent, where: string | null): string {
+  const label = where ? html`<span class="pill bad">${where}'s data</span>` : html`<span class="muted">Local · Creem test mode</span>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin${where ? ` · ${esc(where)}` : ""}</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/log")}">Log</a></nav>${label}</header><main>${body}</main>`}</body></html>`;
 }

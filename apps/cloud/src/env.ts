@@ -26,4 +26,6 @@ export interface Env extends CloudConfig {
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   /** plan 301: the admin page's secret for this run (32+ characters); absent, the admin doesn't exist */
   ADMIN_TOKEN?: string;
+  /** plan 302: whose database a local admin shows (`pnpm admin:staging`), marked on every page */
+  ADMIN_TARGET?: string;
 }

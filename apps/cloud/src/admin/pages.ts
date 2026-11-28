@@ -5,7 +5,9 @@ import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
 import type { Eligibility } from "../eligibility";
 import type { ActionName } from "./actions";
-import { day, dollars, href, html, page, time, type Html } from "./html";
+import { day, dollars, href, html, time, type Html, type PageContent } from "./html";
+
+const page = (title: string, body: Html): PageContent => ({ title, body });
 import type { AccountView, ClaimView, LogEntry, Overview } from "./read";
 
 /** a notice above a page: what an action did, or why it didn't */
@@ -41,11 +43,11 @@ function searchForm(q = ""): Html {
   return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, or Creem customer, subscription or checkout" autocomplete="off"><button type="submit">Search</button></form>`;
 }
 
-export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null): string {
+export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null): PageContent {
   return page(
     "Overview",
     html`<h1>Overview</h1>
-      <p class="muted">Accounts, purchases and Pro on this local server. Everything here is Creem's test mode.</p>
+      <p class="muted">Accounts, purchases and Pro. Everything here is Creem's test mode.</p>
       ${searchForm(q)}
       ${found === null
         ? ""
@@ -113,7 +115,7 @@ function logTable(rows: (LogEntry & { email?: string | null })[], withAccount: b
   )}</tbody></table>`;
 }
 
-export function accountPage(v: AccountView, now: number, n: Notice): string {
+export function accountPage(v: AccountView, now: number, n: Notice): PageContent {
   const back = `account:${v.account.id}`;
   const target = { account: v.account.id };
   const hasCreem = v.subscriptions.some((s) => s.source === "creem");
@@ -196,7 +198,7 @@ export function accountPage(v: AccountView, now: number, n: Notice): string {
   );
 }
 
-export function claimPage(v: ClaimView, now: number, n: Notice): string {
+export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
   const c = v.claim;
   const redeemable = c.status === "paid" && c.expires_at > now;
   return page(
@@ -231,13 +233,13 @@ export function claimPage(v: ClaimView, now: number, n: Notice): string {
   );
 }
 
-export function logListPage(rows: (LogEntry & { email: string | null })[], next: number | null): string {
+export function logListPage(rows: (LogEntry & { email: string | null })[], next: number | null): PageContent {
   return page(
     "Log",
     html`<h1>Log</h1><p class="muted">Every admin action, newest first.</p>${logTable(rows, true)}${next !== null ? html`<p><a href="${href("/admin/log", { before: next })}">Older →</a></p>` : ""}`,
   );
 }
 
-export function messagePage(title: string, text: string): string {
+export function messagePage(title: string, text: string): PageContent {
   return page(title, html`<h1>${title}</h1><p>${text}</p>`);
 }
