@@ -95,10 +95,10 @@ export async function listenLoopback(handler: RequestListener, ports: () => numb
 
 /** Starts listening and opens the browser; `code` settles with the redirect's answer; `close` ends the listener. */
 export function openLoopback(a: LoopbackAuthorization): { code: Promise<{ code: string; redirectUri: string }>; close(): Promise<void> } {
-  let servers: Server[] = [];
   let port = 0;
   let closed = false;
   let settled = false;
+  let bound: Promise<{ port: number; servers: Server[] } | null> = Promise.resolve(null);
   const redirectUri = (port: number) => `http://${a.redirectHost}:${port}${a.redirectPath}`;
   const code = new Promise<{ code: string; redirectUri: string }>((resolve, reject) => {
     const handler: RequestListener = (req, res) => {
@@ -140,13 +140,14 @@ export function openLoopback(a: LoopbackAuthorization): { code: Promise<{ code: 
       done(true, "backend.oauth.back");
       resolve({ code: authorizationCode, redirectUri: redirectUri(port) });
     };
-    listenLoopback(handler).then(
-      (bound) => {
-        servers = bound.servers;
-        port = bound.port;
-        // closed while it was binding: let go of the port at once
-        if (closed) return void Promise.all(servers.map(shut));
-        for (const server of servers) server.on("error", reject);
+    const binding = listenLoopback(handler);
+    // close() waits for the bind, so a sign-in cancelled while binding never leaves a port open behind it
+    bound = binding.catch(() => null);
+    binding.then(
+      (b) => {
+        port = b.port;
+        if (closed) return;
+        for (const server of b.servers) server.on("error", reject);
         if (a.signal.aborted) return;
         signInLog.authorize(a.provider, port, a.redirectHost);
         const params = new URLSearchParams({ ...a.params, redirect_uri: redirectUri(port) });
@@ -159,8 +160,8 @@ export function openLoopback(a: LoopbackAuthorization): { code: Promise<{ code: 
     code,
     async close() {
       closed = true;
-      await Promise.all(servers.map(shut));
-      servers = [];
+      const b = await bound;
+      await Promise.all((b?.servers ?? []).map(shut));
     },
   };
 }

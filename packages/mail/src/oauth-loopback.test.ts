@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { L } from "@terno/i18n";
+import type { Server } from "node:http";
 import { createServer as netServer } from "node:net";
 import { listenLoopback, openLoopback, pkce } from "./oauth-loopback";
 import { createOAuthSession } from "./oauth-session";
@@ -8,6 +9,19 @@ import { ProviderAuthError, ProviderError, type ProviderContext } from "./types"
 // Plan 259: the loopback and the refresh session every OAuth provider shares (Gmail's tests cover their behaviour in
 // depth); here, what a second provider relies on: its own redirect host, refusals and words.
 const page = (ok: boolean, key: string) => `${ok}:${key}`;
+
+// the ::1 cases need IPv6 on the machine; without it, 127.0.0.1 alone is used and they don't apply
+const ipv6 = await new Promise<boolean>((resolve) => {
+  const s = netServer();
+  s.once("error", () => resolve(false));
+  s.listen(0, "::1", () => s.close(() => resolve(true)));
+});
+// every listener the loopback makes, to see that close() let go of them
+const made = vi.hoisted(() => [] as Server[]);
+vi.mock("node:http", async (original) => {
+  const http = await original<typeof import("node:http")>();
+  return { ...http, createServer: (...args: Parameters<typeof http.createServer>) => { const s = http.createServer(...args); made.push(s); return s; } };
+});
 
 function open(redirectHost: "127.0.0.1" | "localhost", state = "s1", redirectPath: "/callback" | "" = "/callback") {
   let opened!: URL;
@@ -68,7 +82,7 @@ describe("the shared OAuth loopback (plan 259)", () => {
     } finally { await second.loopback.close(); }
   });
 
-  it("holds its port on ::1 too: a browser that tries localhost's ::1 first reaches this sign-in, never another program", async () => {
+  it.skipIf(!ipv6)("holds its port on ::1 too: a browser that tries localhost's ::1 first reaches this sign-in, never another program", async () => {
     const { loopback, ready } = open("localhost");
     try {
       const port = new URL((await ready()).searchParams.get("redirect_uri")!).port;
@@ -77,7 +91,7 @@ describe("the shared OAuth loopback (plan 259)", () => {
     } finally { await loopback.close(); }
   });
 
-  it("a port another program holds on ::1 is passed over for one free on both", async () => {
+  it.skipIf(!ipv6)("a port another program holds on ::1 is passed over for one free on both", async () => {
     const other = netServer();
     const taken = await new Promise<number>((resolve) => other.listen(0, "::1", () => resolve((other.address() as { port: number }).port)));
     const tried: number[] = [];
@@ -89,6 +103,26 @@ describe("the shared OAuth loopback (plan 259)", () => {
         expect(servers.map((s) => (s.address() as { address: string }).address).sort()).toEqual(["127.0.0.1", "::1"]);
       } finally { await Promise.all(servers.map((s) => new Promise((r) => s.close(r)))); }
     } finally { await new Promise((r) => other.close(r)); }
+  });
+
+  it("closed while still binding (a cancelled sign-in), it leaves no port open and never opens the browser", async () => {
+    made.length = 0;
+    const opened: string[] = [];
+    const loopback = openLoopback({
+      provider: "microsoft", authorize: "https://login.example.test/authorize", state: "s1", redirectHost: "localhost", redirectPath: "", page, signal: new AbortController().signal,
+      params: {}, refused: () => ({ page: "backend.oauth.denied", error: new Error("refused") }), invalid: () => new Error("invalid"), invalidPage: "backend.oauth.invalid",
+      openExternal: async (url) => void opened.push(url),
+    });
+    await loopback.close();
+    // from the moment close() returns, nothing of it ever listens (the bind may still have been under way)
+    let heard = 0;
+    for (let i = 0; i < 30; i++) {
+      heard += made.filter((s) => s.listening).length;
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(made.length).toBeGreaterThan(0);
+    expect(heard).toBe(0);
+    expect(opened).toEqual([]);
   });
 
   it("makes a fresh PKCE pair and state each time", () => {
