@@ -36,7 +36,7 @@ import { SecretUnreadableError } from "./keychain";
 import { NetworkPolicyError } from "./net-policy";
 import { AiLimiter, type AiLimiterHost, type LimiterTask } from "./ai-limiter";
 import { ProAccessError, type ProAccess } from "./pro/types";
-import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, endpointOrigin, keyOrigins, managedAiState, readSettings, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
+import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, confirmOwnAi, endpointOrigin, keyOrigins, managedAiState, readSettings, rememberPro, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
 
 export type AiFactory = (config: ProviderConfig, options: AiOptions) => AiTasks;
 export const defaultAiFactory: AiFactory = (config, options) => createAi(config, options);
@@ -130,6 +130,8 @@ export class AiService {
   /** plan 298: Terno AI's state as this last acted on it, and the one timer for a pause's end */
   private managedSeen: { state: ManagedAi["state"]; pausedUntil: number | null; origin: string | null };
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** plan 298 (revision 7): that Pro ran here, being written down (once a run): read before anything goes on the user's own key */
+  private remembering: Promise<void> | null = null;
 
   constructor(
     private readonly b: Backend,
@@ -162,6 +164,14 @@ export class AiService {
     return { ...managedAiState(this.pro), origin: this.pro?.relayOrigin() ?? null };
   }
 
+  /** Revision 7: Pro is on, so once it ends the user's own provider waits for their word (kept across restarts). */
+  private rememberPro(): void {
+    this.remembering ??= rememberPro(this.b.store).catch((error: unknown) => {
+      this.remembering = null;
+      captureError(error, { code: "ai.unexpected", fields: { op: "persist" } });
+    });
+  }
+
   /**
    * Plan 298: Pro started or ended, the user said yes, or the guard paused or resumed Terno AI. A new destination (Pro
    * on or off, the yes, another relay) stops what's in flight to the old one and drops what was built for it; a pause
@@ -171,12 +181,16 @@ export class AiService {
     const was = this.managedSeen;
     const now = this.managedNow();
     this.armResume(now);
+    if (now.state !== "off") this.rememberPro();
     if (was.state === now.state && was.pausedUntil === now.pausedUntil && was.origin === now.origin) return;
     this.managedSeen = now;
     const destination = (m: typeof now) => (m.state === "on" || m.state === "paused" ? `relay:${m.origin}` : m.state);
     if (destination(was) !== destination(now)) this.moved();
     else this.clients.clear();
-    void this.b.aiReachChanged().catch((error: unknown) => captureError(error, { code: "ai.unexpected", fields: { op: "other" } }));
+    // Pro ending: what's set up here is said to wait for the user's word, so that's written first
+    void Promise.resolve(this.remembering)
+      .then(() => this.b.aiReachChanged())
+      .catch((error: unknown) => captureError(error, { code: "ai.unexpected", fields: { op: "other" } }));
   }
 
   /** A pause ends at its date with no other event: one timer, looked at again then. */
@@ -345,7 +359,11 @@ export class AiService {
   async forTask(task: AiJob, o: { foreground?: boolean } = {}): Promise<AiTasks> {
     // plan 298 (revision 8): under Pro, Terno AI runs every job, filters and categorizing included (decision 14)
     const managed = managedAiState(this.pro);
-    if (managed.state !== "off") return this.managedTask(task, o, managed);
+    if (managed.state !== "off") {
+      this.rememberPro();
+      return this.managedTask(task, o, managed);
+    }
+    await this.remembering;
     const epoch = this.devAiEpoch.signal;
     const routing = this.routing.signal;
     // plan 150: what's offered is what runs. Filters are Free and asked for by a click (plan 85)
@@ -355,6 +373,8 @@ export class AiService {
       throw new AiError(L("errors.ai.devSwitchOff"), "not_configured");
     }
     const settings = await readSettings(this.b.store);
+    // revision 7 (Astra's review): after Pro, nothing goes on the user's own key before they say so
+    if (settings.ai.managed?.state === "ownNeedsConfirm") throw new AiError(L("errors.ai.ownNeedsConfirm"), "not_configured");
     const target = await this.targetFor(task, settings);
     const lease = this.keyLease(keySecretName(target.provider, target.preset));
     // a key removed while this read it fails here: when that moved the job to the other key, it starts over there (Codex code review)
@@ -527,6 +547,17 @@ export class AiService {
     return endpointOrigin(provider, own);
   }
 
+  /** Revision 7: after Pro, the user's own provider may have their mail again; every AI job hears it. */
+  async confirmOwn(): Promise<AppSettings> {
+    this.ownProviders();
+    await this.remembering;
+    await confirmOwnAi(this.b.store);
+    this.rerouted();
+    this.clients.clear();
+    await this.b.aiReachChanged();
+    return readSettings(this.b.store);
+  }
+
   async confirmKey(provider: AiProviderId, preset: CompatiblePreset | undefined): Promise<AppSettings> {
     this.ownProviders();
     const name = keySecretName(provider, preset);
@@ -547,6 +578,8 @@ export class AiService {
       await bindKeyOrigin(this.b.store, name, await this.profileOrigin(provider, preset));
       // short keys would give too much away
       await setKeyHint(this.b.store, provider, preset, value.length >= 12 ? value.slice(-4) : null);
+      // revision 7: a key saved after Pro is the user's word for their own provider
+      await confirmOwnAi(this.b.store);
     } else {
       await this.b.secrets.delete(name, "settings");
       await setKeyHint(this.b.store, provider, preset, null);

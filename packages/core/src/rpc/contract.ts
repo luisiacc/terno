@@ -191,9 +191,10 @@ export interface AiSettings {
 /**
  * Plan 298 (revisions 7 and 8): Terno AI's readiness, as the backend sees Pro, the user's yes and the guard. `off`: not
  * Pro, what's set up here runs; `needsConsent`: Pro, waiting for the user's yes (nothing runs); `on`; `paused`: the
- * guard stopped it until `pausedUntil` (ms). Under Pro the saved providers are kept, unused, and come back when it ends.
+ * guard stopped it until `pausedUntil` (ms). Under Pro the saved providers are kept, unused; `ownNeedsConfirm`: Pro
+ * ended, and they wait for the user's word before any mail goes to them again (nothing runs).
  */
-export const MANAGED_AI_STATES = ["off", "needsConsent", "on", "paused"] as const;
+export const MANAGED_AI_STATES = ["off", "needsConsent", "on", "paused", "ownNeedsConfirm"] as const;
 export type ManagedAiState = (typeof MANAGED_AI_STATES)[number];
 export interface ManagedAi {
   state: ManagedAiState;
@@ -1373,6 +1374,8 @@ export const contract = {
   "ai.providers": m<{ providers: ProviderDescriptor[]; presets: PresetDescriptor[] }>()(empty),
   "ai.listModels": m<{ models: ModelInfo[]; tookMs: number }>()(aiTarget, { timeoutMs: 15_000 }),
   "ai.test": m<AiTestResult>()(aiTarget.extend({ model: z.string().trim().min(1).max(200) }), { timeoutMs: 120_000 }),
+  /** Plan 298 (revision 7): after Pro, the user's own provider may have their mail again. */
+  "ai.confirmOwn": m<AppSettings>()(empty),
   /** Lets the saved key be sent to the provider's current endpoint (after the endpoint changed). */
   "ai.confirmKey": m<AppSettings>()(z.object({ provider: z.enum(AI_PROVIDER_IDS), preset: z.enum(COMPATIBLE_PRESETS).optional() })),
   "ai.setKey": m<AppSettings>()(
