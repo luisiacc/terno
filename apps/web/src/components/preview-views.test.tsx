@@ -3,6 +3,7 @@
  * Plan 297: the props-only views the setup step draws its examples with. Each renders from its props alone, the stores
  * left empty, and asks the backend nothing.
  */
+import type { MessageDetail } from "@terno/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connect
 
 const { Heading: FeedHeading, HeadingCount, Item, hasFaces, sectionTitle } = await import("./what-matters/feed");
 const { Heading: PeopleHeading, PersonRow } = await import("./people/people-list");
+const { SummaryCardView } = await import("./thread-summary");
 const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
@@ -36,6 +38,9 @@ async function draw(node: ReactNode) {
   await act(async () => root.render(node));
 }
 const text = () => host.textContent ?? "";
+const HOUR = 3_600_000;
+const message = (id: number, name: string, email: string, date: number): MessageDetail =>
+  ({ id, threadId: -3, accountId: 1, from: { name, email }, replyTo: [], to: [], cc: [], subject: "Halden renewal", date, snippet: "", bodyText: null, bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, isSent: false, hasAttachments: false, rfcMessageId: null, references: [], listId: null, attachments: [] }) as MessageDetail;
 
 describe("What matters' Item, Heading and HeadingCount", () => {
   it("draw a heading with its count and an item with its face, and no Done or Later without a task", async () => {
@@ -89,3 +94,23 @@ describe("People's PersonRow and Heading", () => {
     expect(text()).toContain("sara@example.com");
   });
 });
+
+describe("the summary card", () => {
+  it("draws the summary, open, with its items and who asks", async () => {
+    const messages = [message(-31, "Tom Berg", "tom@halden.example", Date.now() - 30 * HOUR), message(-32, "Ana Ruiz", "ana@example.com", Date.now() - 2 * HOUR)];
+    const summary = {
+      threadId: -3,
+      summary: "Halden agreed to the 12% renewal; legal still has the liability clause.",
+      items: [{ kind: "question" as const, text: "Can you sign by Friday?", messageId: -31 }],
+      provider: "anthropic" as const,
+      model: "claude-sonnet-5-5",
+      generatedAt: Date.now() - HOUR,
+    };
+    await draw(<SummaryCardView summary={summary} messages={messages} open mine={["ana@example.com"]} />);
+    expect(host.querySelector("[data-testid=summary-block]")!.className).toContain("ai-card");
+    expect(host.querySelector("[data-testid=summary-text]")!.textContent).toBe(summary.summary);
+    expect(host.querySelector("[data-testid=summary-item-kind]")!.textContent).toBe("Tom asks");
+    expect(text()).toContain("Can you sign by Friday?");
+  });
+});
+
