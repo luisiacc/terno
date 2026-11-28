@@ -1,7 +1,7 @@
 import { CLAIM_REDEEM_MS } from "@terno/cloud-protocol";
 import { z } from "zod";
 import type { Ctx } from "./context";
-import { CreemError, isTestMode, type CreemSubscription } from "./creem";
+import { CreemError, isTestMode, revocationOf, type CreemCheckout, type CreemSubscription } from "./creem";
 import { hmacHex, sameText } from "./crypto";
 import { eligibility } from "./eligibility";
 import { json, readCapped, Refusal } from "./http";
@@ -41,6 +41,7 @@ export interface SubscriptionRow {
 export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: string | null): D1PreparedStatement[] {
   const periodEnd = sub.current_period_end_date ?? null;
   const until = eligibility({ status: sub.status, periodEnd, revoked: false })?.until ?? 0;
+  const revoked = revocationOf(sub);
   const db = c.env.DB;
   return [
     db
@@ -55,6 +56,9 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
       )
       .bind(sub.id, claimId, sub.customer, sub.status, sub.current_period_start_date ?? null, periodEnd, sub.updated_at, until, c.now),
     db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2) WHERE id = ?3").bind(c.now, claimId, sub.id),
+    // a refunded or charged-back payment ends Pro for good, even while Creem still says active (its dispute sample does),
+    // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
+    ...(revoked ? [db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2").bind(revoked, sub.id)] : []),
   ];
 }
 
@@ -77,46 +81,59 @@ async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription 
  * Revision 1: a claim is paid when Creem's checkout (the one this Worker created, by its stored id) is completed for
  * Terno Pro, carries this claim's id as request_id and metadata, and is in test mode; then its subscription is stored.
  */
-export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<{ state: ClaimRow["status"]; statements: D1PreparedStatement[] }> {
+export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedStatement[]> {
   const db = c.env.DB;
-  if (claim.status !== "pending" || !claim.checkout_id) return { state: claim.status, statements: [] };
+  if (claim.status !== "pending" || !claim.checkout_id) return [];
   const checked = db.prepare("UPDATE claims SET checked_at = ? WHERE id = ?").bind(c.now, claim.id);
   const checkout = await c.creem.getCheckout(claim.checkout_id);
-  if (checkout.status === "expired") return { state: "void", statements: [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)] };
-  if (checkout.status !== "completed") return { state: "pending", statements: [checked] };
+  if (checkout.status === "expired") return [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)];
+  if (checkout.status !== "completed") return [checked];
   const proven = checkout.id === claim.checkout_id && ours(c, checkout) && checkout.request_id === claim.id && checkout.metadata?.claimId === claim.id;
   if (!proven || !checkout.subscription || !checkout.customer) {
     c.notes.push("creem_mismatch");
-    return { state: "pending", statements: [checked] };
+    return [checked];
   }
   const sub = await fetchSubscription(c, checkout.subscription);
   if (!sub || sub.customer !== checkout.customer) {
     if (sub) c.notes.push("creem_mismatch");
-    return { state: "pending", statements: [checked] };
+    return [checked];
   }
-  return {
-    state: "paid",
-    statements: [
-      checked,
-      ...writeSubscription(c, sub, claim.id),
-      db
-        .prepare("UPDATE claims SET status = 'paid', subscription_id = ?1, customer_id = ?2, paid_at = ?3, expires_at = ?4 WHERE id = ?5 AND status = 'pending'")
-        .bind(sub.id, checkout.customer, c.now, c.now + CLAIM_REDEEM_MS, claim.id),
-    ],
-  };
+  const paidAt = paidAtOf(checkout, c.now);
+  return [
+    checked,
+    ...writeSubscription(c, sub, claim.id),
+    // in the same batch as the subscription it read: money already taken back (a refund or dispute stored earlier, or
+    // in this read) voids the claim instead of leaving it paid and unredeemable
+    db
+      .prepare(
+        `UPDATE claims SET
+           status = CASE WHEN EXISTS (SELECT 1 FROM subscriptions WHERE id = ?1 AND revoked IS NOT NULL) THEN 'void' ELSE 'paid' END,
+           subscription_id = ?1, customer_id = ?2, paid_at = ?3, expires_at = ?4
+         WHERE id = ?5 AND status = 'pending'`,
+      )
+      .bind(sub.id, checkout.customer, paidAt, paidAt + CLAIM_REDEEM_MS, claim.id),
+  ];
 }
 
-/** Reconciles a claim with Creem now and stores the answer; Creem unreachable leaves it as it was. */
-export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow["status"]> {
+/**
+ * When Creem took the payment: the checkout's paid order's creation time (OrderEntity.created_at), so the 30-day
+ * window runs from the payment, not from when Terno noticed it. Never later than now.
+ */
+function paidAtOf(checkout: CreemCheckout, now: number): number {
+  const order = checkout.order;
+  return order && order.status === "paid" ? Math.min(order.created_at, now) : now;
+}
+
+/** Reconciles a claim with Creem now and answers the claim as stored after it; Creem unreachable leaves it as it was. */
+export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow> {
   try {
-    const { state, statements } = await claimPayment(c, claim);
+    const statements = await claimPayment(c, claim);
     if (statements.length) await c.env.DB.batch(statements);
-    const stored = await c.env.DB.prepare("SELECT status FROM claims WHERE id = ?").bind(claim.id).first<{ status: ClaimRow["status"] }>();
-    return stored?.status ?? state;
+    return (await c.env.DB.prepare("SELECT * FROM claims WHERE id = ?").bind(claim.id).first<ClaimRow>()) ?? claim;
   } catch (error) {
     if (!(error instanceof CreemError)) throw error;
     c.notes.push("creem_failed");
-    return claim.status;
+    return claim;
   }
 }
 
@@ -147,7 +164,7 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
   if (type === "checkout.completed") {
     const id = refOf(object.id);
     const claim = id ? await claimBy(c, "checkout_id", id) : null;
-    return claim ? (await claimPayment(c, claim)).statements : [];
+    return claim ? claimPayment(c, claim) : [];
   }
   if (type.startsWith("subscription.")) {
     const id = refOf(object.id);
@@ -157,7 +174,7 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
     const linked = await claimBy(c, "subscription_id", id);
     const named = typeof sub.metadata?.claimId === "string" ? await claimBy(c, "id", sub.metadata.claimId) : null;
     // a subscription event before checkout.completed: the claim's own checkout decides whether it's paid
-    const pending = named?.status === "pending" ? (await claimPayment(c, named)).statements : [];
+    const pending = named?.status === "pending" ? await claimPayment(c, named) : [];
     return [...writeSubscription(c, sub, linked?.id ?? null), ...pending];
   }
   if (type === "refund.created" || type === "dispute.created") {

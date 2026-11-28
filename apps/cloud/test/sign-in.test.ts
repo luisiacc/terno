@@ -117,3 +117,36 @@ describe("plan 298: sessions (revision 4)", () => {
     expect((await h.post("/v1/entitlement", {}, `Session ${again.session}`)).status).toBe(401);
   });
 });
+
+describe("plan 298: Astra review", () => {
+  it("17. parallel code sends leave exactly one open code, and it works", async () => {
+    const ins = await install(h);
+    const sent = await Promise.all([send(ins, "both@example.com"), send(ins, "both@example.com"), send(ins, "both@example.com")]);
+    expect(sent.map((r) => r.status)).toEqual([200, 200, 200]);
+    const open = await h.db.prepare("SELECT COUNT(*) AS n FROM email_challenges WHERE email = 'both@example.com' AND used_at IS NULL").first("n");
+    expect(open).toBe(1);
+    const codes = (await h.db.prepare("SELECT body FROM dev_outbox WHERE to_email = 'both@example.com'").all<{ body: string }>()).results.map((r) => /\b(\d{6})\b/.exec(r.body)![1]!);
+    const results = [];
+    for (const code of codes) results.push((await verify(ins, "both@example.com", code)).status);
+    expect(results.filter((s) => s === 200)).toHaveLength(1);
+  });
+
+  it("8. an AI credential issued while its session signs out isn't stored, and the relay refuses one whose session ended", async () => {
+    const pro = await proAccount(h, "signout-race@example.com");
+    const hash = (await h.db.prepare("SELECT token_hash FROM sessions WHERE account_id = ?").bind(pro.accountId).first<{ token_hash: string }>())!.token_hash;
+    // the account's subscription is re-read from Creem while the credential is made: sign-out lands then
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(pro.subscriptionId).run();
+    h.creem.beforeAnswer = async () => {
+      h.creem.beforeAnswer = null;
+      await h.db.prepare("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?").bind(Date.now(), hash).run();
+    };
+    const before = await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE account_id = ?").bind(pro.accountId).first<number>("n");
+    expect((await h.post("/v1/ai/credential", {}, `Session ${pro.session}`)).status).toBe(401);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE account_id = ?").bind(pro.accountId).first<number>("n")).toBe(before);
+
+    // a credential left from before (the session ended without sign-out's cleanup) is refused by the relay
+    h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const res = await h.post("/v1/ai/anthropic/v1/messages", { model: "claude-haiku-5-5", max_tokens: 10, messages: [{ role: "user", content: "hi" }] }, undefined, { "x-api-key": pro.credential });
+    expect([res.status, await res.json()]).toEqual([401, { error: "unauthorized" }]);
+  });
+});

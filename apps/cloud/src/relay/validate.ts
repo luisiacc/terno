@@ -12,7 +12,8 @@ const MAX_MESSAGES = 200;
 const MAX_BLOCKS = 64;
 
 // Anthropic Messages, as the SDK's beta `messages.create`/`stream` serialize anthropic.ts's params
-const cacheControl = z.object({ type: z.literal("ephemeral"), ttl: z.enum(["5m", "1h"]).optional() }).strict();
+// 5-minute caching only, as anthropic.ts asks (plan 291): a 1-hour write costs more than the price table's cacheWrite
+const cacheControl = z.object({ type: z.literal("ephemeral"), ttl: z.literal("5m").optional() }).strict();
 const anthropicText = z.object({ type: z.literal("text"), text: z.string(), cache_control: cacheControl.optional() }).strict();
 const anthropicContent = z.union([z.string(), z.array(anthropicText).min(1).max(MAX_BLOCKS)]);
 export const anthropicBody = z
@@ -98,11 +99,18 @@ export interface RelayRequest {
 }
 
 /**
- * The most a request can cost: its whole input, generously estimated (two bytes a token, so non-Latin text isn't
- * undercounted), at the priciest way to read it, plus every output token it may use.
+ * Room for what a provider adds around the body: its own framing per message and role, and the instructions it builds
+ * from a JSON schema (structured output). Generous: a schema's JSON is already counted byte for byte in the body.
+ */
+export const INPUT_OVERHEAD_TOKENS = 4096;
+
+/**
+ * The most a request can cost, as a bound rather than an estimate (revision 10): these byte-level BPE tokenizers never
+ * make a token of less than one byte, so the body's UTF-8 bytes (which also hold every text's JSON framing) plus the
+ * provider's own overhead bound its input tokens; all of it at the priciest way to read it, plus every output token.
  */
 export function maxMicros(price: ModelPrice, bodyBytes: number, maxOutput: number): number {
-  const input = Math.ceil(bodyBytes / 2);
+  const input = bodyBytes + INPUT_OVERHEAD_TOKENS;
   return Math.ceil(Math.round((input * Math.max(price.input, price.cacheWrite ?? 0) + maxOutput * price.output) * 1e6) / 1e6);
 }
 

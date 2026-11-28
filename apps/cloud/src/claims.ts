@@ -36,7 +36,7 @@ export async function checkout(c: Ctx): Promise<Response> {
     .bind(installId, c.now - CLAIM_REUSE_MS)
     .first<ClaimRow>();
   if (recent) {
-    const state = await reconcileClaim(c, recent);
+    const { status: state } = await reconcileClaim(c, recent);
     if (state === "pending" || state === "paid") {
       const claimSecret = randomToken();
       await db.prepare("UPDATE claims SET secret_hash = ? WHERE id = ?").bind(await sha256(claimSecret), recent.id).run();
@@ -76,21 +76,22 @@ async function provenClaim(c: Ctx): Promise<ClaimRow> {
   return claim;
 }
 
-const stateOf = (claim: ClaimRow, status: ClaimRow["status"], now: number): ClaimStatus["state"] =>
-  status === "redeemed" ? "redeemed" : status === "pending" ? "pending" : status === "paid" && now < claim.expires_at ? "paid" : "none";
+const stateOf = (claim: ClaimRow, now: number): ClaimStatus["state"] =>
+  claim.status === "redeemed" ? "redeemed" : claim.status === "pending" ? "pending" : claim.status === "paid" && now < claim.expires_at ? "paid" : "none";
 
 /** `POST /v1/claims/status` (install + the claim's proof): reconciled from Creem if the browser never came back. */
 export async function claimStatus(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const claim = await provenClaim(c);
   if (claim.install_id !== installId) throw new Refusal("not_found", 404);
-  let status = claim.status;
-  if (status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) status = await reconcileClaim(c, claim);
-  else if (status === "paid" && claim.subscription_id) {
+  let now = claim;
+  if (claim.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) now = await reconcileClaim(c, claim);
+  else if (claim.status === "paid" && claim.subscription_id) {
     const sub = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
     if (sub) await resyncStale(c, [sub], PAID_RESYNC_MS);
   }
-  return json({ state: stateOf(claim, status, c.now), claimId: claim.id } satisfies ClaimStatus);
+  // the claim as stored after reconciling: its window runs from Creem's payment time, so the first answer applies it
+  return json({ state: stateOf(now, c.now), claimId: claim.id } satisfies ClaimStatus);
 }
 
 /**
@@ -104,8 +105,7 @@ export async function redeem(c: Ctx): Promise<Response> {
   const db = c.env.DB;
   if (claim.install_id !== session.installId) throw new Refusal("claim_used", 409);
   if (claim.status === "redeemed" && claim.account_id !== session.accountId) throw new Refusal("claim_used", 409);
-  if (claim.status === "pending") await reconcileClaim(c, claim);
-  const now = claim.status === "pending" ? ((await db.prepare("SELECT * FROM claims WHERE id = ?").bind(claim.id).first<ClaimRow>()) ?? claim) : claim;
+  const now = claim.status === "pending" ? await reconcileClaim(c, claim) : claim;
   if (now.status === "pending") throw new Refusal("claim_not_paid", 409);
   if (now.status === "void" || (now.status === "paid" && c.now >= now.expires_at)) throw new Refusal("not_found", 404);
   if (now.status === "paid") {
