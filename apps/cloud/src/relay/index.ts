@@ -4,7 +4,7 @@ import { sha256 } from "../crypto";
 import type { Env } from "../env";
 import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
-import { proFor } from "../pro";
+import { budgetOf, proFor } from "../pro";
 import { dispatch, reserve, settle, sweep, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
 import { ANTHROPIC_VERSION, parseRelay, type RelayRequest } from "./validate";
@@ -70,17 +70,17 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   await sweep(db, accountId, c.now);
   const pro = await proFor(c, accountId);
   if (!pro) throw new Refusal("not_pro", 403);
-  const periodEnd = pro.sub.period_end ?? pro.elig.until;
+  // revision 10: Creem's billing period, from the subscription's own dates (a grant's: the month, plan 301)
+  const budget = budgetOf(pro, c.now);
   const slot = await reserve(db, {
     accountId,
-    // revision 10: Creem's billing period, from the subscription's own dates
-    period: `${pro.sub.id}:${pro.sub.period_start ?? 0}-${periodEnd}`,
+    period: budget.period,
     requestId: requestIdOf(c.req),
     upstream,
     model: request.model,
     micros: request.maxMicros,
     subscriptionId: pro.sub.id,
-    periodEnd,
+    periodEnd: budget.end,
     guardMicros: AI_GUARD_MICROS,
     now: c.now,
   });

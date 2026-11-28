@@ -31,6 +31,8 @@ export interface Reservation {
 const SPENT = `(SELECT COALESCE(SUM(settled_micros + CASE WHEN state IN ('reserved', 'dispatched') THEN reserved_micros ELSE 0 END), 0)
   FROM ai_ledger WHERE account_id = ?1 AND period = ?2)`;
 const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7)";
+/** plan 301: what the admin added to this period's guard */
+const LIFTED = "(SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2)";
 
 export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
   const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId] as const;
@@ -38,7 +40,7 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
     .prepare(
       `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'reserved', ?7
-       WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
+       WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
        ON CONFLICT DO NOTHING`,
     )
     .bind(...args)
@@ -54,7 +56,7 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
     const again = await db
       .prepare(
         `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'reserved', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
-         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
+         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
          RETURNING attempt`,
       )
       .bind(...args)
@@ -76,12 +78,13 @@ export const BUSY_RETRY_MS = 5_000;
  */
 async function guardRefusal(db: D1Database, r: Reservation): Promise<Refusal> {
   const row = await db
-    .prepare("SELECT COALESCE(SUM(settled_micros), 0) AS settled FROM ai_ledger WHERE account_id = ? AND period = ?")
+    .prepare(`SELECT COALESCE(SUM(settled_micros), 0) AS settled, ${LIFTED} AS lifted FROM ai_ledger WHERE account_id = ?1 AND period = ?2`)
     .bind(r.accountId, r.period)
-    .first<{ settled: number }>();
+    .first<{ settled: number; lifted: number }>();
   const settled = row?.settled ?? 0;
-  if (settled >= r.guardMicros) return new Refusal("ai_guard", 429, r.periodEnd);
-  if (settled + r.micros > r.guardMicros) return new Refusal("too_large", 400);
+  const ceiling = r.guardMicros + (row?.lifted ?? 0);
+  if (settled >= ceiling) return new Refusal("ai_guard", 429, r.periodEnd);
+  if (settled + r.micros > ceiling) return new Refusal("too_large", 400);
   return new Refusal("ai_busy", 429, r.now + BUSY_RETRY_MS);
 }
 

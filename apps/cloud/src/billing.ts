@@ -35,6 +35,12 @@ export interface SubscriptionRow {
   eligible_until: number;
   revoked: string | null;
   synced_at: number;
+  /** Creem's updated_at as last stored (0 for a grant) */
+  creem_updated_at: number;
+  /** plan 301: 'creem' or 'grant' */
+  source: string;
+  /** plan 301: the admin's "End Pro now" */
+  suspended_at: number | null;
 }
 
 /** Creem's state for a subscription, never over a newer one already stored (Creem's updated_at), and never undoing a refund. */
@@ -51,14 +57,14 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
          ON CONFLICT(id) DO UPDATE SET
            customer_id = excluded.customer_id, status = excluded.status, period_start = excluded.period_start,
            period_end = excluded.period_end, creem_updated_at = excluded.creem_updated_at,
-           eligible_until = CASE WHEN subscriptions.revoked IS NULL THEN excluded.eligible_until ELSE 0 END
-         WHERE excluded.creem_updated_at > subscriptions.creem_updated_at`,
+           eligible_until = CASE WHEN subscriptions.revoked IS NULL AND subscriptions.suspended_at IS NULL THEN excluded.eligible_until ELSE 0 END
+         WHERE excluded.creem_updated_at > subscriptions.creem_updated_at AND subscriptions.source = 'creem'`,
       )
       .bind(sub.id, claimId, sub.customer, sub.status, sub.current_period_start_date ?? null, periodEnd, sub.updated_at, until, c.now),
-    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2) WHERE id = ?3").bind(c.now, claimId, sub.id),
+    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2) WHERE id = ?3 AND source = 'creem'").bind(c.now, claimId, sub.id),
     // a refunded or charged-back payment ends Pro for good, even while Creem still says active (its dispute sample does),
     // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
-    ...(revoked ? [db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2").bind(revoked, sub.id)] : []),
+    ...(revoked ? [db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(revoked, sub.id)] : []),
   ];
 }
 
@@ -68,7 +74,7 @@ function ours(c: Ctx, obj: { product: string; mode: string }): boolean {
 }
 
 /** Creem's current state of a subscription of ours, or null when it isn't one (another product, production mode). */
-async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription | null> {
+export async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription | null> {
   const sub = await c.creem.getSubscription(id);
   if (sub.id !== id || !ours(c, sub)) {
     c.notes.push("creem_mismatch");
@@ -140,7 +146,8 @@ export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow>
 /** Re-reads from Creem the subscriptions last synced before `maxAgeMs` ago (renewals arrive this way without webhooks). */
 export async function resyncStale(c: Ctx, rows: readonly SubscriptionRow[], maxAgeMs: number): Promise<void> {
   for (const row of rows) {
-    if (c.now - row.synced_at < maxAgeMs) continue;
+    // plan 301: a grant isn't Creem's
+    if (row.source !== "creem" || c.now - row.synced_at < maxAgeMs) continue;
     try {
       const sub = await fetchSubscription(c, row.id);
       if (sub) await c.env.DB.batch(writeSubscription(c, sub, null));
@@ -185,7 +192,7 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
     if (subId) {
       const sub = await fetchSubscription(c, subId);
       if (sub) statements.push(...writeSubscription(c, sub, claim?.id ?? null));
-      statements.push(db.prepare("UPDATE subscriptions SET revoked = ?1, eligible_until = 0 WHERE id = ?2").bind(type === "refund.created" ? "refund" : "dispute", subId));
+      statements.push(db.prepare("UPDATE subscriptions SET revoked = ?1, eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(type === "refund.created" ? "refund" : "dispute", subId));
     }
     // before redemption the purchase is gone with the money
     statements.push(

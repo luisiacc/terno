@@ -2,13 +2,19 @@
  * `pnpm --filter @terno/cloud dev` (plan 298 §1): the Worker on 127.0.0.1:8789 with its local D1, after checking that
  * .dev.vars is test mode (the Worker refuses every request otherwise too) and applying the migrations locally. When 8789
  * is taken (on 127.0.0.1 or ::1), the next free port is used, with Creem's return address on it too.
+ *
+ * Plan 301: each run makes a fresh admin secret, kept in a private env file (never an argument), for
+ * `pnpm --filter @terno/cloud admin` to sign in with. `--mock` (`pnpm --filter @terno/cloud dev:mock`) runs on a separate
+ * local database, emptied and filled with mock data first, so nothing done there reaches the real test-mode rows.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configProblem } from "../src/config.ts";
 import { DEFAULT_PORT, devPort, holdIpv6 } from "./dev-port.mjs";
 import { readDevVars } from "./dev-vars-file.mjs";
+import { mockSql } from "./mock-data.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const varsFile = new URL("../.dev.vars", import.meta.url);
@@ -22,11 +28,24 @@ if (problem) {
   process.exit(1);
 }
 
+const mock = process.argv.includes("--mock");
+const MOCK_DIR = ".wrangler/mock";
+const persist = mock ? ["--persist-to", MOCK_DIR] : [];
+
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const wrangler = (args, o = {}) => ["wrangler", args, { cwd, env, stdio: "inherit", ...o }];
-const migrated = spawnSync(...wrangler(["d1", "migrations", "apply", "DB", "--local"]));
+if (mock) rmSync(new URL(`../${MOCK_DIR}`, import.meta.url), { recursive: true, force: true });
+const migrated = spawnSync(...wrangler(["d1", "migrations", "apply", "DB", "--local", ...persist]));
 if (migrated.status !== 0) process.exit(migrated.status ?? 1);
+if (mock) {
+  const seedFile = new URL(`../${MOCK_DIR}/seed.sql`, import.meta.url);
+  mkdirSync(new URL(".", seedFile), { recursive: true });
+  writeFileSync(seedFile, mockSql(Date.now()));
+  const seeded = spawnSync(...wrangler(["d1", "execute", "DB", "--local", ...persist, "--file", fileURLToPath(seedFile)], { stdio: ["ignore", "ignore", "inherit"] }));
+  if (seeded.status !== 0) process.exit(seeded.status ?? 1);
+  console.log("dev: mock data loaded into a separate local database (.wrangler/mock); the real test-mode data is untouched.");
+}
 
 let port;
 let ipv6;
@@ -43,11 +62,25 @@ if (port !== DEFAULT_PORT) {
       ` and smoke-test with: pnpm --filter @terno/cloud smoke --origin http://127.0.0.1:${port}`,
   );
 }
-// wrangler.jsonc pins the host (127.0.0.1); --var outranks .dev.vars, so Creem returns the browser to this port.
+// plan 301: this run's admin secret, readable by this user only, gone when the run ends
+const adminVars = new URL("../.dev-admin.vars", import.meta.url);
+const adminInfo = new URL("../.dev-admin.json", import.meta.url);
+writeFileSync(adminVars, `ADMIN_TOKEN=${randomBytes(32).toString("base64url")}\n`, { mode: 0o600 });
+writeFileSync(adminInfo, JSON.stringify({ origin: `http://localhost:${port}`, mock }), { mode: 0o600 });
+const cleanup = () => {
+  rmSync(adminVars, { force: true });
+  rmSync(adminInfo, { force: true });
+};
+console.log(`dev: the admin page is at http://localhost:${port}/admin. Open it signed in with: pnpm --filter @terno/cloud admin`);
+
+// wrangler.jsonc pins the host (127.0.0.1); --var outranks the env files, so Creem returns the browser to this port.
 // Nothing here can deploy or reach Cloudflare's account.
-const child = spawn(...wrangler(["dev", "--local", "--port", String(port), "--var", `PUBLIC_ORIGIN:http://localhost:${port}`]));
+const child = spawn(
+  ...wrangler(["dev", "--local", ...persist, "--port", String(port), "--env-file", ".dev.vars", "--env-file", ".dev-admin.vars", "--var", `PUBLIC_ORIGIN:http://localhost:${port}`]),
+);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 child.on("exit", (code) => {
   ipv6?.close();
+  cleanup();
   process.exit(code ?? 0);
 });

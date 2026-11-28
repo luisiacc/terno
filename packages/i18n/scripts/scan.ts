@@ -377,9 +377,10 @@ export function scanSource(code: string, file: string): Finding[] {
  * Where user-facing source lives, minus tests and their helpers, fixtures,
  * mock mail, the catalogs themselves and the service worker. MCP's tool
  * titles and descriptions are read by agents and stay English (plan 14 §3).
+ * The Pro server's admin page is the owner's own tool, in English (plan 301).
  */
 const SKIPPED_DIRS = new Set(["node_modules", "e2e", "e2e-web", "fixtures", "conformance", "test", "__snapshots__"]);
-const SKIPPED_PATHS = ["packages/mock-data/", "packages/mcp/", "packages/i18n/src/locales/", "apps/web/src/web/sw.js"];
+const SKIPPED_PATHS = ["packages/mock-data/", "packages/mcp/", "packages/i18n/src/locales/", "apps/web/src/web/sw.js", "apps/cloud/src/admin/"];
 
 function isScanned(path: string): boolean {
   if (!/\.tsx?$/.test(path) || path.endsWith(".d.ts")) return false;

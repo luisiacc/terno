@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { newSigningKey } from "@terno/cloud-protocol";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -34,13 +34,22 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-/** The migration's statements, run on the local D1 as wrangler would. */
-function migration(): string[] {
-  const sql = readFileSync(new URL("../migrations/0001_pro.sql", import.meta.url), "utf8")
+/** A SQL file's statements (comment lines dropped), as wrangler would run them. */
+export function statements(sql: string): string[] {
+  const body = sql
     .split("\n")
     .filter((line) => !line.trim().startsWith("--"))
     .join("\n");
-  return sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean);
+  return body.split(/;\s*\n/).map((s) => s.trim().replace(/;$/, "")).filter(Boolean);
+}
+
+/** Every migration in order, run on the local D1 as wrangler would. */
+function migration(): string[] {
+  const dir = new URL("../migrations/", import.meta.url);
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .flatMap((f) => statements(readFileSync(new URL(f, dir), "utf8")));
 }
 
 export async function startWorker(o: { vars?: Record<string, string> } = {}): Promise<Harness> {

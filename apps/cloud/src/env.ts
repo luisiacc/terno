@@ -17,4 +17,6 @@ export interface Env extends CloudConfig {
   ANTHROPIC_API_KEY?: string;
   OPENAI_API_KEY?: string;
   JEV_API_KEY?: string;
+  /** plan 301: the admin page's secret for this run (32+ characters); absent, the admin doesn't exist */
+  ADMIN_TOKEN?: string;
 }
