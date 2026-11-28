@@ -57,6 +57,14 @@ export interface InstantSearchReport {
  * at(R) on every search and answers from FTS5 whenever the engine isn't
  * exactly at R.
  */
+/**
+ * Plan 299: what the index can answer. It keeps no list or bulk attribute per message, so `is:bulk` goes to the
+ * engine's own path (SQL, the IndexedDB scan), which reads the message's columns.
+ */
+export function instantCovers(search: { query: { bulk?: boolean } }): boolean {
+  return search.query.bulk === undefined;
+}
+
 export class InstantSearch {
   private engine: InstantSearchEngine | null = null;
   private loop: Promise<void> | null = null;

@@ -24,13 +24,15 @@ export interface ResolvedSearch {
   key: string;
 }
 
-function accountMatches(lookup: ScopeLookup, token: string): number[] {
+/** the accounts `account:token` names: its email or name contains it */
+export function accountMatches(lookup: Pick<ScopeLookup, "accounts">, token: string): number[] {
   return lookup.accounts
     .filter((a) => normalizeText(a.email).includes(token) || normalizeText(a.display_name).includes(token))
     .map((a) => a.id);
 }
 
-function categoryMatch(lookup: ScopeLookup, token: string): number | undefined {
+/** the category `category:token` names: its name, or the first that starts with it */
+export function categoryMatch(lookup: Pick<ScopeLookup, "categories">, token: string): number | undefined {
   return (
     lookup.categories.find((c) => normalizeText(c.name) === token) ?? lookup.categories.find((c) => normalizeText(c.name).startsWith(token))
   )?.id;

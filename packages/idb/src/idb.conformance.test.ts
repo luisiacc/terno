@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { nodeBodyPreparationFactory } from "../../db/src/node-driver";
 import { generateDataset } from "@terno/mock-data";
-import type { CategorizeScope } from "@terno/core";
+import { parseSearch, type CategorizeScope } from "@terno/core";
+import { instantCovers } from "@terno/store/instant";
 import type { MailStore, Platform } from "@terno/store";
 import { defineSearchConformance, defineSearchStateConformance, defineStoreConformance, seedThroughCommands } from "@terno/store/conformance";
 import { afterAll, afterEach, expect, vi } from "vitest";
@@ -43,15 +44,18 @@ const indexAnswers = (real: IdbMailStore): IdbMailStore => {
       expect(scan, "the exact scan answered").not.toHaveBeenCalled();
     }
   };
+  // plan 299: what the index leaves to the scan on purpose (is:bulk) is answered there, as on a store without it
+  const covered = (query: string) => instantCovers({ query: parseSearch(query) });
   const threads: MailStore["threads"] = {
     ...real.threads,
-    searchText: (p) => answered(async () => {
+    searchText: (p) => covered(p.query) ? answered(async () => {
       const page = await real.threads.searchText(p);
       expect(page.strategy, p.query).toMatch(/^instant:/);
       return page;
-    }),
+    }) : real.threads.searchText(p),
   };
   const query = async <V,>(scope: CategorizeScope, work: () => Promise<V>): Promise<V> => {
+    if (scope.kind === "query" && !covered(scope.query)) return work();
     const result = await answered(work);
     if (scope.kind === "query") expect(fromIndex, scope.query).toHaveBeenCalled();
     return result;

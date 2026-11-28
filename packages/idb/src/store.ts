@@ -73,7 +73,7 @@ import {
   type StoreSearchPage,
   type StoreSnapshot,
 } from "@terno/store";
-import { InstantSearch, WEB_SEARCH_MEMORY, type InstantSearchOptions } from "@terno/store/instant";
+import { InstantSearch, instantCovers, WEB_SEARCH_MEMORY, type InstantSearchOptions } from "@terno/store/instant";
 import {
   addToCategory,
   aiCandidate,
@@ -1030,7 +1030,7 @@ export class IdbMailStore implements MailStore {
     // the index answers from early tables (threads, memberships); a scan or the pending-body count waits for messages
     const initial = await this.early(() => {
       const revision = this.revision();
-      const ram = this.instant?.at(revision);
+      const ram = instantCovers(req.search) ? this.instant?.at(revision) : null;
       if (!ram) return { revision, page: null };
       const ids = ram.search(req, revision);
       return { revision, page: { items: summariesInOrder(this.c, ids.threadIds), nextCursor: ids.nextCursor, strategy: ids.strategy } };
@@ -2598,7 +2598,7 @@ export class IdbMailStore implements MailStore {
         if (direct) return { ids: direct, search: null };
         if (scope.kind !== "query") return { ids: [], search: null };
         const search = this.resolve({ query: scope.query, now });
-        return { ids: this.instant?.at(this.revision()) ? this.queryIdsFromIndex(search, categoryId, limit) : null, search };
+        return { ids: instantCovers(search) && this.instant?.at(this.revision()) ? this.queryIdsFromIndex(search, categoryId, limit) : null, search };
       });
       const ids = prepared.ids ?? await this.scan({ search: prepared.search!, limit: limit < 0 ? Number.MAX_SAFE_INTEGER : limit }, (found) => found, (t) => scopeOpen(this.c, categoryId, t), limit);
       return limit < 0 ? ids : ids.slice(0, limit);

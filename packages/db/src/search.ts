@@ -136,6 +136,8 @@ export function compileSearch(r: ResolvedSearch): Compiled {
     c.messageParams.push(c.senderEquals);
   }
   if (q.hasAttachment !== undefined) c.messageWhere.push(`m.has_attachments = ${q.hasAttachment ? 1 : 0}`);
+  // plan 299: is:bulk, the message's own list and bulk headers (the instant index has neither: it leaves this to here)
+  if (q.bulk !== undefined) c.messageWhere.push(q.bulk ? "(m.list_id IS NOT NULL OR m.is_bulk = 1)" : "(m.list_id IS NULL AND m.is_bulk = 0)");
   if (q.before !== undefined) {
     c.messageWhere.push("m.date < ?");
     c.messageParams.push(q.before);

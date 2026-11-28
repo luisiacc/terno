@@ -21,6 +21,8 @@ export interface SearchQuery {
   /** plan 140: each group needs one of its terms to hold, on the same message as everything else. Two or more positive terms each. */
   anyOf: MessageTerm[][];
   hasAttachment?: boolean;
+  /** plan 299: the message is from a mailing list or sent in bulk (is:bulk; its List-Id, List-Unsubscribe, Precedence) */
+  bulk?: boolean;
   /** the conversation has attachments (the list's quick filter, plan 15): never typed, set by the caller; thread-level unlike `hasAttachment` */
   threadAttachments?: boolean;
   /** plan 17: the newest inbound message is from a person (the People filter); never typed */
@@ -244,6 +246,7 @@ export function parseSearch(input: string, now: number = Date.now()): SearchQuer
         if (v === "unread" || v === "noleido") query.unread = !tok.negate;
         else if (v === "read" || v === "leido") query.unread = tok.negate;
         else if (v === "starred" || v === "destacado") query.starred = !tok.negate;
+        else if (v === "bulk" || v === "masivo") query.bulk = !tok.negate;
         else pushTerm("text", `is:${value}`);
         break;
       case "in": {
@@ -292,6 +295,7 @@ export function isEmptyQuery(q: SearchQuery): boolean {
     q.terms.length === 0 &&
     q.anyOf.length === 0 &&
     q.hasAttachment === undefined &&
+    q.bulk === undefined &&
     q.unread === undefined &&
     q.starred === undefined &&
     q.view === undefined &&

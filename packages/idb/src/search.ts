@@ -154,7 +154,7 @@ export function planScan(c: Ctx, r: ResolvedSearch): ScanPlan {
   const anyOf = q.anyOf.map((group) => group.map((term) => ({ term, needle: tokenize(term.value), sender: isSenderEmail(term) ? normalizeText(term.value) : null })));
   const positive = text.filter((t) => !t.term.negate);
   const negative = text.filter((t) => t.term.negate);
-  const messageLevel = positive.length > 0 || addresses.length > 0 || anyOf.length > 0 || emails.length > 0 || q.hasAttachment !== undefined || q.before !== undefined || q.after !== undefined;
+  const messageLevel = positive.length > 0 || addresses.length > 0 || anyOf.length > 0 || emails.length > 0 || q.hasAttachment !== undefined || q.bulk !== undefined || q.before !== undefined || q.after !== undefined;
   const accounts = r.accountIds ? new Set(r.accountIds) : null;
   const excludedAccounts = new Set(r.excludeAccountIds);
   const view = SEARCH_VIEW_TEST[r.view];
@@ -164,6 +164,8 @@ export function planScan(c: Ctx, r: ResolvedSearch): ScanPlan {
     needsBodies: text.some((t) => t.term.field === "text") || q.anyOf.some((group) => group.some((t) => t.field === "text")),
     messageOk(m, columns) {
       if (q.hasAttachment !== undefined && (m.has_attachments === 1) !== q.hasAttachment) return false;
+      // plan 299: is:bulk (the instant index has no such attribute: it leaves this to the scan)
+      if (q.bulk !== undefined && (m.list_id != null || m.is_bulk === 1) !== q.bulk) return false;
       if (q.before !== undefined && !(m.date < q.before)) return false;
       if (q.after !== undefined && !(m.date >= q.after)) return false;
       for (const e of emails) if ((m.from_email === e.email) === e.negate) return false;

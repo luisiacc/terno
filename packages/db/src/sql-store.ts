@@ -62,7 +62,7 @@ import {
   type StoreSnapshot,
   type StoreSearchPage,
 } from "@terno/store";
-import { InstantSearch, type InstantSearchOptions } from "@terno/store/instant";
+import { InstantSearch, instantCovers, type InstantSearchOptions } from "@terno/store/instant";
 import { applyMessageAction, applyThreadAction, restoreMessages, untabThreads, type ActionResult } from "./actions";
 import {
   addToCategory,
@@ -396,7 +396,7 @@ export class SqlMailStore implements MailStore {
       try {
         const ready = this.db.tx(() => {
           check();
-          if (!this.instant?.at(revision)) return null;
+          if (!instantCovers(req.search) || !this.instant?.at(revision)) return null;
           const prior = this.readyPhrases; this.readyPhrases = phrases;
           try { return this.searchPreparedPage(req); } finally { this.readyPhrases = prior; }
         });
@@ -426,7 +426,7 @@ export class SqlMailStore implements MailStore {
 
   private searchPreparedPage(req: SearchRequest): StoreSearchPage {
     const revision = this.revision();
-    const ram = this.instant?.at(revision);
+    const ram = instantCovers(req.search) ? this.instant?.at(revision) : null;
     let page: { items: ThreadSummary[]; nextCursor: SearchCursor | null; strategy: string };
     if (ram) {
       const ids = ram.search(req, revision);

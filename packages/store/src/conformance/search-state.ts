@@ -57,6 +57,27 @@ export function defineSearchStateConformance(name: string, fresh: () => Promise<
       expect((await store.categorize.resolveScope(cat, { kind: "query", query: "pepinillo" }, NOW)).sort((a, b) => a - b)).toEqual([inbox, archived].sort((a, b) => a - b));
     });
 
+    it("plan 299: is:bulk finds mailing-list and bulk mail by the message's own headers, whichever path answers", async () => {
+      const store = await fresh();
+      const [acct] = await withAccounts(store, 1);
+      const one = async (over: Partial<Parameters<typeof msg>[0]>) => {
+        const m = msg({ accountId: acct!, subject: "Gazpacho weekly", ...over });
+        await ingest(store, [m]);
+        return threadOf(store, m.providerMsgId!);
+      };
+      const listed = await one({ listId: "<weekly.gazpacho.example>" });
+      const bulk = await one({ bulk: true });
+      const plain = await one({});
+      const found = async (query: string) => sorted((await store.threads.searchText({ query, limit: 50, now: NOW })).items.map((t) => t.id));
+      expect(await found("gazpacho is:bulk")).toEqual(sorted([listed, bulk]));
+      expect(await found("is:bulk")).toEqual(sorted([listed, bulk]));
+      expect(await found("gazpacho -is:bulk")).toEqual([plain]);
+      expect(await found("es:masivo gazpacho")).toEqual(sorted([listed, bulk]));
+      // a query scope (bulk categorization) reads it the same way
+      const cat = (await store.categories.create("Lists", "amber")).id;
+      expect(sorted(await store.categorize.resolveScope(cat, { kind: "query", query: "is:bulk gazpacho" }, NOW))).toEqual(sorted([listed, bulk]));
+    });
+
     it("a write between pages makes the cursor stale: a thread bumped above it can't be skipped silently", async () => {
       const store = await fresh();
       const [a] = await withAccounts(store);

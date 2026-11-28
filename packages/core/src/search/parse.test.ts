@@ -16,6 +16,16 @@ describe("parseSearch", () => {
   it("does not prefix-match once the user typed a trailing space", () => {
     const q = parseSearch("factura ", NOW);
     expect(q.terms[0]!.prefix).toBe(false);
+    // plan 299: the agents' whole words are this boundary (the MCP sends every query with one), for addresses too
+    expect(parseSearch("ana@acme.example ", NOW).terms[0]).toMatchObject({ field: "address", prefix: false });
+    expect(parseSearch("ana@acme ", NOW).terms[0]).toMatchObject({ field: "text", prefix: false });
+  });
+
+  it("plan 299: is:bulk and its negation, in English and Spanish", () => {
+    expect(parseSearch("is:bulk", NOW).bulk).toBe(true);
+    expect(parseSearch("-is:bulk factura", NOW).bulk).toBe(false);
+    expect(parseSearch("es:masivo", NOW).bulk).toBe(true);
+    expect(parseSearch('"is:bulk"', NOW).bulk).toBeUndefined();
   });
 
   it("parses operators with quoted values and negation", () => {

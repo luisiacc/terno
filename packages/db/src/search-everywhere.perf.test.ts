@@ -207,6 +207,24 @@ async function measureAnyOf(label: string) {
 }
 
 describe("search everywhere at 57k threads", () => {
+  it("plan 299: is:bulk, answered by the FTS path (the instant index leaves it there), within the search budget", async () => {
+    over = [];
+    meta.bulkMessages = store.db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE list_id IS NOT NULL OR is_bulk = 1")!.c;
+    for (const [scope, q] of SCOPES) {
+      for (const query of ["is:bulk", "-is:bulk", "is:bulk in:inbox", "is:unread is:bulk", "factura is:bulk", "factura -is:bulk", "is:bulk after:30d", "from:crew@morningbrew.com is:bulk"]) {
+        let first: ReturnType<typeof searchThreads> | null = null;
+        keep(measure(`is:bulk · fts · ${scope} · ${query}: first page`, PAGE_MS, () => (first = searchThreads(store.db, { query: q(query), limit: 100, now: NOW })), 10), `${first!.items.length} results, ${first!.strategy}`);
+        let page = first!;
+        for (let i = 0; i < 4 && page.nextCursor; i++) page = searchThreads(store.db, { query: q(query), limit: 100, now: NOW, cursor: page.nextCursor });
+        const cursor = page.nextCursor;
+        if (cursor) keep(measure(`is:bulk · fts · ${scope} · ${query}: page 6`, PAGE_MS, () => searchThreads(store.db, { query: q(query), limit: 100, now: NOW, cursor }), 10));
+        const r = await store.threads.searchText({ query: q(query), limit: 100, now: NOW });
+        expect(r.strategy, query).not.toMatch(/^instant/);
+      }
+    }
+    expect(over).toEqual([]);
+  }, 600_000);
+
   it("any of and addresses (plan 140): the instant index and the FTS path within the same budgets", async () => {
     over = [];
     const { own, busy, rare } = anyOfQueries();
