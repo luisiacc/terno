@@ -1,0 +1,218 @@
+import { CLAIM_REDEEM_MS } from "@terno/cloud-protocol";
+import { z } from "zod";
+import type { Ctx } from "./context";
+import { CreemError, isTestMode, type CreemSubscription } from "./creem";
+import { hmacHex, sameText } from "./crypto";
+import { eligibility } from "./eligibility";
+import { json, readCapped, Refusal } from "./http";
+
+/**
+ * Revisions 1 and 2: payment and subscription state come from Creem's API, never from the browser or a webhook's own
+ * body. Everything here returns statements, so a webhook can mark its event in the same batch as what it changed.
+ */
+
+export interface ClaimRow {
+  id: string;
+  install_id: string;
+  secret_hash: string;
+  checkout_id: string | null;
+  checkout_url: string | null;
+  status: "pending" | "paid" | "redeemed" | "void";
+  subscription_id: string | null;
+  account_id: string | null;
+  created_at: number;
+  expires_at: number;
+  checked_at: number | null;
+}
+
+export interface SubscriptionRow {
+  id: string;
+  account_id: string | null;
+  customer_id: string | null;
+  status: string;
+  period_start: number | null;
+  period_end: number | null;
+  eligible_until: number;
+  revoked: string | null;
+  synced_at: number;
+}
+
+/** Creem's state for a subscription, never over a newer one already stored (Creem's updated_at), and never undoing a refund. */
+export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: string | null): D1PreparedStatement[] {
+  const periodEnd = sub.current_period_end_date ?? null;
+  const until = eligibility({ status: sub.status, periodEnd, revoked: false })?.until ?? 0;
+  const db = c.env.DB;
+  return [
+    db
+      .prepare(
+        `INSERT INTO subscriptions (id, claim_id, account_id, customer_id, status, period_start, period_end, creem_updated_at, eligible_until, revoked, synced_at)
+         VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
+         ON CONFLICT(id) DO UPDATE SET
+           customer_id = excluded.customer_id, status = excluded.status, period_start = excluded.period_start,
+           period_end = excluded.period_end, creem_updated_at = excluded.creem_updated_at,
+           eligible_until = CASE WHEN subscriptions.revoked IS NULL THEN excluded.eligible_until ELSE 0 END
+         WHERE excluded.creem_updated_at > subscriptions.creem_updated_at`,
+      )
+      .bind(sub.id, claimId, sub.customer, sub.status, sub.current_period_start_date ?? null, periodEnd, sub.updated_at, until, c.now),
+    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2) WHERE id = ?3").bind(c.now, claimId, sub.id),
+  ];
+}
+
+/** Ours: Terno Pro's product, in test mode. */
+function ours(c: Ctx, obj: { product: string; mode: string }): boolean {
+  return obj.product === c.env.CREEM_PRODUCT_ID && isTestMode(obj.mode);
+}
+
+/** Creem's current state of a subscription of ours, or null when it isn't one (another product, production mode). */
+async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription | null> {
+  const sub = await c.creem.getSubscription(id);
+  if (sub.id !== id || !ours(c, sub)) {
+    c.notes.push("creem_mismatch");
+    return null;
+  }
+  return sub;
+}
+
+/**
+ * Revision 1: a claim is paid when Creem's checkout (the one this Worker created, by its stored id) is completed for
+ * Terno Pro, carries this claim's id as request_id and metadata, and is in test mode; then its subscription is stored.
+ */
+export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<{ state: ClaimRow["status"]; statements: D1PreparedStatement[] }> {
+  const db = c.env.DB;
+  if (claim.status !== "pending" || !claim.checkout_id) return { state: claim.status, statements: [] };
+  const checked = db.prepare("UPDATE claims SET checked_at = ? WHERE id = ?").bind(c.now, claim.id);
+  const checkout = await c.creem.getCheckout(claim.checkout_id);
+  if (checkout.status === "expired") return { state: "void", statements: [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)] };
+  if (checkout.status !== "completed") return { state: "pending", statements: [checked] };
+  const proven = checkout.id === claim.checkout_id && ours(c, checkout) && checkout.request_id === claim.id && checkout.metadata?.claimId === claim.id;
+  if (!proven || !checkout.subscription || !checkout.customer) {
+    c.notes.push("creem_mismatch");
+    return { state: "pending", statements: [checked] };
+  }
+  const sub = await fetchSubscription(c, checkout.subscription);
+  if (!sub || sub.customer !== checkout.customer) {
+    if (sub) c.notes.push("creem_mismatch");
+    return { state: "pending", statements: [checked] };
+  }
+  return {
+    state: "paid",
+    statements: [
+      checked,
+      ...writeSubscription(c, sub, claim.id),
+      db
+        .prepare("UPDATE claims SET status = 'paid', subscription_id = ?1, customer_id = ?2, paid_at = ?3, expires_at = ?4 WHERE id = ?5 AND status = 'pending'")
+        .bind(sub.id, checkout.customer, c.now, c.now + CLAIM_REDEEM_MS, claim.id),
+    ],
+  };
+}
+
+/** Reconciles a claim with Creem now and stores the answer; Creem unreachable leaves it as it was. */
+export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow["status"]> {
+  try {
+    const { state, statements } = await claimPayment(c, claim);
+    if (statements.length) await c.env.DB.batch(statements);
+    const stored = await c.env.DB.prepare("SELECT status FROM claims WHERE id = ?").bind(claim.id).first<{ status: ClaimRow["status"] }>();
+    return stored?.status ?? state;
+  } catch (error) {
+    if (!(error instanceof CreemError)) throw error;
+    c.notes.push("creem_failed");
+    return claim.status;
+  }
+}
+
+/** Re-reads from Creem the subscriptions last synced before `maxAgeMs` ago (renewals arrive this way without webhooks). */
+export async function resyncStale(c: Ctx, rows: readonly SubscriptionRow[], maxAgeMs: number): Promise<void> {
+  for (const row of rows) {
+    if (c.now - row.synced_at < maxAgeMs) continue;
+    try {
+      const sub = await fetchSubscription(c, row.id);
+      if (sub) await c.env.DB.batch(writeSubscription(c, sub, null));
+    } catch (error) {
+      if (!(error instanceof CreemError)) throw error;
+      c.notes.push("creem_failed");
+    }
+  }
+}
+
+const envelope = z.object({ id: z.string().min(1).max(128), eventType: z.string().min(1).max(64), object: z.record(z.string(), z.unknown()) });
+const refOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);
+
+async function claimBy(c: Ctx, where: string, value: string): Promise<ClaimRow | null> {
+  return c.env.DB.prepare(`SELECT * FROM claims WHERE ${where} = ?`).bind(value).first<ClaimRow>();
+}
+
+/** What an event changes, reconciled from Creem (plan 50 revision 6): its order and its own body don't matter. */
+async function eventStatements(c: Ctx, type: string, object: Record<string, unknown>): Promise<D1PreparedStatement[]> {
+  const db = c.env.DB;
+  if (type === "checkout.completed") {
+    const id = refOf(object.id);
+    const claim = id ? await claimBy(c, "checkout_id", id) : null;
+    return claim ? (await claimPayment(c, claim)).statements : [];
+  }
+  if (type.startsWith("subscription.")) {
+    const id = refOf(object.id);
+    if (!id) return [];
+    const sub = await fetchSubscription(c, id);
+    if (!sub) return [];
+    const linked = await claimBy(c, "subscription_id", id);
+    const named = typeof sub.metadata?.claimId === "string" ? await claimBy(c, "id", sub.metadata.claimId) : null;
+    // a subscription event before checkout.completed: the claim's own checkout decides whether it's paid
+    const pending = named?.status === "pending" ? (await claimPayment(c, named)).statements : [];
+    return [...writeSubscription(c, sub, linked?.id ?? null), ...pending];
+  }
+  if (type === "refund.created" || type === "dispute.created") {
+    const checkoutId = refOf(object.checkout);
+    const claim = checkoutId ? await claimBy(c, "checkout_id", checkoutId) : null;
+    const subId = refOf(object.subscription) ?? claim?.subscription_id ?? null;
+    const statements: D1PreparedStatement[] = [];
+    if (subId) {
+      const sub = await fetchSubscription(c, subId);
+      if (sub) statements.push(...writeSubscription(c, sub, claim?.id ?? null));
+      statements.push(db.prepare("UPDATE subscriptions SET revoked = ?1, eligible_until = 0 WHERE id = ?2").bind(type === "refund.created" ? "refund" : "dispute", subId));
+    }
+    // before redemption the purchase is gone with the money
+    statements.push(
+      db
+        .prepare("UPDATE claims SET status = 'void' WHERE status IN ('pending', 'paid') AND ((?1 IS NOT NULL AND checkout_id = ?1) OR (?2 IS NOT NULL AND subscription_id = ?2))")
+        .bind(checkoutId, subId),
+    );
+    return statements;
+  }
+  return [];
+}
+
+/**
+ * `POST /v1/billing/webhook` (revision 2): the signature over the raw body, the event id marked processed in the same
+ * batch as the state it led to (a failure leaves it unmarked, so Creem's retry redoes it), duplicates a quiet 200.
+ */
+export async function webhook(c: Ctx): Promise<Response> {
+  const raw = new TextDecoder().decode(await readCapped(c.req, 256 * 1024));
+  const signature = (c.req.headers.get("creem-signature") ?? "").trim().toLowerCase();
+  if (!signature || !sameText(await hmacHex(c.env.CREEM_WEBHOOK_SECRET, raw), signature)) {
+    c.notes.push("webhook_forged");
+    throw new Refusal("unauthorized", 401);
+  }
+  let event: z.infer<typeof envelope>;
+  try {
+    const parsed = envelope.safeParse(JSON.parse(raw));
+    if (!parsed.success) throw new Refusal("bad_request", 400);
+    event = parsed.data;
+  } catch (error) {
+    throw error instanceof Refusal ? error : new Refusal("bad_request", 400);
+  }
+  const db = c.env.DB;
+  if (await db.prepare("SELECT 1 FROM webhook_events WHERE id = ?").bind(event.id).first()) {
+    c.notes.push("webhook_duplicate");
+    return json({ ok: true });
+  }
+  let statements: D1PreparedStatement[];
+  try {
+    statements = await eventStatements(c, event.eventType, event.object);
+  } catch (error) {
+    if (!(error instanceof CreemError)) throw error;
+    c.notes.push("creem_failed");
+    throw new Refusal("unavailable", 503);
+  }
+  await db.batch([...statements, db.prepare("INSERT OR IGNORE INTO webhook_events (id, event_type, received_at) VALUES (?, ?, ?)").bind(event.id, event.eventType, c.now)]);
+  return json({ ok: true });
+}

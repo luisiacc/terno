@@ -1,0 +1,28 @@
+/**
+ * Plan 50 §3.7, plan 298 §3: one line per request with the route's pattern, the status, the duration and a random
+ * request id, plus fixed notes. Never a body, an address, an IP, a token or a path's own values: the fields are typed
+ * so nothing else can be passed.
+ */
+export type LogNote =
+  | "config_refused"
+  | "creem_failed"
+  | "creem_mismatch"
+  | "webhook_forged"
+  | "webhook_duplicate"
+  | "upstream_failed"
+  | "upstream_unconfigured"
+  | "usage_missing"
+  | "client_gone"
+  | "internal_error";
+
+export interface RequestLine {
+  rid: string;
+  route: string;
+  status: number;
+  ms: number;
+  notes?: LogNote[];
+}
+
+export function logRequest(line: RequestLine): void {
+  console.log(JSON.stringify(line));
+}

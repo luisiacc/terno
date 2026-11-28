@@ -1,0 +1,93 @@
+import { CODE_TTL_MS, SESSION_TTL_MS, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import { requireInstall, requireSession } from "./auth";
+import type { Ctx } from "./context";
+import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
+import { json, readJson, Refusal } from "./http";
+import { codeMail, languageOf } from "./copy";
+
+const HOUR = 60 * 60_000;
+/** revision 4's limits: tries per code, codes per address an hour (any install), codes per install a day */
+export const CODE_TRIES = 5;
+export const CODES_PER_ADDRESS_HOUR = 5;
+export const CODES_PER_INSTALL_DAY = 20;
+
+/** The code's HMAC binds it to the challenge's install and address under a server secret. */
+const codeHash = (c: Ctx, installId: string, email: string, code: string) => hmacHex(c.env.CODE_HMAC_SECRET, `code\n${installId}\n${email}\n${code}`);
+
+/** When the limit that refused a code lets the next one through. */
+async function retryAt(c: Ctx, email: string, installId: string): Promise<number> {
+  const db = c.env.DB;
+  const recent = async (column: "email" | "install_id", value: string, windowMs: number, limit: number) => {
+    const rows = (await db.prepare(`SELECT created_at FROM email_challenges WHERE ${column} = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?`).bind(value, c.now - windowMs, limit).all<{ created_at: number }>()).results;
+    return rows.length >= limit ? rows[rows.length - 1]!.created_at + windowMs : 0;
+  };
+  const until = Math.max(await recent("email", email, HOUR, CODES_PER_ADDRESS_HOUR), await recent("install_id", installId, 24 * HOUR, CODES_PER_INSTALL_DAY));
+  return until || c.now + HOUR;
+}
+
+/** `POST /v1/auth/code` (install): a 6-digit code to the address, 10 minutes; a new one replaces the install's earlier one. */
+export async function sendCode(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const { email } = await readJson(c.req, codeRequest);
+  const db = c.env.DB;
+  const code = sixDigits();
+  const id = randomId("chl");
+  const expiresAt = c.now + CODE_TTL_MS;
+  // one statement: the limits are checked and the challenge stored together, so parallel requests can't slip past
+  const made = await db
+    .prepare(
+      `INSERT INTO email_challenges (id, email, install_id, code_hash, created_at, expires_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6
+       WHERE (SELECT COUNT(*) FROM email_challenges WHERE email = ?2 AND created_at > ?5 - ?7) < ?8
+         AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?3 AND created_at > ?5 - ?9) < ?10`,
+    )
+    .bind(id, email, installId, await codeHash(c, installId, email, code), c.now, expiresAt, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY)
+    .run();
+  if (made.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
+  await db.prepare("DELETE FROM email_challenges WHERE created_at <= ?").bind(c.now - 24 * HOUR).run();
+  await db.prepare("UPDATE email_challenges SET used_at = ?1 WHERE install_id = ?2 AND email = ?3 AND id != ?4 AND used_at IS NULL").bind(c.now, installId, email, id).run();
+  await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
+  return json({ expiresAt } satisfies CodeSent);
+}
+
+/**
+ * `POST /v1/auth/code/verify` (install): the install's latest open code for the address. Each try is counted before
+ * the code is compared (5 a code), and a right code is used once; then the account (one per address) and a session.
+ */
+export async function verifyCode(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const { email, code } = await readJson(c.req, codeVerifyRequest);
+  const db = c.env.DB;
+  const challenge = await db
+    .prepare("SELECT id, code_hash, expires_at FROM email_challenges WHERE install_id = ? AND email = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
+    .bind(installId, email)
+    .first<{ id: string; code_hash: string; expires_at: number }>();
+  if (!challenge) throw new Refusal("code_invalid", 400);
+  if (challenge.expires_at <= c.now) throw new Refusal("code_expired", 400);
+  const counted = await db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND used_at IS NULL RETURNING attempts").bind(challenge.id, CODE_TRIES).first();
+  if (!counted) throw new Refusal("too_many_tries", 429);
+  if (!sameText(challenge.code_hash, await codeHash(c, installId, email, code))) throw new Refusal("code_invalid", 400);
+  const used = await db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(c.now, challenge.id).run();
+  if (used.meta.changes !== 1) throw new Refusal("code_invalid", 400);
+
+  await db.prepare("INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING").bind(randomId("acct"), email, c.now).run();
+  const account = await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
+  if (!account) throw new Error("account missing after insert");
+  const session = randomToken();
+  await db
+    .prepare("INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(await sha256(session), account.id, installId, c.now, c.now, c.now + SESSION_TTL_MS)
+    .run();
+  return json({ session, accountId: account.id, email } satisfies SessionResponse);
+}
+
+/** `POST /v1/auth/signout` (session): this session ends, and the AI credentials it issued with it. */
+export async function signOut(c: Ctx): Promise<Response> {
+  const session = await requireSession(c);
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?").bind(c.now, session.tokenHash),
+    db.prepare("DELETE FROM ai_credentials WHERE session_hash = ?").bind(session.tokenHash),
+  ]);
+  return json({ ok: true });
+}

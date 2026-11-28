@@ -1,0 +1,4 @@
+# plan 298: the local D1 and the dev secrets (Creem's test key, the signing key, the developer's AI keys) never leave this machine
+.wrangler/
+.dev.vars
+.dev-public-key.json

@@ -1,0 +1,20 @@
+import type { CloudConfig } from "./config";
+
+/** The Worker's bindings and `.dev.vars` (plan 298 §1). */
+export interface Env extends CloudConfig {
+  DB: D1Database;
+  ENVIRONMENT: string;
+  PUBLIC_ORIGIN: string;
+  CREEM_API_KEY: string;
+  CREEM_BASE_URL: string;
+  CREEM_PRODUCT_ID: string;
+  CREEM_WEBHOOK_SECRET: string;
+  /** Ed25519, PKCS#8 base64url */
+  SIGNING_KEY: string;
+  SIGNING_KEY_ID: string;
+  CODE_HMAC_SECRET: string;
+  /** the developer's own upstream keys while this runs locally; a missing one makes that relay path unavailable */
+  ANTHROPIC_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  JEV_API_KEY?: string;
+}
