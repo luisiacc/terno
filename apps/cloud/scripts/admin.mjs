@@ -10,7 +10,8 @@ import { parseArgs } from "node:util";
 
 // one pair of files per running server, by port: --port picks one when several run (a dev and a mock run side by side)
 const dir = new URL("../", import.meta.url);
-const { values } = parseArgs({ options: { port: { type: "string" } } });
+// `pnpm … admin -- --port 8790` passes the "--" through
+const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { port: { type: "string" } } });
 const ports = readdirSync(dir)
   .map((f) => /^\.dev-admin-(\d+)\.json$/.exec(f)?.[1])
   .filter(Boolean);

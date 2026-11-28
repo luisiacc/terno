@@ -34,6 +34,8 @@ const ORIGIN = "https://cloud.staging.terno.app";
 const AI_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"];
 
 const { values } = parseArgs({
+  // `pnpm deploy:staging -- --flag` passes the "--" through
+  args: process.argv.slice(2).filter((a) => a !== "--"),
   options: {
     "creem-key-file": { type: "string" },
     "webhook-secret-file": { type: "string" },
