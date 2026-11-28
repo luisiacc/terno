@@ -85,7 +85,8 @@ export async function signEntitlement(payload: EntitlementPayload, privateKeyPkc
 export async function newSigningKey(): Promise<{ privateKey: string; publicKey: string }> {
   // Ed25519 always makes a pair (the typings' overloads don't know the algorithm's name)
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as unknown as { privateKey: Parameters<typeof crypto.subtle.exportKey>[1]; publicKey: Parameters<typeof crypto.subtle.exportKey>[1] };
-  const privateKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-  const publicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+  // pkcs8 and raw export bytes (Workers' typings also allow a JWK from exportKey)
+  const privateKey = toBase64Url(new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer));
+  const publicKey = toBase64Url(new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer));
   return { privateKey, publicKey };
 }
