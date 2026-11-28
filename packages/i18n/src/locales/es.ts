@@ -1243,7 +1243,7 @@ const es = {
   "firstRun.pro.features": "Lo que hace Pro",
   "firstRun.pro.hint": "Haz clic en una para verla en acción.",
   "firstRun.pro.terms": "Cancela cuando quieras · Pago seguro en tu navegador",
-  "firstRun.pro.free": "Gratis es el cliente de correo completo, para siempre. Su IA funciona con un modelo local o tus propias claves: unos {typical} al mes en llamadas a la API para un buzón típico, {busy} o más para uno con mucho movimiento, en dos facturas. Pro es un solo precio fijo y además archiva el correo nuevo en tus categorías.",
+  "firstRun.pro.free": "Gratis es el cliente de correo completo, para siempre. Su IA funciona con un modelo local o tus propias claves. Pro no necesita configuración y además archiva el correo nuevo en tus categorías.",
   "firstRun.pro.data": "Cómo se tratan tus datos",
   "firstRun.pro.data.sorts": "Pro ordena tu correo a medida que llega, una vez que activas Pro.",
   "firstRun.pro.data.relay": "Solo se envía el texto que una función necesita de una conversación. El relé de Terno lo pasa sin guardar nada, y las condiciones de la API de Anthropic y OpenAI dicen que no entrenan sus modelos con él.",

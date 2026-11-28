@@ -71,16 +71,13 @@ export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
       )}
       <p className="mt-2 text-center text-xs text-muted-foreground">{t("firstRun.pro.terms")}</p>
       <div className="hairline-t mt-3 grid justify-items-start gap-1.5 pt-2.5 text-xs text-muted-foreground">
-        {/* the owner's review (2026-11-28): your own keys, honestly: what they cost and what only Pro does */}
-        <p data-testid="first-run-pro-free">{t("firstRun.pro.free", { typical: proPrice(OWN_KEYS.typical), busy: proPrice(OWN_KEYS.busy) })}</p>
+        {/* the owner (2026-11-28): own keys are named, never priced against Pro */}
+        <p data-testid="first-run-pro-free">{t("firstRun.pro.free")}</p>
         <ProData />
       </div>
     </div>
   );
 }
-
-/** Plan 85 decision 13's estimate of a month's API calls on Pro's routing, at list prices (a typical inbox; a heavy one is about $17). */
-const OWN_KEYS = { typical: { amount: 5, currency: "USD" }, busy: { amount: 15, currency: "USD" } } as const;
 
 /**
  * Where a Pro user's mail goes, on request rather than as fine print: who reads it for which feature (plan 168's routing,
