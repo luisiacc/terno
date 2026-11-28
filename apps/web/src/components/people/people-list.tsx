@@ -307,7 +307,7 @@ function PeopleList({ wide }: { wide: boolean }) {
  * A section's heading: its title in the list's section type, its count in BoardUI's neutral badge (What matters' own);
  * Everyone says its order.
  */
-function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
+export function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
   return (
     <h2 data-testid="people-heading" data-kind={row.id} className="flex items-baseline gap-2 px-3 pt-5 pb-1.5 text-base font-semibold text-foreground">
       {t(row.id === "open" ? "people.section.open" : "people.section.everyone")}
@@ -324,7 +324,7 @@ function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
  * A person: their face and name, when, and under it what's most pressing between you (and how many more), or their
  * address. `data-morph` names the row for an act's morph: it moves (from Open to Everyone) in the same change as the page.
  */
-const PersonRow = memo(function PersonRow({ row, selected, tabbable, query, lastEmail }: { row: Extract<PeopleRow, { kind: "person" }>; selected: boolean; /** the rows' one Tab stop */ tabbable: boolean; /** a search's words: what they matched is marked */ query: string; /** nothing open: their last conversation's date, as their page says it (once read) */ lastEmail: number | undefined }) {
+export const PersonRow = memo(function PersonRow({ row, selected, tabbable, query, lastEmail }: { row: Extract<PeopleRow, { kind: "person" }>; selected: boolean; /** the rows' one Tab stop */ tabbable: boolean; /** a search's words: what they matched is marked */ query: string; /** nothing open: their last conversation's date, as their page says it (once read) */ lastEmail: number | undefined }) {
   renderProbe("PeopleRow");
   // what's open now leads; something put off with Later only when that's all there is
   // a search hit found by its address (a domain, say) shows that address, marked: it's why the row is here
