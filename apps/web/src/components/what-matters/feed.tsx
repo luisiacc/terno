@@ -118,6 +118,13 @@ const senderOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: Tod
   task?.kind === "promise" && task.person ? task.person.name : entry?.from ? entry.from.name || entry.from.email : thread.fromName || thread.fromEmail;
 
 /**
+ * Who an item is about, said to a screen reader and in its title (the tile shows their face): whom a promise of yours was
+ * made to, else `senderOf`'s.
+ */
+export const itemWho = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): string =>
+  task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : senderOf(thread, task, entry);
+
+/**
  * Whose face leads an item's second line (the owner, 2026-11-18): the one it names, `senderOf`'s. Their icon as the list
  * shows it (plan 22: never on spam). Plan 158's `person` (their photo or initials, never their company's logo): the one you
  * promised something to is a person; another sender is one when the list knows it of the conversation's sender.
@@ -439,9 +446,8 @@ function OpenItem({ row, thread, open, cursor }: { row: FeedRow; thread: ThreadS
   const sentence = useMemo(() => (entry ? todaySentence(entry) : thread.subject || t("common.noSubject")), [entry, thread.subject]);
   // its weight by its group (plan 210: Missed and Today's dated items strong, a day ahead quiet), in the list's words
   const when = useMemo(() => (entry ? todayWhen(entry, Date.now(), group, ahead) : { text: listDate(thread.lastDate), tone: "none" as const }), [entry, group, ahead, thread.lastDate]);
-  const sender = senderOf(thread, task, entry);
   // who (whom a promise of yours was made to), said to a screen reader and in the title: the tile shows their face
-  const who = task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : sender;
+  const who = itemWho(thread, task, entry);
   return <Item row={row} sentence={sentence} also={task?.also} meta={who} when={when.text} tone={when.tone} task={task} open={open} cursor={cursor} later={ahead} face={faceOf(thread, task, entry)} />;
 }
 

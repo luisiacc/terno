@@ -1,6 +1,6 @@
 import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
-import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
+import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
@@ -239,9 +239,22 @@ type Debtor = { name: string; email: string };
 function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): RowOwed {
   const followupsList = useApp((s) => s.followups);
   const owed = useFollowups((s) => s.byThread.get(thread.id));
-  const shows = !!owed && (followupsList || (reminderTop && owed.some((r) => r.inboxState === "onTop")));
+  return owedOf(owed, { list: followupsList, onTop: reminderTop });
+}
+
+/** The rows that speak for a row: all of them in Follow-ups (`list`), on the Inbox's top (`onTop`) what put it there. */
+function speakingRows(owed: readonly FollowupRow[] | undefined, list: boolean, onTop = false): FollowupRow[] | undefined {
+  const shows = !!owed && (list || (onTop && owed.some((r) => r.inboxState === "onTop")));
   // plan 280 (the code review): on the top, the row that put it there speaks for it, never a quiet one beside it
-  const speaking = shows ? lineRows(owed, !followupsList) : undefined;
+  return shows ? lineRows(owed, !list) : undefined;
+}
+
+/**
+ * What a conversation's follow-ups make its row say (plan 297: the setup step's sample rows say it too). `offered`: the
+ * follow-ups are on, which the live row asks the app.
+ */
+export function owedOf(owed: readonly FollowupRow[] | undefined, { list, onTop, offered }: { list: boolean; onTop?: boolean; offered?: boolean }): RowOwed {
+  const speaking = speakingRows(owed, list, onTop);
   const lead = speaking ? mostUrgent(speaking) : undefined;
   // plan 280 (the QA panel): a promise of theirs says the day it was promised for, never the moment it's late, as a date
   // ("Nov 16": the second round read "Mon" beside "Nov 9" as last Monday), what it is on hover ("Was due Monday"); one
@@ -249,20 +262,25 @@ function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): RowO
   // takes the owed ink only once it's late for certain (`owedLate`)
   const theirs = lead?.kind === "theirs";
   const day = theirs && lead.dueDay && lead.firm !== false ? localDay(lead.dueDay) : null;
-  return { line: speaking ? rowLine(speaking) : null, dueAt: theirs ? (day ? day.getTime() : null) : (lead?.dueAt ?? null), dayOnly: theirs, noDay: theirs && !day, quietLine: theirs && !owedLate(lead), said: theirs && day ? followupWhen(lead) : null };
+  return { line: speaking ? rowLine(speaking, Date.now(), offered) : null, dueAt: theirs ? (day ? day.getTime() : null) : (lead?.dueAt ?? null), dayOnly: theirs, noDay: theirs && !day, quietLine: theirs && !owedLate(lead), said: theirs && day ? followupWhen(lead) : null };
 }
 
 /**
  * Plan 280 (the QA panel): a row a promise of theirs speaks for shows who owes it, by name and picture: a conversation's
- * last sender is often you ("Margaret O'Neill · Maeve promised to send you…"). One string, so nothing else re-renders a row.
+ * last sender is often you ("Margaret O'Neill · Maeve promised to send you…").
  */
+export function debtorOf(owed: readonly FollowupRow[] | undefined, { list, onTop }: { list: boolean; onTop?: boolean }): Debtor | null {
+  const speaking = speakingRows(owed, list, onTop);
+  const lead = speaking ? mostUrgent(speaking) : undefined;
+  return lead?.kind === "theirs" && lead.personEmail ? { email: lead.personEmail, name: lead.personName || lead.personEmail.split("@")[0]! } : null;
+}
+
+/** `debtorOf`, read as one string, so nothing else re-renders a row. */
 function useDebtor(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): Debtor | null {
   const followupsList = useApp((s) => s.followups);
   const key = useFollowups((s) => {
-    const owed = s.byThread.get(thread.id);
-    if (!owed || !(followupsList || (reminderTop && owed.some((r) => r.inboxState === "onTop")))) return null;
-    const lead = mostUrgent(lineRows(owed, !followupsList));
-    return lead?.kind === "theirs" && lead.personEmail ? `${lead.personEmail}\n${lead.personName || lead.personEmail.split("@")[0]}` : null;
+    const debtor = debtorOf(s.byThread.get(thread.id), { list: followupsList, onTop: reminderTop });
+    return debtor ? `${debtor.email}\n${debtor.name}` : null;
   });
   if (key === null) return null;
   const [email = "", name = ""] = key.split("\n");
