@@ -56,22 +56,38 @@ const sourceLine = (source: AskSourceRef) => t("ask.source.from", { from: source
  * the field's wash; hover or focus names the source, the source row chosen with ↑↓ lights its number here, and a click
  * shows the message in Ask (`ask-peek.ts`).
  */
-export function AnswerText({ text, sources, queries, chosen = null, unlinked = false, conversationId, open, views: own }: {
+export function AnswerText({ conversationId, views: own, ...answer }: Omit<AnswerProps, "views" | "visited"> & {
+  /** plan 165: whose sources these are, for what's been read */
+  conversationId: number | null;
+  /** the pinned answer's own copy of where its sources were, under what Ask knows now */
+  views?: Readonly<Record<number, AskSourceView>>;
+}) {
+  const live = useAsk((s) => s.sources);
+  const views = own ? { ...own, ...live } : live;
+  return <AnswerTextView {...answer} views={views} conversationId={conversationId} />;
+}
+
+interface AnswerProps {
   text: string;
   sources: readonly AskSourceRef[];
   queries: readonly AskPlanQuery[];
   chosen?: number | null;
   /** unlinked claims are marked (never in a stopped answer) */
   unlinked?: boolean;
-  /** plan 165: whose sources these are, for what's been read */
-  conversationId: number | null;
   /** plan 165: what a citation does (the pinned answer opens the reader); else it shows the message in Ask */
   open?: (source: AskSourceRef, n: number) => void;
-  /** the pinned answer's own copy of where its sources were, under what Ask knows now */
-  views?: Readonly<Record<number, AskSourceView>>;
-}) {
-  const live = useAsk((s) => s.sources);
-  const views = own ? { ...own, ...live } : live;
+  /** where each source is now (a gone one's citation is its number alone) */
+  views: Readonly<Record<number, AskSourceView>>;
+  /**
+   * The sources already read (plan 297: the setup step's sample answer, which reads no store). Without it each citation
+   * reads its own from Ask, by `conversationId`, so a source read draws its citation again and nothing else.
+   */
+  visited?: ReadonlySet<number>;
+  conversationId?: number | null;
+}
+
+/** An answer from props alone (`AnswerText` reads where its sources are from Ask); given `visited`, its citations read nothing either. */
+export function AnswerTextView({ text, sources, queries, chosen = null, unlinked = false, open, views, visited, conversationId = null }: AnswerProps) {
   // plan 162 (after ai162-r05, Codex review): a citation's preview stays inside Ask's dialog, at either edge (plan 165:
   // or the pinned answer's card)
   const [panel, setPanel] = useState<Element | null>(null);
@@ -79,7 +95,8 @@ export function AnswerText({ text, sources, queries, chosen = null, unlinked = f
   const marker = (n: number, key: number) => {
     const source = sources[n - 1];
     if (!source || views[source.messageId]?.state === "gone") return <span key={key}>[{n}]</span>;
-    return <Citation key={key} source={source} n={n} lit={chosen === source.messageId} conversationId={conversationId} panel={panel} onOpen={() => (open ? open(source, n) : void showSource(source, n, queries))} />;
+    const cite = { source, n, lit: chosen === source.messageId, panel, onOpen: () => (open ? open(source, n) : void showSource(source, n, queries)) };
+    return visited ? <CitationView key={key} {...cite} visited={visited.has(source.messageId)} /> : <Citation key={key} {...cite} conversationId={conversationId} />;
   };
   // plan 162 (after ai162-r03): a claim with no citation is marked where it is. After ai162-r05: in the ink, as every
   // claim, followed by a mark that says it in words, "no source", where a citation would be (grey alone asked the reader
@@ -117,9 +134,22 @@ export function AnswerText({ text, sources, queries, chosen = null, unlinked = f
   );
 }
 
+interface CiteProps {
+  source: AskSourceRef;
+  n: number;
+  lit: boolean;
+  /** what its preview keeps inside */
+  panel: Element | null;
+  onOpen: () => void;
+}
+
+/** A live citation: whether its source has been read, from Ask. */
+function Citation({ conversationId, ...cite }: CiteProps & { conversationId: number | null }) {
+  return <CitationView {...cite} visited={useVisited(conversationId, cite.source.messageId)} />;
+}
+
 /** One citation: the number on its word, a button to its source; a source already read says so to screen readers (plan 165). */
-function Citation({ source, n, lit, conversationId, panel, onOpen }: { source: AskSourceRef; n: number; lit: boolean; conversationId: number | null; panel: Element | null; onOpen: () => void }) {
-  const visited = useVisited(conversationId, source.messageId);
+export function CitationView({ source, n, lit, visited, panel, onOpen }: CiteProps & { visited: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger

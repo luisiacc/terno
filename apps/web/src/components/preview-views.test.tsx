@@ -3,7 +3,7 @@
  * Plan 297: the props-only views the setup step draws its examples with. Each renders from its props alone, the stores
  * left empty, and asks the backend nothing.
  */
-import type { FollowupRow, MessageDetail, ThreadSummary } from "@terno/core";
+import type { AskSourceRef, FollowupRow, MessageDetail, ThreadSummary } from "@terno/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +21,8 @@ const { SummaryCardView } = await import("./thread-summary");
 const { ReplyReadyView } = await import("./reply-ready");
 const { FollowupCardView } = await import("./thread-followups");
 const { ThreadRowView } = await import("./thread-row");
+const { AnswerTextView } = await import("./ask-page");
+const { SourceButtonView } = await import("./pinned-ask");
 const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
@@ -159,5 +161,30 @@ describe("the follow-up card and a row's owed line", () => {
     expect(host.querySelector("[data-testid=row-from]")!.textContent).toBe("Jonas Weber");
     expect(host.querySelector("[data-testid=row-snippet]")!.textContent).toBe("Jonas promised to send the signed quote");
     expect(host.querySelector("[data-testid=row-date]")!.textContent).toBe("");
+  });
+});
+
+describe("Ask's answer and its sources", () => {
+  const source = (messageId: number, subject: string): AskSourceRef => ({ messageId, threadId: messageId, accountId: 1, fromName: "Lumio Energy", fromEmail: "bills@lumio.example", subject, date: Date.now() - 60 * 24 * HOUR });
+  const sources = [source(-71, "Your December statement"), source(-72, "Your January statement")];
+
+  it("draws the answer with its citations, a read one said so, and a source row", async () => {
+    await draw(
+      <>
+        <AnswerTextView text="€419.90 over the winter: €198.10 in December [1] and €221.80 in January [2]." sources={sources} queries={[]} views={{}} visited={new Set([-72])} />
+        <SourceButtonView source={sources[0]!} n={1} view="ok" visited={false} />
+      </>,
+    );
+    expect(host.querySelector("[data-testid=ask-answer]")!.textContent).toContain("€198.10 in December");
+    const cites = [...host.querySelectorAll<HTMLElement>("[data-testid=ask-citation]")];
+    expect(cites.map((c) => c.textContent)).toEqual(["1", "2"]);
+    expect(cites.map((c) => c.dataset.visited)).toEqual([undefined, "true"]);
+    expect(host.querySelector("[data-testid=pinned-ask-source]")!.textContent).toContain("Your December statement");
+  });
+
+  it("a gone source's citation is its number alone", async () => {
+    await draw(<AnswerTextView text="It was €198.10 [1]." sources={sources} queries={[]} views={{ [-71]: { state: "gone" } }} visited={new Set()} />);
+    expect(host.querySelector("[data-testid=ask-citation]")).toBeNull();
+    expect(text()).toContain("[1]");
   });
 });
