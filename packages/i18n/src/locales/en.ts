@@ -3148,6 +3148,13 @@ It contains none of your mail, contacts, settings or keys.
   "errors.ai.serverUrlMissing": "Enter the server URL in Settings → AI.",
   "errors.ai.devSwitchOff": "Dev mode's Pro AI is off. Turn it on in Settings → Dev mode.",
   "errors.ai.devKeyFromEnv": "Dev mode's Pro AI is using the environment's keys. Turn it off to save a key here.",
+  // plan 298: Terno AI (Pro's managed AI) through Terno's relay
+  "errors.ai.managed.paused": "Terno AI is paused for this account until {date}. Your mail is fine; AI features resume then.",
+  "errors.ai.managed.refused": "Terno AI couldn’t confirm your Pro. Check your plan in Settings → My Account.",
+  "errors.ai.managed.unreachable": "Couldn’t reach Terno AI. Check your connection; AI features try again on their own.",
+  "errors.ai.managed.signIn": "Sign in to your Terno account again in Settings → My Account to use Terno AI.",
+  "errors.ai.managed.needsYes": "Terno AI is ready. Turn it on in Settings → My Account to use AI features.",
+  "errors.ai.managed.providersLocked": "AI runs on Terno AI with Pro, so providers and keys can’t be changed now. They come back as you left them if Pro ends.",
   "errors.ai.keyMissing": "Save your {provider} API key in Settings → AI.",
   "errors.ai.keyBoundElsewhere": "Your API key was saved for {bound}. To use it with {origin}, confirm it or save another one in Settings → AI.",
   "errors.ai.keyRejected": "{provider} rejected the API key.",

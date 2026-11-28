@@ -66,10 +66,14 @@ function policyError(chain: unknown[]): AiError | null {
   return policy ? new AiError(messageOf(policy), "blocked") : null;
 }
 
+/** Our own fetch's verdict, wrapped by the SDK as a failed connection: Terno AI's relay paused or refused (plan 298). */
+const ownVerdict = (chain: unknown[]): AiError | undefined => chain.find((e): e is AiError => e instanceof AiError);
+
 /** Errors from a plain fetch (native discovery endpoints). */
 export function mapNetworkError(error: unknown, info: ErrorInfo): AiError {
-  if (error instanceof AiError) return error;
   const chain = causes(error);
+  const own = ownVerdict(chain);
+  if (own) return own;
   const name = (error as { name?: string })?.name;
   if (name === "AbortError") return new AiError(L("errors.ai.cancelled"), "cancelled");
   if (name === "TimeoutError") return new AiError(L("errors.ai.timeout", { provider: info.label }), "timeout");
@@ -77,8 +81,9 @@ export function mapNetworkError(error: unknown, info: ErrorInfo): AiError {
 }
 
 export function mapSdkError(error: unknown, sdk: SdkErrors, info: ErrorInfo): AiError {
-  if (error instanceof AiError) return error;
   const chain = causes(error);
+  const own = ownVerdict(chain);
+  if (own) return own;
   const blocked = policyError(chain);
   if (blocked) return blocked;
   if (error instanceof sdk.APIUserAbortError) return new AiError(L("errors.ai.cancelled"), "cancelled");
