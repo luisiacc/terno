@@ -313,3 +313,69 @@ test.describe("first-run setup", () => {
     await axeBothModes(page, "[data-testid=first-run]");
   });
 });
+
+/** Plan 297: Pro's offer, the setup's last step where the build sells Pro, once the account is in. */
+async function toPro(page: Page) {
+  await open(page);
+  await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
+  await page.getByTestId("first-run-continue").click();
+  await page.getByTestId("first-run-continue").click();
+  await expect(step(page)).toHaveAttribute("data-step", "account");
+  // the account form has no Continue: the step moves on once the account is in
+  await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
+  await imapForm(step(page));
+  await page.getByTestId("imap-email").fill("ana@icloud.com");
+  await page.getByTestId("imap-password").fill("app-password");
+  await page.getByTestId("imap-submit").click();
+  // the account's arrival (no longer a fresh install) doesn't take the setup down before its last step
+  await expect(step(page)).toHaveAttribute("data-step", "pro");
+}
+
+test.describe("first-run setup: Pro's offer", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
+
+  test("after the account: six examples to click through; a reload comes back to it; Continue with Free ends it, and the sidebar offers Pro after", async ({ app: page, server }) => {
+    await toPro(page);
+    const pro = page.getByTestId("first-run-pro-preview");
+    await expect(page.getByTestId("first-run-pro-hint")).toHaveText("Click one to see it at work.");
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(step(page)).toContainText("Cancel anytime.");
+    // no way back to a finished form, no Skip: Get Pro, or Continue with Free
+    await expect(page.getByTestId("first-run-back")).toHaveCount(0);
+    await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
+    // the first example shows until another is picked; each is drawn by the app's own components, in sample mail
+    await expect(page.getByTestId("first-run-pro-whatMatters")).toHaveAttribute("aria-checked", "true");
+    await expect(pro).toHaveAttribute("data-feature", "whatMatters");
+    await expect(pro.getByTestId("wm-item").first()).toBeVisible();
+    for (const [feature, text] of [["people", "Sara Lindqvist"], ["summary", "Halden renewal"], ["reply", "Book the six"], ["followups", "Jonas Weber"], ["ask", "€612.40"]] as const) {
+      await page.getByTestId(`first-run-pro-${feature}`).click();
+      await expect(pro).toHaveAttribute("data-feature", feature);
+      await expect(pro).toContainText(text);
+    }
+    // arrows move between them, as any radio group
+    await page.keyboard.press("ArrowUp");
+    await expect(pro).toHaveAttribute("data-feature", "followups");
+    // the preview is a picture: nothing in it takes focus or is read out
+    await expect(pro.locator("xpath=ancestor-or-self::*[@inert]")).not.toHaveCount(0);
+    await axeBothModes(page, "[data-testid=first-run]");
+    // while the setup offers it, the sidebar doesn't too
+    await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+
+    await page.reload();
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await page.getByTestId("first-run-free").click();
+    await expect(step(page)).toHaveCount(0);
+    expect(server.opened).toEqual([]);
+    await expect(page.getByTestId("pro-offer")).toBeVisible();
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await expect(step(page)).toHaveCount(0);
+  });
+
+  test("Get Pro opens the checkout in the browser and ends the setup", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    await expect(step(page)).toHaveCount(0);
+    expect(server.opened).toEqual(["https://checkout.creem.io/p/terno-e2e"]);
+  });
+});

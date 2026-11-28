@@ -286,7 +286,7 @@ export function FirstRun() {
           <div className="flex shrink-0 items-center justify-between px-6 pt-6">
             {/* decorative: the title names the step */}
             <TernoMark className="size-6 text-foreground" data-testid="first-run-mark" />
-            <div className="flex items-center gap-1" aria-hidden>
+            <div className="flex items-center gap-1" aria-hidden data-testid="first-run-dots">
               {STEPS.map((s, i) => (
                 <span key={s} className={cn("h-1.5 rounded-full transition-[width,background-color] duration-base ease-motion", i === index ? "w-4 bg-foreground" : "w-1.5 bg-muted-foreground/40")} />
               ))}

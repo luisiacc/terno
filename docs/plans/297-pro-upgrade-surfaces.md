@@ -110,7 +110,7 @@ The owner:
 >
 > now, the examples need to use our ui and look like our ui, i saw there was some padding lacking on some of the examples cards
 
-**Layout: round two's concept A, with six pains.** The left column lists six rows, each a pain in bold and its fix under it, as a radio group (arrow keys move, the chosen one is pressed). The right pane shows the chosen feature large: a label, a headline that says the pain, one line, then the feature drawn by **Terno's own components** with sample data, and two or three short notes beside it. It opens on the first row; nothing advances by itself. Under the rows: **Get Pro · $15 a month**, "No trial. You pay today, in your browser. Cancel anytime.", the Free-with-your-own-key line and the privacy line. Footer: **Continue with Free** where Continue sat (Skip setup and Back don't show on this step, rev. 2).
+**Layout: round two's concept A, with six pains.** A quiet line, "Click one to see it at work.", sits over the rows (the owner: so they read as something to click, not a list). The left column lists six rows, each a pain in bold and its fix under it, as a radio group (arrow keys move, the chosen one is pressed). The right pane shows the chosen feature large: a label, a headline that says the pain, one line, then the feature drawn by **Terno's own components** with sample data, and two or three short notes beside it. It opens on the first row; nothing advances by itself. Under the rows: **Get Pro · $15 a month**, "No trial. You pay today, in your browser. Cancel anytime.", the Free-with-your-own-key line and the privacy line. Footer: **Continue with Free** where Continue sat (Skip setup and Back don't show on this step, rev. 2).
 
 | # | Pain (bold) | Fix | Drawn with |
 |---|---|---|---|
@@ -119,7 +119,7 @@ The owner:
 | 3 | 24 messages to read before you can act. | A summary says where it stands and what's yours. | the summary card |
 | 4 | Every reply starts from a blank page. | Reply ready has a draft waiting, in your voice. | the Reply ready card |
 | 5 | Promises get made, then forgotten. | Follow-ups keep yours and theirs until they're done. | the follow-up cards and rows |
-| 6 | It's in your email somewhere. | Ask your mail finds it and answers, with the emails it came from. | Ask's `AnswerText` and the question field's look |
+| 6 | It's in your email somewhere. | Ask your mail answers, citing the emails. | Ask's `AnswerText` and the question field's look |
 
 **Ask's example.** Pain: "You know it's in your email. Search finds 30 messages and you still add it up." Question: "How much did we pay Lumio Energy last winter?" Answer: "€612.40 from December to February: €198.10 in December [1], €221.80 in January [2] and €192.50 in February [3]." The three citations are Lumio's statements, each opening its message in the real app. It shows what search can't: an answer put together from several emails.
 

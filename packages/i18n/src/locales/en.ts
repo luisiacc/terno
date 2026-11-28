@@ -1245,7 +1245,7 @@ const en = {
   "firstRun.pro.5.note3.title": "No answer? It comes back",
   "firstRun.pro.5.note3.body": "Elif hasn’t replied in four days. If she stays quiet, it returns to your Inbox.",
   "firstRun.pro.6.pain": "It’s in your email somewhere.",
-  "firstRun.pro.6.fix": "<b>Ask your mail</b> finds it and answers, with the emails it came from.",
+  "firstRun.pro.6.fix": "<b>Ask your mail</b> answers, citing the emails.",
   "firstRun.pro.6.label": "Ask your mail",
   "firstRun.pro.6.headline": "You know it’s in there. Search finds 30 emails.",
   "firstRun.pro.6.line": "Ask in plain words. Terno reads the emails that match and answers, citing each one.",
