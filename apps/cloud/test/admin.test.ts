@@ -312,6 +312,17 @@ describe("plan 301: the pages", () => {
     expect(await (await get("/admin?q=%25", cookie)).text()).toContain("Nothing matches");
   });
 
+  it("a paid purchase nobody redeemed shows its Creem ids, and Creem's customer id finds it", async () => {
+    const ins = await install(h);
+    const purchase = await buy(h, ins);
+    const sub = h.creem.pay(purchase.checkoutId, { customer: "cust_match_me" });
+    await h.post("/v1/claims/status", { claimId: purchase.claimId, claimSecret: purchase.claimSecret }, ins.auth);
+    const overview = await (await get("/admin", cookie)).text();
+    for (const id of ["cust_match_me", sub.id, purchase.checkoutId]) expect(overview).toContain(id);
+    expect((await get("/admin?q=cust_match_me", cookie)).headers.get("location")).toBe(`/admin/claim?id=${purchase.claimId}`);
+    expect(await (await get(`/admin/claim?id=${purchase.claimId}`, cookie)).text()).toContain("cust_match_me");
+  });
+
   it("the log lists every action with its account", async () => {
     const page = await (await get("/admin/log", cookie)).text();
     expect(page).toContain("Gave Pro");

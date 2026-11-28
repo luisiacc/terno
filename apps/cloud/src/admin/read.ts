@@ -103,6 +103,9 @@ export async function search(db: D1Database, raw: string): Promise<Found> {
   if (account) return { go: `account:${account.id}` };
   const claim = await one("SELECT id FROM claims WHERE id = ? OR checkout_id = ?1");
   if (claim) return { go: `claim:${claim.id}` };
+  // a customer with a purchase nobody redeemed: that purchase (Creem's dashboard finds customers by the payer's email)
+  const unredeemed = await one("SELECT id FROM claims WHERE customer_id = ? AND account_id IS NULL ORDER BY paid_at DESC LIMIT 1");
+  if (unredeemed) return { go: `claim:${unredeemed.id}` };
   const sub = await one("SELECT account_id, claim_id FROM subscriptions WHERE id = ? OR customer_id = ?1 ORDER BY account_id IS NULL LIMIT 1");
   if (sub?.account_id) return { go: `account:${sub.account_id}` };
   if (sub?.claim_id) return { go: `claim:${sub.claim_id}` };
