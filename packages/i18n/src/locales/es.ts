@@ -718,7 +718,6 @@ const es = {
   "pro.plan.pro.hint": "Terno AI está activa: sin claves, sin facturas por uso.",
   "pro.plan.simulated": "Pro, simulado",
   "pro.plan.simulated.hint": "La IA Pro del modo de desarrollo está activa, así que Terno funciona como lo hará Pro.",
-  "pro.plan.needsOwner": "Conecta una cuenta primero. Tu primera cuenta será tu cuenta de Terno, a la que se factura Pro.",
   "errors.pro.unavailable": "Ahora no se puede comprar Pro aquí. Tu plan no ha cambiado.",
   "errors.pro.openFailed": "Terno no pudo abrir el pago en tu navegador. Inténtalo de nuevo.",
   "errors.pro.needsDesktop": "Por ahora, comprar Pro necesita la app de escritorio.",
@@ -2945,6 +2944,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "menu.exportDiagnostics": "Exportar diagnóstico…",
   "menu.showLogs": "Mostrar registros",
   "menu.sendFeedback": "Enviar comentarios…",
+  "menu.showSetup": "Mostrar la configuración inicial",
 
   // ── desktop (dialogs, save panels)
   // @desktop

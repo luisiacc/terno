@@ -11,6 +11,7 @@ import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
 import { chooseOpenThread, getApp, markSelectionIntent, navigate, setApp } from "~/state/app";
+import { previewSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
 import { loadMore, useList } from "~/state/list";
 import { useThreads } from "~/state/threads";
@@ -461,6 +462,11 @@ export function installKeyboard(): () => void {
     if (command === "tips.reset") return showTipsAgain();
     // Help → Keyboard Shortcuts: as `?`, only over nothing (Settings may hold an edit it would close; Codex code review #1)
     if (command === "help.shortcuts") return void (getApp().dialog === null && setApp({ dialog: "shortcuts" }));
+    // Help → Show Setup Again… (plan 297, a local build only): over whatever dialog is open
+    if (command === "setup.show") {
+      setApp({ dialog: null });
+      return previewSetup();
+    }
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)

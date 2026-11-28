@@ -160,3 +160,17 @@ Not taken, with the reason:
 - **#10, focus when another window dismisses the box.** It needs focus on the box in a window that isn't in front; too rare to build for.
 - **#11, the box opening My Account.** The owner picked box B, whose action is "Get Pro · $15 a month": the price is in the action, and the checkout page states the terms. Revision 11's "opens My Account" is replaced by the owner's pick.
 - **#12, "Pro isn't available in this build" in My Account.** In a release build before launch that sentence would only puzzle; My Account shows the Free plan alone. Revision 7's line is dropped.
+
+## The offer before the account, and Help → Show Setup Again (2026-11-28)
+
+The owner:
+
+> i need a way to trigger the setup screen that starts with appeareane and ends with the pro offer, put it on he app menu inside Help, have an option to trigger it so i can just see it, only in local mode
+
+> instead of having it shown when they first connect the account, lets have it on the setup step instead, then we reconcile the plan when they connect the first account
+
+1. **The order is layout → look → Pro's offer → account.** The offer is a setup step like the others: Back goes to the look, Continue with Free (where Continue sits) and Get Pro both go on to the account, which ends the setup. Get Pro opens the checkout and moves on; a refusal stays on the offer with its reason under the button. This replaces revision 2 (Pro only after a connected account) and revision 1's reload-on-`pro` mount rule: the install is still fresh on the offer's step.
+2. **No Terno account is needed to buy.** `proOfferEligible` drops `hasOwner` (revision 9), `plan.checkout` with it, and My Account's "connect an account first" note goes. **Reconciling is plan 50's:** the checkout carries this install's id, never an address, and the Worker binds the subscription to the Terno account the install creates when its first account connects (an owner change later moves it with plan 50's owner rules). Until plan 50, nothing is bought for real (revision 3).
+3. **Help → Show Setup Again** (en "Show Setup Again", es "Mostrar la configuración inicial"), on a local build only (main's `devMode`, the same switch as Dev mode): a menu command `setup.show` the preload lets through, which the renderer answers by closing any dialog and showing the setup as a **preview**: layout, look, then Pro's offer whatever this build sells (its price from plan 85's $15 when the build has no offer), no account step (the mailbox has its accounts). A preview saves nothing: the setup's stored place stays as it was, another window's setup doesn't move it, and its end (Continue with Free, Skip, Esc) puts the setup back where it was. Get Pro in a preview behaves as it does anywhere (a refusal says why).
+
+Tests: the menu (`menu.test.ts`: the item only on a local build, sending `setup.show`), the keyboard's command (`keyboard.test.ts`: a preview over any dialog), the preview's store (`lib/first-run.test.ts`: nothing saved, the end restores, other windows don't move it), and `first-run.spec.ts`'s Pro tests in the new order (Back, Continue with Free and Get Pro go on to the account; the detour while connecting ends the setup; another window's step and end reach this one). The baselines show the offer as the third of four steps.

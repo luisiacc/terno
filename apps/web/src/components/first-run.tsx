@@ -11,9 +11,9 @@ import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getApp, useApp } from "~/state/app";
-import { SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
-import { checkout, offerEligible } from "~/lib/pro-offer";
+import { useApp } from "~/state/app";
+import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
+import { checkout } from "~/lib/pro-offer";
 import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
 import { ProPreview } from "./first-run-pro-preview";
 import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/appearance";
@@ -77,6 +77,8 @@ export function FirstRun() {
   const [draft, setDraft] = useState(() => kept.draft);
   /** a connection in flight: Back, Skip and Esc wait for it */
   const busy = useSetup((s) => s.busy);
+  /** Help → Show Setup Again… on a local build: the steps to look at, nothing saved */
+  const preview = useSetup((s) => s.preview);
   const wide = useWide();
   const setBusy = (b: boolean) => useSetup.setState({ busy: b });
   /** plan 297: the Pro step's example in view (the first until another is picked; nothing moves by itself) */
@@ -96,9 +98,9 @@ export function FirstRun() {
     useSetup.setState({ open: true });
   }, []);
 
-  // a reload on the offer's step when the offer no longer applies (Pro bought, a build without it): the setup is over
+  // a reload on the offer's step when the build no longer sells Pro: on to the account (a preview shows it anyway)
   useEffect(() => {
-    if (step === "pro" && !offerEligible(getApp())) done();
+    if (step === "pro" && !preview && !sells) moveSetup("account");
   });
 
   // a new step is announced by its heading (focused without a ring: it isn't Tab's)
@@ -111,7 +113,7 @@ export function FirstRun() {
     if (step === "look") document.querySelector("[data-testid=first-run-palettes] [aria-checked=true]")?.scrollIntoView({ block: "nearest" });
   }, [step, settings?.theme, settings?.design]);
 
-  const STEPS: readonly Step[] = sells ? SETUP_STEPS : SETUP_STEPS.filter((s) => s !== "pro");
+  const STEPS: readonly Step[] = preview ? PREVIEW_STEPS : sells ? SETUP_STEPS : SETUP_STEPS.filter((s) => s !== "pro");
 
   // (it stays mounted while it closes: the store lets go of it when the dialog has finished closing)
   function done() {
@@ -127,17 +129,19 @@ export function FirstRun() {
     setForward(STEPS.indexOf(next) > STEPS.indexOf(step));
     moveSetup(next);
   };
-  /** rev. 2: the account is in, so the offer comes next where it applies (the form, password and all, is finished) */
-  const accountAdded = () => {
-    if (!offerEligible(getApp())) return done();
-    kept.draft = EMPTY_ACCOUNT_DRAFT;
-    setDraft(EMPTY_ACCOUNT_DRAFT);
-    go("pro");
+  /** past the offer, either way: the account (a preview ends there) */
+  const pastOffer = () => {
+    const next = STEPS[STEPS.indexOf("pro") + 1];
+    if (next) go(next);
+    else done();
   };
-  /** Get Pro: the checkout opens in the browser and the setup ends; a refusal keeps it up, with both choices */
+  /**
+   * Get Pro: the checkout opens in the browser and the setup goes on to the account, which the purchase is matched to
+   * when it connects (plan 50); a refusal keeps the offer up, with both choices
+   */
   const buy = async () => {
     const error = await checkout();
-    if (!error) done();
+    if (!error) pastOffer();
     return error;
   };
   const index = STEPS.indexOf(step);
@@ -273,7 +277,7 @@ export function FirstRun() {
     ),
     account: (
       <div className="grid gap-4">
-        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={accountAdded} />
+        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={done} />
         {OnboardingNudge && (
           <OnboardingNudge />
         )}
@@ -325,24 +329,24 @@ export function FirstRun() {
             <div className={cn("min-h-0 flex-1 px-6 pt-4 pb-5", step === "look" || step === "pro" ? "flex flex-col overflow-y-auto" : "overflow-y-auto")}>{body[step]}</div>
           </div>
           <div className="hairline-t flex shrink-0 items-center gap-2 px-6 pt-4 pb-6">
-            {/* plan 297: the offer's step has one way on besides Get Pro, where Continue sat; no Back to a finished form */}
+            {/* plan 297: the offer's step has one way on besides Get Pro, where Continue sits */}
             {step !== "pro" && (
               <Button variant="ghost" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={done} data-testid="first-run-skip">
                 {t("firstRun.skip")}
               </Button>
             )}
             <span className="flex-1" />
-            {step === "pro" && (
-              <Button variant="outline" onClick={done} data-testid="first-run-free">
-                {t("firstRun.pro.continueFree")}
-              </Button>
-            )}
-            {index > 0 && step !== "pro" && (
+            {index > 0 && (
               <Button variant="ghost" disabled={busy} onClick={() => go(STEPS[index - 1]!)} data-testid="first-run-back">
                 {t("firstRun.back")}
               </Button>
             )}
-            {index < STEPS.length - 1 && step !== "account" && (
+            {step === "pro" && (
+              <Button variant="outline" onClick={pastOffer} data-testid="first-run-free">
+                {t("firstRun.pro.continueFree")}
+              </Button>
+            )}
+            {index < STEPS.length - 1 && step !== "pro" && (
               <Button onClick={() => go(STEPS[index + 1]!)} data-testid="first-run-continue">
                 {t("common.continue")}
               </Button>

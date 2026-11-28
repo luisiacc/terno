@@ -69,10 +69,10 @@ import { WebGate } from "~/lib/web-parts";
 
 /**
  * The setup shows on a fresh install (no mailboxes, no owner, not a demo) until it's finished; once up it stays up to
- * its end, and a reload on its last step (Pro's offer, plan 297: the account exists by then) comes back to it.
+ * its end (plan 297), and a local build's Help → Show Setup Again… brings it back as a preview.
  */
 function useShowsSetup(fresh: boolean): boolean {
-  return useSetup((s) => s.open || (s.place !== "done" && (fresh || s.place === "pro")));
+  return useSetup((s) => s.open || s.preview || (s.place !== "done" && fresh));
 }
 
 // plan 95 (desktop): what covers the window while the mailbox can't be used, or an update is required

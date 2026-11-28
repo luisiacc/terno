@@ -37,11 +37,11 @@ if (typeof window !== "undefined") {
   });
 }
 
-type OfferFields = Pick<AppState, "plan" | "settings" | "devAi" | "demo" | "owner">;
+type OfferFields = Pick<AppState, "plan" | "settings" | "devAi" | "demo">;
 
 /** Rev. 8 and 9: the one rule, read from the app's state (Dev mode's Pro AI on = the app already runs as Pro). */
 export function offerEligible(s: OfferFields): boolean {
-  return proOfferEligible({ state: s.plan, simulated: Boolean(s.devAi && s.settings?.devAi), demo: s.demo, hasOwner: s.owner !== null });
+  return proOfferEligible({ state: s.plan, simulated: Boolean(s.devAi && s.settings?.devAi), demo: s.demo });
 }
 
 export function useProOffered(): boolean {

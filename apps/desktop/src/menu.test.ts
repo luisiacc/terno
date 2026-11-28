@@ -11,12 +11,23 @@ import { FIND_COMMANDS, MENU_COMMANDS, PRINT_COMMANDS } from "./print-commands";
 
 afterEach(() => setLocale("en", en));
 
-const actions = { appName: "Terno", platform: "darwin" as NodeJS.Platform, dev: false, send: () => {}, reload: () => {}, exportDiagnostics: () => {}, showLogs: () => {}, checkForUpdates: () => {}, sendFeedback: () => {} };
+const actions = { appName: "Terno", platform: "darwin" as NodeJS.Platform, dev: false, local: false, send: () => {}, reload: () => {}, exportDiagnostics: () => {}, showLogs: () => {}, checkForUpdates: () => {}, sendFeedback: () => {} };
 const sub = (item: MenuItemConstructorOptions) => item.submenu as MenuItemConstructorOptions[];
 /** every label in the menu bar, nested items included */
 const labels = (items: MenuItemConstructorOptions[]): string[] => items.flatMap((i) => [...(i.label ? [i.label] : []), ...(Array.isArray(i.submenu) ? labels(i.submenu) : [])]);
 
 describe("main: the menu bar", () => {
+  it("plan 297: Help shows the setup again on a local build only, by a whitelisted command", () => {
+    const help = (local: boolean, send: (c: string) => void = () => {}) => sub(menuTemplate({ ...actions, local, send }).at(-1)!);
+    expect(help(false).find((i) => i.id === "show-setup")).toBeUndefined();
+    const sent: string[] = [];
+    const item = help(true, (c) => sent.push(c)).find((i) => i.id === "show-setup")!;
+    expect(item.label).toBe("Show Setup Again");
+    (item.click as () => void)();
+    expect(sent).toEqual(["setup.show"]);
+    expect(MENU_COMMANDS).toContain("setup.show");
+  });
+
   it("has Check for Updates… right under About, and keeps Quit", () => {
     let checked = 0;
     const items = sub(appMenu("Terno", () => checked++));

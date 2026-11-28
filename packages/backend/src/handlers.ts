@@ -543,9 +543,9 @@ export function createHandlers(b: Backend): Handlers {
 
     // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here
     "plan.checkout": async () => {
-      const [settings, owner] = await Promise.all([readSettings(store), store.owner.get()]);
+      const settings = await readSettings(store);
       const url = b.options.proOffer?.checkoutUrl;
-      const eligible = proOfferEligible({ state: planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo, hasOwner: owner !== null });
+      const eligible = proOfferEligible({ state: planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
       if (!url || !eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
       if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
       try {

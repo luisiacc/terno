@@ -52,11 +52,13 @@ export interface ProOfferContext {
   /** Dev mode's Pro AI is on: the app already runs as Pro will, so nothing offers it (rev. 8) */
   simulated: boolean;
   demo: boolean;
-  /** the Terno account exists (a verified owner, connected or not: it's still who pays) */
-  hasOwner: boolean;
 }
 
-/** Plan 297 rev. 9: the one rule for showing Pro's offer and for starting a checkout. */
+/**
+ * Plan 297 rev. 9: the one rule for showing Pro's offer and for starting a checkout. No Terno account is needed: the setup
+ * offers Pro before the first account (the owner, 2026-11-28), and the purchase is matched to the Terno account when it
+ * connects (plan 50).
+ */
 export function proOfferEligible(c: ProOfferContext): boolean {
-  return c.state.offer.available && c.state.plan.tier === "free" && !c.simulated && !c.demo && c.hasOwner;
+  return c.state.offer.available && c.state.plan.tier === "free" && !c.simulated && !c.demo;
 }

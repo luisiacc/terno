@@ -12,6 +12,9 @@ const fake = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
   g.document = { documentElement: html, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, head: { appendChild() {} }, createElement: () => ({}), activeElement: null, body: {}, addEventListener() {} };
   g.window = globalThis;
+  // a window's own listeners (other windows' storage events: lib/first-run, lib/pro-offer)
+  g.addEventListener = () => {};
+  g.removeEventListener = () => {};
   g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   g.localStorage = { setItem() {}, getItem: () => null, removeItem() {} };
   g.requestAnimationFrame = () => 0;
@@ -360,5 +363,23 @@ describe("Help's commands (plan 333)", () => {
     expect(useTips.getState().pending).toBeNull();
     delete w.ternoDesktop;
     uninstall();
+  });
+});
+
+describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
+  it("shows the setup as a preview, over any dialog", async () => {
+    const { useSetup } = await import("./first-run");
+    const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    doc.addEventListener = () => {};
+    doc.removeEventListener = () => {};
+    let menu!: (command: string) => void;
+    (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
+    const uninstall = installKeyboard();
+    setApp({ dialog: "settings" });
+    menu("setup.show");
+    expect(useSetup.getState()).toMatchObject({ preview: true, place: "layout" });
+    expect(getApp().dialog).toBeNull();
+    uninstall();
+    delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
   });
 });

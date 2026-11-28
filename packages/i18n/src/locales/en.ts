@@ -727,7 +727,6 @@ const en = {
   "pro.plan.pro.hint": "Terno AI is on: no keys, no usage bills.",
   "pro.plan.simulated": "Pro, simulated",
   "pro.plan.simulated.hint": "Dev mode’s Pro AI is on, so Terno runs the way Pro will.",
-  "pro.plan.needsOwner": "Connect an account first. Your first account becomes your Terno account, which Pro is billed to.",
   "errors.pro.unavailable": "Pro can’t be bought here right now. Your plan hasn’t changed.",
   "errors.pro.openFailed": "Terno couldn’t open the checkout in your browser. Try again.",
   "errors.pro.needsDesktop": "Buying Pro needs the desktop app for now.",
@@ -2973,6 +2972,7 @@ It contains none of your mail, contacts, settings or keys.
   "menu.exportDiagnostics": "Export Diagnostics…",
   "menu.showLogs": "Show Logs",
   "menu.sendFeedback": "Send Feedback…",
+  "menu.showSetup": "Show Setup Again",
 
   // ── desktop (dialogs, save panels)
   // @desktop

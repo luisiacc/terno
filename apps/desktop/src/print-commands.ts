@@ -11,5 +11,5 @@ export type FindCommand = (typeof FIND_COMMANDS)[number];
 /** plan 333: Help's Command Palette (⌘K shown; the renderer takes the key and drops the menu's echo), Keyboard Shortcuts and Show Tips Again */
 export const HELP_COMMANDS = ["palette.open", "help.shortcuts", "tips.reset"] as const;
 export type HelpCommand = (typeof HELP_COMMANDS)[number];
-export const MENU_COMMANDS = [...PRINT_COMMANDS, "list.toggleUnread", "updates.check", "nav.back", "nav.forward", ...FIND_COMMANDS, ...HELP_COMMANDS] as const;
+export const MENU_COMMANDS = [...PRINT_COMMANDS, "list.toggleUnread", "updates.check", "nav.back", "nav.forward", ...FIND_COMMANDS, ...HELP_COMMANDS, "setup.show"] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];

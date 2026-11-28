@@ -5,7 +5,7 @@ import { Check } from "@terno/ui/icons";
 import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
 import { OwnerCard } from "./owner-card";
-import { SettingsGroup, SettingsNote } from "./parts";
+import { SettingsGroup } from "./parts";
 
 const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
 
@@ -32,7 +32,6 @@ function PlanGroup() {
   const state = useApp((s) => s.plan);
   const simulated = useApp((s) => Boolean(s.devAi && s.settings?.devAi));
   const offered = useApp(offerEligible);
-  const needsOwner = useApp((s) => s.plan.offer.available && !s.demo && s.owner === null);
   const price = proPrice(state.offer.monthly);
   const plan = state.plan;
 
@@ -63,7 +62,6 @@ function PlanGroup() {
           </Button>
         </div>
       )}
-      {needsOwner && <SettingsNote testId="plan-needs-owner">{t("pro.plan.needsOwner")}</SettingsNote>}
     </SettingsGroup>
   );
 }
