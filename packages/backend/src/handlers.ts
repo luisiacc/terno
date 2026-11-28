@@ -8,6 +8,7 @@ import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from
 import { BackendCore as Backend } from "./core";
 import { forgetSignInVersion, signInVersion, admitBrowserGoogle, beginSignIn, endSignIn, oauthAdmission, changeOwnerTo, gmailClaim, googleFlowActive, imapClaim, loginFailed, microsoftClaim, microsoftFlowActive, reconnectAccount, validateGoogleConnection, validateMicrosoftConnection } from "./identity";
 import { accountLabel } from "./account-label";
+import { agentNeeds } from "./agent-needs";
 import { toRpcError } from "./ai-service";
 import { exportMailbox, importMailbox, restorePending } from "./import";
 import { checkTab, countThreadScope, progressReporter, resolveThreadScope, SCOPE_CAP, UndoJournal } from "./scope";
@@ -2013,6 +2014,8 @@ export function createHandlers(b: Backend): Handlers {
 
     "identity.get": () => store.owner.get(),
     "identity.changeOwner": ({ accountId, password }) => changeOwnerTo(b, accountId, password),
+
+    "agents.needsYou": () => agentNeeds(b),
 
     "agents.status": async () => ({
       available: b.agentConnector !== null,

@@ -646,7 +646,7 @@ export class TodayService {
    * conversations are in Spam or Trash; then rows and the counts' buckets (`projectRows`). The list reads its rows'
    * conversations once, what says Spam and Trash too (`threads`); the count asks only that (`liveAmong`).
    */
-  private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
+  private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean; /** plan 299: an agent's read: the list's rows, reminders as stored (never refreshed) */ forAgent?: boolean } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
     const { store } = this.b;
     const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await store.followups.active()).filter((r) => r.kind === "promise") : []] as const;
     const version = this.links.version;
@@ -668,7 +668,7 @@ export class TodayService {
     endOfDay.setHours(23, 59, 59, 999);
     // plan 210 (iteration 4, revision 8): your reminders due today are Today's to do, drawn and counted alike; the count reads
     // them as stored (a few, at most `REMINDERS_MAX`), the list as the reminders' own look has them (answered ones ended)
-    const due = (o.forPeople ? [] : o.count ? await store.reminders.list() : (await this.b.reminders.refresh()).reminders).filter((r) => r.dueAt <= endOfDay.getTime()).map((r) => ({ threadId: r.threadId, dueAt: r.dueAt }));
+    const due = (o.forPeople ? [] : o.count || o.forAgent ? await store.reminders.list() : (await this.b.reminders.refresh()).reminders).filter((r) => r.dueAt <= endOfDay.getTime()).map((r) => ({ threadId: r.threadId, dueAt: r.dueAt }));
     // plan 211: your reminders and what's waiting on you are local: they follow the account's What matters switch alone
     const reminders = await this.local(due, (r) => r.threadId);
     const ids = [...placedThreads(items), ...reminders.map((r) => r.threadId)];
@@ -974,6 +974,17 @@ export class TodayService {
    * Plan 281: What matters' open part as items, in its order (the order of urgency), for People: no reminders, no summary
    * lines, no digest, no history. Nothing when it isn't offered.
    */
+  /**
+   * Plan 299: What matters' rows as its list shows them, for an agent (`needs_you`): the same projection, its reminders
+   * read as stored rather than refreshed (nothing announced or ended by an agent's read); null when What matters is off.
+   */
+  async agentItems(): Promise<TodayItem[] | null> {
+    const settings = await readSettings(this.b.store);
+    if (!(await this.available(settings))) return null;
+    const { rows, threads } = await this.project(this.b.now(), settings, { forAgent: true });
+    return this.itemsOf(rows, threads);
+  }
+
   async openItems(): Promise<TodayItem[]> {
     const settings = await readSettings(this.b.store);
     if (!(await this.available(settings))) return [];

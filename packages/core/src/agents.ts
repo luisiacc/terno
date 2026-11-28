@@ -42,6 +42,8 @@ export const AGENT_METHODS: Partial<Record<MethodName, AgentAccess>> = {
   "counts.get": "read",
   // plan 191: wait for new mail on one account (a check of it every 5 s meanwhile, as a focus makes)
   "sync.agentWait": "read",
+  // plan 299: what needs the user (What matters' rows and the follow-ups, as they show them): a read, nothing acted on
+  "agents.needsYou": "read",
   "filters.list": "read",
   "filters.preview": "read",
   "drafts.list": "read",
@@ -91,4 +93,33 @@ export function agentRefusal(needed: AgentAccess): string {
   if (needed === "send") return `Not allowed: sending needs '${AGENT_ACCESS_LABEL.send}' access, which the user hasn't given. Create a draft with create_draft instead and ask the user to review and send it in Terno, or to change the access in Terno → Settings → Agents.`;
   // i18n-ignore: as above
   return `Not allowed: Terno lets agents only read. Archiving, marking, categorizing, filters and drafts need '${AGENT_ACCESS_LABEL[needed]}' access: ask the user to change it in Terno → Settings → Agents.`;
+}
+
+/**
+ * Plan 299: one thing that needs the user, as `needs_you` gives it to an agent: their promise, a dated item (a bill, a
+ * renewal, an ask, an event), a conversation waiting on their reply, their reminder, a reply they're waiting for, or
+ * what someone promised them. What What matters and the follow-ups show, never more.
+ */
+export interface AgentNeed {
+  kind: "yourPromise" | "dated" | "needsReply" | "reminder" | "awaitingReply" | "theyOwe";
+  /** the item in a few words, as Terno shows it (a dated item's or a promise's text) */
+  what: string | null;
+  who: { name: string; email: string } | null;
+  /** when it's due (ms), if it has a day or a time */
+  dueAt: number | null;
+  /** its day is over and it wasn't done (or, for what's owed to the user, it's late) */
+  late: boolean;
+  /** when it started: the message that asked or promised (ms) */
+  since: number | null;
+  threadId: number;
+  accountId: number;
+  subject: string;
+}
+
+export interface AgentNeeds {
+  /** What matters is on (its AI, for at least one account): false means promises and deadlines aren't tracked */
+  whatMatters: boolean;
+  /** follow-ups (replies you wait for, what others promised) are on */
+  followups: boolean;
+  items: AgentNeed[];
 }

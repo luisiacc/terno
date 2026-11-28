@@ -1637,6 +1637,8 @@ export const contract = {
    * The MCP endpoint: whether this host can run it, whether the user turned agents on, whether it is listening now
    * (on but not running: it couldn't start), how many agents are connected, since when the token is valid.
    */
+  /** plan 299, agents only: what needs the user (What matters' rows, what they wait for and are owed), read only */
+  "agents.needsYou": m<import("../agents").AgentNeeds>()(empty),
   "agents.status": m<{ available: boolean; enabled: boolean; running: boolean; connected: number; tokenSince: number | null }>()(empty),
   /** A new token in the token file; agents connected now are cut off and must read it again. */
   "agents.rotateToken": m<{ disconnected: number; tokenSince: number }>()(empty),
