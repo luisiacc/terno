@@ -32,7 +32,8 @@ export interface ProHost {
   /** the configured server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with; none: everything here is off */
   cloudUrl?: string;
   entitlementKeys?: readonly TrustedKey[];
-  openExternal?: (url: string) => Promise<void>;
+  /** how the browser opens here, read at each use (none: a host that can't, the web for now) */
+  opener(): ((url: string) => Promise<void>) | undefined;
   /** to every window of the user's (never an agent) */
   emit(state: PlanState): void;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
@@ -260,7 +261,7 @@ export class ProService implements ProAccess {
    */
   async checkout(): Promise<void> {
     this.need();
-    const open = this.host.openExternal;
+    const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       let record = await this.load();
@@ -421,7 +422,7 @@ export class ProService implements ProAccess {
 
   /** Manage subscription: Creem's page for the account, in the browser; Pro is asked for again at the next wake-up. */
   async portal(): Promise<void> {
-    const open = this.host.openExternal;
+    const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       const record = await this.load();
