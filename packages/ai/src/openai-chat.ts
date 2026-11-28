@@ -129,8 +129,9 @@ export function openaiChatTransport(config: ProviderConfig): ModelTransport {
   }
 
   const effort = config.id === "openai" && takesReasoningEffort(config.model);
-  // OpenAI's own endpoint only: a relay saved on an OpenAI profile may refuse fields it doesn't know
-  const explicitCache = config.id === "openai" && takesExplicitCache(config.model) && new URL(baseURL).host === new URL(descriptor.defaultBaseURL ?? baseURL).host;
+  // OpenAI's own endpoint, or one that says it takes them (Terno's relay): a relay saved on an OpenAI profile may refuse
+  // fields it doesn't know
+  const explicitCache = config.id === "openai" && takesExplicitCache(config.model) && (config.explicitCache === true || new URL(baseURL).host === new URL(descriptor.defaultBaseURL ?? baseURL).host);
   /** A marked prompt as text parts, a breakpoint where a prefix ends; anything else as the plain text it always was. */
   const parts = (c: readonly PromptBlock[], texts: readonly string[]) => c.map((b, i) => ({ type: "text" as const, text: texts[i]!, ...(b.cache ? { prompt_cache_breakpoint: { mode: "explicit" as const } } : {}) }));
   /**

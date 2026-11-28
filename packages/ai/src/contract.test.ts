@@ -400,6 +400,42 @@ describe("Terno's relay answering for itself (plan 298)", () => {
     expect(sent).toEqual(upstream === "anthropic" ? m.issued : m.issued.map((t) => `Bearer ${t}`));
   });
 
+  // Astra's review (11): only the month's guard pauses; the relay's other answers are this request's alone
+  it("ai_busy: a moment's wait and another try, twice at most, then a rate limit; never a pause", async () => {
+    let n = 0;
+    stub.handle = () => (n++ === 0 ? { status: 429, json: { error: "ai_busy", until: Date.now() + 50 } } : { status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)) });
+    const m = managed("anthropic", fakeAccess(Date.now()));
+    await expect(createAi(m.config).generateFilter("x", ctx)).resolves.toMatchObject({ name: "Uber" });
+    expect(stub.requests).toHaveLength(2);
+    stub.reset();
+    stub.handle = () => ({ status: 429, json: { error: "ai_busy", until: Date.now() + 10 } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited", i18n: { key: "errors.ai.managed.busy" } });
+    expect(stub.requests).toHaveLength(3);
+    expect(m.pausedUntil()).toBeNull();
+  });
+
+  it("too_large and already_processed fail that request alone, with no retry and no pause", async () => {
+    const m = managed("openai", fakeAccess(Date.now()));
+    stub.handle = () => ({ status: 413, json: { error: "too_large" } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "invalid_output", i18n: { key: "errors.ai.managed.tooLarge" } });
+    expect(stub.requests).toHaveLength(1);
+    stub.handle = () => ({ status: 409, json: { error: "already_processed" } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "unavailable", i18n: { key: "errors.ai.managed.failed" } });
+    expect(stub.requests).toHaveLength(2);
+    expect(m.pausedUntil()).toBeNull();
+  });
+
+  // Astra's review (15): OpenAI's prompt-cache fields reach the relay as they would reach OpenAI (plan 291)
+  it("OpenAI through the relay: explicit prompt caching, breakpoints and all", async () => {
+    stub.handle = () => ({ status: 200, json: openaiDialect("").reply("ok") });
+    const marked = { system: [{ text: "The rules every call shares.", cache: true }, { text: "It arrived Monday." }], messages: [{ role: "user" as const, content: "the mail" }], output: "text" as const, maxTokens: 50, signal: new AbortController().signal };
+    await transportFor(managed("openai").config).complete(marked);
+    const body = stub.requests[0]!.body;
+    expect(stub.requests[0]!.url).toBe("/v1/ai/openai/v1/chat/completions");
+    expect(body.prompt_cache_options).toEqual({ mode: "explicit" });
+    expect(body.messages[0].content[0]).toMatchObject({ prompt_cache_breakpoint: { mode: "explicit" } });
+  });
+
   it("a refused credential replaced: the request goes through on the new one", async () => {
     stub.handle = (req) => (req.headers["x-api-key"] === RELAY_CREDENTIAL ? { status: 403, json: { error: "not_pro" } } : { status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)) });
     await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).resolves.toMatchObject({ name: "Uber" });

@@ -28,6 +28,27 @@ const PLACEHOLDER_KEY = "terno-relay";
 const PAUSE_UNDATED_MS = 60 * 60_000;
 /** The relay's own refusals of the credential (cloud-protocol's CLOUD_ERRORS), told apart from an upstream's status. */
 const REFUSED = new Set(["unauthorized", "not_pro"]);
+/** `ai_busy` (the guard can't take this request yet, other requests hold the room): tried again this often, at most */
+const BUSY_TRIES = 2;
+/** and never waited on longer than this each time: the answer's `until` is a moment away, not a date */
+const BUSY_WAIT_MAX_MS = 10_000;
+const BUSY_WAIT_MIN_MS = 250;
+
+/** Waits, or stops at once when the request is given up. */
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new AiError(L("errors.ai.cancelled"), "cancelled"));
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new AiError(L("errors.ai.cancelled"), "cancelled"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /** Terno AI's guard stopped it until `until`: said plainly, and nothing tries again before then. */
 export class RelayPausedError extends AiError {
@@ -46,8 +67,10 @@ async function relayError(res: Response): Promise<{ error?: unknown; until?: unk
 
 /**
  * The fetch a managed adapter runs on: the credential in the header the relay reads for that adapter (Anthropic's
- * `x-api-key`, Bearer for OpenAI and JEV), nothing while the guard's pause lasts, the guard decoded into a pause, and a
- * refused credential replaced once.
+ * `x-api-key`, Bearer for OpenAI and JEV), nothing while the guard's pause lasts, and the relay's own answers read
+ * first: `ai_guard` (the month's guard reached) pauses Terno AI until its date; `ai_busy` (no room for this request
+ * yet) waits a moment and tries again, twice at most; `too_large` (no room for it ever) and `already_processed` (a
+ * retried request the relay already took) fail this request alone; a refused credential is replaced once.
  */
 export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: typeof fetch): typeof fetch {
   const send = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, token: string) => {
@@ -77,21 +100,39 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
     let res = await send(input, init, token);
     // a body that can't be sent twice (a stream) gets no second try
     const again = init?.body === undefined || init.body === null || typeof init.body === "string";
-    for (let tried = false; ; tried = true) {
-      if (res.status === 429) {
-        const body = await relayError(res);
-        if (body?.error === "ai_guard") {
-          await res.body?.cancel().catch(() => {});
-          const resumes = typeof body.until === "number" && body.until > access.now() ? body.until : access.now() + PAUSE_UNDATED_MS;
-          access.paused(resumes);
-          throw new RelayPausedError(resumes);
-        }
+    let refreshed = false;
+    for (let busy = 0; ; ) {
+      // an upstream's own error passes as it came (its `error` is an object): only the relay's codes are read here
+      const body = res.status >= 400 ? await relayError(res) : null;
+      const code = typeof body?.error === "string" ? body.error : null;
+      if (code === null) return res;
+      const until = typeof body?.until === "number" && body.until > access.now() ? body.until : null;
+      if (code === "ai_guard") {
+        await res.body?.cancel().catch(() => {});
+        const resumes = until ?? access.now() + PAUSE_UNDATED_MS;
+        access.paused(resumes);
+        throw new RelayPausedError(resumes);
       }
-      if (res.status !== 401 && res.status !== 403) return res;
-      const body = await relayError(res);
-      if (!REFUSED.has(String(body?.error))) return res;
+      if (code === "ai_busy") {
+        await res.body?.cancel().catch(() => {});
+        if (busy >= BUSY_TRIES || !again) throw new AiError(L("errors.ai.managed.busy"), "rate_limited");
+        busy++;
+        await sleep(Math.min(Math.max((until ?? 0) - access.now(), BUSY_WAIT_MIN_MS), BUSY_WAIT_MAX_MS), signal);
+        res = await send(input, init, token);
+        continue;
+      }
+      if (code === "too_large") {
+        await res.body?.cancel().catch(() => {});
+        throw new AiError(L("errors.ai.managed.tooLarge"), "invalid_output");
+      }
+      if (code === "already_processed") {
+        await res.body?.cancel().catch(() => {});
+        throw new AiError(L("errors.ai.managed.failed"), "unavailable");
+      }
+      if ((res.status !== 401 && res.status !== 403) || !REFUSED.has(code)) return res;
       await res.body?.cancel().catch(() => {});
-      if (tried || !again) throw new AiError(L("errors.ai.managed.refused"), "auth");
+      if (refreshed || !again) throw new AiError(L("errors.ai.managed.refused"), "auth");
+      refreshed = true;
       token = await credential(signal, token);
       res = await send(input, init, token);
     }
@@ -106,6 +147,8 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
 export function relayConfig(o: { upstream: RelayUpstream; baseURL: string; model: string; access: RelayAccess; fetch: typeof fetch; browserOrigin?: string }): ProviderConfig {
   return {
     id: o.upstream,
+    // the relay passes OpenAI's own request fields through: prompt caching's breakpoints go as to OpenAI (plan 291)
+    ...(o.upstream === "openai" ? { explicitCache: true } : {}),
     model: o.model,
     baseURL: o.baseURL,
     apiKey: PLACEHOLDER_KEY,

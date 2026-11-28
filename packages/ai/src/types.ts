@@ -21,6 +21,11 @@ export interface ProviderConfig {
   preset?: CompatiblePreset;
   apiKey: string | null;
   capabilities?: Capabilities;
+  /**
+   * Plan 298: an endpoint that isn't OpenAI's own host but takes its explicit prompt-cache fields (Terno's relay, which
+   * passes them through): sent as to OpenAI (plan 291). Unset, only OpenAI's own host gets them.
+   */
+  explicitCache?: boolean;
   /** ALWAYS the backend's network-policy fetch: SDKs never get to open sockets on their own */
   fetch: typeof fetch;
   /**
