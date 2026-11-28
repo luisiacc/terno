@@ -17,7 +17,15 @@ export interface CloudConfig {
   SIGNING_KEY?: string;
   SIGNING_KEY_ID?: string;
   CODE_HMAC_SECRET?: string;
+  /** plan 302: who sign-in mail comes from (staging and later production) */
+  MAIL_FROM?: string;
 }
+
+/**
+ * Plan 302: the domain each environment sends mail from. Staging's subdomain is onboarded on its own; production sends
+ * from terno.app itself, never the staging domain (the owner, 2026-11-28).
+ */
+export const MAIL_DOMAINS = { staging: "staging.terno.app", production: "terno.app" } as const;
 
 /** plan 302: staging's address, exactly `https://<name>.staging.terno.app` */
 const STAGING_ORIGIN = /^https:\/\/[a-z0-9-]+\.staging\.terno\.app$/;
@@ -33,7 +41,10 @@ export function configProblem(env: CloudConfig): string | null {
   if (!staging && (!env.CREEM_WEBHOOK_SECRET || env.CREEM_WEBHOOK_SECRET.length < 16)) return "CREEM_WEBHOOK_SECRET is missing";
   if (!env.SIGNING_KEY || !env.SIGNING_KEY_ID) return "SIGNING_KEY and SIGNING_KEY_ID are missing (pnpm --filter @terno/cloud setup:dev)";
   if (!env.CODE_HMAC_SECRET || env.CODE_HMAC_SECRET.length < 32) return "CODE_HMAC_SECRET is missing";
-  if (staging) return STAGING_ORIGIN.test(env.PUBLIC_ORIGIN ?? "") ? null : "PUBLIC_ORIGIN must be https://<name>.staging.terno.app on staging";
+  if (staging) {
+    if (!STAGING_ORIGIN.test(env.PUBLIC_ORIGIN ?? "")) return "PUBLIC_ORIGIN must be https://<name>.staging.terno.app on staging";
+    return mailFromProblem(env.MAIL_FROM, MAIL_DOMAINS.staging);
+  }
   let origin: URL;
   try {
     origin = new URL(env.PUBLIC_ORIGIN ?? "");
@@ -42,6 +53,13 @@ export function configProblem(env: CloudConfig): string | null {
   }
   if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) return "PUBLIC_ORIGIN must be on loopback while this runs locally";
   return null;
+}
+
+/** A sender on exactly the environment's mail domain (not a subdomain of it, not another one), or why not. */
+export function mailFromProblem(from: string | undefined, domain: string): string | null {
+  if (!from) return "MAIL_FROM is missing";
+  const at = from.lastIndexOf("@");
+  return at > 0 && from.slice(at + 1).toLowerCase() === domain ? null : `MAIL_FROM must be an address @${domain}`;
 }
 
 /** Plan 302 revision 5: the local launcher's own check, so staging's settings never start a local server. */

@@ -53,7 +53,7 @@ describe("plan 302: sign-in mail", () => {
   });
 
   it("review #5: a code whose mail fails is never kept: it retires nothing and doesn't count against the limits", async () => {
-    const h = await startWorker({ vars: { ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app" }, base: "https://cloud.staging.terno.app" });
+    const h = await startWorker({ vars: { ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app", CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app" }, base: "https://cloud.staging.terno.app" });
     try {
       const ins = await install(h);
       // to @example.com the outbox takes it; then the same install asks for an address whose mail fails (no binding here)

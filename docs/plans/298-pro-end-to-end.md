@@ -154,7 +154,8 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 - [ ] Exercise live what the local run couldn't: webhooks, a refund, a chargeback, a renewal, a cancellation, the portal.
 
 **Sign-in mail**
-- [ ] A real `MailSink` on Cloudflare Email Service (sender domain, SPF, DKIM, DMARC); the dev outbox stays dev-only.
+- [x] A real `MailSink` on Cloudflare Email Service (plan 302: built and used on staging).
+- [ ] **Production sends from `terno.app`, never the staging domain** (the owner, 2026-11-28). Onboard `terno.app` itself for Email Sending (`wrangler email sending enable terno.app`) and send as `signin@terno.app`; production's `send_email` binding allows only that sender. `configProblem` already refuses a sender on the wrong domain for the environment (`MAIL_DOMAINS`). Onboarding adds DMARC `p=reject` on `_dmarc.terno.app` when none exists: terno.app's own mail is Cloudflare Email Routing (inbound only) today, so nothing else sends as terno.app, but check again first. No address allowlist in production (that's staging's guard), and the dev outbox stays out of it.
 
 **The app**
 - [ ] Release builds get `TERNO_CLOUD_URL` and `TERNO_ENTITLEMENT_KEYS` through `scripts/release-env.mjs` (plan 85 revision 12); dev, demo and test builds get none; a bundle scan proves it.

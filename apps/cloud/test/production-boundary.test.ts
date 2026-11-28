@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configProblem, devConfigProblem } from "../src/config";
+import { configProblem, devConfigProblem, MAIL_DOMAINS, mailFromProblem } from "../src/config";
 import { install, lastCode, startWorker } from "./harness";
 
 const good = {
@@ -32,7 +32,7 @@ describe("plan 298 §1: production stays out of reach", () => {
   });
 
   it("plan 302: staging is test mode too, at exactly https://<name>.staging.terno.app; a local server never starts with it", () => {
-    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app" };
+    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app" };
     expect(configProblem(staging)).toBeNull();
     // before Creem's webhook is registered: still serves (only the webhook route needs its secret)
     expect(configProblem({ ...staging, CREEM_WEBHOOK_SECRET: undefined })).toBeNull();
@@ -46,9 +46,15 @@ describe("plan 298 §1: production stays out of reach", () => {
       { PUBLIC_ORIGIN: "https://cloud.staging.terno.app.evil.example" },
       { PUBLIC_ORIGIN: "https://a.b.staging.terno.app" },
       { PUBLIC_ORIGIN: "http://127.0.0.1:8789" },
+      // each environment sends from its own domain: staging never as terno.app, production never as staging
+      { MAIL_FROM: "signin@terno.app" },
+      { MAIL_FROM: "signin@mail.staging.terno.app" },
+      { MAIL_FROM: undefined },
     ]) {
       expect(configProblem({ ...staging, ...bad }), JSON.stringify(bad)).toBeTypeOf("string");
     }
+    expect(mailFromProblem("signin@terno.app", MAIL_DOMAINS.production)).toBeNull();
+    expect(mailFromProblem("signin@staging.terno.app", MAIL_DOMAINS.production)).toBeTypeOf("string");
     expect(devConfigProblem(good)).toBeNull();
     expect(devConfigProblem(staging)).toBeTypeOf("string");
   });
@@ -56,7 +62,7 @@ describe("plan 298 §1: production stays out of reach", () => {
   it("plan 302: on staging the Worker answers only at its own address, codes only for test addresses, and no webhook without its secret", async () => {
     const origin = "https://cloud.staging.terno.app";
     // review #8: an admin token that would open the admin in dev, so only staging's own rule keeps it shut
-    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app, Other@Terno.app", ADMIN_TOKEN: "a".repeat(40) };
+    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, MAIL_FROM: "signin@staging.terno.app", CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app, Other@Terno.app", ADMIN_TOKEN: "a".repeat(40) };
     const elsewhere = await startWorker({ vars });
     try {
       // a workers.dev or any other address: nothing
