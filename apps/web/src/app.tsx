@@ -59,6 +59,7 @@ import { AddAccountDialog } from "./components/add-account-dialog";
 import { ShortcutsDialog } from "./components/shortcuts-dialog";
 import { ShortcutNudge } from "./components/shortcut-nudge";
 import { FirstRun } from "./components/first-run";
+import { savedStep, setupFinished, useSetup } from "./lib/first-run";
 import { FirstScreenAsk, FirstScreenDialog } from "./components/first-screen-dialog";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
@@ -66,9 +67,14 @@ import { WebGate } from "~/lib/web-parts";
 
 
 
-/** Fresh install: no mailboxes, no owner, not a demo, and the first-run steps not finished. */
-function needsFirstRun(): boolean {
-  return localStorage.getItem("terno:first-run") !== "done";
+/**
+ * The setup shows on a fresh install (no mailboxes, no owner, not a demo) until it's finished; once up it stays up to
+ * its end, and a reload on its last step (Pro's offer, plan 297: the account exists by then) comes back to it.
+ */
+function useShowsSetup(fresh: boolean): boolean {
+  const open = useSetup((s) => s.open);
+  if (setupFinished()) return false;
+  return fresh || open || savedStep() === "pro";
 }
 
 // plan 95 (desktop): what covers the window while the mailbox can't be used, or an update is required
@@ -137,6 +143,7 @@ export function App() {
   const fatal = useApp((s) => s.fatal);
   const dialog = useApp((s) => s.dialog);
   const fresh = useApp((s) => s.ready && s.accounts.length === 0 && !s.owner && !s.demo);
+  const setup = useShowsSetup(fresh) && ready;
   const many = useApp((s) => s.scope !== null || s.checked.size >= 2);
   const composing = useApp((s) => s.compose !== null);
   // plan 182: a new message just sent, in its pane through its Undo window
@@ -292,7 +299,7 @@ export function App() {
       {/* plan 207: asked once, when What matters is first offered */}
       <FirstScreenAsk />
       {dialog === "firstScreen" && <FirstScreenDialog />}
-      {fresh && dialog === null && needsFirstRun() && <FirstRun />}
+      {setup && dialog === null && <FirstRun />}
       {/* inside the settings sheet it opens over the sheet (a nested dialog) */}
       {dialog !== "settings" && <ReportPreview />}
       <EngineStopped />

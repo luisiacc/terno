@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { ArrowRight } from "@terno/ui/icons";
 import { useRef } from "react";
 import { dismissProBox, getPro, proPrice, useProBox, useProOffered } from "~/lib/pro-offer";
+import { useSetup } from "~/lib/first-run";
 import { useApp } from "~/state/app";
 
 /**
@@ -16,8 +17,10 @@ export function ProOfferCard() {
   const offered = useProOffered();
   const dismissed = useProBox((s) => s.dismissed);
   const monthly = useApp((s) => s.plan.offer.monthly);
+  // the setup makes the same offer as its last step: one at a time
+  const setup = useSetup((s) => s.open);
   const card = useRef<HTMLDivElement>(null);
-  if (!offered || dismissed) return null;
+  if (!offered || dismissed || setup) return null;
   const dismiss = () => {
     // focus that was in the card goes to Rules, the next thing down; anywhere else it stays
     const had = card.current?.contains(document.activeElement);
