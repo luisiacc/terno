@@ -546,7 +546,9 @@ export class SummaryWorker {
         // review 3); otherwise it ends first, and this one asks with its own
         const running = this.inflight.get(threadId);
         if (running) {
-          // plan 300: the worker's run of it may still be waiting its turn: it goes now, as this request
+          // plan 300: the worker's run of it may still be waiting its turn: it goes now, as this request (never for one
+          // already cancelled: review #5)
+          if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
           running.promote?.();
           const joined = await Promise.race([running.run.catch(() => null), aborted(signal)]);
           if (!o.again && running.since === since && joined?.outcome === "written" && joined.summary) return { status: "ready", summary: joined.summary };
@@ -557,6 +559,7 @@ export class SummaryWorker {
         const { running: mine, joined } = this.single(threadId, since, () => this.run(sources, row, { foreground: true, signal, ai, again: o.again, since }));
         // another caller got there during the awaits above: same as finding it running at the top
         if (joined) {
+          if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
           mine.promote?.();
           const settled = await Promise.race([mine.run.catch(() => null), aborted(signal)]);
           if (!o.again && mine.since === since && settled?.outcome === "written" && settled.summary) return { status: "ready", summary: settled.summary };
