@@ -112,3 +112,17 @@ Codex Astra (gpt-6.2-astra, xhigh) reviewed `34343487c..79d8c3b2d` read-only and
 - **App's cloud side** (`26838ee1b`, `12e4dc34a`): an expired or unverifiable token on a linked account is due for a refresh (Pro comes back after a long time closed); every unredeemed purchase keeps its proof (up to five, 30 days), and a later-paid old checkout is found and redeemed; a credential answer applies only to the session that asked; the owner is re-read inside the purchase's serialized turn and owner changes wait for it; `ProAccess.sessionGeneration()`; "who reads what" is built from `routeFor`'s managed routing (the drafting instruction and Reply ready's check go to OpenAI), for the consent card and the setup's data popover alike.
 - **Terno AI** (`11a55da43`, `ca6769e1c`, `dc7693fb5`): `ai_busy` backs off briefly (twice at most), `too_large` and `already_processed` fail only that request, only `ai_guard` pauses; managed OpenAI keeps explicit cache breakpoints (`explicitCache`); after Pro, the user's own provider waits for "Use it" in Settings → AI (`ownNeedsConfirm`, across restarts; changing the provider or a key counts as yes); signing back in wakes the jobs that stopped for it.
 - The real Worker is now exercised by the app's own `ProService` in `apps/cloud/test/app-client.test.ts` (Creem faked at the Worker's fetch boundary): install → checkout → paid → status → code from the dev outbox → redeem → verified entitlement → Pro → consent → AI credential.
+
+## The live test-mode run (2026-11-28)
+
+The local Worker (`pnpm --filter @terno/cloud dev`) against Creem's test mode and the real AI providers, step by step with no fakes. The owner paid the checkout by hand with Creem's test card (its card fields are cross-origin frames).
+
+1. Install and checkout: Creem's hosted checkout opened for the Pro product.
+2. After the payment, the claim's status read **paid** from Creem's documented checkout and subscription lookups (no webhook involved).
+3. A sign-in code went to the dev outbox (`last-code`), and verifying it signed the address in to a new Terno account.
+4. Redeeming linked the claim to the account. The claim became **redeemed**, and the subscription **active** and linked.
+5. The entitlement verified offline with the dev public key: `status: active`, `renews: true`, the period ending a month later, and grace two weeks after that.
+6. The customer portal answered with a creem.io URL.
+7. An AI credential (one hour) was issued, and one real `claude-haiku-5-5` request through `/v1/ai/anthropic/v1/messages` returned 200. Its ledger row is **settled** at its real cost (7 micro-dollars), with the reservation released.
+
+Not exercised live: webhooks (Creem can't reach a local Worker), a refund or chargeback, renewal, and the desktop app driving these calls (`app-client.test.ts` covers that against the real Worker with Creem faked).
