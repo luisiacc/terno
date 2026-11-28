@@ -367,18 +367,30 @@ describe("Help's commands (plan 333)", () => {
 });
 
 describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
-  it("shows the setup as a preview, over any dialog", async () => {
+  it("shows the setup as a preview, over any dialog; while it shows, mail's keys do nothing behind it", async () => {
     const { useSetup } = await import("./first-run");
     const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
-    doc.addEventListener = () => {};
+    let onKey!: (e: unknown) => void;
+    doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
     doc.removeEventListener = () => {};
     let menu!: (command: string) => void;
     (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
     const uninstall = installKeyboard();
-    setApp({ dialog: "settings" });
+    const press = (key: string) => {
+      const e = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      onKey(e);
+      return e.defaultPrevented;
+    };
+    useSetup.setState({ open: false, preview: false, place: "done" });
+    setApp({ dialog: "settings", settings: { ...getApp().settings, characterKeys: true } as never });
     menu("setup.show");
     expect(useSetup.getState()).toMatchObject({ preview: true, place: "layout" });
     expect(getApp().dialog).toBeNull();
+    // the Codex code review #1: Delete (Trash) behind the preview would have trashed the open conversation
+    setApp({ selectedId: 4 });
+    expect(press("Delete")).toBe(false);
+    expect(press("e")).toBe(false);
+    useSetup.setState({ preview: false, open: false });
     uninstall();
     delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
   });
