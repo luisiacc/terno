@@ -26,7 +26,9 @@ export interface ProSample {
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const YOU = { name: t("firstRun.sample.to"), email: "you@example.com" };
+const YOU_EMAIL = "you@example.com";
+/** in the language current when the sample is built (the Codex code review #14: not the one at import) */
+const you = () => ({ name: t("firstRun.sample.to"), email: YOU_EMAIL });
 const MODEL = "claude-sonnet-5-5";
 
 const at = (now: number, daysAgo: number, hour: number): number => {
@@ -47,8 +49,8 @@ function thread(id: number, from: { name: string; email: string }, subject: stri
   return { id, accountId: -1, subject, snippet: "", lastDate, fromName: from.name, fromEmail: from.email, messageCount: 1, unread: false, starred: false, hasAttachments: false, categoryIds: [], inInbox: true, ...extra };
 }
 
-function message(id: number, threadId: number, from: { name: string; email: string }, subject: string, date: number, body: string, to: { name: string; email: string }[] = [YOU]): MessageDetail {
-  return { id, threadId, accountId: -1, from, replyTo: [], to, cc: [], subject, date, snippet: body.slice(0, 120), bodyText: body, bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, isSent: from.email === YOU.email, hasAttachments: false, rfcMessageId: null, references: [], listId: null, attachments: [] };
+function message(id: number, threadId: number, from: { name: string; email: string }, subject: string, date: number, body: string, to: { name: string; email: string }[] = [you()]): MessageDetail {
+  return { id, threadId, accountId: -1, from, replyTo: [], to, cc: [], subject, date, snippet: body.slice(0, 120), bodyText: body, bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, isSent: from.email === YOU_EMAIL, hasAttachments: false, rfcMessageId: null, references: [], listId: null, attachments: [] };
 }
 
 function followup(row: Pick<FollowupRow, "id" | "threadId" | "messageId" | "kind" | "text" | "sentAt" | "dueAt" | "dated" | "state"> & Partial<FollowupRow>, person: { name: string; email: string }): FollowupRow {
@@ -193,7 +195,7 @@ export function proSample(now = Date.now()): ProSample {
 
   return {
     now,
-    mine: [YOU.email],
+    mine: [YOU_EMAIL],
     feed: { counts: { missed: 1, today: 3, waiting: 2, overdue: 0 }, rows: feedRows, threads: new Map([lumioBill, halden, trip, dinner, vat, roadmap].map((th) => [th.id, th])) },
     people: { rows: peopleRows(list, "", null), open: list.open.length, everyone: list.everyone!.length },
     summary: { thread: halden, summary, messages: [decision, last], last },

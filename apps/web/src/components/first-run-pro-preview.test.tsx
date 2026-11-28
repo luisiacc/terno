@@ -52,6 +52,8 @@ describe("Pro's setup step: the six examples", () => {
       expect(text).toContain(word.split("\n")[0]!.slice(0, 24));
       expect(KEYS.filter((k) => text.includes(k))).toEqual([]);
       expect(text).not.toMatch(/\{[a-z]+\}/);
+      // the recipient in the language shown, not the one at import (the Codex code review #14: "Para: you")
+      if (locale === "es") expect(text).not.toMatch(/:\s*you\b/);
       expect(call).not.toHaveBeenCalled();
       act(() => root.unmount());
       host.remove();

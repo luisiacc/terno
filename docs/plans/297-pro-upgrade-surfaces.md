@@ -137,3 +137,26 @@ Drawing these with the real components, with sample data and no store, RPC or ti
 6. **Ask:** `AnswerText` and the source rows take `visited`/`views` as props (the live ones read them from the store); the question field is a static copy of `CommandInput`'s markup, since cmdk's input can't live outside a command root.
 
 The preview pane stays `inert` and `aria-hidden`, with negative ids (0 is the digest's), no sender icons, and the design and palette being shown passed in. Each view gets a test that it renders from props alone, and the existing render-count gates (`pnpm test:ui-perf`) hold for the live components.
+
+## The Codex code review (2026-11-27)
+
+Codex reviewed `0cb395697..1c6e732c3` and raised 15 points. What changed:
+
+- **#2, a checkout that never opened.** Main opens HTTPS only and silently dropped anything else, so the setup closed as if the checkout had opened. The desktop backend's opener now refuses what main won't open, and `plan.checkout` turns a failed opening into "Terno couldn't open the checkout in your browser. Try again." (en, es). An acknowledged opener from main (the HTTPS open itself failing) comes with plan 50's checkout, which reworks this path.
+- **#4 and #5, the setup's state.** Its place (step or done), and whether a connection is in flight, live in one store (`lib/first-run.ts`) that every mount and every window reads: a detour to Settings while the account connects comes back to the connection and then to Pro's step, and finishing the setup in one window closes it in the others. App no longer reads storage on each render; the dialog lets go once it has finished closing.
+- **#6, a refused checkout in the setup** is said under Get Pro (the mailbox's snacks are behind the dialog), and a checkout is opened once however many clicks come while it opens (`checkout()` is single-flight, so the sidebar and My Account get the same).
+- **#8 and #13, render counts.** The live row's follow-up line and the feed's faces subscribe in their leaves again, as before the splits; the setup's examples take the same values as props.
+- **#9, a narrow window** (≤ 760 px, no preview beside the column): the example sits under the six, following the choice.
+- **#14, "Para: you"** in the Spanish examples: the recipient is read in the language current when the sample is built.
+- **#15**: Settings search's e2e looks for the Terno account under My Account.
+
+Each has a test that fails without it (unit, or e2e in `first-run.spec.ts`: the refused checkout and the narrow window, the Settings detour while connecting, the other window's end).
+
+Not taken, with the reason:
+
+- **#1, a live checkout on a local build.** The offer reads its checkout only on a local (Dev mode) build, from `TERNO_PRO_CHECKOUT_URL`, which a developer sets on purpose; plan 50 needs it pointed at the merchant's test mode while it's built. Release builds carry none until plan 50 ships. Revision 3 is read that way.
+- **#3, the web's checkout.** The web build has no offer until plan 50 (its worker gets no checkout), so nothing on the web offers Pro; the gesture-kept checkout is plan 50's, with its Worker-made session.
+- **#7, Dev mode's Pro AI in another window.** Settings don't travel between windows anywhere in the app today; Dev mode exists only on a local build. Not worth a channel of its own.
+- **#10, focus when another window dismisses the box.** It needs focus on the box in a window that isn't in front; too rare to build for.
+- **#11, the box opening My Account.** The owner picked box B, whose action is "Get Pro · $15 a month": the price is in the action, and the checkout page states the terms. Revision 11's "opens My Account" is replaced by the owner's pick.
+- **#12, "Pro isn't available in this build" in My Account.** In a release build before launch that sentence would only puzzle; My Account shows the Free plan alone. Revision 7's line is dropped.

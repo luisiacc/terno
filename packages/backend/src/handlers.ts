@@ -548,7 +548,11 @@ export function createHandlers(b: Backend): Handlers {
       const eligible = proOfferEligible({ state: planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo, hasOwner: owner !== null });
       if (!url || !eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
       if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
-      await b.options.openExternal(url);
+      try {
+        await b.options.openExternal(url);
+      } catch {
+        throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
+      }
       return { ok: true as const };
     },
 

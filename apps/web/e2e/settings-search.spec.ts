@@ -134,7 +134,8 @@ test("Settings' search finds every kind of setting, says where and why, and open
     await page.keyboard.press("Meta+f");
     await find(page, "account");
     await results(page).filter({ hasText: "Your Terno account" }).first().click();
-    await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
+    // plan 297: the Terno account lives in My Account
+    await expect(page.getByTestId("tab-account")).toHaveAttribute("aria-selected", "true");
     await expect(setting(page, "accounts.owner")).toBeInViewport();
     await expect(dialog(page).locator("[data-found]")).toHaveCount(0);
   });

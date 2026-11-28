@@ -59,7 +59,7 @@ import { AddAccountDialog } from "./components/add-account-dialog";
 import { ShortcutsDialog } from "./components/shortcuts-dialog";
 import { ShortcutNudge } from "./components/shortcut-nudge";
 import { FirstRun } from "./components/first-run";
-import { savedStep, setupFinished, useSetup } from "./lib/first-run";
+import { useSetup } from "./lib/first-run";
 import { FirstScreenAsk, FirstScreenDialog } from "./components/first-screen-dialog";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
@@ -72,9 +72,7 @@ import { WebGate } from "~/lib/web-parts";
  * its end, and a reload on its last step (Pro's offer, plan 297: the account exists by then) comes back to it.
  */
 function useShowsSetup(fresh: boolean): boolean {
-  const open = useSetup((s) => s.open);
-  if (setupFinished()) return false;
-  return fresh || open || savedStep() === "pro";
+  return useSetup((s) => s.open || (s.place !== "done" && (fresh || s.place === "pro")));
 }
 
 // plan 95 (desktop): what covers the window while the mailbox can't be used, or an update is required
