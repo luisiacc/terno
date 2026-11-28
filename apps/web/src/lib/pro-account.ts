@@ -1,0 +1,68 @@
+import type { PlanState } from "@terno/core";
+import { t } from "@terno/i18n";
+import { client } from "~/rpc/connection";
+import { useSetup } from "~/lib/first-run";
+import { openSettings } from "~/lib/settings-place";
+import { snack } from "~/lib/snack";
+import { getApp, setApp } from "~/state/app";
+
+/**
+ * Plan 298: the purchase after Get Pro, from the windows' side. Every answer is the backend's plan, applied here as the
+ * `plan` event applies it; a refusal comes back as what to say (the backend's words, already plain), never thrown.
+ */
+
+const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** an answer carrying the plan as it is now (a refused code still signed in, or still didn't) */
+function stateOf(error: unknown): PlanState | null {
+  const details = (error as { details?: { state?: PlanState } } | null)?.details;
+  return details?.state ?? null;
+}
+
+async function run<T>(work: () => Promise<T>, apply: (value: T) => void = () => {}): Promise<string | null> {
+  try {
+    apply(await work());
+    return null;
+  } catch (error) {
+    const state = stateOf(error);
+    if (state) applyPlan(state);
+    return said(error);
+  }
+}
+
+/** The plan the backend sent (bootstrap, an answer, or the `plan` event): a purchase just paid is announced once. */
+export function applyPlan(plan: PlanState): void {
+  const before = getApp().plan;
+  setApp({ plan });
+  const paid = plan.purchase?.claim === "paid" && before.purchase?.claim !== "paid" && plan.plan.tier === "free";
+  // the setup and My Account say it themselves; elsewhere a quiet note leads there
+  if (paid && !useSetup.getState().open) {
+    snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => openSettings("account") } });
+  }
+}
+
+/** Is it paid yet? Asked of Terno's server only while a purchase is waiting (the backend says nothing otherwise). */
+export function checkPurchase(): Promise<string | null> {
+  return run(() => client.call("plan.claimStatus", {}), applyPlan);
+}
+
+/** A code to the owner's address; the address it went to, or why not. */
+export async function sendCode(): Promise<{ email: string } | { error: string }> {
+  try {
+    return await client.call("plan.sendCode", {});
+  } catch (error) {
+    return { error: said(error) };
+  }
+}
+
+export function verifyCode(code: string): Promise<string | null> {
+  return run(() => client.call("plan.verifyCode", { code }), applyPlan);
+}
+
+export function openPortal(): Promise<string | null> {
+  return run(() => client.call("plan.portal", {}));
+}
+
+export function consentToTernoAi(consent: boolean): Promise<string | null> {
+  return run(() => client.call("plan.consentAi", { consent }), applyPlan);
+}

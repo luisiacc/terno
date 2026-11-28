@@ -2,8 +2,12 @@ import type { Plan } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
+import { useEffect, useState } from "react";
+import { checkPurchase, openPortal } from "~/lib/pro-account";
 import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
+import { ProConfirm, ProPending } from "../pro-confirm";
+import { TernoAiReady } from "../terno-ai-ready";
 import { OwnerCard } from "./owner-card";
 import { SettingsGroup } from "./parts";
 
@@ -32,19 +36,67 @@ function PlanGroup() {
   const state = useApp((s) => s.plan);
   const simulated = useApp((s) => Boolean(s.devAi && s.settings?.devAi));
   const offered = useApp(offerEligible);
+  const owner = useApp((s) => s.owner?.email ?? null);
+  const demo = useApp((s) => s.demo);
   const price = proPrice(state.offer.monthly);
   const plan = state.plan;
+  const purchase = state.purchase;
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
 
-  const [title, hint] =
-    plan.tier === "pro" ? [proLine(plan), t("pro.plan.pro.hint")] : simulated ? [t("pro.plan.simulated"), t("pro.plan.simulated.hint")] : [t("pro.plan.free"), t("pro.plan.free.hint")];
+  // plan 298: a purchase waiting in the browser is asked about when this opens (the window's return asks too)
+  const claim = purchase?.claim;
+  useEffect(() => {
+    if (claim === "pending") void checkPurchase();
+  }, [claim]);
+
+  const pro = plan.tier === "pro";
+  const [title, hint] = pro
+    ? [proLine(plan), purchase?.aiConsent ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting")]
+    : simulated
+      ? [t("pro.plan.simulated"), t("pro.plan.simulated.hint")]
+      : [t("pro.plan.free"), t("pro.plan.free.hint")];
+
+  const manage = async () => {
+    setOpening(true);
+    setError(null);
+    setError(await openPortal());
+    setOpening(false);
+  };
+  // the owner's address is who confirms: with none yet, connecting an account comes first
+  const confirm = (reason: "paid" | "restore" | "again") => (owner ? <ProConfirm reason={reason} email={owner} /> : <p className="py-3 text-xs text-muted-foreground" data-testid="pro-confirm-no-owner">{t("pro.confirm.noOwner")}</p>);
+  const canRestore = !!purchase && !pro && !simulated && !demo && claim !== "paid" && !purchase.signInAgain;
 
   return (
     <SettingsGroup find="myAccount.plan" title={t("pro.plan.title")} testId="plan-group" footer={offered ? t("pro.terms") : undefined}>
-      <div className="py-2.5" data-testid="plan-current" data-tier={plan.tier}>
-        <p className="text-sm font-medium">{title}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+      <div className="flex items-start gap-4 py-2.5" data-testid="plan-current" data-tier={plan.tier}>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{title}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+          {pro && purchase?.account && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground" data-testid="plan-account">
+              {t("pro.linked", { email: purchase.account })}
+            </p>
+          )}
+        </div>
+        {pro && purchase?.account && !purchase.signInAgain && (
+          <Button variant="outline" size="sm" loading={opening} onClick={() => void manage()} data-testid="plan-manage">
+            {t("pro.manage")}
+          </Button>
+        )}
       </div>
-      {offered && (
+      {error && (
+        <p role="alert" className="py-2 text-xs text-destructive-ink">
+          {error}
+        </p>
+      )}
+      {purchase?.signInAgain && confirm("again")}
+      {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
+      {!pro && claim === "paid" && confirm("paid")}
+      {!pro && claim === "pending" && <ProPending />}
+      {/* a checkout already open: its line above opens it again, rather than the offer twice */}
+      {offered && claim !== "pending" && (
         <div className="flex items-start gap-4 py-3" data-testid="plan-offer">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{t("pro.plan.adds")}</p>
@@ -62,6 +114,17 @@ function PlanGroup() {
           </Button>
         </div>
       )}
+      {canRestore &&
+        (restoring ? (
+          confirm("restore")
+        ) : (
+          <div className="flex items-center gap-4 py-2.5">
+            <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("pro.restore.hint")}</p>
+            <Button variant="link" size="sm" className="text-xs" onClick={() => setRestoring(true)} data-testid="plan-restore">
+              {t("pro.restore")}
+            </Button>
+          </div>
+        ))}
     </SettingsGroup>
   );
 }

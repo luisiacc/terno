@@ -200,7 +200,7 @@ for (const scheme of ["light", "dark"] as const) {
   test.describe(`My Account and Pro's box (${scheme})`, () => {
     test.use({ backendOptions: { ownerClaims: true, pro: true }, colorScheme: scheme });
 
-    test("settings: My Account; the sidebar's Pro box", async ({ app: page }) => {
+    test("settings: My Account; the sidebar's Pro box; plan 298's paid and Pro states", async ({ app: page, server }) => {
       const suffix = scheme === "dark" ? "-dark" : "";
       await ready(page);
       await page.getByTestId("sidebar").getByText("Add account").click();
@@ -216,6 +216,22 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
       await stabilize(page);
       await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account${suffix}.png`);
+      // plan 298: paid in the browser, waiting for the owner's code; then Pro, waiting for Terno AI's yes
+      const as = { clientId: "visual", origin: "dev" as const };
+      const cloud = server.cloud!;
+      await server.backend.server.invoke("plan.checkout", {}, as);
+      cloud.pay();
+      // My Account asks about a purchase waiting in the browser as it shows it
+      await expect(page.getByTestId("pro-confirm")).toBeVisible();
+      await page.getByTestId("pro-confirm-send").click();
+      await expect(page.getByTestId("pro-confirm-code")).toBeFocused();
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-paid${suffix}.png`);
+      await page.getByTestId("pro-confirm-code").fill(cloud.lastCode("luis@fastmail.com")!);
+      await page.getByTestId("pro-confirm-submit").click();
+      await expect(page.getByTestId("terno-ai-ready")).toBeVisible();
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-pro${suffix}.png`);
     });
   });
 }

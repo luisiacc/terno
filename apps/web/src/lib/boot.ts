@@ -1,4 +1,5 @@
 import { installActionPreview } from "~/lib/action-preview";
+import { applyPlan } from "~/lib/pro-account";
 import { installAsk } from "~/lib/ask";
 import { installReplies } from "~/lib/replies";
 import { installToday } from "~/state/today";
@@ -193,6 +194,8 @@ export async function boot(): Promise<void> {
     client.on("owner", (owner) => setApp({ owner }));
     // plan 298: Terno AI started, ended, got its yes or paused: the gates read the backend's AI settings as they now are
     client.on("aiSettings", ({ ai }) => setApp((state) => (state.settings ? { settings: { ...state.settings, ai } } : {})));
+    // plan 298: the purchase moved on (paid, confirmed, Pro started or ended, Terno AI's yes)
+    client.on("plan", applyPlan);
     // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
     // deleted (plan 299) leaves where this window holds it unchanged
     client.on("drafts", ({ removed }) => {
