@@ -47,12 +47,14 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
   if (fresh.meta.changes === 1) return { ...slot, attempt: 1 };
   const existing = await db.prepare("SELECT state FROM ai_ledger WHERE account_id = ? AND period = ? AND request_id = ?").bind(r.accountId, r.period, r.requestId).first<{ state: string }>();
   if (existing) {
-    // the same request id again: in flight, the SDK may retry after a while; otherwise its row is used for another dispatch
-    if (existing.state === "reserved" || existing.state === "dispatched") throw new Refusal("bad_request", 409);
+    // the same request id again: answered and charged once already is final; still in flight, ask again shortly;
+    // only a reservation released before anything was dispatched may go out again
+    if (existing.state === "settled") throw new Refusal("already_processed", 409);
+    if (existing.state !== "released") throw new Refusal("ai_busy", 429, r.now + BUSY_RETRY_MS);
     const again = await db
       .prepare(
         `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'reserved', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
-         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state IN ('settled', 'released') AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
+         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
          RETURNING attempt`,
       )
       .bind(...args)
@@ -61,7 +63,26 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
   }
   const eligible = await db.prepare("SELECT 1 FROM subscriptions WHERE id = ? AND account_id = ? AND eligible_until > ?").bind(r.subscriptionId, r.accountId, r.now).first();
   if (!eligible) throw new Refusal("not_pro", 403);
-  throw new Refusal("ai_guard", 429, r.periodEnd);
+  throw await guardRefusal(db, r);
+}
+
+/** a request refused only for what's in flight asks again after this */
+export const BUSY_RETRY_MS = 5_000;
+
+/**
+ * Why a request didn't fit (revision 10, after review): the month's settled spend reached the guard (`ai_guard`, until
+ * the period ends); this request alone can't fit in what's left (`too_large`); or it would fit once the account's
+ * requests in flight settle (`ai_busy`, shortly).
+ */
+async function guardRefusal(db: D1Database, r: Reservation): Promise<Refusal> {
+  const row = await db
+    .prepare("SELECT COALESCE(SUM(settled_micros), 0) AS settled FROM ai_ledger WHERE account_id = ? AND period = ?")
+    .bind(r.accountId, r.period)
+    .first<{ settled: number }>();
+  const settled = row?.settled ?? 0;
+  if (settled >= r.guardMicros) return new Refusal("ai_guard", 429, r.periodEnd);
+  if (settled + r.micros > r.guardMicros) return new Refusal("too_large", 400);
+  return new Refusal("ai_busy", 429, r.now + BUSY_RETRY_MS);
 }
 
 const KEY = "account_id = ?1 AND period = ?2 AND request_id = ?3 AND attempt = ?4";

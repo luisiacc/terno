@@ -25,6 +25,9 @@ const iso = z.string().transform((s, ctx) => {
 });
 const metadata = z.record(z.string(), z.unknown()).nullish();
 
+/** The checkout's order (OrderEntity): `paid` once paid, its `created_at` an ISO date. */
+const order = z.object({ status: z.string(), created_at: iso }).loose();
+
 export const creemCheckout = z
   .object({
     id: z.string(),
@@ -36,6 +39,7 @@ export const creemCheckout = z
     checkout_url: z.string().nullish(),
     subscription: ref.nullish(),
     customer: ref.nullish(),
+    order: order.nullish(),
   })
   .loose();
 export type CreemCheckout = z.infer<typeof creemCheckout>;
@@ -51,6 +55,8 @@ export const creemSubscription = z
     current_period_end_date: iso.nullish(),
     updated_at: iso,
     metadata,
+    /** the last paid transaction (TransactionEntity); its status says whether it was refunded or charged back since */
+    last_transaction: z.object({ status: z.string() }).loose().nullish(),
   })
   .loose();
 export type CreemSubscription = z.infer<typeof creemSubscription>;
@@ -72,6 +78,19 @@ export function isCreemPage(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Creem's TransactionStatus values that take the money back (refunded, chargedBack; the webhook guide's dispute sample
+ * spells it "chargeback"). A partial refund doesn't end Pro.
+ */
+const REVOKING = new Map([
+  ["refunded", "refund"],
+  ["chargedBack", "dispute"],
+  ["chargeback", "dispute"],
+]);
+export function revocationOf(sub: CreemSubscription): string | null {
+  return REVOKING.get(sub.last_transaction?.status ?? "") ?? null;
 }
 
 /** Test mode only while this runs locally: a production object never counts. */

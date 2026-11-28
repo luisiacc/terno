@@ -16,6 +16,7 @@ export interface FakeCheckout {
   success_url?: string;
   subscription?: string | { id: string };
   customer?: string | { id: string; email: string };
+  order?: { id: string; object: "order"; status: "pending" | "paid"; created_at: string; updated_at: string };
 }
 
 export interface FakeSubscription {
@@ -29,6 +30,7 @@ export interface FakeSubscription {
   current_period_end_date?: string;
   updated_at: string;
   metadata?: Record<string, unknown>;
+  last_transaction?: { id: string; object: "transaction"; status: string; created_at: number };
 }
 
 export class FakeCreem {
@@ -38,6 +40,8 @@ export class FakeCreem {
   readonly calls: string[] = [];
   /** the next calls answer 503 */
   failing = 0;
+  /** runs before each call is answered (a test's chance to change the world mid-request) */
+  beforeAnswer: ((path: string) => Promise<void> | void) | null = null;
   private seq = 0;
 
   constructor(
@@ -45,13 +49,16 @@ export class FakeCreem {
     readonly productId: string,
   ) {}
 
-  /** The buyer paid on Creem's page: the checkout completes with a new subscription, active for a month from `now`. */
-  pay(checkoutId: string, o: { now?: number; status?: string; subscription?: Partial<FakeSubscription> } = {}): FakeSubscription {
+  /**
+   * The buyer paid on Creem's page (at `now`): the checkout completes with a paid order and a new subscription, active
+   * for a month. `customer` reuses a Creem customer (the same buyer paying again).
+   */
+  pay(checkoutId: string, o: { now?: number; status?: string; customer?: string; subscription?: Partial<FakeSubscription> } = {}): FakeSubscription {
     const checkout = this.checkouts.get(checkoutId);
     if (!checkout) throw new Error(`no checkout ${checkoutId}`);
     const now = o.now ?? Date.now();
     const id = `sub_${++this.seq}`;
-    const customer = `cust_${this.seq}`;
+    const customer = o.customer ?? `cust_${this.seq}`;
     const sub: FakeSubscription = {
       id,
       object: "subscription",
@@ -63,10 +70,17 @@ export class FakeCreem {
       current_period_end_date: new Date(now + 30 * DAY).toISOString(),
       updated_at: new Date(now).toISOString(),
       metadata: checkout.metadata,
+      last_transaction: { id: `tran_${this.seq}`, object: "transaction", status: "paid", created_at: now },
       ...o.subscription,
     };
     this.subscriptions.set(id, sub);
-    Object.assign(checkout, { status: "completed", subscription: { id, object: "subscription" }, customer: { id: customer, email: "buyer@example.com" } });
+    const at = new Date(now).toISOString();
+    Object.assign(checkout, {
+      status: "completed",
+      subscription: { id, object: "subscription" },
+      customer: { id: customer, email: "buyer@example.com" },
+      order: { id: `ord_${this.seq}`, object: "order", status: "paid", created_at: at, updated_at: at },
+    });
     return sub;
   }
 
@@ -82,6 +96,7 @@ export class FakeCreem {
     const url = new URL(req.url);
     this.calls.push(`${req.method} ${url.pathname}`);
     if (req.headers.get("x-api-key") !== this.apiKey) return Response.json({ message: "Unauthorized" }, { status: 401 });
+    await this.beforeAnswer?.(url.pathname);
     if (this.failing > 0) {
       this.failing--;
       return new Response("unavailable", { status: 503 });

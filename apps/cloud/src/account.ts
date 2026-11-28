@@ -24,6 +24,9 @@ export async function portal(c: Ctx): Promise<Response> {
     .bind(accountId)
     .first<{ customer_id: string }>();
   if (!row) throw new Refusal("not_found", 404);
+  // Creem's portal is the customer's, all of its subscriptions: only when every one we know of is this account's
+  const shared = await c.env.DB.prepare("SELECT 1 FROM subscriptions WHERE customer_id = ? AND (account_id IS NULL OR account_id != ?) LIMIT 1").bind(row.customer_id, accountId).first();
+  if (shared) throw new Refusal("portal_shared", 403);
   let url: string;
   try {
     url = await c.creem.portalLink(row.customer_id);
@@ -47,10 +50,17 @@ export async function aiCredential(c: Ctx): Promise<Response> {
   const token = randomToken();
   const expiresAt = c.now + AI_CREDENTIAL_TTL_MS;
   const db = c.env.DB;
-  await db.batch([
+  const [, made] = await db.batch([
     db.prepare("DELETE FROM ai_credentials WHERE expires_at <= ?").bind(c.now),
-    db.prepare("INSERT INTO ai_credentials (token_hash, account_id, session_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256(token), session.accountId, session.tokenHash, c.now, expiresAt),
+    // only while the session is still live: a sign-out racing this request leaves no credential behind
+    db
+      .prepare(
+        `INSERT INTO ai_credentials (token_hash, account_id, session_hash, created_at, expires_at)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?3 AND account_id = ?2 AND revoked_at IS NULL AND expires_at > ?4)`,
+      )
+      .bind(await sha256(token), session.accountId, session.tokenHash, c.now, expiresAt),
   ]);
+  if (made?.meta.changes !== 1) throw new Refusal("unauthorized", 401);
   return json({ token, expiresAt } satisfies AiCredential);
 }
 
@@ -64,7 +74,7 @@ export async function checkoutReturn(c: Ctx): Promise<Response> {
   if (checkoutId && checkoutId.length <= 128) {
     const claim = await c.env.DB.prepare("SELECT * FROM claims WHERE checkout_id = ?").bind(checkoutId).first<ClaimRow>();
     if (claim) {
-      const state = claim.status === "pending" ? await reconcileClaim(c, claim) : claim.status;
+      const state = claim.status === "pending" ? (await reconcileClaim(c, claim)).status : claim.status;
       paid = state === "paid" || state === "redeemed";
     }
   }

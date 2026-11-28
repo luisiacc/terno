@@ -1,5 +1,6 @@
 import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { usageMicros } from "../src/relay/usage";
 import { maxMicros } from "../src/relay/validate";
 import { proAccount, startWorker, type Harness, type ProAccount } from "./harness";
 
@@ -108,6 +109,8 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
       [asAnthropic(pro, anthropicBody({ tools: [{ name: "x", input_schema: {} }] })), 400, "bad_request"],
       [asAnthropic(pro, anthropicBody({ messages: [{ role: "user", content: [{ type: "image", source: { type: "url", url: "https://x" } }] }] })), 400, "bad_request"],
       [asAnthropic(pro, anthropicBody({ temperature: 2 })), 400, "bad_request"],
+      // Astra 7: a 1-hour cache write costs more than the price table's cacheWrite
+      [asAnthropic(pro, anthropicBody({ system: [{ type: "text", text: "x", cache_control: { type: "ephemeral", ttl: "1h" } }] })), 400, "bad_request"],
       [asAnthropic(pro, anthropicBody(), { "anthropic-beta": "files-api-2025-04-14" }), 400, "bad_request"],
       [asBearer(pro, OPENAI, openaiBody({ tools: [] })), 400, "bad_request"],
       [asBearer(pro, OPENAI, openaiBody({ max_tokens: 10 })), 400, "bad_request"],
@@ -218,11 +221,23 @@ describe("plan 298: settling (revision 11)", () => {
     expect(settledLine?.notes).toEqual(expect.arrayContaining(["client_gone", "usage_missing"]));
   });
 
-  it("a retry with the same request id reuses its row, counted per dispatch", async () => {
+  it("a request id already answered is never dispatched again (already_processed); one released before dispatch may go out", async () => {
     const account = await proAccount(h, "retry@example.com");
     h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 } }));
-    for (let i = 0; i < 2; i++) expect((await asAnthropic(account, anthropicBody(), { "idempotency-key": "stainless-node-retry-1234" })).status).toBe(200);
-    expect((await ledger(account.accountId)).map((r) => [r.request_id, r.attempt, r.settled_micros])).toEqual([["stainless-node-retry-1234", 2, 2 * ANTHROPIC_STREAM_MICROS]]);
+    const key = { "idempotency-key": "stainless-node-retry-1234" };
+    expect((await asAnthropic(account, anthropicBody(), key)).status).toBe(200);
+    const again = await asAnthropic(account, anthropicBody(), key);
+    expect([again.status, await again.json()]).toEqual([409, { error: "already_processed" }]);
+    expect(h.upstreamCalls).toHaveLength(1);
+    expect((await ledger(account.accountId)).map((r) => [r.request_id, r.attempt, r.settled_micros])).toEqual([["stainless-node-retry-1234", 1, ANTHROPIC_STREAM_MICROS]]);
+
+    const { period } = (await ledger(account.accountId))[0]!;
+    await h.db
+      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, 'released-id-0001', 'anthropic', 'claude-sonnet-5-5', 1, 0, 0, 'released', ?)")
+      .bind(account.accountId, period, Date.now())
+      .run();
+    expect((await asAnthropic(account, anthropicBody(), { "idempotency-key": "released-id-0001" })).status).toBe(200);
+    expect((await ledger(account.accountId)).find((r) => r.request_id === "released-id-0001")).toMatchObject({ attempt: 2, state: "settled", settled_micros: ANTHROPIC_STREAM_MICROS });
   });
 
   it("reservations left past the request deadline settle on the account's next request: dispatched at their maximum, undispatched released", async () => {
@@ -242,23 +257,56 @@ describe("plan 298: settling (revision 11)", () => {
 });
 
 describe("plan 298: the $50 guard (revision 10)", () => {
-  it("under parallel requests at the guard's edge, exactly as many as fit get through; the rest are told when AI resumes", async () => {
-    const account = await proAccount(h, "guard@example.com");
-    h.setUpstream(() => Response.json({ content: [] })); // no usage: each settles at its maximum, whatever the order
-    const body = anthropicBody();
-    const each = maxMicros(priceOf("claude-sonnet-5-5")!, bytes(body), 1000);
+  const body = anthropicBody();
+  const each = () => maxMicros(priceOf("claude-sonnet-5-5")!, bytes(body), 1000);
+  async function guarded(email: string, settled: number, inFlight = 0) {
+    const account = await proAccount(h, email);
     const sub = (await h.db.prepare("SELECT period_start, period_end FROM subscriptions WHERE id = ?").bind(account.subscriptionId).first<{ period_start: number; period_end: number }>())!;
     const period = `${account.subscriptionId}:${sub.period_start}-${sub.period_end}`;
-    await h.db
-      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, 'earlier', 'anthropic', 'claude-sonnet-5-5', 1, 0, ?, 'settled', ?)")
-      .bind(account.accountId, period, AI_GUARD_MICROS - 3 * each + 1, Date.now())
-      .run();
+    const insert = h.db.prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, ?, ?, ?, ?)");
+    await h.db.batch([insert.bind(account.accountId, period, "earlier", 0, settled, "settled", Date.now()), insert.bind(account.accountId, period, "in-flight", inFlight, 0, "dispatched", Date.now())]);
+    return { account, periodEnd: sub.period_end };
+  }
+
+  it("under parallel requests at the guard's edge, exactly as many as fit get through, and the total never passes it", async () => {
+    const { account } = await guarded("guard@example.com", AI_GUARD_MICROS - 3 * each() + 1);
+    h.setUpstream(() => Response.json({ content: [] })); // no usage: each settles at its maximum, whatever the order
     const results = await Promise.all(Array.from({ length: 8 }, () => asAnthropic(account, body)));
-    const answers = await Promise.all(results.map(async (r) => [r.status, await r.json()] as const));
+    const answers = await Promise.all(results.map(async (r) => [r.status, (await r.json()) as { error?: string }] as const));
     expect(answers.filter(([s]) => s === 200)).toHaveLength(2);
-    for (const [, json] of answers.filter(([s]) => s === 429)) expect(json).toEqual({ error: "ai_guard", until: sub.period_end });
+    // the month isn't spent: the rest are told to wait for what's in flight, or that they can't fit
+    for (const [, json] of answers.filter(([s]) => s !== 200)) expect(["ai_busy", "too_large"]).toContain(json.error);
     const spent = (await ledger(account.accountId)).reduce((n, r) => n + r.settled_micros + r.reserved_micros, 0);
     expect(spent).toBeLessThanOrEqual(AI_GUARD_MICROS);
+  });
+
+  it("Astra 11: ai_guard only once settled spend reaches the guard; too_large when this request alone can't fit; ai_busy when only what's in flight is in the way", async () => {
+    h.setUpstream(() => Response.json({ content: [] }));
+    const spentOut = await guarded("guard-spent@example.com", AI_GUARD_MICROS);
+    expect(await (await asAnthropic(spentOut.account, body)).json()).toEqual({ error: "ai_guard", until: spentOut.periodEnd });
+    const nearly = await guarded("guard-nearly@example.com", AI_GUARD_MICROS - Math.floor(each() / 2));
+    const big = await asAnthropic(nearly.account, body);
+    expect([big.status, await big.json()]).toEqual([400, { error: "too_large" }]);
+    const busy = await guarded("guard-busy@example.com", AI_GUARD_MICROS - 2 * each(), each() + 1);
+    const res = await asAnthropic(busy.account, body);
+    const json = (await res.json()) as { error: string; until: number };
+    expect([res.status, json.error]).toEqual([429, "ai_busy"]);
+    expect(json.until - Date.now()).toBeGreaterThan(0);
+    expect(json.until - Date.now()).toBeLessThan(60_000);
+  });
+
+  it("Astra 6: the reservation bounds what the provider can report, so a request admitted at the edge can't settle past the guard", async () => {
+    const big = anthropicBody({ messages: [{ role: "user", content: "a ".repeat(20_000) }] });
+    const size = bytes(big);
+    const reserve = maxMicros(priceOf("claude-sonnet-5-5")!, size, 1000);
+    // the worst a byte-level tokenizer can do: a token per byte, every output token, all written to the cache
+    const worst = { input_tokens: 0, cache_creation_input_tokens: size, output_tokens: 1000 };
+    expect(reserve).toBeGreaterThanOrEqual(usageMicros(priceOf("claude-sonnet-5-5")!, { input: 0, output: 1000, cacheRead: 0, cacheWrite: size }));
+    const { account } = await guarded("guard-bound@example.com", AI_GUARD_MICROS - reserve);
+    h.setUpstream(() => Response.json({ content: [], usage: worst }));
+    expect((await asAnthropic(account, big)).status).toBe(200);
+    const total = (await ledger(account.accountId)).reduce((n, r) => n + r.settled_micros + r.reserved_micros, 0);
+    expect(total).toBeLessThanOrEqual(AI_GUARD_MICROS);
   });
 });
 

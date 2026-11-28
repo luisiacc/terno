@@ -54,9 +54,18 @@ export const CLOUD_ERRORS = [
   "ai_guard",
   "upstream",
   "unavailable",
+  /** the Creem customer behind this account's subscription also pays for another Terno account: its portal isn't this account's alone */
+  "portal_shared",
+  /** the relay is holding other requests of this account in flight that leave no room under the guard just now; retry at `until` */
+  "ai_busy",
+  /** a request id the relay already answered and charged: it is never dispatched twice */
+  "already_processed",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
-/** `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries`, when to try again. */
+/**
+ * `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries` and `ai_busy`, when
+ * to try again.
+ */
 export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional() });
 
 /** Plan 298 §3: the AI relay, one path per upstream, under which the SDK's own path follows. */

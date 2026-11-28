@@ -29,7 +29,13 @@ function upstreamHeaders(request: RelayRequest, key: string): Record<string, str
 async function requireCredential(c: Ctx, upstream: RelayUpstream): Promise<string> {
   const token = upstream === "anthropic" ? c.req.headers.get("x-api-key") : credential(c.req, "Bearer");
   if (!token || token.length > 512) throw new Refusal("unauthorized", 401);
-  const row = await c.env.DB.prepare("SELECT account_id FROM ai_credentials WHERE token_hash = ? AND expires_at > ?").bind(await sha256(token), c.now).first<{ account_id: string }>();
+  // good only while the session that issued it is: a sign-out or an expired session ends it too
+  const row = await c.env.DB.prepare(
+    `SELECT a.account_id FROM ai_credentials a JOIN sessions s ON s.token_hash = a.session_hash
+     WHERE a.token_hash = ?1 AND a.expires_at > ?2 AND s.revoked_at IS NULL AND s.expires_at > ?2`,
+  )
+    .bind(await sha256(token), c.now)
+    .first<{ account_id: string }>();
   if (!row) throw new Refusal("unauthorized", 401);
   return row.account_id;
 }

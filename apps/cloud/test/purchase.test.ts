@@ -332,3 +332,73 @@ describe("plan 298: the portal", () => {
     expect((await h.post("/v1/portal", {}, `Session ${session}`)).status).toBe(404);
   });
 });
+
+describe("plan 298: Astra review", () => {
+  it("1. refuses the portal when the Creem customer also pays for another Terno account (portal_shared)", async () => {
+    const a = await proAccount(h, "payer-a@example.com");
+    const customer = (await subRow(a.subscriptionId))!.customer_id as string;
+    // the same buyer pays again on another install, redeemed by another account
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    h.creem.pay(p.checkoutId, { customer });
+    const b = await signIn(h, ins, "payer-b@example.com");
+    expect((await redeem(b.session, p)).status).toBe(200);
+    for (const session of [a.session, b.session]) {
+      const res = await h.post("/v1/portal", {}, `Session ${session}`);
+      expect([res.status, await res.json()]).toEqual([403, { error: "portal_shared" }]);
+    }
+  });
+
+  it("1. a paid but unredeemed subscription of the same customer also keeps the portal closed", async () => {
+    const a = await proAccount(h, "payer-c@example.com");
+    const customer = (await subRow(a.subscriptionId))!.customer_id as string;
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    h.creem.pay(p.checkoutId, { customer });
+    await recheck(p.claimId);
+    expect((await status(ins, p)).body.state).toBe("paid");
+    expect(await (await h.post("/v1/portal", {}, `Session ${a.session}`)).json()).toEqual({ error: "portal_shared" });
+  });
+
+  it("5. a charged-back or refunded payment read from Creem ends Pro while the subscription still says active, for good", async () => {
+    for (const status of ["chargedBack", "refunded"]) {
+      const pro = await proAccount(h, `disputed-${status.toLowerCase()}@example.com`);
+      const sub = h.creem.subscriptions.get(pro.subscriptionId)!;
+      h.creem.update(pro.subscriptionId, { status: "active", last_transaction: { ...sub.last_transaction!, status } });
+      await stale(pro.subscriptionId);
+      expect(await entitlement(pro.session)).toBeNull();
+      expect((await subRow(pro.subscriptionId))?.revoked).toBe(status === "refunded" ? "refund" : "dispute");
+      // a later payment doesn't undo taking the money back
+      h.creem.update(pro.subscriptionId, { last_transaction: { ...sub.last_transaction!, status: "paid" } });
+      await stale(pro.subscriptionId);
+      expect(await entitlement(pro.session)).toBeNull();
+    }
+  });
+
+  it("13. a refund that arrives (by subscription only) before the claim is reconciled leaves no paid-but-unredeemable claim", async () => {
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    const sub = h.creem.pay(p.checkoutId);
+    const refund = { id: "ref_2", object: "refund", subscription: { id: sub.id } };
+    expect((await deliver(h, { id: "evt_refund_first", eventType: "refund.created", object: refund })).status).toBe(200);
+    expect((await claimRow(p.claimId))?.status).toBe("pending");
+    await recheck(p.claimId);
+    expect((await status(ins, p)).body.state).toBe("none");
+    expect((await claimRow(p.claimId))?.status).toBe("void");
+  });
+
+  it("14. the 30-day window runs from Creem's payment time, and the first status answer applies it", async () => {
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    const paidAt = Date.now() - 10 * DAY;
+    h.creem.pay(p.checkoutId, { now: paidAt });
+    expect((await status(ins, p)).body.state).toBe("paid");
+    const iso = Date.parse(new Date(paidAt).toISOString());
+    expect(await claimRow(p.claimId)).toMatchObject({ paid_at: iso, expires_at: iso + 30 * DAY });
+
+    const late = await install(h);
+    const q = await buy(h, late);
+    h.creem.pay(q.checkoutId, { now: Date.now() - 31 * DAY, subscription: { current_period_end_date: new Date(Date.now() + 29 * DAY).toISOString() } });
+    expect((await status(late, q)).body.state).toBe("none");
+  });
+});

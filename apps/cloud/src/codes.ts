@@ -33,19 +33,19 @@ export async function sendCode(c: Ctx): Promise<Response> {
   const code = sixDigits();
   const id = randomId("chl");
   const expiresAt = c.now + CODE_TTL_MS;
-  // one statement: the limits are checked and the challenge stored together, so parallel requests can't slip past
-  const made = await db
-    .prepare(
-      `INSERT INTO email_challenges (id, email, install_id, code_hash, created_at, expires_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6
-       WHERE (SELECT COUNT(*) FROM email_challenges WHERE email = ?2 AND created_at > ?5 - ?7) < ?8
-         AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?3 AND created_at > ?5 - ?9) < ?10`,
-    )
-    .bind(id, email, installId, await codeHash(c, installId, email, code), c.now, expiresAt, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY)
-    .run();
-  if (made.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
+  // one batch (a transaction): within the limits, the install's earlier code for the address is retired and this one
+  // stored together, so parallel sends leave exactly one open code and can't slip past the limits
+  const withinLimits = `(SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4) < ?5
+    AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?2 AND created_at > ?3 - ?6) < ?7`;
+  const limits = [email, installId, c.now, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY] as const;
+  const [, made] = await db.batch([
+    db.prepare(`UPDATE email_challenges SET used_at = ?3 WHERE install_id = ?2 AND email = ?1 AND used_at IS NULL AND ${withinLimits}`).bind(...limits),
+    db
+      .prepare(`INSERT INTO email_challenges (id, email, install_id, code_hash, created_at, expires_at) SELECT ?8, ?1, ?2, ?9, ?3, ?10 WHERE ${withinLimits}`)
+      .bind(...limits, id, await codeHash(c, installId, email, code), expiresAt),
+  ]);
+  if (made?.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
   await db.prepare("DELETE FROM email_challenges WHERE created_at <= ?").bind(c.now - 24 * HOUR).run();
-  await db.prepare("UPDATE email_challenges SET used_at = ?1 WHERE install_id = ?2 AND email = ?3 AND id != ?4 AND used_at IS NULL").bind(c.now, installId, email, id).run();
   await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
   return json({ expiresAt } satisfies CodeSent);
 }
