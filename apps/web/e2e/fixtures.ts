@@ -9,7 +9,7 @@ import type { IncomingMessage } from "@terno/store";
 import type { DesignId, DevAiKeys } from "@terno/core";
 import { seedPrintFixtures } from "@terno/backend";
 import type { PrintFixtureKey } from "@terno/mock-data";
-import { E2E_NOW, TEMPLATE_ENV } from "./constants";
+import { E2E_CHECKOUT, E2E_NOW, TEMPLATE_ENV } from "./constants";
 import { iconStub, type IconStub } from "./icon-stub";
 import { SyntheticMicrosoft } from "../../../packages/mail/src/test/microsoft.fixture";
 
@@ -197,7 +197,7 @@ interface Fixtures {
   fixedClock: boolean;
   /** backend-dev knobs: a fresh install with no mailbox, and owner claims through the demo registry */
   /** noGoogle (plan 123): a build without Terno's Google client, which can't connect Gmail */
-  backendOptions: { empty?: boolean; ownerClaims?: boolean; agentSocket?: boolean; smtpCapture?: boolean; network?: boolean; noGoogle?: boolean; /** plan 146: a local build's keys; every host refused, so nothing they could reach is reached */ devAi?: DevAiKeys; /** plan 259: a synthetic Microsoft and the build's Microsoft app registration */ microsoft?: boolean };
+  backendOptions: { empty?: boolean; ownerClaims?: boolean; agentSocket?: boolean; smtpCapture?: boolean; network?: boolean; noGoogle?: boolean; /** plan 146: a local build's keys; every host refused, so nothing they could reach is reached */ devAi?: DevAiKeys; /** plan 259: a synthetic Microsoft and the build's Microsoft app registration */ microsoft?: boolean; /** plan 297: Pro offered, its checkout a fake one whose opening is recorded (`server.opened`) */ pro?: boolean };
   /** the design the app opens in (plan 15): each Playwright project sets its own; null leaves the install's default (Lumen) */
   design: DesignId | null;
   /** plan 24: the layout the app opens in (null: the install's default, Split) */
@@ -212,7 +212,7 @@ interface Fixtures {
   today: boolean;
   /** plan 207: the first-screen question answered ("inbox") unless a test asks for it (null), or for another answer */
   firstScreen: "inbox" | "whatMatters" | null;
-  server: DevServer & { smtp: CapturedMail[]; net: TestNetwork; icons: IconStub; unsubscribes: UnsubscribeRecorder; /** with `backendOptions.microsoft` */ microsoft: TestMicrosoft | null };
+  server: DevServer & { smtp: CapturedMail[]; net: TestNetwork; icons: IconStub; unsubscribes: UnsubscribeRecorder; /** with `backendOptions.microsoft` */ microsoft: TestMicrosoft | null; /** plan 297: what the backend opened in the browser */ opened: string[] };
   /** the app, loaded, connected and showing the inbox */
   app: Page;
 }
@@ -242,7 +242,8 @@ export const test = base.extend<Fixtures>({
     const base = backendOptions.network ? await networkRegistry(net) : capture?.registry;
     const providers = microsoft ? await microsoftRegistry(base ?? (await import("@terno/mail")).demoRegistry, microsoft) : base;
     // the Microsoft page opens in the synthetic browser; anything else opens nowhere (as with `network`)
-    const openExternal = microsoft ? async (url: string) => { if (url.startsWith(microsoft.ms.url)) await microsoft.ms.browser(microsoft.behaviour)(url); } : backendOptions.network ? async () => {} : undefined;
+    const opened: string[] = [];
+    const openExternal = microsoft ? async (url: string) => { if (url.startsWith(microsoft.ms.url)) await microsoft.ms.browser(microsoft.behaviour)(url); } : backendOptions.network || backendOptions.pro ? async (url: string) => void opened.push(url) : undefined;
     const microsoftClients = microsoft ? { preferred: microsoft.ms.clientId, clients: [{ clientId: microsoft.ms.clientId, clientSecret: "" }] } : undefined;
     // plan 20: the retry after a first failure comes in a second, then a minute (time enough to look)
     const connectivity = backendOptions.network ? { delays: [1000, 60_000] } : undefined;
@@ -250,7 +251,7 @@ export const test = base.extend<Fixtures>({
     const icons = iconStub();
     // plan 96: one-click unsubscribes never reach the internet either: recorded, answered 200
     const unsubscribes: UnsubscribeRecorder = { posted: [], status: 200, post: async (url) => (unsubscribes.posted.push(url.href), { status: unsubscribes.status }) };
-    const server = await startDevServer({ ...(backendOptions.devAi ? { devAi: backendOptions.devAi, lookup: async () => { throw new Error("no network in e2e"); } } : {}), port: 0, dataDir: dir, token: "e2e", now: () => E2E_NOW, autoSync: true, seed: !backendOptions.empty, ownerClaims: backendOptions.ownerClaims, agentSocket: backendOptions.agentSocket, providers, connectivity, iconTransport: icons, unsubscribeTransport: unsubscribes, openExternal, googleClients: backendOptions.noGoogle ? null : E2E_GOOGLE, microsoftClients });
+    const server = await startDevServer({ ...(backendOptions.devAi ? { devAi: backendOptions.devAi, lookup: async () => { throw new Error("no network in e2e"); } } : {}), port: 0, dataDir: dir, token: "e2e", now: () => E2E_NOW, autoSync: true, seed: !backendOptions.empty, ownerClaims: backendOptions.ownerClaims, agentSocket: backendOptions.agentSocket, providers, connectivity, iconTransport: icons, unsubscribeTransport: unsubscribes, openExternal, googleClients: backendOptions.noGoogle ? null : E2E_GOOGLE, microsoftClients, ...(backendOptions.pro ? { proOffer: { checkoutUrl: E2E_CHECKOUT } } : {}) });
     if (!siteIcons) await server.backend.server.invoke("settings.update", { senderIcons: false }, { clientId: "setup", origin: "dev" as const });
     if (!today) await server.backend.server.invoke("settings.update", { today: { show: false } }, { clientId: "setup", origin: "dev" as const });
     // plan 207: with the demo's AI, every test would meet the question
@@ -258,7 +259,7 @@ export const test = base.extend<Fixtures>({
     // plan 158: Send's five seconds would be every send's, in every test: a test about them turns it on
     // plan 211: and What matters' readers (on by default with the demo's AI) would read every test's new and sent mail
     await server.backend.server.invoke("settings.update", { undoSend: false, dated: { enabled: false }, followups: { enabled: false } }, { clientId: "setup", origin: "dev" as const });
-    await use(Object.assign(server, { smtp: capture?.received ?? [], net, icons, unsubscribes, microsoft }));
+    await use(Object.assign(server, { smtp: capture?.received ?? [], net, icons, unsubscribes, microsoft, opened }));
     // Backend.stop() doesn't wait for an in-flight ops batch; let it settle first.
     const b = server.backend as unknown as { workerRunning: boolean };
     for (let i = 0; i < 100 && b.workerRunning; i++) await new Promise((r) => setTimeout(r, 20));

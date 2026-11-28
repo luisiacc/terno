@@ -1,8 +1,9 @@
 import { t } from "@terno/i18n";
-import { AtSign, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText } from "@terno/ui/icons";
+import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
+  account: "settings.tab.account",
   general: "settings.tab.general",
   whatMatters: "today.title",
   appearance: "settings.tab.appearance",
@@ -36,6 +37,8 @@ const tab = (value: SettingsTab, icon: typeof AtSign) => ({
 type TabEntry = { readonly value: SettingsTab; readonly label: string; readonly icon: typeof AtSign };
 
 export const SETTINGS_TABS: readonly TabEntry[] = [
+  // plan 297: who you are and your plan, first
+  tab("account", UserRound),
   tab("general", SlidersHorizontal),
   // plan 294: Accounts, the first thing set up, before how it all looks
   tab("accounts", AtSign),

@@ -111,7 +111,10 @@ export const SETTINGS_INDEX = [
   { id: "account.sentCopies", tab: "accounts", label: "account.sentCopies", hint: "account.sentCopies.hint", scope: "account", when: (_c, a) => a?.kind === "imap" },
   { id: "account.recipientReceipts", tab: "accounts", label: "account.recipientReceipts", hint: "account.recipientReceipts.hint", scope: "account", when: (_c, a) => a?.kind === "imap" },
   { id: "account.remove", tab: "accounts", label: "account.remove", hint: "account.remove.hint", words: "settings.find.words.remove", scope: "account" },
-  { id: "accounts.owner", tab: "accounts", label: "account.owner.title", hint: "account.owner.footer", words: "settings.find.words.owner" },
+
+  // My Account (plan 297): the plan, then the Terno account (Accounts' before)
+  { id: "myAccount.plan", tab: "account", label: "pro.plan.title", words: "settings.find.words.plan" },
+  { id: "accounts.owner", tab: "account", label: "account.owner.title", hint: "account.owner.footer", words: "settings.find.words.owner" },
 
   // Appearance
   { id: "appearance.layout", tab: "appearance", group: "settings.appearance.list", label: "settings.appearance.layout", hint: "settings.appearance.layout.hint" },

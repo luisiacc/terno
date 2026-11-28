@@ -1,0 +1,64 @@
+import { proOfferEligible } from "@terno/core";
+import { localeTag } from "@terno/i18n";
+import { create } from "zustand";
+import { client } from "~/rpc/connection";
+import { snack } from "~/lib/snack";
+import { useApp, type AppState } from "~/state/app";
+
+/** Plan 297: the sidebar box, once dismissed, never comes back (My Account stays the way in). */
+export const PRO_BOX_KEY = "terno:pro-offer";
+
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(PRO_BOX_KEY) === "dismissed";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rev. 10: reactive, unlike the tips' marker: the window that dismisses hides it at once, another window hears the
+ * storage event, and a profile whose storage throws keeps the choice for the session.
+ */
+export const useProBox = create<{ dismissed: boolean }>(() => ({ dismissed: readDismissed() }));
+
+export function dismissProBox(): void {
+  useProBox.setState({ dismissed: true });
+  try {
+    localStorage.setItem(PRO_BOX_KEY, "dismissed");
+  } catch {
+    // kept for this session only
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === PRO_BOX_KEY || e.key === null) useProBox.setState({ dismissed: readDismissed() });
+  });
+}
+
+type OfferFields = Pick<AppState, "plan" | "settings" | "devAi" | "demo" | "owner">;
+
+/** Rev. 8 and 9: the one rule, read from the app's state (Dev mode's Pro AI on = the app already runs as Pro). */
+export function offerEligible(s: OfferFields): boolean {
+  return proOfferEligible({ state: s.plan, simulated: Boolean(s.devAi && s.settings?.devAi), demo: s.demo, hasOwner: s.owner !== null });
+}
+
+export function useProOffered(): boolean {
+  return useApp(offerEligible);
+}
+
+/** Pro's price as the user's language writes it ("$15", "15 US$"). */
+export function proPrice(monthly: { amount: number; currency: string } | null): string {
+  if (!monthly) return "";
+  return new Intl.NumberFormat(localeTag(), { style: "currency", currency: monthly.currency, maximumFractionDigits: monthly.amount % 1 ? 2 : 0 }).format(monthly.amount);
+}
+
+/** Get Pro: the backend checks the rule again and opens the checkout in the browser; a refusal says why. */
+export async function getPro(): Promise<void> {
+  try {
+    await client.call("plan.checkout", {});
+  } catch (error) {
+    snack.error(error instanceof Error ? error.message : String(error));
+  }
+}

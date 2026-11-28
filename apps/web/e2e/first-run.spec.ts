@@ -177,7 +177,7 @@ test.describe("first-run setup", () => {
     await page.getByTestId("imap-submit").click();
     await expect(step(page)).toHaveCount(0);
     await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
+    await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("owner-email")).toHaveText("ana@icloud.com");
     // finished: it doesn't come back
     await page.reload();

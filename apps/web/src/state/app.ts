@@ -1,4 +1,4 @@
-import { inAllInbox, separatesTabs, type Space, type Account, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
+import { FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
@@ -6,7 +6,7 @@ import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
 import { spaceAccounts } from "~/state/space-scope";
 
 export type DialogName = "settings" | "shortcuts" | "palette" | "categoryPicker" | "filters" | "addAccount" | "print" | "remind" | "todayLater" | "personLater" | "todayChange" | "firstScreen" | null;
-export type SettingsTab = "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "categories" | "filters" | "snippets" | "ai" | "agents" | "dev" | "storage" | "about";
+export type SettingsTab = "account" | "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "categories" | "filters" | "snippets" | "ai" | "agents" | "dev" | "storage" | "about";
 
 /** The draft being written (lib/drafts holds its content); seq changes each time it is (re)opened, for focus. */
 export interface ComposeState {
@@ -44,6 +44,8 @@ export interface AppState {
   demo: boolean;
   /** plan 146: which of Dev mode's variables are set; null outside a local build, and no section */
   devAi: Record<DevAiProvider, boolean> | null;
+  /** plan 297: this install's plan and whether Pro can be offered here */
+  plan: PlanState;
   /** what the backend's host can do (the web can't run IMAP or agents) */
   host: HostInfo | null;
 
@@ -161,6 +163,7 @@ export const useApp = create<AppState>(() => ({
   owner: null,
   demo: false,
   devAi: null,
+  plan: FREE_PLAN,
   host: null,
   view: "inbox",
   accountId: null,

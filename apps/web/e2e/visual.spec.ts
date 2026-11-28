@@ -195,23 +195,30 @@ test.describe("light", () => {
 
 });
 
-test.describe("owner identity", () => {
-  test.use({ backendOptions: { ownerClaims: true } });
+for (const scheme of ["light", "dark"] as const) {
+  // plan 297: My Account (the plan, then the Terno account) and the sidebar's Pro box, once the account exists
+  test.describe(`My Account and Pro's box (${scheme})`, () => {
+    test.use({ backendOptions: { ownerClaims: true, pro: true }, colorScheme: scheme });
 
-  test("settings: accounts with the owner card", async ({ app: page }) => {
-    await ready(page);
-    await page.getByTestId("sidebar").getByText("Add account").click();
-    await imapForm(page);
-    await page.getByTestId("imap-email").fill("luis@fastmail.com");
-    await page.getByTestId("imap-password").fill("app-password");
-    await page.getByTestId("imap-submit").click();
-    await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
-    await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
-    await stabilize(page);
-    await expect(page.getByTestId("settings-dialog")).toHaveScreenshot("settings-accounts-owner.png");
+    test("settings: My Account; the sidebar's Pro box", async ({ app: page }) => {
+      const suffix = scheme === "dark" ? "-dark" : "";
+      await ready(page);
+      await page.getByTestId("sidebar").getByText("Add account").click();
+      await imapForm(page);
+      await page.getByTestId("imap-email").fill("luis@fastmail.com");
+      await page.getByTestId("imap-password").fill("app-password");
+      await page.getByTestId("imap-submit").click();
+      await expect(page.getByTestId("pro-offer")).toBeVisible();
+      await stabilize(page);
+      await expect(page.getByTestId("sidebar")).toHaveScreenshot(`sidebar-pro-offer${suffix}.png`);
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-account").click();
+      await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account${suffix}.png`);
+    });
   });
-});
+}
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`first run (${scheme})`, () => {
