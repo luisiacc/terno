@@ -7,6 +7,7 @@ import { useState } from "react";
 import { richT } from "~/lib/i18n";
 import { proPrice } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
+import { ProRouting } from "./pro-routing";
 
 /**
  * Plan 297: the setup's last step, Pro's offer. Six things Pro takes off your hands, each said as the pain and then the
@@ -92,11 +93,8 @@ function ProData() {
       <PopoverContent side="top" align="start" className="gap-2 text-xs text-muted-foreground" data-testid="first-run-pro-data-popover">
         <PopoverTitle className="text-sm text-foreground">{t("firstRun.pro.data")}</PopoverTitle>
         <p>{t("firstRun.pro.data.sorts")}</p>
-        <ul className="grid gap-1">
-          <li>{richT("firstRun.pro.data.openai", { b: strong })}</li>
-          <li>{richT("firstRun.pro.data.anthropic", { b: strong })}</li>
-          <li>{richT("firstRun.pro.data.typesafe", { b: strong })}</li>
-        </ul>
+        {/* plan 298: worked out from Pro's routing, so it can't drift from where each job goes */}
+        <ProRouting className="grid gap-1" />
         <p>{t("firstRun.pro.data.relay")}</p>
         <p>{t("firstRun.pro.data.local")}</p>
       </PopoverContent>

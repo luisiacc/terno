@@ -59,6 +59,10 @@ export function cloudRpcError(error: unknown): RpcError {
       return new RpcError("BAD_REQUEST", L("errors.cloud.codeExpired"), details);
     case "too_many_tries":
       return new RpcError("BAD_REQUEST", L("errors.cloud.tooManyTries"), details);
+    case "portal_shared":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
+    case "already_processed":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.alreadyProcessed"), details);
     default:
       return new RpcError("UNAVAILABLE", L("errors.cloud.refused"), details);
   }
@@ -88,6 +92,11 @@ export class ProService implements ProAccess {
   /** what onChange listeners last saw */
   private seen = "";
   private claimAskedAt = -Infinity;
+  /**
+   * Review #9, #16: bumped whenever the session is set or dropped. A credential request applies its answer only while
+   * its session is still the current one, and the AI service hears the change (a sign-in wakes what waited for it).
+   */
+  private session = 0;
 
   constructor(private readonly host: ProHost) {
     this.origin = cloudOrigin(host.cloudUrl);
@@ -170,7 +179,7 @@ export class ProService implements ProAccess {
   /** tells the AI service when what it reads changed */
   private changed(): void {
     const record = this.record;
-    const key = record ? `${this.isPro()}|${record.aiConsent}|${this.pausedUntil()}|${record.signedIn}|${record.accountId}` : "";
+    const key = record ? `${this.isPro()}|${record.aiConsent}|${this.pausedUntil()}|${record.signedIn}|${record.accountId}|${this.session}` : "";
     if (key === this.seen) return;
     this.seen = key;
     for (const listener of this.listeners) {
@@ -203,8 +212,9 @@ export class ProService implements ProAccess {
     if ((record.claim?.state === "pending" || record.claim?.state === "paid") && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
     const current = await this.verify();
     if (!this.refreshable(current)) return;
+    // review #3: a token that's missing, expired or doesn't verify is due too (a subscriber back after the grace)
     const end = this.verified?.periodEnd;
-    const due = current.stale || !current.entitlement || (end !== undefined && end - now < REFRESH_WITHIN_MS);
+    const due = current.stale || !this.verified || (end !== undefined && end - now < REFRESH_WITHIN_MS);
     if (due && (current.stale || now - current.refreshedAt >= REFRESH_EVERY_MS)) {
       await this.refreshEntitlement();
       await this.publish();
@@ -222,9 +232,10 @@ export class ProService implements ProAccess {
     await this.serial(async () => {
       const record = await this.verify();
       if (!record.email || this.linked(record)) return;
-      this.dropCredential();
+      this.sessionEnded();
       if (record.signedIn) await this.host.secrets.delete(SECRET.session, "other");
       await this.save({ ...record, signedIn: false });
+      this.changed();
     });
     await this.publish();
   }
@@ -266,8 +277,16 @@ export class ProService implements ProAccess {
     const url = await this.serial(async () => {
       let record = await this.load();
       const claim = record.claim;
-      if (claim?.state === "pending" && this.host.now() - claim.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(SECRET.claim))) return claim.checkoutUrl;
+      const proof = claim && claim.state !== "redeemed" ? await this.secret(SECRET.claim) : null;
+      if (claim?.state === "pending" && proof && this.host.now() - claim.createdAt < CLAIM_REUSE_MS) return claim.checkoutUrl;
       try {
+        // review #4: an unredeemed purchase is the only proof of a payment, so it's asked about before anything
+        // replaces it; unreachable, it stays as it is (the error says so)
+        if (claim && proof && record.installId) {
+          const state = await this.reconcile(record, claim, proof);
+          if (state === "paid") throw new RpcError("BAD_REQUEST", L("errors.cloud.alreadyPaid"), { state: await this.state() });
+          record = await this.load();
+        }
         const installed = await this.install(record);
         record = installed.record;
         const made = await this.need().post("/v1/checkout", {}, checkoutResponse, installed.auth);
@@ -294,20 +313,26 @@ export class ProService implements ProAccess {
       const record = await this.load();
       const claim = record.claim;
       if (!claim || claim.state === "redeemed" || !record.installId) return;
-      this.claimAskedAt = this.host.now();
-      const [install, claimSecret] = [await this.secret(SECRET.install), await this.secret(SECRET.claim)];
-      if (!install || !claimSecret) return;
+      const proof = await this.secret(SECRET.claim);
+      if (!proof) return;
       try {
-        const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret }, claimStatusResponse, { install: { id: record.installId, secret: install } });
-        const state = status.state === "none" ? null : status.state;
-        if (state === claim.state) return;
-        // gone (voided: refunded before it was confirmed) or moved on
-        await this.save({ ...record, claim: state ? { ...claim, state } : null });
+        await this.reconcile(record, claim, proof);
       } catch (error) {
         throw cloudRpcError(error);
       }
     });
     return this.publish();
+  }
+
+  /** The server's word on the purchase, kept (in the purchase's turn); `none`: it's gone (voided before it was confirmed). */
+  private async reconcile(record: CloudRecord, claim: NonNullable<CloudRecord["claim"]>, proof: string): Promise<"none" | "pending" | "paid" | "redeemed"> {
+    this.claimAskedAt = this.host.now();
+    const install = await this.secret(SECRET.install);
+    if (!install || !record.installId) return claim.state;
+    const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, { install: { id: record.installId, secret: install } });
+    const state = status.state === "none" ? null : status.state;
+    if (state !== claim.state) await this.save({ ...record, claim: state ? { ...claim, state } : null });
+    return status.state;
   }
 
   /** A code to the owner's address: Pro is confirmed, or restored, by the person this install belongs to. */
@@ -332,11 +357,14 @@ export class ProService implements ProAccess {
    */
   async verifyCode(code: string): Promise<PlanState> {
     const client = this.need();
-    const owner = await this.host.store.owner.get();
-    if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
     let unpaid = false;
+    let email = "";
     await this.serial(async () => {
       try {
+        // the owner read here, in the purchase's turn: an owner change waits for it (review #10, `exclusive`)
+        const owner = await this.host.store.owner.get();
+        if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
+        email = owner.email;
         let record = await this.load();
         const install = record.installId ? await this.secret(SECRET.install) : null;
         if (!record.installId || !install) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
@@ -344,13 +372,15 @@ export class ProService implements ProAccess {
         const signed = await client.post("/v1/auth/code/verify", { email: owner.email, code }, sessionResponse, installAuth);
         if (normal(signed.email) !== normal(owner.email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
         await this.host.secrets.put(SECRET.session, signed.session, "other");
-        this.dropCredential();
+        this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
         record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent };
         await this.save(record);
         const claim = record.claim;
         const claimSecret = claim && claim.state !== "redeemed" ? await this.secret(SECRET.claim) : null;
-        if (claim && claimSecret) {
+        // still the owner who signed in, right before the purchase moves to their account
+        const now = await this.host.store.owner.get();
+        if (claim && claimSecret && now && normal(now.email) === normal(signed.email)) {
           // a pending purchase may have been paid meanwhile: the server decides (claim_not_paid otherwise)
           try {
             await client.post("/v1/claims/redeem", { claimId: claim.id, claimSecret }, anyBody, { session: signed.session });
@@ -370,7 +400,8 @@ export class ProService implements ProAccess {
     });
     const state = await this.publish();
     // signed in, but nothing to show for it yet: say which (the purchase still being paid, or no Pro on that account)
-    if (state.plan.tier === "free") throw unpaid ? new RpcError("BAD_REQUEST", L("errors.cloud.notPaid"), { state }) : new RpcError("NOT_FOUND", L("errors.cloud.noPro", { email: owner.email }), { state });
+    // (an owner change since: the plan as it is, which asks the new owner to confirm)
+    if (state.plan.tier === "free" && !state.purchase?.signInAgain) throw unpaid ? new RpcError("BAD_REQUEST", L("errors.cloud.notPaid"), { state }) : new RpcError("NOT_FOUND", L("errors.cloud.noPro", { email }), { state });
     return state;
   }
 
@@ -415,9 +446,10 @@ export class ProService implements ProAccess {
 
   /** the server no longer takes the session (expired, revoked): Pro holds on its token; signing in again renews it */
   private async signedOut(record: CloudRecord): Promise<void> {
-    this.dropCredential();
+    this.sessionEnded();
     await this.host.secrets.delete(SECRET.session, "other");
     await this.save({ ...record, signedIn: false });
+    this.changed();
   }
 
   /** Manage subscription: Creem's page for the account, in the browser; Pro is asked for again at the next wake-up. */
@@ -479,18 +511,27 @@ export class ProService implements ProAccess {
     // the relay refused that one: never handed back
     if (rejected && this.credential?.token === rejected) this.dropCredential();
     if (this.credential && this.credential.expiresAt - CREDENTIAL_MARGIN_MS > now) return this.credential;
-    // one fetch for every caller at once
-    this.credentialFetch ??= (async () => {
+    // one fetch for every caller at once, bound to the session it was asked under (review #9)
+    if (this.credentialFetch) return this.credentialFetch;
+    const generation = this.session;
+    const current = () => generation === this.session;
+    const fetching = (async () => {
       const session = await this.secret(SECRET.session);
       if (!session) throw new ProAccessError("signedOut");
       try {
         const credential = await this.need().post("/v1/ai/credential", {}, aiCredentialResponse, { session }, signal);
-        this.credential = credential;
+        // a sign-in or sign-out since: this answer was for a session that's gone, so it isn't kept
+        if (current()) this.credential = credential;
         return credential;
       } catch (error) {
         if (error instanceof CloudRequestError && error.code === "unauthorized") {
-          await this.serial(() => this.signedOut(record));
-          void this.publish();
+          // only the session it was asked under is signed out, never a newer one
+          if (current()) {
+            await this.serial(async () => {
+              if (current()) await this.signedOut(await this.load());
+            });
+            void this.publish();
+          }
           throw new ProAccessError("signedOut");
         }
         if (error instanceof CloudRequestError && error.code === "not_pro") {
@@ -501,9 +542,10 @@ export class ProService implements ProAccess {
         throw new ProAccessError("unavailable", { cause: error });
       }
     })().finally(() => {
-      this.credentialFetch = null;
+      if (this.credentialFetch === fetching) this.credentialFetch = null;
     });
-    return this.credentialFetch;
+    this.credentialFetch = fetching;
+    return fetching;
   }
 
   pausedUntil(): number | null {
@@ -522,5 +564,24 @@ export class ProService implements ProAccess {
 
   private dropCredential(): void {
     this.credential = null;
+  }
+
+  /** the session was replaced or dropped: what was fetched or asked under the old one no longer applies */
+  private sessionEnded(): void {
+    this.session++;
+    this.credential = null;
+    this.credentialFetch = null;
+  }
+
+  sessionGeneration(): number {
+    return this.session;
+  }
+
+  /**
+   * Review #10: work that must not interleave with the purchase's (an owner change): it waits for what's running, and
+   * nothing of the purchase's starts until it's done.
+   */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    return this.serial(work);
   }
 }
