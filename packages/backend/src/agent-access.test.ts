@@ -105,6 +105,21 @@ describe("plan 183: the setting", () => {
 });
 
 describe("plan 183: the gate", () => {
+  it("plan 299: an agent's draft and its delete reach the open windows; what it may newly call needs its level", async () => {
+    const { client, agent, accountId, set } = await setup();
+    const events: unknown[] = [];
+    client.on("drafts", (e) => events.push(e));
+    await expect(agent.call("threads.undo", { undoId: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(agent.call("drafts.delete", { id: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(agent.call("filters.apply", { id: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(agent.call("agents.needsYou", {})).resolves.toBeTruthy();
+    await set({ access: "organize" });
+    const d = (await agent.call("drafts.save", { accountId, to: [{ name: "", email: "ana@x.test" }], subject: "Hi", bodyText: "Hello" }))!;
+    await agent.call("drafts.delete", { id: d.id, generation: d.generation });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(events).toEqual([{ reason: "agent" }, { reason: "agent", removed: [d.id] }]);
+  });
+
   it("plan 299: an agent's searches asked at once are all answered; the search box's still supersede each other", async () => {
     const { client, agent } = await setup();
     const answers = await Promise.allSettled(["a", "b", "c", "d", "e", "f"].map((query) => agent.call("threads.search", { query })));

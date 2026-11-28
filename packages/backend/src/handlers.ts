@@ -1292,6 +1292,8 @@ export function createHandlers(b: Backend): Handlers {
         if (await store.scheduled.delete(saved.id)) b.server.emit("drafts", { reason: "scheduled" });
         b.scheduled.poke();
       }
+      // plan 299: an agent's draft shows in an open window at once (the windows merge in what they don't have)
+      if (saved && ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent" });
       return saved ? toDraft(saved) : null;
     },
     "compose.warm": async () => {
@@ -1335,9 +1337,11 @@ export function createHandlers(b: Backend): Handlers {
       return (await store.drafts.list()).filter((d) => !scheduled.has(d.id)).map(toDraft);
     },
     "drafts.sourceContext": ({ messageId }) => store.drafts.sourceContext(messageId),
-    "drafts.delete": async ({ id, generation }) => {
+    "drafts.delete": async ({ id, generation }, ctx) => {
       await store.drafts.delete(id, generation ?? "");
       b.scheduled.touched();
+      // plan 299: an agent's delete leaves the windows that hold the draft unchanged (an edited one stays theirs)
+      if (ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent", removed: [id] });
       return { ok: true as const };
     },
 

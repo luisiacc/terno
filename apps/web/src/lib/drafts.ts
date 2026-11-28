@@ -1231,6 +1231,21 @@ export function restoreDiscarded(d: LocalDraft): string {
 
 // ───────────────────────────── restore and lookups ─────────────────────────────
 
+/**
+ * Plan 299: drafts deleted elsewhere (an agent's, at the user's word). Only a copy this window holds as it was saved
+ * goes: one edited here since, or being sent, stays, and its next save finds it gone and keeps the writing as a missing
+ * draft to recover (`markDraftMissing`), so no one's writing is lost.
+ */
+export function dropRemovedDrafts(ids: readonly number[]): void {
+  const gone = new Set(ids);
+  useDrafts.setState((s) => {
+    const kept = Object.entries(s.drafts).filter(([, d]) => !(d.id !== null && gone.has(d.id) && d.localRev === d.savedRev && !d.sending));
+    if (kept.length === Object.keys(s.drafts).length) return s;
+    changeVersion++;
+    return { drafts: Object.fromEntries(kept) };
+  });
+}
+
 /** At startup: every stored draft, as the backend has it. */
 export async function loadDrafts(list: () => Promise<Draft[]> = () => client.call("drafts.list", {})): Promise<void> {
   const navigation = presentationNavigation, excluded = new Set<string>();

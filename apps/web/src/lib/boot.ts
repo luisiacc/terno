@@ -12,7 +12,7 @@ import { setSyncProgress } from "~/state/sync-progress";
 import { localized } from "~/lib/i18n";
 import { t } from "@terno/i18n";
 import { leadScreen, type DesignId } from "@terno/core";
-import { acquireDraftHold, trackDraftComposition, draftsSaved, flushAllDrafts, loadDrafts, shownDraftKey, useDrafts } from "~/lib/drafts";
+import { acquireDraftHold, trackDraftComposition, draftsSaved, dropRemovedDrafts, flushAllDrafts, loadDrafts, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { installQueryRecovery } from "~/rpc/reconnect";
 import { client, connectBackend } from "~/rpc/connection";
 import { removeFromCategory } from "~/lib/categorize";
@@ -178,8 +178,12 @@ export async function boot(): Promise<void> {
     void loadForwards().catch((error) => console.warn("[forwards] could not load", error));
     shareLocale();
     client.on("owner", (owner) => setApp({ owner }));
-    // drafts added elsewhere (an import, in this window or another): merged in as they are
-    client.on("drafts", () => void loadDrafts());
+    // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
+    // deleted (plan 299) leaves where this window holds it unchanged
+    client.on("drafts", ({ removed }) => {
+      if (removed?.length) dropRemovedDrafts(removed);
+      void loadDrafts();
+    });
     client.on("categorized", ({ categoryId, threadIds }) => {
       const name = getApp().categories.find((c) => c.id === categoryId)?.name;
       if (!name) return;

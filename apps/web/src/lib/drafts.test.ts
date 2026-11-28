@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.reject(new Error("not in tests")) } }));
 
-const { attachBody, bodyCheckpoint, copyDraft, createDraft, draftsSaved, discardDraft, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
+const { attachBody, bodyCheckpoint, copyDraft, createDraft, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
 const { convertFields, newFields, replyFields } = await import("./compose-fields");
 
 interface Pending {
@@ -490,6 +490,17 @@ describe("drafts: helpers and restore", () => {
     expect(Object.keys(drafts)).toHaveLength(3);
     expect(drafts[threadDraftKey(drafts, 7)!]!.bodyText).toBe("nuevo");
     expect(fromServer({ ...base, id: 9, threadId: 7, bodyText: "", updatedAt: 0 })).toMatchObject({ toText: "Ana <ana@example.com>", auto: { to: ["ana@example.com"], cc: [], bcc: [] }, uiState: "collapsed", status: "saved" });
+  });
+});
+
+describe("plan 299: a draft an agent deleted", () => {
+  it("leaves this window when it holds it as saved; an edited or sending copy stays", async () => {
+    const base: Omit<Draft, "id" | "threadId" | "bodyText" | "updatedAt"> = { revision: 1, format: 2, accountId: 1, mode: "new", to: [], cc: [], bcc: [], subject: "x", subjectEdited: false, bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "collapsed" };
+    await loadDrafts(async () => [1, 2, 3].map((id) => ({ ...base, id, threadId: null, bodyText: `d${id}`, updatedAt: id })));
+    const keyOf = (id: number) => Object.values(useDrafts.getState().drafts).find((d) => d.id === id)!.key;
+    useDrafts.setState((s) => ({ drafts: { ...s.drafts, [keyOf(2)]: { ...s.drafts[keyOf(2)]!, localRev: s.drafts[keyOf(2)]!.savedRev + 1 }, [keyOf(3)]: { ...s.drafts[keyOf(3)]!, sending: true } } }));
+    dropRemovedDrafts([1, 2, 3]);
+    expect(Object.values(useDrafts.getState().drafts).map((d) => d.id).sort()).toEqual([2, 3]);
   });
 });
 

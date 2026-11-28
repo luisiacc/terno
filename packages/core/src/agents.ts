@@ -47,6 +47,10 @@ export const AGENT_METHODS: Partial<Record<MethodName, AgentAccess>> = {
   "filters.list": "read",
   "filters.preview": "read",
   "drafts.list": "read",
+  // plan 299: a reply draft's account and conversation (its original's), and a conversation's unsubscribe offer (stored
+  // headers only: no network; unsubscribing stays the user's click, plan 96)
+  "drafts.sourceContext": "read",
+  "unsubscribe.find": "read",
   // what the engine thinks, and what a filing would take: questions, not changes
   "categorize.predict": "read",
   "categorize.suggestions": "read",
@@ -60,6 +64,12 @@ export const AGENT_METHODS: Partial<Record<MethodName, AgentAccess>> = {
   "categorize.apply": "organize",
   "filters.save": "organize",
   "drafts.save": "organize",
+  // plan 299: the MCP lets an agent delete only a draft it made in that session, unchanged since; undo only what it was
+  // handed (an update's undoId, a filing's batch); apply only the filter it just saved
+  "drafts.delete": "organize",
+  "threads.undo": "organize",
+  "categorize.undo": "organize",
+  "filters.apply": "organize",
   "compose.send": "send",
 };
 

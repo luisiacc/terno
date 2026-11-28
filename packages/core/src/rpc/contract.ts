@@ -1710,7 +1710,8 @@ export interface Events {
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */
-  drafts: { reason: "import" | "scheduled" };
+  /** plan 299: `agent`, a draft an agent saved or deleted (`removed`: the ids it deleted) */
+  drafts: { reason: "import" | "scheduled" | "agent"; removed?: number[] };
   /** the engine filed new mail on its own (coalesced per category, at most every 30 s) */
   categorized: { categoryId: number; threadIds: number[]; by: "auto" };
   /** plan 22: icons that arrived for addresses asked about; `reset`: forget every icon (turned off, forgotten) */
