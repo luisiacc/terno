@@ -129,12 +129,8 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
   const filed = useFiledPills((s) => (wide || review !== null ? undefined : s.byThread.get(thread.id)));
   /** plan 323: how many threads a folded To sort row stands for (one Map read) */
   const group = useReviewGroups((s) => (review !== null ? (s.groups.get(thread.id)?.rows.length ?? 0) : 0));
-  // plan 297: what's owed, by whom, and a preview's reason, read here so the view reads no store
-  const owed = useOwed(thread, reminderTop);
-  const debtor = useDebtor(thread, reminderTop);
-  const reason = useReason(thread);
   return (
-    <ThreadRowView
+    <LiveRowView
       thread={thread}
       top={top}
       height={height}
@@ -167,9 +163,6 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
       late={late}
       filed={filed}
       group={group}
-      owed={owed}
-      debtor={debtor}
-      reason={reason}
       interactive
     />
   );
@@ -204,12 +197,17 @@ type ViewProps = Omit<ThreadRowProps, "showAccount" | "wide" | "review" | "remin
   code: string | null;
   reminder: ReminderInfo | undefined;
   remindersList: boolean;
-  /** plan 142: what's owed on the Inbox's top and in Follow-ups (`useOwed`); none by default */
+  /** plan 142: what's owed on the Inbox's top and in Follow-ups; none by default (the live row's leaves read it: `live`) */
   owed?: RowOwed;
   /** plan 280: who owes a promise of theirs the row speaks for (`useDebtor`) */
   debtor?: Debtor | null;
-  /** plan 162: in an action's preview, why the row is shown (`useReason`) */
+  /** plan 162: in an action's preview, why the row is shown (the live row's leaves read it: `live`) */
   reason?: string;
+  /**
+   * the list's row: the date and the preview read what's owed and a preview's reason themselves, so a change renders that
+   * leaf alone, never the row (plan 297's Codex review); a preview's are given (`owed`, `reason`)
+   */
+  live?: boolean;
   /** the list's rows press and release (selection); a preview's never do */
   interactive: boolean;
 };
@@ -403,11 +401,28 @@ function RowDate({ owed: { dueAt, dayOnly, noDay, said }, fallback, className, t
   return <span data-testid="row-date" data-due-at={dueAt ?? undefined} title={said ?? title} className={className}>{dueAt !== null ? (dayOnly ? dayDate(dueAt) : reminderShort(dueAt)) : noDay ? "" : fallback}</span>;
 }
 
+/** The list's row: who owes what it says, read here, so a change renders the view and never ThreadRow. */
+function LiveRowView(props: ViewProps) {
+  return <ThreadRowView {...props} debtor={useDebtor(props.thread, props.reminderTop)} live />;
+}
+
+/** A live row's date and preview: what's owed (and a preview's reason) read by the leaf that shows it. */
+function LiveOwed({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode }) {
+  return draw(useOwed(thread, reminderTop), useReason(thread));
+}
+
+function LiveDate({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed) => React.ReactNode }) {
+  return draw(useOwed(thread, reminderTop));
+}
+
 /**
- * A row's markup from explicit state, nothing read from the stores: the list renders it through ThreadRow (its selectors),
+ * A row's markup from explicit state, nothing read from the stores (`live` aside): the list renders it through ThreadRow (its selectors),
  * plan 98's first-run preview and plan 297's setup step with sample mail.
  */
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason }: ViewProps) {
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false }: ViewProps) {
+  // what's owed and a preview's reason: the live row's leaves read them, a preview's are given
+  const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed, reason));
+  const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed));
   const cats = thread.categoryIds.length ? categories.filter((c) => c.id !== inCategory && thread.categoryIds.includes(c.id)) : [];
   const classic = layout === "classic";
   const big = layout === "large-avatar";
@@ -550,7 +565,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         {listDate(reminder.dueAt)}
       </span>
     ) : (
-      <RowDate owed={owed} title={remindersList && reminder?.kind === "noReply" ? t("remind.noReplySuffix") : undefined} className={cn("text-xs tabular", thread.unread ? "font-medium text-foreground" : "text-muted-foreground")} fallback={remindersList && reminder ? reminderShort(reminder.dueAt) : listDate(thread.lastDate)} />
+      dateLeaf((o) => <RowDate owed={o} title={remindersList && reminder?.kind === "noReply" ? t("remind.noReplySuffix") : undefined} className={cn("text-xs tabular", thread.unread ? "font-medium text-foreground" : "text-muted-foreground")} fallback={remindersList && reminder ? reminderShort(reminder.dueAt) : listDate(thread.lastDate)} />)
     );
   // a small tag at the row's own scale: its line box is no taller than the subject's, so no line moves for it
   const draft = hasDraft && <span data-testid="row-draft" className="shrink-0 text-xs leading-none font-medium text-draft-foreground">{t("list.draft")}</span>;
@@ -567,7 +582,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   );
   // plan 142: gated on the row's every state, as Draft's ink is (contrast.ts)
   const owedInk = "text-draft-foreground";
-  const snippet = <RowSnippet thread={thread} owed={owed} reason={reason} ink={owedInk} quiet={quiet} match={match} excerpt={excerpt} lead={LEAD.own} two={previewLines === 2} placed={placed} />;
+  const snippet = owedLeaf((o, r) => <RowSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={quiet} match={match} excerpt={excerpt} lead={LEAD.own} two={previewLines === 2} placed={placed} />);
   const chip = code && <CodeChip threadId={thread.id} code={code} />;
   const reviewed = review !== null ? categories.find((c) => c.id === review) : undefined;
   const folded = (group ?? 0) > 1 ? group! : 0;
@@ -784,7 +799,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
             {placeTag}
             {reminder && !reminderTop && bell}
             {/* (Review's answers and the subject share what's short, so neither goes whole) */}
-            {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : <WideSnippet thread={thread} owed={owed} reason={reason} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />}
+            {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
           {accountTag}
           <span data-testid="row-marks" className="flex shrink-0 items-center justify-end gap-1.5">
@@ -807,7 +822,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
           <span className="flex min-w-16 flex-1 items-center gap-2">
             <span data-testid="row-subject" className={cn(FLOWING_SUBJECT, subjectInk)}>{subjectWords}</span>
             {draft}
-            <RowTail thread={thread} owed={owed} reason={reason} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />
+            {owedLeaf((o, r) => <RowTail thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
           {answer}
           {accountTag}
