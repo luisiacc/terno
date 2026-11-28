@@ -126,3 +126,7 @@ The local Worker (`pnpm --filter @terno/cloud dev`) against Creem's test mode an
 7. An AI credential (one hour) was issued, and one real `claude-haiku-5-5` request through `/v1/ai/anthropic/v1/messages` returned 200. Its ledger row is **settled** at its real cost (7 micro-dollars), with the reservation released.
 
 Not exercised live: webhooks (Creem can't reach a local Worker), a refund or chargeback, renewal, and the desktop app driving these calls (`app-client.test.ts` covers that against the real Worker with Creem faked).
+
+## The dev Worker's port (2026-11-28)
+
+The owner: a server we start makes sure its port is free. `scripts/dev-port.mjs` picks 8789, or the next port free on both 127.0.0.1 and ::1, and `dev.mjs` passes it to wrangler with Creem's return address (`--var PUBLIC_ORIGIN`, applied after `.dev.vars`). Codex's review: **taken** wrangler listens on 127.0.0.1 only, so the script holds ::1 at that port for the Worker's lifetime and passes its connections on (a program taking ::1 later can't get the browser's return to `localhost`); a failure to bind 127.0.0.1 is never read as free; on a fallback port the message also gives the smoke command's `--origin`; the IPv6 tests skip without IPv6. **Not taken:** two launches in the same instant picking the same port (rare, and the ::1 hold now makes the second one see it taken). Tests: `test/dev-port.test.ts`. A live run: `node` on `[::1]:8789`, `workerd` on `127.0.0.1:8789`, and `http://localhost:8789` answered by the Worker over ::1.

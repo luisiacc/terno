@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configProblem } from "../src/config.ts";
-import { DEFAULT_PORT, devPort } from "./dev-port.mjs";
+import { DEFAULT_PORT, devPort, holdIpv6 } from "./dev-port.mjs";
 import { readDevVars } from "./dev-vars-file.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -29,17 +29,25 @@ const migrated = spawnSync(...wrangler(["d1", "migrations", "apply", "DB", "--lo
 if (migrated.status !== 0) process.exit(migrated.status ?? 1);
 
 let port;
+let ipv6;
 try {
   port = await devPort();
+  ipv6 = await holdIpv6(port);
 } catch (error) {
-  console.error(`dev: ${error.message}. Stop what holds 8789, or free a port after it.`);
+  console.error(`dev: ${error.message}. Stop what holds ${port ?? DEFAULT_PORT}, or free a port after it.`);
   process.exit(1);
 }
 if (port !== DEFAULT_PORT) {
-  console.log(`dev: port ${DEFAULT_PORT} is taken, so the Worker runs on ${port}. Start the app with TERNO_CLOUD_URL=http://127.0.0.1:${port}`);
+  console.log(
+    `dev: port ${DEFAULT_PORT} is taken, so the Worker runs on ${port}. Start the app with TERNO_CLOUD_URL=http://127.0.0.1:${port}` +
+      ` and smoke-test with: pnpm --filter @terno/cloud smoke --origin http://127.0.0.1:${port}`,
+  );
 }
 // wrangler.jsonc pins the host (127.0.0.1); --var outranks .dev.vars, so Creem returns the browser to this port.
 // Nothing here can deploy or reach Cloudflare's account.
 const child = spawn(...wrangler(["dev", "--local", "--port", String(port), "--var", `PUBLIC_ORIGIN:http://localhost:${port}`]));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
-child.on("exit", (code) => process.exit(code ?? 0));
+child.on("exit", (code) => {
+  ipv6?.close();
+  process.exit(code ?? 0);
+});
