@@ -128,7 +128,7 @@ export class AiService {
   /** plan 298: Terno AI's requests: the same permits and fault guard, its own book, and no monthly ceiling of the user's */
   private readonly managedLimiter: AiLimiter;
   /** plan 298: Terno AI's state as this last acted on it, and the one timer for a pause's end */
-  private managedSeen: { state: ManagedAi["state"]; pausedUntil: number | null; origin: string | null };
+  private managedSeen: { state: ManagedAi["state"]; pausedUntil: number | null; origin: string | null; session: number };
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
   /** plan 298 (revision 7): that Pro ran here, being written down (once a run): read before anything goes on the user's own key */
   private remembering: Promise<void> | null = null;
@@ -161,7 +161,7 @@ export class AiService {
   }
 
   private managedNow() {
-    return { ...managedAiState(this.pro), origin: this.pro?.relayOrigin() ?? null };
+    return { ...managedAiState(this.pro), origin: this.pro?.relayOrigin() ?? null, session: this.pro?.sessionGeneration() ?? 0 };
   }
 
   /** Revision 7: Pro is on, so once it ends the user's own provider waits for their word (kept across restarts). */
@@ -175,14 +175,15 @@ export class AiService {
   /**
    * Plan 298: Pro started or ended, the user said yes, or the guard paused or resumed Terno AI. A new destination (Pro
    * on or off, the yes, another relay) stops what's in flight to the old one and drops what was built for it; a pause
-   * only changes what the next request is told (the relay refuses those in flight itself). Every AI job hears it.
+   * only changes what the next request is told (the relay refuses those in flight itself), and a session set or
+   * dropped (a sign-in) only wakes what waited for it. Every AI job hears it.
    */
   private proChanged(): void {
     const was = this.managedSeen;
     const now = this.managedNow();
     this.armResume(now);
     if (now.state !== "off") this.rememberPro();
-    if (was.state === now.state && was.pausedUntil === now.pausedUntil && was.origin === now.origin) return;
+    if (was.state === now.state && was.pausedUntil === now.pausedUntil && was.origin === now.origin && was.session === now.session) return;
     this.managedSeen = now;
     const destination = (m: typeof now) => (m.state === "on" || m.state === "paused" ? `relay:${m.origin}` : m.state);
     if (destination(was) !== destination(now)) this.moved();
