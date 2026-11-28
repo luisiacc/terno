@@ -1027,6 +1027,29 @@ function ListEmptyState() {
   return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={view === "inbox" ? t("list.empty.inboxTitle") : t("list.empty.title")} hint={view === "inbox" ? t("list.empty.inboxBody") : t("list.empty.body")} />;
 }
 
+/** a wait shorter than this shows an empty pane, not the skeleton: another mailbox's rows answer in a frame or two */
+const SKELETON_AFTER_MS = 150;
+
+/** The rows' placeholder while a list's first page is on its way, only once the wait is long enough to notice. */
+function ListSkeleton({ lead }: { lead: number }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), SKELETON_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
+  return (
+    <div data-testid="list-skeleton" className="space-y-3 p-4" style={lead ? { marginTop: lead } : undefined}>
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="space-y-1.5">
+          <Skeleton shape="text" className="w-1/3" />
+          <Skeleton shape="text" className="w-5/6" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ThreadList() {
   renderProbe("ThreadList");
   const items = useList((s) => s.items);
@@ -1365,7 +1388,7 @@ export function ThreadList() {
   }, [last?.index, items.length, itemsKey]);
 
   return (
-    <section ref={sectionRef} className="group/list relative flex h-full min-h-0 flex-col bg-pane" data-testid="thread-list" data-results-for={itemsKey} data-composing={composing || undefined} data-many={many || undefined}
+    <section ref={sectionRef} className="group/list relative flex h-full min-h-0 flex-col bg-pane" data-testid="thread-list" data-results-for={itemsKey || undefined} data-composing={composing || undefined} data-many={many || undefined}
       onPointerDownCapture={() => {
         pressing.current = true;
         delete sectionRef.current?.dataset.keyed;
@@ -1397,14 +1420,7 @@ export function ThreadList() {
       <div ref={parentRef} data-keep-scroll="list" role={items.length > 0 ? "listbox" : "group"} aria-busy={loading || undefined} tabIndex={items.length > 0 ? 0 : -1} onFocus={(e) => empty && e.target === e.currentTarget && leaveEmptyList()} aria-label={t("list.label")} aria-multiselectable={items.length > 0 ? true : undefined} className="@container/rows relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [contain:strict] [scroll-timeline:--list-scroll_y]" style={toastRoom ? { marginBottom: toastRoom } : undefined}>
         <div ref={sentinelRef} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px" />
         {loading && items.length === 0 ? (
-          <div className="space-y-3 p-4" style={lead ? { marginTop: lead } : undefined}>
-            {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="space-y-1.5">
-                <Skeleton shape="text" className="w-1/3" />
-                <Skeleton shape="text" className="w-5/6" />
-              </div>
-            ))}
-          </div>
+          <ListSkeleton lead={lead} />
         ) : items.length === 0 ? (
           !filter && <ListEmptyState />
         ) : (

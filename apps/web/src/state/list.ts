@@ -75,6 +75,16 @@ function placeKey(key: string): string | null {
   return JSON.stringify(parts);
 }
 
+/**
+ * Two lists' keys are the same mailbox, whatever its quick filter or search (the query is the key's last part, a solo
+ * search's mark beside it): the rows of one may stand in for the other's until they come. Another mailbox's never do.
+ */
+function samePlace(a: string, b: string): boolean {
+  if (!a.startsWith("[") || !b.startsWith("[")) return a !== "" && a === b;
+  const place = (key: string) => JSON.stringify((JSON.parse(key) as unknown[]).slice(0, -1).filter((p, i) => i !== 4 && p !== "~solo"));
+  return place(a) === place(b);
+}
+
 function rememberPlace(selectedId: number | null): void {
   const st = useList.getState();
   if (!st.key || st.itemsKey !== st.key || st.items.length === 0) return;
@@ -496,7 +506,10 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // and a refresh the last one was owed is this load
     deferred = false;
     // and its cursor goes with it: a page asked for before the new list's first answer would continue the old one
-    useList.setState({ key, loading: true, error: null, loadingMore: false, nextCursor: null });
+    // and another mailbox's rows go now: Starred never shows What matters' or the Inbox's rows under its title while its
+    // own are on their way (the same mailbox searched or filtered keeps them until its answer, so typing doesn't blank it)
+    const gone = !samePlace(current.itemsKey, key);
+    useList.setState({ key, loading: true, error: null, loadingMore: false, nextCursor: null, ...(gone ? { itemsKey: "", items: [], index: new Map() } : {}) });
   }
   // keep as many rows as are loaded so a background refresh doesn't shrink the list
   const placeOf = placeKey(key);

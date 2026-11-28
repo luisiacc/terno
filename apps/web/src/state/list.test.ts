@@ -282,7 +282,7 @@ it("plan 195 (Codex code review #2): a refresh while another mailbox is still on
     answer = async () => ({ items: rows(10, 3), nextCursor: null });
     setApp({ query: "", view: "archive", listFilters: new Map() });
     await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
-    // Starred asked for, its page held back: Archive's rows still shown
+    // Starred asked for, its page held back
     let release!: () => void;
     answer = () => new Promise((r) => (release = () => r({ items: rows(1, 2), nextCursor: null })));
     setApp({ view: "starred" });
@@ -321,4 +321,37 @@ it("plan 238: an account leaving the all-accounts Inbox ends its \"select all N\
   await vi.waitFor(() => expect(n).toBe(2));
   expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2, 4]);
   setApp({ accounts: [] });
+});
+
+it("another mailbox's rows never stand in for the one asked for while its page is on its way; the same one searched or filtered keeps them", async () => {
+  const { listKey } = await import("~/state/list");
+  answer = async () => ({ items: rows(10, 3), nextCursor: null });
+  setApp({ query: "", view: "all", listFilters: new Map(), selectedId: null, checked: new Set() });
+  await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+  // Starred asked for, its page held back: no rows (All Mail's are gone), loading
+  let release!: () => void;
+  answer = () => new Promise((r) => (release = () => r({ items: rows(1, 2), nextCursor: null })));
+  setApp({ view: "starred" });
+  expect(useList.getState()).toMatchObject({ key: listKey(), itemsKey: "", items: [], loading: true });
+  expect(useList.getState().index.size).toBe(0);
+  release();
+  await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2]));
+  expect(useList.getState().itemsKey).toBe(listKey());
+
+  // a search of it, typed: Starred's rows stay until the results come (no blank list per keystroke); so does a filter
+  answer = () => new Promise((r) => (release = () => r({ items: rows(5, 1), nextCursor: null, strategy: "fts", tookMs: 1, complete: true })));
+  setApp({ query: "pago" });
+  expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2]);
+  release();
+  await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([5]));
+  answer = () => new Promise((r) => (release = () => r({ items: rows(1, 1), nextCursor: null })));
+  setApp({ query: "" });
+  release();
+  await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([1]));
+  answer = () => new Promise((r) => (release = () => r({ items: rows(1, 1), nextCursor: null })));
+  setApp({ listFilters: new Map([["starred||", "unread"]]) });
+  expect(useList.getState().items.map((t) => t.id)).toEqual([1]);
+  release();
+  await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+  setApp({ listFilters: new Map() });
 });

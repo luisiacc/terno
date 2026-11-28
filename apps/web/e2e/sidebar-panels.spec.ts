@@ -440,9 +440,9 @@ test.describe("Part A: More", () => {
       await page.keyboard.press("Escape");
       await page.mouse.up();
     });
-    await scenario("a folder whose first page arrives while the list is scrolled to its end keeps paging (the same row count, the same last row)", async () => {
+    await scenario("a mailbox whose first page is on its way shows none of the last one's rows, then pages as any list does", async () => {
       await moreClosed(page);
-      // hold the next list's first page, so the old list is scrolled to its end meanwhile
+      // hold the next list's first page
       const handlers = (server.backend.server as unknown as { handlers: Record<string, (...a: unknown[]) => unknown> }).handlers;
       const original = handlers["threads.list"]!;
       let release!: () => void;
@@ -452,15 +452,17 @@ test.describe("Part A: More", () => {
         return original(...args);
       };
       await navTo(page, "all");
+      // the Inbox's rows went with it: nothing stands in for All Mail's under its title (the skeleton, once the wait shows)
+      await expect(page.getByTestId("thread-row")).toHaveCount(0);
+      await expect(page.getByTestId("list-skeleton")).toBeVisible();
+      handlers["threads.list"] = original;
+      release();
+      await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /^\["all"/);
       const listbox = page.getByRole("listbox");
       const before = await listbox.evaluate((el) => {
         el.scrollTop = el.scrollHeight;
         return el.scrollHeight;
       });
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      handlers["threads.list"] = original;
-      release();
-      await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /^\["all"/);
       await expect.poll(() => listbox.evaluate((el) => el.scrollHeight)).toBeGreaterThan(before);
     });
     await scenario("with no categories, Categories (its empty note) still sits right under More at the gap between sections", async () => {
