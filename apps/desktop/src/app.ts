@@ -886,6 +886,7 @@ function buildMenu() {
     appName: app.getName(),
     platform: process.platform,
     dev: isDev,
+    local: devMode,
     send: sendCommand,
     reload: reloadFocused,
     exportDiagnostics: () => void mainDiag.exportInteractive(BrowserWindow.getFocusedWindow()),

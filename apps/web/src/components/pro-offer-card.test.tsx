@@ -47,13 +47,12 @@ describe("ProOfferCard", () => {
     expect(call).toHaveBeenCalledWith("plan.checkout", {});
   });
 
-  it("isn't there with no offer, on Pro, under Dev mode's Pro AI, in a demo or before the Terno account exists", async () => {
+  it("isn't there with no offer, on Pro, under Dev mode's Pro AI or in a demo", async () => {
     for (const state of [
       { plan: { ...OFFER, offer: { available: false, monthly: null } } },
       { plan: { ...OFFER, plan: { tier: "pro", renews: true, periodEnd: null } } },
       { devAi: { anthropic: true, openai: false, jev: false }, settings: { devAi: true } },
       { demo: true },
-      { owner: null },
     ]) {
       await show(state);
       expect(card(), JSON.stringify(state)).toBeNull();

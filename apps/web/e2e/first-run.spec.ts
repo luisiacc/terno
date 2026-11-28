@@ -314,35 +314,34 @@ test.describe("first-run setup", () => {
   });
 });
 
-/** Plan 297: Pro's offer, the setup's last step where the build sells Pro, once the account is in. */
+/** Plan 297: Pro's offer, after the look and before the account, where the build sells Pro (the owner, 2026-11-28). */
 async function toPro(page: Page) {
   await open(page);
   await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
   await page.getByTestId("first-run-continue").click();
   await page.getByTestId("first-run-continue").click();
+  await expect(step(page)).toHaveAttribute("data-step", "pro");
+}
+
+async function addAccount(page: Page) {
   await expect(step(page)).toHaveAttribute("data-step", "account");
-  // the account form has no Continue: the step moves on once the account is in
-  await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
   await imapForm(step(page));
   await page.getByTestId("imap-email").fill("ana@icloud.com");
   await page.getByTestId("imap-password").fill("app-password");
-  await page.getByTestId("imap-submit").click();
-  // the account's arrival (no longer a fresh install) doesn't take the setup down before its last step
-  await expect(step(page)).toHaveAttribute("data-step", "pro");
 }
 
 test.describe("first-run setup: Pro's offer", () => {
   test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
 
-  test("after the account: six examples to click through; a reload comes back to it; Continue with Free ends it, and the sidebar offers Pro after", async ({ app: page, server }) => {
+  test("before the account: six examples to click through; a reload comes back to it; Continue with Free goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
     await toPro(page);
     const pro = page.getByTestId("first-run-pro-preview");
     await expect(page.getByTestId("first-run-pro-hint")).toHaveText("Click one to see it at work.");
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
     await expect(step(page)).toContainText("Cancel anytime.");
-    // no way back to a finished form, no Skip: Get Pro, or Continue with Free
-    await expect(page.getByTestId("first-run-back")).toHaveCount(0);
+    // Get Pro, or Continue with Free where Continue sits; Back to the look; no Skip
     await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
+    await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
     // the first example shows until another is picked; each is drawn by the app's own components, in sample mail
     await expect(page.getByTestId("first-run-pro-whatMatters")).toHaveAttribute("aria-checked", "true");
     await expect(pro).toHaveAttribute("data-feature", "whatMatters");
@@ -360,10 +359,15 @@ test.describe("first-run setup: Pro's offer", () => {
     await axeBothModes(page, "[data-testid=first-run]");
     // while the setup offers it, the sidebar doesn't too
     await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+    await page.getByTestId("first-run-back").click();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    await page.getByTestId("first-run-continue").click();
 
     await page.reload();
     await expect(step(page)).toHaveAttribute("data-step", "pro");
     await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
     await expect(step(page)).toHaveCount(0);
     expect(server.opened).toEqual([]);
     await expect(page.getByTestId("pro-offer")).toBeVisible();
@@ -390,13 +394,10 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(narrow).toHaveAttribute("data-feature", "people");
   });
 
-  test("the Codex code review #4: a detour to Settings while the account connects still lands on Pro's step", async ({ app: page, server }) => {
-    await open(page);
-    await page.getByTestId("first-run-continue").click();
-    await page.getByTestId("first-run-continue").click();
-    await imapForm(step(page));
-    await page.getByTestId("imap-email").fill("ana@icloud.com");
-    await page.getByTestId("imap-password").fill("app-password");
+  test("the Codex code review #4: a detour to Settings while the account connects still ends the setup", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const options = server.backend.options as { providers: typeof server.backend.options.providers };
@@ -410,24 +411,25 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(step(page)).toHaveAttribute("data-step", "account");
     await expect(page.getByTestId("first-run-skip")).toBeDisabled();
     release();
-    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await expect(step(page)).toHaveCount(0);
   });
 
-  test("the Codex code review #5: the setup ended in another window ends here too", async ({ app: page }) => {
+  test("the Codex code review #5: another window's step and end reach this one", async ({ app: page }) => {
     await toPro(page);
     const other = await page.context().newPage();
     await other.goto(page.url());
     await expect(other.getByTestId("first-run")).toHaveAttribute("data-step", "pro");
     await other.getByTestId("first-run-free").click();
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    await other.getByTestId("first-run-skip").click();
     await expect(step(page)).toHaveCount(0);
-    await expect(page.getByTestId("pro-offer")).toBeVisible();
     await other.close();
   });
 
-  test("Get Pro opens the checkout in the browser and ends the setup", async ({ app: page, server }) => {
+  test("Get Pro opens the checkout in the browser and goes on to the account", async ({ app: page, server }) => {
     await toPro(page);
     await page.getByTestId("first-run-get-pro").click();
-    await expect(step(page)).toHaveCount(0);
+    await expect(step(page)).toHaveAttribute("data-step", "account");
     expect(server.opened).toEqual(["https://checkout.creem.io/p/terno-e2e"]);
   });
 });

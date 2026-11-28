@@ -245,7 +245,7 @@ for (const scheme of ["light", "dark"] as const) {
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`first run, Pro's offer (${scheme})`, () => {
-    // plan 297: the last step where the build sells Pro, after the account
+    // plan 297: after the look and before the account, where the build sells Pro
     test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, colorScheme: scheme });
 
     test("setup: Pro's offer, What matters and Ask", async ({ app: page }) => {
@@ -253,10 +253,6 @@ for (const scheme of ["light", "dark"] as const) {
       const suffix = scheme === "dark" ? "-dark" : "";
       await page.getByTestId("first-run-continue").click();
       await page.getByTestId("first-run-continue").click();
-      await imapForm(dialog);
-      await page.getByTestId("imap-email").fill("ana@icloud.com");
-      await page.getByTestId("imap-password").fill("app-password");
-      await page.getByTestId("imap-submit").click();
       await expect(dialog).toHaveAttribute("data-step", "pro");
       for (const feature of ["whatMatters", "ask"] as const) {
         await page.getByTestId(`first-run-pro-${feature}`).click();

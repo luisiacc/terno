@@ -72,10 +72,8 @@ describe("plan 297: the offer", () => {
 });
 
 describe("plan 297: checkout", () => {
-  it("opens the configured checkout once the Terno account exists", async () => {
+  it("opens the configured checkout, before the first account too (the setup offers Pro first; plan 50 matches it later)", async () => {
     const { client, opened } = setup({ checkoutUrl: CHECKOUT });
-    expect((await errorOf(client.call("plan.checkout", {})))?.code).toBe("BAD_REQUEST");
-    await client.call("accounts.addImap", imap("ana@example.com"));
     await client.call("plan.checkout", {});
     // no address goes along in the URL (rev. 4)
     expect(opened).toEqual([CHECKOUT]);

@@ -1,3 +1,4 @@
+import { PRO_MONTHLY } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
@@ -42,7 +43,8 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 
 /** The price, the one button, and the two lines that keep it honest (Free with your own key; where the mail goes). */
 export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
-  const monthly = useApp((s) => s.plan.offer.monthly);
+  // a preview where the build sells nothing still shows Pro's price (plan 85 decision 12)
+  const monthly = useApp((s) => s.plan.offer.monthly) ?? PRO_MONTHLY;
   /** one checkout at a time (the Codex code review #6: a double click opened two) */
   const [pending, setPending] = useState(false);
   /** said here: the mailbox's snacks are behind the setup */
