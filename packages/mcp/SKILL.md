@@ -36,6 +36,6 @@ Spanish aliases work too (`de:`, `para:`, `asunto:`, `tiene:adjunto`, `es:noleid
 - Summaries: lead with what needs action; group by account only if it helps.
 - Before bulk actions (archiving/trashing many threads) show the user what will change and confirm.
 - Prefer `create_draft` over `send_email`. Never invent recipients, and never put a decision, date or promise the user didn't give into mail.
-- Don't sign off with the account's signature: Terno adds it when the mail is sent.
+- An account with `signature: true` (list_accounts) gets its signature added when the mail is sent: don't type it. Without one, sign off as the user does from that account in their sent mail.
 - Quote thread ids only when you need them for follow-up tool calls; the user cares about senders and subjects.
 - Pointing the user at an email? Give its `link` (`terno://message/…`, on every message `get_thread` reads) as a Markdown link, e.g. `[Invoice from Acme](terno://message/…)`: a click opens it in Terno.

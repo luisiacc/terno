@@ -75,6 +75,6 @@ export function inlineParts(html: string | null, attachments: readonly Attachmen
 export function unkeptReason(message: Pick<MessageDetail, "bodyUnavailable" | "attachmentState">): string {
   if (message.bodyUnavailable) return "not kept on this Mac: the message is over 75 MB, so its files stay on the mail server";
   // plan 299: no cause it can't be sure of (the account's room changes with what else it keeps), and what the user can do
-  if (message.attachmentState === "unavailable") return "not kept on this computer: the message or its account had more files than Terno keeps. The user can open it from the message in Terno";
+  if (message.attachmentState === "unavailable") return "not kept on this computer: the user can open it from the message in Terno";
   return "not kept on this computer: the user can open it from the message in Terno";
 }

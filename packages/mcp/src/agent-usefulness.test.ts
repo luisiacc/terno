@@ -201,7 +201,7 @@ describe("plan 299: drafts and sending", () => {
   it("a send carries the account's signature, as the composer's does, and says where it went", async () => {
     await backend.server.invoke("accounts.update", { id: accounts[0]!.id, signature: "Luis\nAcme" }, renderer);
     const sent = await call("send_email", { account: accounts[0]!.id, to: [{ name: "Ana", email: "ana@x.test" }], subject: "Signed", body: "Hello.\n", userAskedToSend: "send Ana a hello" });
-    expect(sent.json).toMatchObject({ sent: "queued", account: accounts[0]!.email, threadId: expect.any(Number) });
+    expect(sent.json).toMatchObject({ sent: "queued", account: accounts[0]!.email, signatureAdded: true, threadId: expect.any(Number) });
     expect((await backend.store.threads.get(sent.json.threadId))!.messages.at(-1)!.bodyText).toBe("Hello.\n\n-- \nLuis\nAcme");
   });
 });
@@ -217,12 +217,20 @@ describe("plan 299: organizing", () => {
     const users = await backend.server.invoke("threads.act", { threadIds: [ids[0]], action: "star" }, renderer);
     expect((await call("undo", { undoId: users.undoId })).raw).toMatch(/only your own actions/);
     const filed = (await call("categorize", { threadIds: ids, categoryName: "Undoable" })).json;
+    // (the second evaluation) a category's list is everywhere unless a view is named: an archived filing shows
+    await call("update_threads", { threadIds: ids, action: "archive" });
+    expect((await call("list_threads", { categoryId: filed.categoryId })).json.threads).toHaveLength(2);
+    expect((await call("list_threads", { categoryId: filed.categoryId, view: "inbox" })).json.threads).toHaveLength(0);
     expect((await call("undo", { batchId: filed.batchId })).json).toEqual({ removed: 2 });
   });
 
   it("applies a filter it just made to the mail already there, and only its own", async () => {
     const accountId = accounts[0]!.id;
     const { thread_id } = await ingest({ accountId, providerMsgId: "rule-1", subject: "Ride receipt", from: { name: "Rides", email: "receipts@rides.example" } });
+    await ingest({ accountId, providerMsgId: "rule-2", subject: "Older ride receipt", from: { name: "Rides", email: "receipts@rides.example" }, inInbox: false });
+    // (the second evaluation) the dry run counts the Inbox among every match, not a sample's
+    const dry = (await call("create_filter", { name: "Rides", rule: { match: "all", conditions: [{ field: "from", op: "equals", value: "receipts@rides.example" }], actions: [{ type: "archive" }] }, dryRun: true })).json;
+    expect(dry).toMatchObject({ wouldMatch: 2, inInbox: 1 });
     const made = (await call("create_filter", { name: "Rides", rule: { match: "all", conditions: [{ field: "from", op: "equals", value: "receipts@rides.example" }], actions: [{ type: "archive" }] }, applyToExisting: true })).json;
     expect(made).toMatchObject({ filterId: expect.any(Number), applied: { affectedThreads: 1 } });
     expect((await backend.store.threads.get(thread_id))!.thread.inInbox).toBe(false);

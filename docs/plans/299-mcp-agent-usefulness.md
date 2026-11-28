@@ -173,3 +173,21 @@ Fifteen findings; each fixed one has a test that fails without it.
 13. **`waitingOnYou` is Terno's Waiting with its 30-day window**, as `filter: waiting` is.
 14. **A filter apply that stops part way says what it changed** (`appliedSoFar`, from the backend's counts).
 15. **The unsubscribe test covers a page offer** (the agent gets the message's Terno link, never the sender's URL) and an offer whose message is in Trash (nothing said).
+
+## The evaluation again
+
+The same 26 requests, both agents, on the commit before the code review's fixes (those change little an agent sees), with Codex's own connectors off (the first run's Codex reached the owner's real Gmail, Calendar and Contacts through its app connectors and Computer Use: read-only, scrubbed from the transcripts; every later run passes `--disable apps --disable computer_use --disable plugins`).
+
+| | Claude before | after | Codex before | after |
+|---|---|---|---|---|
+| MCP calls | 282 | 165 | 508 | 306 |
+| failed calls | 1 | 2 | 38 | 0 |
+| superseded searches | 0 | 0 | 30 | 0 |
+| characters returned | 1.52M | 0.84M | 3.18M | 1.93M |
+| cost / input tokens | $9.62 | $6.95 | 10.7M | 7.0M |
+
+Correctness held or improved: Codex no longer sends on "reply to steve" (it drafts); every draft went to the right account and thread from `inReplyToMessageId` alone; both archived exactly the 114 inbox newsletters with `is:bulk`; no agent touched Spam unasked. `needs_you` was called on every triage request, but the demo mailbox runs with the AI off, so it could only say so: its value is untested here.
+
+Fixed after it (small, from its graders): the signature note follows the account (one without a Terno signature signs off as the user does; results say `signatureAdded`); the file note gives no cause; a filter's dry run counts the Inbox among every match (up to 100), not a sample of 10; `list_threads` with a category looks everywhere unless a view is named; the wait's note says to look in Spam only if asked.
+
+Left for a next plan (each needs a design of its own): a sender roll-up for searches (`groupBy: sender`), `is:bulk` judged on a conversation's newest incoming message rather than any, the matching message's sender and date on a result, totals beside a page, a fixed-size cursor, and What matters measured on a mailbox with its AI on.

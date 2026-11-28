@@ -78,12 +78,12 @@ export function registerReadTools(server: McpServer, session: Session): void {
     {
       title: "List a mailbox view",
       description: "Lists the newest conversations in a view (inbox, starred, sent, archive, spam, trash, all), optionally for one account or category, or only those a filter keeps. When there's more, the answer has a cursor: pass it back for the next page. Use spam or trash only when the user asked about them.",
-      inputSchema: { view: z.enum(VIEWS).default("inbox"), accountId: z.number().int().positive().optional(), categoryId: z.number().int().positive().optional(), filter, limit, cursor, brief },
+      inputSchema: { view: z.enum(VIEWS).optional().describe("Default: inbox; with a categoryId, all (a category's conversations are mostly archived)"), accountId: z.number().int().positive().optional(), categoryId: z.number().int().positive().optional(), filter, limit, cursor, brief },
       annotations: { readOnlyHint: true },
     },
-    async ({ cursor, brief, filter, ...args }) => {
+    async ({ cursor, brief, filter, view, ...args }) => {
       try {
-        const r = await app.call("threads.list", { ...args, ...(filter ? { filter } : {}), ...(cursor ? { cursor: decodeCursor(cursor) } : {}) });
+        const r = await app.call("threads.list", { ...args, view: view ?? (args.categoryId ? "all" : "inbox"), ...(filter ? { filter } : {}), ...(cursor ? { cursor: decodeCursor(cursor) } : {}) });
         return answer({ threads: await summarize(session, r.items, { brief }), ...(r.nextCursor ? { cursor: encodeCursor(r.nextCursor) } : {}) });
       } catch (e) {
         return failure(e);
@@ -157,7 +157,7 @@ export function registerReadTools(server: McpServer, session: Session): void {
         const account = b.accounts.find((a) => a.id === accountId);
         const state = account ? ` ${account.email}: ${syncWords(account.syncState, b.now ?? Date.now())}.` : "";
         const how = r.checks === "push" ? " Terno hears of its new Inbox mail at once, and of its other folders every 40 seconds." : r.checks === "poll" ? " Terno checks it every 40 seconds right now." : "";
-        return answer({ arrived: [], waitedSeconds: waited, note: `Nothing new arrived.${state}${how} It may have come just before you started waiting: search again. Terno doesn't report mail that lands in Spam; if the user expects it, tell them it may be there.` });
+        return answer({ arrived: [], waitedSeconds: waited, note: `Nothing new arrived.${state}${how} It may have come just before you started waiting: search again. Terno doesn't report mail that lands in Spam: if the user expects it, tell them it may be there (look in Spam only if they ask you to).` });
       } catch (e) {
         return failure(e);
       }

@@ -10,7 +10,7 @@ const address = z.object({ name: z.string().default(""), email: z.string().email
 /** Plan 299: what every compose tool says about the account and the signature, so agents stop guessing either. */
 const CHANGED = "The user has changed this draft since you saved it: leave it to them, or make a new one with create_draft.";
 
-const SIGNED = "Terno adds the account's signature (list_accounts says which have one) when the mail is sent: don't sign off with it yourself.";
+const SIGNED = "An account with signature: true in list_accounts gets its signature added by Terno when the mail is sent: don't type it. One without: sign off as the user does from that account in their sent mail.";
 
 const compose = {
   account: z.union([z.string().min(1).max(320), z.number().int().positive()]).optional().describe("The account to write from: its address, name or id (list_accounts). Leave it out when replying: the reply goes from the original's account."),
@@ -49,7 +49,7 @@ export function registerComposeTools(server: McpServer, session: Session): void 
     session.drafts.set(d.id, { generation: d.generation ?? "", revision: d.revision });
     // (Codex code review #5) the draft is saved: a link that can't be read now never makes it look unsaved
     const link = d.threadId !== null ? await session.linksOf({ threadIds: [d.threadId] }).then((l) => mailLink(l.threads[d.threadId!] ?? null), () => null) : null;
-    return { draftId: d.id, account: account.email, ...(d.threadId !== null ? { threadId: d.threadId, ...(link ? { conversation: link } : {}) } : {}), note: "Saved in Terno, where the user can review and send it (in its conversation when it's a reply, or among the drafts)." };
+    return { draftId: d.id, account: account.email, signatureAdded: Boolean(account.signature.trim()), ...(d.threadId !== null ? { threadId: d.threadId, ...(link ? { conversation: link } : {}) } : {}), note: "Saved in Terno, where the user can review and send it (in its conversation when it's a reply, or among the drafts)." };
   };
 
   /**
@@ -153,7 +153,7 @@ export function registerComposeTools(server: McpServer, session: Session): void 
         const r = await app.call("compose.send", { accountId: account.id, to: a.to, cc: a.cc, bcc: [], subject: a.subject, bodyText, inReplyToMessageId: a.inReplyToMessageId });
         // (Codex code review #5) it's queued: a link that can't be read now never makes it look unsent (a retry would send twice)
         const link = await session.linksOf({ messageIds: [r.messageId] }).then((l) => mailLink(l.messages[r.messageId] ?? null), () => null);
-        return answer({ sent: "queued", account: account.email, to: a.to.map((t) => t.email), subject: a.subject, threadId: r.threadId, ...(link ? { link } : {}), note: "Terno is sending it now; it shows in Sent." });
+        return answer({ sent: "queued", account: account.email, signatureAdded: Boolean(account.signature.trim()), to: a.to.map((t) => t.email), subject: a.subject, threadId: r.threadId, ...(link ? { link } : {}), note: "Terno is sending it now; it shows in Sent." });
       } catch (e) {
         return failure(e);
       }

@@ -289,7 +289,7 @@ describe("terno MCP server", () => {
       const id = (await call("get_thread", { threadId: huge })).json.messages[0].messageId;
       await backend.store.sync.setBody(id, "Scans", null, { now: Date.now(), classifier: null, attachments: [{ filename: "scan.zip", mime: "application/zip", size: 19_000_000 }] });
       const message = (await call("get_thread", { threadId: huge })).json.messages[0];
-      expect(message.attachments[0]).toEqual({ filename: "scan.zip", mime: "application/zip", size: 19_000_000, unavailable: expect.stringMatching(/more files than Terno keeps.*open it from the message/) });
+      expect(message.attachments[0]).toEqual({ filename: "scan.zip", mime: "application/zip", size: 19_000_000, unavailable: "not kept on this computer: the user can open it from the message in Terno" });
     });
   });
 

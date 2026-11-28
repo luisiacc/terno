@@ -114,10 +114,12 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
     },
     async ({ name, rule, dryRun, applyToExisting }) => {
       try {
-        const preview = await app.call("filters.preview", { rule, limit: 10 });
+        const preview = await app.call("filters.preview", { rule, limit: dryRun ? 100 : 1 });
         if (dryRun) {
-          const sample = await summarize(session, preview.sample, { brief: true });
-          return answer({ wouldMatch: preview.count, inInboxOfSample: sample.filter((t) => t.place === "inbox").length, sample });
+          // (the second evaluation) the Inbox among every match when they fit a page, said as such when they don't
+          const inbox = preview.sample.filter((t) => t.inInbox && !t.inSpam && !t.inTrash).length;
+          const sample = await summarize(session, preview.sample.slice(0, 10), { brief: true });
+          return answer({ wouldMatch: preview.count, ...(preview.count <= preview.sample.length ? { inInbox: inbox } : { inInboxOfNewest100: inbox }), sample });
         }
         const f = await app.call("filters.save", { name, enabled: true, source: "ai", rule });
         session.filters.set(f.id, { name: f.name, rule: JSON.stringify(f.rule) });
