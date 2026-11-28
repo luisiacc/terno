@@ -7,12 +7,13 @@ import {
   type Capabilities,
   type CompatiblePreset,
 } from "@terno/ai";
-import { AI_PROVIDER_IDS, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
-import type { AiProfile, AiSettings, AppSettings, SettingsPatch } from "@terno/core/rpc";
+import { AI_PROVIDER_IDS, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
+import type { AiProfile, AiSettings, AppSettings, ManagedAi, SettingsPatch } from "@terno/core/rpc";
 import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
+import type { ProAccess } from "./pro/types";
 
 /** The part of the store settings live in. */
 export type SettingsStore = Pick<MailStore, "settings" | "secrets">;
@@ -542,9 +543,34 @@ export function provideDevAi(store: SettingsStore, keys: DevAiKeys): void {
   devAiByStore.set(store, keys);
 }
 
-/** Plan 150: the renderer's `aiAllowed`: a local build's AI runs only with Dev mode's switch on. No read off a local build. */
+/** Plan 298: Pro as the AI sees it, by store as Dev mode's keys are: everything that reads settings reads Terno AI's state. */
+const proByStore = new WeakMap<SettingsStore, ProAccess>();
+
+export function provideProAccess(store: SettingsStore, pro: ProAccess): void {
+  proByStore.set(store, pro);
+}
+
+export const MANAGED_OFF: ManagedAi = { state: "off", pausedUntil: null };
+
+/** Plan 298 (revisions 7 and 8): Terno AI's readiness, from Pro, the user's yes and the guard's pause. Never a cloud call. */
+export function managedAiState(pro: ProAccess | null | undefined): ManagedAi {
+  if (!pro?.isPro()) return MANAGED_OFF;
+  if (!pro.managedConsent()) return { state: "needsConsent", pausedUntil: null };
+  // null once the pause is over, by Pro's own clock
+  const until = pro.pausedUntil();
+  return until !== null ? { state: "paused", pausedUntil: until } : { state: "on", pausedUntil: null };
+}
+
+export function managedAi(store: SettingsStore): ManagedAi {
+  return managedAiState(proByStore.get(store));
+}
+
+/**
+ * Plan 150: the renderer's `aiAllowed`: a local build's AI runs only with Dev mode's switch on. No read off a local build.
+ * Plan 298: Terno AI runs whatever the switch says (a local build pointed at a local cloud is how Pro is tried).
+ */
 export async function aiAllowed(store: SettingsStore): Promise<boolean> {
-  return !devAiByStore.has(store) || (await stored(store)).devAi === true;
+  return !devAiByStore.has(store) || managedRuns({ managed: managedAi(store) }) || (await stored(store)).devAi === true;
 }
 
 /** The environment's keys while Dev mode's switch is on; null for everyone else, whatever is stored. */
@@ -582,12 +608,17 @@ function withDevAi(ai: AiSettings, keys: DevAiKeys): AiSettings {
   };
 }
 
-/** What every gate reads, with Dev mode's overlay when it's on. */
+/**
+ * What every gate reads, with Dev mode's overlay when it's on, and Terno AI's readiness (plan 298), which overlays
+ * nothing: what's saved stays as it is, and `routeFor` sends every job to Pro's routing while it runs.
+ */
 export async function readSettings(store: SettingsStore): Promise<AppSettings> {
   const settings = await readStoredSettings(store);
+  const managed = managedAi(store);
   const keys = devAiByStore.get(store);
-  if (!keys) return { ...settings, devAi: false };
-  return settings.devAi ? { ...settings, ai: withDevAi(settings.ai, keys) } : settings;
+  if (!keys) return { ...settings, devAi: false, ai: { ...settings.ai, managed } };
+  // under Pro, Terno AI runs: Dev mode's keys don't stand in for it
+  return { ...settings, ai: { ...(settings.devAi && managed.state === "off" ? withDevAi(settings.ai, keys) : settings.ai), managed } };
 }
 
 /** The user's own settings, for what writes them down or works out what they were: an export never records the overlay. */
@@ -637,6 +668,8 @@ export class SettingsError extends Error {
  * is refused; turning local mode on with a cloud provider keeps it dormant.
  */
 export async function updateSettings(store: SettingsStore, patch: SettingsPatch, now: number = Date.now()): Promise<AppSettings> {
+  // plan 298 (revision 8): under Pro the providers are kept as they were, refused here, not only hidden
+  if (patch.ai && managedAi(store).state !== "off") throw new SettingsError(L("errors.ai.managed.providersLocked"));
   if (patch.ai) await pinKeyOrigins(store);
   const hasLegacyKey = await store.secrets.has(keySecretName("anthropic"));
   await store.settings.update<StoredSettings, void>("app", {}, (s) => ({ value: patchedSettings(migrate(s), patch, hasLegacyKey, now), result: undefined }));

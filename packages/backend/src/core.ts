@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
+import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -17,6 +17,7 @@ import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownErr
 import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
 import { ProService } from "./cloud/pro";
+import type { ProAccess } from "./pro/types";
 import type { TrustedKey } from "@terno/cloud-protocol";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
@@ -58,7 +59,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
 import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
@@ -115,6 +116,8 @@ export interface BackendCoreOptions {
    */
   cloudUrl?: string;
   entitlementKeys?: readonly TrustedKey[];
+  /** plan 298, tests only: Pro as the AI sees it, in place of the cloud's (`pro`) */
+  proAccess?: ProAccess;
   /** demo build: no owner identity (defaults to true with the demo provider registry) */
   demo?: boolean;
   /** backend-dev E2E only: let the demo registry's no-op verification establish an owner */
@@ -433,7 +436,10 @@ export class BackendCore {
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
       log: (level, message, extra) => this.log(level, message, extra),
     });
-    this.aiService = new AiService(this, options.aiFactory ?? defaultAiFactory);
+    // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
+    const proAccess = options.proAccess ?? this.pro;
+    provideProAccess(this.store, proAccess);
+    this.aiService = new AiService(this, options.aiFactory ?? defaultAiFactory, proAccess);
     this.categorizer = new Categorizer(this);
     this.aiAssist = new AiAssist(this);
     this.summaries = new SummaryWorker({
@@ -441,7 +447,7 @@ export class BackendCore {
       now: () => this.now(),
       settings: () => readSettings(this.store),
       // readSettings says `devAi` only on a local build
-      runs: (s) => s.summaries.enabled && (!options.devAi || s.devAi) && aiCanRun("summary", s.ai),
+      runs: (s) => s.summaries.enabled && (!options.devAi || s.devAi || managedRuns(s.ai)) && aiCanRun("summary", s.ai),
       allowed: (accountId) => this.gate.ai(accountId),
       forTask: (o) => this.aiService.forTask("summary", o),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
@@ -1831,6 +1837,24 @@ export class BackendCore {
   /** Tells the host the current policy (at startup and whenever local mode changes). */
   async publishPolicy(): Promise<void> {
     this.options.onPolicy?.(await readPolicy(this.store));
+  }
+
+  /**
+   * Plan 298: Terno AI started, ended, got the user's yes or paused (`AiService` saw it): every AI job hears it, as Dev
+   * mode's switch reaches them (plan 150), and the windows get the AI settings their gates read.
+   */
+  async aiReachChanged(): Promise<void> {
+    const next = await readSettings(this.store);
+    this.summaries.settingsChanged(next);
+    this.followups.settingsChanged(next);
+    this.dated.settingsChanged(next);
+    void this.words.settingsChanged(next);
+    this.ask.settingsChanged(next.ask.enabled);
+    this.aiAssist.targetChanged();
+    this.replies.settingsChanged();
+    this.today.settingsChanged();
+    void this.writing.learner.aiChanged();
+    this.server.emit("aiSettings", { ai: next.ai }, { origins: ["renderer", "dev"] });
   }
 
   async emitOwner(): Promise<void> {

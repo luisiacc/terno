@@ -11,6 +11,8 @@ import {
   PRESETS,
   probe,
   PROVIDERS,
+  relayConfig,
+  RelayPausedError,
   resolveBaseURL,
   type AiOptions,
   type AiProviderId,
@@ -21,16 +23,20 @@ import {
   type ModelInfo,
   type ModelTransport,
   type ProviderConfig,
+  type RelayAccess,
+  type RelayUpstream,
   type StreamEvent,
 } from "@terno/ai";
+import { RELAY_PATHS } from "@terno/cloud-protocol";
 import { isDevAiProvider, messageOf, routeFor, textRef, type AiJob } from "@terno/core";
-import { RpcError, type AiTestResult, type AppSettings } from "@terno/core/rpc";
+import { RpcError, type AiTestResult, type AppSettings, type ManagedAi } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { BackendCore as Backend } from "./core";
 import { SecretUnreadableError } from "./keychain";
 import { NetworkPolicyError } from "./net-policy";
-import { AiLimiter, type LimiterTask } from "./ai-limiter";
-import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, endpointOrigin, keyOrigins, readSettings, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
+import { AiLimiter, type AiLimiterHost, type LimiterTask } from "./ai-limiter";
+import { ProAccessError, type ProAccess } from "./pro/types";
+import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, endpointOrigin, keyOrigins, managedAiState, readSettings, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
 
 export type AiFactory = (config: ProviderConfig, options: AiOptions) => AiTasks;
 export const defaultAiFactory: AiFactory = (config, options) => createAi(config, options);
@@ -43,6 +49,27 @@ interface Target {
 }
 
 const MODELS_TTL_MS = 60_000;
+/** Plan 298: Terno AI's requests are counted apart: the relay's guard is Pro's limit, never the user's own ceiling. */
+const MANAGED_BOOK = "ai:usage:managed";
+/** setTimeout's longest wait: a pause that ends later is looked at again then */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+/** The limiter's name for a job: Ask's planner is Ask's, Reply ready's check is the reply's. */
+const limiterTask = (task: AiJob): LimiterTask => (task === "askPlan" ? "ask" : task === "replyCheck" ? "reply" : task) as LimiterTask;
+
+/** Why Pro couldn't give the relay's credential, said as the AI's own error (the kind decides what a worker does). */
+function credentialError(error: ProAccessError): AiError {
+  switch (error.reason) {
+    case "signedOut":
+      return new AiError(L("errors.ai.managed.signIn"), "auth");
+    case "notPro":
+      return new AiError(L("errors.ai.managed.refused"), "auth");
+    case "noConsent":
+      return new AiError(L("errors.ai.managed.needsYes"), "not_configured");
+    case "unavailable":
+      return Object.assign(new AiError(L("errors.ai.managed.unreachable"), "unavailable"), { cause: error });
+  }
+}
 
 /**
  * A key the user took back stops spending: whatever was built under it aborts what it has in flight and refuses what
@@ -90,24 +117,78 @@ export class AiService {
   private readonly requests = new Map<string, { clientId: string; controller: AbortController }>();
   /** by secret name: aborted when that key is replaced or removed, and what was built under it dies with it */
   private readonly keyLeases = new Map<string, AbortController>();
-  /** plan 146: replaced when Dev mode's switch moves: what began before that is stopped, or starts over */
+  /**
+   * plan 146: replaced when Dev mode's switch moves, and (plan 298) when Terno AI starts, ends or gets the user's yes:
+   * what began before that is stopped, or starts over
+   */
   private devAiEpoch = new AbortController();
   /** plan 168: replaced when a key comes or goes, which can move a job to the other provider: what's being built starts over */
   private routing = new AbortController();
   readonly limiter: AiLimiter;
+  /** plan 298: Terno AI's requests: the same permits and fault guard, its own book, and no monthly ceiling of the user's */
+  private readonly managedLimiter: AiLimiter;
+  /** plan 298: Terno AI's state as this last acted on it, and the one timer for a pause's end */
+  private managedSeen: { state: ManagedAi["state"]; pausedUntil: number | null; origin: string | null };
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly b: Backend,
     private readonly factory: AiFactory,
+    /** plan 298: Pro, as the AI sees it; null where nothing sells Pro (the web build, most tests) */
+    private readonly pro: ProAccess | null = null,
   ) {
-    this.limiter = new AiLimiter({
+    const host: AiLimiterHost = {
       store: b.store,
       now: () => b.now(),
       monthlyLimitUsd: async () => (await readSettings(b.store)).ai.monthlyLimitUsd,
       // plan 249: the words' worker sends on the dated task too, each with its own sources (the Codex review's revision 7)
       // plan 280 (revision 4): the follow-ups reader's received mail has its own last look
       beforeAhead: (task) => (task === "digest" ? b.today.holdingUp() : task === "dated" ? Promise.all([b.dated.holdingUp(), b.words.worker.holdingUp()]).then(() => {}) : task === "followup" ? b.followups.holdingUp() : b.replies.holdingUp()),
-    });
+    };
+    this.limiter = new AiLimiter(host);
+    this.managedLimiter = new AiLimiter({ ...host, monthlyLimitUsd: async () => 0, bookKey: MANAGED_BOOK });
+    this.managedSeen = this.managedNow();
+    if (pro) {
+      const unwatch = pro.onChange(() => this.proChanged());
+      b.abort.signal.addEventListener("abort", () => {
+        unwatch();
+        if (this.resumeTimer) clearTimeout(this.resumeTimer);
+      }, { once: true });
+      this.armResume(this.managedSeen);
+    }
+  }
+
+  private managedNow() {
+    return { ...managedAiState(this.pro), origin: this.pro?.relayOrigin() ?? null };
+  }
+
+  /**
+   * Plan 298: Pro started or ended, the user said yes, or the guard paused or resumed Terno AI. A new destination (Pro
+   * on or off, the yes, another relay) stops what's in flight to the old one and drops what was built for it; a pause
+   * only changes what the next request is told (the relay refuses those in flight itself). Every AI job hears it.
+   */
+  private proChanged(): void {
+    const was = this.managedSeen;
+    const now = this.managedNow();
+    this.armResume(now);
+    if (was.state === now.state && was.pausedUntil === now.pausedUntil && was.origin === now.origin) return;
+    this.managedSeen = now;
+    const destination = (m: typeof now) => (m.state === "on" || m.state === "paused" ? `relay:${m.origin}` : m.state);
+    if (destination(was) !== destination(now)) this.moved();
+    else this.clients.clear();
+    void this.b.aiReachChanged().catch((error: unknown) => captureError(error, { code: "ai.unexpected", fields: { op: "other" } }));
+  }
+
+  /** A pause ends at its date with no other event: one timer, looked at again then. */
+  private armResume(managed: ManagedAi): void {
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    if (managed.state !== "paused" || managed.pausedUntil === null || this.b.abort.signal.aborted) return;
+    this.resumeTimer = setTimeout(() => {
+      this.resumeTimer = null;
+      this.proChanged();
+    }, Math.min(Math.max(managed.pausedUntil - this.b.now(), 1_000), LONGEST_TIMER_MS));
+    (this.resumeTimer as { unref?: () => void }).unref?.();
   }
 
   /** Starts a cancellable request for a connection; `release` when it settles. */
@@ -148,6 +229,11 @@ export class AiService {
 
   /** Plan 146: every key changed at once: also what filters run, and the transports workers already hold. */
   devAiChanged(): void {
+    this.moved();
+  }
+
+  /** Everything goes elsewhere now (Dev mode's keys, Terno AI): nothing begun for the old destination continues. */
+  private moved(): void {
     this.devAiEpoch.abort();
     this.devAiEpoch = new AbortController();
     this.configChanged();
@@ -229,6 +315,8 @@ export class AiService {
 
   /** Plan 249: the model a job runs on now, and whether it's local (an estimate's price; null when none is set up) */
   async modelFor(job: AiJob): Promise<{ model: string; local: boolean }> {
+    const managed = managedAiState(this.pro);
+    if (managed.state === "on" || managed.state === "paused") return { model: routeFor(job, { provider: "none", model: "", managed })!.model, local: false };
     const target = await this.targetFor(job, await readSettings(this.b.store));
     return { model: target.model, local: isLocalProvider({ id: target.provider, baseURL: target.baseURL, preset: target.preset }) };
   }
@@ -255,6 +343,9 @@ export class AiService {
    * caller others, and aborts what's in flight (configChanged).
    */
   async forTask(task: AiJob, o: { foreground?: boolean } = {}): Promise<AiTasks> {
+    // plan 298 (revision 8): under Pro, Terno AI runs every job, filters and categorizing included (decision 14)
+    const managed = managedAiState(this.pro);
+    if (managed.state !== "off") return this.managedTask(task, o, managed);
     const epoch = this.devAiEpoch.signal;
     const routing = this.routing.signal;
     // plan 150: what's offered is what runs. Filters are Free and asked for by a click (plan 85)
@@ -286,13 +377,61 @@ export class AiService {
       if (this.clients.size > 16) this.clients.clear();
       const local = isLocalProvider({ id: target.provider, baseURL: target.baseURL, preset: target.preset });
       ai = this.factory(config, {
-        wrapTransport: (transport) => revocable(this.limiter.wrap(transport, { task: (task === "askPlan" ? "ask" : task === "replyCheck" ? "reply" : task) as LimiterTask, ahead: task === "reply" || task === "replyCheck", model: target.model, local, foreground }), lease.signal),
+        wrapTransport: (transport) => revocable(this.limiter.wrap(transport, { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: target.model, local, foreground }), lease.signal),
         onCapabilities: (next) =>
           void saveCapabilities(this.b.store, target.provider, { model: target.model, baseURL: target.baseURL, preset: target.preset }, next),
       });
       this.clients.set(key, ai);
     }
     return ai;
+  }
+
+  /**
+   * Plan 298 (revisions 8 and 9): a job on Terno AI: Pro's routing on all three upstreams, through the relay with its
+   * credential, never a saved key or endpoint, and nothing before the user's yes or while the guard's pause lasts. What
+   * it builds dies with the destination (`moved`), and saves nothing of the user's (no capabilities, no key origins).
+   */
+  private managedTask(task: AiJob, o: { foreground?: boolean }, managed: ManagedAi): AiTasks {
+    if (managed.state === "needsConsent") throw new AiError(L("errors.ai.managed.needsYes"), "not_configured");
+    if (managed.state === "paused" && managed.pausedUntil !== null) throw new RelayPausedError(managed.pausedUntil);
+    const pro = this.pro!;
+    const origin = pro.relayOrigin();
+    if (!origin) throw new AiError(L("errors.ai.managed.unreachable"), "unavailable");
+    const route = routeFor(task, { provider: "none", model: "", managed })!;
+    const upstream = route.provider as RelayUpstream;
+    const foreground = o.foreground ?? (task === "filter" || task === "writing");
+    const key = `managed|${origin}|${upstream}|${route.model}|${task}|${foreground}`;
+    let ai = this.clients.get(key);
+    if (ai) return ai;
+    if (this.clients.size > 16) this.clients.clear();
+    const revoked = this.devAiEpoch.signal;
+    const access: RelayAccess = {
+      credential: async (signal, rejected) => {
+        try {
+          return (await pro.aiCredential(signal, rejected)).token;
+        } catch (error) {
+          throw error instanceof ProAccessError ? credentialError(error) : error;
+        }
+      },
+      pausedUntil: () => pro.pausedUntil(),
+      paused: (until) => {
+        pro.notePaused(until);
+        // what Pro tells its listeners, said here too: a ProAccess that's quiet about it still stops the jobs
+        this.proChanged();
+      },
+      now: () => this.b.now(),
+    };
+    const config = relayConfig({ upstream, baseURL: `${origin}${RELAY_PATHS[upstream]}`, model: route.model, access, fetch: this.b.net.fetchFor("ai", { providerLocality: "cloud" }) });
+    ai = this.factory(config, {
+      wrapTransport: (transport) => revocable(this.managedLimiter.wrap(transport, { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
+    });
+    this.clients.set(key, ai);
+    return ai;
+  }
+
+  /** Plan 298 (revision 8): under Pro the saved providers are kept as they are: nothing sets, tests or lists them. */
+  private ownProviders(): void {
+    if (managedAiState(this.pro).state !== "off") throw new RpcError("BAD_REQUEST", L("errors.ai.managed.providersLocked"));
   }
 
   private keyLease(secretName: string): AbortController {
@@ -342,6 +481,7 @@ export class AiService {
   }
 
   async listModels(target: Omit<Target, "model">): Promise<{ models: ModelInfo[]; tookMs: number }> {
+    this.ownProviders();
     const started = performance.now();
     const signal = AbortSignal.any([this.b.abort.signal, this.devAiEpoch.signal]);
     const settings = await readSettings(this.b.store);
@@ -365,6 +505,7 @@ export class AiService {
   }
 
   async test(target: Target): Promise<AiTestResult> {
+    this.ownProviders();
     const started = performance.now();
     const signal = AbortSignal.any([this.b.abort.signal, this.devAiEpoch.signal]);
     try {
@@ -387,6 +528,7 @@ export class AiService {
   }
 
   async confirmKey(provider: AiProviderId, preset: CompatiblePreset | undefined): Promise<AppSettings> {
+    this.ownProviders();
     const name = keySecretName(provider, preset);
     if (await this.b.store.secrets.has(name)) await bindKeyOrigin(this.b.store, name, await this.profileOrigin(provider, preset));
     this.rerouted();
@@ -396,6 +538,7 @@ export class AiService {
   }
 
   async setKey(provider: AiProviderId, preset: CompatiblePreset | undefined, value: string): Promise<AppSettings> {
+    this.ownProviders();
     // plan 146: it would change nothing now, and a saved key would be overwritten for later
     if (this.b.options.devAi && isDevAiProvider(provider) && (await activeDevAi(this.b.store))) throw new RpcError("BAD_REQUEST", L("errors.ai.devKeyFromEnv"));
     const name = keySecretName(provider, preset);

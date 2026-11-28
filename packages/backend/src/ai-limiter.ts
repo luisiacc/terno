@@ -98,6 +98,8 @@ export interface AiLimiterHost {
   monthlyLimitUsd(): Promise<number>;
   /** plan 144 revision 3: what's prepared on its own is read again at the last moment, after any wait: it aborts whatever no longer holds */
   beforeAhead?(task: LimiterTask): Promise<void>;
+  /** plan 298: where the book is kept; Terno AI's requests have their own, outside the user's spend and ceiling */
+  bookKey?: string;
 }
 
 /** A model on this machine costs nothing; a cloud model nobody priced is counted dear rather than free. */
@@ -340,7 +342,7 @@ export class AiLimiter {
   /** One read however many ask at once: a second copy of the book would lose what the first has charged. */
   private load(): Promise<UsageBook> {
     if (this.book) return Promise.resolve(this.book);
-    this.loading ??= this.host.store.settings.get<UsageBook>(BOOK_KEY, {}).then(
+    this.loading ??= this.host.store.settings.get<UsageBook>(this.host.bookKey ?? BOOK_KEY, {}).then(
       (book) => {
         this.loading = null;
         return (this.book = book);
@@ -355,7 +357,7 @@ export class AiLimiter {
 
   /** The whole book as it is when its turn comes, so an awaited write holds every charge made before it. */
   private persist(): Promise<void> {
-    const write = this.writing.then(() => this.host.store.settings.set(BOOK_KEY, this.book));
+    const write = this.writing.then(() => this.host.store.settings.set(this.host.bookKey ?? BOOK_KEY, this.book));
     this.writing = write.catch(() => {});
     return write;
   }
