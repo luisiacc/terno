@@ -1,6 +1,6 @@
 # Plan 297: Where Pro is offered (setup's last step, the sidebar box, My Account)
 
-- **Status:** proposed, critiqued by Codex. The setup step's layout waits for the owner's pick among the five mockups (Fable's consult).
+- **Status:** proposed, critiqued by Codex. Sidebar box and copy decided (Decisions); the setup step's layout waits on a second round of mockups.
 - **Builds on:** plan 85 (Free and Pro; decisions 12–14: $15 a month, no trial, Terno AI the only provider under Pro), plan 98 (first-run setup), plan 146 (Dev mode's Pro AI), plan 113 (tips' local "seen" idiom).
 
 ## The request
@@ -87,3 +87,17 @@ Codex (read-only, against `0cb395697`) raised 12 points; all are accepted and ov
 10. **Dismissal is reactive.** A small store over `localStorage["terno:pro-offer"]` that updates the window that dismissed at once, listens to `storage` for the others, and falls back to memory if storage throws. Focus moves to Rules only if it was inside the card. Checked in a short window with every sidebar notice showing, so the nav still scrolls.
 11. **My Account is a real tab.** `SettingsTab` gains `account`, `settings-dialog.tsx` renders it, the `accounts.owner` search target moves to it, the owner badge's routes keep working, and the box's action opens `openSettings("account")`. Renewal and expiry dates are formatted, with copy for an unknown date.
 12. **Isolated e2e branches.** Continue with Free, Get Pro (checkout intercepted; a failure too) and offer unavailable each get their own fixture; reload-before-choice rides one of them; live dismissal uses two pages in one context. The packaged smoke covers the desktop opener; the sidebar change goes through `pnpm ui:rate` and `ui:gate`.
+
+## Decisions (2026-11-27)
+
+The owner, after the first five mockups:
+
+> 1. i like version 1 and 2 but i'm not convinced on them, i think we can do a better job here, we want to show really good examples for the things in 'what matters', we want to show the 'people' view, ai summaries, replies, tracked follow ups, we need really good examples and show htme in a way that's clear for the user.
+> 2. we'll go with B
+> 3. it's cancel anytime
+> 4. yes we'll build that next
+
+1. **The setup step** shows a strong, faithful example of each of What matters, People, summaries, Reply ready and tracked follow-ups (yours and owed to you), each with its pain said plainly. A second round of mockups is in progress; the step is built once one is picked.
+2. **The sidebar box is variant B:** "Who's still waiting on you?", one line on what Pro keeps track of, and **Get Pro · $15 a month** (the price in the action, so nothing surprises).
+3. **"Cancel anytime" is true** and stays in the copy under Get Pro and in My Account.
+4. **Plan 50's server comes next**, so revision 3's gate opens once checkout and the entitlement are real.
