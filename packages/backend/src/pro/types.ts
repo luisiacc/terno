@@ -1,0 +1,24 @@
+import type { AiCredential } from "@terno/cloud-protocol";
+
+/**
+ * Plan 298: the backend's Pro, as the rest of the backend sees it. `cloud/` (the Worker client, the claim, sign-in,
+ * the entitlement) implements it; the AI service (managed execution, revision 8) reads it and nothing else of the cloud.
+ */
+export interface ProAccess {
+  /** Pro by a verified entitlement for the linked account, the owner's (revision 5); false otherwise */
+  isPro(): boolean;
+  /** the user said yes to Terno AI after Pro started (revision 7); no managed request before it */
+  managedConsent(): boolean;
+  /** the relay's base URL (`TERNO_CLOUD_URL`), or null where this build has no cloud */
+  relayOrigin(): string | null;
+  /**
+   * The relay's short-lived credential (revision 4), fetched or reused while valid; throws a typed error when there's no
+   * session (signed out) or Pro ended.
+   */
+  aiCredential(signal?: AbortSignal): Promise<AiCredential>;
+  /** Terno AI is paused by the guard until then (ms), learned from the relay's `ai_guard`; null when it isn't */
+  pausedUntil(): number | null;
+  notePaused(until: number): void;
+  /** Pro, consent or the pause changed: the AI service drops what it built for the old state */
+  onChange(listener: () => void): () => void;
+}

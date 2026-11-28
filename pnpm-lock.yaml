@@ -520,6 +520,9 @@ importers:
       '@terno/ai':
         specifier: workspace:*
         version: link:../ai
+      '@terno/cloud-protocol':
+        specifier: workspace:*
+        version: link:../cloud-protocol
       '@terno/core':
         specifier: workspace:*
         version: link:../core

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@terno/ai": "workspace:*",
+    "@terno/cloud-protocol": "workspace:*",
     "@terno/core": "workspace:*",
     "@terno/db": "workspace:*",
     "@terno/i18n": "workspace:*",
