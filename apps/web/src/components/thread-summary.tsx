@@ -146,6 +146,14 @@ type View = "since" | "whole";
 function Ready({ summary, messages, said }: { summary: AiSummary; messages: readonly MessageDetail[]; said: readonly string[] }) {
   const open = useSummaries((s) => s.open);
   const mine = useApp((s) => s.accounts).map((a) => a.email);
+  return <SummaryCardView summary={summary} messages={messages} said={said} open={open} mine={mine} />;
+}
+
+/**
+ * The ready card from props alone (plan 297: the setup step draws it with a sample summary): `open` is whether summaries
+ * show open (`useSummaries`'s), `mine` the accounts' addresses. Which view a since shows is its own.
+ */
+export function SummaryCardView({ summary, messages, said = [], open, mine }: { summary: AiSummary; messages: readonly MessageDetail[]; /** what the reader's line already says (plan 210, iteration 3) */ said?: readonly string[]; open: boolean; mine: readonly string[] }) {
   // plan 279: where the new mail starts, while that message is here (trashed since, it isn't: Codex code review 7)
   const start = summary.since ? messages.find((m) => m.id === summary.since!.from && !m.isTrash && !m.isSpam) : undefined;
   // what's new opens first, every time (the choice isn't kept), and again when a newer summary replaces this one: held
