@@ -1000,8 +1000,11 @@ export interface MailStore {
     save(d: DraftInput, now: number): Promise<DraftRow | null>;
     list(): Promise<DraftRow[]>;
     sourceContext(messageId: number): Promise<{ threadId: number; accountId: number } | null>;
-    /** The RPC boundary always supplies its immutable generation; internal maintenance may delete by numeric id. */
-    delete(id: number, generation?: string): Promise<void>;
+    /**
+     * The RPC boundary always supplies its immutable generation; internal maintenance may delete by numeric id. Plan 299:
+     * with a revision too, only while the draft is at that revision (STALE `draftChanged` otherwise).
+     */
+    delete(id: number, generation?: string, revision?: number): Promise<void>;
     /** a message's Message-ID (what a draft answers or forwards, portably, in an export) */
     messageRef(messageId: number): Promise<string | null>;
     /** the newest message of an account with that Message-ID (any case, with or without <>), for an import */

@@ -1,4 +1,4 @@
-import { withoutQuotes, type MessageDetail, type ThreadDetail, type ThreadSummary } from "@terno/core";
+import { waitingCutoff, withoutQuotes, type MessageDetail, type ThreadDetail, type ThreadSummary } from "@terno/core";
 import { localTime, type Session } from "./session";
 
 /** A message's body past this is cut (with a mark). */
@@ -37,6 +37,8 @@ export async function summarize(session: Session, items: readonly ThreadSummary[
   const b = await session.bootstrap();
   const accounts = new Map(b.accounts.map((a) => [a.id, a.email]));
   const categories = new Map(b.categories.map((c) => [c.id, c.name]));
+  // Terno's Waiting, as its filter has it (Codex code review #13: its window too)
+  const waitingFrom = waitingCutoff(b.now ?? Date.now());
   return items.map((t) => {
     // plan 185 (Codex review #2): a conversation outside Spam with a message in it may show that message's sender and
     // lines in its summary; those stay out (get_thread reads the rest)
@@ -52,7 +54,7 @@ export async function summarize(session: Session, items: readonly ThreadSummary[
       ...(t.unread ? { unread: true } : {}),
       ...(t.starred ? { starred: true } : {}),
       ...(t.hasAttachments ? { attachments: true } : {}),
-      ...(t.waitingSince != null ? { waitingOnYou: true } : {}),
+      ...(t.waitingSince != null && t.waitingSince >= waitingFrom ? { waitingOnYou: true } : {}),
       ...(names.length ? { categories: names } : {}),
       // plan 64: a search looks everywhere; where each result lives
       place: t.inTrash ? "trash" : t.inSpam ? "spam" : t.inInbox === undefined ? undefined : t.inInbox ? "inbox" : "archive",

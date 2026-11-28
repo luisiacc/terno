@@ -153,3 +153,23 @@ The new tools and parameters, the send rule, `is:bulk`, notes, cursors, the time
 10. **The unsubscribe offer stays inside what was read.** Only when the offer's message is one `get_thread` shows (not in Trash or Spam unless asked), and it carries the method and the Terno link of that message, never the sender's URL.
 11. **Batch reads are bounded by count, not promised by size.** `get_thread` with `threadIds` reads up to 10 conversations, one `threads.get` each (the same work as ten calls), and stops adding conversations once the 60,000-character budget is spent, listing the rest in `notRead`. A message's body keeps the existing 20,000-character cap.
 12. **No promise to cancel on disconnect.** SQLite's search is synchronous and drops the signal. Agent searches stop superseding; each session runs at most 4 at once (the rest wait their turn, in order), so one agent can't queue unbounded work. No disconnect abort.
+
+## Revisions after the Codex code review
+
+Fifteen findings; each fixed one has a test that fails without it.
+
+1. **A draft delete is conditional on the revision the agent saw, in the store.** `drafts.delete` takes `revision` (both stores: only that revision goes, else STALE `draftChanged`), so a save between the MCP's check and its delete keeps the draft. `update_draft` saves the new draft first and keeps the old one, saying there are two, when the user changed it meanwhile. Conformance case in `draft-recovery.ts`.
+2. **`apply_filter` checks it's still the filter the session made** (its name and saved rule, from `filters.list`): one the user changed, or another under a reused id, is refused.
+3. **A filing's undo checks its category is still there, by id and name** (a batch goes with its category, and SQLite may reuse the id).
+4. **`needs_you` asks nothing and looks at nothing.** The agent's projection passes `ask: false` to the words' visibility (only stored verdicts; no model request) and reads Spam/Trash with `followups.awayNow`, which never starts the follow-ups' look (closing, making due, announcing). Link reconciliation stays, as on every What matters read (derived bookkeeping: one row, not two).
+5. **A write's link lookup can't fail the write.** After `compose.send` or `drafts.save`, a link that can't be read is left out, so a retry never sends twice.
+6. *Not changed:* undoing an archive restores the whole earlier state, the user's later flags too. That is `threads.undo`'s existing journal, the same for the user's own undo; not this series'.
+7. **A list asked for before an agent's delete doesn't bring the draft back** in an open window: the deleted ids are remembered until a list without them comes.
+8. *Not changed:* `is:bulk` on a message in Spam or Trash inside a conversation outside them matches that conversation, as every message operator (`has:attachment`, dates) already does; the summary hides that message's sender and lines (plan 185).
+9. **The perf gate measures the store's whole path** for `is:bulk` (resolve, body preparation, rows; first page and page 6): ≤ 10 ms at 57k threads against 35 ms.
+10. **The agent search gate hands a finished turn's slot straight to the oldest waiter** (none slips in between), and at most 32 wait; past that a search is refused at once with a sentence for the agent.
+11. **A batch's budget holds from its first conversation**; one asked alone is whole.
+12. **A cursor fits what search accepts** (40,000 characters), and the paging test checks the second page has rows.
+13. **`waitingOnYou` is Terno's Waiting with its 30-day window**, as `filter: waiting` is.
+14. **A filter apply that stops part way says what it changed** (`appliedSoFar`, from the backend's counts).
+15. **The unsubscribe test covers a page offer** (the agent gets the message's Terno link, never the sender's URL) and an offer whose message is in Trash (nothing said).

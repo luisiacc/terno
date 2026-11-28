@@ -1146,6 +1146,11 @@ export class FollowupWorker {
    * (each look's change has it read again). What matters starts first (Codex code review): its first read waits for a look,
    * and reads these itself only if that failed.
    */
+  /** Plan 299: the same, without starting a look (an agent's read): the last look's, or read now. */
+  async awayNow(threadIds: readonly number[]): Promise<ReadonlySet<number>> {
+    return this.looked ? this.away : this.readAway(threadIds);
+  }
+
   async awayAmong(threadIds: readonly number[]): Promise<ReadonlySet<number>> {
     if (!this.looked) await this.look().catch(() => {});
     return this.looked ? this.away : this.readAway(threadIds);

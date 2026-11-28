@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AGENT_ACCESS_LABEL, filterRuleSchema, type AgentAccess } from "@terno/core";
+import { RpcError } from "@terno/core/rpc";
 import { z } from "zod";
 import { summarize } from "../format";
 import { AgentMistake, answer, failure, type Session } from "../session";
@@ -60,7 +61,8 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
         if (!id) throw new AgentMistake("Unknown category. Pass categoryId or categoryName (list_accounts lists them).");
         if (remove) return answer({ ...(await app.call("categories.removeThreads", { categoryId: id, threadIds })), categoryId: id });
         const r = await app.call("categories.addThreads", { categoryId: id, threadIds });
-        if (r.batchId !== null) session.batchIds.add(r.batchId);
+        const name = (await session.bootstrap()).categories.find((c) => c.id === id)?.name ?? categoryName ?? "";
+        if (r.batchId !== null) session.batches.set(r.batchId, { categoryId: id, name });
         return answer({ added: r.added, categoryId: id, ...(r.batchId !== null ? { batchId: r.batchId, note: UNDO_FILING } : {}) });
       } catch (e) {
         return failure(e);
@@ -85,9 +87,14 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
           session.undoIds.delete(undoId);
           return answer({ restored: r.restored });
         }
-        if (!session.batchIds.has(batchId!)) throw new AgentMistake("That batchId isn't one categorize gave in this session: only your own filings can be undone.");
+        const filed = session.batches.get(batchId!);
+        if (!filed) throw new AgentMistake("That batchId isn't one categorize gave in this session: only your own filings can be undone.");
+        if (!(await session.bootstrap(true)).categories.some((c) => c.id === filed.categoryId && c.name === filed.name)) {
+          session.batches.delete(batchId!);
+          throw new AgentMistake(`That filing can't be undone: its category ('${filed.name}') was deleted or renamed since.`);
+        }
         const r = await app.call("categorize.undo", { batchId: batchId! });
-        session.batchIds.delete(batchId!);
+        session.batches.delete(batchId!);
         return answer({ removed: r.removed });
       } catch (e) {
         return failure(e);
@@ -113,7 +120,7 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
           return answer({ wouldMatch: preview.count, inInboxOfSample: sample.filter((t) => t.place === "inbox").length, sample });
         }
         const f = await app.call("filters.save", { name, enabled: true, source: "ai", rule });
-        session.filters.add(f.id);
+        session.filters.set(f.id, { name: f.name, rule: JSON.stringify(f.rule) });
         if (!applyToExisting) return answer({ filterId: f.id, matchesExisting: preview.count, note: "Acts on new mail. applyToExisting: true (or apply_filter with this filterId) also applies it to the mail already there." });
         return answer({ filterId: f.id, ...(await apply(session, f.id)) });
       } catch (e) {
@@ -132,7 +139,14 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
     },
     async ({ filterId }) => {
       try {
-        if (!session.filters.has(filterId)) throw new AgentMistake("That filterId isn't one you created in this session: only your own filters can be applied here (the user applies theirs in Terno).");
+        const made = session.filters.get(filterId);
+        if (!made) throw new AgentMistake("That filterId isn't one you created in this session: only your own filters can be applied here (the user applies theirs in Terno).");
+        // still the filter it made: not deleted, not changed by the user, not another one under its old id
+        const now = (await app.call("filters.list", {})).find((f) => f.id === filterId);
+        if (!now || now.name !== made.name || JSON.stringify(now.rule) !== made.rule) {
+          session.filters.delete(filterId);
+          throw new AgentMistake("That filter was deleted or changed in Terno since you made it, so it isn't yours to apply now.");
+        }
         return answer({ filterId, ...(await apply(session, filterId)) });
       } catch (e) {
         return failure(e);
@@ -150,6 +164,12 @@ async function apply(session: Session, id: number) {
     const r = await session.app.call("filters.apply", { id });
     return { applied: { matchedMessages: r.matchedMessages, affectedThreads: r.affectedThreads } };
   } catch (e) {
-    return { applied: false, note: `The filter is saved (don't create it again), but applying it to existing mail stopped: ${e instanceof Error ? e.message : String(e)} apply_filter with this filterId tries again.` };
+    // (Codex code review #14) what the chunks that finished already changed, as the backend counted it
+    const done = e instanceof RpcError ? (e.details as { matchedMessages?: number; affectedThreads?: number } | undefined) : undefined;
+    return {
+      applied: false,
+      ...(done?.affectedThreads !== undefined ? { appliedSoFar: { matchedMessages: done.matchedMessages ?? 0, affectedThreads: done.affectedThreads } } : {}),
+      note: `The filter is saved (don't create it again), but applying it to existing mail stopped${done?.affectedThreads !== undefined ? " part way" : ""}: ${e instanceof Error ? e.message : String(e)} apply_filter with this filterId tries again.`,
+    };
   }
 }

@@ -218,8 +218,14 @@ describe("search everywhere at 57k threads", () => {
         for (let i = 0; i < 4 && page.nextCursor; i++) page = searchThreads(store.db, { query: q(query), limit: 100, now: NOW, cursor: page.nextCursor });
         const cursor = page.nextCursor;
         if (cursor) keep(measure(`is:bulk · fts · ${scope} · ${query}: page 6`, PAGE_MS, () => searchThreads(store.db, { query: q(query), limit: 100, now: NOW, cursor }), 10));
+        // (Codex code review #9) the whole path an agent's search takes (resolve, body preparation, rows), first page and later
         const r = await store.threads.searchText({ query: q(query), limit: 100, now: NOW });
         expect(r.strategy, query).not.toMatch(/^instant/);
+        keep(await measureAsync(`is:bulk · store · ${scope} · ${query}: first page`, PAGE_MS, () => store.threads.searchText({ query: q(query), limit: 100, now: NOW }), 10), `${r.items.length} rows, ${r.strategy}`);
+        let next = r;
+        for (let i = 0; i < 4 && next.nextCursor; i++) next = await store.threads.searchText({ query: q(query), limit: 100, now: NOW, cursor: next.nextCursor });
+        const later = next.nextCursor;
+        if (later) keep(await measureAsync(`is:bulk · store · ${scope} · ${query}: page 6`, PAGE_MS, () => store.threads.searchText({ query: q(query), limit: 100, now: NOW, cursor: later }), 10));
       }
     }
     expect(over).toEqual([]);

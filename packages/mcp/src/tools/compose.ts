@@ -1,12 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { mailLink, signatureBlock, type Account } from "@terno/core";
 import { z } from "zod";
+import { RpcError } from "@terno/core/rpc";
 import { AgentMistake, answer, failure, type Session } from "../session";
 import { needs } from "./organize";
 
 const address = z.object({ name: z.string().default(""), email: z.string().email() });
 
 /** Plan 299: what every compose tool says about the account and the signature, so agents stop guessing either. */
+const CHANGED = "The user has changed this draft since you saved it: leave it to them, or make a new one with create_draft.";
+
 const SIGNED = "Terno adds the account's signature (list_accounts says which have one) when the mail is sent: don't sign off with it yourself.";
 
 const compose = {
@@ -44,12 +47,15 @@ export function registerComposeTools(server: McpServer, session: Session): void 
     const d = (await app.call("drafts.save", { accountId: account.id, to: a.to, cc: a.cc, subject: a.subject, bodyText: a.body, inReplyToMessageId: a.inReplyToMessageId }))!;
     // a new draft (no id given) is always saved, with a generation
     session.drafts.set(d.id, { generation: d.generation ?? "", revision: d.revision });
-    const link = d.threadId !== null ? mailLink((await session.linksOf({ threadIds: [d.threadId] })).threads[d.threadId] ?? null) : null;
+    // (Codex code review #5) the draft is saved: a link that can't be read now never makes it look unsaved
+    const link = d.threadId !== null ? await session.linksOf({ threadIds: [d.threadId] }).then((l) => mailLink(l.threads[d.threadId!] ?? null), () => null) : null;
     return { draftId: d.id, account: account.email, ...(d.threadId !== null ? { threadId: d.threadId, ...(link ? { conversation: link } : {}) } : {}), note: "Saved in Terno, where the user can review and send it (in its conversation when it's a reply, or among the drafts)." };
   };
 
   /**
-   * Plan 299 (Codex critique #4): a draft this session made, as it left it. One the user has touched since is theirs.
+   * Plan 299 (Codex critique #4): a draft this session made, as it left it. One the user has touched since is theirs:
+   * the check here says so plainly, and the delete itself takes only that revision (Codex code review #1: a save between
+   * the two keeps the draft).
    */
   const own = async (draftId: number) => {
     const mine = session.drafts.get(draftId);
@@ -59,8 +65,21 @@ export function registerComposeTools(server: McpServer, session: Session): void 
       session.drafts.delete(draftId);
       throw new AgentMistake("That draft is gone (sent, or deleted in Terno).");
     }
-    if (stored.revision !== mine.revision || (stored.generation ?? "") !== mine.generation) throw new AgentMistake("The user has changed this draft since you saved it: leave it to them, or make a new one with create_draft.");
+    if (stored.revision !== mine.revision || (stored.generation ?? "") !== mine.generation) throw new AgentMistake(CHANGED);
     return mine;
+  };
+
+  /** Deletes the session's draft at the revision it saved; false when the user changed it meanwhile (it stays). */
+  const remove = async (draftId: number): Promise<boolean> => {
+    const mine = session.drafts.get(draftId)!;
+    try {
+      await app.call("drafts.delete", { id: draftId, generation: mine.generation, revision: mine.revision });
+    } catch (e) {
+      if (e instanceof RpcError && e.code === "STALE") return false;
+      throw e;
+    }
+    session.drafts.delete(draftId);
+    return true;
   };
 
   server.registerTool(
@@ -84,11 +103,10 @@ export function registerComposeTools(server: McpServer, session: Session): void 
     },
     async ({ draftId, ...a }) => {
       try {
-        const old = await own(draftId);
+        await own(draftId);
         // the new one first, so nothing is lost if the delete fails
         const saved = await save(a);
-        await app.call("drafts.delete", { id: draftId, generation: old.generation });
-        session.drafts.delete(draftId);
+        if (!(await remove(draftId))) return answer({ ...saved, note: `${saved.note} The user changed the earlier draft (${draftId}) meanwhile, so it was kept: tell them there are two.` });
         return answer({ ...saved, replaced: draftId });
       } catch (e) {
         return failure(e);
@@ -101,9 +119,8 @@ export function registerComposeTools(server: McpServer, session: Session): void 
     { title: "Delete a draft", description: "Deletes a draft you made in this session (its draftId), while the user hasn't changed it." + needs("organize"), inputSchema: { draftId: z.number().int().positive() }, annotations: { destructiveHint: true } },
     async ({ draftId }) => {
       try {
-        const old = await own(draftId);
-        await app.call("drafts.delete", { id: draftId, generation: old.generation });
-        session.drafts.delete(draftId);
+        await own(draftId);
+        if (!(await remove(draftId))) throw new AgentMistake(CHANGED);
         return answer({ deleted: draftId });
       } catch (e) {
         return failure(e);
@@ -134,7 +151,8 @@ export function registerComposeTools(server: McpServer, session: Session): void 
         // the renderer adds the From account's signature at Send (sendBody); an agent's send gets it the same way
         const bodyText = [a.body.replace(/\s+$/, ""), signatureBlock(account.signature)].filter(Boolean).join("\n\n");
         const r = await app.call("compose.send", { accountId: account.id, to: a.to, cc: a.cc, bcc: [], subject: a.subject, bodyText, inReplyToMessageId: a.inReplyToMessageId });
-        const link = mailLink((await session.linksOf({ messageIds: [r.messageId] })).messages[r.messageId] ?? null);
+        // (Codex code review #5) it's queued: a link that can't be read now never makes it look unsent (a retry would send twice)
+        const link = await session.linksOf({ messageIds: [r.messageId] }).then((l) => mailLink(l.messages[r.messageId] ?? null), () => null);
         return answer({ sent: "queued", account: account.email, to: a.to.map((t) => t.email), subject: a.subject, threadId: r.threadId, ...(link ? { link } : {}), note: "Terno is sending it now; it shows in Sent." });
       } catch (e) {
         return failure(e);

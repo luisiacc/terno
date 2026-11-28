@@ -501,6 +501,12 @@ describe("plan 299: a draft an agent deleted", () => {
     useDrafts.setState((s) => ({ drafts: { ...s.drafts, [keyOf(2)]: { ...s.drafts[keyOf(2)]!, localRev: s.drafts[keyOf(2)]!.savedRev + 1 }, [keyOf(3)]: { ...s.drafts[keyOf(3)]!, sending: true } } }));
     dropRemovedDrafts([1, 2, 3]);
     expect(Object.values(useDrafts.getState().drafts).map((d) => d.id).sort()).toEqual([2, 3]);
+    // (Codex code review #7) a list asked for before the delete doesn't bring it back; one after it lets the id go
+    await loadDrafts(async () => [1, 2, 3].map((id) => ({ ...base, id, threadId: null, bodyText: `d${id}`, updatedAt: id })));
+    expect(Object.values(useDrafts.getState().drafts).map((d) => d.id).sort()).toEqual([2, 3]);
+    await loadDrafts(async () => [2, 3].map((id) => ({ ...base, id, threadId: null, bodyText: `d${id}`, updatedAt: id })));
+    await loadDrafts(async () => [1, 2, 3].map((id) => ({ ...base, id, threadId: null, bodyText: `d${id}`, updatedAt: id })));
+    expect(Object.values(useDrafts.getState().drafts).map((d) => d.id).sort()).toEqual([1, 2, 3]);
   });
 });
 

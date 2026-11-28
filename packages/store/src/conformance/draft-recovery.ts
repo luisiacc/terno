@@ -185,6 +185,18 @@ export function defineDraftRecoveryConformance(name: string, harness: StoreHarne
       await store.close();
     });
 
+    it("plan 299: a delete with a revision takes only that revision: a save after it looked keeps the draft", async () => {
+      const store = await open(); const [a] = await withAccounts(store);
+      const input = { accountId: a!, to: [], cc: [], subject: "s", bodyText: "agent's" };
+      const d = (await store.drafts.save(input, 0))!;
+      const edited = (await store.drafts.save({ ...input, id: d.id, generation: d.generation, baseRevision: d.revision, bodyText: "the user's" }, 1))!;
+      await expect(store.drafts.delete(d.id, d.generation, d.revision)).rejects.toMatchObject({ code: "STALE", details: { reason: "draftChanged" } });
+      expect((await store.drafts.list())[0]).toMatchObject({ id: d.id, body_text: "the user's" });
+      await store.drafts.delete(d.id, d.generation, edited.revision);
+      expect(await store.drafts.list()).toEqual([]);
+      await store.close();
+    });
+
     it("requires an immutable generation on new targets, including legacy callers, while preserving revision conflict copies", async () => {
       const store = await open(); const [a] = await withAccounts(store);
       const input = { accountId: a!, to: [], cc: [], subject: "s", bodyText: "keep" };

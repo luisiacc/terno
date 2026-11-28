@@ -1172,7 +1172,8 @@ export const contract = {
   ),
   "drafts.list": m<Draft[]>()(empty),
   "drafts.sourceContext": m<{ threadId: number; accountId: number } | null>()(z.object({ messageId: id }).strict()),
-  "drafts.delete": m<{ ok: true }>()(z.object({ id, generation: z.string().max(64).optional() })),
+  /** plan 299: `revision`, only while the draft is at it (an agent's delete) */
+  "drafts.delete": m<{ ok: true }>()(z.object({ id, generation: z.string().max(64).optional(), revision: z.number().int().positive().optional() })),
 
   "accounts.addImap": m<Account>()(
     z.object({

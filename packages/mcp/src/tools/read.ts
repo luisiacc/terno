@@ -13,7 +13,7 @@ export const READ_BUDGET = 60_000;
 
 const filter = z.enum(LIST_FILTERS).optional().describe("Only conversations that are: unread; waiting (the newest message is someone's and you haven't answered: Terno's Waiting, last 30 days); people (the newest incoming is from a person, not a service or list); attachments; starred");
 const limit = z.number().int().min(1).max(100).default(25).describe("1–100 a page");
-const cursor = z.string().max(4000).optional().describe("The cursor of the last page, to go on from it");
+const cursor = z.string().max(40_000).optional().describe("The cursor of the last page, to go on from it");
 const brief = z.boolean().default(false).describe("Leave out each conversation's snippet (for sweeps over many)");
 const includeSpamTrash = z.boolean().default(false).describe("Also read what is in Spam or Trash. Only when the user asked about Spam or Trash.");
 
@@ -195,8 +195,9 @@ export function registerReadTools(server: McpServer, session: Session): void {
           }
           const one = await readThread(session, id, { includeSpamTrash, full });
           const size = JSON.stringify(one).length;
-          // plan 299 (Codex critique #11): a batch stops adding conversations once its budget is spent; one alone is whole
-          if (read.length && spent + size > READ_BUDGET) {
+          // plan 299 (Codex critique #11, code review #11): a batch stops adding conversations once its budget would be
+          // past, from the first; one asked alone is whole
+          if (ids.length > 1 && spent + size > READ_BUDGET) {
             notRead.push(id);
             continue;
           }
@@ -207,7 +208,7 @@ export function registerReadTools(server: McpServer, session: Session): void {
           const only = read[0] as { error?: string };
           return only.error ? failure(new Error(only.error)) : answer(only);
         }
-        return answer({ threads: read, ...(notRead.length ? { notRead, note: "These didn't fit in one answer: read them in another call." } : {}) });
+        return answer({ threads: read, ...(notRead.length ? { notRead, note: "These didn't fit in one answer: read them in another call (a long one alone)." } : {}) });
       } catch (e) {
         return failure(e);
       }

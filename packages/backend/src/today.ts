@@ -659,7 +659,8 @@ export class TodayService {
     }
     // plan 211: a promise of an account with AI or What matters off isn't shown nor counted (the dated rows' cache did theirs)
     // plans 218, 277: a promise whose conversation is in Trash or Spam shows nowhere (the follow-ups' last look says which)
-    const away = promises.length ? await this.b.followups.awayAmong(promises.map((p) => p.threadId)) : new Set<number>();
+    // plan 299 (Codex code review #4): an agent's read never starts the follow-ups' look (it closes, makes due, announces)
+    const away = promises.length ? await (o.forAgent ? this.b.followups.awayNow(promises.map((p) => p.threadId)) : this.b.followups.awayAmong(promises.map((p) => p.threadId))) : new Set<number>();
     // plan 249: what the user's words brought joins after the links are reconciled (it's never linked, answered or merged)
     const placing = settings.dated?.enabled ? await this.withWanted(dated) : dated;
     const needing = await this.needs(dated, await this.aiMade(promises));
@@ -681,7 +682,8 @@ export class TodayService {
       return a ? { ...w, message: a.message, rev: a.rev, deferredUntil: a.until, ...(a.removed && { removed: true }) } : w;
     }) : page;
     // plan 249: the user's words, applied after the facts (none for the empty box: nothing is built)
-    const visibility = await this.visibility(items, waiting, o.count === true);
+    // plan 299 (Codex code review #4): an agent's read uses the verdicts the user's words already have, never asks for more
+    const visibility = await this.visibility(items, waiting, o.count === true, !o.forAgent);
     // (the zone's read only for the rows' words: an Intl formatter is dear on every count)
     const fact = { now, waiting, reminders, zone: o.count ? "" : readerZone(), ...(visibility && { visibility: visibility.rows }) };
     if (o.count) {
@@ -722,7 +724,7 @@ export class TodayService {
    * Plan 249: the projection's view of the user's words: each placed item hidden when the words hide every entry of it and
    * first when they put one first; each waiting conversation by its own message. Null for the empty box.
    */
-  private async visibility(items: readonly PlacedItem[], waiting: readonly { id: number; waitingSince: number; removed?: boolean }[], count: boolean): Promise<{ rows: RowVisibility; hidden: Set<FeedRowId>; threads: Map<number, ThreadSummary> } | null> {
+  private async visibility(items: readonly PlacedItem[], waiting: readonly { id: number; waitingSince: number; removed?: boolean }[], count: boolean, ask = true): Promise<{ rows: RowVisibility; hidden: Set<FeedRowId>; threads: Map<number, ThreadSummary> } | null> {
     const rules = await this.b.words.rules();
     // shows alone hide and order nothing: no row is looked at (most of what a projection does here is skipped)
     if (!rules.some((r) => r.effect !== "show")) return null;
@@ -765,7 +767,7 @@ export class TodayService {
         ofWaiting.set(w.id, t);
       }
     }
-    const seen = await this.b.words.visibility([...targets.values()], { ask: true, from: count ? "count" : "list" });
+    const seen = await this.b.words.visibility([...targets.values()], { ask, from: count ? "count" : "list" });
     if (!seen) return null;
     const hidden = new Set<FeedRowId>();
     return {
@@ -976,7 +978,9 @@ export class TodayService {
    */
   /**
    * Plan 299: What matters' rows as its list shows them, for an agent (`needs_you`): the same projection, its reminders
-   * read as stored rather than refreshed (nothing announced or ended by an agent's read); null when What matters is off.
+   * read as stored rather than refreshed, no follow-ups look started and no verdict asked of the model (nothing announced,
+   * ended or sent by an agent's read); null when What matters is off. Its duplicate links are reconciled as every read of
+   * What matters does (derived bookkeeping: a row shown once, not twice).
    */
   async agentItems(): Promise<TodayItem[] | null> {
     const settings = await readSettings(this.b.store);

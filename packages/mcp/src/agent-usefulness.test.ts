@@ -79,6 +79,7 @@ describe("plan 299: searching as agents do", () => {
     expect(first.json.results[0].snippet).toBeUndefined();
     const second = await call("search_emails", { query: "factura", limit: 5, cursor: first.json.cursor });
     const ids = (p: typeof first) => p.json.results.map((r: { threadId: number }) => r.threadId);
+    expect(ids(second).length).toBeGreaterThan(0);
     expect(ids(second).some((id: number) => ids(first).includes(id))).toBe(false);
     const listed = await call("list_threads", { view: "all", limit: 5 });
     const next = await call("list_threads", { view: "all", limit: 5, cursor: listed.json.cursor });
@@ -150,11 +151,21 @@ describe("plan 299: reading", () => {
     expect(json.notes[0]).toMatch(/What matters is off.*filter: waiting/);
   });
 
-  it("says where an unsubscribe is (the user's click), never the sender's address", async () => {
-    const { thread_id } = await ingest({ accountId: accounts[0]!.id, providerMsgId: "unsub-1", subject: "Deals weekly", listId: "<deals.example>", unsubscribe: { oneClick: "https://deals.example/u?x=1", url: "https://deals.example/u?x=1" } });
-    const { json } = await call("get_thread", { threadId: thread_id });
-    expect(json.unsubscribe).toMatchObject({ how: expect.stringMatching(/^one click/), note: expect.stringMatching(/can't unsubscribe/) });
-    expect(JSON.stringify(json.unsubscribe)).not.toContain("deals.example/u");
+  it("says where an unsubscribe is (the user's click), never the sender's address, and only from a message it shows", async () => {
+    const accountId = accounts[0]!.id;
+    const one = await ingest({ accountId, providerMsgId: "unsub-1", subject: "Deals weekly", listId: "<deals.example>", unsubscribe: { oneClick: "https://deals.example/u?x=1", url: "https://deals.example/u?x=1" } });
+    expect((await call("get_thread", { threadId: one.thread_id })).json.unsubscribe).toMatchObject({ how: expect.stringMatching(/^one click/), note: expect.stringMatching(/can't unsubscribe/) });
+    // a page: Terno opens it on the user's click; the agent gets the message's Terno link, never the page
+    const page = await ingest({ accountId, providerMsgId: "unsub-2", rfcMessageId: "<page.1@deals.example>", subject: "Deals monthly", listId: "<deals.example>", unsubscribe: { url: "https://deals.example/page?who=me" } });
+    const { json } = await call("get_thread", { threadId: page.thread_id });
+    expect(json.unsubscribe).toMatchObject({ how: expect.stringMatching(/web page/), link: "terno://message/page.1%40deals.example" });
+    expect(JSON.stringify(json)).not.toContain("deals.example/page");
+    // the offer's message in Trash, the conversation not: nothing about it
+    await ingest({ accountId, providerMsgId: "unsub-3", providerThreadId: "unsub-mixed", subject: "Hello there", bodyText: "Just a note." });
+    const mixed = await ingest({ accountId, providerMsgId: "unsub-4", providerThreadId: "unsub-mixed", subject: "Re: Hello there", listId: "<deals.example>", unsubscribe: { url: "https://deals.example/page?who=me" }, isTrash: true, inInbox: false });
+    const hidden = (await call("get_thread", { threadId: mixed.thread_id })).json;
+    expect(hidden.leftOut).toBeTruthy();
+    expect(hidden.unsubscribe).toBeUndefined();
   });
 });
 
@@ -217,6 +228,17 @@ describe("plan 299: organizing", () => {
     expect((await backend.store.threads.get(thread_id))!.thread.inInbox).toBe(false);
     const users = await backend.server.invoke("filters.save", { name: "Mine", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "zzz" }], actions: [{ type: "star" }] } }, renderer);
     expect((await call("apply_filter", { filterId: users.id })).raw).toMatch(/isn't one you created/);
+    // (Codex code review #2) the agent's own filter, changed by the user since, is theirs now
+    const own = (await call("create_filter", { name: "Later", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "later-rule" }], actions: [{ type: "markRead" }] } })).json;
+    await backend.server.invoke("filters.save", { id: own.filterId, name: "Later", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "later-rule" }], actions: [{ type: "trash" }] } }, renderer);
+    expect((await call("apply_filter", { filterId: own.filterId })).raw).toMatch(/deleted or changed in Terno/);
+  });
+
+  it("a filing whose category went can't be undone (its batch id may be someone else's by then)", async () => {
+    const ids = (await call("list_threads", { view: "inbox", limit: 1 })).json.threads.map((t: { threadId: number }) => t.threadId);
+    const filed = (await call("categorize", { threadIds: ids, categoryName: "Shortlived" })).json;
+    await backend.server.invoke("categories.delete", { id: filed.categoryId }, renderer);
+    expect((await call("undo", { batchId: filed.batchId })).raw).toMatch(/category \('Shortlived'\) was deleted or renamed/);
   });
 });
 

@@ -1232,12 +1232,19 @@ export function restoreDiscarded(d: LocalDraft): string {
 // ───────────────────────────── restore and lookups ─────────────────────────────
 
 /**
+ * Plan 299 (Codex code review #7): ids deleted elsewhere that a list asked for before the delete may still carry; a
+ * list that no longer has one lets it go (an id the store gives out again is then a new draft's).
+ */
+const removedElsewhere = new Set<number>();
+
+/**
  * Plan 299: drafts deleted elsewhere (an agent's, at the user's word). Only a copy this window holds as it was saved
  * goes: one edited here since, or being sent, stays, and its next save finds it gone and keeps the writing as a missing
  * draft to recover (`markDraftMissing`), so no one's writing is lost.
  */
 export function dropRemovedDrafts(ids: readonly number[]): void {
   const gone = new Set(ids);
+  for (const id of ids) removedElsewhere.add(id);
   useDrafts.setState((s) => {
     const kept = Object.entries(s.drafts).filter(([, d]) => !(d.id !== null && gone.has(d.id) && d.localRev === d.savedRev && !d.sending));
     if (kept.length === Object.keys(s.drafts).length) return s;
@@ -1254,8 +1261,10 @@ export async function loadDrafts(list: () => Promise<Draft[]> = () => client.cal
     const stored = await list();
     useDrafts.setState((s) => {
       const drafts = { ...s.drafts }, known = new Set(Object.values(s.drafts).map((d) => d.id));
+      const listed = new Set(stored.map((d) => d.id));
+      for (const id of removedElsewhere) if (!listed.has(id)) removedElsewhere.delete(id);
       for (const d of stored) {
-        if (known.has(d.id) || excluded.has(identityOf(d)) || scheduledDrafts.has(d.id)) continue;
+        if (known.has(d.id) || excluded.has(identityOf(d)) || scheduledDrafts.has(d.id) || removedElsewhere.has(d.id)) continue;
         changeVersion++;
         const local = fromServer(d);
         if (drafts[local.key]) local.key = newKey();

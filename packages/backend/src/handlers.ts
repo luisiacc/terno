@@ -1338,8 +1338,8 @@ export function createHandlers(b: Backend): Handlers {
       return (await store.drafts.list()).filter((d) => !scheduled.has(d.id)).map(toDraft);
     },
     "drafts.sourceContext": ({ messageId }) => store.drafts.sourceContext(messageId),
-    "drafts.delete": async ({ id, generation }, ctx) => {
-      await store.drafts.delete(id, generation ?? "");
+    "drafts.delete": async ({ id, generation, revision }, ctx) => {
+      await store.drafts.delete(id, generation ?? "", revision);
       b.scheduled.touched();
       // plan 299: an agent's delete leaves the windows that hold the draft unchanged (an edited one stays theirs)
       if (ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent", removed: [id] });

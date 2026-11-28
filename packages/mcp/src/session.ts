@@ -64,12 +64,15 @@ export class Session {
   private boot: { at: number; data: Bootstrap } | null = null;
   /** `update_threads`' undo ids */
   readonly undoIds = new Set<number>();
-  /** `categorize`'s filing batches */
-  readonly batchIds = new Set<number>();
+  /**
+   * `categorize`'s filing batches, with the category they went into (Codex code review #3: a batch goes with its
+   * category, and SQLite may give its id to a later one: the category must still be the one filed into)
+   */
+  readonly batches = new Map<number, { categoryId: number; name: string }>();
   /** drafts it made, at the revision it last saw */
   readonly drafts = new Map<number, { generation: string; revision: number }>();
-  /** filters it created */
-  readonly filters = new Set<number>();
+  /** filters it created, as saved (Codex code review #2: an id a deleted filter left may be the user's next one) */
+  readonly filters = new Map<number, { name: string; rule: string }>();
 
   constructor(readonly app: AgentCalls) {}
 

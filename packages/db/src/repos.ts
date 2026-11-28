@@ -899,10 +899,11 @@ export function findMessageByRef(db: Db, accountId: number, rfcMessageId: string
   return r ? { id: r.id, threadId: r.thread_id } : null;
 }
 
-export function deleteDraft(db: Db, id: number, generation?: string): void {
+export function deleteDraft(db: Db, id: number, generation?: string, revision?: number): void {
   if (generation === undefined) { db.run("DELETE FROM drafts WHERE id = ?", id); return; }
-  const removed = db.run("DELETE FROM drafts WHERE id = ? AND generation = ?", id, generation);
-  if (!removed.changes && db.get("SELECT 1 FROM drafts WHERE id = ?", id)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
+  // plan 299: with a revision, only that revision (an agent's delete never takes a save made after it looked)
+  const removed = revision === undefined ? db.run("DELETE FROM drafts WHERE id = ? AND generation = ?", id, generation) : db.run("DELETE FROM drafts WHERE id = ? AND generation = ? AND revision = ?", id, generation, revision);
+  if (!removed.changes && db.get("SELECT 1 FROM drafts WHERE id = ?", id)) throw new RpcError("STALE", L("errors.draftGone"), { reason: revision === undefined ? "draftMissing" : "draftChanged" });
 }
 
 export function deferOp(db: Db, id: string, now: number, refundClaim: boolean): void {

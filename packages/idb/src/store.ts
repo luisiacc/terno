@@ -2785,10 +2785,12 @@ export class IdbMailStore implements MailStore {
       const thread = message ? T(this.c, "threads").get(message.thread_id) : undefined;
       return message && thread && message.account_id === thread.account_id ? { threadId: thread.id, accountId: thread.account_id } : null;
     }),
-    delete: (id, generation) => this.command(() => {
+    delete: (id, generation, revision) => this.command(() => {
       const drafts = T(this.c, "drafts");
       const row = drafts.get(id);
       if (row && generation !== undefined && (row.generation ?? "") !== generation) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
+      // plan 299: with a revision, only that revision (an agent's delete never takes a save made after it looked)
+      if (row && generation !== undefined && revision !== undefined && row.revision !== revision) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftChanged" });
       drafts.delete(id);
     }),
     messageRef: (id) => this.read(() => (T(this.c, "messages").get(id)?.rfc_message_id as string | null | undefined) ?? null),
