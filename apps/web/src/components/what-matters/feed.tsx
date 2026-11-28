@@ -18,6 +18,7 @@ import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone 
 import { feedScroller, placeFeedKeys } from "~/lib/feed-focus";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { listLayout } from "~/lib/page";
+import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
 import { comingBucket, digestLabel, feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday, type FeedRow } from "~/state/today";
@@ -424,6 +425,7 @@ function FeedPills({ centred = false, className }: { centred?: boolean; classNam
 
 /** One row, its sentence made from what the backend said of it; a held row (no longer the backend's) says its own words. */
 const FeedItem = memo(function FeedItem({ row, thread }: { row: FeedRow; thread: ThreadSummary | undefined }) {
+  renderProbe("FeedItem");
   const mine = useFeedRow((s) => s.opened === row.id);
   const shown = useApp((s) => s.selectedId === row.threadId);
   const open = mine && shown;
