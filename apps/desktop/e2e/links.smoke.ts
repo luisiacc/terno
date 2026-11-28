@@ -100,7 +100,7 @@ test("an agent's link opens its message in the running app: a click (open-url) a
   await page.keyboard.press("Escape");
 
   // two conversations further down the Inbox than what is open, each with more than one message
-  const listed = (await mcp("list_threads", { view: "inbox", limit: 40 })).threads as { threadId: number; subject: string; messages: number; link: string }[];
+  const listed = (await mcp("list_threads", { view: "inbox", limit: 40 })).threads as { threadId: number; subject: string; messages: number; link?: string }[];
   const picked = listed.slice(3).filter((t) => t.messages > 1).slice(0, 2);
   expect(picked).toHaveLength(2);
   const pick = async (t: (typeof picked)[number]) => {
@@ -108,7 +108,8 @@ test("an agent's link opens its message in the running app: a click (open-url) a
     // its first message, not the newest the conversation opens at: the link says which
     const m = thread.messages[0] as { messageId: number; link: string };
     expect(m.link).toMatch(/^terno:\/\/message\/[^/]+$/);
-    expect(t.link).toMatch(/^terno:\/\/message\/[^/]+$/);
+    // plan 299: a page of conversations carries no links (an eighth of its size); each message get_thread reads does
+    expect(t.link).toBeUndefined();
     return { subject: thread.subject as string, messageId: m.messageId, link: m.link };
   };
   [target, other] = [await pick(picked[0]!), await pick(picked[1]!)];
