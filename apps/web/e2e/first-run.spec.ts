@@ -338,7 +338,27 @@ test.describe("first-run setup: Pro's offer", () => {
     const pro = page.getByTestId("first-run-pro-preview");
     await expect(page.getByTestId("first-run-pro-hint")).toHaveText("Click one to see it at work.");
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
-    await expect(step(page)).toContainText("Cancel anytime.");
+    // the owner's review (2026-11-28): the strong line leads; the terms lead with the positive; own keys priced honestly
+    await expect(page.getByRole("heading", { name: "Dozens of emails arrive. A few need you." })).toBeVisible();
+    await expect(step(page)).toContainText("Cancel anytime · Secure checkout in your browser");
+    await expect(page.getByTestId("first-run-pro-free")).toContainText("about $5 a month in API calls for a typical inbox, $15 or more");
+    // a 900 px-tall window holds the whole column without scrolling
+    const fits = await page.getByTestId("first-run-pro-buy").evaluate((el) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      return box !== null && box.scrollHeight <= box.clientHeight;
+    });
+    expect(fits).toBe(true);
+    // where the mail goes is a block on request, not fine print; Esc closes it and leaves the setup where it was
+    const data = page.getByTestId("first-run-pro-data-popover");
+    await page.getByTestId("first-run-pro-data").click();
+    await expect(data).toBeVisible();
+    await expect(data.getByRole("heading", { name: "How your data is handled" })).toBeVisible();
+    for (const text of ["Pro sorts your mail as it arrives, once you turn Pro on.", "Anthropic (Claude): drafts, Ask your mail and rules.", "stores none of it", "stays on your Mac"]) await expect(data).toContainText(text);
+    await axeBothModes(page, "[data-testid=first-run-pro-data-popover]");
+    await page.keyboard.press("Escape");
+    await expect(data).toHaveCount(0);
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
     // Get Pro, or Continue with Free where Continue sits; Back to the look; no Skip
     await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
     await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
@@ -392,6 +412,9 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(narrow).toHaveAttribute("data-feature", "whatMatters");
     await page.getByTestId("first-run-pro-people").click();
     await expect(narrow).toHaveAttribute("data-feature", "people");
+    // and the footer's block still opens from the bottom of the column
+    await page.getByTestId("first-run-pro-data").click();
+    await expect(page.getByTestId("first-run-pro-data-popover")).toBeInViewport();
   });
 
   test("the Codex code review #4: a detour to Settings while the account connects still ends the setup", async ({ app: page, server }) => {
