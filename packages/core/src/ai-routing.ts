@@ -107,10 +107,12 @@ function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean):
  * - A local server or an OpenAI-compatible service: the configured provider and the model the user set, for every job:
  *   Terno can't know which models exist there.
  * - Categorizing on JEV whenever it has a key (plan 134). Null: nothing can run it.
- * - Plan 298: under Pro, Terno AI's: Pro's routing on all three, whatever is saved; nothing before the user's yes.
+ * - Plan 298: under Pro, Terno AI's: Pro's routing on all three, whatever is saved; nothing before the user's yes, nor,
+ *   after Pro, on what's saved here before they confirm it.
  */
 export function routeFor(job: AiJob, ai: RouteFields): AiRoute | null {
-  if (ai.managed?.state === "needsConsent") return null;
+  // waiting for the user's word: Pro's yes, or (Pro over) their own provider's
+  if (ai.managed?.state === "needsConsent" || ai.managed?.state === "ownNeedsConfirm") return null;
   if (managedRuns(ai)) return keyedRoute(job, true, true, true);
   const jev = usable(ai.keys?.jev);
   if (routedByKeys(ai.provider)) return keyedRoute(job, usable(ai.keys?.anthropic), usable(ai.keys?.openai), jev);

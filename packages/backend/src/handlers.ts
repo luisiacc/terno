@@ -1770,6 +1770,7 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true };
     },
     "ai.usage": () => b.aiService.limiter.report(),
+    "ai.confirmOwn": () => b.aiService.confirmOwn(),
     "ai.confirmKey": async ({ provider, preset }) => {
       b.replies.credentialsChanged();
       const next = await b.aiService.confirmKey(provider, preset);

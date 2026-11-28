@@ -173,6 +173,32 @@ function ManagedGroup({ ai }: { ai: AiSettings }) {
   );
 }
 
+/** Plan 298 (revision 7): Pro ended; what's set up here waits for the user's word before any mail goes to it again. */
+function OwnConfirmGroup() {
+  const [busy, setBusy] = useState(false);
+  const use = async () => {
+    setBusy(true);
+    try {
+      setApp({ settings: reconcileSettings(await client.call("ai.confirmOwn", {})) });
+    } catch (error) {
+      snack.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsGroup testId="ai-own-confirm">
+      <SettingsRow find={false} label={t("ai.own.confirm")} hint={t("ai.own.confirm.hint")}>
+        {() => (
+          <Button variant="outline" size="sm" loading={busy} data-testid="ai-own-confirm-use" onClick={() => void use()}>
+            {t("ai.own.confirm.use")}
+          </Button>
+        )}
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}
+
 export function AiTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const { ai } = settings;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -212,7 +238,8 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
   const [discovery, setDiscovery] = useState<Discovery>({ state: "idle" });
   const discoverySeq = useRef(0);
   // plan 298: under Pro nothing lists models (the backend refuses it too)
-  const managed = (ai.managed?.state ?? "off") !== "off";
+  const managed = ai.managed?.state === "on" || ai.managed?.state === "paused" || ai.managed?.state === "needsConsent";
+  const ownWaits = ai.managed?.state === "ownNeedsConfirm" ? <OwnConfirmGroup /> : null;
   const canDiscover = !ai.fromEnv && !managed && showsModel && (!needsKey || (ai.hasKey && ai.keyConfirmed));
   const discover = async () => {
     const seq = ++discoverySeq.current;
@@ -325,6 +352,7 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
   if (ai.fromEnv) {
     return (
       <div data-testid="ai-tab">
+        {ownWaits}
         <SettingsGroup footer={<PrivacyNote testId="ai-privacy" title={t("ai.privacy")}>{withKeeps(ai)}</PrivacyNote>}>
           <SettingsRow find="ai.devNote" label={t("settings.dev.aiNote")} hint={t("settings.dev.aiNote.hint")} testId="ai-dev-note">
             {() => (
@@ -342,6 +370,7 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
 
   return (
     <div data-testid="ai-tab">
+      {ownWaits}
       <SettingsGroup
         footer={
           <PrivacyNote testId="ai-privacy" title={!keyed && ai.provider !== "none" && !ai.local && hostOf(ai) ? t("ai.privacyHost", { host: hostOf(ai)! }) : t("ai.privacy")}>

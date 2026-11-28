@@ -86,8 +86,8 @@ async function relayStub(reply: (req: { url: string; headers: IncomingHttpHeader
 const FILTER = { name: "Uber", explanation: "Archive Uber receipts", match: "all", conditions: [{ field: "fromDomain", op: "equals", value: "uber.com", negate: false }], actions: [{ type: "archive" }] };
 const claudeReply = { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(FILTER) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
 
-async function start(o: { transport?: () => ModelTransport; realAdapters?: boolean } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "terno-managed-ai-"));
+async function start(o: { transport?: () => ModelTransport; realAdapters?: boolean; dir?: string } = {}) {
+  const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-managed-ai-"));
   const pro = new FakePro();
   const built: ProviderConfig[] = [];
   const held: ModelTransport[] = [];
@@ -113,8 +113,14 @@ async function start(o: { transport?: () => ModelTransport; realAdapters?: boole
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: "renderer", origin: "renderer" });
   const client = new RpcClient(c);
-  cleanups.push(async () => {
+  let stopped = false;
+  /** quits, keeping the profile: the next `start({ dir })` opens it as a relaunch would */
+  const quit = async () => {
+    stopped = true;
     await backend.stop();
+  };
+  cleanups.push(async () => {
+    if (!stopped) await backend.stop();
     rmSync(dir, { recursive: true, force: true });
   });
   /** the user's own Claude key, saved before Pro */
@@ -123,7 +129,7 @@ async function start(o: { transport?: () => ModelTransport; realAdapters?: boole
     await client.call("ai.setKey", { provider: "anthropic", value: OWN_KEY });
   };
   const settingsAi = async (): Promise<AiSettings> => (await client.call("app.bootstrap", {})).settings.ai;
-  return { backend, client, pro, built, held, ownClaude, settingsAi };
+  return { backend, client, pro, built, held, ownClaude, settingsAi, dir, quit };
 }
 
 /** Stopped by the switch, at whichever step it was (waiting for its slot, or sent). */
@@ -190,9 +196,58 @@ describe("Terno AI is chosen in AiService (revision 8)", () => {
     expect(await readStoredSettings(t.backend.store)).toEqual(before);
     const ai = await t.settingsAi();
     expect({ ...ai, managed: undefined }).toEqual({ ...ownBefore, managed: undefined });
-    expect(ai.managed).toEqual({ state: "off", pausedUntil: null });
+    // revision 7: shown as they were, and waiting for the user's word before they run again
+    expect(ai.managed).toEqual({ state: "ownNeedsConfirm", pausedUntil: null });
+    await t.client.call("ai.confirmOwn", {});
     await t.backend.aiService.forTask("writing", { foreground: true });
     expect(t.built.at(-1)).toMatchObject({ id: "anthropic", apiKey: OWN_KEY, baseURL: "http://127.0.0.1:9" });
+  });
+});
+
+// Astra's review (2): revision 7, the user's own provider after Pro
+describe("when Pro ends, the user's own provider waits for their word", () => {
+  const sentOwn = (built: ProviderConfig[]) => built.filter((c) => c.apiKey === OWN_KEY);
+
+  it("nothing goes on the saved key, background or asked for, until they say so; after a restart too", async () => {
+    const t = await start();
+    await t.ownClaude();
+    t.pro.set({ pro: true, consent: true });
+    await t.backend.aiService.forTask("summary");
+    t.pro.set({ pro: false });
+    for (const job of AI_JOBS) await expect(t.backend.aiService.forTask(job, { foreground: job === "writing" }), job).rejects.toMatchObject({ kind: "not_configured", i18n: { key: "errors.ai.ownNeedsConfirm" } });
+    expect(sentOwn(t.built)).toEqual([]);
+    const ai = await t.settingsAi();
+    expect(ai.managed?.state).toBe("ownNeedsConfirm");
+    for (const job of AI_JOBS) expect(aiCanRun(job, ai), job).toBe(false);
+    // Pro ended while Terno was closed, or Terno quit before the yes: the same on the next launch
+    await t.quit();
+    const again = await start({ dir: t.dir });
+    expect((await again.settingsAi()).managed?.state).toBe("ownNeedsConfirm");
+    await expect(again.backend.aiService.forTask("summary")).rejects.toMatchObject({ i18n: { key: "errors.ai.ownNeedsConfirm" } });
+    expect(sentOwn(again.built)).toEqual([]);
+    const summaries = vi.spyOn(again.backend.summaries, "settingsChanged");
+    expect((await again.client.call("ai.confirmOwn", {})).ai.managed).toEqual({ state: "off", pausedUntil: null });
+    expect(summaries).toHaveBeenCalled();
+    await again.backend.aiService.forTask("summary");
+    expect(sentOwn(again.built)).toHaveLength(1);
+  });
+
+  it("setting their AI up again is their word for it; with nothing set up there's nothing to ask", async () => {
+    const t = await start();
+    t.pro.set({ pro: true, consent: true });
+    await t.backend.aiService.forTask("summary");
+    t.pro.set({ pro: false });
+    expect((await t.settingsAi()).managed?.state).toBe("off");
+    await t.ownClaude();
+    expect((await t.settingsAi()).managed?.state).toBe("off");
+    await t.backend.aiService.forTask("writing", { foreground: true });
+    expect(sentOwn(t.built)).toHaveLength(1);
+  });
+
+  it("a Free install that never had Pro is never asked", async () => {
+    const t = await start();
+    await t.ownClaude();
+    expect((await t.settingsAi()).managed?.state).toBe("off");
   });
 });
 

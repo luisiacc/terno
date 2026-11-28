@@ -210,6 +210,22 @@ describe("Settings → AI under Pro (plan 298)", () => {
     for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
   });
 
+  // Astra's review (2): revision 7
+  it("Pro ended: the own provider shown as it was, with the question before any mail goes to it again", async () => {
+    const s = settings({ managed: { state: "ownNeedsConfirm", pausedUntil: null } });
+    const confirmed = settings({ managed: { state: "off", pausedUntil: null } });
+    const others = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation(((method: string, params: never) => (method === "ai.confirmOwn" ? Promise.resolve(confirmed) : others(method as never, params))) as never);
+    useApp.setState({ devAi: null, settings: s } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-own-confirm")!.textContent).toContain("Pro has ended. Your own AI provider is set up again; use it?");
+    expect($(host, "ai-provider")).not.toBeNull();
+    expect($(host, "ai-managed")).toBeNull();
+    await act(async () => $(host, "ai-own-confirm-use")!.click());
+    expect(calls().some(([method]) => method === "ai.confirmOwn")).toBe(true);
+    expect(useApp.getState().settings?.ai.managed?.state).toBe("off");
+  });
+
   it("before the user's yes: the way to give it, in My Account where the card says what each feature sends", async () => {
     const s = settings({ managed: { state: "needsConsent", pausedUntil: null } });
     useApp.setState({ devAi: null, settings: s, settingsTab: "ai" } as never);
