@@ -1,0 +1,16 @@
+// Terno's Pro server (plan 298). Local development only: `pnpm --filter @terno/cloud dev` serves it on 127.0.0.1:8789
+// with a local D1 in .wrangler/ and the secrets in .dev.vars (`setup:dev`). There is no deploy script, no route, no
+// workers.dev and no staging or production environment here; deploying it is a later plan of its own.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "terno-cloud-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  // the relay hears a client that went away (request.signal) and stops the provider's answer (plan 298 revision 11)
+  "compatibility_flags": ["enable_request_signal"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "dev": { "ip": "127.0.0.1", "port": 8789, "local_protocol": "http" },
+  "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-dev", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }]
+}

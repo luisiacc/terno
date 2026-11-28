@@ -1,0 +1,126 @@
+import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, claimRequest, type CheckoutResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
+import { requireInstall, requireSession } from "./auth";
+import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
+import type { Ctx } from "./context";
+import { CreemError, isCreemPage } from "./creem";
+import { hmacHex, randomId, randomToken, sameText, sha256 } from "./crypto";
+import { json, readJson, Refusal } from "./http";
+import { mint, proFor } from "./pro";
+import { throttle } from "./throttle";
+
+const HOUR = 60 * 60_000;
+/** a pending claim asks Creem at most this often (the app asks on focus) */
+const RECHECK_MS = 5_000;
+/** a paid claim's subscription is re-read when older than a minute (plan 298 §3) */
+const PAID_RESYNC_MS = 60_000;
+
+/** `POST /v1/installs`: an install and its secret (kept hashed). Throttled per network, by a keyed hash, never the address. */
+export async function createInstall(c: Ctx): Promise<Response> {
+  const network = await hmacHex(c.env.CODE_HMAC_SECRET, `ip:${c.req.headers.get("cf-connecting-ip") ?? "local"}`);
+  await throttle(c.env.DB, `installs:${network}`, 100, HOUR, c.now);
+  const installId = randomId("ins");
+  const installSecret = randomToken();
+  await c.env.DB.prepare("INSERT INTO installs (id, secret_hash, created_at) VALUES (?, ?, ?)").bind(installId, await sha256(installSecret), c.now).run();
+  return json({ installId, installSecret } satisfies InstallResponse);
+}
+
+/**
+ * `POST /v1/checkout` (install, revision 3): a claim and its Creem checkout. A pending claim under 24 hours old whose
+ * checkout Creem still holds open is offered again (same URL) with a new secret, so the app keeps one proof.
+ */
+export async function checkout(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const db = c.env.DB;
+  const recent = await db
+    .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+    .bind(installId, c.now - CLAIM_REUSE_MS)
+    .first<ClaimRow>();
+  if (recent) {
+    const state = await reconcileClaim(c, recent);
+    if (state === "pending" || state === "paid") {
+      const claimSecret = randomToken();
+      await db.prepare("UPDATE claims SET secret_hash = ? WHERE id = ?").bind(await sha256(claimSecret), recent.id).run();
+      return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url! } satisfies CheckoutResponse);
+    }
+  }
+  await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
+  const claimId = randomId("clm");
+  const claimSecret = randomToken();
+  await db
+    .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at) VALUES (?, ?, ?, 'pending', ?, ?)")
+    .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS)
+    .run();
+  let made;
+  try {
+    made = await c.creem.createCheckout({ requestId: claimId, claimId, successUrl: `${c.env.PUBLIC_ORIGIN}/v1/return` });
+  } catch (error) {
+    await db.prepare("DELETE FROM claims WHERE id = ?").bind(claimId).run();
+    if (!(error instanceof CreemError)) throw error;
+    c.notes.push("creem_failed");
+    throw new Refusal("upstream", 502);
+  }
+  if (!made.checkout_url || !isCreemPage(made.checkout_url)) {
+    await db.prepare("DELETE FROM claims WHERE id = ?").bind(claimId).run();
+    c.notes.push("creem_mismatch");
+    throw new Refusal("upstream", 502);
+  }
+  await db.prepare("UPDATE claims SET checkout_id = ?, checkout_url = ? WHERE id = ?").bind(made.id, made.checkout_url, claimId).run();
+  return json({ claimId, claimSecret, checkoutUrl: made.checkout_url } satisfies CheckoutResponse);
+}
+
+/** The claim named by the body, proven by its secret; the wrong secret or an unknown id reads as not found. */
+async function provenClaim(c: Ctx): Promise<ClaimRow> {
+  const { claimId, claimSecret } = await readJson(c.req, claimRequest);
+  const claim = await c.env.DB.prepare("SELECT * FROM claims WHERE id = ?").bind(claimId).first<ClaimRow>();
+  if (!claim || !sameText(claim.secret_hash, await sha256(claimSecret))) throw new Refusal("not_found", 404);
+  return claim;
+}
+
+const stateOf = (claim: ClaimRow, status: ClaimRow["status"], now: number): ClaimStatus["state"] =>
+  status === "redeemed" ? "redeemed" : status === "pending" ? "pending" : status === "paid" && now < claim.expires_at ? "paid" : "none";
+
+/** `POST /v1/claims/status` (install + the claim's proof): reconciled from Creem if the browser never came back. */
+export async function claimStatus(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const claim = await provenClaim(c);
+  if (claim.install_id !== installId) throw new Refusal("not_found", 404);
+  let status = claim.status;
+  if (status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) status = await reconcileClaim(c, claim);
+  else if (status === "paid" && claim.subscription_id) {
+    const sub = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
+    if (sub) await resyncStale(c, [sub], PAID_RESYNC_MS);
+  }
+  return json({ state: stateOf(claim, status, c.now), claimId: claim.id } satisfies ClaimStatus);
+}
+
+/**
+ * `POST /v1/claims/redeem` (session + the claim's proof, revision 3): the install's paid claim moves to the session's
+ * account in one batch. Idempotent for the same account; another account or install gets claim_used. Answers with
+ * the entitlement, so Pro can start without another call.
+ */
+export async function redeem(c: Ctx): Promise<Response> {
+  const session = await requireSession(c);
+  const claim = await provenClaim(c);
+  const db = c.env.DB;
+  if (claim.install_id !== session.installId) throw new Refusal("claim_used", 409);
+  if (claim.status === "redeemed" && claim.account_id !== session.accountId) throw new Refusal("claim_used", 409);
+  if (claim.status === "pending") await reconcileClaim(c, claim);
+  const now = claim.status === "pending" ? ((await db.prepare("SELECT * FROM claims WHERE id = ?").bind(claim.id).first<ClaimRow>()) ?? claim) : claim;
+  if (now.status === "pending") throw new Refusal("claim_not_paid", 409);
+  if (now.status === "void" || (now.status === "paid" && c.now >= now.expires_at)) throw new Refusal("not_found", 404);
+  if (now.status === "paid") {
+    // the subscription must still give Pro (one rule); otherwise the claim stays as it is
+    const sub = await db.prepare("SELECT eligible_until FROM subscriptions WHERE id = ?").bind(now.subscription_id).first<{ eligible_until: number }>();
+    if (!sub || sub.eligible_until <= c.now) throw new Refusal("not_pro", 403);
+    await db.batch([
+      db.prepare("UPDATE claims SET status = 'redeemed', account_id = ?1, redeemed_at = ?2 WHERE id = ?3 AND status = 'paid' AND expires_at > ?2").bind(session.accountId, c.now, claim.id),
+      db
+        .prepare("UPDATE subscriptions SET account_id = ?1 WHERE id = (SELECT subscription_id FROM claims WHERE id = ?2 AND status = 'redeemed' AND account_id = ?1) AND (account_id IS NULL OR account_id = ?1)")
+        .bind(session.accountId, claim.id),
+    ]);
+  }
+  const after = await db.prepare("SELECT status, account_id FROM claims WHERE id = ?").bind(claim.id).first<{ status: string; account_id: string | null }>();
+  if (after?.status !== "redeemed" || after.account_id !== session.accountId) throw new Refusal("claim_used", 409);
+  const pro = await proFor(c, session.accountId);
+  return json({ token: pro ? await mint(c, session.accountId, pro) : null } satisfies EntitlementResponse);
+}

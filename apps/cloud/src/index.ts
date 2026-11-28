@@ -1,0 +1,67 @@
+/**
+ * Terno's Pro server (plan 298 §3, as revised): installs, Creem checkout and reconciliation, sign-in codes, signed
+ * entitlements and the AI relay. It runs only locally (`pnpm --filter @terno/cloud dev`) against Creem's test mode,
+ * and refuses every request when configured otherwise.
+ */
+import { aiCredential, checkoutReturn, entitlement, portal } from "./account";
+import { webhook } from "./billing";
+import { checkout, claimStatus, createInstall, redeem } from "./claims";
+import { sendCode, signOut, verifyCode } from "./codes";
+import { configProblem } from "./config";
+import type { Ctx } from "./context";
+import { creemClient } from "./creem";
+import type { Env } from "./env";
+import { json, Refusal } from "./http";
+import { logRequest } from "./log";
+import { mailSinkFor } from "./mail";
+import { relay, relayRoute } from "./relay";
+
+type Handler = (c: Ctx) => Promise<Response>;
+
+const ROUTES: Readonly<Record<string, Handler>> = {
+  "POST /v1/installs": createInstall,
+  "POST /v1/checkout": checkout,
+  "GET /v1/return": checkoutReturn,
+  "POST /v1/billing/webhook": webhook,
+  "POST /v1/claims/status": claimStatus,
+  "POST /v1/claims/redeem": redeem,
+  "POST /v1/auth/code": sendCode,
+  "POST /v1/auth/code/verify": verifyCode,
+  "POST /v1/auth/signout": signOut,
+  "POST /v1/entitlement": entitlement,
+  "POST /v1/portal": portal,
+  "POST /v1/ai/credential": aiCredential,
+};
+
+export default {
+  async fetch(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+    const started = Date.now();
+    const rid = crypto.randomUUID();
+    const url = new URL(req.url);
+    const upstream = relayRoute(req.method, url);
+    const key = `${req.method} ${url.pathname}`;
+    // the route's pattern, never the path as sent
+    const route = upstream ? `POST /v1/ai/${upstream}` : key in ROUTES ? key : "unknown";
+    const c: Ctx = { req, url, env, exec, now: started, creem: creemClient(env), mail: mailSinkFor(env, Date.now), notes: [], rid, route };
+    let res: Response;
+    try {
+      if (configProblem(env)) {
+        c.notes.push("config_refused");
+        throw new Refusal("unavailable", 503);
+      }
+      const handler = upstream ? (cx: Ctx) => relay(cx, upstream) : ROUTES[key];
+      if (!handler) throw new Refusal("not_found", 404);
+      res = await handler(c);
+    } catch (error) {
+      if (error instanceof Refusal) res = error.response();
+      else {
+        c.notes.push("internal_error");
+        res = json({ error: "unavailable" }, 500);
+      }
+    }
+    logRequest({ rid, route, status: res.status, ms: Date.now() - started, ...(c.notes.length ? { notes: [...new Set(c.notes)] } : {}) });
+    const headers = new Headers(res.headers);
+    headers.set("x-request-id", rid);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  },
+} satisfies ExportedHandler<Env>;

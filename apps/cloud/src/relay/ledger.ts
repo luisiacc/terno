@@ -1,0 +1,108 @@
+import { RELAY_DEADLINE_MS } from "@terno/cloud-protocol";
+import { Refusal } from "../http";
+
+/**
+ * Revisions 10 and 11: the $50 guard's ledger. A request reserves its maximum in one conditional statement that
+ * checks the account is Pro (its subscription's stored eligibility) and the guard together, so any number of requests
+ * run in parallel and none slips past; it settles once, by attempt, at its verified usage or its maximum.
+ */
+
+export interface Slot {
+  accountId: string;
+  period: string;
+  requestId: string;
+  attempt: number;
+}
+
+export interface Reservation {
+  accountId: string;
+  period: string;
+  requestId: string;
+  upstream: string;
+  model: string;
+  micros: number;
+  subscriptionId: string;
+  periodEnd: number;
+  guardMicros: number;
+  now: number;
+}
+
+/** what the account has spent or holds in flight this period */
+const SPENT = `(SELECT COALESCE(SUM(settled_micros + CASE WHEN state IN ('reserved', 'dispatched') THEN reserved_micros ELSE 0 END), 0)
+  FROM ai_ledger WHERE account_id = ?1 AND period = ?2)`;
+const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7)";
+
+export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
+  const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId] as const;
+  const fresh = await db
+    .prepare(
+      `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'reserved', ?7
+       WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(...args)
+    .run();
+  const slot = { accountId: r.accountId, period: r.period, requestId: r.requestId };
+  if (fresh.meta.changes === 1) return { ...slot, attempt: 1 };
+  const existing = await db.prepare("SELECT state FROM ai_ledger WHERE account_id = ? AND period = ? AND request_id = ?").bind(r.accountId, r.period, r.requestId).first<{ state: string }>();
+  if (existing) {
+    // the same request id again: in flight, the SDK may retry after a while; otherwise its row is used for another dispatch
+    if (existing.state === "reserved" || existing.state === "dispatched") throw new Refusal("bad_request", 409);
+    const again = await db
+      .prepare(
+        `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'reserved', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
+         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state IN ('settled', 'released') AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8
+         RETURNING attempt`,
+      )
+      .bind(...args)
+      .first<{ attempt: number }>();
+    if (again) return { ...slot, attempt: again.attempt };
+  }
+  const eligible = await db.prepare("SELECT 1 FROM subscriptions WHERE id = ? AND account_id = ? AND eligible_until > ?").bind(r.subscriptionId, r.accountId, r.now).first();
+  if (!eligible) throw new Refusal("not_pro", 403);
+  throw new Refusal("ai_guard", 429, r.periodEnd);
+}
+
+const KEY = "account_id = ?1 AND period = ?2 AND request_id = ?3 AND attempt = ?4";
+const keyArgs = (s: Slot) => [s.accountId, s.period, s.requestId, s.attempt] as const;
+
+/** About to call the upstream: from here an unsettled reservation is charged in full. */
+export async function dispatch(db: D1Database, slot: Slot): Promise<void> {
+  await db.prepare(`UPDATE ai_ledger SET state = 'dispatched' WHERE ${KEY} AND state = 'reserved'`).bind(...keyArgs(slot)).run();
+}
+
+/** Settles an attempt once: `micros` is its verified cost, or null for its reserved maximum. */
+export async function settle(db: D1Database, slot: Slot, micros: number | null, now: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE ai_ledger SET settled_micros = settled_micros + COALESCE(?5, reserved_micros), reserved_micros = 0, state = 'settled', settled_at = ?6
+       WHERE ${KEY} AND state IN ('reserved', 'dispatched')`,
+    )
+    .bind(...keyArgs(slot), micros, now)
+    .run();
+}
+
+/** Nothing was dispatched: the reservation goes back. */
+export async function release(db: D1Database, slot: Slot, now: number): Promise<void> {
+  await db
+    .prepare(`UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?5 WHERE ${KEY} AND state = 'reserved'`)
+    .bind(...keyArgs(slot), now)
+    .run();
+}
+
+/**
+ * Revision 11: reservations older than the request deadline, left by a Worker that never settled them, settle on the
+ * account's next request: dispatched ones at their maximum, undispatched ones released. No reliance on waitUntil.
+ */
+export async function sweep(db: D1Database, accountId: string, now: number): Promise<void> {
+  const cut = now - RELAY_DEADLINE_MS;
+  await db.batch([
+    db
+      .prepare("UPDATE ai_ledger SET settled_micros = settled_micros + reserved_micros, reserved_micros = 0, state = 'settled', settled_at = ?3 WHERE account_id = ?1 AND state = 'dispatched' AND created_at < ?2")
+      .bind(accountId, cut, now),
+    db
+      .prepare("UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?3 WHERE account_id = ?1 AND state = 'reserved' AND created_at < ?2")
+      .bind(accountId, cut, now),
+  ]);
+}

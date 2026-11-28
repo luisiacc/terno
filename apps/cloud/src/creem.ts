@@ -1,0 +1,107 @@
+import { z } from "zod";
+import type { Env } from "./env";
+
+/**
+ * Creem's documented API (test mode while this runs locally, plan 298 §1), read 2026-11-28: create and retrieve a
+ * checkout, retrieve a subscription, and a customer's billing portal link. Nested objects come as an id or the object.
+ */
+
+/** Creem refused, answered something unreadable, or couldn't be reached. */
+export class CreemError extends Error {
+  constructor(readonly status: number) {
+    super(`Creem: ${status}`);
+    this.name = "CreemError";
+  }
+}
+
+const ref = z.union([z.string(), z.object({ id: z.string() }).loose()]).transform((v) => (typeof v === "string" ? v : v.id));
+const iso = z.string().transform((s, ctx) => {
+  const ms = Date.parse(s);
+  if (Number.isNaN(ms)) {
+    ctx.addIssue({ code: "custom", message: "not a date" });
+    return z.NEVER;
+  }
+  return ms;
+});
+const metadata = z.record(z.string(), z.unknown()).nullish();
+
+export const creemCheckout = z
+  .object({
+    id: z.string(),
+    mode: z.string(),
+    status: z.string(),
+    product: ref,
+    request_id: z.string().nullish(),
+    metadata,
+    checkout_url: z.string().nullish(),
+    subscription: ref.nullish(),
+    customer: ref.nullish(),
+  })
+  .loose();
+export type CreemCheckout = z.infer<typeof creemCheckout>;
+
+export const creemSubscription = z
+  .object({
+    id: z.string(),
+    mode: z.string(),
+    status: z.string(),
+    product: ref,
+    customer: ref,
+    current_period_start_date: iso.nullish(),
+    current_period_end_date: iso.nullish(),
+    updated_at: iso,
+    metadata,
+  })
+  .loose();
+export type CreemSubscription = z.infer<typeof creemSubscription>;
+
+const portal = z.object({ customer_portal_link: z.string() }).loose();
+
+export interface Creem {
+  createCheckout(input: { requestId: string; claimId: string; successUrl: string }): Promise<CreemCheckout>;
+  getCheckout(id: string): Promise<CreemCheckout>;
+  getSubscription(id: string): Promise<CreemSubscription>;
+  portalLink(customerId: string): Promise<string>;
+}
+
+/** Creem's own pages are HTTPS on creem.io: anything else isn't handed to the app to open. */
+export function isCreemPage(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && (url.hostname === "creem.io" || url.hostname.endsWith(".creem.io"));
+  } catch {
+    return false;
+  }
+}
+
+/** Test mode only while this runs locally: a production object never counts. */
+export const isTestMode = (mode: string) => mode === "test" || mode === "sandbox";
+
+export function creemClient(env: Env): Creem {
+  async function call<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(`${env.CREEM_BASE_URL}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { "x-api-key": env.CREEM_API_KEY, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        // the key goes to Creem's API host and nowhere else
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new CreemError(0);
+    }
+    if (!res.ok) throw new CreemError(res.status);
+    const parsed = schema.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) throw new CreemError(res.status);
+    return parsed.data;
+  }
+  return {
+    createCheckout: ({ requestId, claimId, successUrl }) =>
+      call("/v1/checkouts", creemCheckout, { product_id: env.CREEM_PRODUCT_ID, request_id: requestId, metadata: { claimId }, success_url: successUrl }),
+    getCheckout: (id) => call(`/v1/checkouts?checkout_id=${encodeURIComponent(id)}`, creemCheckout),
+    getSubscription: (id) => call(`/v1/subscriptions?subscription_id=${encodeURIComponent(id)}`, creemSubscription),
+    portalLink: async (customerId) => (await call("/v1/customers/billing", portal, { customer_id: customerId })).customer_portal_link,
+  };
+}
