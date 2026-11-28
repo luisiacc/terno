@@ -54,11 +54,13 @@ export function proPrice(monthly: { amount: number; currency: string } | null): 
   return new Intl.NumberFormat(localeTag(), { style: "currency", currency: monthly.currency, maximumFractionDigits: monthly.amount % 1 ? 2 : 0 }).format(monthly.amount);
 }
 
-/** Get Pro: the backend checks the rule again and opens the checkout in the browser; a refusal says why. */
-export async function getPro(): Promise<void> {
+/** Get Pro: the backend checks the rule again and opens the checkout in the browser; a refusal says why. True once opened. */
+export async function getPro(): Promise<boolean> {
   try {
     await client.call("plan.checkout", {});
+    return true;
   } catch (error) {
     snack.error(error instanceof Error ? error.message : String(error));
+    return false;
   }
 }

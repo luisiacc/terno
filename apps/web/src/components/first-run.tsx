@@ -11,7 +11,11 @@ import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
+import { SETUP_STEPS, saveStep, savedStep, useSetup, type SetupStep } from "~/lib/first-run";
+import { getPro, offerEligible } from "~/lib/pro-offer";
+import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
+import { ProPreview } from "./first-run-pro-preview";
 import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/appearance";
 import { designDescription, designName } from "~/lib/design";
 import { OnboardingNudge } from "~/lib/web-parts";
@@ -21,15 +25,7 @@ import { previewChoices } from "./settings/list-settings";
 import { FirstRunPreview } from "./first-run-preview";
 import { sampleMailbox } from "./first-run-sample";
 
-const STEP_KEY = "terno:first-run";
-const STEPS = ["layout", "look", "account"] as const;
-type Step = (typeof STEPS)[number];
-
-/** Where a reload picks up (never lose position); the old single-step values map onto the steps they were. */
-function savedStep(): Step {
-  const v = localStorage.getItem(STEP_KEY);
-  return v === "look" ? "look" : v === "account" ? "account" : "layout";
-}
+type Step = SetupStep;
 
 /**
  * What's typed for the account while the setup is away (unmounted, as behind
@@ -70,6 +66,10 @@ export function FirstRun() {
   const [draft, setDraft] = useState(() => kept.draft);
   /** a connection in flight: Back, Skip and Esc wait for it */
   const [busy, setBusy] = useState(false);
+  /** plan 297: the Pro step's example in view (the first until another is picked; nothing moves by itself) */
+  const [feature, setFeature] = useState<ProFeature>(PRO_FEATURES[0]);
+  /** plan 297: the offer's step is counted only where this build can sell Pro (the account isn't known yet) */
+  const sells = useApp((s) => s.plan.offer.available && !s.demo && !(s.devAi && s.settings?.devAi));
   const sample = useMemo(() => sampleMailbox(), []);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
@@ -77,6 +77,16 @@ export function FirstRun() {
   useEffect(() => {
     kept.draft = draft;
   }, [draft]);
+
+  // plan 297 rev. 1: up until it ends, whatever the account's arrival does to "fresh"
+  useEffect(() => {
+    useSetup.setState({ open: true });
+  }, []);
+
+  // a reload on the offer's step when the offer no longer applies (Pro bought, a build without it): the setup is over
+  useEffect(() => {
+    if (step === "pro" && !offerEligible(getApp())) done();
+  });
 
   // a new step is announced by its heading (focused without a ring: it isn't Tab's)
   useEffect(() => {
@@ -88,18 +98,33 @@ export function FirstRun() {
     if (step === "look") document.querySelector("[data-testid=first-run-palettes] [aria-checked=true]")?.scrollIntoView({ block: "nearest" });
   }, [step, settings?.theme, settings?.design]);
 
+  const STEPS: readonly Step[] = sells ? SETUP_STEPS : SETUP_STEPS.filter((s) => s !== "pro");
+
+  function done() {
+    kept.draft = EMPTY_ACCOUNT_DRAFT;
+    saveStep("done");
+    setOpen(false);
+    useSetup.setState({ open: false });
+  }
+
   if (!settings) return null;
 
   const go = (next: Step) => {
     moved.current = true;
     setForward(STEPS.indexOf(next) > STEPS.indexOf(step));
-    localStorage.setItem(STEP_KEY, next);
+    saveStep(next);
     setStep(next);
   };
-  const done = () => {
+  /** rev. 2: the account is in, so the offer comes next where it applies (the form, password and all, is finished) */
+  const accountAdded = () => {
+    if (!offerEligible(getApp())) return done();
     kept.draft = EMPTY_ACCOUNT_DRAFT;
-    localStorage.setItem(STEP_KEY, "done");
-    setOpen(false);
+    setDraft(EMPTY_ACCOUNT_DRAFT);
+    go("pro");
+  };
+  /** Get Pro: the checkout opens in the browser and the setup ends; a refusal keeps it up, with both choices */
+  const buy = async () => {
+    if (await getPro()) done();
   };
   const index = STEPS.indexOf(step);
   // in the font the style was given (plan 245)
@@ -118,6 +143,7 @@ export function FirstRun() {
     layout: [t("firstRun.layout.title"), t("firstRun.layout.description")],
     look: [t("firstRun.look.title"), t("firstRun.look.description")],
     account: [t("firstRun.account.title"), import.meta.env.VITE_TARGET === "web" ? t("firstRun.account.descriptionWeb") : t("firstRun.account.description")],
+    pro: [t("firstRun.pro.title"), t("firstRun.pro.description")],
   };
 
   const body = {
@@ -233,10 +259,16 @@ export function FirstRun() {
     ),
     account: (
       <div className="grid gap-4">
-        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={done} />
+        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={accountAdded} />
         {OnboardingNudge && (
           <OnboardingNudge />
         )}
+      </div>
+    ),
+    pro: (
+      <div className="flex min-h-full flex-col">
+        <ProChoices value={feature} onValueChange={setFeature} />
+        <ProBuy onBuy={() => void buy()} />
       </div>
     ),
   } satisfies Record<Step, React.ReactNode>;
@@ -270,19 +302,27 @@ export function FirstRun() {
               </DialogTitle>
               <DialogDescription className="mt-1.5">{titles[step][1]}</DialogDescription>
             </div>
-            <div className={cn("min-h-0 flex-1 px-6 pt-4 pb-5", step === "look" ? "flex flex-col overflow-y-auto" : "overflow-y-auto")}>{body[step]}</div>
+            <div className={cn("min-h-0 flex-1 px-6 pt-4 pb-5", step === "look" || step === "pro" ? "flex flex-col overflow-y-auto" : "overflow-y-auto")}>{body[step]}</div>
           </div>
           <div className="hairline-t flex shrink-0 items-center gap-2 px-6 pt-4 pb-6">
-            <Button variant="ghost" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={done} data-testid="first-run-skip">
-              {t("firstRun.skip")}
-            </Button>
+            {/* plan 297: the offer's step has one way on besides Get Pro, where Continue sat; no Back to a finished form */}
+            {step !== "pro" && (
+              <Button variant="ghost" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={done} data-testid="first-run-skip">
+                {t("firstRun.skip")}
+              </Button>
+            )}
             <span className="flex-1" />
-            {index > 0 && (
+            {step === "pro" && (
+              <Button variant="outline" onClick={done} data-testid="first-run-free">
+                {t("firstRun.pro.continueFree")}
+              </Button>
+            )}
+            {index > 0 && step !== "pro" && (
               <Button variant="ghost" disabled={busy} onClick={() => go(STEPS[index - 1]!)} data-testid="first-run-back">
                 {t("firstRun.back")}
               </Button>
             )}
-            {index < STEPS.length - 1 && (
+            {index < STEPS.length - 1 && step !== "account" && (
               <Button onClick={() => go(STEPS[index + 1]!)} data-testid="first-run-continue">
                 {t("common.continue")}
               </Button>
@@ -291,9 +331,15 @@ export function FirstRun() {
         </div>
         <div className="relative min-h-0 bg-tint p-6 max-[760px]:hidden">
           {/* each choice comes in the same way the steps do: one --motion-base fade (colors swap in one frame underneath) */}
-          <div key={`${settings.layout} ${settings.previewLines} ${design.id} ${theme.id} ${previewMode}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
-            <FirstRunPreview design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
-          </div>
+          {step === "pro" ? (
+            <div key={`pro ${feature}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
+              <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+            </div>
+          ) : (
+            <div key={`${settings.layout} ${settings.previewLines} ${design.id} ${theme.id} ${previewMode}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
+              <FirstRunPreview design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
