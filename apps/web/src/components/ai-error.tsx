@@ -19,7 +19,7 @@ export interface AiErrorInput {
 }
 
 /** Messages that are the app's own words, with no address, whatever their kind: shown as they are. */
-const OWN_KEYS = new Set(["errors.ai.noCredit", "errors.ai.dailyLimit", "errors.ai.monthlyLimit", "errors.ai.draftTooLarge"]);
+const OWN_KEYS = new Set(["errors.ai.noCredit", "errors.ai.dailyLimit", "errors.ai.monthlyLimit", "errors.ai.draftTooLarge", "errors.ai.managed.paused", "errors.ai.managed.refused", "errors.ai.managed.signIn", "errors.ai.managed.unreachable", "errors.ai.managed.needsYes"]);
 
 export interface AiErrorCopy {
   title: string;
