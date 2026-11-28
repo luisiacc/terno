@@ -78,3 +78,41 @@ export const RELAY_MODELS: Readonly<Record<RelayUpstream, readonly string[]>> = 
 
 /** Plan 85 decision 13: the provider-cost guard per Terno account per billing month, never a product limit. */
 export const AI_GUARD_MICROS = 50_000_000;
+
+/** `POST /v1/auth/code`: a code is on its way to the address, good until then (ms). */
+export const codeSentResponse = z.object({ expiresAt: z.number().int() });
+export type CodeSent = z.infer<typeof codeSentResponse>;
+
+/** Revision 9: the relay's per-request caps (the app's tasks stay well under them). */
+export const RELAY_MAX_OUTPUT_TOKENS = 16_000;
+export const RELAY_MAX_BODY_BYTES = 1_000_000;
+/** A reservation not settled by then is settled at its maximum by the next request (revision 11). */
+export const RELAY_DEADLINE_MS = 10 * 60_000;
+
+/** Revision 4: how long a sign-in code and the AI credential are good for, and a session's sliding life. */
+export const CODE_TTL_MS = 10 * 60_000;
+export const AI_CREDENTIAL_TTL_MS = 60 * 60_000;
+export const SESSION_TTL_MS = 90 * 24 * 60 * 60_000;
+/** Revision 3: a paid claim stays redeemable this long; a pending one is offered again (same checkout) this long. */
+export const CLAIM_REDEEM_MS = 30 * 24 * 60 * 60_000;
+export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
+
+/**
+ * Who may call each route (plan 298 §3 as revised): `install` = `Authorization: Install <id>:<secret>`; `session` =
+ * `Authorization: Session <token>` (a session is bound to the install that signed in, so redeeming proves both);
+ * `relay` = the AI credential in the SDK's own key header (Anthropic `x-api-key`, OpenAI and JEV `Authorization: Bearer`).
+ */
+export const CLOUD_ROUTES = {
+  "POST /v1/installs": "none",
+  "POST /v1/checkout": "install",
+  "GET /v1/return": "none",
+  "POST /v1/billing/webhook": "creem-signature",
+  "POST /v1/claims/status": "install",
+  "POST /v1/claims/redeem": "session",
+  "POST /v1/auth/code": "install",
+  "POST /v1/auth/code/verify": "install",
+  "POST /v1/auth/signout": "session",
+  "POST /v1/entitlement": "session",
+  "POST /v1/portal": "session",
+  "POST /v1/ai/credential": "session",
+} as const;
