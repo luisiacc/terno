@@ -110,6 +110,14 @@ export interface AiLimiterHost {
   bookKey?: string;
 }
 
+const cancelledError = (error: unknown): boolean => error instanceof AiError && error.kind === "cancelled";
+
+/**
+ * A wait that ends because its signal did ends as a cancellation the workers know (review #4: a key revoked while a
+ * request waits was a raw AbortError, read as the provider failing, and spent an attempt).
+ */
+const stoppedBy = (signal: AbortSignal): AiError => (signal.reason instanceof AiError ? signal.reason : new AiError(L("errors.ai.cancelled"), "cancelled"));
+
 /** A model on this machine costs nothing; a cloud model nobody priced is counted dear rather than free. */
 function priceFor(model: string, local: boolean): { price: ModelPrice; known: boolean } {
   if (local) return { price: FREE, known: true };
@@ -155,12 +163,18 @@ export class AiLimiter {
           try {
             admitted = await this.admit(o, counted, turn.req, turn.preempt, again);
           } catch (error) {
-            // stopped after it got the model but before it went: it goes again too
-            if (turn.preempted()) continue;
+            // stopped after it got the model but before it went: it goes again too (a storage failure doesn't: review #6)
+            if (turn.preempted() && cancelledError(error)) continue;
             throw error;
           }
           const { reservation, release } = admitted;
           try {
+            // stopped while its use was being written down: it never reached the model, so it isn't counted (review #1)
+            if (turn.preempted()) {
+              this.forget(reservation);
+              continue;
+            }
+            // an answer that came back whole is kept even if the stop came as it did (a stopped call rejects)
             const completion = await transport.complete(turn.req);
             this.settle(reservation, o, completion.usage);
             return completion;
@@ -177,6 +191,7 @@ export class AiLimiter {
       const inner = transport.stream.bind(transport);
       const admit = (req: CompletionRequest, preempt: (() => void) | undefined, again: boolean) => this.admit(o, counted, req, preempt, again);
       const settle = (reservation: Reservation | null, usage: Usage | undefined) => this.settle(reservation, o, usage);
+      const forget = (reservation: Reservation | null) => this.forget(reservation);
       const preemptible = (req: CompletionRequest) => this.preemptible(o, req);
       wrapped.stream = async function* (req: CompletionRequest): AsyncGenerator<StreamEvent> {
         for (let again = false; ; again = true) {
@@ -185,26 +200,38 @@ export class AiLimiter {
           try {
             admitted = await admit(turn.req, turn.preempt, again);
           } catch (error) {
-            if (turn.preempted()) continue;
+            if (turn.preempted() && cancelledError(error)) continue;
             throw error;
           }
           const { reservation, release } = admitted;
+          if (turn.preempted()) {
+            forget(reservation);
+            release();
+            continue;
+          }
           let usage: Usage | undefined;
           let handed = false;
+          let stopped = false;
           try {
             for await (const event of inner(turn.req)) {
+              // stopped before anything was handed on: closed here, and it goes again (review #2: an SDK may end quietly)
+              if (!handed && turn.preempted()) {
+                stopped = true;
+                break;
+              }
               if (event.type === "done") usage = event.usage;
               // what's been handed on can't be taken back: from here it runs to its end
               if (!handed) turn.settled();
               handed = true;
               yield event;
             }
-            settle(reservation, usage);
+            if (stopped || (!handed && turn.preempted())) continue;
             return;
           } catch (error) {
-            settle(reservation, usage);
             if (handed || !turn.preempted()) throw error;
           } finally {
+            // once per try, however it ended, a consumer closing early after `done` included (review #7)
+            settle(reservation, usage);
             release();
           }
         }
@@ -232,6 +259,13 @@ export class AiLimiter {
         open = false;
       },
     };
+  }
+
+  /** A try stopped before it reached the model: it isn't counted (its next try is). */
+  private forget(reservation: Reservation | null): void {
+    if (!reservation || !this.book) return;
+    this.unreserve(this.book, reservation);
+    void this.persist().catch(() => {});
   }
 
   /**
@@ -338,7 +372,7 @@ export class AiLimiter {
     this.waitingBackground++;
     try {
       for (;;) {
-        signal.throwIfAborted();
+        if (signal.aborted) throw stoppedBy(signal);
         if (priority?.promoted) return;
         const now = this.host.now();
         while (this.sent.length && now - this.sent[0]! >= 60_000) this.sent.shift();
@@ -358,7 +392,7 @@ export class AiLimiter {
       const onAbort = () => {
         clearTimeout(timer);
         offPromote?.();
-        reject(signal.reason);
+        reject(stoppedBy(signal));
       };
       const timer = setTimeout(() => {
         signal.removeEventListener("abort", onAbort);
@@ -377,7 +411,7 @@ export class AiLimiter {
   }
 
   private async takeLocal(foreground: boolean, signal: AbortSignal, preempt?: () => void, priority?: RequestPriority): Promise<() => void> {
-    signal.throwIfAborted();
+    if (signal.aborted) throw stoppedBy(signal);
     // plan 300: promoted, it's a person's: never stopped, never behind background work
     const mine = (): boolean => foreground || priority?.promoted === true;
     const stopHolder = () => {
@@ -416,7 +450,7 @@ export class AiLimiter {
           offPromote?.();
           const at = this.localQueue.indexOf(waiter);
           if (at >= 0) this.localQueue.splice(at, 1);
-          reject(signal.reason);
+          reject(stoppedBy(signal));
         };
         signal.addEventListener("abort", onAbort, { once: true });
         if (waiter.foreground) ahead(waiter);

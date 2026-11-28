@@ -239,6 +239,130 @@ describe("AiLimiter", () => {
       expect(order).toEqual(["person"]);
     });
 
+    it("review #1: stopped while its use was being written down, it never reached the model and is counted once", async () => {
+      const h = host();
+      let opened!: () => void;
+      const writing = new Promise<void>((r) => (opened = r));
+      const set = h.store.settings.set;
+      let first = true;
+      h.store.settings.set = async (key: string, value: unknown) => {
+        if (first) {
+          first = false;
+          await writing;
+        }
+        return set(key, value);
+      };
+      const limiter = new AiLimiter(h);
+      const order: string[] = [];
+      let sends = 0;
+      // as an SDK does: a request already stopped is refused before it's sent
+      const counting: ModelTransport = {
+        complete: async (r) => {
+          if (r.signal.aborted) throw new AiError("stopped", "cancelled");
+          sends++;
+          return { text: "bg", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } };
+        },
+      };
+      const background = limiter.wrap(counting, { task: "summary", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      const person = limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      opened();
+      await Promise.all([background, person]);
+      expect(sends).toBe(1);
+      const book = await h.store.settings.get<Record<string, Record<string, { requests: number }>>>("ai:usage", {});
+      expect(book[dayKey(h.clock.now)]?.summary?.requests).toBe(1);
+    });
+
+    it("review #2: a stream the stop ends quietly before any event goes again, never as an empty answer", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      let go!: () => void;
+      const gate = new Promise<void>((r) => (go = r));
+      let streams = 0;
+      const quietly: ModelTransport = {
+        complete: async () => ({ text: "", stop: "end" }),
+        async *stream(r) {
+          const n = ++streams;
+          // the first one ends without a word when stopped (as an SDK may); the second answers
+          if (n === 1) {
+            await new Promise<void>((resolve) => r.signal.addEventListener("abort", () => resolve(), { once: true }));
+            yield { type: "done", stop: "end" } as never;
+            return;
+          }
+          await gate;
+          yield { type: "text", text: "real" } as never;
+          yield { type: "done", stop: "end" } as never;
+        },
+      };
+      const events: { type: string; text?: string }[] = [];
+      const reading = (async () => {
+        for await (const e of limiter.wrap(quietly, { task: "digest", model: "m", local: true, foreground: false }).stream!(req())) events.push(e as never);
+      })();
+      await tick();
+      await limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      go();
+      await reading;
+      expect(streams).toBe(2);
+      expect(events.map((e) => e.type)).toEqual(["text", "done"]);
+    });
+
+    it("review #4: a wait stopped by its signal (a key revoked) ends as a cancellation, not a provider failure", async () => {
+      const limiter = new AiLimiter(host());
+      const bg = held();
+      const holder = limiter.wrap(bg.transport, { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      const revoked = new AbortController();
+      const waiting = limiter.wrap(free, { task: "summary", model: "m", local: true, foreground: false }).complete(req(revoked.signal));
+      await tick();
+      revoked.abort();
+      await expect(waiting).rejects.toMatchObject({ kind: "cancelled" });
+      bg.go();
+      await holder;
+    });
+
+    it("review #6: a storage failure while it was being stopped is said, not swallowed by a retry", async () => {
+      const h = host();
+      let opened!: () => void;
+      const writing = new Promise<void>((r) => (opened = r));
+      // the disk fails once: a silent retry would then succeed and hide it
+      const set = h.store.settings.set;
+      let failed = false;
+      h.store.settings.set = async (key: string, value: unknown) => {
+        if (failed) return set(key, value);
+        failed = true;
+        await writing;
+        throw new Error("disk full");
+      };
+      const limiter = new AiLimiter(h);
+      const order: string[] = [];
+      const background = limiter.wrap(free, { task: "summary", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      const person = limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      opened();
+      await expect(background).rejects.toMatchObject({ kind: "unavailable" });
+      await person;
+    });
+
+    it("review #7: a stream closed by its reader after done is settled with what it really used", async () => {
+      const h = host();
+      const limiter = new AiLimiter(h);
+      const streaming: ModelTransport = {
+        complete: async () => ({ text: "", stop: "end" }),
+        async *stream() {
+          yield { type: "done", stop: "end", usage: { inputTokens: 3, outputTokens: 2 } } as never;
+          yield { type: "text", text: "never read" } as never;
+        },
+      };
+      for await (const e of limiter.wrap(streaming, { task: "writing", model: "m", local: true, foreground: true }).stream!(req())) {
+        if ((e as { type: string }).type === "done") break;
+      }
+      await tick();
+      const book = await h.store.settings.get<Record<string, Record<string, { inputTokens: number; outputTokens: number }>>>("ai:usage", {});
+      expect(book[dayKey(h.clock.now)]?.writing).toMatchObject({ inputTokens: 3, outputTokens: 2 });
+    });
+
     it("a background request stopped and waiting again can still be cancelled by whoever asked for it", async () => {
       const limiter = new AiLimiter(host());
       const order: string[] = [];

@@ -49,3 +49,16 @@ Codex (read-only) raised 8 points; they change the design as follows.
 - `packages/backend/src/ai-limiter.ts`: the local model's holder can be preempted by a person's request (or a raised one); a preempted background request is sent again inside the limiter; a raised request skips the minute's share and its sleep wakes, moves up the local queue, and can't be stopped once raised.
 - `packages/backend/src/summaries.ts`: the worker's runs carry a priority; a person's request raises the run it joins.
 - Tests: `ai-limiter.test.ts` (7 new: preempt and resend, `ahead`, a person never stops a person, a stream that handed on runs on, cancelling while waiting again, raised while waiting moves up and stops the holder, raised while running can't be stopped, raised past the minute's share), `summaries.test.ts` (asked for while the worker's run waits: that run is raised, one request); the two core limiter tests and the summary test fail without their fix.
+
+## The Codex code review
+
+Codex reviewed `c7e9ae5a8` and raised 7 points; 6 are fixed, each with a test that fails without it:
+
+1. A background try stopped while its use was being written down never reached the model: it's no longer counted (the next try is).
+2. A stream stopped before any event may end quietly (the SDK finishing without a word): it goes again instead of handing on an empty answer. A plain request that comes back whole as it's stopped keeps its answer (a stopped call rejects).
+4. A wait ended by its signal (a key revoked while a request waits) ends as a cancellation the workers know, not as the provider failing (which spent an attempt).
+5. A summary request already cancelled never raises the worker's run.
+6. A storage failure while a request was being stopped is said, not hidden by a silent retry.
+7. A stream its reader closes after `done` is settled with what it really used.
+
+Not fixed: point 3, an older race (before this plan) where a summary asked for, paused in its own reads while the worker writes the same conversation's summary, can send that summary once more. It's rare and costs one request; refreshing the sources inside the claimed run is the fix if it matters.
