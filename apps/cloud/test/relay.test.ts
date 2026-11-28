@@ -68,15 +68,51 @@ describe("plan 298: the relay's credential (revision 4)", () => {
     expect((await asAnthropic(other, anthropicBody())).status).toBe(401);
   });
 
-  it("refuses a credential once the account isn't Pro: 403 not_pro, and no credential is issued", async () => {
+  it("Codex review #6: nothing is asked of Creem before the provider has answered", async () => {
+    const pro2 = await proAccount(h, "order@example.com");
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(pro2.subscriptionId).run();
+    const before = h.creem.calls.length;
+    let atProvider = -1;
+    h.setUpstream(() => {
+      atProvider = h.creem.calls.length;
+      return Response.json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 10, output_tokens: 2 } });
+    });
+    const res = await asAnthropic(pro2, anthropicBody());
+    await res.text();
+    expect(res.status).toBe(200);
+    expect(atProvider).toBe(before);
+  });
+
+  it("refuses once the account isn't Pro: 403 not_pro, and no credential is issued", async () => {
     const lapsed = await proAccount(h, "lapsed@example.com");
     h.creem.update(lapsed.subscriptionId, { status: "canceled" });
+    // the credential route reads Creem before it decides
     await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(lapsed.subscriptionId).run();
+    expect(await (await h.post("/v1/ai/credential", {}, `Session ${lapsed.session}`)).json()).toEqual({ error: "not_pro" });
     const res = await asAnthropic(lapsed, anthropicBody());
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "not_pro" });
-    expect(await (await h.post("/v1/ai/credential", {}, `Session ${lapsed.session}`)).json()).toEqual({ error: "not_pro" });
     expect(h.upstreamCalls).toHaveLength(0);
+  });
+
+  it("the owner's speed rule: a stale row of a Pro account is read again after the answer, never before it; the next request follows Creem", async () => {
+    const lapsing = await proAccount(h, "lapsing@example.com");
+    h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 10, output_tokens: 2 } }));
+    h.creem.update(lapsing.subscriptionId, { status: "canceled" });
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(lapsing.subscriptionId).run();
+    // served on the row as stored: no call to Creem on the way to the provider
+    const first = await asAnthropic(lapsing, anthropicBody());
+    expect(first.status).toBe(200);
+    await first.text();
+    // the read after it has caught up, so the next is refused
+    let next = 0;
+    for (let i = 0; i < 20 && next !== 403; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      const res = await asAnthropic(lapsing, anthropicBody());
+      await res.text();
+      next = res.status;
+    }
+    expect(next).toBe(403);
   });
 });
 
@@ -324,6 +360,37 @@ describe("plan 298: the $50 guard (revision 10)", () => {
     expect([res.status, json.error]).toEqual([429, "ai_busy"]);
     expect(json.until - Date.now()).toBeGreaterThan(0);
     expect(json.until - Date.now()).toBeLessThan(60_000);
+  });
+
+  it("a refusal clears what a lost Worker left first, inline: its stale reservation settles and the answer is the true one (ai_guard, not ai_busy)", async () => {
+    h.setUpstream(() => Response.json({ content: [] }));
+    const left = await guarded("guard-lost@example.com", AI_GUARD_MICROS - 2 * each());
+    // a reservation a Worker never settled, past the request deadline, holding the rest of the month's room
+    const { period } = (await h.db.prepare("SELECT period FROM ai_ledger WHERE account_id = ? LIMIT 1").bind(left.account.accountId).first<{ period: string }>())!;
+    await h.db
+      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, 'lost', 'anthropic', 'claude-sonnet-5-5', 1, ?, 0, 'dispatched', ?)")
+      .bind(left.account.accountId, period, 2 * each(), Date.now() - 11 * 60_000)
+      .run();
+    const res = await asAnthropic(left.account, body);
+    expect([res.status, await res.json()]).toEqual([429, { error: "ai_guard", until: left.periodEnd }]);
+  });
+
+  it("Codex review #5: a retry of its own attempt that a lost Worker left is judged after that attempt is settled, never busy forever", async () => {
+    h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 10, output_tokens: 2 } }));
+    const account = await proAccount(h, "lost-own@example.com");
+    const first = await asAnthropic(account, body);
+    await first.text();
+    const { period } = (await ledger(account.accountId))[0]!;
+    const old = Date.now() - 11 * 60_000;
+    const insert = h.db.prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, ?, 0, ?, ?)");
+    await h.db.batch([insert.bind(account.accountId, period, "own-dispatched-1", 1000, "dispatched", old), insert.bind(account.accountId, period, "own-reserved-01", 1000, "reserved", old)]);
+    // sent before: settled at its maximum, so its retry is already processed (not ai_busy)
+    const sent = await asAnthropic(account, body, { "idempotency-key": "own-dispatched-1" });
+    expect([sent.status, await sent.json()]).toEqual([409, { error: "already_processed" }]);
+    // never sent: released by the sweep, so its retry goes
+    const unsent = await asAnthropic(account, body, { "idempotency-key": "own-reserved-01" });
+    await unsent.text();
+    expect(unsent.status).toBe(200);
   });
 
   it("Astra 6: the reservation bounds what the provider can report, so a request admitted at the edge can't settle past the guard", async () => {

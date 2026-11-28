@@ -4,8 +4,10 @@ import { sha256 } from "../crypto";
 import type { Env } from "../env";
 import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
-import { budgetOf, proFor } from "../pro";
-import { dispatch, reserve, settle, sweep, type Slot } from "./ledger";
+import { resyncStale, type SubscriptionRow } from "../billing";
+import { choosePro } from "../eligibility";
+import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
+import { reserve, settle, sweep, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
 import { ANTHROPIC_VERSION, parseRelay, type RelayRequest } from "./validate";
 
@@ -26,18 +28,41 @@ function upstreamHeaders(request: RelayRequest, key: string): Record<string, str
 }
 
 /** The relay's credential, in the header each SDK puts its key in. */
-async function requireCredential(c: Ctx, upstream: RelayUpstream): Promise<string> {
+function tokenOf(c: Ctx, upstream: RelayUpstream): string {
   const token = upstream === "anthropic" ? c.req.headers.get("x-api-key") : credential(c.req, "Bearer");
   if (!token || token.length > 512) throw new Refusal("unauthorized", 401);
-  // good only while the session that issued it is: a sign-out or an expired session ends it too
-  const row = await c.env.DB.prepare(
-    `SELECT a.account_id FROM ai_credentials a JOIN sessions s ON s.token_hash = a.session_hash
-     WHERE a.token_hash = ?1 AND a.expires_at > ?2 AND s.revoked_at IS NULL AND s.expires_at > ?2`,
-  )
-    .bind(await sha256(token), c.now)
-    .first<{ account_id: string }>();
-  if (!row) throw new Refusal("unauthorized", 401);
-  return row.account_id;
+  return token;
+}
+
+/** good only while the session that issued it is: a sign-out or an expired session ends it too */
+const LIVE_CREDENTIAL = `SELECT a.account_id FROM ai_credentials a JOIN sessions s ON s.token_hash = a.session_hash
+  WHERE a.token_hash = ?1 AND a.expires_at > ?2 AND s.revoked_at IS NULL AND s.expires_at > ?2`;
+
+/**
+ * The account behind the credential and its subscriptions, in one round trip (the owner, 2026-11-28: a person waiting
+ * on a draft mustn't wait on the relay; this was three reads, and a Creem call every 10 minutes).
+ */
+async function access(c: Ctx, token: string): Promise<{ accountId: string; subs: SubscriptionRow[] }> {
+  const hash = await sha256(token);
+  const [who, subs] = await c.env.DB.batch([
+    c.env.DB.prepare(LIVE_CREDENTIAL).bind(hash, c.now),
+    c.env.DB.prepare(`SELECT * FROM subscriptions WHERE account_id = (${LIVE_CREDENTIAL})`).bind(hash, c.now),
+  ]);
+  const accountId = (who!.results[0] as { account_id: string } | undefined)?.account_id;
+  if (!accountId) throw new Refusal("unauthorized", 401);
+  return { accountId, subs: subs!.results as SubscriptionRow[] };
+}
+
+/**
+ * Pro from the rows as stored. Creem is asked again only on the way to refusing (a renewal the rows haven't heard of yet);
+ * a stale row of an account that is Pro is read again after the answer has started, never before it.
+ */
+async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
+  const isStale = (row: SubscriptionRow) => row.source === "creem" && c.now - row.synced_at >= RESYNC_MS;
+  const best = choosePro(subs, c.now);
+  if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
+  const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
+  return fresh && { pro: fresh, resync: false };
 }
 
 /** an SDK's own retry key, reused as the ledger's request id so a retry finds its row */
@@ -59,7 +84,7 @@ const passHeaders = (upstream: Response, extra: Record<string, string> = {}) => 
  * read, and the reservation settles once. Content is never logged or stored.
  */
 export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> {
-  const accountId = await requireCredential(c, upstream);
+  const { accountId, subs } = await access(c, tokenOf(c, upstream));
   const key = keyOf(c.env, upstream);
   if (!key) {
     c.notes.push("upstream_unconfigured");
@@ -67,9 +92,11 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   }
   const request = parseRelay(upstream, await readCapped(c.req, RELAY_MAX_BODY_BYTES), c.req.headers);
   const db = c.env.DB;
-  await sweep(db, accountId, c.now);
-  const pro = await proFor(c, accountId);
-  if (!pro) throw new Refusal("not_pro", 403);
+  const now = await proNow(c, accountId, subs);
+  if (!now) throw new Refusal("not_pro", 403);
+  const { pro } = now;
+  // gone before anything was asked of it: nothing reserved, nothing charged (Codex review #3)
+  if (c.req.signal.aborted) throw new Refusal("bad_request", 400);
   // revision 10: Creem's billing period, from the subscription's own dates (a grant's: the month, plan 301)
   const budget = budgetOf(pro, c.now);
   const slot = await reserve(db, {
@@ -84,22 +111,31 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
     guardMicros: AI_GUARD_MICROS,
     now: c.now,
   });
-  return forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
+  const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
+  // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
+  // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
+  c.exec.waitUntil(sweep(db, accountId, Date.now()).catch(() => {}));
+  if (now.resync) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch(() => {}));
+  return answer;
 }
 
 async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, search: string): Promise<Response> {
   const db = c.env.DB;
   const clock = () => Date.now();
   const costOf = (usage: TokenUsage | null) => (usage ? usageMicros(request.price, usage) : null);
-  await dispatch(db, slot);
   const upstreamAbort = new AbortController();
   // the app went away (enable_request_signal): the provider's answer stops too, and the stream below settles
   const gone = () => {
     c.notes.push("client_gone");
     upstreamAbort.abort();
   };
-  if (c.req.signal.aborted) gone();
-  else c.req.signal.addEventListener("abort", gone, { once: true });
+  // gone between the reservation and the call: nothing was asked of the provider, so nothing is charged
+  if (c.req.signal.aborted) {
+    gone();
+    await settle(db, slot, 0, clock());
+    throw new Refusal("bad_request", 400);
+  }
+  c.req.signal.addEventListener("abort", gone, { once: true });
   let res: Response;
   try {
     res = await fetch(UPSTREAMS[request.upstream] + search, {
