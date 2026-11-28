@@ -1,0 +1,65 @@
+# Plan 302: Pro's server on staging
+
+## The request
+
+> can we set up a staging deployment to test that deployments work and use the testing api keys, you can also use the .env keys for the ai providers to set them up on the staging environment, if you need a url you can use `*.staging.terno.app`
+
+## What exists
+
+Plan 298's Worker (`apps/cloud`) and plan 301's admin run only locally: `configProblem` refuses any `ENVIRONMENT` but `dev`, a non-test Creem key or base URL, and a `PUBLIC_ORIGIN` off loopback. `wrangler.jsonc` has no environments, routes or real D1. Sign-in codes go to a dev-only outbox table. Plan 298's "When we deploy" checklist lists what deploying needs. Wrangler here is signed in to the Cloudflare account that serves terno.app (`apps/site` deploys there with custom domains), with Workers, routes and D1 write access.
+
+## Design
+
+### The environment
+
+- `env.staging` in `wrangler.jsonc`: Worker `terno-cloud-staging`; custom domain **`cloud.staging.terno.app`** (the app's setting is already `TERNO_CLOUD_URL`); its own D1, `terno-cloud-staging`, created once and its id written into the config; `workers_dev` and preview URLs off; Smart Placement on (checklist); Workers Logs on (the request log holds route, status, duration and fixed notes only, plan 298 §3.7).
+- **Still test mode only.** `configProblem` accepts `ENVIRONMENT=staging` with the same Creem rules as dev (a `creem_test_` key, the test API) and `PUBLIC_ORIGIN = https://<name>.staging.terno.app`. Anything else, production included, is still refused on every request. Production stays a later plan.
+- **Secrets** through `wrangler secret bulk --env staging`, from a mode-600 file written and deleted by the deploy script, never printed: Creem's test key (the file the owner gave for plan 298), the webhook signing secret (below), a staging Ed25519 signing key and its id (made for staging, not the dev one), a code HMAC secret, the admin token, and the AI keys from the repo's `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `JEV_API_KEY`). Non-secret vars (`ENVIRONMENT`, `PUBLIC_ORIGIN`, `CREEM_BASE_URL`, `CREEM_PRODUCT_ID`) live in the config.
+- The staging secrets the developer needs again (the admin token, the signing key's public half) are kept locally in `apps/cloud/.staging.json` (mode 600, gitignored). The public key is also committed as `apps/cloud/staging-public-key.json`, so a dev run can trust staging's entitlements.
+
+### Deploying
+
+`pnpm --filter @terno/cloud deploy:staging`: checks the staging config with `configProblem`; makes the staging secrets on the first run (and keeps them); applies D1 migrations `--remote --env staging`; `wrangler deploy --env staging`; then runs `smoke --origin https://cloud.staging.terno.app`. Rerunning it deploys new code with the same secrets; `--rotate` makes new ones.
+
+### Sign-in codes on staging
+
+Real mail (Cloudflare Email Service with SPF/DKIM) stays on the checklist. Staging keeps codes in the same outbox table as dev, readable only by the developer: `pnpm --filter @terno/cloud last-code -- --env staging <email>` reads the remote D1 through wrangler (the developer's Cloudflare login). `mailSinkFor` uses the outbox for `staging` too.
+
+### The admin on staging
+
+On, with the same one-time-code sign-in: `pnpm --filter @terno/cloud admin -- --env staging` makes the code from the locally kept token. Over HTTPS the cookie is also `Secure`, and the allowed origin is `PUBLIC_ORIGIN` alone. Production will put Cloudflare Access in front instead (checklist); staging holds only test-mode purchases.
+
+### Creem's webhook
+
+The owner registers `https://cloud.staging.terno.app/v1/billing/webhook` in Creem's test-mode dashboard (Developers → Webhooks) and gives its signing secret through T3's secret prompt; the deploy script stores it. Until then the webhook route refuses every delivery (signature) and reconciliation by Creem's API still works.
+
+### Using it from the app
+
+A dev run pointed at staging: `TERNO_CLOUD_URL=https://cloud.staging.terno.app TERNO_ENTITLEMENT_KEYS="$(cat apps/cloud/staging-public-key.json)" pnpm dev`. `checkoutUrlAllowed` already takes `*.terno.app` over HTTPS.
+
+## Tests
+
+- `configProblem`: staging accepted only with a test key and test API and an `https://*.staging.terno.app` origin; production, a live key, an http or other-domain origin refused (`production-boundary.test.ts`).
+- The admin's cookie is `Secure` over HTTPS and its origin is `PUBLIC_ORIGIN` alone; the outbox is the sink on staging (Miniflare with staging vars).
+- Live: the deploy, the smoke (install → checkout → Creem's hosted page), a sign-in code read back with `last-code --env staging`, a test payment, redeem, the entitlement verified with the committed public key, one relay request, the admin signed in.
+
+## Out of scope
+
+Production; Cloudflare Email Service; Cloudflare Access; rate-limit bindings; the app's release config (`release-env.mjs`).
+
+## Revisions after the Codex review
+
+Twelve points; eleven taken, one declined. These override the design above.
+
+1. `env.staging` names everything it needs: its Worker name, the pinned account, vars, D1 (`terno-cloud-staging`, created once and its id in the config), `workers_dev` and preview URLs off. Every remote command passes `--env staging`.
+2. An exact Workers Custom Domain (`cloud.staging.terno.app`, which gets its own certificate; Universal SSL stops one level down). The deploy waits for the Worker to answer over HTTPS before the smoke.
+3. Migrations `--remote --env staging`, then `migrations list` must say none is pending (a declined prompt returns normally).
+4. Secrets go up with the code in one step (`wrangler deploy --secrets-file`, a private temporary file removed after), not `secret bulk`. `.staging.json` is in `.gitignore` before it's first written.
+5. The local launcher has its own check (`devConfigProblem`: dev only), so staging's settings never start a local server. The Worker's rule takes exactly `https://<name>.staging.terno.app`, and on staging a request at any other address (a workers.dev URL) is a 404.
+6. **The admin stays off on staging.** Its sign-in was made for loopback; on a public address it needs Cloudflare Access in front (wrangler's login here has no Access permission). Codes and data are read with wrangler (`last-code --env staging`, `d1 execute --remote --env staging`).
+7. Platform logs: the Worker's own lines only (`invocation_logs: false`); invocation logs would carry URLs.
+8. Staging makes codes only for `@terno.app` and `@example.com` addresses (others get `bad_request`), and the outbox keeps nothing older than an hour, in dev too.
+9. **Declined:** "provision a separate, spend-limited key instead of the developer's". The owner asked for the `.env` keys. Exposure is bounded: only an account that paid in Creem's test mode (with `@terno.app` or `@example.com` codes) gets an AI credential, and each has the $50 guard.
+10. Without the webhook secret, staging still serves; only the webhook route answers 503 until Creem's webhook is registered and its secret deployed. The deploy says so.
+11. The deploy's smoke is `--no-wait`; the paid flow is a separate, manual run. Pointing the app at staging needs the desktop dev build (it has the checkout opener), not the web dev server.
+12. No `--rotate`: the deploy keeps staging's secrets. A new signing key means a new key id, both public keys trusted by the app before switching, and the old one retired once its entitlements expire (plan 298's checklist).

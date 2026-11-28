@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { configProblem } from "../src/config";
-import { startWorker } from "./harness";
+import { configProblem, devConfigProblem } from "../src/config";
+import { install, lastCode, startWorker } from "./harness";
 
 const good = {
   ENVIRONMENT: "dev",
@@ -28,6 +28,54 @@ describe("plan 298 §1: production stays out of reach", () => {
       { CODE_HMAC_SECRET: "short" },
     ]) {
       expect(configProblem({ ...good, ...bad })).toBeTypeOf("string");
+    }
+  });
+
+  it("plan 302: staging is test mode too, at exactly https://<name>.staging.terno.app; a local server never starts with it", () => {
+    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app" };
+    expect(configProblem(staging)).toBeNull();
+    // before Creem's webhook is registered: still serves (only the webhook route needs its secret)
+    expect(configProblem({ ...staging, CREEM_WEBHOOK_SECRET: undefined })).toBeNull();
+    expect(configProblem({ ...good, CREEM_WEBHOOK_SECRET: undefined })).toBeTypeOf("string");
+    for (const bad of [
+      { CREEM_API_KEY: "creem_live_abc" },
+      { CREEM_BASE_URL: "https://api.creem.io" },
+      { PUBLIC_ORIGIN: "https://cloud.terno.app" },
+      { PUBLIC_ORIGIN: "http://cloud.staging.terno.app" },
+      { PUBLIC_ORIGIN: "https://cloud.staging.terno.app/" },
+      { PUBLIC_ORIGIN: "https://cloud.staging.terno.app.evil.example" },
+      { PUBLIC_ORIGIN: "https://a.b.staging.terno.app" },
+      { PUBLIC_ORIGIN: "http://127.0.0.1:8789" },
+    ]) {
+      expect(configProblem({ ...staging, ...bad }), JSON.stringify(bad)).toBeTypeOf("string");
+    }
+    expect(devConfigProblem(good)).toBeNull();
+    expect(devConfigProblem(staging)).toBeTypeOf("string");
+  });
+
+  it("plan 302: on staging the Worker answers only at its own address, codes only for test addresses, and no webhook without its secret", async () => {
+    const origin = "https://cloud.staging.terno.app";
+    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "" };
+    const elsewhere = await startWorker({ vars });
+    try {
+      // a workers.dev or any other address: nothing
+      expect((await elsewhere.post("/v1/installs", {})).status).toBe(404);
+    } finally {
+      await elsewhere.dispose();
+    }
+    const h = await startWorker({ vars, base: origin });
+    try {
+      const ins = await install(h);
+      expect((await h.post("/v1/auth/code", { email: "someone@gmail.com" }, ins.auth)).status).toBe(400);
+      expect((await h.post("/v1/auth/code", { email: "pro-test@terno.app" }, ins.auth)).status).toBe(200);
+      expect(await lastCode(h, "pro-test@terno.app")).toMatch(/^\d{6}$/);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = 'someone@gmail.com'").first("n")).toBe(0);
+      const webhook = await h.fetch("/v1/billing/webhook", { method: "POST", headers: { "content-type": "application/json", "creem-signature": "x" }, body: "{}" });
+      expect([webhook.status, await webhook.json()]).toEqual([503, { error: "unavailable" }]);
+      // the admin stays off on staging
+      expect((await h.fetch("/admin")).status).toBe(404);
+    } finally {
+      await h.dispose();
     }
   });
 

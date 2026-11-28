@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { configProblem } from "../src/config.ts";
+import { devConfigProblem } from "../src/config.ts";
 import { DEFAULT_PORT, devPort, holdIpv6 } from "./dev-port.mjs";
 import { readDevVars } from "./dev-vars-file.mjs";
 import { mockSql } from "./mock-data.mjs";
@@ -22,7 +22,7 @@ if (!existsSync(varsFile)) {
   console.error("dev: apps/cloud/.dev.vars is missing. Run: pnpm --filter @terno/cloud setup:dev -- --creem-key-file <path>");
   process.exit(1);
 }
-const problem = configProblem(readDevVars(varsFile));
+const problem = devConfigProblem(readDevVars(varsFile));
 if (problem) {
   console.error(`dev: refusing to start: ${problem}`);
   process.exit(1);

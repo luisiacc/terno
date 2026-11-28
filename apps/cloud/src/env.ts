@@ -8,7 +8,8 @@ export interface Env extends CloudConfig {
   CREEM_API_KEY: string;
   CREEM_BASE_URL: string;
   CREEM_PRODUCT_ID: string;
-  CREEM_WEBHOOK_SECRET: string;
+  /** absent on staging until Creem's webhook is registered (plan 302) */
+  CREEM_WEBHOOK_SECRET?: string;
   /** Ed25519, PKCS#8 base64url */
   SIGNING_KEY: string;
   SIGNING_KEY_ID: string;

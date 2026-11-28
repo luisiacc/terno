@@ -1,5 +1,6 @@
 import { CLAIM_REDEEM_MS } from "@terno/cloud-protocol";
 import { z } from "zod";
+import { webhookSecretOf } from "./config";
 import type { Ctx } from "./context";
 import { CreemError, isTestMode, revocationOf, type CreemCheckout, type CreemSubscription } from "./creem";
 import { hmacHex, sameText } from "./crypto";
@@ -218,7 +219,10 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
 export async function webhook(c: Ctx): Promise<Response> {
   const raw = new TextDecoder().decode(await readCapped(c.req, 256 * 1024));
   const signature = (c.req.headers.get("creem-signature") ?? "").trim().toLowerCase();
-  if (!signature || !sameText(await hmacHex(c.env.CREEM_WEBHOOK_SECRET, raw), signature)) {
+  // plan 302: staging runs before Creem's webhook is registered; until its secret is set, no delivery is taken
+  const secret = webhookSecretOf(c.env);
+  if (!secret) throw new Refusal("unavailable", 503);
+  if (!signature || !sameText(await hmacHex(secret, raw), signature)) {
     c.notes.push("webhook_forged");
     throw new Refusal("unauthorized", 401);
   }
