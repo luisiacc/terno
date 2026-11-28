@@ -4,7 +4,7 @@ import type { Ctx } from "./context";
 import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
 import { json, readJson, Refusal } from "./http";
 import { codeMail, languageOf } from "./copy";
-import { mayMailCode } from "./mail";
+import { MailError, mayMailCode } from "./mail";
 
 const HOUR = 60 * 60_000;
 /** revision 4's limits: tries per code, codes per address an hour (any install), codes per install a day */
@@ -48,7 +48,14 @@ export async function sendCode(c: Ctx): Promise<Response> {
   ]);
   if (made?.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
   await db.prepare("DELETE FROM email_challenges WHERE created_at <= ?").bind(c.now - 24 * HOUR).run();
-  await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
+  try {
+    await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
+  } catch (error) {
+    // plan 302: the provider refused or failed; the app says the service is unavailable and the user can try again
+    if (!(error instanceof MailError)) throw error;
+    c.notes.push("mail_failed");
+    throw new Refusal("unavailable", 503);
+  }
   return json({ expiresAt } satisfies CodeSent);
 }
 

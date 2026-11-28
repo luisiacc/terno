@@ -3,7 +3,7 @@
  * entitlements and the AI relay. It runs only locally (`pnpm --filter @terno/cloud dev`) against Creem's test mode,
  * and refuses every request when configured otherwise.
  */
-import { aiCredential, checkoutReturn, entitlement, portal } from "./account";
+import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
 import { checkout, claimStatus, createInstall, redeem } from "./claims";
@@ -20,6 +20,7 @@ import { relay, relayRoute } from "./relay";
 type Handler = (c: Ctx) => Promise<Response>;
 
 const ROUTES: Readonly<Record<string, Handler>> = {
+  "GET /": home,
   "POST /v1/installs": createInstall,
   "POST /v1/checkout": checkout,
   "GET /v1/return": checkoutReturn,

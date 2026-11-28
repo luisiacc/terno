@@ -1,15 +1,12 @@
 import type { Env } from "./env";
+import { domainOf, emailService, MailError, TEST_DOMAIN, type MailMessage } from "./mail-send";
 
-export interface MailMessage {
-  to: string;
-  subject: string;
-  text: string;
-}
+export { MailError, mayMailCode, type MailMessage } from "./mail-send";
 
 /**
- * Revision 4: where sign-in codes go. The local environment keeps them in a dev-only table (tests and
- * `pnpm --filter @terno/cloud last-code` read it); nothing reaches the console. Sending through Cloudflare Email Service
- * belongs to the plan that deploys this Worker, as another MailSink.
+ * Revision 4: where sign-in codes go. Locally, a dev-only table (tests and `pnpm --filter @terno/cloud last-code` read
+ * it). Plan 302: on staging, Cloudflare Email Service sends them (the `EMAIL` binding), except to `@example.com`, which
+ * receives no mail and is kept in the outbox for automated runs. Nothing reaches the console either way.
  */
 export interface MailSink {
   send(message: MailMessage): Promise<void>;
@@ -31,23 +28,16 @@ export function devOutbox(db: D1Database, now: () => number): MailSink {
   };
 }
 
-/** Plan 302: staging keeps codes in the outbox too, so only test addresses may ask for one there. */
-const STAGING_DOMAINS = ["terno.app", "example.com"];
-
-/** Whether a code may be made for this address in this environment. */
-export function mayMailCode(env: Pick<Env, "ENVIRONMENT">, email: string): boolean {
-  if (env.ENVIRONMENT !== "staging") return true;
-  const domain = email.slice(email.lastIndexOf("@") + 1);
-  return STAGING_DOMAINS.includes(domain);
-}
-
-/**
- * The sink for this environment. Dev and staging keep codes in the outbox (read back with `last-code`, staging's through
- * the developer's Cloudflare login); real sending is on plan 298's deploy checklist.
- */
+/** The sink for this environment and address. */
 export function mailSinkFor(env: Env, now: () => number): MailSink {
-  if (env.ENVIRONMENT === "dev" || env.ENVIRONMENT === "staging") return devOutbox(env.DB, now);
+  const outbox = devOutbox(env.DB, now);
+  if (env.ENVIRONMENT !== "staging") return outbox;
+  const real = env.EMAIL && env.MAIL_FROM ? emailService(env.EMAIL, { email: env.MAIL_FROM, name: "Terno" }) : null;
   return {
-    send: () => Promise.reject(new Error("No mail sink outside the local environment yet")),
+    send: (message) => {
+      if (domainOf(message.to) === TEST_DOMAIN) return outbox.send(message);
+      if (!real) return Promise.reject(new MailError("E_NOT_CONFIGURED"));
+      return real.send(message);
+    },
   };
 }

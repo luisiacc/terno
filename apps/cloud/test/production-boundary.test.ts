@@ -55,7 +55,7 @@ describe("plan 298 §1: production stays out of reach", () => {
 
   it("plan 302: on staging the Worker answers only at its own address, codes only for test addresses, and no webhook without its secret", async () => {
     const origin = "https://cloud.staging.terno.app";
-    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "" };
+    const vars = { ENVIRONMENT: "staging", PUBLIC_ORIGIN: origin, CREEM_WEBHOOK_SECRET: "", SIGN_IN_ALLOW: "owner@terno.app, Other@Terno.app" };
     const elsewhere = await startWorker({ vars });
     try {
       // a workers.dev or any other address: nothing
@@ -66,10 +66,16 @@ describe("plan 298 §1: production stays out of reach", () => {
     const h = await startWorker({ vars, base: origin });
     try {
       const ins = await install(h);
+      // only test addresses (kept in the outbox) and staging's own list (real mail); nobody else
       expect((await h.post("/v1/auth/code", { email: "someone@gmail.com" }, ins.auth)).status).toBe(400);
-      expect((await h.post("/v1/auth/code", { email: "pro-test@terno.app" }, ins.auth)).status).toBe(200);
-      expect(await lastCode(h, "pro-test@terno.app")).toMatch(/^\d{6}$/);
-      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = 'someone@gmail.com'").first("n")).toBe(0);
+      expect((await h.post("/v1/auth/code", { email: "stranger@terno.app" }, ins.auth)).status).toBe(400);
+      expect((await h.post("/v1/auth/code", { email: "tester@example.com" }, ins.auth)).status).toBe(200);
+      expect(await lastCode(h, "tester@example.com")).toMatch(/^\d{6}$/);
+      // a listed address goes to Email Service, never the outbox; with no binding here, it says the service is unavailable
+      const listed = await h.post("/v1/auth/code", { email: "other@terno.app" }, ins.auth);
+      expect([listed.status, await listed.json()]).toEqual([503, { error: "unavailable" }]);
+      expect(h.logs.some((l) => (JSON.parse(l) as { notes?: string[] }).notes?.includes("mail_failed"))).toBe(true);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email != 'tester@example.com'").first("n")).toBe(0);
       const webhook = await h.fetch("/v1/billing/webhook", { method: "POST", headers: { "content-type": "application/json", "creem-signature": "x" }, body: "{}" });
       expect([webhook.status, await webhook.json()]).toEqual([503, { error: "unavailable" }]);
       // the admin stays off on staging

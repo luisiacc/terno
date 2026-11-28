@@ -18,6 +18,12 @@ export interface Env extends CloudConfig {
   ANTHROPIC_API_KEY?: string;
   OPENAI_API_KEY?: string;
   JEV_API_KEY?: string;
+  /** plan 302: Cloudflare Email Service on staging, its sender address, and the addresses that may get real mail */
+  EMAIL?: SendEmail;
+  MAIL_FROM?: string;
+  SIGN_IN_ALLOW?: string;
+  /** plan 302: which deploy is serving (shown on staging's home page) */
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
   /** plan 301: the admin page's secret for this run (32+ characters); absent, the admin doesn't exist */
   ADMIN_TOKEN?: string;
 }

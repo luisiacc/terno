@@ -13,6 +13,7 @@ export type LogNote =
   | "upstream_unconfigured"
   | "usage_missing"
   | "client_gone"
+  | "mail_failed"
   | "internal_error";
 
 export interface RequestLine {
