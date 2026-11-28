@@ -63,3 +63,13 @@ Twelve points; eleven taken, one declined. These override the design above.
 10. Without the webhook secret, staging still serves; only the webhook route answers 503 until Creem's webhook is registered and its secret deployed. The deploy says so.
 11. The deploy's smoke is `--no-wait`; the paid flow is a separate, manual run. Pointing the app at staging needs the desktop dev build (it has the checkout opener), not the web dev server.
 12. No `--rotate`: the deploy keeps staging's secrets. A new signing key means a new key id, both public keys trusted by the app before switching, and the old one retired once its entitlements expire (plan 298's checklist).
+
+## Deployed and run end to end (2026-11-28)
+
+`deploy:staging` created and migrated `terno-cloud-staging` (D1 `ab1c0dfe-…`), deployed `terno-cloud-staging` on `cloud.staging.terno.app` (custom domain, its own certificate) with its secrets (Creem's test key, staging's own signing key `staging-2026-11-28` and code secret, the `.env` AI keys, then Creem's webhook secret once the owner registered the endpoint), and its smoke made a real Creem checkout through staging.
+
+The first deploy's wait timed out although the Worker was serving: this machine's resolver held "no such name" from a lookup made before the record existed (terno.app caches that for 30 minutes). The script now asks 1.1.1.1 whether the Worker answers, then waits for the local resolver before the smoke (3d5528e58).
+
+Then, by hand, against staging with no fakes: an install and a checkout; the owner paid with Creem's test card; Creem's webhooks arrived and passed the signature (`subscription.paid`, `checkout.completed` in `webhook_events`); the claim read **paid**; a code for a `@terno.app` address, read back with `last-code --env staging`, signed in; redeemed (**redeemed**, the subscription active and linked); the entitlement verified offline with `staging-public-key.json` (`active`, renewing, period to 2026-12-28, grace to 2027-01-11); the portal answered with a creem.io URL; an AI credential, and one `claude-haiku-5-5` request through the relay answered 200 and settled at its real cost (7 micro-dollars).
+
+Not yet: a refund, a dispute, a renewal and a cancellation on staging (each now reaches staging by webhook); the desktop dev build pointed at staging; the checklist's measured time to first token through the relay.
