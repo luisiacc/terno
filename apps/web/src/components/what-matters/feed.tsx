@@ -445,7 +445,7 @@ function OpenItem({ row, thread, open, cursor }: { row: FeedRow; thread: ThreadS
   return <Item row={row} sentence={sentence} also={task?.also} meta={who} when={when.text} tone={when.tone} task={task} open={open} cursor={cursor} later={ahead} face={faceOf(thread, task, entry)} />;
 }
 
-interface ItemProps {
+export interface ItemProps {
   row: FeedRow;
   sentence: string;
   /** its related detail (a return leg, what you said you'd bring), after the sentence, quieter */
@@ -510,7 +510,7 @@ const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0
  * or focus (a ring), Later an icon in the row's end padding, kept at rest too, so nothing moves under the pointer; D, B and
  * the right-click menu as on the list.
  */
-function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
+export function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
   const textId = useId();
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,
