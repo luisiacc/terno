@@ -16,6 +16,8 @@ import type { ImapAccountConfig } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
 import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
+import { ProService } from "./cloud/pro";
+import type { TrustedKey } from "@terno/cloud-protocol";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
 import { AgentSearches } from "./agent-searches";
@@ -107,10 +109,12 @@ export interface BackendCoreOptions {
   /** plan 146: a local build: the environment's keys, for Dev mode. Never set in a packaged app or the web build. */
   devAi?: DevAiKeys;
   /**
-   * Plan 297: where Pro's checkout opens. Unset (the default, and every release build until plan 50's server exists),
-   * nothing offers Pro; a local build, a test or the rating harness sets it.
+   * Plan 298: Terno's server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with. Unset (every release
+   * build until the server is deployed), nothing offers or sells Pro and nothing is ever asked of it; a local build or
+   * a test sets them.
    */
-  proOffer?: { checkoutUrl: string };
+  cloudUrl?: string;
+  entitlementKeys?: readonly TrustedKey[];
   /** demo build: no owner identity (defaults to true with the demo provider registry) */
   demo?: boolean;
   /** backend-dev E2E only: let the demo registry's no-op verification establish an owner */
@@ -345,6 +349,8 @@ export class BackendCore {
   readonly platform: Platform;
   /** the only way out of the backend: every outbound request asks it first */
   readonly net: NetworkPolicy;
+  /** plan 298: Pro on this install (the purchase, the sign-in, the entitlement); the AI service reads it as `ProAccess` */
+  readonly pro: ProService;
   readonly aiService: AiService;
   /** plan 211: each account's two switches (Use AI, Show in What matters), which every worker asks */
   readonly gate = new AccountGate();
@@ -416,6 +422,17 @@ export class BackendCore {
     this.net = createNetworkPolicy({ siteIcons: () => readSiteIcons(this.store), lookup: options.lookup, providerChanged: () => this.cooldownChanged(), observe: options.onNet });
     // the web host POSTs through the policy (no-cors); other hosts pass theirs (Node's in backend.ts)
     this.unsubscribeTransport = options.unsubscribeTransport !== undefined ? options.unsubscribeTransport : options.host?.kind === "web" ? browserUnsubscribeTransport(this.net.fetchFor("unsubscribe")) : null;
+    this.pro = new ProService({
+      store: this.store,
+      secrets: this.secrets,
+      fetch: this.net.fetchFor("cloud"),
+      now: () => this.now(),
+      cloudUrl: options.cloudUrl,
+      entitlementKeys: options.entitlementKeys,
+      openExternal: options.openExternal,
+      emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
     this.aiService = new AiService(this, options.aiFactory ?? defaultAiFactory);
     this.categorizer = new Categorizer(this);
     this.aiAssist = new AiAssist(this);
@@ -933,6 +950,8 @@ export class BackendCore {
     this.tabs.start();
     // plan 94: what came due while Terno was closed goes now
     this.scheduled.poke();
+    // plan 298: the stored entitlement verified; Terno's server asked only for a linked account's due refresh
+    await this.pro.start().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1030,6 +1049,8 @@ export class BackendCore {
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
     // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
     if (focused) void this.photos.recheck();
+    // plan 298: a purchase being paid in the browser is asked about when Terno comes back to the front
+    if (focused) this.pro.focused();
   }
 
   /** Plan 328 revision 11: the source the profile's demo edition chose, set before start() (the desktop's demo). */
@@ -1803,6 +1824,8 @@ export class BackendCore {
   async emitOwner(): Promise<void> {
     // the person's identity is for the user's own windows, never for agents
     this.server.emit("owner", await this.store.owner.get(), { origins: ["renderer", "dev"] });
+    // plan 298 rev. 5: Pro follows the owner (a Terno account that isn't theirs stops being used)
+    await this.pro.ownerChanged().catch((error: unknown) => this.log("warn", "Pro couldn't follow the owner", error instanceof Error ? error.name : error));
   }
 
   // ───────────────────────────── owner identity ─────────────────────────────

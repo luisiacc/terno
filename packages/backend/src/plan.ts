@@ -1,12 +1,10 @@
-import { checkoutUrlAllowed, FREE_PLAN, PRO_MONTHLY, type PlanState } from "@terno/core";
+import type { PlanState } from "@terno/core";
 import type { BackendCore } from "./core";
 
 /**
- * Plan 297: this install's plan and offer, in one place. Free until plan 50's verified token exists (that token
- * replaces the plan here and nothing else); the offer is available only where a checkout is configured and allowed.
+ * Plan 297, plan 298: this install's plan and offer, in one place. Pro only by an entitlement Terno's server signed,
+ * verified here on every read; the offer only where a server is configured (`cloud/pro.ts`).
  */
-export function planState(b: Pick<BackendCore, "options">): PlanState {
-  const url = b.options.proOffer?.checkoutUrl;
-  if (!url || !checkoutUrlAllowed(url)) return FREE_PLAN;
-  return { plan: { tier: "free" }, offer: { available: true, monthly: { ...PRO_MONTHLY } } };
+export function planState(b: Pick<BackendCore, "pro">): Promise<PlanState> {
+  return b.pro.state();
 }

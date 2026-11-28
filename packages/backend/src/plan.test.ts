@@ -1,16 +1,21 @@
-/** Plan 297: Pro's offer and checkout, one rule in the backend (rev. 3, 4, 8, 9). */
+/** Plans 297 and 298: Pro's offer, its purchase on Terno's server, the sign-in that confirms it and the entitlement. */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PlanState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { RECORD_KEY, SECRET } from "./cloud/record";
+import { ProAccessError } from "./pro/types";
+import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
 
-const CHECKOUT = "https://checkout.creem.io/p/terno-pro";
+const NOW = Date.UTC(2026, 10, 28, 12);
+const DAY = 24 * 60 * 60_000;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  for (const c of cleanups.splice(0)) await c();
+  for (const c of cleanups.splice(0).reverse()) await c();
 });
 
 const registry: ProviderRegistry = {
@@ -21,30 +26,65 @@ const registry: ProviderRegistry = {
   },
 };
 
-function setup(o: { checkoutUrl?: string; devAi?: boolean; demo?: boolean; open?: boolean | "fails" } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "terno-plan-"));
+async function cloud(): Promise<FakeCloud> {
+  const fake = await startFakeCloud({ now: () => clock.now });
+  cleanups.push(() => fake.close());
+  return fake;
+}
+
+const clock = { now: NOW };
+
+function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void> } = {}) {
+  const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
-  const backend = new Backend({
+  const backend: Backend = new Backend({
     dbPath: join(dir, "u.db"),
     version: "t",
     cipher: plaintextCipher,
     providers: registry,
     autoSync: false,
     demo: o.demo,
+    now: () => clock.now,
     devAi: o.devAi ? { anthropic: "env-anthropic" } : undefined,
-    proOffer: o.checkoutUrl === undefined ? undefined : { checkoutUrl: o.checkoutUrl },
-    openExternal: o.open === false ? undefined : o.open === "fails" ? async () => { throw new Error("no browser"); } : async (url) => void opened.push(url),
+    ...(o.cloud ? { cloudUrl: o.cloud.url, entitlementKeys: o.cloud.keys } : {}),
+    openExternal:
+      o.open === false
+        ? undefined
+        : o.open === "fails"
+          ? async () => {
+              throw new Error("no browser");
+            }
+          : async (url) => {
+              await o.onOpen?.(url, backend);
+              opened.push(url);
+            },
   });
   const connect = (origin: "renderer" | "mcp") => {
     const [c, s] = createMemoryTransportPair();
     backend.connect(s, { clientId: origin, origin });
     return new RpcClient(c);
   };
-  cleanups.push(async () => {
+  const client = connect("renderer");
+  const events: PlanState[] = [];
+  client.on("plan", (s) => events.push(s));
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
     await backend.stop();
-    rmSync(dir, { recursive: true, force: true });
+  };
+  cleanups.push(async () => {
+    await stop();
+    if (!o.dir) rmSync(dir, { recursive: true, force: true });
   });
-  return { client: connect("renderer"), mcp: connect("mcp"), opened };
+  return { backend, client, mcp: connect("mcp"), opened, events, dir, stop };
+}
+
+/** a profile kept across restarts (the same database, a new backend each time) */
+function profile() {
+  const dir = mkdtempSync(join(tmpdir(), "terno-plan-"));
+  cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
 const imap = (email: string) => ({
@@ -52,48 +92,277 @@ const imap = (email: string) => ({
   displayName: "Ana",
   imap: { host: "imap.example.com", port: 993, secure: true, user: email },
   smtp: { host: "smtp.example.com", port: 465, secure: true, user: email },
-  password: "pw",
+  password: `pw-${email}`,
 });
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
+const paths = (fake: FakeCloud) => fake.calls.map((c) => c.path);
+const settle = () => new Promise((r) => setTimeout(r, 30));
+
+afterEach(() => {
+  clock.now = NOW;
+});
 
 describe("plan 297: the offer", () => {
-  it("is Free with no offer unless a checkout is configured, and an unsafe checkout counts as none", async () => {
-    expect((await setup().client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, monthly: null } });
-    expect((await setup({ checkoutUrl: "http://evil.example/pay" }).client.call("app.bootstrap", {})).plan?.offer.available).toBe(false);
-    expect((await setup({ checkoutUrl: CHECKOUT }).client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: true, monthly: { amount: 15, currency: "USD" } } });
+  it("is Free with no offer and no request when the build has no server (every release build until it's deployed)", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup();
+    await backend.start();
+    expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, monthly: null } });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    for (const method of ["plan.checkout", "plan.sendCode", "plan.portal"] as const) expect(await errorOf(client.call(method, {}))).not.toBeNull();
+    expect(await errorOf(client.call("plan.verifyCode", { code: "123456" }))).not.toBeNull();
+    await client.call("plan.claimStatus", {});
+    await client.call("plan.refresh", {});
+    await client.call("sync.focus", { focused: true });
+    await settle();
+    expect(fake.calls).toEqual([]);
   });
 
-  it("agents get no plan, and can't start a checkout", async () => {
-    const { mcp, opened } = setup({ checkoutUrl: CHECKOUT });
+  it("is offered where a server is configured, and nothing is asked of it until the user acts (plan 97, rev. 6)", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    const { plan } = await client.call("app.bootstrap", {});
+    expect(plan).toEqual({ plan: { tier: "free" }, offer: { available: true, monthly: { amount: 15, currency: "USD" } }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("sync.focus", { focused: true });
+    await client.call("plan.claimStatus", {});
+    await client.call("plan.refresh", {});
+    await settle();
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("agents get no plan, and can't start or confirm a purchase", async () => {
+    const fake = await cloud();
+    const { mcp, opened } = setup({ cloud: fake });
     expect((await mcp.call("app.bootstrap", {})).plan).toBeUndefined();
-    expect(await errorOf(mcp.call("plan.checkout", {}))).not.toBeNull();
+    for (const method of ["plan.checkout", "plan.claimStatus", "plan.sendCode", "plan.portal", "plan.refresh"] as const) expect(await errorOf(mcp.call(method, {}))).not.toBeNull();
+    expect(await errorOf(mcp.call("plan.consentAi", { consent: true }))).not.toBeNull();
     expect(opened).toEqual([]);
+    expect(fake.calls).toEqual([]);
   });
 });
 
-describe("plan 297: checkout", () => {
-  it("opens the configured checkout, before the first account too (the setup offers Pro first; plan 50 matches it later)", async () => {
-    const { client, opened } = setup({ checkoutUrl: CHECKOUT });
+describe("plan 298: checkout", () => {
+  it("registers the install, makes the purchase and keeps it before the browser opens; a second Get Pro reopens it", async () => {
+    const fake = await cloud();
+    const seenAtOpen: unknown[] = [];
+    const { client, backend, opened, events } = setup({
+      cloud: fake,
+      onOpen: async (_url, b) => void seenAtOpen.push([await b.store.settings.get(RECORD_KEY, null), await b.store.secrets.has(SECRET.claim), await b.store.secrets.has(SECRET.install)]),
+    });
     await client.call("plan.checkout", {});
-    // no address goes along in the URL (rev. 4)
-    expect(opened).toEqual([CHECKOUT]);
+    expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout"]);
+    expect(fake.calls[1]!.auth).toMatch(/^Install [\w-]+:[\w-]+$/);
+    expect(opened).toEqual([fake.checkoutUrl]);
+    // kept before it opened: the claim's id and state, its secret and the install's in the secret store
+    expect(seenAtOpen).toEqual([[expect.objectContaining({ claim: expect.objectContaining({ state: "pending", checkoutUrl: fake.checkoutUrl }) }), true, true]]);
+    expect(events.at(-1)?.purchase?.claim).toBe("pending");
+    // no address goes along (plan 297 rev. 4), and the secrets never sit in the record
+    const stored = JSON.stringify(await backend.store.settings.get(RECORD_KEY, null));
+    for (const call of fake.calls) expect(JSON.stringify(call.body)).not.toContain("@");
+    expect(stored).not.toMatch(/Secret|session/i);
+
+    await client.call("plan.checkout", {});
+    expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout"]);
+    expect(opened).toEqual([fake.checkoutUrl, fake.checkoutUrl]);
+    // a day later the pending one is stale: a new purchase
+    clock.now += 25 * 60 * 60_000;
+    await client.call("plan.checkout", {});
+    expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout", "/v1/checkout"]);
   });
 
-  it("is refused with no offer, under Dev mode's Pro AI, in a demo, and without a way to open the browser", async () => {
-    for (const o of [{}, { checkoutUrl: CHECKOUT, devAi: true }, { checkoutUrl: CHECKOUT, demo: true }, { checkoutUrl: CHECKOUT, open: false }]) {
-      const { client, opened } = setup(o);
-      await client.call("accounts.addImap", imap("ana@example.com")).catch(() => {});
+  it("is refused under Dev mode's Pro AI, in a demo, and without a way to open the browser, before any request", async () => {
+    const fake = await cloud();
+    for (const o of [{ devAi: true }, { demo: true }, { open: false }] as const) {
+      const { client, opened } = setup({ cloud: fake, ...o });
       if ("devAi" in o) await client.call("settings.update", { devAi: true });
       expect(await errorOf(client.call("plan.checkout", {})), JSON.stringify(o)).not.toBeNull();
       expect(opened).toEqual([]);
     }
+    expect(fake.calls).toEqual([]);
   });
 
-  it("says so when the browser doesn't open, instead of reporting a checkout that never showed (Codex code review #2)", async () => {
-    const { client } = setup({ checkoutUrl: CHECKOUT, open: "fails" });
-    await client.call("accounts.addImap", imap("ana@example.com"));
+  it("says so when the browser doesn't open (plan 297, the Codex code review #2)", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake, open: "fails" });
     const error = await errorOf(client.call("plan.checkout", {}));
     expect(error?.code).toBe("UNAVAILABLE");
     expect(error?.message).toContain("couldn’t open the checkout");
+  });
+
+  it("never follows a redirect (rev. 6): the request fails and nothing opens", async () => {
+    const fake = await cloud();
+    fake.redirectAll = true;
+    const { client, opened } = setup({ cloud: fake });
+    const error = await errorOf(client.call("plan.checkout", {}));
+    expect(error?.message).toContain("can’t be reached");
+    expect(paths(fake)).toEqual(["/v1/installs"]);
+    expect(opened).toEqual([]);
+  });
+});
+
+describe("plan 298: from paid to Pro", () => {
+  it("resumes after a restart between every step: paid, account, code, Pro", async () => {
+    const fake = await cloud();
+    const dir = profile();
+    let run = setup({ cloud: fake, dir });
+    await run.client.call("plan.checkout", {});
+    await run.stop();
+
+    // restarted: still pending; paid in the browser meanwhile; the window's return asks
+    run = setup({ cloud: fake, dir });
+    await run.backend.start();
+    expect((await run.client.call("app.bootstrap", {})).plan?.purchase?.claim).toBe("pending");
+    fake.pay();
+    await run.client.call("sync.focus", { focused: true });
+    await expect.poll(() => run.events.at(-1)?.purchase?.claim).toBe("paid");
+    // paid: not offered again, the purchase is confirmed instead
+    expect(await errorOf(run.client.call("plan.checkout", {}))).not.toBeNull();
+    await run.client.call("accounts.addImap", imap("Ana@Example.com"));
+    expect(await run.client.call("plan.sendCode", {})).toEqual({ email: "ana@example.com" });
+    await run.stop();
+
+    run = setup({ cloud: fake, dir });
+    await run.backend.start();
+    const state = await run.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(state.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY });
+    expect(state.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: false });
+    expect(run.events.at(-1)?.plan.tier).toBe("pro");
+    expect(run.backend.pro.isPro()).toBe(true);
+    expect(paths(fake).slice(-3)).toEqual(["/v1/auth/code/verify", "/v1/claims/redeem", "/v1/entitlement"]);
+    await run.stop();
+
+    // Pro after a restart, verified offline: nothing asked (the period isn't ending)
+    const before = fake.calls.length;
+    run = setup({ cloud: fake, dir });
+    await run.backend.start();
+    expect((await run.client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    await run.client.call("sync.focus", { focused: true });
+    await settle();
+    expect(fake.calls.length).toBe(before);
+  });
+
+  it("says what went wrong with a code, in plain words", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    expect((await errorOf(client.call("plan.verifyCode", { code: "123456" })))?.message).toContain("Send a code first");
+    await client.call("plan.sendCode", {});
+    const wrong = fake.lastCode("ana@example.com") === "000000" ? "111111" : "000000";
+    const error = await errorOf(client.call("plan.verifyCode", { code: wrong }));
+    expect(error?.message).toContain("That code isn’t right");
+    expect(error?.details).toMatchObject({ cloud: "code_invalid" });
+  });
+
+  it("restores Pro on a reinstall with a code, and says so when the account has none", async () => {
+    const fake = await cloud();
+    fake.subscription("ana@example.com", { status: "scheduled_cancel", periodEnd: NOW + 3 * DAY });
+    const { client } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(state.plan).toEqual({ tier: "pro", renews: false, periodEnd: NOW + 3 * DAY });
+
+    const other = setup({ cloud: fake });
+    await other.client.call("accounts.addImap", imap("leo@example.com"));
+    await other.client.call("plan.sendCode", {});
+    const none = await errorOf(other.client.call("plan.verifyCode", { code: fake.lastCode("leo@example.com")! }));
+    expect(none?.message).toBe("There’s no Pro subscription on leo@example.com.");
+  });
+});
+
+/** Pro on a fresh profile, by a purchase confirmed with a code */
+async function proRun(fake: FakeCloud, o: { dir?: string } = {}) {
+  const run = setup({ cloud: fake, ...o });
+  await run.backend.start();
+  await run.client.call("plan.checkout", {});
+  fake.pay();
+  const ana = await run.client.call("accounts.addImap", imap("ana@example.com"));
+  await run.client.call("plan.sendCode", {});
+  await run.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+  return { ...run, ana };
+}
+
+describe("plan 298: Pro, kept honest", () => {
+  it("verifies the entitlement on every use: a tampered or expired one is Free", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    const record = await backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {});
+    const token = String(record.entitlement);
+    await backend.store.settings.set(RECORD_KEY, { ...record, entitlement: `${token.slice(0, -4)}AAAA` });
+    expect((await client.call("app.bootstrap", {})).plan?.plan.tier).toBe("free");
+    expect(backend.pro.isPro()).toBe(false);
+    await backend.store.settings.set(RECORD_KEY, record);
+    expect((await client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    // past the grace (period end + 7 days): Free, and the token isn't trusted for AI either
+    clock.now = NOW + 38 * DAY;
+    expect(backend.pro.isPro()).toBe(false);
+    expect((await client.call("app.bootstrap", {})).plan?.plan.tier).toBe("free");
+  });
+
+  it("refreshes on a wake-up within 7 days of the period's end, at most hourly", async () => {
+    const fake = await cloud();
+    const { client } = await proRun(fake);
+    const asked = () => paths(fake).filter((p) => p === "/v1/entitlement").length;
+    const first = asked();
+    clock.now = NOW + 24 * DAY;
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(asked).toBe(first + 1);
+    await client.call("sync.focus", { focused: true });
+    await settle();
+    expect(asked()).toBe(first + 1);
+  });
+
+  it("stops when the owner changes, and asks the new owner to sign in (rev. 5)", async () => {
+    const fake = await cloud();
+    const { client, backend, events } = await proRun(fake);
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
+    await client.call("plan.consentAi", { consent: true });
+    expect(backend.pro.managedConsent()).toBe(true);
+    await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
+    await expect.poll(() => events.at(-1)?.purchase?.signInAgain).toBe(true);
+    expect(events.at(-1)?.plan.tier).toBe("free");
+    expect(backend.pro.isPro()).toBe(false);
+    expect(await backend.store.secrets.has(SECRET.session)).toBe(false);
+    await expect(backend.pro.aiCredential()).rejects.toBeInstanceOf(ProAccessError);
+    // no request for an account that isn't the owner's
+    const before = fake.calls.length;
+    clock.now = NOW + 25 * DAY;
+    await client.call("plan.refresh", {});
+    expect(fake.calls.length).toBe(before);
+  });
+
+  it("opens the portal and asks again afterwards; Terno AI waits for the user's yes and its credential is reused", async () => {
+    const fake = await cloud();
+    const { client, backend, opened } = await proRun(fake);
+    await client.call("plan.portal", {});
+    expect(opened.at(-1)).toBe(fake.portalUrl);
+    const asked = () => paths(fake).filter((p) => p === "/v1/entitlement").length;
+    const first = asked();
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(asked).toBe(first + 1);
+
+    await expect(backend.pro.aiCredential()).rejects.toMatchObject({ reason: "noConsent" });
+    let changes = 0;
+    backend.pro.onChange(() => changes++);
+    expect((await client.call("plan.consentAi", { consent: true })).purchase?.aiConsent).toBe(true);
+    expect(changes).toBe(1);
+    const a = await backend.pro.aiCredential();
+    const b = await backend.pro.aiCredential();
+    expect(b).toEqual(a);
+    expect(paths(fake).filter((p) => p === "/v1/ai/credential")).toHaveLength(1);
+    // one the relay refused is replaced, not handed back
+    const c = await backend.pro.aiCredential(undefined, a.token);
+    expect(c.token).not.toBe(a.token);
+    expect(paths(fake).filter((p) => p === "/v1/ai/credential")).toHaveLength(2);
+    expect(backend.pro.relayOrigin()).toBe(fake.url);
+    // a session the server forgot: signed out, asked to sign in again, Pro holding on its token meanwhile
+    fake.revokeSessions();
+    clock.now += 2 * 60 * 60_000;
+    await expect(backend.pro.aiCredential()).rejects.toMatchObject({ reason: "signedOut" });
+    const state = (await client.call("app.bootstrap", {})).plan;
+    expect(state?.plan.tier).toBe("pro");
+    expect(state?.purchase?.signInAgain).toBe(true);
   });
 });
