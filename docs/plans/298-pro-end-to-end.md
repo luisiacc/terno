@@ -136,8 +136,8 @@ The owner: a server we start makes sure its port is free. `scripts/dev-port.mjs`
 The owner: "take note of the things to do when we deploy". Nothing here is done yet; the Worker has only run locally.
 
 **Speed of Terno AI (the owner's concern: a person waiting on a summary or a draft must not wait on the relay)**
-- [ ] Cut the relay's request path to at most two database round trips before the provider: the credential and the account's subscriptions read in one D1 batch; the reservation written already as `dispatched` (no separate `dispatch()` write). Today it is about six sequential queries.
-- [ ] Take the stale-reservation sweep and the 10-minute Creem resync off the request path: run them after the response (`waitUntil`), and inline only when a reservation is refused (sweep, then try once more), so correctness never depends on `waitUntil` (revision 11). Today a request can wait on Creem's API every 10 minutes per account.
+- [x] Cut the relay's request path to two database round trips before the provider (done 2026-11-28, below): the credential and the account's subscriptions read in one D1 batch; the reservation written already as `dispatched` (no separate `dispatch()` write). It was about six sequential queries.
+- [x] Take the stale-reservation sweep and the 10-minute Creem resync off the request path (done 2026-11-28): they run once the provider has answered (`waitUntil`), and the sweep runs inline before any refusal, so correctness never depends on `waitUntil` (revision 11). A request no longer waits on Creem's API.
 - [ ] Turn on Smart Placement (or place the Worker by the D1 primary) so each round trip is local; consider D1 read replication for the credential and subscription reads.
 - [ ] Measure time to first token through the relay against the provider directly, on staging, from a few regions; add it as a perf gate so it can't creep back.
 - [ ] Revisit `ai_busy` near the $50 guard: a person's request can wait about 5 s twice there. Fine only if it stays that rare.
@@ -170,3 +170,15 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 
 **Operations**
 - [ ] Rate-limit bindings on installs, codes and webhooks; logs kept short with Logpush off; D1 Time Travel on; an alert on relay error rates and on accounts reaching the guard.
+
+
+## The relay's request path, made short (2026-11-28)
+
+The owner, worried that a person waiting on a summary or a draft would wait on Terno's server: "lets do that and take note of the things to do when we deploy".
+
+- **Two round trips before the provider.** One D1 batch reads the AI credential (with its session) and the account's subscriptions (`access()`); Pro is decided from those rows by plan 301's `choosePro`; one conditional insert reserves the request, written as `dispatched` (`dispatch()` is gone). It was about six sequential queries, and a call to Creem every 10 minutes per account.
+- **Maintenance after the answer.** The stale-reservation sweep and Creem's re-read of a stale row start once the provider has answered (`waitUntil`). The sweep also runs inline before any refusal, and before judging a retry of an attempt a lost Worker left, so a lost Worker never blocks a request; a failure leaves either for the next request.
+- **The one behaviour that changed:** a Pro account whose row is stale is served as stored and read again after the answer, so the first request after a cancellation Terno hasn't heard of yet can go through; the next follows Creem. With webhooks deployed, Terno hears at once. Not Pro on the stored rows, it still asks Creem before refusing (a renewal not heard of yet).
+- **A request whose client went away before it was sent** isn't charged (before, it was charged its maximum). Not testable in Miniflare; by reading.
+- Tests: Creem isn't asked before the provider answers; a stale Pro row is served, then the next request follows Creem; a refusal settles a lost Worker's reservation first and says the true reason (`ai_guard`, not `ai_busy`); a retry of its own lost attempt is judged after it's settled (`already_processed` if it was sent, sent again if not). Each fails without its fix. Worker suite: 94 tests.
+- **Codex's review** raised 7 points; 3 are fixed above (#3, #5, #6). Left, as rare or older than this change: a sign-out finishing during a request's upload still lets that request reserve (#1, the session is checked before the body is read); a reservation could be swept as lost if its upload outlasted the request deadline (#2); an admin action during an upload can pick a row that just lost its place (#4); a released id's retry and an unheard-of renewal take a few more round trips (#7, slow paths).

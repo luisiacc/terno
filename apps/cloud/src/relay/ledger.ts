@@ -34,12 +34,18 @@ const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_
 /** plan 301: what the admin added to this period's guard */
 const LIFTED = "(SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2)";
 
-export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
+/**
+ * Reserves the request's maximum, written already as `dispatched`: the relay calls the provider straight after with
+ * nothing in between that could fail without settling it, so a separate "dispatched" write would only add a round trip
+ * (the owner, 2026-11-28: a person waiting on a draft mustn't wait on the relay). Refused, it sweeps the account's stale
+ * reservations once and tries again, so what a lost Worker left never blocks a request (revision 11).
+ */
+export async function reserve(db: D1Database, r: Reservation, swept = false): Promise<Slot> {
   const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId] as const;
   const fresh = await db
     .prepare(
       `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'reserved', ?7
+       SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'dispatched', ?7
        WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
        ON CONFLICT DO NOTHING`,
     )
@@ -47,7 +53,12 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
     .run();
   const slot = { accountId: r.accountId, period: r.period, requestId: r.requestId };
   if (fresh.meta.changes === 1) return { ...slot, attempt: 1 };
-  const existing = await db.prepare("SELECT state FROM ai_ledger WHERE account_id = ? AND period = ? AND request_id = ?").bind(r.accountId, r.period, r.requestId).first<{ state: string }>();
+  const existing = await db.prepare("SELECT state, created_at FROM ai_ledger WHERE account_id = ? AND period = ? AND request_id = ?").bind(r.accountId, r.period, r.requestId).first<{ state: string; created_at: number }>();
+  // its own earlier attempt, left by a lost Worker: settled first, then judged (Codex review #5: else busy forever)
+  if (existing && !swept && (existing.state === "reserved" || existing.state === "dispatched") && existing.created_at < r.now - RELAY_DEADLINE_MS) {
+    await sweep(db, r.accountId, r.now);
+    return reserve(db, r, true);
+  }
   if (existing) {
     // the same request id again: answered and charged once already is final; still in flight, ask again shortly;
     // only a reservation released before anything was dispatched may go out again
@@ -55,7 +66,7 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
     if (existing.state !== "released") throw new Refusal("ai_busy", 429, r.now + BUSY_RETRY_MS);
     const again = await db
       .prepare(
-        `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'reserved', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
+        `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'dispatched', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
          WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
          RETURNING attempt`,
       )
@@ -65,6 +76,8 @@ export async function reserve(db: D1Database, r: Reservation): Promise<Slot> {
   }
   const eligible = await db.prepare("SELECT 1 FROM subscriptions WHERE id = ? AND account_id = ? AND eligible_until > ?").bind(r.subscriptionId, r.accountId, r.now).first();
   if (!eligible) throw new Refusal("not_pro", 403);
+  // the room may be held by reservations a lost Worker never settled: cleared, then once more
+  if (!swept && (await sweep(db, r.accountId, r.now)) > 0) return reserve(db, r, true);
   throw await guardRefusal(db, r);
 }
 
@@ -91,11 +104,6 @@ async function guardRefusal(db: D1Database, r: Reservation): Promise<Refusal> {
 const KEY = "account_id = ?1 AND period = ?2 AND request_id = ?3 AND attempt = ?4";
 const keyArgs = (s: Slot) => [s.accountId, s.period, s.requestId, s.attempt] as const;
 
-/** About to call the upstream: from here an unsettled reservation is charged in full. */
-export async function dispatch(db: D1Database, slot: Slot): Promise<void> {
-  await db.prepare(`UPDATE ai_ledger SET state = 'dispatched' WHERE ${KEY} AND state = 'reserved'`).bind(...keyArgs(slot)).run();
-}
-
 /** Settles an attempt once: `micros` is its verified cost, or null for its reserved maximum. */
 export async function settle(db: D1Database, slot: Slot, micros: number | null, now: number): Promise<void> {
   await db
@@ -107,21 +115,15 @@ export async function settle(db: D1Database, slot: Slot, micros: number | null, 
     .run();
 }
 
-/** Nothing was dispatched: the reservation goes back. */
-export async function release(db: D1Database, slot: Slot, now: number): Promise<void> {
-  await db
-    .prepare(`UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?5 WHERE ${KEY} AND state = 'reserved'`)
-    .bind(...keyArgs(slot), now)
-    .run();
-}
-
 /**
- * Revision 11: reservations older than the request deadline, left by a Worker that never settled them, settle on the
- * account's next request: dispatched ones at their maximum, undispatched ones released. No reliance on waitUntil.
+ * Revision 11: reservations older than the request deadline, left by a Worker that never settled them, settle at their
+ * maximum (`reserved` ones, from before reservations were written as dispatched, are released). It runs after each
+ * request's answer has started (waitUntil) and, before refusing one, inline (`reserve`): never on the way to the
+ * provider, and never relied on waitUntil alone. Returns how many rows it settled.
  */
-export async function sweep(db: D1Database, accountId: string, now: number): Promise<void> {
+export async function sweep(db: D1Database, accountId: string, now: number): Promise<number> {
   const cut = now - RELAY_DEADLINE_MS;
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare("UPDATE ai_ledger SET settled_micros = settled_micros + reserved_micros, reserved_micros = 0, state = 'settled', settled_at = ?3 WHERE account_id = ?1 AND state = 'dispatched' AND created_at < ?2")
       .bind(accountId, cut, now),
@@ -129,4 +131,5 @@ export async function sweep(db: D1Database, accountId: string, now: number): Pro
       .prepare("UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?3 WHERE account_id = ?1 AND state = 'reserved' AND created_at < ?2")
       .bind(accountId, cut, now),
   ]);
+  return results.reduce((n, r) => n + (r.meta.changes ?? 0), 0);
 }
