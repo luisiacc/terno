@@ -70,11 +70,13 @@ describe("Settings → Appearance, Style", () => {
 vi.mock("../first-run-preview", () => ({ FirstRunPreview: ({ mode }: { mode: string }) => <div data-testid="preview" data-mode={mode} /> }));
 vi.mock("../add-account-dialog", () => ({ AddAccountForm: () => null, EMPTY_ACCOUNT_DRAFT: {} }));
 const { FirstRun } = await import("../first-run");
+const { moveSetup } = await import("~/lib/first-run");
 const { setApp } = await import("~/state/app");
 
 describe("first run", () => {
   async function look(settings: Partial<AppSettings>) {
-    localStorage.setItem("terno:first-run", "look");
+    // the setup reads its step from its store (plan 297), filled from storage once at start
+    moveSetup("look");
     setApp({ settings: { ...SETTINGS, ...settings } as AppSettings });
     await render(<FirstRun />);
     return (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id}]`)!;

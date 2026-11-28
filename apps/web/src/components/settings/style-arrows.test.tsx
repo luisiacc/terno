@@ -34,6 +34,7 @@ vi.mock("../add-account-dialog", () => ({ AddAccountForm: () => null, EMPTY_ACCO
 
 const { AppearanceTab } = await import("./appearance-tab");
 const { FirstRun } = await import("../first-run");
+const { moveSetup } = await import("~/lib/first-run");
 const { getApp, setApp, useApp } = await import("~/state/app");
 
 const SETTINGS = {
@@ -104,7 +105,8 @@ describe("arrowing away from the chosen style and back cancels the switch", () =
   });
 
   it("in first run", async () => {
-    localStorage.setItem("terno:first-run", "look");
+    // the setup reads its step from its store (plan 297), filled from storage once at start
+    moveSetup("look");
     await render(<FirstRun />);
     await arrowAwayAndBack("first-run-design-relief", "first-run-design-luma");
   });
