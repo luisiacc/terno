@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AiError, type CompletionRequest, type ModelTransport } from "@terno/ai";
+import { AiError, newPriority, type CompletionRequest, type ModelTransport } from "@terno/ai";
 import { AiLimiter, DAILY_GUARD, DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 
 const dayKey = (ms: number) => {
@@ -103,6 +103,176 @@ describe("AiLimiter", () => {
     finishFirst();
     await Promise.all([running, background, foreground]);
     expect(order).toEqual(["first", "foreground", "background"]);
+  });
+
+  describe("plan 300: a person's request doesn't wait for background work on a local model", () => {
+    /** a local model that stops when told: each call waits for `go` (or its signal) */
+    function held() {
+      let go!: () => void;
+      const gate = new Promise<void>((r) => (go = r));
+      let calls = 0;
+      const transport: ModelTransport = {
+        complete: async (r) => {
+          calls++;
+          await new Promise<void>((resolve, reject) => {
+            if (r.signal.aborted) return reject(new AiError("stopped", "cancelled"));
+            r.signal.addEventListener("abort", () => reject(new AiError("stopped", "cancelled")), { once: true });
+            void gate.then(resolve);
+          });
+          return { text: "background", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } };
+        },
+      };
+      return { transport, go: () => go(), calls: () => calls };
+    }
+    const tick = () => new Promise((r) => setTimeout(r));
+    const quick = (name: string, order: string[]): ModelTransport => ({ complete: async () => (order.push(name), { text: name, stop: "end" }) });
+
+    it("stops the background request holding the model, runs the person's at once, then the background one again (each send counted)", async () => {
+      const h = host();
+      const limiter = new AiLimiter(h);
+      const order: string[] = [];
+      const bg = held();
+      const background = limiter.wrap(bg.transport, { task: "summary", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      // a summary asked for, ⌘J, Ask: no waiting for the background one to finish
+      await expect(limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req())).resolves.toMatchObject({ text: "person" });
+      bg.go();
+      // whoever asked for the background one sees one answer, as if nothing happened
+      await expect(background).resolves.toMatchObject({ text: "background" });
+      expect(bg.calls()).toBe(2);
+      const book = await h.store.settings.get<Record<string, Record<string, { requests: number }>>>("ai:usage", {});
+      // the daily fault guard counts what reached the model: both sends (a local model costs nothing either way)
+      expect(book[dayKey(h.clock.now)]?.summary?.requests).toBe(2);
+    });
+
+    it("Reply ready's preparation on opening (ahead) stops it too; a person's request never stops another person's", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      const bg = held();
+      const background = limiter.wrap(bg.transport, { task: "categorize", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      await limiter.wrap(quick("reply", order), { task: "reply", model: "m", local: true, foreground: false, ahead: true }).complete(req());
+      expect(order).toEqual(["reply"]);
+      bg.go();
+      await background;
+
+      const mine = held();
+      const first = limiter.wrap(mine.transport, { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      const second = limiter.wrap(quick("second", order), { task: "ask", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      expect(order).toEqual(["reply"]);
+      mine.go();
+      await Promise.all([first, second]);
+      expect(mine.calls()).toBe(1);
+      expect(order).toEqual(["reply", "second"]);
+    });
+
+    it("a background stream that has handed on text runs to its end; one stopped before it did goes again", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      let release!: () => void;
+      const hold = new Promise<void>((r) => (release = r));
+      let streams = 0;
+      const streaming: ModelTransport = {
+        complete: async () => ({ text: "", stop: "end" }),
+        async *stream(r) {
+          streams++;
+          yield { type: "text", text: "a" } as never;
+          await new Promise<void>((resolve, reject) => {
+            r.signal.addEventListener("abort", () => reject(new AiError("stopped", "cancelled")), { once: true });
+            void hold.then(resolve);
+          });
+          yield { type: "done", stop: "end" } as never;
+        },
+      };
+      const events: unknown[] = [];
+      const reading = (async () => {
+        for await (const e of limiter.wrap(streaming, { task: "digest", model: "m", local: true, foreground: false }).stream!(req())) events.push(e);
+      })();
+      await tick();
+      const person = limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      // it handed "a" on already: not stopped, the person waits for it
+      expect(order).toEqual([]);
+      release();
+      await Promise.all([reading, person]);
+      expect(streams).toBe(1);
+      expect(order).toEqual(["person"]);
+      expect(events).toHaveLength(2);
+    });
+
+    it("a background request raised by a person while it waits for the model moves up and stops the background one holding it", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      const holding = held();
+      const holder = limiter.wrap(holding.transport, { task: "categorize", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      const other = limiter.wrap(quick("other background", order), { task: "dated", model: "m", local: true, foreground: false }).complete(req());
+      await tick();
+      const priority = newPriority();
+      const raised = limiter.wrap(quick("raised summary", order), { task: "summary", model: "m", local: true, foreground: false }).complete({ ...req(), priority });
+      await tick();
+      expect(order).toEqual([]);
+      priority.promote();
+      await raised;
+      expect(order).toEqual(["raised summary"]);
+      holding.go();
+      await Promise.all([holder, other]);
+      expect(holding.calls()).toBe(2);
+    });
+
+    it("raised while it runs, it can't be stopped any more", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      const running = held();
+      const priority = newPriority();
+      const raised = limiter.wrap(running.transport, { task: "summary", model: "m", local: true, foreground: false }).complete({ ...req(), priority });
+      await tick();
+      priority.promote();
+      const person = limiter.wrap(quick("person", order), { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      expect(order).toEqual([]);
+      running.go();
+      await Promise.all([raised, person]);
+      expect(running.calls()).toBe(1);
+      expect(order).toEqual(["person"]);
+    });
+
+    it("a background request stopped and waiting again can still be cancelled by whoever asked for it", async () => {
+      const limiter = new AiLimiter(host());
+      const order: string[] = [];
+      const bg = held();
+      const blocker = held();
+      const controller = new AbortController();
+      const background = limiter.wrap(bg.transport, { task: "summary", model: "m", local: true, foreground: false }).complete(req(controller.signal));
+      await tick();
+      // a person's long request takes the model; the background one waits again behind it
+      const person = limiter.wrap(blocker.transport, { task: "writing", model: "m", local: true, foreground: true }).complete(req());
+      await tick();
+      controller.abort();
+      await expect(background).rejects.toBeTruthy();
+      blocker.go();
+      await person;
+      expect(bg.calls()).toBe(1);
+      void order;
+    });
+  });
+
+  it("plan 300: background work waiting for its share of the minute goes at once when a person raises it", async () => {
+    const h = host();
+    const limiter = new AiLimiter(h);
+    const summary = limiter.wrap(free, { task: "summary", model: "gpt-6-luna", local: false, foreground: false });
+    for (let i = 0; i < 20; i++) await summary.complete(req());
+    const priority = newPriority();
+    let done = false;
+    const waiting = summary.complete({ ...req(), priority }).then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(done).toBe(false);
+    // the clock hasn't moved: only the person's ask lets it go
+    priority.promote();
+    await waiting;
+    expect(done).toBe(true);
   });
 
   it("drops a waiter whose request was cancelled, and the queue moves on", async () => {

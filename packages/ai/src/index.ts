@@ -19,6 +19,7 @@ export * from "./fake";
 export * from "./openai-chat";
 export * from "./jev";
 export * from "./relay";
+export { newPriority } from "./priority";
 export * from "./prices";
 export * from "./spend";
 export * from "./stream";

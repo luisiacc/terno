@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseModelJson } from "./json";
 import { L } from "@terno/i18n";
-import { AiError, type ChatMsg, type Effort, type ModelTransport, type OutputMode, type PromptBlock, type PromptText } from "./types";
+import { AiError, type ChatMsg, type Effort, type ModelTransport, type OutputMode, type PromptBlock, type PromptText, type RequestPriority } from "./types";
 
 export type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -37,6 +37,8 @@ export interface LadderOptions {
   signal: AbortSignal;
   /** the server rejected a mode: remember the weaker one for this session (and persist it) */
   onDowngrade?: (output: OutputMode) => void;
+  /** plan 300: carried on every request of the ladder, repairs included */
+  priority?: RequestPriority;
 }
 
 const REPAIR_ERROR_CHARS = 400;
@@ -89,6 +91,7 @@ export async function runStructured<W, T>(transport: ModelTransport, task: Struc
         schema: { name: task.schema.name, zod: task.schema.zod },
         maxTokens: task.maxTokens,
         signal: options.signal,
+        ...(options.priority ? { priority: options.priority } : {}),
         ...(task.effort ? { effort: task.effort } : {}),
         ...(task.reasoningEffort ? { reasoningEffort: task.reasoningEffort } : {}),
         ...(task.verbosity ? { verbosity: task.verbosity } : {}),
