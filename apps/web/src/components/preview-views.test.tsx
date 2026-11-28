@@ -3,7 +3,7 @@
  * Plan 297: the props-only views the setup step draws its examples with. Each renders from its props alone, the stores
  * left empty, and asks the backend nothing.
  */
-import type { FollowupRow, MessageDetail } from "@terno/core";
+import type { FollowupRow, MessageDetail, ThreadSummary } from "@terno/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +20,7 @@ const { Heading: PeopleHeading, PersonRow } = await import("./people/people-list
 const { SummaryCardView } = await import("./thread-summary");
 const { ReplyReadyView } = await import("./reply-ready");
 const { FollowupCardView } = await import("./thread-followups");
+const { ThreadRowView } = await import("./thread-row");
 const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
@@ -128,7 +129,7 @@ describe("the Reply ready card", () => {
   });
 });
 
-describe("the follow-up card", () => {
+describe("the follow-up card and a row's owed line", () => {
   const DAY = 24 * HOUR;
   const row = {
     id: -5, threadId: -5, messageId: -51, rfcMessageId: null, item: 0, kind: "theirs", text: "send the signed quote", quote: null, personName: "Jonas Weber", personEmail: "jonas@example.com",
@@ -144,5 +145,19 @@ describe("the follow-up card", () => {
     expect(host.querySelector("[data-testid=followup-done]")).not.toBeNull();
     expect(host.querySelector("[data-testid=followup-nudge]")).not.toBeNull();
     expect(host.querySelector("[data-testid=followup-dismiss]")!.textContent).toBe("Not a promise");
+  });
+
+  it("a row says who owes it and what, in place of the sender and the preview", async () => {
+    const thread: ThreadSummary = { id: -6, accountId: 1, subject: "Quote for the kitchen", snippet: "Thanks, see you then", lastDate: Date.now() - 6 * DAY, fromName: "Ana Ruiz", fromEmail: "ana@example.com", messageCount: 2, unread: false, starred: false, hasAttachments: false, categoryIds: [] };
+    await draw(
+      <ThreadRowView
+        thread={thread} top={0} height={72} compact={false} wide={false} icons={false} layout="avatar" review={null} reminderTop={false} selected={false} checked={false} inSelection={false}
+        account={undefined} categories={[]} hasDraft={false} code={null} reminder={undefined} remindersList={false} interactive={false}
+        owed={{ line: "Jonas promised to send the signed quote", dueAt: null, dayOnly: true, noDay: true, quietLine: false, said: null }} debtor={{ name: "Jonas Weber", email: "jonas@example.com" }}
+      />,
+    );
+    expect(host.querySelector("[data-testid=row-from]")!.textContent).toBe("Jonas Weber");
+    expect(host.querySelector("[data-testid=row-snippet]")!.textContent).toBe("Jonas promised to send the signed quote");
+    expect(host.querySelector("[data-testid=row-date]")!.textContent).toBe("");
   });
 });
