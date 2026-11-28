@@ -101,3 +101,39 @@ The owner, after the first five mockups:
 2. **The sidebar box is variant B:** "Who's still waiting on you?", one line on what Pro keeps track of, and **Get Pro · $15 a month** (the price in the action, so nothing surprises).
 3. **"Cancel anytime" is true** and stays in the copy under Get Pro and in My Account.
 4. **Plan 50's server comes next**, so revision 3's gate opens once checkout and the entitlement are real.
+
+## The setup step, as built (2026-11-27, after round two)
+
+The owner:
+
+> ok i like A, we also need to add the 'ask ai' that's really cool and solve a pain point of searching stuff in the email, we need a good example for it too.
+>
+> now, the examples need to use our ui and look like our ui, i saw there was some padding lacking on some of the examples cards
+
+**Layout: round two's concept A, with six pains.** The left column lists six rows, each a pain in bold and its fix under it, as a radio group (arrow keys move, the chosen one is pressed). The right pane shows the chosen feature large: a label, a headline that says the pain, one line, then the feature drawn by **Terno's own components** with sample data, and two or three short notes beside it. It opens on the first row; nothing advances by itself. Under the rows: **Get Pro · $15 a month**, "No trial. You pay today, in your browser. Cancel anytime.", the Free-with-your-own-key line and the privacy line. Footer: **Continue with Free** where Continue sat (Skip setup and Back don't show on this step, rev. 2).
+
+| # | Pain (bold) | Fix | Drawn with |
+|---|---|---|---|
+| 1 | 41 emails arrived. Which ones need you? | What matters lists only those, most urgent first. | What matters' `Item` and `Heading` |
+| 2 | Someone has waited five days for you. | People shows who's waiting, longest first. | People's `PersonRow` and `Heading` |
+| 3 | 24 messages to read before you can act. | A summary says where it stands and what's yours. | the summary card |
+| 4 | Every reply starts from a blank page. | Reply ready has a draft waiting, in your voice. | the Reply ready card |
+| 5 | Promises get made, then forgotten. | Follow-ups keep yours and theirs until they're done. | the follow-up cards and rows |
+| 6 | It's in your email somewhere. | Ask your mail finds it and answers, with the emails it came from. | Ask's `AnswerText` and the question field's look |
+
+**Ask's example.** Pain: "You know it's in your email. Search finds 30 messages and you still add it up." Question: "How much did we pay Lumio Energy last winter?" Answer: "€612.40 from December to February: €198.10 in December [1], €221.80 in January [2] and €192.50 in February [3]." The three citations are Lumio's statements, each opening its message in the real app. It shows what search can't: an answer put together from several emails.
+
+**The sample mailbox** is round two's cast (`first-run-sample.ts` grows a `proSample()`): Wednesday 25 November; Maya's dinner, Northwind's flight, Daniel's launch date, Ana's photos, Leo's invite, the 24-message Halden renewal with its summary and Tom's question, Sara's VAT receipts (5 days), Lumio's missed €184.20, Jonas's overdue quote, Elif's silence, and Lumio's three winter statements for Ask. Every string goes through the catalog (`firstRun.pro.*`, en and es); dates are relative to now, so the example always reads as this week.
+
+### The refactor it needs
+
+Drawing these with the real components, with sample data and no store, RPC or timers, needs props-only views, the way plan 98 split `ThreadRow` into `ThreadRowView`. Today only People's row and Ask's answer can do that as they are. The splits, each leaving the live component's behaviour and render counts unchanged:
+
+1. **What matters:** export `Item`, `Heading` and `HeadingCount` from `what-matters/feed.tsx`; `Item` takes the design's face choice and `Heading` its title class as props instead of reading the window's appearance (the preview draws in the style being picked).
+2. **People:** export `PersonRow` and `Heading` from `people/people-list.tsx` (already props-only).
+3. **Summary card:** `SummaryCardView({ summary, messages, open, mine })` out of `thread-summary.tsx`'s `Ready`; `Ready` keeps its stores and passes them in.
+4. **Reply ready:** `ReplyReadyView({ shown, everyone, toAll })` out of `reply-ready.tsx`; `ReplyReady` keeps its stores.
+5. **Follow-ups:** `FollowupCardView` out of `thread-followups.tsx`'s `Line`; and `ThreadRowView` takes its owed/debtor line as props (`ThreadRow` computes them, lifting `useOwed`/`useDebtor` out of the view), which also makes plan 98's preview truly store-free.
+6. **Ask:** `AnswerText` and the source rows take `visited`/`views` as props (the live ones read them from the store); the question field is a static copy of `CommandInput`'s markup, since cmdk's input can't live outside a command root.
+
+The preview pane stays `inert` and `aria-hidden`, with negative ids (0 is the digest's), no sender icons, and the design and palette being shown passed in. Each view gets a test that it renders from props alone, and the existing render-count gates (`pnpm test:ui-perf`) hold for the live components.
