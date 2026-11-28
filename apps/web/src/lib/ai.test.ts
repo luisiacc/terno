@@ -44,6 +44,21 @@ describe("what the AI features offer (plan 147)", () => {
     for (const offered of writing) expect(offered({ devAi: null, settings: settings(set({ keys: { openai } })) })).toBe(false);
   });
 
+  it("plan 298: Terno AI, by the backend's readiness: on or paused shows them with nothing set up (a local build's switch off too); before the yes, none", () => {
+    const devAi = { anthropic: true, openai: true, jev: true };
+    const managed = (state: "on" | "paused" | "needsConsent") => settings(set({ managed: { state, pausedUntil: state === "paused" ? 1 : null } }));
+    for (const offered of every) {
+      for (const state of ["on", "paused"] as const) {
+        expect(offered({ devAi: null, settings: managed(state) }), state).toBe(true);
+        expect(offered({ devAi, settings: managed(state) }), state).toBe(true);
+      }
+    }
+    for (const offered of writing) expect(offered({ devAi: null, settings: managed("needsConsent") })).toBe(false);
+    // where it goes, said by the provider's name: never an endpoint saved here
+    const kept = set({ provider: "anthropic", baseURL: "https://relay.example.com", managed: { state: "on", pausedUntil: null } });
+    expect(mailDestinations(kept)).toEqual(["Claude (Anthropic)", "OpenAI", "JEV"]);
+  });
+
   it("each feature's own switch still holds", () => {
     expect(askOffered({ devAi: null, settings: settings(ownKey, { ask: { enabled: false } as AppSettings["ask"] }) })).toBe(false);
     expect(followupsOffered({ devAi: null, settings: settings(ownKey, { followups: { enabled: false } as AppSettings["followups"] }) })).toBe(false);

@@ -191,6 +191,8 @@ export async function boot(): Promise<void> {
     void loadForwards().catch((error) => console.warn("[forwards] could not load", error));
     shareLocale();
     client.on("owner", (owner) => setApp({ owner }));
+    // plan 298: Terno AI started, ended, got its yes or paused: the gates read the backend's AI settings as they now are
+    client.on("aiSettings", ({ ai }) => setApp((state) => (state.settings ? { settings: { ...state.settings, ai } } : {})));
     // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
     // deleted (plan 299) leaves where this window holds it unchanged
     client.on("drafts", ({ removed }) => {

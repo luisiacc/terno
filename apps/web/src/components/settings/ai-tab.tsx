@@ -11,7 +11,7 @@ import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { CircleAlert, CircleCheck, RefreshCw } from "@terno/ui/icons";
-import { refText, t } from "@terno/i18n";
+import { localeTag, refText, t } from "@terno/i18n";
 import { useEffect, useRef, useState } from "react";
 import { snack } from "~/lib/snack";
 import {
@@ -141,6 +141,38 @@ const withKeeps = (ai: AiSettings): string => {
   return keeps ? `${disclosureLine(ai)} ${keeps}` : disclosureLine(ai);
 };
 
+const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
+
+/**
+ * Plan 298 (revision 8): Settings → AI under Pro. Terno AI runs every feature, so there's no provider, key, model or
+ * monthly ceiling to set: what's saved waits, untouched, for when Pro ends. Before the user's yes, the way to give it
+ * (the card that says what each feature sends, in My Account); while the guard's pause lasts, until when.
+ */
+function ManagedGroup({ ai }: { ai: AiSettings }) {
+  const managed = ai.managed!;
+  if (managed.state === "needsConsent") {
+    return (
+      <SettingsGroup testId="ai-managed">
+        <SettingsRow find={false} label={t("ai.managed.consent")} hint={t("ai.managed.consent.hint")} testId="ai-managed-consent">
+          {() => (
+            <Button variant="outline" size="sm" data-testid="ai-managed-consent-open" onClick={() => openSettingsTab("account")}>
+              {t("ai.managed.consent.open")}
+            </Button>
+          )}
+        </SettingsRow>
+      </SettingsGroup>
+    );
+  }
+  return (
+    <SettingsGroup testId="ai-managed" footer={<PrivacyNote testId="ai-privacy" title={t("ai.privacy")}>{withKeeps(ai)}</PrivacyNote>}>
+      <SettingsRow find={false} label={t("ai.managed.note")} hint={t("ai.managed.hint")} testId="ai-managed-note">
+        {() => null}
+      </SettingsRow>
+      {managed.state === "paused" && managed.pausedUntil !== null && <SettingsNote testId="ai-managed-paused">{t("errors.ai.managed.paused", { date: longDate(managed.pausedUntil) })}</SettingsNote>}
+    </SettingsGroup>
+  );
+}
+
 export function AiTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const { ai } = settings;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -179,7 +211,9 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
   // ── model discovery: when the tab opens and whenever provider or endpoint change (debounced)
   const [discovery, setDiscovery] = useState<Discovery>({ state: "idle" });
   const discoverySeq = useRef(0);
-  const canDiscover = !ai.fromEnv && showsModel && (!needsKey || (ai.hasKey && ai.keyConfirmed));
+  // plan 298: under Pro nothing lists models (the backend refuses it too)
+  const managed = (ai.managed?.state ?? "off") !== "off";
+  const canDiscover = !ai.fromEnv && !managed && showsModel && (!needsKey || (ai.hasKey && ai.keyConfirmed));
   const discover = async () => {
     const seq = ++discoverySeq.current;
     setDiscovery({ state: "loading" });
@@ -263,16 +297,30 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
   useEffect(() => () => useAiDraftUi.setState({ stylePage: false }), []);
   if (stylePage) return <WritingStyle />;
 
-  const features = (
+  const groups = (
     <>
       <DraftingGroup settings={settings} update={update} />
       <SummariesGroup settings={settings} update={update} />
       <AskGroup settings={settings} update={update} />
       <FollowupsGroup settings={settings} update={update} />
       <CategorizingGroup settings={settings} />
+    </>
+  );
+  const features = (
+    <>
+      {groups}
       <AiUseGroup settings={settings} update={update} />
     </>
   );
+  // plan 298: the features stay; the spend and its ceiling are the user's own keys', not Terno AI's
+  if (managed) {
+    return (
+      <div data-testid="ai-tab">
+        <ManagedGroup ai={ai} />
+        {groups}
+      </div>
+    );
+  }
   // plan 146: what's below would write settings the overlay hides, and look stuck
   if (ai.fromEnv) {
     return (
