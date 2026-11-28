@@ -18,6 +18,7 @@ import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, DESKTOP_
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
+import { AgentSearches } from "./agent-searches";
 import { AGENT_ARRIVALS_MAX, AgentMailWaits, AgentWaitBusyError, type AgentWaitMatch, type AgentWaitResult } from "./agent-mail-waits";
 import { AiAssist } from "./ai-assist";
 import { upgradeChecks } from "./account-checks";
@@ -324,6 +325,8 @@ export class BackendCore {
   readonly peopleSeq = new Map<string, number>();
   /** each client's search in flight: a newer one aborts it (slow paths stop early) */
   readonly searchAborts = new Map<string, AbortController>();
+  /** plan 299: agents' searches, side by side, a few at once per session */
+  readonly agentSearches = new AgentSearches();
   /** the excerpts being read for each client: its next ask replaces them (plan 158) */
   readonly excerptAborts = new Map<string, AbortController>();
   readonly abort = new AbortController();
@@ -641,6 +644,7 @@ export class BackendCore {
         this.replies.disconnected(ctx.clientId);
         this.quickChecks.disconnected(ctx.clientId);
         this.agentWaits.disconnected(ctx.clientId);
+        this.agentSearches.disconnected(ctx.clientId);
       },
     });
   }

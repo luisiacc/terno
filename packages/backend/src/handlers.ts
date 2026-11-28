@@ -1,6 +1,6 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
-import { RpcError, type Draft, type DraftAddress, type Handlers } from "@terno/core/rpc";
+import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf } from "@terno/core/rpc";
 import { hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
@@ -90,6 +90,32 @@ const PUT_AWAY_SEEN = "putAway.seen";
 
 export function createHandlers(b: Backend): Handlers {
   const store = b.store;
+  /** One search, its query read with the quick filter, stopped by `abort` on the slow paths that honour it. */
+  const searchThreads = async ({ unreadOnly, filter: asked, ...p }: ParsedParamsOf<"threads.search">, ctx: CallContext, abort: AbortController) => {
+    const started = performance.now();
+    // the quick filter is part of the query (cursors and the instant engine see one query); asking for its opposite too matches nothing
+    const filter = listFilterOf({ filter: asked, unreadOnly });
+    const { query, threadFilter } = filter ? searchWithFilter(p.query, filter, b.now()) : { query: p.query, threadFilter: undefined };
+    if (query === null) return { items: [], nextCursor: null, strategy: "none", tookMs: performance.now() - started, complete: true };
+    try {
+      // attachments, people, waiting are the conversation's: the engine keeps those threads before paging
+      // plan 185 (the owner's call): an agent's search leaves Spam and Trash out unless it names them (in:spam, in:trash)
+      const page = await store.threads.searchText({ ...p, query, threadFilter, ...(ctx.origin === "mcp" ? { place: "all" as const } : {}), now: b.now(), signal: abort.signal });
+      return {
+        items: page.items,
+        nextCursor: page.nextCursor,
+        strategy: page.strategy,
+        tookMs: performance.now() - started,
+        // what the user sees: every stored body is searchable and the answer is exact
+        complete: page.complete && page.pendingBodies === 0,
+      };
+    } catch (error) {
+      // the renderer refetches from the top and reconciles its window (live-list policy)
+      if (error instanceof StaleCursorError) throw new RpcError("STALE", error.message, { reason: error.reason });
+      if (error instanceof SearchCancelledError) throw new RpcError("CANCELLED", error.message);
+      throw error;
+    }
+  };
   const storage = new StorageMaintenance(b);
   const folderExports = new FolderExports(b);
   let attachmentCalls = 0;
@@ -509,39 +535,21 @@ export function createHandlers(b: Backend): Handlers {
     // the Waiting filter reads its window from the backend's clock
     "threads.list": async (p) => { await checkTab(b, p); return store.threads.list({ ...p, now: b.now() }); },
 
-    "threads.search": async ({ unreadOnly, filter: asked, ...p }, ctx) => {
+    "threads.search": async (params, ctx) => {
+      // plan 299: an agent's searches run side by side (each answered), at most a few at once per session
+      if (ctx.origin === "mcp") return b.agentSearches.run(ctx.clientId, () => searchThreads(params, ctx, new AbortController()));
       // Latest-wins per client: a query superseded while queued is not executed.
       const seq = (b.searchSeq.get(ctx.clientId) ?? 0) + 1;
       b.searchSeq.set(ctx.clientId, seq);
       await b.platform.yield();
       // i18n-ignore: never shown; the list drops CANCELLED (state/list.ts)
       if (b.searchSeq.get(ctx.clientId) !== seq) throw new RpcError("CANCELLED", "Superseded by a newer search");
-      const started = performance.now();
       // this query supersedes the one still running, whatever it turns out to be
       b.searchAborts.get(ctx.clientId)?.abort();
-      // the quick filter is part of the query (cursors and the instant engine see one query); asking for its opposite too matches nothing
-      const filter = listFilterOf({ filter: asked, unreadOnly });
-      const { query, threadFilter } = filter ? searchWithFilter(p.query, filter, b.now()) : { query: p.query, threadFilter: undefined };
-      if (query === null) return { items: [], nextCursor: null, strategy: "none", tookMs: performance.now() - started, complete: true };
       const abort = new AbortController();
       b.searchAborts.set(ctx.clientId, abort);
       try {
-        // attachments, people, waiting are the conversation's: the engine keeps those threads before paging
-        // plan 185 (the owner's call): an agent's search leaves Spam and Trash out unless it names them (in:spam, in:trash)
-        const page = await store.threads.searchText({ ...p, query, threadFilter, ...(ctx.origin === "mcp" ? { place: "all" as const } : {}), now: b.now(), signal: abort.signal });
-        return {
-          items: page.items,
-          nextCursor: page.nextCursor,
-          strategy: page.strategy,
-          tookMs: performance.now() - started,
-          // what the user sees: every stored body is searchable and the answer is exact
-          complete: page.complete && page.pendingBodies === 0,
-        };
-      } catch (error) {
-        // the renderer refetches from the top and reconciles its window (live-list policy)
-        if (error instanceof StaleCursorError) throw new RpcError("STALE", error.message, { reason: error.reason });
-        if (error instanceof SearchCancelledError) throw new RpcError("CANCELLED", error.message);
-        throw error;
+        return await searchThreads(params, ctx, abort);
       } finally {
         if (b.searchAborts.get(ctx.clientId) === abort) b.searchAborts.delete(ctx.clientId);
       }

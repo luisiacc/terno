@@ -105,6 +105,15 @@ describe("plan 183: the setting", () => {
 });
 
 describe("plan 183: the gate", () => {
+  it("plan 299: an agent's searches asked at once are all answered; the search box's still supersede each other", async () => {
+    const { client, agent } = await setup();
+    const answers = await Promise.allSettled(["a", "b", "c", "d", "e", "f"].map((query) => agent.call("threads.search", { query })));
+    expect(answers.map((a) => a.status)).toEqual(Array(6).fill("fulfilled"));
+    const typed = await Promise.allSettled(["a", "ab"].map((query) => client.call("threads.search", { query })));
+    expect(typed[0]).toMatchObject({ status: "rejected", reason: { code: "CANCELLED" } });
+    expect(typed[1]!.status).toBe("fulfilled");
+  });
+
   it("refuses everything while agents are off, saying where to turn them on", async () => {
     const { agent, set } = await setup();
     await set({ enabled: false });
