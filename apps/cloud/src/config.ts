@@ -1,6 +1,7 @@
 /**
- * Plan 298 §1: this Worker runs only locally while it's built, against Creem's test mode. Plain TypeScript with no
- * imports, so `scripts/dev.mjs` checks the same rule before starting wrangler.
+ * Plan 298 §1, plan 302: this Worker runs locally (`dev`) or on staging (`staging`), and in both only against Creem's
+ * test mode. Production isn't an environment yet: every request is refused when configured for it. Plain TypeScript
+ * with no imports, so the scripts check the same rules before starting or deploying.
  */
 
 /** Creem's test-mode API: the only billing server this build may reach. */
@@ -18,15 +19,21 @@ export interface CloudConfig {
   CODE_HMAC_SECRET?: string;
 }
 
+/** plan 302: staging's address, exactly `https://<name>.staging.terno.app` */
+const STAGING_ORIGIN = /^https:\/\/[a-z0-9-]+\.staging\.terno\.app$/;
+
 /** What's wrong with the configuration, in words for the developer (never a value), or null when it may run. */
 export function configProblem(env: CloudConfig): string | null {
-  if (env.ENVIRONMENT !== "dev") return "ENVIRONMENT must be dev: this Worker has no other environment yet";
+  const staging = env.ENVIRONMENT === "staging";
+  if (env.ENVIRONMENT !== "dev" && !staging) return "ENVIRONMENT must be dev or staging: there's no production environment yet";
   if (!env.CREEM_API_KEY?.startsWith("creem_test_")) return "CREEM_API_KEY must be a Creem test key (creem_test_…)";
   if (env.CREEM_BASE_URL !== CREEM_TEST_BASE) return `CREEM_BASE_URL must be ${CREEM_TEST_BASE}`;
   if (!env.CREEM_PRODUCT_ID?.startsWith("prod_")) return "CREEM_PRODUCT_ID is missing";
-  if (!env.CREEM_WEBHOOK_SECRET || env.CREEM_WEBHOOK_SECRET.length < 16) return "CREEM_WEBHOOK_SECRET is missing";
+  // plan 302 revision 10: staging runs before Creem's webhook is registered; only the webhook route needs its secret
+  if (!staging && (!env.CREEM_WEBHOOK_SECRET || env.CREEM_WEBHOOK_SECRET.length < 16)) return "CREEM_WEBHOOK_SECRET is missing";
   if (!env.SIGNING_KEY || !env.SIGNING_KEY_ID) return "SIGNING_KEY and SIGNING_KEY_ID are missing (pnpm --filter @terno/cloud setup:dev)";
   if (!env.CODE_HMAC_SECRET || env.CODE_HMAC_SECRET.length < 32) return "CODE_HMAC_SECRET is missing";
+  if (staging) return STAGING_ORIGIN.test(env.PUBLIC_ORIGIN ?? "") ? null : "PUBLIC_ORIGIN must be https://<name>.staging.terno.app on staging";
   let origin: URL;
   try {
     origin = new URL(env.PUBLIC_ORIGIN ?? "");
@@ -36,3 +43,13 @@ export function configProblem(env: CloudConfig): string | null {
   if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) return "PUBLIC_ORIGIN must be on loopback while this runs locally";
   return null;
 }
+
+/** Plan 302 revision 5: the local launcher's own check, so staging's settings never start a local server. */
+export function devConfigProblem(env: CloudConfig): string | null {
+  if (env.ENVIRONMENT !== "dev") return "ENVIRONMENT must be dev for a local server";
+  return configProblem(env);
+}
+
+/** The webhook's secret, when Creem's webhook is registered: 16 characters or more. */
+export const webhookSecretOf = (env: CloudConfig): string | null =>
+  env.CREEM_WEBHOOK_SECRET && env.CREEM_WEBHOOK_SECRET.length >= 16 ? env.CREEM_WEBHOOK_SECRET : null;

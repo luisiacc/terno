@@ -52,7 +52,7 @@ function migration(): string[] {
     .flatMap((f) => statements(readFileSync(new URL(f, dir), "utf8")));
 }
 
-export async function startWorker(o: { vars?: Record<string, string> } = {}): Promise<Harness> {
+export async function startWorker(o: { vars?: Record<string, string>; base?: string } = {}): Promise<Harness> {
   const creem = new FakeCreem(API_KEY, PRODUCT);
   const logs: string[] = [];
   const upstreamCalls: UpstreamCall[] = [];
@@ -98,7 +98,9 @@ export async function startWorker(o: { vars?: Record<string, string> } = {}): Pr
   const origin = (await mf.ready).origin;
   const db = await mf.getD1Database("DB");
   await db.batch(migration().map((s) => db.prepare(s)));
-  const fetch = (path: string, init?: RequestInit) => mf.dispatchFetch(`http://127.0.0.1:8789${path}`, init as never) as unknown as Promise<Response>;
+  // the address requests are made at (staging answers only at its own, plan 302)
+  const base = o.base ?? "http://127.0.0.1:8789";
+  const fetch = (path: string, init?: RequestInit) => mf.dispatchFetch(`${base}${path}`, init as never) as unknown as Promise<Response>;
   return {
     origin,
     fetch,

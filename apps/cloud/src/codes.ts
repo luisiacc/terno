@@ -4,6 +4,7 @@ import type { Ctx } from "./context";
 import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
 import { json, readJson, Refusal } from "./http";
 import { codeMail, languageOf } from "./copy";
+import { mayMailCode } from "./mail";
 
 const HOUR = 60 * 60_000;
 /** revision 4's limits: tries per code, codes per address an hour (any install), codes per install a day */
@@ -29,6 +30,7 @@ async function retryAt(c: Ctx, email: string, installId: string): Promise<number
 export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email } = await readJson(c.req, codeRequest);
+  if (!mayMailCode(c.env, email)) throw new Refusal("bad_request", 400);
   const db = c.env.DB;
   const code = sixDigits();
   const id = randomId("chl");

@@ -49,6 +49,8 @@ export default {
     try {
       // plan 301: with the admin off, its paths don't exist, whatever else is wrong
       if (adminPath && !adminEnabled(env)) throw new Refusal("not_found", 404);
+      // plan 302: staging answers only at its own address (never a workers.dev or preview URL)
+      if (env.ENVIRONMENT === "staging" && url.origin !== env.PUBLIC_ORIGIN) throw new Refusal("not_found", 404);
       if (configProblem(env)) {
         c.notes.push("config_refused");
         throw new Refusal("unavailable", 503);

@@ -15,23 +15,38 @@ export interface MailSink {
   send(message: MailMessage): Promise<void>;
 }
 
-/** the dev outbox keeps this many messages */
+/** the dev outbox keeps this many messages, none older than an hour (plan 302 revision 8: codes last 10 minutes) */
 const OUTBOX_KEEP = 200;
+const OUTBOX_MAX_AGE_MS = 60 * 60_000;
 
 export function devOutbox(db: D1Database, now: () => number): MailSink {
   return {
     async send({ to, subject, text }) {
+      const at = now();
       await db.batch([
-        db.prepare("INSERT INTO dev_outbox (to_email, subject, body, created_at) VALUES (?, ?, ?, ?)").bind(to, subject, text, now()),
-        db.prepare("DELETE FROM dev_outbox WHERE id <= (SELECT MAX(id) FROM dev_outbox) - ?").bind(OUTBOX_KEEP),
+        db.prepare("INSERT INTO dev_outbox (to_email, subject, body, created_at) VALUES (?, ?, ?, ?)").bind(to, subject, text, at),
+        db.prepare("DELETE FROM dev_outbox WHERE id <= (SELECT MAX(id) FROM dev_outbox) - ? OR created_at < ?").bind(OUTBOX_KEEP, at - OUTBOX_MAX_AGE_MS),
       ]);
     },
   };
 }
 
-/** The sink for this environment; only the local one exists until a deploy plan adds real sending. */
+/** Plan 302: staging keeps codes in the outbox too, so only test addresses may ask for one there. */
+const STAGING_DOMAINS = ["terno.app", "example.com"];
+
+/** Whether a code may be made for this address in this environment. */
+export function mayMailCode(env: Pick<Env, "ENVIRONMENT">, email: string): boolean {
+  if (env.ENVIRONMENT !== "staging") return true;
+  const domain = email.slice(email.lastIndexOf("@") + 1);
+  return STAGING_DOMAINS.includes(domain);
+}
+
+/**
+ * The sink for this environment. Dev and staging keep codes in the outbox (read back with `last-code`, staging's through
+ * the developer's Cloudflare login); real sending is on plan 298's deploy checklist.
+ */
 export function mailSinkFor(env: Env, now: () => number): MailSink {
-  if (env.ENVIRONMENT === "dev") return devOutbox(env.DB, now);
+  if (env.ENVIRONMENT === "dev" || env.ENVIRONMENT === "staging") return devOutbox(env.DB, now);
   return {
     send: () => Promise.reject(new Error("No mail sink outside the local environment yet")),
   };
