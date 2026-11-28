@@ -17,7 +17,8 @@ if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) || (values.env && !st
 }
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-const sql = `SELECT body, created_at FROM dev_outbox WHERE to_email = '${email}' ORDER BY id DESC LIMIT 1`;
+// plan 302 review #6: only a code still good (codes last 10 minutes)
+const sql = `SELECT body, created_at FROM dev_outbox WHERE to_email = '${email}' AND created_at > ${Date.now() - 10 * 60_000} ORDER BY id DESC LIMIT 1`;
 const where = staging ? ["--remote", "--env", "staging"] : ["--local"];
 const out = spawnSync("wrangler", ["d1", "execute", "DB", ...where, "--json", "--command", sql], { cwd: fileURLToPath(new URL("../", import.meta.url)), env, encoding: "utf8" });
 if (out.status !== 0) {
