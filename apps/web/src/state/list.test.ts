@@ -372,6 +372,21 @@ it("Codex code review: a first page that fails is an error, not an empty mailbox
   expect(useList.getState()).toMatchObject({ loading: true, error: null });
   await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2]));
   expect(useList.getState()).toMatchObject({ loading: false, itemsKey: listKey() });
+
+  // a mailbox left on a conversation, failing as it comes back: Retry comes back to it, as the first ask would have
+  const { getApp } = await import("~/state/app");
+  setApp({ selectedId: 2 });
+  answer = async () => ({ items: rows(10, 3), nextCursor: null });
+  setApp({ view: "inbox" });
+  await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+  answer = async () => {
+    throw new Error("backend gone");
+  };
+  setApp({ view: "sent" });
+  await vi.waitFor(() => expect(useList.getState().error).toBe("backend gone"));
+  answer = async () => ({ items: rows(1, 2), nextCursor: null });
+  retryList();
+  await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
 });
 
 it("Codex code review: a folder named ~solo is a mailbox of its own, not a search's mark: All Mail never shows its rows", async () => {

@@ -674,10 +674,13 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
   }
 }
 
-/** A first page that failed, asked for again (the list's error state): loading until it answers. */
+/**
+ * A first page that failed, asked for again (the list's error state): loading until it answers, and arriving as the first
+ * ask would have, where the mailbox was left (Codex code review)
+ */
 export function retryList(): void {
-  useList.setState({ loading: true, error: null });
-  void reloadList({ keepSelection: true });
+  useList.setState({ key: "", loading: true, error: null });
+  void reloadList();
 }
 
 /** bumped when the list changes: a page that answers for an older list touches nothing (its loading flag was reset then) */
