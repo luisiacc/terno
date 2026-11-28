@@ -31,6 +31,7 @@ import { FirstSyncPill } from "./first-sync-pill";
 import { ConnectionPill } from "./connection-pill";
 import { SignInMarker, SignInNotice } from "./sign-in-notice";
 import { UpdatePill } from "./update-pill";
+import { ProOfferCard } from "./pro-offer-card";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
@@ -1733,6 +1734,8 @@ export function Sidebar() {
         <ConnectionPill />
         <FirstSyncPill />
         <UpdatePill />
+        {/* plan 297: last, so it sits right above Rules */}
+        <ProOfferCard />
       </div>
       {/* no line above it: on the shell's ground the footer is part of the sidebar. The left stays put: a ghost button's own
           padding puts Rules' icon on the rows' icon line in the wider inset */}

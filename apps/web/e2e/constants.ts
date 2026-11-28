@@ -3,3 +3,5 @@ export const E2E_NOW = Date.UTC(2026, 9, 22, 15, 30);
 export const TEMPLATE_ENV = "TERNO_E2E_TEMPLATE_DB";
 /** Plan 161, pass 2: a snack's Undo names both of its keys, the platform's undo first (⌘Z here, Ctrl+Z elsewhere) and z. */
 export const UNDO_KEYS = /^(Meta|Control)\+Z Z$/;
+/** plan 297: the fake checkout `backendOptions.pro` points Pro at (never opened: the backend records it) */
+export const E2E_CHECKOUT = "https://checkout.creem.io/p/terno-e2e";
