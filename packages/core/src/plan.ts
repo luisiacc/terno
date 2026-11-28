@@ -3,12 +3,12 @@
  * last step, the sidebar box, Settings → My Account) and for the backend's checkout.
  */
 
-/** What the user pays for. Only plan 50's verified token makes it Pro; until that exists it is always Free. */
+/** What the user pays for. Only a verified entitlement makes it Pro (plan 298). */
 export type Plan = { tier: "free" } | { tier: "pro"; renews: boolean; periodEnd: number | null };
 
 /**
- * Whether this build can sell Pro (plan 297 rev. 3 and 7): a checkout is configured. Off in release builds until plan
- * 50's server and Terno AI exist; on where a local build, a test or the rating harness points it at a checkout.
+ * Whether this build can sell Pro (plan 297 rev. 3 and 7, plan 298): Terno's server is configured. Off in release builds
+ * until it's deployed; on where a local build or a test points the backend at one.
  */
 export interface ProOffer {
   available: boolean;
@@ -21,10 +21,31 @@ export const NO_PRO_OFFER: ProOffer = { available: false, monthly: null };
 /** Pro's price until plan 85's catalog serves it (decision 12). */
 export const PRO_MONTHLY = { amount: 15, currency: "USD" } as const;
 
-/** What the backend tells a window, in `Bootstrap`. */
+/**
+ * Plan 298: a purchase on this install, as far as the app knows: none, a checkout opened and not yet paid, or paid and
+ * waiting for the user to confirm who they are (a code to the owner's address) before it becomes Pro.
+ */
+export type ClaimState = "none" | "pending" | "paid";
+
+/** Plan 298: what the windows need of the purchase and the Terno account it belongs to. Never a secret or an id. */
+export interface Purchase {
+  claim: ClaimState;
+  /** the Terno account's address Pro is linked to, once signed in */
+  account: string | null;
+  /** rev. 5: the linked account isn't this install's owner any more: Pro stops until the owner signs in */
+  signInAgain: boolean;
+  /** rev. 7: the user said yes to Terno AI; nothing goes to the relay before it */
+  aiConsent: boolean;
+}
+
+export const NO_PURCHASE: Purchase = { claim: "none", account: null, signInAgain: false, aiConsent: false };
+
+/** What the backend tells a window, in `Bootstrap` and on `plan`. */
 export interface PlanState {
   plan: Plan;
   offer: ProOffer;
+  /** plan 298: absent where this build has no cloud (nothing can be bought) */
+  purchase?: Purchase;
 }
 
 export const FREE_PLAN: PlanState = { plan: { tier: "free" }, offer: NO_PRO_OFFER };
@@ -60,5 +81,6 @@ export interface ProOfferContext {
  * connects (plan 50).
  */
 export function proOfferEligible(c: ProOfferContext): boolean {
-  return c.state.offer.available && c.state.plan.tier === "free" && !c.simulated && !c.demo;
+  // plan 298: a paid purchase is confirmed, never bought again
+  return c.state.offer.available && c.state.plan.tier === "free" && c.state.purchase?.claim !== "paid" && !c.simulated && !c.demo;
 }

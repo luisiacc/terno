@@ -836,7 +836,19 @@ const profileLanguage = z.string().max(8);
 export const contract = {
   "app.bootstrap": m<Bootstrap>()(empty),
   /** plan 297: opens Pro's checkout in the browser from an explicit click; refused unless the offer applies (rev. 9) */
-  "plan.checkout": m<{ ok: true }>()(empty),
+  "plan.checkout": m<{ ok: true }>()(empty, { timeoutMs: 60_000 }),
+  /** plan 298: asks Terno's server how this install's purchase stands (a checkout opened: paid yet?) */
+  "plan.claimStatus": m<PlanState>()(empty),
+  /** plan 298: a 6-digit code to the owner's address, to confirm it's them (a paid purchase, or a restore) */
+  "plan.sendCode": m<{ email: string }>()(empty),
+  /** plan 298: the code: signs in as the owner, moves a paid purchase to that Terno account, and fetches Pro */
+  "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 60_000 }),
+  /** plan 298: opens the subscription's page (Creem's portal) in the browser */
+  "plan.portal": m<{ ok: true }>()(empty),
+  /** plan 298: asks Terno's server for the linked account's Pro again (and a pending purchase's state) */
+  "plan.refresh": m<PlanState>()(empty),
+  /** plan 298 rev. 7: Use Terno AI: the user's yes (or no) to Pro's AI going through Terno's relay */
+  "plan.consentAi": m<PlanState>()(z.object({ consent: z.boolean() }).strict()),
   /** plan 116: the windows' language (what a forward is written in while the setting follows the system) */
   "app.locale": m<{ ok: true }>()(z.object({ locale: z.enum(LOCALE_IDS) }).strict()),
   "app.export": m<MailboxExport>()(empty),
@@ -1788,6 +1800,8 @@ export interface Events {
   op: OpInfo;
   recipientReceiptRetired: { opId: string };
   owner: OwnerIdentity | null;
+  /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
+  plan: PlanState;
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */

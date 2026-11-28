@@ -3,8 +3,9 @@
  * database and sync; the renderer talks to it over a direct MessagePort, so
  * mail data never hops through the main process.
  */
-import { dirname } from "node:path";
-import { Backend, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { Backend, cloudConfig, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -182,6 +183,15 @@ parentPort.on("message", async (event) => {
   }
 });
 
+/** a dev run's file, or nothing */
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal: AbortSignal): Promise<void> {
   installDiag(diagOptions({ version: msg.version, build: msg.diag.build, channel: msg.diag.channel, session: msg.diag.session }));
   // plan 95: the mailbox first (migrated, plan 255: with no backup); what goes wrong here is explained by the window,
@@ -213,8 +223,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,
       devAi: msg.devMode ? devAiKeys(process.env) : undefined,
-      // plan 297: Pro is offered only where a local build is pointed at a checkout, until plan 50's server exists
-      proOffer: msg.devMode && process.env.TERNO_PRO_CHECKOUT_URL ? { checkoutUrl: process.env.TERNO_PRO_CHECKOUT_URL } : undefined,
+      // plan 298: Pro is sold only where a local build is pointed at Terno's server (release builds carry none)
+      ...(msg.devMode ? cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")) : {}),
       demo: msg.demo,
       // plan 161: main sends these only for the demo mailbox (test-hooks.ts)
       ...(msg.testNow !== undefined ? { now: offsetClock(msg.testNow) } : {}),

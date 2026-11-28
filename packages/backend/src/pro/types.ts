@@ -22,3 +22,17 @@ export interface ProAccess {
   /** Pro, consent or the pause changed: the AI service drops what it built for the old state */
   onChange(listener: () => void): () => void;
 }
+
+/**
+ * Why `aiCredential` can't give a credential: Pro isn't (or is no longer) on this install, the user hasn't said yes to
+ * Terno AI, the Terno account needs signing in again, or Terno's server couldn't be reached.
+ */
+export class ProAccessError extends Error {
+  constructor(
+    readonly reason: "notPro" | "noConsent" | "signedOut" | "unavailable",
+    options?: { cause?: unknown },
+  ) {
+    super(`Terno AI isn't available: ${reason}`, options);
+    this.name = "ProAccessError";
+  }
+}

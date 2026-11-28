@@ -544,26 +544,31 @@ export function createHandlers(b: Backend): Handlers {
         demo: b.demo,
         demoCorpus: b.demo && ctx.origin !== "mcp" ? await store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null) : null,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
-        plan: ctx.origin === "mcp" ? undefined : planState(b),
+        plan: ctx.origin === "mcp" ? undefined : await planState(b),
         version: b.options.version,
         now: b.now(),
       };
     },
 
-    // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here
+    // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here. Plan 298: the
+    // purchase is made on Terno's server and kept before its checkout opens
     "plan.checkout": async () => {
       const settings = await readSettings(store);
-      const url = b.options.proOffer?.checkoutUrl;
-      const eligible = proOfferEligible({ state: planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
-      if (!url || !eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
-      if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
-      try {
-        await b.options.openExternal(url);
-      } catch {
-        throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
-      }
+      const eligible = proOfferEligible({ state: await planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
+      if (!eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
+      await b.pro.checkout();
       return { ok: true as const };
     },
+    // plan 298: the rest of the purchase, each from something the user did (or a window's wake-up for their purchase)
+    "plan.claimStatus": () => b.pro.claimStatus(),
+    "plan.sendCode": () => b.pro.sendCode(),
+    "plan.verifyCode": ({ code }) => b.pro.verifyCode(code),
+    "plan.portal": async () => {
+      await b.pro.portal();
+      return { ok: true as const };
+    },
+    "plan.refresh": () => b.pro.refresh(),
+    "plan.consentAi": ({ consent }) => b.pro.consentAi(consent),
 
     "app.export": () => exportMailbox(b),
 

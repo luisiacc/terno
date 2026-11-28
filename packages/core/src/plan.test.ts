@@ -17,4 +17,11 @@ describe("plan 297", () => {
     expect(proOfferEligible({ ...base, simulated: true })).toBe(false);
     expect(proOfferEligible({ ...base, demo: true })).toBe(false);
   });
+
+  it("plan 298: a paid purchase isn't offered again (it's confirmed instead); a pending one may reopen its checkout", () => {
+    const purchase = (claim: "none" | "pending" | "paid") => ({ ...base, state: { ...OFFERED, purchase: { claim, account: null, signInAgain: false, aiConsent: false } } });
+    expect(proOfferEligible(purchase("paid"))).toBe(false);
+    expect(proOfferEligible(purchase("pending"))).toBe(true);
+    expect(proOfferEligible(purchase("none"))).toBe(true);
+  });
 });
