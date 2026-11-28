@@ -14,7 +14,10 @@
  * is printed. Rerunning deploys new code with the same secrets; there's no blanket rotation (plan 302 revision 12).
  */
 import { spawnSync } from "node:child_process";
+import { Resolver } from "node:dns";
+import { lookup } from "node:dns/promises";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get as httpsGet } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,18 +101,37 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-// revision 2: the custom domain's certificate can take a few minutes the first time
-console.log(`deploy:staging: waiting for ${ORIGIN} over HTTPS…`);
-const deadline = Date.now() + 10 * 60_000;
-for (;;) {
-  try {
-    const res = await fetch(`${ORIGIN}/v1/not-a-route`, { redirect: "error", signal: AbortSignal.timeout(10_000) });
-    if (res.status === 404 && res.headers.get("x-request-id")) break;
-  } catch {
-    // not reachable yet
+// revision 2: the custom domain's DNS record and certificate can take a few minutes the first time. Asked through a
+// public resolver: this machine's may still hold "no such name" from before the record existed (terno.app caches that
+// for 30 minutes), which says nothing about the deploy.
+const HOST = new URL(ORIGIN).hostname;
+const publicDns = new Resolver();
+publicDns.setServers(["1.1.1.1", "1.0.0.1"]);
+const lookupPublic = (hostname, options, callback) =>
+  publicDns.resolve4(hostname, (error, addresses) => (error ? callback(error) : options.all ? callback(null, addresses.map((address) => ({ address, family: 4 }))) : callback(null, addresses[0], 4)));
+/** the Worker's own 404 for a route that doesn't exist: it's deployed and serving at its address */
+const answers = () =>
+  new Promise((resolve) => {
+    const req = httpsGet(`${ORIGIN}/v1/not-a-route`, { lookup: lookupPublic, timeout: 10_000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 404 && Boolean(res.headers["x-request-id"]));
+    });
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve(false));
+  });
+const waitFor = async (what, check, minutes) => {
+  const deadline = Date.now() + minutes * 60_000;
+  while (!(await check())) {
+    if (Date.now() > deadline) fail(`${what} within ${minutes} minutes`);
+    await new Promise((r) => setTimeout(r, 5_000));
   }
-  if (Date.now() > deadline) fail(`${ORIGIN} didn't answer within 10 minutes`);
-  await new Promise((r) => setTimeout(r, 5_000));
+};
+console.log(`deploy:staging: waiting for ${ORIGIN} over HTTPS…`);
+await waitFor(`${ORIGIN} didn't answer`, answers, 10);
+const resolvesHere = () => lookup(HOST).then(() => true, () => false);
+if (!(await resolvesHere())) {
+  console.log(`deploy:staging: ${ORIGIN} is serving; this machine's DNS still remembers the name as missing (up to 30 minutes after it was first looked up). The smoke runs once it clears.`);
+  await waitFor("this machine's DNS didn't clear", resolvesHere, 35);
 }
 
 console.log("deploy:staging: smoke (an install and a checkout; no payment awaited)…");
