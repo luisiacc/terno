@@ -1,4 +1,7 @@
+import type { AppSettings } from "@terno/core/rpc";
 import { create } from "zustand";
+import { updateAppearance } from "~/lib/appearance";
+import { getApp } from "~/state/app";
 
 /** Plan 98: where the setup is, kept so a reload resumes it (never lose position). */
 export const STEP_KEY = "terno:first-run";
@@ -38,27 +41,43 @@ interface SetupState {
    * mailbox as it is. Nothing it does is saved as the setup's place, so the real one is untouched.
    */
   preview: boolean;
+  /** what the preview's picks change, as it was when the preview began: put back when it ends (nothing is kept) */
+  restore: Pick<AppSettings, PreviewedField> | null;
 }
+
+/** what the setup's first two steps can change */
+const PREVIEWED = ["layout", "previewLines", "design", "theme", "lightTheme", "darkTheme"] as const;
+type PreviewedField = (typeof PREVIEWED)[number];
 
 /**
  * Plan 297 (the Codex code review, #4 and #5): the setup's state, out of the component, so a remount (a detour to
  * Settings) picks up where the last one left, the form's late answer included, and another window's step or end reaches
  * this one. Read once at start; never from storage on a render.
  */
-export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, busy: false, preview: false }));
+export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, busy: false, preview: false, restore: null }));
 
 /** The steps a preview walks: no account step (the mailbox has its accounts), and Pro's offer whatever the build sells. */
 export const PREVIEW_STEPS: readonly SetupStep[] = ["layout", "look", "pro"];
 
-/** Help → Show Setup Again… (a local build only): the setup from its first step, as a preview. */
+/**
+ * Help → Show Setup Again… (a local build only): the setup from its first step, as a preview. Not over the real setup
+ * (the Codex code review: the two would share its place, its connection and its draft); not twice.
+ */
 export function previewSetup(): void {
-  useSetup.setState({ preview: true, place: "layout" });
+  const s = useSetup.getState();
+  const settings = getApp().settings;
+  if (s.open || s.preview || !settings) return;
+  const restore = Object.fromEntries(PREVIEWED.map((k) => [k, settings[k]])) as Pick<AppSettings, PreviewedField>;
+  useSetup.setState({ preview: true, place: "layout", restore });
 }
 
 export function moveSetup(place: SetupPlace): void {
-  if (useSetup.getState().preview) {
-    // a preview's end puts back where the real setup was, as stored
-    useSetup.setState(place === "done" ? { place: readPlace(), preview: false } : { place });
+  const s = useSetup.getState();
+  if (s.preview) {
+    if (place !== "done" && place !== "account") return void useSetup.setState({ place });
+    // a preview's end puts back where the real setup was, as stored, and the look it had (it never reaches the account)
+    useSetup.setState({ place: readPlace(), preview: false, restore: null });
+    if (s.restore) void updateAppearance(s.restore);
     return;
   }
   try {

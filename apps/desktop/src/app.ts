@@ -854,7 +854,8 @@ function buildMenu() {
     appName: app.getName(),
     platform: process.platform,
     dev: isDev,
-    local: devMode,
+    // an unpackaged dev run, as DevTools (the Codex code review: never a packaged app, whatever its executable's name)
+    local: isDev,
     send: sendCommand,
     reload: reloadFocused,
     exportDiagnostics: () => void mainDiag.exportInteractive(BrowserWindow.getFocusedWindow()),

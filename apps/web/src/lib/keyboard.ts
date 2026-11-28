@@ -11,7 +11,12 @@ import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
 import { chooseOpenThread, getApp, markSelectionIntent, navigate, setApp } from "~/state/app";
-import { previewSetup } from "~/lib/first-run";
+import { previewSetup, useSetup } from "~/lib/first-run";
+
+const setupShown = () => {
+  const setup = useSetup.getState();
+  return setup.open || setup.preview;
+};
 import { openSettings } from "~/lib/settings-place";
 import { loadMore, useList } from "~/state/list";
 import { useThreads } from "~/state/threads";
@@ -416,7 +421,8 @@ export function installKeyboard(): () => void {
         editable: isEditable(document.activeElement),
         composing: s.compose !== null && document.activeElement?.closest("[data-testid=composer]") !== null,
         // the context menu is modal for the keyboard: its arrows, Enter and typeahead apply
-        dialogOpen: s.dialog !== null || s.menuOpen,
+        // the setup, and its preview over a real mailbox, are modal too (the Codex code review: Delete behind it trashed mail)
+        dialogOpen: s.dialog !== null || s.menuOpen || setupShown(),
         snackbar: s.snackbar,
         onControl: onControl(document.activeElement),
         characterKeys: s.settings?.characterKeys !== false,

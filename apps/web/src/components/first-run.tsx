@@ -140,8 +140,11 @@ export function FirstRun() {
    * when it connects (plan 50); a refusal keeps the offer up, with both choices
    */
   const buy = async () => {
+    // a late answer moves only the setup that asked (the Codex code review: never a preview begun since, or ended)
+    const asked = useSetup.getState().preview;
     const error = await checkout();
-    if (!error) pastOffer();
+    const now = useSetup.getState();
+    if (!error && now.preview === asked && now.place === "pro") pastOffer();
     return error;
   };
   const index = STEPS.indexOf(step);
