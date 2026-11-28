@@ -432,7 +432,7 @@ export class BackendCore {
       now: () => this.now(),
       cloudUrl: options.cloudUrl,
       entitlementKeys: options.entitlementKeys,
-      openExternal: options.openExternal,
+      opener: () => this.options.openExternal,
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
       log: (level, message, extra) => this.log(level, message, extra),
     });
