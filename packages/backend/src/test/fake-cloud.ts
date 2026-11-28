@@ -25,6 +25,12 @@ export interface FakeCloud {
   redirectAll: boolean;
   /** sessions the server forgets (expired, revoked) */
   revokeSessions(): void;
+  /** the next request to `path` waits until the returned function is called (its answer is worked out after) */
+  hold(path: string): () => void;
+  /** told of each request as it's answered, before the answer is worked out */
+  onRequest: ((path: string) => Promise<void>) | null;
+  /** every request refused at the connection (the server unreachable) */
+  down: boolean;
   close(): Promise<void>;
 }
 
@@ -43,6 +49,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
   const accounts = new Map<string, string>();
   const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number }>();
   let lastClaim: string | null = null;
+  const holds = new Map<string, Promise<void>>();
 
   const accountOf = (email: string) => {
     let account = accounts.get(email);
@@ -68,6 +75,13 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
       else subs.delete(account);
     },
     revokeSessions: () => sessions.clear(),
+    hold(path) {
+      let release!: () => void;
+      holds.set(path, new Promise<void>((r) => (release = r)));
+      return release;
+    },
+    onRequest: null,
+    down: false,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 
@@ -156,11 +170,20 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
       }
       const auth = req.headers.authorization ?? null;
       fake.calls.push({ path, auth, body });
+      if (fake.down) {
+        req.socket.destroy();
+        return;
+      }
       if (fake.redirectAll) {
         res.writeHead(307, { location: "https://elsewhere.example/steal" }).end();
         return;
       }
-      void route(path, auth, body).then(([status, answer]) => {
+      const held = holds.get(path);
+      holds.delete(path);
+      void (held ?? Promise.resolve())
+        .then(() => fake.onRequest?.(path))
+        .then(() => route(path, auth, body))
+        .then(([status, answer]) => {
         res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
       });
     });

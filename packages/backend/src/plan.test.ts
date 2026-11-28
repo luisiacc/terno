@@ -7,6 +7,8 @@ import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { CloudRequestError } from "./cloud/client";
+import { cloudRpcError } from "./cloud/pro";
 import { RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
@@ -169,7 +171,8 @@ describe("plan 298: checkout", () => {
     // a day later the pending one is stale: a new purchase
     clock.now += 25 * 60 * 60_000;
     await client.call("plan.checkout", {});
-    expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout", "/v1/checkout"]);
+    // review #4: the old one asked about first (still unpaid), then a new one
+    expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout", "/v1/claims/status", "/v1/checkout"]);
   });
 
   it("is refused under Dev mode's Pro AI, in a demo, and without a way to open the browser, before any request", async () => {
@@ -364,5 +367,121 @@ describe("plan 298: Pro, kept honest", () => {
     const state = (await client.call("app.bootstrap", {})).plan;
     expect(state?.plan.tier).toBe("pro");
     expect(state?.purchase?.signInAgain).toBe(true);
+  });
+});
+
+describe("plan 298: Codex Astra's review", () => {
+  it("#3: a subscriber back after the token's grace is asked for again on start, and is Pro", async () => {
+    const fake = await cloud();
+    const dir = profile();
+    const run = await proRun(fake, { dir });
+    await run.stop();
+    // away past the grace; the subscription renewed meanwhile
+    clock.now = NOW + 40 * DAY;
+    fake.subscription("ana@example.com", { status: "active", periodEnd: NOW + 60 * DAY });
+    const back = setup({ cloud: fake, dir });
+    await back.backend.start();
+    await expect.poll(() => back.events.at(-1)?.plan.tier).toBe("pro");
+    expect(back.backend.pro.isPro()).toBe(true);
+  });
+
+  it("#4: Get Pro a day later asks about the old purchase first: paid, it's confirmed, never replaced", async () => {
+    const fake = await cloud();
+    const { client, backend, opened } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    const first = await backend.store.settings.get<{ claim: { id: string } }>(RECORD_KEY, { claim: { id: "" } });
+    fake.pay();
+    clock.now += 25 * 60 * 60_000;
+    const error = await errorOf(client.call("plan.checkout", {}));
+    expect(error?.message).toContain("already paid");
+    expect(paths(fake).filter((p) => p === "/v1/checkout")).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    const after = await backend.store.settings.get<{ claim: { id: string; state: string } }>(RECORD_KEY, { claim: { id: "", state: "" } });
+    expect(after.claim).toMatchObject({ id: first.claim.id, state: "paid" });
+    expect(await backend.store.secrets.has(SECRET.claim)).toBe(true);
+  });
+
+  it("#4: unreachable, the old purchase and its proof stay as they were", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    const before = JSON.stringify(await backend.store.settings.get(RECORD_KEY, null));
+    const proof = await backend.store.secrets.get(SECRET.claim);
+    clock.now += 25 * 60 * 60_000;
+    fake.down = true;
+    expect((await errorOf(client.call("plan.checkout", {})))?.message).toContain("can’t be reached");
+    expect(JSON.stringify(await backend.store.settings.get(RECORD_KEY, null))).toBe(before);
+    expect(await backend.store.secrets.get(SECRET.claim)).toEqual(proof);
+    // reachable again and still unpaid after a day: then a new purchase
+    fake.down = false;
+    await client.call("plan.checkout", {});
+    expect(paths(fake).filter((p) => p === "/v1/checkout")).toHaveLength(2);
+  });
+
+  it("#9: a credential answer for a session signed out since never signs out the newer one", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    await client.call("plan.consentAi", { consent: true });
+    fake.revokeSessions();
+    const release = fake.hold("/v1/ai/credential");
+    const asked = backend.pro.aiCredential().then(() => "ok", (e: ProAccessError) => e.reason);
+    await expect.poll(() => paths(fake).at(-1)).toBe("/v1/ai/credential");
+    // signed in again while the old session's request is out
+    await client.call("plan.sendCode", {});
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    release();
+    expect(await asked).toBe("signedOut");
+    expect(await backend.store.secrets.has(SECRET.session)).toBe(true);
+    expect((await client.call("app.bootstrap", {})).plan?.purchase?.signInAgain).toBe(false);
+    expect((await backend.pro.aiCredential()).token).toBeTruthy();
+  });
+
+  it("#10: an owner change waits for a purchase being confirmed: it's redeemed to whoever is the owner then", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    fake.pay();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
+    await client.call("plan.sendCode", {});
+    const owners: string[] = [];
+    fake.onRequest = async (path) => void (path === "/v1/claims/redeem" && owners.push((await backend.store.owner.get())!.email));
+    // the purchase's turn is taken (a status check out), then the code, then an owner change
+    const release = fake.hold("/v1/claims/status");
+    const status = client.call("plan.claimStatus", {});
+    await expect.poll(() => paths(fake).at(-1)).toBe("/v1/claims/status");
+    const verified = client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    const changed = client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
+    await settle();
+    release();
+    // the code's answer is the plan as it now is: the new owner is asked to confirm it's them
+    const [, state] = await Promise.all([status, verified, changed]);
+    expect(state.purchase?.signInAgain).toBe(true);
+    expect(owners).toEqual(["ana@example.com"]);
+    expect((await backend.store.owner.get())?.email).toBe("work@acme.studio");
+  });
+
+  it("#16: a sign-in, a sign-out and an owner change each move the session generation and tell the listeners", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    const signedIn = backend.pro.sessionGeneration();
+    let heard = 0;
+    backend.pro.onChange(() => heard++);
+    await client.call("plan.sendCode", {});
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(backend.pro.sessionGeneration()).toBeGreaterThan(signedIn);
+    expect(heard).toBeGreaterThan(0);
+    const again = backend.pro.sessionGeneration();
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
+    await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
+    await expect.poll(() => backend.pro.sessionGeneration()).toBeGreaterThan(again);
+  });
+});
+
+describe("plan 298: the server's newer refusals, in plain words", () => {
+  it("a portal shared with another Terno account says where to manage it", () => {
+    const error = cloudRpcError(new CloudRequestError("portal_shared", 409));
+    expect(error.message).toBe("This subscription can’t be managed from here. Manage it from the link in Creem’s email.");
+    expect(cloudRpcError(new CloudRequestError("already_processed", 409)).message).toContain("already handled");
   });
 });

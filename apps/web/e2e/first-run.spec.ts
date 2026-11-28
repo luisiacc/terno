@@ -354,7 +354,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await page.getByTestId("first-run-pro-data").click();
     await expect(data).toBeVisible();
     await expect(data.getByRole("heading", { name: "How your data is handled" })).toBeVisible();
-    for (const text of ["Pro sorts your mail as it arrives, once you turn Pro on.", "Anthropic (Claude): drafts, Ask your mail and rules.", "stores none of it", "stays on your Mac"]) await expect(data).toContainText(text);
+    for (const text of ["Pro sorts your mail as it arrives, once you turn Pro on.", "OpenAI (GPT): summaries, reading what you ask a draft to say, Reply ready’s check,", "Anthropic (Claude): drafts, learning how you write,", "stores none of it", "stays on your Mac"]) await expect(data).toContainText(text);
     await axeBothModes(page, "[data-testid=first-run-pro-data-popover]");
     await page.keyboard.press("Escape");
     await expect(data).toHaveCount(0);

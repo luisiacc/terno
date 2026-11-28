@@ -20,7 +20,12 @@ export interface ProAccess {
   /** Terno AI is paused by the guard until then (ms), learned from the relay's `ai_guard`; null when it isn't */
   pausedUntil(): number | null;
   notePaused(until: number): void;
-  /** Pro, consent or the pause changed: the AI service drops what it built for the old state */
+  /**
+   * Bumped whenever the Terno account's session is set or dropped (a sign-in, a sign-out, an owner change); the AI
+   * service counts it in the state that wakes its jobs, so signing back in resumes what waited for it
+   */
+  sessionGeneration(): number;
+  /** Pro, consent, the pause or the session changed: the AI service drops what it built for the old state */
   onChange(listener: () => void): () => void;
 }
 

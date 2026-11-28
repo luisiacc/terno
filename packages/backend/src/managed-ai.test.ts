@@ -32,6 +32,7 @@ class FakePro implements ProAccess {
   isPro = () => this.pro;
   managedConsent = () => this.pro && this.consent;
   relayOrigin = () => this.origin;
+  sessionGeneration = () => 0;
   async aiCredential(_signal?: AbortSignal, rejected?: string): Promise<AiCredential> {
     this.asked.push(rejected);
     if (!this.issued.length || rejected === this.issued.at(-1)) this.issued.push(`relay-credential-${this.issued.length}-${"x".repeat(32)}`);
