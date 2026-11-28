@@ -18,6 +18,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connect
 const { Heading: FeedHeading, HeadingCount, Item, hasFaces, sectionTitle } = await import("./what-matters/feed");
 const { Heading: PeopleHeading, PersonRow } = await import("./people/people-list");
 const { SummaryCardView } = await import("./thread-summary");
+const { ReplyReadyView } = await import("./reply-ready");
 const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
@@ -114,3 +115,14 @@ describe("the summary card", () => {
   });
 });
 
+describe("the Reply ready card", () => {
+  it("draws the draft, who it goes to, and Reply | Reply all", async () => {
+    const row = { rowId: "-4", threadId: -4, to: [{ name: "Sara Holm", email: "sara@example.com" }], used: { learning: false, levels: ["person"], examples: 2 }, model: "claude-sonnet-5-5", generatedAt: Date.now() } as never;
+    await draw(<ReplyReadyView shown={{ threadId: -4, phase: "ready", text: "Hi Sara,\nHere are the receipts.", row }} everyone="To Sara Holm, cc Leo Park" toAll={false} />);
+    expect(host.querySelector("[data-testid=reply-ready]")!.className).toContain("ai-card");
+    expect(host.querySelector("[data-testid=reply-ready-title]")!.textContent).toBe("Reply ready");
+    expect(host.querySelector("[data-testid=reply-ready-text]")!.textContent).toBe("Hi Sara,\nHere are the receipts.");
+    expect(host.querySelector("[data-testid=reply-ready-to]")!.textContent).toBe("To Sara Holm");
+    expect(host.querySelector("[data-testid=reply-ready-mode]")).not.toBeNull();
+  });
+});

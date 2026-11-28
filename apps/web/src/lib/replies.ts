@@ -18,7 +18,7 @@ import { loadThread, useThreads } from "~/state/threads";
  * Plan 144: a reply prepared when a conversation that waits for one is opened. Off, this reads one setting. On, a thread
  * not waiting costs one comparison. All the work begins at an open that stayed; a passing j/k spends nothing.
  */
-interface Shown {
+export interface Shown {
   threadId: number;
   phase: "writing" | "ready";
   text: string;
