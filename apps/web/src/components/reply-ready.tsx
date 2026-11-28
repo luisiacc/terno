@@ -11,7 +11,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useState } from "react";
 import { autoRecipients, reachesSeveral } from "~/lib/compose-fields";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
-import { answerReply, chooseReplyAll, dismissReply, stopReply, useReplies, useReply } from "~/lib/replies";
+import { answerReply, chooseReplyAll, dismissReply, stopReply, useReplies, useReply, type Shown } from "~/lib/replies";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
 import { AI_ACTIONS, AI_CARD, AI_GAP, AI_GAP_TINT, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, AiProvenance, gapPieces } from "./ai-card";
@@ -81,6 +81,16 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
   const everyone = detail ? replyAllTo(detail, accounts.map((a) => a.email)) : null;
   const toAll = useReplies((s) => s.all === threadId) && everyone !== null;
   if (!shown || drafted) return null;
+  return <ReplyReadyView shown={shown} everyone={everyone} toAll={toAll} all={all} onAll={setAll} />;
+}
+
+/**
+ * The card from props alone (plan 297: the setup step draws it with a sample reply): `everyone` is Reply all's people in
+ * words (`replyAllTo`), null where Reply all reaches no one more; `toAll`, Reply all chosen. `all`: a long draft shown
+ * whole, kept by the caller (the card comes back as left when a draft opened here is discarded).
+ */
+export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll }: { shown: Shown; everyone: string | null; toAll: boolean; all?: boolean; onAll?: (all: boolean) => void }) {
+  const { threadId } = shown;
   const writing = shown.phase === "writing";
   // plan 339 (the owner): a reply that turns on their choice isn't written ahead: the card offers the answers, and the one
   // picked is written in the composer. It says so: a pill finishes "Write a reply that says…", it isn't the reply
@@ -161,7 +171,7 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
         </p>
       )}
       {long && !writing && !choosing && (
-        <Button variant="link-secondary" size="xs" className="mt-1" data-testid="reply-ready-all" aria-expanded={all} onClick={() => setAll(!all)}>{t(all ? "replies.showLess" : "replies.showAll")}</Button>
+        <Button variant="link-secondary" size="xs" className="mt-1" data-testid="reply-ready-all" aria-expanded={all} onClick={() => onAll?.(!all)}>{t(all ? "replies.showLess" : "replies.showAll")}</Button>
       )}
 
       <div data-testid="reply-ready-footer" className={cn(AI_ACTIONS, "mt-3")}>
