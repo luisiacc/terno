@@ -861,6 +861,8 @@ export class PreferenceWorker {
       case "auth":
       case "not_configured":
       case "blocked":
+      // plan 298: Terno AI's guard: nothing until its date (the pause's end wakes it, as a setting does)
+      case "paused":
         this.paused = { kind, message: error instanceof Error ? error.message : String(error), ...(error instanceof AiError && error.i18n ? { i18n: error.i18n } : {}) };
         return "pause";
       case "invalid_output":

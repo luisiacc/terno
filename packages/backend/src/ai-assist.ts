@@ -451,7 +451,7 @@ export class AiAssist {
         this.heldUntil = this.host.now() + RETRY_WAIT_MS;
         return "stop";
       }
-      if (kind === "auth" || kind === "not_configured" || kind === "blocked") return "stop";
+      if (kind === "auth" || kind === "not_configured" || kind === "blocked" || kind === "paused") return "stop";
     }
     return "done";
   }

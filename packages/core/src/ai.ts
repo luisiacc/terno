@@ -155,4 +155,6 @@ export type AiErrorKind =
   | "blocked"
   | "not_configured"
   | "unsupported"
-  | "cancelled";
+  | "cancelled"
+  /** plan 298: Terno AI's cost guard stopped it until a date (the relay's `ai_guard`): nothing tries again before then */
+  | "paused";

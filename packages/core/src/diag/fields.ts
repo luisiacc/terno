@@ -64,7 +64,7 @@ export const FIELD_TYPES = {
   /** plan 293: an account's internal row id (never its address or name) */
   accountId: int(0, Number.MAX_SAFE_INTEGER),
   accountKind: enumOf("imap", "gmail", "outlook", "demo", "other"),
-  aiKind: enumOf("invalid_output", "refused", "auth", "rate_limited", "unavailable", "timeout", "blocked", "not_configured", "unsupported", "cancelled", "other"),
+  aiKind: enumOf("invalid_output", "refused", "auth", "rate_limited", "unavailable", "timeout", "blocked", "not_configured", "unsupported", "cancelled", "paused", "other"),
   action: enumOf(...THREAD_ACTIONS, "print", "pdf", "other"),
   ambiguous: bool,
   area: enumOf("app", "reader", "settings", "compose", "list", "other"),

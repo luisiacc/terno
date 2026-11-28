@@ -490,7 +490,7 @@ export class TodayService {
       if (!(error instanceof AiError)) captureError(error, { code: "ai.failed" });
       this.b.log("info", "digest failed", { aiKind: kind });
       // plan 132's table: a key or a setting pauses it, spending no attempt, until Settings move
-      if (kind === "auth" || kind === "not_configured" || kind === "blocked") {
+      if (kind === "auth" || kind === "not_configured" || kind === "blocked" || kind === "paused") {
         this.paused = true;
         // a key without permission is stored apart from a rejected one, so the page says which
         await digest.write({ ...row, errorKind: kind === "auth" && error instanceof AiError && error.i18n?.key === "errors.ai.noPermission" ? "provider_no_permission" : kind }, generation);

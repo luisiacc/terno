@@ -184,6 +184,20 @@ export interface AiSettings {
   keys: Partial<Record<AiProviderId, { hasKey: boolean; keyHint: string | null; keyUnreadable?: boolean; keyOrigin?: string | null; keyConfirmed?: boolean }>>;
   /** a ceiling on what background AI may spend in a calendar month, in US dollars; 0: none */
   monthlyLimitUsd: number;
+  /** plan 298: whether Terno AI (Pro's) runs every job instead of what's set up here; absent: off (an older backend) */
+  managed?: ManagedAi;
+}
+
+/**
+ * Plan 298 (revisions 7 and 8): Terno AI's readiness, as the backend sees Pro, the user's yes and the guard. `off`: not
+ * Pro, what's set up here runs; `needsConsent`: Pro, waiting for the user's yes (nothing runs); `on`; `paused`: the
+ * guard stopped it until `pausedUntil` (ms). Under Pro the saved providers are kept, unused, and come back when it ends.
+ */
+export const MANAGED_AI_STATES = ["off", "needsConsent", "on", "paused"] as const;
+export type ManagedAiState = (typeof MANAGED_AI_STATES)[number];
+export interface ManagedAi {
+  state: ManagedAiState;
+  pausedUntil: number | null;
 }
 
 /**
@@ -1856,6 +1870,8 @@ export interface Events {
   aiAction: AiActionEvent;
   /** plan 141: an answer as it comes, only to the connection that asked */
   aiAsk: AiAskEvent;
+  /** plan 298: Terno AI started, ended, got the user's yes or paused: the AI settings as every gate now reads them; never MCP */
+  aiSettings: { ai: AiSettings };
   /** plan 141: these conversations went (all of them: null): no window keeps showing them */
   aiAskGone: { conversationIds: number[] | null };
   /** plan 133: a stream's text so far, only to the connection that asked: append it */

@@ -393,7 +393,9 @@ export class SummaryWorker {
         return "stop";
       case "auth":
       case "not_configured":
-      case "blocked": {
+      case "blocked":
+      // plan 298: Terno AI's guard: nothing until its date (the pause's end wakes it, as a setting does)
+      case "paused": {
         const i18n = error instanceof AiError ? error.i18n : undefined;
         this.paused = { kind, message: error instanceof Error ? error.message : String(error), ...(i18n ? { i18n } : {}) };
         return "stop";

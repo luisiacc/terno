@@ -82,7 +82,21 @@ const SMALL_JOBS: ReadonlySet<AiJob> = new Set(["summary", "followup", "dated", 
 const usable = (key: AiSettings["keys"][AiProviderId]): boolean => key?.hasKey === true && key.keyUnreadable !== true && key.keyConfirmed !== false;
 
 /** What routing reads of the AI settings: never a task's old choice (plan 168: they're ignored). */
-export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSettings["keys"] };
+export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSettings["keys"]; managed?: AiSettings["managed"] };
+
+/**
+ * Plan 298: Terno AI runs every job (paused included: the features stay where they are, and say why they wait). The
+ * gates read this from the backend's readiness, never from the cloud.
+ */
+export const managedRuns = (ai: Pick<RouteFields, "managed"> | null | undefined): boolean => ai?.managed?.state === "on" || ai?.managed?.state === "paused";
+
+/** Pro's routing with both keys and JEV's (plan 168's table): every provider can run, so each job goes where Pro sends it. */
+function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean): AiRoute | null {
+  if (job === "categorize" && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };
+  if (!claude && !openai) return null;
+  const provider: KeyedProvider = SMALL_JOBS.has(job) ? (openai ? "openai" : "anthropic") : claude ? "anthropic" : "openai";
+  return { provider, model: MODELS[provider][job] };
+}
 
 /**
  * Plan 168: the one rule for what runs a job, read by the backend (`AiService.targetFor`), the core gates and Settings.
@@ -93,16 +107,14 @@ export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSe
  * - A local server or an OpenAI-compatible service: the configured provider and the model the user set, for every job:
  *   Terno can't know which models exist there.
  * - Categorizing on JEV whenever it has a key (plan 134). Null: nothing can run it.
+ * - Plan 298: under Pro, Terno AI's: Pro's routing on all three, whatever is saved; nothing before the user's yes.
  */
 export function routeFor(job: AiJob, ai: RouteFields): AiRoute | null {
-  if (job === "categorize" && usable(ai.keys?.jev)) return { provider: "jev", model: JEV_DEFAULT_MODEL };
-  if (routedByKeys(ai.provider)) {
-    const claude = usable(ai.keys?.anthropic);
-    const openai = usable(ai.keys?.openai);
-    if (!claude && !openai) return null;
-    const provider: KeyedProvider = SMALL_JOBS.has(job) ? (openai ? "openai" : "anthropic") : claude ? "anthropic" : "openai";
-    return { provider, model: MODELS[provider][job] };
-  }
+  if (ai.managed?.state === "needsConsent") return null;
+  if (managedRuns(ai)) return keyedRoute(job, true, true, true);
+  const jev = usable(ai.keys?.jev);
+  if (routedByKeys(ai.provider)) return keyedRoute(job, usable(ai.keys?.anthropic), usable(ai.keys?.openai), jev);
+  if (job === "categorize" && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };
   if (ai.provider === "none" || ai.provider === "jev") return null;
   return { provider: ai.provider, model: ai.model };
 }
@@ -121,8 +133,8 @@ export function aiCanRun(job: AiJob, ai: AiSettings | null | undefined): boolean
   if (!ai) return false;
   const route = routeFor(job, ai);
   if (!route) return false;
-  // a keyed route is to a usable key already
-  return route.provider === ai.provider && !routedByKeys(ai.provider) ? configuredReady(ai) : true;
+  // a keyed route is to a usable key already; Terno AI's is to the relay, whatever is set up here
+  return route.provider === ai.provider && !routedByKeys(ai.provider) && !managedRuns(ai) ? configuredReady(ai) : true;
 }
 
 /**
