@@ -8,9 +8,10 @@ export const STEP_KEY = "terno:first-run";
 
 /**
  * Plan 297: Pro's offer comes after the look and before the account, where this build can sell it (the owner, 2026-11-28:
- * "on the setup step instead, then we reconcile the plan when they connect the first account").
+ * "on the setup step instead, then we reconcile the plan when they connect the first account"). Plan 298: after the
+ * account, `confirm` only where Get Pro was pressed: the purchase is confirmed by the owner and Pro starts.
  */
-export const SETUP_STEPS = ["layout", "look", "pro", "account"] as const;
+export const SETUP_STEPS = ["layout", "look", "pro", "account", "confirm"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 export type SetupPlace = SetupStep | "done";
 
@@ -22,7 +23,7 @@ function readPlace(): SetupPlace {
   } catch {
     // no storage: the setup runs, and a reload starts it over
   }
-  return v === "done" || v === "look" || v === "account" || v === "pro" ? v : "layout";
+  return v === "done" || v === "look" || v === "account" || v === "pro" || v === "confirm" ? v : "layout";
 }
 
 interface SetupState {

@@ -16,6 +16,7 @@ import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from 
 import { checkout } from "~/lib/pro-offer";
 import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
 import { ProPreview } from "./first-run-pro-preview";
+import { SetupConfirm } from "./setup-confirm";
 import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/appearance";
 import { designDescription, designName } from "~/lib/design";
 import { OnboardingNudge } from "~/lib/web-parts";
@@ -85,6 +86,10 @@ export function FirstRun() {
   const [feature, setFeature] = useState<ProFeature>(PRO_FEATURES[0]);
   /** plan 297: the offer's step is counted only where this build can sell Pro (the account isn't known yet) */
   const sells = useApp((s) => s.plan.offer.available && !s.demo && !(s.devAi && s.settings?.devAi));
+  /** plan 298: Get Pro was pressed: after the account, the purchase is confirmed and Pro starts */
+  const buying = useApp((s) => s.plan.purchase?.claim === "pending" || s.plan.purchase?.claim === "paid");
+  /** Pro started and Terno AI said yes to: the purchase's step is done (before the yes, it can be finished later) */
+  const proOn = useApp((s) => s.plan.plan.tier === "pro" && s.plan.purchase?.aiConsent === true);
   const sample = useMemo(() => sampleMailbox(), []);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
@@ -113,7 +118,8 @@ export function FirstRun() {
     if (step === "look") document.querySelector("[data-testid=first-run-palettes] [aria-checked=true]")?.scrollIntoView({ block: "nearest" });
   }, [step, settings?.theme, settings?.design]);
 
-  const STEPS: readonly Step[] = preview ? PREVIEW_STEPS : sells ? SETUP_STEPS : SETUP_STEPS.filter((s) => s !== "pro");
+  // the confirmation stays counted once it's reached (Pro starting ends the purchase that put it there)
+  const STEPS: readonly Step[] = preview ? PREVIEW_STEPS : SETUP_STEPS.filter((s) => (s !== "pro" || sells) && (s !== "confirm" || buying || step === "confirm"));
 
   // (it stays mounted while it closes: the store lets go of it when the dialog has finished closing)
   function done() {
@@ -147,6 +153,14 @@ export function FirstRun() {
     if (!error && now.preview === asked && now.place === "pro") pastOffer();
     return error;
   };
+  /** the account connected: a purchase begun here is confirmed next, else the setup is done */
+  const accountDone = () => {
+    if (!buying) return done();
+    moved.current = true;
+    setForward(true);
+    kept.draft = EMPTY_ACCOUNT_DRAFT;
+    moveSetup("confirm");
+  };
   const index = STEPS.indexOf(step);
   // in the font the style was given (plan 245)
   const design = withFont(designById(settings.design), settings.designFonts[settings.design]);
@@ -165,6 +179,7 @@ export function FirstRun() {
     look: [t("firstRun.look.title"), t("firstRun.look.description")],
     account: [t("firstRun.account.title"), import.meta.env.VITE_TARGET === "web" ? t("firstRun.account.descriptionWeb") : t("firstRun.account.description")],
     pro: [t("firstRun.pro.title"), t("firstRun.pro.description")],
+    confirm: [t("pro.setup.title"), t("pro.setup.description")],
   };
 
   const body = {
@@ -280,7 +295,7 @@ export function FirstRun() {
     ),
     account: (
       <div className="grid gap-4">
-        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={done} />
+        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={accountDone} />
         {OnboardingNudge && (
           <OnboardingNudge />
         )}
@@ -298,6 +313,7 @@ export function FirstRun() {
         <ProBuy onBuy={buy} />
       </div>
     ),
+    confirm: <SetupConfirm />,
   } satisfies Record<Step, React.ReactNode>;
 
   return (
@@ -332,14 +348,15 @@ export function FirstRun() {
             <div className={cn("min-h-0 flex-1 px-6 pt-4 pb-5", step === "look" || step === "pro" ? "flex flex-col overflow-y-auto" : "overflow-y-auto")}>{body[step]}</div>
           </div>
           <div className="hairline-t flex shrink-0 items-center gap-2 px-6 pt-4 pb-6">
-            {/* plan 297: the offer's step has one way on besides Get Pro, where Continue sits */}
-            {step !== "pro" && (
+            {/* plan 297: the offer's step has one way on besides Get Pro, where Continue sits; plan 298: the confirmation its own end */}
+            {step !== "pro" && step !== "confirm" && (
               <Button variant="ghost" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={done} data-testid="first-run-skip">
                 {t("firstRun.skip")}
               </Button>
             )}
             <span className="flex-1" />
-            {index > 0 && (
+            {/* the account, once connected, isn't gone back to (plan 297 rev. 2) */}
+            {index > 0 && step !== "confirm" && (
               <Button variant="ghost" disabled={busy} onClick={() => go(STEPS[index - 1]!)} data-testid="first-run-back">
                 {t("firstRun.back")}
               </Button>
@@ -349,7 +366,13 @@ export function FirstRun() {
                 {t("firstRun.pro.continueFree")}
               </Button>
             )}
-            {index < STEPS.length - 1 && step !== "pro" && (
+            {step === "confirm" && (
+              <Button variant={proOn ? "default" : "outline"} onClick={done} data-testid="first-run-finish">
+                {t(proOn ? "pro.setup.done" : "pro.setup.later")}
+              </Button>
+            )}
+            {/* the account step goes on by connecting (it keeps no Continue, plan 297 rev. 2) */}
+            {index < STEPS.length - 1 && step !== "pro" && step !== "account" && (
               <Button onClick={() => go(STEPS[index + 1]!)} data-testid="first-run-continue">
                 {t("common.continue")}
               </Button>

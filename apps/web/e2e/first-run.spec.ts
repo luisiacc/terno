@@ -449,10 +449,57 @@ test.describe("first-run setup: Pro's offer", () => {
     await other.close();
   });
 
-  test("Get Pro opens the checkout in the browser and goes on to the account", async ({ app: page, server }) => {
+  test("plan 298: Get Pro, the account, paid, the code, Pro, Terno AI's yes; My Account shows Pro and opens the portal", async ({ app: page, server }) => {
+    const cloud = server.cloud!;
     await toPro(page);
     await page.getByTestId("first-run-get-pro").click();
     await expect(step(page)).toHaveAttribute("data-step", "account");
     expect(server.opened).toEqual(["https://checkout.creem.io/p/terno-e2e"]);
+    // a purchase begun: its confirmation is a step of its own after the account
+    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(5);
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveAttribute("data-step", "confirm");
+    await expect(page.getByTestId("plan-pending")).toContainText("Your checkout is open in your browser");
+    await expect(page.getByTestId("first-run-back")).toHaveCount(0);
+
+    // paid in the browser (Creem's checkout completed); Check again, as the window's return would
+    cloud.pay();
+    await page.getByTestId("plan-check").click();
+    const confirm = page.getByTestId("pro-confirm");
+    await expect(confirm).toContainText("Pro is paid for. Confirm it’s you to start using it.");
+    await expect(confirm).toContainText("Terno emails a 6-digit code to ana@icloud.com.");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("pro-confirm-send").click();
+    await expect(page.getByTestId("pro-confirm-hint")).toHaveText("Code sent to ana@icloud.com. It works for 10 minutes.");
+    // a wrong code is said plainly, and the field keeps its place
+    const code = cloud.lastCode("ana@icloud.com")!;
+    await page.getByTestId("pro-confirm-code").fill(code === "000000" ? "111111" : "000000");
+    await page.getByTestId("pro-confirm-submit").click();
+    await expect(page.getByTestId("pro-confirm-error")).toHaveText("That code isn’t right. Type the 6 digits from Terno’s latest email.");
+    await page.getByTestId("pro-confirm-code").fill(code);
+    await page.getByTestId("pro-confirm-submit").click();
+
+    // Pro: Terno AI waits for a yes, saying what goes where
+    const ready = page.getByTestId("terno-ai-ready");
+    await expect(ready).toContainText("Terno AI is ready");
+    await expect(ready).toContainText("TypeSafe (jev): filing new mail into your categories.");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("terno-ai-use").click();
+    await expect(page.getByTestId("setup-pro-on")).toHaveText("Pro is on, and so is Terno AI.");
+    await page.getByTestId("first-run-finish").click();
+    await expect(step(page)).toHaveCount(0);
+    // under Pro nothing offers it
+    await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("tab-account").click();
+    await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
+    await expect(page.getByTestId("plan-current")).toContainText("Pro · renews November 21");
+    await expect(page.getByTestId("plan-account")).toHaveText("Terno account: ana@icloud.com");
+    await expect(page.getByTestId("plan-offer")).toHaveCount(0);
+    await axeBothModes(page, "[data-testid=settings-dialog]");
+    await page.getByTestId("plan-manage").click();
+    await expect.poll(() => server.opened.at(-1)).toBe(cloud.portalUrl);
   });
 });

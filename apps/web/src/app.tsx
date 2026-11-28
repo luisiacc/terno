@@ -72,7 +72,8 @@ import { WebGate } from "~/lib/web-parts";
  * its end (plan 297), and a local build's Help → Show Setup Again… brings it back as a preview.
  */
 function useShowsSetup(fresh: boolean): boolean {
-  return useSetup((s) => s.open || s.preview || (s.place !== "done" && fresh));
+  // plan 298: the purchase's confirmation comes after the first account, so it resumes on a mailbox that isn't fresh
+  return useSetup((s) => s.open || s.preview || (s.place !== "done" && (fresh || s.place === "confirm")));
 }
 
 // plan 95 (desktop): what covers the window while the mailbox can't be used, or an update is required
