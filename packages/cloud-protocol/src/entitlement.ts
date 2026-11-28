@@ -38,8 +38,11 @@ export const CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
 
 const encoder = new TextEncoder();
 
-async function importPublic(raw: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey("raw", raw as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+/** WebCrypto wants bytes on an ArrayBuffer of their own (never a shared one) */
+const bytes = (u: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(u);
+
+function importPublic(raw: Uint8Array) {
+  return crypto.subtle.importKey("raw", bytes(raw), { name: "Ed25519" }, false, ["verify"]);
 }
 
 /** Verifies a token against the trusted keys at `now`: the payload, or why it can't be trusted. */
@@ -61,7 +64,7 @@ export async function verifyEntitlement(token: string, keys: readonly TrustedKey
   const key = keys.find((k) => k.keyId === parsed.keyId);
   const raw = key && fromBase64Url(key.publicKey);
   if (!raw || raw.length !== 32) return { ok: false, reason: "unknownKey" };
-  const valid = await crypto.subtle.verify({ name: "Ed25519" }, await importPublic(raw), sigBytes as BufferSource, encoder.encode(body) as BufferSource);
+  const valid = await crypto.subtle.verify({ name: "Ed25519" }, await importPublic(raw), bytes(sigBytes), bytes(encoder.encode(body)));
   if (!valid) return { ok: false, reason: "badSignature" };
   if (parsed.issuedAt > now + CLOCK_SKEW_MS) return { ok: false, reason: "fromTheFuture" };
   if (now >= parsed.graceUntil) return { ok: false, reason: "expired" };
@@ -72,15 +75,16 @@ export async function verifyEntitlement(token: string, keys: readonly TrustedKey
 export async function signEntitlement(payload: EntitlementPayload, privateKeyPkcs8: string): Promise<string> {
   const der = fromBase64Url(privateKeyPkcs8);
   if (!der) throw new Error("The signing key isn't base64url");
-  const key = await crypto.subtle.importKey("pkcs8", der as BufferSource, { name: "Ed25519" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("pkcs8", bytes(der), { name: "Ed25519" }, false, ["sign"]);
   const body = toBase64Url(encoder.encode(JSON.stringify(entitlementPayload.parse(payload))));
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, encoder.encode(body) as BufferSource));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, bytes(encoder.encode(body))));
   return `${body}.${toBase64Url(sig)}`;
 }
 
 /** A new signing key pair: the private key (PKCS#8) for the server, the public key (raw) for the app. */
 export async function newSigningKey(): Promise<{ privateKey: string; publicKey: string }> {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  // Ed25519 always makes a pair (the typings' overloads don't know the algorithm's name)
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as unknown as { privateKey: Parameters<typeof crypto.subtle.exportKey>[1]; publicKey: Parameters<typeof crypto.subtle.exportKey>[1] };
   const privateKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
   const publicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   return { privateKey, publicKey };
