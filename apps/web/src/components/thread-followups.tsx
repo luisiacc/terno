@@ -31,6 +31,23 @@ import { WhenForm } from "./when-fields";
  * is on the reader's line (plan 210, iteration 3).
  */
 function Line({ row, messages }: { row: FollowupRow; messages: readonly MessageDetail[] }) {
+  // plan 147: a follow-up stays readable when its key goes; a nudge is a draft, and can't be written
+  const canNudge = useCanDraft({ threadId: row.threadId });
+  const mine = useApp((s) => s.accounts).map((a) => a.email);
+  // the nudge Write a follow-up made, still a draft: the line offers it rather than another
+  const drafted = useDrafts((s) => nudgeDraft(row.id, s.drafts) !== null);
+  // plan 162 (after ai162-r03): "Open your follow-up" only once it has words; while the composer asks or writes, the
+  // card says so and takes you to that draft (it offered to open it over an empty body)
+  const nudging = useAiDraft((s) => (drafted ? nudgeState(s.sessions[nudgeDraft(row.id) ?? ""]?.phase) : null));
+  return <FollowupCardView row={row} messages={messages} mine={mine} canNudge={canNudge} drafted={drafted} nudging={nudging} />;
+}
+
+/**
+ * A follow-up's card from props alone (plan 297: the setup step draws it with a sample row): `mine` the accounts'
+ * addresses; `canNudge`, a reminder can be written (`useCanDraft`); `drafted`, the one written is still a draft, and
+ * `nudging` where its writing is (`nudgeState`), null with none.
+ */
+export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudging }: { row: FollowupRow; messages: readonly MessageDetail[]; mine: readonly string[]; canNudge: boolean; drafted: boolean; nudging: ReturnType<typeof nudgeState> | null }) {
   // plan 280 (§6): a promise of theirs that may have been kept asks first, and offers no reminder
   const theirs = row.kind === "theirs";
   const arrived = mayHaveArrived(row, messages);
@@ -45,20 +62,12 @@ function Line({ row, messages }: { row: FollowupRow; messages: readonly MessageD
   const nudgeTone = doneFirst ? "text-foreground" : undefined;
   // when it comes back
   const when = followupWhen(row);
-  // plan 147: a follow-up stays readable when its key goes; a nudge is a draft, and can't be written
-  const canNudge = useCanDraft({ threadId: row.threadId });
   const now = new Date();
   // any moment ahead
   const later = laterPresets({ before: null, limit: null }, now.getTime());
-  const mine = useApp((s) => s.accounts).map((a) => a.email);
   // the QA panel: the mail the card speaks of: the service's notice it asks about, the debtor's mail that gave it its day, or the promise's own
   const target = [arrived === "notice" ? row.arrivedHint : null, row.movedBy, row.messageId].find((id) => id != null && messages.some((m) => m.id === id)) ?? row.messageId;
   const source = messageSource(messages, target, mine);
-  // the nudge Write a follow-up made, still a draft: the line offers it rather than another
-  const drafted = useDrafts((s) => nudgeDraft(row.id, s.drafts) !== null);
-  // plan 162 (after ai162-r03): "Open your follow-up" only once it has words; while the composer asks or writes, the
-  // card says so and takes you to that draft (it offered to open it over an empty body)
-  const nudging = useAiDraft((s) => (drafted ? nudgeState(s.sessions[nudgeDraft(row.id) ?? ""]?.phase) : null));
   const laterRef = useRef<HTMLButtonElement>(null);
   // its own moment starts where the reminder's own picker does (plan 87): the next sensible moment, never one already past
   const [picking, setPicking] = useState(false);
