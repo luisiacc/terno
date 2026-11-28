@@ -8,6 +8,8 @@
   "scripts": {
     "setup:dev": "tsx scripts/dev-vars.mjs",
     "dev": "tsx scripts/dev.mjs",
+    "dev:mock": "tsx scripts/dev.mjs --mock",
+    "admin": "node scripts/admin.mjs",
     "smoke": "node scripts/smoke.mjs",
     "last-code": "node scripts/last-code.mjs",
     "test": "vitest run --config vitest.config.ts",

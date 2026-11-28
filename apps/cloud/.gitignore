@@ -2,3 +2,6 @@
 .wrangler/
 .dev.vars
 .dev-public-key.json
+# plan 301: a dev run's admin secret and address (written by dev.mjs, removed when it ends)
+.dev-admin.vars
+.dev-admin.json

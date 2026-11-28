@@ -4,6 +4,7 @@
  * and refuses every request when configured otherwise.
  */
 import { aiCredential, checkoutReturn, entitlement, portal } from "./account";
+import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
 import { checkout, claimStatus, createInstall, redeem } from "./claims";
 import { sendCode, signOut, verifyCode } from "./codes";
@@ -40,16 +41,19 @@ export default {
     const url = new URL(req.url);
     const upstream = relayRoute(req.method, url);
     const key = `${req.method} ${url.pathname}`;
-    // the route's pattern, never the path as sent
-    const route = upstream ? `POST /v1/ai/${upstream}` : key in ROUTES ? key : "unknown";
+    const adminPath = isAdminPath(url.pathname);
+    // the route's pattern, never the path as sent (nor its query: an admin search, a login code)
+    const route = upstream ? `POST /v1/ai/${upstream}` : key in ROUTES || (ADMIN_ROUTES as readonly string[]).includes(key) ? key : "unknown";
     const c: Ctx = { req, url, env, exec, now: started, creem: creemClient(env), mail: mailSinkFor(env, Date.now), notes: [], rid, route };
     let res: Response;
     try {
+      // plan 301: with the admin off, its paths don't exist, whatever else is wrong
+      if (adminPath && !adminEnabled(env)) throw new Refusal("not_found", 404);
       if (configProblem(env)) {
         c.notes.push("config_refused");
         throw new Refusal("unavailable", 503);
       }
-      const handler = upstream ? (cx: Ctx) => relay(cx, upstream) : ROUTES[key];
+      const handler = upstream ? (cx: Ctx) => relay(cx, upstream) : adminPath ? admin : ROUTES[key];
       if (!handler) throw new Refusal("not_found", 404);
       res = await handler(c);
     } catch (error) {

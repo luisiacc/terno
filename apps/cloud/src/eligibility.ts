@@ -7,11 +7,15 @@ export const GRACE_MS = 14 * DAY;
 export const PAST_DUE_MS = 7 * DAY;
 
 export interface SubscriptionFacts {
-  /** Creem's status */
+  /** Creem's status ('granted' for a grant) */
   status: string;
   periodEnd: number | null;
   /** a refund or dispute ended it */
   revoked: boolean;
+  /** plan 301: 'creem', or 'grant' when the admin gave it (absent: Creem's) */
+  source?: string;
+  /** plan 301: the admin ended it ("End Pro now"), apart from any refund */
+  suspended?: boolean;
 }
 
 export interface Eligibility {
@@ -27,7 +31,9 @@ export interface Eligibility {
  * refunded or disputed, never a subscription without a known period.
  */
 export function eligibility(sub: SubscriptionFacts): Eligibility | null {
-  if (sub.revoked || sub.periodEnd === null) return null;
+  if (sub.revoked || sub.suspended || sub.periodEnd === null) return null;
+  // plan 301: Pro the admin gave, until its date: no grace, no renewal (the app says "Pro until …")
+  if (sub.source === "grant") return { status: "active", until: sub.periodEnd, renews: false };
   switch (sub.status) {
     case "active":
       return { status: "active", until: sub.periodEnd + GRACE_MS, renews: true };
@@ -38,4 +44,38 @@ export function eligibility(sub: SubscriptionFacts): Eligibility | null {
     default:
       return null;
   }
+}
+
+/** What the selector needs of a stored subscription row. */
+export interface ProRow {
+  status: string;
+  period_end: number | null;
+  revoked: string | null;
+  source: string;
+  suspended_at: number | null;
+}
+
+export const factsOf = (row: ProRow): SubscriptionFacts => ({
+  status: row.status,
+  periodEnd: row.period_end,
+  revoked: row.revoked !== null,
+  source: row.source,
+  suspended: row.suspended_at !== null,
+});
+
+/**
+ * Plan 301 revisions 2 and 3: which of an account's rows makes it Pro now, for the entitlement, the relay's budget and
+ * the admin page alike. A paid (Creem) subscription wins over a grant while it applies, so its period and $50 bucket
+ * hold; among rows of one kind, the one that lasts longest.
+ */
+export function choosePro<R extends ProRow>(rows: readonly R[], now: number): { row: R; elig: Eligibility } | null {
+  let best: { row: R; elig: Eligibility } | null = null;
+  for (const row of rows) {
+    const elig = eligibility(factsOf(row));
+    if (!elig || now >= elig.until) continue;
+    const paid = row.source !== "grant";
+    const bestPaid = best !== null && best.row.source !== "grant";
+    if (!best || (paid && !bestPaid) || (paid === bestPaid && elig.until > best.elig.until)) best = { row, elig };
+  }
+  return best;
 }

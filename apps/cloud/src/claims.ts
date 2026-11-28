@@ -95,6 +95,26 @@ export async function claimStatus(c: Ctx): Promise<Response> {
 }
 
 /**
+ * A paid claim moves to an account, in one batch (plan 301 revision 5: the app's redemption and the admin's alike). Every
+ * condition is inside the statements: paid, not expired, its subscription still giving Pro and nobody else's. When any
+ * fails, nothing changes; callers read the claim afterwards to see.
+ */
+export function redeemStatements(db: D1Database, claimId: string, accountId: string, now: number): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `UPDATE claims SET status = 'redeemed', account_id = ?1, redeemed_at = ?2
+         WHERE id = ?3 AND status = 'paid' AND expires_at > ?2
+           AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = claims.subscription_id AND s.eligible_until > ?2 AND (s.account_id IS NULL OR s.account_id = ?1))`,
+      )
+      .bind(accountId, now, claimId),
+    db
+      .prepare("UPDATE subscriptions SET account_id = ?1 WHERE id = (SELECT subscription_id FROM claims WHERE id = ?2 AND status = 'redeemed' AND account_id = ?1) AND (account_id IS NULL OR account_id = ?1)")
+      .bind(accountId, claimId),
+  ];
+}
+
+/**
  * `POST /v1/claims/redeem` (session + the claim's proof, revision 3): the install's paid claim moves to the session's
  * account in one batch. Idempotent for the same account; another account or install gets claim_used. Answers with
  * the entitlement, so Pro can start without another call.
@@ -112,12 +132,7 @@ export async function redeem(c: Ctx): Promise<Response> {
     // the subscription must still give Pro (one rule); otherwise the claim stays as it is
     const sub = await db.prepare("SELECT eligible_until FROM subscriptions WHERE id = ?").bind(now.subscription_id).first<{ eligible_until: number }>();
     if (!sub || sub.eligible_until <= c.now) throw new Refusal("not_pro", 403);
-    await db.batch([
-      db.prepare("UPDATE claims SET status = 'redeemed', account_id = ?1, redeemed_at = ?2 WHERE id = ?3 AND status = 'paid' AND expires_at > ?2").bind(session.accountId, c.now, claim.id),
-      db
-        .prepare("UPDATE subscriptions SET account_id = ?1 WHERE id = (SELECT subscription_id FROM claims WHERE id = ?2 AND status = 'redeemed' AND account_id = ?1) AND (account_id IS NULL OR account_id = ?1)")
-        .bind(session.accountId, claim.id),
-    ]);
+    await db.batch(redeemStatements(db, claim.id, session.accountId, c.now));
   }
   const after = await db.prepare("SELECT status, account_id FROM claims WHERE id = ?").bind(claim.id).first<{ status: string; account_id: string | null }>();
   if (after?.status !== "redeemed" || after.account_id !== session.accountId) throw new Refusal("claim_used", 409);
