@@ -10,8 +10,12 @@ export interface CloudRecord {
   origin: string;
   /** registered on the first thing the user did that needed it (Get Pro, a code) */
   installId: string | null;
-  /** the purchase this install made; `redeemed` once it moved to the Terno account */
-  claim: { id: string; state: "pending" | "paid" | "redeemed"; checkoutUrl: string; createdAt: number } | null;
+  /**
+   * The purchases made on this install and not yet moved to a Terno account, oldest first (review #4: a checkout isn't
+   * known to expire, so an older one may still be paid). Each one's proof is in the secret store (`claimSecret(id)`);
+   * one goes only when the server says it's redeemed or void, or it's past `CLAIM_KEPT_MS`.
+   */
+  claims: Claim[];
   /** the Terno account signed in on this install, and its address (the owner's, when it was linked) */
   accountId: string | null;
   email: string | null;
@@ -26,29 +30,47 @@ export interface CloudRecord {
   aiConsent: boolean;
 }
 
+export interface Claim {
+  id: string;
+  state: "pending" | "paid";
+  checkoutUrl: string;
+  createdAt: number;
+}
+
+/** at most this many purchases are kept (the oldest goes first); and none past 30 days, when the server lets them go too */
+export const CLAIMS_MAX = 5;
+export const CLAIM_KEPT_MS = 30 * 24 * 60 * 60_000;
+
 export const RECORD_KEY = "cloud";
 
 /** The secret store's names for the credentials (plan 293 records every access to them). */
-export const SECRET = { install: "cloud:install", claim: "cloud:claim", session: "cloud:session" } as const;
+export const SECRET = { install: "cloud:install", session: "cloud:session" } as const;
+/** a purchase's proof, by its id */
+export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claim: null, accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const CLAIM_STATES = new Set(["pending", "paid", "redeemed"]);
+const CLAIM_STATES = new Set(["pending", "paid"]);
+
+function readClaim(raw: unknown): Claim | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
+  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt) } : null;
+}
 
 /** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */
 export function readRecord(raw: unknown, origin: string): CloudRecord {
   if (!raw || typeof raw !== "object") return emptyRecord(origin);
   const r = raw as Record<string, unknown>;
   if (r.origin !== origin) return emptyRecord(origin);
-  const c = r.claim && typeof r.claim === "object" ? (r.claim as Record<string, unknown>) : null;
-  const claimId = str(c?.id), checkoutUrl = str(c?.checkoutUrl);
-  const claim = c && claimId && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id: claimId, state: c.state as "pending" | "paid" | "redeemed", checkoutUrl, createdAt: num(c.createdAt) } : null;
+  const claims = Array.isArray(r.claims) ? r.claims.flatMap((c) => readClaim(c) ?? []).slice(-CLAIMS_MAX) : [];
   return {
     origin,
     installId: str(r.installId),
-    claim,
+    claims,
     accountId: str(r.accountId),
     email: str(r.email),
     signedIn: r.signedIn === true,
