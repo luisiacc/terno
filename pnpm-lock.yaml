@@ -579,6 +579,19 @@ importers:
         specifier: ^3.21.0
         version: 3.21.0
 
+  packages/cloud-protocol:
+    dependencies:
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core:
     dependencies:
       '@terno/i18n':
