@@ -4,7 +4,9 @@
  *
  *   --creem-key-file <path>      a file holding Creem's TEST key (needed once; kept in .staging.json after)
  *   --webhook-secret-file <path> Creem's webhook signing secret for the staging endpoint (once it's registered)
- *   --env-file <path>            where the AI keys are (default: the repo's .env)
+ *   --env-file <path>            where the AI keys are (default: this checkout's .env, else the main checkout's)
+ *   --allow-email <address>      an address that gets real sign-in mail on staging (repeatable; kept in .staging.json)
+ *   --disallow-email <address>   takes one off that list
  *
  * It makes staging's own signing key and code secret on the first run and keeps them, with the Creem key, in
  * `.staging.json` (this user only, gitignored); the signing key's public half goes to `staging-public-key.json`
@@ -31,7 +33,30 @@ const cwd = fileURLToPath(here);
 const ORIGIN = "https://cloud.staging.terno.app";
 const AI_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"];
 
-const { values } = parseArgs({ options: { "creem-key-file": { type: "string" }, "webhook-secret-file": { type: "string" }, "env-file": { type: "string" } } });
+const { values } = parseArgs({
+  options: {
+    "creem-key-file": { type: "string" },
+    "webhook-secret-file": { type: "string" },
+    "env-file": { type: "string" },
+    "allow-email": { type: "string", multiple: true },
+    "disallow-email": { type: "string", multiple: true },
+  },
+});
+
+/**
+ * The .env with the AI keys: this checkout's, else the main checkout's (a git worktree has no .env of its own). The
+ * main checkout is the parent of git's common directory.
+ */
+function defaultEnvFile() {
+  const own = new URL("../../.env", here);
+  if (existsSync(own)) return own;
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: fileURLToPath(here), encoding: "utf8" });
+  if (common.status === 0) {
+    const main = new URL("../.env", `file://${common.stdout.trim()}/`);
+    if (existsSync(main)) return main;
+  }
+  return own;
+}
 
 function fail(message) {
   console.error(`deploy:staging: ${message}`);
@@ -56,11 +81,20 @@ if (!state.signing) {
   state.signing = { keyId: `staging-${new Date().toISOString().slice(0, 10)}`, ...made };
 }
 state.codeHmac ??= Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+// the addresses that get real sign-in mail on staging: kept here, never in the repo
+const allowed = new Set(state.signInAllow ?? []);
+for (const a of values["allow-email"] ?? []) {
+  const email = a.trim().toLowerCase();
+  if (!/^[^\s@,]+@[^\s@,]+\.[a-z]{2,}$/.test(email)) fail(`not an address: ${a}`);
+  allowed.add(email);
+}
+for (const a of values["disallow-email"] ?? []) allowed.delete(a.trim().toLowerCase());
+state.signInAllow = [...allowed].sort();
 writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 });
 chmodSync(stateFile, 0o600);
 writeFileSync(new URL("staging-public-key.json", here), `${JSON.stringify([{ keyId: state.signing.keyId, publicKey: state.signing.publicKey }], null, 2)}\n`);
 
-const envFile = values["env-file"] ? new URL(values["env-file"], `file://${process.cwd()}/`) : new URL("../../.env", here);
+const envFile = values["env-file"] ? new URL(values["env-file"], `file://${process.cwd()}/`) : defaultEnvFile();
 const dotenv = existsSync(envFile) ? withDotEnv({}, envFile) : {};
 const ai = Object.fromEntries(AI_KEYS.filter((k) => dotenv[k]).map((k) => [k, dotenv[k]]));
 if (!Object.keys(ai).length) fail(`no AI keys in ${fileURLToPath(envFile)} (pass --env-file)`);
@@ -71,6 +105,7 @@ const secrets = {
   SIGNING_KEY_ID: state.signing.keyId,
   CODE_HMAC_SECRET: state.codeHmac,
   ...(state.webhookSecret ? { CREEM_WEBHOOK_SECRET: state.webhookSecret } : {}),
+  SIGN_IN_ALLOW: state.signInAllow.join(","),
   ...ai,
 };
 
@@ -138,3 +173,4 @@ console.log("deploy:staging: smoke (an install and a checkout; no payment awaite
 const smoke = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/smoke.mjs", here)), "--origin", ORIGIN, "--no-wait"], { cwd, env, stdio: "inherit" });
 if (smoke.status !== 0) fail("the smoke failed");
 console.log(`deploy:staging: done. ${ORIGIN} is serving.${state.webhookSecret ? "" : " Creem's webhook isn't set up yet: register it and rerun with --webhook-secret-file."}`);
+console.log(`deploy:staging: real sign-in mail goes to ${state.signInAllow.length} address${state.signInAllow.length === 1 ? "" : "es"} (--allow-email adds one); @example.com stays in the outbox.`);

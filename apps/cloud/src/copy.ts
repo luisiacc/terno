@@ -39,6 +39,27 @@ const RETURN_PAGE = {
 export function returnPage(lang: Language, paid: boolean): string {
   const copy = RETURN_PAGE[lang];
   const [lead, next] = paid ? copy.done : copy.waiting;
+  return smallPage(lang, lead, `<p>${next}</p>`);
+}
+
+const HOME_PAGE = {
+  en: { lead: "Terno's server for Pro", next: "Nothing to open here: Pro lives in the Terno app.", site: "Go to terno.app", staging: (when: string) => `Staging · deployed ${when}` },
+  es: { lead: "El servidor de Terno para Pro", next: "No hay nada que abrir aquí: Pro está en la app de Terno.", site: "Ir a terno.app", staging: (when: string) => `Staging · desplegado el ${when}` },
+} as const;
+
+/**
+ * Plan 302: what the address shows in a browser: what it is and where to go, and on staging which version is serving
+ * (the deploy's id and time, from Cloudflare's version metadata), so a deploy can be seen to have landed.
+ */
+export function homePage(lang: Language, version: { id: string; timestamp: string } | null): string {
+  const copy = HOME_PAGE[lang];
+  const when = version ? new Intl.DateTimeFormat(lang === "es" ? "es" : "en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(version.timestamp)) : "";
+  const meta = version ? `<p class="meta">${copy.staging(`${when} UTC`)} · <code>${version.id.slice(0, 8)}</code></p>` : "";
+  return smallPage(lang, copy.lead, `<p>${copy.next}</p><p><a href="https://terno.app">${copy.site}</a></p>${meta}`);
+}
+
+/** the Worker's pages: one centred message, light and dark */
+function smallPage(lang: Language, lead: string, body: string): string {
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -54,8 +75,14 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; backgro
 main { padding: 0 16px; text-align: center; }
 h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 p { margin: 0; color: var(--muted); }
+p + p { margin-top: 10px; }
+a { color: #0a66d8; text-decoration: none; }
+@media (prefers-color-scheme: dark) { a { color: #4aa3ff; } }
+a:hover { text-decoration: underline; }
+.meta { margin-top: 28px; font-size: 12.5px; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>
 </head>
-<body><main><h1>${lead}</h1><p>${next}</p></main></body>
+<body><main><h1>${lead}</h1>${body}</main></body>
 </html>`;
 }

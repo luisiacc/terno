@@ -30,8 +30,14 @@
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "https://cloud.staging.terno.app",
         "CREEM_BASE_URL": "https://test-api.creem.io",
-        "CREEM_PRODUCT_ID": "prod_6GGmbR31PwG8GghNUzop5N"
+        "CREEM_PRODUCT_ID": "prod_6GGmbR31PwG8GghNUzop5N",
+        "MAIL_FROM": "signin@staging.terno.app"
       },
+      // sign-in codes through Cloudflare Email Service; staging.terno.app is onboarded for sending (its own SPF, DKIM,
+      // DMARC), and the binding can't send as anyone else
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@staging.terno.app"] }],
+      // the deploy's id and time, shown on the home page
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-staging", "database_id": "ab1c0dfe-45d7-4861-bc95-8ee2927de5b0", "migrations_dir": "migrations" }]
     }
   }

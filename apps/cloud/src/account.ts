@@ -2,7 +2,7 @@ import { AI_CREDENTIAL_TTL_MS, type AiCredential, type EntitlementResponse } fro
 import { requireSession } from "./auth";
 import { reconcileClaim, type ClaimRow } from "./billing";
 import type { Ctx } from "./context";
-import { returnPage, languageOf } from "./copy";
+import { homePage, returnPage, languageOf } from "./copy";
 import { CreemError, isCreemPage } from "./creem";
 import { randomToken, sha256 } from "./crypto";
 import { json, readCapped, Refusal } from "./http";
@@ -64,6 +64,20 @@ export async function aiCredential(c: Ctx): Promise<Response> {
   return json({ token, expiresAt } satisfies AiCredential);
 }
 
+/** `GET /` (plan 302): the address in a browser says what it is; on staging, which version is serving. */
+export async function home(c: Ctx): Promise<Response> {
+  const version = c.env.ENVIRONMENT === "staging" && c.env.CF_VERSION_METADATA ? c.env.CF_VERSION_METADATA : null;
+  return new Response(homePage(languageOf(c.req), version), { headers: PAGE_HEADERS });
+}
+
+const PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
 /**
  * `GET /v1/return`: Creem's success URL, in the user's browser. Its parameters only say which checkout to reconcile
  * (revision 1: payment is confirmed from Creem); the page says what to do next and echoes nothing.
@@ -78,13 +92,5 @@ export async function checkoutReturn(c: Ctx): Promise<Response> {
       paid = state === "paid" || state === "redeemed";
     }
   }
-  return new Response(returnPage(languageOf(c.req), paid), {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      "referrer-policy": "no-referrer",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  return new Response(returnPage(languageOf(c.req), paid), { headers: PAGE_HEADERS });
 }
