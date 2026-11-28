@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { CloudRequestError } from "./cloud/client";
 import { cloudRpcError } from "./cloud/pro";
-import { RECORD_KEY, SECRET } from "./cloud/record";
+import { claimSecret, RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
 
@@ -151,14 +151,17 @@ describe("plan 298: checkout", () => {
     const seenAtOpen: unknown[] = [];
     const { client, backend, opened, events } = setup({
       cloud: fake,
-      onOpen: async (_url, b) => void seenAtOpen.push([await b.store.settings.get(RECORD_KEY, null), await b.store.secrets.has(SECRET.claim), await b.store.secrets.has(SECRET.install)]),
+      onOpen: async (_url, b) => {
+        const record = await b.store.settings.get<{ claims: { id: string }[] }>(RECORD_KEY, { claims: [] });
+        seenAtOpen.push([record, await b.store.secrets.has(claimSecret(record.claims[0]?.id ?? "")), await b.store.secrets.has(SECRET.install)]);
+      },
     });
     await client.call("plan.checkout", {});
     expect(paths(fake)).toEqual(["/v1/installs", "/v1/checkout"]);
     expect(fake.calls[1]!.auth).toMatch(/^Install [\w-]+:[\w-]+$/);
     expect(opened).toEqual([fake.checkoutUrl]);
     // kept before it opened: the claim's id and state, its secret and the install's in the secret store
-    expect(seenAtOpen).toEqual([[expect.objectContaining({ claim: expect.objectContaining({ state: "pending", checkoutUrl: fake.checkoutUrl }) }), true, true]]);
+    expect(seenAtOpen).toEqual([[expect.objectContaining({ claims: [expect.objectContaining({ state: "pending", checkoutUrl: fake.checkoutUrl })] }), true, true]]);
     expect(events.at(-1)?.purchase?.claim).toBe("pending");
     // no address goes along (plan 297 rev. 4), and the secrets never sit in the record
     const stored = JSON.stringify(await backend.store.settings.get(RECORD_KEY, null));
@@ -275,6 +278,8 @@ describe("plan 298: from paid to Pro", () => {
   });
 });
 
+const claimsOf = async (backend: Backend) => (await backend.store.settings.get<{ claims: { id: string; state: string }[] }>(RECORD_KEY, { claims: [] })).claims;
+
 /** Pro on a fresh profile, by a purchase confirmed with a code */
 async function proRun(fake: FakeCloud, o: { dir?: string } = {}) {
   const run = setup({ cloud: fake, ...o });
@@ -389,16 +394,15 @@ describe("plan 298: Codex Astra's review", () => {
     const fake = await cloud();
     const { client, backend, opened } = setup({ cloud: fake });
     await client.call("plan.checkout", {});
-    const first = await backend.store.settings.get<{ claim: { id: string } }>(RECORD_KEY, { claim: { id: "" } });
+    const first = (await claimsOf(backend))[0]!;
     fake.pay();
     clock.now += 25 * 60 * 60_000;
     const error = await errorOf(client.call("plan.checkout", {}));
     expect(error?.message).toContain("already paid");
     expect(paths(fake).filter((p) => p === "/v1/checkout")).toHaveLength(1);
     expect(opened).toHaveLength(1);
-    const after = await backend.store.settings.get<{ claim: { id: string; state: string } }>(RECORD_KEY, { claim: { id: "", state: "" } });
-    expect(after.claim).toMatchObject({ id: first.claim.id, state: "paid" });
-    expect(await backend.store.secrets.has(SECRET.claim)).toBe(true);
+    expect(await claimsOf(backend)).toEqual([expect.objectContaining({ id: first.id, state: "paid" })]);
+    expect(await backend.store.secrets.has(claimSecret(first.id))).toBe(true);
   });
 
   it("#4: unreachable, the old purchase and its proof stay as they were", async () => {
@@ -406,16 +410,54 @@ describe("plan 298: Codex Astra's review", () => {
     const { client, backend } = setup({ cloud: fake });
     await client.call("plan.checkout", {});
     const before = JSON.stringify(await backend.store.settings.get(RECORD_KEY, null));
-    const proof = await backend.store.secrets.get(SECRET.claim);
+    const [old] = await claimsOf(backend);
+    const proof = await backend.store.secrets.get(claimSecret(old!.id));
     clock.now += 25 * 60 * 60_000;
     fake.down = true;
     expect((await errorOf(client.call("plan.checkout", {})))?.message).toContain("can’t be reached");
     expect(JSON.stringify(await backend.store.settings.get(RECORD_KEY, null))).toBe(before);
-    expect(await backend.store.secrets.get(SECRET.claim)).toEqual(proof);
-    // reachable again and still unpaid after a day: then a new purchase
-    fake.down = false;
+    expect(await backend.store.secrets.get(claimSecret(old!.id))).toEqual(proof);
+  });
+
+  it("#4 (follow-up): a purchase over a day old and unpaid stays beside the new one; paid later, it's found and redeemed", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    const [old] = await claimsOf(backend);
+    clock.now += 25 * 60 * 60_000;
     await client.call("plan.checkout", {});
     expect(paths(fake).filter((p) => p === "/v1/checkout")).toHaveLength(2);
+    // both kept, each with its proof
+    const both = await claimsOf(backend);
+    expect(both.map((c) => c.id)).toEqual([old!.id, expect.any(String)]);
+    for (const c of both) expect(await backend.store.secrets.has(claimSecret(c.id))).toBe(true);
+    // the old checkout is paid after all
+    fake.pay(old!.id);
+    expect((await client.call("plan.claimStatus", {})).purchase?.claim).toBe("paid");
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(state.plan.tier).toBe("pro");
+    const redeemed = fake.calls.filter((c) => c.path === "/v1/claims/redeem").map((c) => c.body.claimId);
+    expect(redeemed).toEqual([old!.id]);
+    // the unpaid newer one is still kept; the redeemed one and its proof are gone
+    expect((await claimsOf(backend)).map((c) => c.id)).toEqual([both[1]!.id]);
+    expect(await backend.store.secrets.has(claimSecret(old!.id))).toBe(false);
+  });
+
+  it("#4 (follow-up): a purchase goes when the server voids it or after 30 days, and at most five are kept", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    for (let i = 0; i < 6; i++) {
+      await client.call("plan.checkout", {});
+      clock.now += 25 * 60 * 60_000;
+    }
+    const kept = await claimsOf(backend);
+    expect(kept).toHaveLength(5);
+    clock.now += 31 * DAY;
+    await client.call("plan.claimStatus", {});
+    expect(await claimsOf(backend)).toEqual([]);
+    for (const c of kept) expect(await backend.store.secrets.has(claimSecret(c.id))).toBe(false);
   });
 
   it("#9: a credential answer for a session signed out since never signs out the newer one", async () => {

@@ -6,7 +6,7 @@ import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
 import { CloudClient, CloudRequestError, cloudOrigin, type CloudAuth } from "./client";
-import { emptyRecord, loadRecord, saveRecord, SECRET, type CloudRecord } from "./record";
+import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, saveRecord, SECRET, type Claim, type CloudRecord } from "./record";
 
 /** Plan 298 rev. 3: a pending checkout this young is opened again rather than a second one made. */
 export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
@@ -154,7 +154,8 @@ export class ProService implements ProAccess {
   private snapshot(record: CloudRecord): PlanState {
     if (!this.client) return { plan: { tier: "free" }, offer: NO_PRO_OFFER };
     const pro = this.pro(record);
-    const claim = record.claim?.state === "pending" || record.claim?.state === "paid" ? record.claim.state : "none";
+    // the first paid one is the one confirmed; else one still being paid
+    const claim = record.claims.some((c) => c.state === "paid") ? "paid" : record.claims.length ? "pending" : "none";
     const purchase: Purchase = {
       claim,
       account: record.email,
@@ -209,7 +210,7 @@ export class ProService implements ProAccess {
   private async wake(): Promise<void> {
     const record = await this.load();
     const now = this.host.now();
-    if ((record.claim?.state === "pending" || record.claim?.state === "paid") && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
+    if (record.claims.length && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
     const current = await this.verify();
     if (!this.refreshable(current)) return;
     // review #3: a token that's missing, expired or doesn't verify is due too (a subscriber back after the grace)
@@ -276,23 +277,24 @@ export class ProService implements ProAccess {
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       let record = await this.load();
-      const claim = record.claim;
-      const proof = claim && claim.state !== "redeemed" ? await this.secret(SECRET.claim) : null;
-      if (claim?.state === "pending" && proof && this.host.now() - claim.createdAt < CLAIM_REUSE_MS) return claim.checkoutUrl;
+      const latest = record.claims.at(-1);
+      if (latest?.state === "pending" && this.host.now() - latest.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(latest.id)))) return latest.checkoutUrl;
       try {
-        // review #4: an unredeemed purchase is the only proof of a payment, so it's asked about before anything
-        // replaces it; unreachable, it stays as it is (the error says so)
-        if (claim && proof && record.installId) {
-          const state = await this.reconcile(record, claim, proof);
-          if (state === "paid") throw new RpcError("BAD_REQUEST", L("errors.cloud.alreadyPaid"), { state: await this.state() });
-          record = await this.load();
+        // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
+        // confirmed, never bought again, and a new one is added beside the rest, never in place of one
+        if (record.claims.length) {
+          record = await this.reconcile(record);
+          if (record.claims.some((c) => c.state === "paid")) throw new RpcError("BAD_REQUEST", L("errors.cloud.alreadyPaid"), { state: await this.state() });
         }
         const installed = await this.install(record);
         record = installed.record;
         const made = await this.need().post("/v1/checkout", {}, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
-        await this.host.secrets.put(SECRET.claim, made.claimSecret, "other");
-        await this.save({ ...record, claim: { id: made.claimId, state: "pending", checkoutUrl: made.checkoutUrl, createdAt: this.host.now() }, stale: true });
+        await this.host.secrets.put(claimSecret(made.claimId), made.claimSecret, "other");
+        const claims = [...record.claims, { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now() }];
+        const dropped = claims.slice(0, Math.max(0, claims.length - CLAIMS_MAX));
+        await this.save({ ...record, claims: claims.slice(dropped.length), stale: true });
+        for (const c of dropped) await this.host.secrets.delete(claimSecret(c.id), "other");
         return made.checkoutUrl;
       } catch (error) {
         throw cloudRpcError(error);
@@ -306,17 +308,14 @@ export class ProService implements ProAccess {
     }
   }
 
-  /** How the purchase stands on Terno's server (paid yet?); nothing is asked when there's no purchase. */
+  /** How the purchases stand on Terno's server (paid yet?); nothing is asked when there's none. */
   async claimStatus(): Promise<PlanState> {
     if (!this.client) return this.state();
     await this.serial(async () => {
       const record = await this.load();
-      const claim = record.claim;
-      if (!claim || claim.state === "redeemed" || !record.installId) return;
-      const proof = await this.secret(SECRET.claim);
-      if (!proof) return;
+      if (!record.claims.length) return;
       try {
-        await this.reconcile(record, claim, proof);
+        await this.reconcile(record);
       } catch (error) {
         throw cloudRpcError(error);
       }
@@ -324,15 +323,30 @@ export class ProService implements ProAccess {
     return this.publish();
   }
 
-  /** The server's word on the purchase, kept (in the purchase's turn); `none`: it's gone (voided before it was confirmed). */
-  private async reconcile(record: CloudRecord, claim: NonNullable<CloudRecord["claim"]>, proof: string): Promise<"none" | "pending" | "paid" | "redeemed"> {
+  /**
+   * The server's word on each purchase, kept (in the purchase's turn). One goes only when the server says it's redeemed
+   * or void, or it's past 30 days; one whose proof is gone can't be asked about or redeemed. A failure changes nothing.
+   */
+  private async reconcile(record: CloudRecord): Promise<CloudRecord> {
     this.claimAskedAt = this.host.now();
-    const install = await this.secret(SECRET.install);
-    if (!install || !record.installId) return claim.state;
-    const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, { install: { id: record.installId, secret: install } });
-    const state = status.state === "none" ? null : status.state;
-    if (state !== claim.state) await this.save({ ...record, claim: state ? { ...claim, state } : null });
-    return status.state;
+    const install = record.installId ? await this.secret(SECRET.install) : null;
+    if (!install || !record.installId) return record;
+    const auth: CloudAuth = { install: { id: record.installId, secret: install } };
+    const kept: Claim[] = [], gone: Claim[] = [];
+    for (const claim of record.claims) {
+      const proof = await this.secret(claimSecret(claim.id));
+      if (!proof || this.host.now() - claim.createdAt > CLAIM_KEPT_MS) {
+        gone.push(claim);
+        continue;
+      }
+      const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, auth);
+      if (status.state === "pending" || status.state === "paid") kept.push({ ...claim, state: status.state });
+      else gone.push(claim);
+    }
+    const next = { ...record, claims: kept };
+    await this.save(next);
+    for (const c of gone) await this.host.secrets.delete(claimSecret(c.id), "other");
+    return next;
   }
 
   /** A code to the owner's address: Pro is confirmed, or restored, by the person this install belongs to. */
@@ -376,21 +390,29 @@ export class ProService implements ProAccess {
         const sameAccount = record.accountId === signed.accountId;
         record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent };
         await this.save(record);
-        const claim = record.claim;
-        const claimSecret = claim && claim.state !== "redeemed" ? await this.secret(SECRET.claim) : null;
-        // still the owner who signed in, right before the purchase moves to their account
+        // still the owner who signed in, right before a purchase moves to their account
         const now = await this.host.store.owner.get();
-        if (claim && claimSecret && now && normal(now.email) === normal(signed.email)) {
-          // a pending purchase may have been paid meanwhile: the server decides (claim_not_paid otherwise)
-          try {
-            await client.post("/v1/claims/redeem", { claimId: claim.id, claimSecret }, anyBody, { session: signed.session });
-            record = { ...record, claim: { ...claim, state: "redeemed" } };
+        if (now && normal(now.email) === normal(signed.email)) {
+          // the first paid one, else any still being paid (one may have been paid meanwhile: the server decides)
+          const order = [...record.claims.filter((c) => c.state === "paid"), ...record.claims.filter((c) => c.state === "pending")];
+          for (const claim of order) {
+            const proof = await this.secret(claimSecret(claim.id));
+            if (!proof) continue;
+            try {
+              await client.post("/v1/claims/redeem", { claimId: claim.id, claimSecret: proof }, anyBody, { session: signed.session });
+            } catch (error) {
+              // signed in either way; one still being paid stays, and is redeemed by the next code
+              if (error instanceof CloudRequestError && error.code === "claim_not_paid" && claim.state === "pending") {
+                unpaid = true;
+                continue;
+              }
+              throw error;
+            }
+            unpaid = false;
+            record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
             await this.save(record);
-            await this.host.secrets.delete(SECRET.claim, "other");
-          } catch (error) {
-            // signed in either way; a purchase still being paid stays pending, and is redeemed by the next code
-            if (!(error instanceof CloudRequestError && error.code === "claim_not_paid" && claim.state === "pending")) throw error;
-            unpaid = true;
+            await this.host.secrets.delete(claimSecret(claim.id), "other");
+            break;
           }
         }
         await this.fetchEntitlement(record, signed.session);
@@ -423,8 +445,7 @@ export class ProService implements ProAccess {
   /** The linked account's Pro, asked for again (and a pending purchase's state). */
   async refresh(): Promise<PlanState> {
     if (!this.client) return this.state();
-    const pending = (await this.load()).claim;
-    if (pending?.state === "pending" || pending?.state === "paid") await this.claimStatus();
+    if ((await this.load()).claims.length) await this.claimStatus();
     await this.refreshEntitlement();
     return this.publish();
   }
