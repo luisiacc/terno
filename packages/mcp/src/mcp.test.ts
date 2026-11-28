@@ -65,7 +65,7 @@ describe("terno MCP server", () => {
   it("exposes the documented tools with annotations", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["categorize", "create_draft", "create_filter", "get_attachment", "get_thread", "list_accounts", "list_filters", "list_threads", "search_emails", "send_email", "update_threads", "wait_for_new_mail"].sort(),
+      ["apply_filter", "categorize", "create_draft", "create_filter", "delete_draft", "get_attachment", "get_thread", "list_accounts", "list_drafts", "list_filters", "list_threads", "needs_you", "search_emails", "send_email", "undo", "update_draft", "update_threads", "wait_for_new_mail"].sort(),
     );
     expect(tools.find((t) => t.name === "search_emails")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === "get_attachment")!.annotations?.readOnlyHint).toBe(true);
@@ -138,13 +138,8 @@ describe("terno MCP server", () => {
   it("plan 201: conversations and messages carry links that open what they name, built from the Message-ID", async () => {
     const resolve = (id: string | null) => backend.server.invoke("links.resolve", { id: id! }, { clientId: "renderer", origin: "renderer" });
     const res = await call("search_emails", { query: "factura", limit: 5 });
-    for (const r of res.json.results) {
-      const id = parseMailLink(r.link);
-      expect(id, r.link).not.toBeNull();
-      expect((await resolve(id))?.threadId).toBe(r.threadId);
-    }
-    const listed = (await call("list_threads", { view: "inbox", limit: 3 })).json.threads;
-    expect(listed.every((t: { link?: string }) => parseMailLink(t.link))).toBe(true);
+    // plan 299: a page of results carries none (an eighth of its size): every message get_thread reads does
+    expect(res.json.results.every((r: { link?: string }) => r.link === undefined)).toBe(true);
     const thread = await call("get_thread", { threadId: res.json.results[0].threadId });
     const detail = await backend.store.threads.get(res.json.results[0].threadId);
     for (const m of thread.json.messages) {
@@ -165,10 +160,9 @@ describe("terno MCP server", () => {
       { applyFilters: false, now, classifier: null },
     );
     const mixed = (await call("search_emails", { query: "linkcheck", limit: 5 })).json.results[0];
-    expect(mixed.link).toBe("terno://message/clean.1%40example.test");
+    expect((await call("get_thread", { threadId: mixed.threadId })).json.messages.map((m: { link?: string }) => m.link)).toEqual(["terno://message/clean.1%40example.test"]);
     // no Message-ID: no link (one made up from the sender and date could open the wrong email)
     const bare = (await call("search_emails", { query: "nolinkcheck", limit: 5 })).json.results[0];
-    expect(bare.link).toBeUndefined();
     expect((await call("get_thread", { threadId: bare.threadId })).json.messages[0].link).toBeUndefined();
     // a link Terno doesn't have
     expect(await resolve("nobody@nowhere.test")).toBeNull();
@@ -269,7 +263,7 @@ describe("terno MCP server", () => {
       await backend.store.sync.ingest([msg({ accountId, providerMsgId: "late-1", subject: "Late invoice", bodyState: "none", bodyText: null, hasAttachments: true })], { applyFilters: false, now: Date.now(), classifier: null });
       const late = (await call("search_emails", { query: "subject:late", limit: 1 })).json.results[0].threadId;
       const message = (await call("get_thread", { threadId: late })).json.messages[0];
-      expect(message.attachments).toEqual([]);
+      expect(message.attachments).toBeUndefined();
       expect(message.filesPending).toMatch(/next sync/);
     });
 
@@ -295,7 +289,7 @@ describe("terno MCP server", () => {
       const id = (await call("get_thread", { threadId: huge })).json.messages[0].messageId;
       await backend.store.sync.setBody(id, "Scans", null, { now: Date.now(), classifier: null, attachments: [{ filename: "scan.zip", mime: "application/zip", size: 19_000_000 }] });
       const message = (await call("get_thread", { threadId: huge })).json.messages[0];
-      expect(message.attachments[0]).toEqual({ filename: "scan.zip", mime: "application/zip", size: 19_000_000, unavailable: expect.stringMatching(/past Terno's limits/) });
+      expect(message.attachments[0]).toEqual({ filename: "scan.zip", mime: "application/zip", size: 19_000_000, unavailable: expect.stringMatching(/more files than Terno keeps.*open it from the message/) });
     });
   });
 
@@ -324,14 +318,17 @@ describe("terno MCP server", () => {
 
   it("refuses to send unless the user allowed it, but can always draft", async () => {
     const accountId = (await call("list_accounts")).json.accounts[0].id;
-    const msg = { accountId, to: [{ name: "Ana", email: "ana@example.com" }], subject: "Hola", body: "Prueba" };
-    const denied = await call("send_email", msg);
+    const msg = { account: accountId, to: [{ name: "Ana", email: "ana@example.com" }], subject: "Hola", body: "Prueba" };
+    const send = { ...msg, userAskedToSend: "send Ana a test email" };
+    // plan 299: a send names the user's words that asked for it
+    expect((await call("send_email", msg)).raw).toMatch(/userAskedToSend/);
+    const denied = await call("send_email", send);
     expect(denied.isError).toBe(true);
     expect(denied.raw).toMatch(/create_draft/);
     const draft = await call("create_draft", msg);
     expect(draft.json.draftId).toEqual(expect.any(Number));
     await setAgents({ access: "send" });
-    expect((await call("send_email", msg)).json).toMatchObject({ queued: true, opId: expect.any(String) });
+    expect((await call("send_email", send)).json).toMatchObject({ sent: "queued", to: ["ana@example.com"] });
     await setAgents({ access: "organize" });
   });
 

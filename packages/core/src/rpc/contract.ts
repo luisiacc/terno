@@ -363,6 +363,8 @@ export interface Bootstrap {
   /** plan 17: the quick filters this backend knows (absent from an older one: plan 15's unread, attachments, starred) */
   filters?: ListFilter[];
   version: string;
+  /** plan 299: the backend's clock (what a search's relative dates count from), for an agent's "now" */
+  now?: number;
 }
 
 /** What a browser mailbox can't afford to lose to storage eviction (re-syncable mail excluded), never a secret. */

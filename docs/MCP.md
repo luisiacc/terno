@@ -19,22 +19,13 @@ command = "/Applications/Terno.app/Contents/Resources/bin/terno-mcp"
 
 ## Tools
 
-Available tools:
+Read (every level): `list_accounts` (accounts, categories, the user's time and zone), `needs_you` (what What matters and the follow-ups track: plan 299), `search_emails` and `list_threads` (pages by cursor, quick filters, notes on how a query was read), `get_thread` (up to 10 conversations, quoted history left out), `get_attachment`, `wait_for_new_mail` (5–45 s, plan 191), `list_filters`, `list_drafts`.
 
-- `list_accounts`
-- `search_emails`
-- `list_threads`
-- `get_thread`
-- `get_attachment`
-- `wait_for_new_mail`: waits up to 45 s for new mail in one account (a code, a reply), checking it every few seconds meanwhile (plan 191).
-- `update_threads`
-- `categorize`
-- `create_draft`
-- `send_email`: only works when the user enables it in Settings → Agents (where "Change token" also cuts off every connected agent).
+**Read and organize**: `update_threads`, `categorize`, `undo` (only the session's own actions), `create_draft`, `update_draft` and `delete_draft` (only the session's own drafts, untouched by the user), `create_filter` (a dry run needs only read) and `apply_filter`.
 
-Agents are allowed by default at **Read only**: `update_threads`, `categorize`, `create_draft` and `create_filter` need **Read and organize**, and `send_email` needs **Read, organize and send**, both chosen in Settings → Agents.
-- `list_filters`
-- `create_filter`: supports a dry run.
+**Read, organize and send**: `send_email`, which names the user's words that asked for it and adds the account's signature.
+
+Agents are allowed by default at **Read only**; the level is chosen in Settings → Agents (where "Change token" also cuts off every connected agent). Agents never unsubscribe (plan 96: only the user's click): `get_thread` says where the conversation's Unsubscribe is. Plan 299 has how this surface came from an evaluation with Claude Code and Codex.
 
 ## How it runs (plan 293)
 

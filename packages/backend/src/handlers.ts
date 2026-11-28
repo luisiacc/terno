@@ -526,6 +526,7 @@ export function createHandlers(b: Backend): Handlers {
         demo: b.demo,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
         version: b.options.version,
+        now: b.now(),
       };
     },
 

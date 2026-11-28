@@ -74,6 +74,7 @@ export function inlineParts(html: string | null, attachments: readonly Attachmen
 /** Why a listed file has no bytes on this Mac. A message not downloaded yet lists no files at all: see `filesPending`. */
 export function unkeptReason(message: Pick<MessageDetail, "bodyUnavailable" | "attachmentState">): string {
   if (message.bodyUnavailable) return "not kept on this Mac: the message is over 75 MB, so its files stay on the mail server";
-  if (message.attachmentState === "unavailable") return "not kept on this Mac: past Terno's limits for attachments (18 MB of files in one message, 100 files, or 256 MB for the account)";
-  return "not kept on this Mac (stored by an older Terno): the user can download it from the message in Terno";
+  // plan 299: no cause it can't be sure of (the account's room changes with what else it keeps), and what the user can do
+  if (message.attachmentState === "unavailable") return "not kept on this computer: the message or its account had more files than Terno keeps. The user can open it from the message in Terno";
+  return "not kept on this computer: the user can open it from the message in Terno";
 }
