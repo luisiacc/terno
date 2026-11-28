@@ -1,6 +1,7 @@
 import { PRO_MONTHLY } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { useState } from "react";
 import { richT } from "~/lib/i18n";
@@ -41,7 +42,7 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
   );
 }
 
-/** The price, the one button, and the two lines that keep it honest (Free with your own key; where the mail goes). */
+/** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */
 export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
   // a preview where the build sells nothing still shows Pro's price (plan 85 decision 12)
   const monthly = useApp((s) => s.plan.offer.monthly) ?? PRO_MONTHLY;
@@ -68,10 +69,37 @@ export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
         </p>
       )}
       <p className="mt-2 text-center text-xs text-muted-foreground">{t("firstRun.pro.terms")}</p>
-      <div className="hairline-t mt-3 grid gap-1.5 pt-2.5 text-xs text-muted-foreground">
-        <p>{t("firstRun.pro.free")}</p>
-        <p>{t("firstRun.pro.privacy")}</p>
+      <div className="hairline-t mt-3 grid justify-items-start gap-1.5 pt-2.5 text-xs text-muted-foreground">
+        {/* the owner's review (2026-11-28): your own keys, honestly: what they cost and what only Pro does */}
+        <p data-testid="first-run-pro-free">{t("firstRun.pro.free", { typical: proPrice(OWN_KEYS.typical), busy: proPrice(OWN_KEYS.busy) })}</p>
+        <ProData />
       </div>
     </div>
+  );
+}
+
+/** Plan 85 decision 13's estimate of a month's API calls on Pro's routing, at list prices (a typical inbox; a heavy one is about $17). */
+const OWN_KEYS = { typical: { amount: 5, currency: "USD" }, busy: { amount: 15, currency: "USD" } } as const;
+
+/**
+ * Where a Pro user's mail goes, on request rather than as fine print: who reads it for which feature (plan 168's routing,
+ * `routeFor`), what's sent and kept, and what never leaves the Mac.
+ */
+function ProData() {
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="link" className="text-xs" data-testid="first-run-pro-data" />}>{t("firstRun.pro.data")}</PopoverTrigger>
+      <PopoverContent side="top" align="start" className="gap-2 text-xs text-muted-foreground" data-testid="first-run-pro-data-popover">
+        <PopoverTitle className="text-sm text-foreground">{t("firstRun.pro.data")}</PopoverTitle>
+        <p>{t("firstRun.pro.data.sorts")}</p>
+        <ul className="grid gap-1">
+          <li>{richT("firstRun.pro.data.openai", { b: strong })}</li>
+          <li>{richT("firstRun.pro.data.anthropic", { b: strong })}</li>
+          <li>{richT("firstRun.pro.data.typesafe", { b: strong })}</li>
+        </ul>
+        <p>{t("firstRun.pro.data.relay")}</p>
+        <p>{t("firstRun.pro.data.local")}</p>
+      </PopoverContent>
+    </Popover>
   );
 }

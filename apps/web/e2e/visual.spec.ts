@@ -261,6 +261,11 @@ for (const scheme of ["light", "dark"] as const) {
         await stabilize(page);
         await expect(page).toHaveScreenshot(`first-run-pro-${feature}${suffix}.png`);
       }
+      // the owner's review (2026-11-28): how the mail is handled, opened from the footer
+      await page.getByTestId("first-run-pro-data").click();
+      await expect(page.getByTestId("first-run-pro-data-popover")).toBeVisible();
+      await stabilize(page);
+      await expect(page).toHaveScreenshot(`first-run-pro-data${suffix}.png`);
     });
   });
 }
