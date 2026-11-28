@@ -183,6 +183,17 @@ describe("what the Codex code review found", () => {
     expect(getApp().checked.size).toBe(4);
   });
 
+  it("⇧J while the list's first page is on its way moves and writes nothing (Codex code review)", async () => {
+    const { getSelectionWriteRevision } = await import("~/state/app");
+    closePage();
+    setApp({ selectedId: 2 });
+    useList.setState({ items: [], index: new Map(), itemsKey: "" });
+    const revision = getSelectionWriteRevision();
+    extendSelection(1);
+    expect(getSelectionWriteRevision()).toBe(revision);
+    expect(getApp()).toMatchObject({ selectedId: 2, checked: new Set() });
+  });
+
   it("a conversation the list doesn't hold (a reload on one): its star toggles from what the reader shows (its read: read-on-show.test)", async () => {
     const acts: string[] = [];
     fake.handlers["threads.act"] = async (p) => (acts.push((p as { action: string }).action), { undoId: null });

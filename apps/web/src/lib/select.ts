@@ -135,6 +135,8 @@ export function selectWhere(keep: (t: { unread: boolean; starred: boolean }) => 
 export function extendSelection(delta: number): void {
   if (getApp().actionPreview) return;
   if (listCovered()) return;
+  // nothing to extend over while the list asked for hasn't come (another mailbox's rows aren't on screen, Codex code review)
+  if (useList.getState().itemsKey !== useList.getState().key) return;
   const s = getApp();
   const order = listOrder();
   const r = extend(s.checked, order, s.anchorId ?? s.selectedId, s.selectedId, delta);

@@ -84,7 +84,8 @@ function followCursor(id: number, before: Element | null): void {
  */
 function feedMove(delta: number, byKey: boolean): void {
   const { rows } = useToday.getState();
-  if (rows.length === 0) return;
+  // (the feed's own answer still on its way: its last rows aren't on screen, Codex code review)
+  if (rows.length === 0 || useList.getState().itemsKey !== useList.getState().key) return;
   const from = feedPlace();
   const current = from === null ? -1 : rows.findIndex((r) => r.id === from);
   if (current + delta > rows.length - 1) void loadMore();

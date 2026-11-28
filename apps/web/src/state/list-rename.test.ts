@@ -48,3 +48,18 @@ it("a page asked before the rename doesn't freeze paging; the next one goes unde
   expect(next).not.toBe(stale);
   expect(next.params.folder).toBe("Job");
 });
+
+it("renamed while its first page is on its way: still loading, and asked again under the new key (Codex code review)", async () => {
+  setApp({ accountId: 3, folder: "Inbox2", view: "all", query: "", categoryId: null, reviewCategoryId: null, gmailTab: null, reminders: false, folders: [], settings: { favoriteFolders: [] } as never });
+  // the folder's first page, held
+  const key = listKey();
+  useList.setState({ key, itemsKey: "", items: [], index: new Map(), loading: true, nextCursor: null });
+  calls.length = 0;
+  applyFolderRenames([{ accountId: 3, from: "Inbox2", to: "Inbox3" }]);
+  expect(useList.getState().loading).toBe(true);
+  const asked = calls.find((c) => c.method === "threads.list")!;
+  expect(asked.params.folder).toBe("Inbox3");
+  asked.resolve({ items: [row(7)], nextCursor: null });
+  await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([7]));
+  expect(useList.getState()).toMatchObject({ loading: false, itemsKey: listKey() });
+});

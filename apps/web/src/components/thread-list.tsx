@@ -51,7 +51,7 @@ import { iconsAllowed, iconsAllowedForList } from "~/lib/sender-icons";
 import { useAppearance } from "~/lib/appearance";
 import { previewLinesFor, rowHeight } from "@terno/ui/designs/rows";
 import { fitStrip } from "~/lib/fit-strip";
-import { listAnchor, listArrival } from "~/state/list";
+import { listAnchor, listArrival, retryList } from "~/state/list";
 import { armReflow, arrive, arriveRows, motionNow, stopReflow } from "~/lib/flash";
 import { takeReviewArrival } from "~/lib/review";
 import { EmptyState } from "./empty-state";
@@ -1027,6 +1027,17 @@ function ListEmptyState() {
   return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={view === "inbox" ? t("list.empty.inboxTitle") : t("list.empty.title")} hint={view === "inbox" ? t("list.empty.inboxBody") : t("list.empty.body")} />;
 }
 
+/** The list's first page failed: what happened, and a way to ask again (never an empty mailbox's words). */
+function ListErrorState() {
+  return (
+    <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={t("list.loadFailed.title")} hint={t("list.loadFailed.body")}>
+      <Button data-testid="list-retry" data-empty-action variant="secondary" size="sm" className="mt-3" onClick={retryList}>
+        {t("common.retry")}
+      </Button>
+    </EmptyState>
+  );
+}
+
 /** a wait shorter than this shows an empty pane, not the skeleton: another mailbox's rows answer in a frame or two */
 const SKELETON_AFTER_MS = 150;
 
@@ -1058,6 +1069,8 @@ export function ThreadList() {
   const scanning = useActionPreview((s) => s.preview?.scanning === true);
   const loading = useList((s) => s.loading) || (inPreview && scanning && items.length === 0);
   const itemsKey = useList((s) => s.itemsKey);
+  // a first page that failed: no rows to show, and not an empty mailbox either
+  const failed = useList((s) => s.error !== null && s.itemsKey !== s.key);
   // plan 197: Review went on to another category: once its rows are in, they settle into place (in place of the last
   // category's: no fade, which would flash)
   const reviewing = useApp((s) => s.reviewCategoryId);
@@ -1422,7 +1435,7 @@ export function ThreadList() {
         {loading && items.length === 0 ? (
           <ListSkeleton lead={lead} />
         ) : items.length === 0 ? (
-          !filter && <ListEmptyState />
+          failed ? <ListErrorState /> : !filter && <ListEmptyState />
         ) : (
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {/* plans 87, 179: each of the Inbox's headings above its first row */}
@@ -1451,7 +1464,7 @@ export function ThreadList() {
       {/* plan 158: the Review rows' answers as buttons, outside the listbox (a row is an option, which holds none) */}
       {review !== null && items.length > 0 && <ReviewButtons scroller={parentRef} show={showRow} tick={`${itemsKey}|${virtualItems.map((v) => v.key).join()}|${virtualizer.scrollOffset}|${virtualItems.length}|${virtualItems[0]?.index}|${items.length}|${virtualizer.getTotalSize()}|${height}|${wide}|${virtualizer.scrollRect?.width}|${virtualizer.scrollRect?.height}`} />}
       {review !== null && <ReviewAlwaysMenu />}
-      {filter && !loading && items.length === 0 && itemsKey === listKey() && <UnreadEmptyState filter={filter} />}
+      {filter && !loading && !failed && items.length === 0 && itemsKey === listKey() && <UnreadEmptyState filter={filter} />}
       {coverage && items.length > 0 && <CoverageNote className="pointer-events-none absolute inset-x-0 px-5 pt-3" style={{ top: virtualizer.getTotalSize() }} />}
       </div>
     </section>

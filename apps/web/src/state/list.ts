@@ -81,7 +81,13 @@ function placeKey(key: string): string | null {
  */
 function samePlace(a: string, b: string): boolean {
   if (!a.startsWith("[") || !b.startsWith("[")) return a !== "" && a === b;
-  const place = (key: string) => JSON.stringify((JSON.parse(key) as unknown[]).slice(0, -1).filter((p, i) => i !== 4 && p !== "~solo"));
+  const place = (key: string) => {
+    const all = JSON.parse(key) as unknown[];
+    const parts = all.slice(0, -1);
+    // (a solo search's mark stands before a query, never a folder of that name in a mailbox's key: Codex code review)
+    if (all.at(-1) !== "" && parts.at(-1) === "~solo") parts.pop();
+    return JSON.stringify(parts.filter((_, i) => i !== 4));
+  };
   return place(a) === place(b);
 }
 
@@ -668,6 +674,12 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
   }
 }
 
+/** A first page that failed, asked for again (the list's error state): loading until it answers. */
+export function retryList(): void {
+  useList.setState({ loading: true, error: null });
+  void reloadList({ keepSelection: true });
+}
+
 /** bumped when the list changes: a page that answers for an older list touches nothing (its loading flag was reset then) */
 let pageSeq = 0;
 
@@ -886,8 +898,11 @@ useApp.subscribe((s, prev) => {
     pageSeq++;
     seq++;
     pendingMore = null;
-    useList.setState((l) => ({ key, itemsKey: l.itemsKey === l.key ? key : l.itemsKey, loadingMore: false, loading: false }));
+    const waiting = useList.getState().itemsKey !== useList.getState().key;
+    useList.setState((l) => ({ key, itemsKey: l.itemsKey === l.key ? key : l.itemsKey, loadingMore: false, loading: waiting }));
     if (s.scope) setApp({ scope: null });
+    // its first page hadn't come (the request just retired was it): asked for under the new key (Codex code review)
+    if (waiting) void reloadList({ keepSelection: true });
   } else if (s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview || s.query !== prev.query || soloSearch(s) !== soloSearch(prev)) {
     // "all N of that list" means nothing in another one
     if (s.scope) setApp({ scope: null });

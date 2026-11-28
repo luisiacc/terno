@@ -355,3 +355,32 @@ it("another mailbox's rows never stand in for the one asked for while its page i
   await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
   setApp({ listFilters: new Map() });
 });
+
+it("Codex code review: a first page that fails is an error, not an empty mailbox; Retry asks again", async () => {
+  const { listKey, retryList } = await import("~/state/list");
+  answer = async () => ({ items: rows(10, 3), nextCursor: null });
+  setApp({ query: "", view: "inbox", accountId: null, folder: null, listFilters: new Map(), selectedId: null, checked: new Set() });
+  await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+  answer = async () => {
+    throw new Error("backend gone");
+  };
+  setApp({ view: "sent" });
+  await vi.waitFor(() => expect(useList.getState().error).toBe("backend gone"));
+  expect(useList.getState()).toMatchObject({ loading: false, items: [], itemsKey: "" });
+  answer = async () => ({ items: rows(1, 2), nextCursor: null });
+  retryList();
+  expect(useList.getState()).toMatchObject({ loading: true, error: null });
+  await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2]));
+  expect(useList.getState()).toMatchObject({ loading: false, itemsKey: listKey() });
+});
+
+it("Codex code review: a folder named ~solo is a mailbox of its own, not a search's mark: All Mail never shows its rows", async () => {
+  const { listKey } = await import("~/state/list");
+  answer = async () => ({ items: rows(10, 3), nextCursor: null });
+  setApp({ query: "", view: "all", accountId: 1, folder: "~solo", listFilters: new Map(), selectedId: null, checked: new Set() });
+  await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+  answer = () => new Promise(() => {});
+  setApp({ folder: null });
+  expect(useList.getState().items).toEqual([]);
+  setApp({ accountId: null });
+});

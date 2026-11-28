@@ -1230,6 +1230,8 @@ const en = {
   "list.empty.inboxTitle": "Inbox is empty",
   "list.empty.inboxBody": "Enjoy the quiet.",
   "list.empty.title": "Nothing here",
+  "list.loadFailed.title": "Couldn’t load these conversations",
+  "list.loadFailed.body": "Something went wrong reading your mail. Try again.",
   "list.empty.body": "Mail will show up here.",
   "list.late": "Late",
   "list.kept": "Opened",

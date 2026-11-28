@@ -1213,6 +1213,8 @@ const es = {
   "list.empty.inboxTitle": "Bandeja vacía",
   "list.empty.inboxBody": "Disfruta el silencio.",
   "list.empty.title": "Nada por aquí",
+  "list.loadFailed.title": "No se pudieron cargar estas conversaciones",
+  "list.loadFailed.body": "Algo falló al leer tu correo. Vuelve a intentarlo.",
   "list.empty.body": "Los correos aparecerán aquí.",
   "list.late": "Atrasada",
   "list.kept": "Abierta",

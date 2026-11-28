@@ -205,7 +205,7 @@ test.describe("accounts open into their folders", () => {
       await page.getByTestId("new-category").click();
       await page.getByTestId("new-category-input").fill("Recibos 64");
       await page.keyboard.press("Enter");
-      await expect.poll(async () => (await listFor(page))[1]).toBeNull();
+      await expect.poll(async () => (await listFor(page))?.[1]).toBeNull();
       await expect(page.locator("#app-sidebar [aria-current=page]")).toContainText("Recibos 64");
     });
     await scenario("keyboard: Enter and Space toggle an account; a focused folder that closes hands focus to its account", async () => {

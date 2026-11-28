@@ -6,7 +6,7 @@ const call = vi.fn(async (..._a: unknown[]) => ({ items: [], nextCursor: null, t
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
 const { closePreviewRow, enterPreview, focusWhenReady, leavePreview, useActionRows } = await import("./action-preview");
 const { focusIntent } = await import("~/lib/focus-intent");
-const { navigate, getApp, setApp, useApp } = await import("./app");
+const { navigate, getApp, setApp } = await import("./app");
 const { useList } = await import("./list");
 
 describe("what a preview keeps to come back to (plan 143)", () => {
@@ -55,6 +55,14 @@ describe("what a preview keeps to come back to (plan 143)", () => {
     expect(useList.getState().items.map((t) => t.id)).toEqual([7]);
   });
 
+  it("a list left before its first page came is still loading on Cancel, not an empty mailbox (Codex code review)", async () => {
+    const { listKey } = await import("./list");
+    useList.setState({ key: listKey(), itemsKey: "", items: [], index: new Map(), loading: true });
+    enterPreview("p11", "inbox");
+    leavePreview();
+    expect(useList.getState()).toMatchObject({ items: [], loading: true });
+  });
+
   it("the sidebar shows where the rule looks, and another place still ends it (plan 161)", () => {
     setApp({ view: "sent" });
     enterPreview("p4", "inbox");
@@ -93,13 +101,14 @@ describe("what a preview keeps to come back to (plan 143)", () => {
 
   it("the list remembers the place it leaves before its rows go (Codex review #2)", () => {
     useList.setState({ key: JSON.stringify(["inbox"]), itemsKey: JSON.stringify(["inbox"]), items: [{ id: 7 } as never], index: new Map([[7, 0]]), loading: false });
-    let rowsWhenLeft = -1;
-    const stop = useApp.subscribe((s, prev) => {
-      if (s.actionPreview !== prev.actionPreview) rowsWhenLeft = useList.getState().items.length;
+    // the rows go only once the app has left (the list's own subscriber remembers the place, then reloads, which clears them)
+    let leftWhenRowsWent: string | null | undefined;
+    const stop = useList.subscribe((s, prev) => {
+      if (prev.items.length > 0 && s.items.length === 0) leftWhenRowsWent = getApp().actionPreview;
     });
     enterPreview("p9", "inbox");
     stop();
-    expect(rowsWhenLeft).toBe(1);
+    expect(leftWhenRowsWent).toBe("p9");
     expect(useList.getState().items).toEqual([]);
     leavePreview();
   });

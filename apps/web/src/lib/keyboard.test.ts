@@ -203,3 +203,18 @@ describe("o on a message's header with the digest's list beside (plan 251, Codex
     uninstall();
   });
 });
+
+describe("j in What matters while its own answer is on its way (Codex code review)", () => {
+  it("opens nothing from the last visit's rows, which aren't on screen", async () => {
+    const { useFeedRow, useToday } = await import("~/state/today");
+    setApp({ today: true, view: "all", accountId: null, categoryId: null, selectedId: null, compose: null, dialog: null, menuOpen: false, checked: new Set(), scope: null, query: "" });
+    expect(getApp().today).toBe(true);
+    useToday.setState({ rows: [{ id: "a", threadId: 41 }, { id: "b", threadId: 42 }] as never });
+    useList.setState({ key: listKey(), itemsKey: "", items: [], index: new Map(), loading: true });
+    const moves = useFeedRow.getState().moves;
+    move(1, true);
+    expect(useFeedRow.getState().moves).toBe(moves);
+    expect(getApp().selectedId).toBeNull();
+    setApp({ today: false, view: "inbox" });
+  });
+});

@@ -142,7 +142,8 @@ export function leavePreview(): void {
   useActionRows.setState({ unticked: new Set(), tags: new Map(), from: null });
   if (!from) return setApp({ actionPreview: null });
   const { scrollTop, rows, ...place } = from;
-  useList.setState({ ...rows, loading: false, loadingMore: false, error: null });
+  // (a list left before its first page came is still loading: the reload below brings it, Codex code review)
+  useList.setState({ ...rows, loading: rows.itemsKey !== rows.key, loadingMore: false, error: null });
   // (the account it was focused on too, while it's still there: a focused account's People is that account's, plan 287)
   const solo = place.soloAccountId !== null && getApp().accounts.some((a) => a.id === place.soloAccountId) ? place.soloAccountId : null;
   setApp({ ...place, soloAccountId: solo, actionPreview: null, checked: new Set(), anchorId: null, scope: null });
