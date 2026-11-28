@@ -62,21 +62,22 @@ if (port !== DEFAULT_PORT) {
       ` and smoke-test with: pnpm --filter @terno/cloud smoke --origin http://127.0.0.1:${port}`,
   );
 }
-// plan 301: this run's admin secret, readable by this user only, gone when the run ends
-const adminVars = new URL("../.dev-admin.vars", import.meta.url);
-const adminInfo = new URL("../.dev-admin.json", import.meta.url);
+// plan 301: this run's admin secret, readable by this user only, gone when the run ends; one pair per port, so a dev and
+// a mock run side by side keep their own (review #8)
+const adminVars = new URL(`../.dev-admin-${port}.vars`, import.meta.url);
+const adminInfo = new URL(`../.dev-admin-${port}.json`, import.meta.url);
 writeFileSync(adminVars, `ADMIN_TOKEN=${randomBytes(32).toString("base64url")}\n`, { mode: 0o600 });
 writeFileSync(adminInfo, JSON.stringify({ origin: `http://localhost:${port}`, mock }), { mode: 0o600 });
 const cleanup = () => {
   rmSync(adminVars, { force: true });
   rmSync(adminInfo, { force: true });
 };
-console.log(`dev: the admin page is at http://localhost:${port}/admin. Open it signed in with: pnpm --filter @terno/cloud admin`);
+console.log(`dev: the admin page is at http://localhost:${port}/admin. Open it signed in with: pnpm --filter @terno/cloud admin${port === DEFAULT_PORT ? "" : ` -- --port ${port}`}`);
 
 // wrangler.jsonc pins the host (127.0.0.1); --var outranks the env files, so Creem returns the browser to this port.
 // Nothing here can deploy or reach Cloudflare's account.
 const child = spawn(
-  ...wrangler(["dev", "--local", ...persist, "--port", String(port), "--env-file", ".dev.vars", "--env-file", ".dev-admin.vars", "--var", `PUBLIC_ORIGIN:http://localhost:${port}`]),
+  ...wrangler(["dev", "--local", ...persist, "--port", String(port), "--env-file", ".dev.vars", "--env-file", `.dev-admin-${port}.vars`, "--var", `PUBLIC_ORIGIN:http://localhost:${port}`]),
 );
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 child.on("exit", (code) => {

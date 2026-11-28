@@ -5,12 +5,28 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 
-const vars = new URL("../.dev-admin.vars", import.meta.url);
-const info = new URL("../.dev-admin.json", import.meta.url);
-if (!existsSync(vars) || !existsSync(info)) {
+// one pair of files per running server, by port: --port picks one when several run (a dev and a mock run side by side)
+const dir = new URL("../", import.meta.url);
+const { values } = parseArgs({ options: { port: { type: "string" } } });
+const ports = readdirSync(dir)
+  .map((f) => /^\.dev-admin-(\d+)\.json$/.exec(f)?.[1])
+  .filter(Boolean);
+if (!ports.length) {
   console.error("admin: no local server is running. Start one with pnpm --filter @terno/cloud dev (or dev:mock for mock data).");
+  process.exit(1);
+}
+if (!values.port && ports.length > 1) {
+  console.error(`admin: several local servers are running (ports ${ports.join(", ")}). Pick one: pnpm --filter @terno/cloud admin -- --port <port>`);
+  process.exit(1);
+}
+const port = values.port ?? ports[0];
+const vars = new URL(`.dev-admin-${port}.vars`, dir);
+const info = new URL(`.dev-admin-${port}.json`, dir);
+if (!existsSync(vars) || !existsSync(info)) {
+  console.error(`admin: no local server is running on port ${port}.`);
   process.exit(1);
 }
 const token = /^ADMIN_TOKEN=(.+)$/m.exec(readFileSync(vars, "utf8"))?.[1]?.trim();

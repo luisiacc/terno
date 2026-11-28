@@ -64,7 +64,13 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
     db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2) WHERE id = ?3 AND source = 'creem'").bind(c.now, claimId, sub.id),
     // a refunded or charged-back payment ends Pro for good, even while Creem still says active (its dispute sample does),
     // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
-    ...(revoked ? [db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(revoked, sub.id)] : []),
+    ...(revoked
+      ? [
+          db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(revoked, sub.id),
+          // plan 301 review #6: before redemption the purchase is gone with the money, as the refund webhook does
+          db.prepare("UPDATE claims SET status = 'void' WHERE subscription_id = ? AND status IN ('pending', 'paid')").bind(sub.id),
+        ]
+      : []),
   ];
 }
 

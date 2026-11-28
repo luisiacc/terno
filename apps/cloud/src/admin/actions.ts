@@ -6,7 +6,7 @@ import { codeRequest } from "@terno/cloud-protocol";
 import { fetchSubscription, writeSubscription, type ClaimRow, type SubscriptionRow } from "../billing";
 import { redeemStatements } from "../claims";
 import type { Ctx } from "../context";
-import { CreemError } from "../creem";
+import { CreemError, revocationOf } from "../creem";
 import { randomId } from "../crypto";
 import { choosePro, eligibility, factsOf } from "../eligibility";
 import { budgetOf } from "../pro";
@@ -84,19 +84,19 @@ function logStatement(c: Ctx, row: LogRow, ifChanged = false): D1PreparedStateme
   ).bind(c.now, row.action, row.accountId, row.subject, row.reason, row.detail ? JSON.stringify(row.detail) : null);
 }
 
-/** Runs the batch; the log row's id, or the admin's error when the change didn't apply. */
-async function commit(c: Ctx, statements: D1PreparedStatement[], accountId: string, notApplied: string): Promise<ActionDone> {
+/** Runs the batch; the log row's id (the last statement's, or `logAt`'s), or the admin's error when the change didn't apply. */
+async function commit(c: Ctx, statements: D1PreparedStatement[], accountId: string, notApplied: string, logAt = statements.length - 1): Promise<ActionDone> {
   const results = await c.env.DB.batch<{ id: number }>(statements);
-  const logId = results.at(-1)?.results[0]?.id;
+  const logId = results[logAt]?.results[0]?.id;
   if (logId === undefined) throw new AdminError(notApplied);
   return { accountId, logId };
 }
 
-/** `YYYY-MM-DD` → the end of that day in UTC */
+/** `YYYY-MM-DD` → the last moment of that day in UTC (review #10: shown as that day, not the next) */
 function untilOf(input: Input, now: number): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.get("until"));
   if (!m) throw new AdminError("Pick the date Pro lasts until.");
-  const end = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1);
+  const end = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1) - 1;
   if (!Number.isFinite(end) || end <= now) throw new AdminError("The date has to be in the future.");
   if (end > now + GRANT_MAX_MS) throw new AdminError("A grant can last at most five years.");
   return end;
@@ -148,11 +148,14 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       return commit(
         c,
         [
-          db.prepare("UPDATE subscriptions SET suspended_at = NULL, eligible_until = ?1 WHERE id = ?2 AND suspended_at IS NOT NULL").bind(until, row.id),
+          // review #1: only over the row as it was read (a renewal or refund since then: try again)
+          db
+            .prepare("UPDATE subscriptions SET suspended_at = NULL, eligible_until = ?1 WHERE id = ?2 AND suspended_at = ?3 AND creem_updated_at = ?4 AND revoked IS ?5")
+            .bind(until, row.id, row.suspended_at, row.creem_updated_at, row.revoked),
           logStatement(c, { action: "undo_end", accountId: row.account_id, subject: row.id, reason }, true),
         ],
         row.account_id,
-        "Pro wasn't ended there by the admin.",
+        "The subscription changed while this was open. Look again and retry.",
       );
     }
     case "move_grant": {
@@ -178,13 +181,15 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       const claim = await db.prepare("SELECT * FROM claims WHERE id = ?").bind(input.get("claim")).first<ClaimRow>();
       if (!claim) throw new AdminError("There's no such purchase.");
       if (claim.status !== "paid") throw new AdminError("Only a paid purchase that nobody has redeemed can be given.");
-      const accountId = await accountFor(c, emailOf(input));
-      return commit(
-        c,
-        [...redeemStatements(db, claim.id, accountId, c.now), logStatement(c, { action: "give_claim", accountId, subject: claim.id, reason }, true)],
-        accountId,
-        "The purchase wasn't given: it has expired, its subscription no longer gives Pro, or it belongs to someone else.",
-      );
+      // review #4: refused before an account is made for the address
+      const sub = claim.subscription_id ? await db.prepare("SELECT account_id, eligible_until FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<{ account_id: string | null; eligible_until: number }>() : null;
+      const email = emailOf(input);
+      if (claim.expires_at <= c.now || !sub || sub.eligible_until <= c.now) throw new AdminError("The purchase can't be given: its 30 days to redeem are over, or its subscription no longer gives Pro.");
+      const accountId = await accountFor(c, email);
+      if (sub.account_id !== null && sub.account_id !== accountId) throw new AdminError("The purchase can't be given: its subscription belongs to another account.");
+      const [claimed, linked] = redeemStatements(db, claim.id, accountId, c.now);
+      // review #5: the log follows the claim's own paid → redeemed change, never the subscription's (a same-value update counts)
+      return commit(c, [claimed!, logStatement(c, { action: "give_claim", accountId, subject: claim.id, reason }, true), linked!], accountId, "The purchase wasn't given (it changed meanwhile).", 1);
     }
     case "sign_out": {
       const accountId = await account(c, input.get("account"));
@@ -236,7 +241,9 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
           const sub = await fetchSubscription(c, row.id);
           if (!sub) outcomes[row.id] = "not Terno Pro in test mode";
           else {
-            outcomes[row.id] = sub.updated_at > row.creem_updated_at ? `updated: ${sub.status}` : `unchanged: ${sub.status}`;
+            const taken = revocationOf(sub);
+            outcomes[row.id] =
+              taken && !row.revoked ? `${taken}: Pro ended` : sub.updated_at > row.creem_updated_at ? `updated: ${sub.status}` : `unchanged: ${sub.status}`;
             statements.push(...writeSubscription(c, sub, null));
           }
         } catch (error) {
