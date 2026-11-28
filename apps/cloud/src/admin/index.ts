@@ -5,7 +5,7 @@
 import type { Ctx } from "../context";
 import { readCapped } from "../http";
 import { AdminError, inputOf, runAction } from "./actions";
-import { href, PAGE_HEADERS } from "./html";
+import { href, page, PAGE_HEADERS, type PageContent } from "./html";
 import { accountPage, actionName, claimPage, logListPage, messagePage, overviewPage, type Notice } from "./pages";
 import { accountView, claimView, LOG_PAGE, logEntry, logPage, overview, search } from "./read";
 import { acceptLoginCode, adminEnabled, sameOrigin, sessionCookie, signedIn } from "./session";
@@ -16,7 +16,8 @@ export const ADMIN_ROUTES = ["GET /admin", "GET /admin/login", "GET /admin/accou
 
 export const isAdminPath = (path: string) => path === "/admin" || path.startsWith("/admin/");
 
-const htmlResponse = (body: string, status = 200, extra: Record<string, string> = {}) => new Response(body, { status, headers: { ...PAGE_HEADERS, ...extra } });
+/** a page, marked with whose data it shows when that isn't this machine's (plan 302: `pnpm admin:staging` sets it) */
+const htmlResponse = (c: Ctx, content: PageContent, status = 200) => new Response(page(content, c.env.ADMIN_TARGET ?? null), { status, headers: PAGE_HEADERS });
 const redirect = (to: string, extra: Record<string, string> = {}) => new Response(null, { status: 303, headers: { location: to, "cache-control": "no-store", ...extra } });
 const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
@@ -27,12 +28,12 @@ export async function admin(c: Ctx): Promise<Response> {
   if (!(ADMIN_ROUTES as readonly string[]).includes(route)) return notFound();
   if (route === "GET /admin/login") {
     // the code is in this URL once: a used, expired or forged one signs nobody in
-    if (!(await acceptLoginCode(c, c.url.searchParams.get("code") ?? ""))) return htmlResponse(messagePage("Sign in again", `That sign-in link has expired or was used. ${SIGN_IN_AGAIN}`), 403);
+    if (!(await acceptLoginCode(c, c.url.searchParams.get("code") ?? ""))) return htmlResponse(c, messagePage("Sign in again", `That sign-in link has expired or was used. ${SIGN_IN_AGAIN}`), 403);
     return redirect(href("/admin"), { "set-cookie": await sessionCookie(c) });
   }
-  if (!(await signedIn(c))) return htmlResponse(messagePage("Signed out", SIGN_IN_AGAIN), 401);
+  if (!(await signedIn(c))) return htmlResponse(c, messagePage("Signed out", SIGN_IN_AGAIN), 401);
   if (c.req.method === "POST") {
-    if (!sameOrigin(c)) return htmlResponse(messagePage("Refused", "That form wasn't sent from this page."), 403);
+    if (!sameOrigin(c)) return htmlResponse(c, messagePage("Refused", "That form wasn't sent from this page."), 403);
     return action(c);
   }
   const p = c.url.searchParams;
@@ -41,7 +42,7 @@ export async function admin(c: Ctx): Promise<Response> {
       const q = p.get("q") ?? "";
       const found = q ? await search(c.env.DB, q) : null;
       if (found && "go" in found) return redirect(target(found.go));
-      return htmlResponse(overviewPage(await overview(c.env.DB, c.now), c.now, q, found ? found.accounts : null));
+      return htmlResponse(c, overviewPage(await overview(c.env.DB, c.now), c.now, q, found ? found.accounts : null));
     }
     case "GET /admin/account":
       return accountResponse(c, p.get("id") ?? "", await doneNotice(c));
@@ -50,7 +51,7 @@ export async function admin(c: Ctx): Promise<Response> {
     case "GET /admin/log": {
       const before = Number(p.get("before"));
       const rows = await logPage(c.env.DB, Number.isSafeInteger(before) && before > 0 ? before : null);
-      return htmlResponse(logListPage(rows, rows.length === LOG_PAGE ? rows.at(-1)!.id : null));
+      return htmlResponse(c, logListPage(rows, rows.length === LOG_PAGE ? rows.at(-1)!.id : null));
     }
   }
   return notFound();
@@ -72,12 +73,12 @@ async function doneNotice(c: Ctx): Promise<Notice> {
 
 async function accountResponse(c: Ctx, id: string, n: Notice, status = 200): Promise<Response> {
   const view = await accountView(c.env.DB, id, c.now);
-  return view ? htmlResponse(accountPage(view, c.now, n), status) : htmlResponse(messagePage("Not found", "There's no such account."), 404);
+  return view ? htmlResponse(c, accountPage(view, c.now, n), status) : htmlResponse(c, messagePage("Not found", "There's no such account."), 404);
 }
 
 async function claimResponse(c: Ctx, id: string, n: Notice, status = 200): Promise<Response> {
   const view = await claimView(c.env.DB, id);
-  return view ? htmlResponse(claimPage(view, c.now, n), status) : htmlResponse(messagePage("Not found", "There's no such purchase."), 404);
+  return view ? htmlResponse(c, claimPage(view, c.now, n), status) : htmlResponse(c, messagePage("Not found", "There's no such purchase."), 404);
 }
 
 async function action(c: Ctx): Promise<Response> {
@@ -86,7 +87,7 @@ async function action(c: Ctx): Promise<Response> {
     const body = await readCapped(c.req, 16_384);
     form = await new Response(body, { headers: { "content-type": c.req.headers.get("content-type") ?? "" } }).formData();
   } catch {
-    return htmlResponse(messagePage("Refused", "That form couldn't be read."), 400);
+    return htmlResponse(c, messagePage("Refused", "That form couldn't be read."), 400);
   }
   const input = inputOf(form);
   const back = input.get("back");
@@ -101,6 +102,6 @@ async function action(c: Ctx): Promise<Response> {
     const [kind, id = ""] = back.split(/:(.*)/s);
     if (kind === "claim") return claimResponse(c, id, n, 400);
     if (kind === "account") return accountResponse(c, id, n, 400);
-    return htmlResponse(messagePage("Not done", error.message), 400);
+    return htmlResponse(c, messagePage("Not done", error.message), 400);
   }
 }

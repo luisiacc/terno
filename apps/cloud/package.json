@@ -11,6 +11,8 @@
     "dev:mock": "tsx scripts/dev.mjs --mock",
     "admin": "node scripts/admin.mjs",
     "deploy:staging": "tsx scripts/deploy-staging.mjs",
+    "admin:staging": "tsx scripts/admin-remote.mjs --env staging",
+    "admin:production": "tsx scripts/admin-remote.mjs --env production",
     "smoke": "node scripts/smoke.mjs",
     "last-code": "node scripts/last-code.mjs",
     "test": "vitest run --config vitest.config.ts",
