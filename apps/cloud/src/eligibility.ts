@@ -46,8 +46,16 @@ export function eligibility(sub: SubscriptionFacts): Eligibility | null {
   }
 }
 
+/** Same kind: the one lasting longest; then the later period end, then the id (review #3: whatever the rows' order). */
+function later<R extends ProRow>(a: { row: R; elig: Eligibility }, b: { row: R; elig: Eligibility }): boolean {
+  if (a.elig.until !== b.elig.until) return a.elig.until > b.elig.until;
+  if ((a.row.period_end ?? 0) !== (b.row.period_end ?? 0)) return (a.row.period_end ?? 0) > (b.row.period_end ?? 0);
+  return a.row.id > b.row.id;
+}
+
 /** What the selector needs of a stored subscription row. */
 export interface ProRow {
+  id: string;
   status: string;
   period_end: number | null;
   revoked: string | null;
@@ -75,7 +83,7 @@ export function choosePro<R extends ProRow>(rows: readonly R[], now: number): { 
     if (!elig || now >= elig.until) continue;
     const paid = row.source !== "grant";
     const bestPaid = best !== null && best.row.source !== "grant";
-    if (!best || (paid && !bestPaid) || (paid === bestPaid && elig.until > best.elig.until)) best = { row, elig };
+    if (!best || (paid && !bestPaid) || (paid === bestPaid && later({ row, elig }, best))) best = { row, elig };
   }
   return best;
 }

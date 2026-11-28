@@ -3,6 +3,7 @@ import { AI_GUARD_MICROS, verifyEntitlement } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error a plain script, no types
 import { mockSql } from "../scripts/mock-data.mjs";
+import { choosePro } from "../src/eligibility";
 import { buy, install, proAccount, signIn, startWorker, statements, type Harness } from "./harness";
 
 // Plan 301: the admin page, on the real Worker with Creem faked.
@@ -73,7 +74,8 @@ describe("plan 301: who may use the admin (revisions 9 and 10)", () => {
     expect(first.status).toBe(303);
     expect(first.headers.get("location")).toBe("/admin");
     const set = first.headers.get("set-cookie")!;
-    expect(set).toMatch(/^terno_admin=\d+\.[0-9a-f]{64}; Path=\/admin; HttpOnly; SameSite=Strict; Max-Age=43200$/);
+    // named for the port: two local servers keep their own sign-in (review #2)
+    expect(set).toMatch(/^terno_admin_8789=\d+\.[0-9a-f]{64}; Path=\/admin; HttpOnly; SameSite=Strict; Max-Age=43200$/);
     expect(set).not.toContain(TOKEN);
     // used, expired, too far ahead, signed with another secret
     for (const bad of [code, loginCode(Date.now() - 1), loginCode(Date.now() + 10 * 60_000), loginCode(Date.now() + 60_000, "x".repeat(40))]) {
@@ -117,8 +119,10 @@ describe("plan 301: the actions", () => {
     const until = Date.now() + 40 * DAY;
     await done({ action: "grant", account: free.accountId, until: isoDay(until), back: `account:${free.accountId}` });
     const token = await entitlement(free.session);
-    const end = Date.parse(`${isoDay(until)}T00:00:00Z`) + DAY;
+    // the last moment of the chosen day, so it reads as that day (review #10)
+    const end = Date.parse(`${isoDay(until)}T00:00:00Z`) + DAY - 1;
     expect(token).toMatchObject({ status: "active", renews: false, periodEnd: end, graceUntil: end });
+    expect(isoDay(token!.periodEnd)).toBe(isoDay(until));
     const cred = (await (await credential(free.session)).json()) as { token: string };
     h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 10, output_tokens: 2 } }));
     const res = await h.post("/v1/ai/anthropic/v1/messages", { model: "claude-haiku-5-5", max_tokens: 50, messages: [{ role: "user", content: "hi" }] }, undefined, { "x-api-key": cred.token, "anthropic-version": "2023-06-01" });
@@ -145,7 +149,9 @@ describe("plan 301: the actions", () => {
     // a refund while ended: Undo can't bring it back
     await done({ action: "end", subscription: pro.subscriptionId, back: `account:${pro.accountId}` });
     h.creem.update(pro.subscriptionId, { last_transaction: { id: "tran_r", object: "transaction", status: "refunded", created_at: Date.now() } });
-    await done({ action: "resync", account: pro.accountId, back: `account:${pro.accountId}` });
+    const reread = await done({ action: "resync", account: pro.accountId, back: `account:${pro.accountId}` });
+    // review #7: the log says the refund ended it, not "unchanged"
+    expect(await h.db.prepare("SELECT detail FROM admin_actions WHERE id = ?").bind(Number(reread.searchParams.get("done"))).first("detail")).toBe(JSON.stringify({ [pro.subscriptionId]: "refund: Pro ended" }));
     await done({ action: "undo_end", subscription: pro.subscriptionId, back: `account:${pro.accountId}` });
     expect(await entitlement(pro.session)).toBeNull();
     expect(await h.db.prepare("SELECT revoked FROM subscriptions WHERE id = ?").bind(pro.subscriptionId).first("revoked")).toBe("refund");
@@ -191,13 +197,36 @@ describe("plan 301: the actions", () => {
     const owner = await signIn(h, await install(h), "gift@example.com");
     expect(await entitlement(owner.session)).toMatchObject({ status: "active" });
 
-    const late = await buy(h, await install(h));
+    // giving it again does nothing and logs nothing (review #5)
+    expect((await act({ action: "give_claim", claim: purchase.claimId, email: "gift@example.com", back: `claim:${purchase.claimId}` })).status).toBe(400);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'give_claim' AND subject = ?").bind(purchase.claimId).first("n")).toBe(1);
+
+    // its own paid, unowned, eligible subscription: only the 30 days are over (review #4)
+    const lateIns = await install(h);
+    const late = await buy(h, lateIns);
     h.creem.pay(late.checkoutId);
-    const lateIns = (await h.db.prepare("SELECT install_id FROM claims WHERE id = ?").bind(late.claimId).first<{ install_id: string }>())!;
-    expect(lateIns).toBeTruthy();
-    await h.db.prepare("UPDATE claims SET status = 'paid', subscription_id = (SELECT id FROM subscriptions ORDER BY rowid DESC LIMIT 1), expires_at = ? WHERE id = ?").bind(Date.now() - 1, late.claimId).run();
+    await h.post("/v1/claims/status", { claimId: late.claimId, claimSecret: late.claimSecret }, lateIns.auth);
+    const lateSub = await h.db.prepare("SELECT s.account_id, s.eligible_until FROM claims c JOIN subscriptions s ON s.id = c.subscription_id WHERE c.id = ?").bind(late.claimId).first<{ account_id: string | null; eligible_until: number }>();
+    expect(lateSub!.account_id).toBeNull();
+    expect(lateSub!.eligible_until).toBeGreaterThan(Date.now());
+    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1, late.claimId).run();
     expect((await act({ action: "give_claim", claim: late.claimId, email: "late@example.com", back: `claim:${late.claimId}` })).status).toBe(400);
     expect(await h.db.prepare("SELECT status FROM claims WHERE id = ?").bind(late.claimId).first("status")).toBe("paid");
+    // and no account was made for the address
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = 'late@example.com'").first("n")).toBe(0);
+  });
+
+  it("review #6: a refund found by reading Creem voids a purchase nobody redeemed, as the refund webhook does", async () => {
+    const ins = await install(h);
+    const purchase = await buy(h, ins);
+    const sub = h.creem.pay(purchase.checkoutId);
+    const status = () => h.post("/v1/claims/status", { claimId: purchase.claimId, claimSecret: purchase.claimSecret }, ins.auth).then((r) => r.json());
+    expect(await status()).toMatchObject({ state: "paid" });
+    h.creem.update(sub.id, { last_transaction: { id: "tran_refund", object: "transaction", status: "refunded", created_at: Date.now() } });
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(sub.id).run();
+    await status();
+    expect(await h.db.prepare("SELECT status FROM claims WHERE id = ?").bind(purchase.claimId).first("status")).toBe("void");
+    expect(await status()).toMatchObject({ state: "none" });
   });
 
   it("Sign out everywhere: the session and the AI credential stop working at once", async () => {
@@ -239,6 +268,21 @@ describe("plan 301: the actions", () => {
   });
 });
 
+describe("plan 301: one row makes an account Pro (review #3)", () => {
+  it("rows tied on how long they last pick the same one in any order, so the page and the relay share a budget", () => {
+    const now = Date.now();
+    const end = now + 10 * DAY;
+    const row = (id: string, status: string, periodEnd: number) => ({ id, status, period_end: periodEnd, revoked: null, source: "creem", suspended_at: null });
+    // active ending end - 14 days (plus its grace) ties a cancellation ending at end
+    const a = row("sub_a", "active", end - 14 * DAY);
+    const b = row("sub_b", "scheduled_cancel", end);
+    expect(choosePro([a, b], now)!.row.id).toBe("sub_b");
+    expect(choosePro([b, a], now)!.row.id).toBe("sub_b");
+    const c = row("sub_c", "scheduled_cancel", end);
+    expect(choosePro([b, c], now)!.row.id).toBe(choosePro([c, b], now)!.row.id);
+  });
+});
+
 describe("plan 301: the pages", () => {
   it("escape what they show: an address, a search, a reason", async () => {
     await h.db.prepare("INSERT INTO accounts (id, email, created_at) VALUES ('acct_markup', '<script>x</script>@example.com', ?)").bind(Date.now()).run();
@@ -276,6 +320,15 @@ describe("plan 301: the pages", () => {
 });
 
 describe("plan 301: the mock data (revision 12)", () => {
+  it("review #9: seeded just after a month starts, the grant's requests all fall in that month's bucket", () => {
+    const now = Date.UTC(2026, 11, 1, 0, 10);
+    const rows = mockSql(now)
+      .split("\n")
+      .filter((l: string) => l.startsWith("INSERT INTO ai_ledger") && l.includes(":2026-12'"));
+    expect(rows.length).toBe(8);
+    for (const l of rows) expect(Number(/'settled', (\d+),/.exec(l)![1])).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 1));
+  });
+
   it("loads into an empty database, again from scratch, and every page renders", async () => {
     const mock = await startWorker({ vars: { ADMIN_TOKEN: TOKEN } });
     try {

@@ -87,8 +87,9 @@ export function mockSql(now) {
     );
     return { sub, period: `${sub}:${o.periodStart}-${o.periodEnd}` };
   };
-  /** settled AI requests adding up to `dollars` in a period */
-  const spend = (p, period, dollars, requests) => {
+  /** settled AI requests adding up to `dollars` in a period, the last one `latest` ago, `gap` apart */
+  const spend = (p, period, dollars, requests, o = {}) => {
+    const gap = o.gap ?? 3 * 60 * 60_000;
     const each = Math.floor((dollars * 1_000_000) / requests);
     const models = [
       ["openai", "gpt-6-luna"],
@@ -100,7 +101,7 @@ export function mockSql(now) {
       const [upstream, model] = models[i % models.length];
       const last = i === requests - 1;
       const micros = last ? Math.round(dollars * 1_000_000) - each * (requests - 1) : each;
-      const at = now - (requests - i) * 3 * 60 * 60_000;
+      const at = now - (requests - i) * gap;
       out.push(insert("ai_ledger", { account_id: p.account, period, request_id: id("req"), upstream, model, attempt: 1, reserved_micros: 0, settled_micros: micros, state: "settled", created_at: at, settled_at: at + 4_000 }));
     }
   };
@@ -148,7 +149,9 @@ export function mockSql(now) {
   const grantUntil = now + 90 * DAY;
   out.push(insert("subscriptions", { id: grant, claim_id: null, account_id: noah.account, customer_id: null, status: "granted", period_start: now - 3 * DAY, period_end: grantUntil, creem_updated_at: 0, eligible_until: grantUntil, revoked: null, synced_at: now - 3 * DAY, source: "grant", suspended_at: null }));
   const month = new Date(now);
-  spend(noah, `${grant}:${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, "0")}`, 1.4, 8);
+  // review #9: a grant's bucket is the calendar month, so its requests fall inside this one, however early in it
+  const sinceMonth = now - Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1);
+  spend(noah, `${grant}:${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, "0")}`, 1.4, 8, { gap: Math.max(1, Math.floor(sinceMonth / 9)) });
   session(noah);
   log(noah, "grant", grant, "Beta tester: three months of Pro to thank them", { until: grantUntil }, 3 * DAY);
 

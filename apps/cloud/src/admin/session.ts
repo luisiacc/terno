@@ -8,7 +8,8 @@ import type { Ctx } from "../context";
 import type { Env } from "../env";
 import { hmacHex, sameText, sha256 } from "../crypto";
 
-export const COOKIE = "terno_admin";
+/** cookies don't keep ports apart: each local server's sign-in has its own name (review #2) */
+const cookieName = (c: Ctx) => `terno_admin_${new URL(c.env.PUBLIC_ORIGIN).port || "80"}`;
 const COOKIE_MS = 12 * 60 * 60_000;
 /** a login code lives at most this long (the launcher makes it valid for a minute) */
 const CODE_MAX_MS = 2 * 60_000;
@@ -41,19 +42,20 @@ export async function acceptLoginCode(c: Ctx, code: string): Promise<boolean> {
 
 /** The Set-Cookie for a signed-in admin: host-only, script can't read it, never sent from another site. */
 export async function sessionCookie(c: Ctx): Promise<string> {
-  return `${COOKIE}=${await signed(c, "admin-cookie", c.now + COOKIE_MS)}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${COOKIE_MS / 1000}`;
+  return `${cookieName(c)}=${await signed(c, "admin-cookie", c.now + COOKIE_MS)}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${COOKIE_MS / 1000}`;
 }
 
-function cookieValue(req: Request): string | null {
-  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+function cookieValue(c: Ctx): string | null {
+  const wanted = cookieName(c);
+  for (const part of (c.req.headers.get("cookie") ?? "").split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) return rest.join("=");
+    if (name === wanted) return rest.join("=");
   }
   return null;
 }
 
 export async function signedIn(c: Ctx): Promise<boolean> {
-  const value = cookieValue(c.req);
+  const value = cookieValue(c);
   return value !== null && value.length <= 200 && (await valid(c, "admin-cookie", value, COOKIE_MS));
 }
 
