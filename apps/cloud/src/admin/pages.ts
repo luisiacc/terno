@@ -31,8 +31,14 @@ function notice(n: Notice): Html {
 const accountLink = (id: string, label: string) => html`<a href="${href("/admin/account", { id })}">${label}</a>`;
 const claimLink = (id: string) => html`<a class="mono" href="${href("/admin/claim", { id })}">${id}</a>`;
 
+/** a purchase's own ids at Creem, as its dashboard shows them, to match a payment to it */
+function creemIds(c: { customer_id: string | null; subscription_id: string | null; checkout_id: string | null }): Html {
+  const line = (label: string, id: string | null) => (id ? html`<div><span class="muted">${label}</span> ${id}</div>` : "");
+  return html`${line("customer", c.customer_id)}${line("subscription", c.subscription_id)}${line("checkout", c.checkout_id)}`;
+}
+
 function searchForm(q = ""): Html {
-  return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, account, purchase, subscription or Creem customer id" autocomplete="off"><button type="submit">Search</button></form>`;
+  return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, or Creem customer, subscription or checkout" autocomplete="off"><button type="submit">Search</button></form>`;
 }
 
 export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null): string {
@@ -55,12 +61,12 @@ export function overviewPage(o: Overview, now: number, q: string, found: { email
         <div class="stat"><b>${dollars(o.spentThisMonth)}</b><span class="muted">AI spend this month</span></div>
       </div>
       <h2>Paid, not redeemed</h2>
-      <p class="muted">Someone paid but never confirmed their address in the app. Open one to give it to an email.</p>
+      <p class="muted">Someone paid but never confirmed their address in the app. Find the payment in Creem's dashboard by the payer's email, and match it here by its customer, subscription or checkout id (or paste any of them into Find). Open one to give it to an email.</p>
       ${o.unredeemed.length === 0
         ? html`<p class="muted">None.</p>`
-        : html`<table><thead><tr><th>Purchase</th><th>Paid</th><th>Redeemable until</th><th>Subscription</th></tr></thead><tbody>${o.unredeemed.map(
+        : html`<table><thead><tr><th>Purchase</th><th>Paid</th><th>Redeemable until</th><th>In Creem</th></tr></thead><tbody>${o.unredeemed.map(
             (c) =>
-              html`<tr><td>${claimLink(c.id)}</td><td>${time(c.paid_at)}</td><td class="${c.expires_at <= now ? "bad" : ""}">${day(c.expires_at)}${c.expires_at <= now ? " (expired)" : ""}</td><td class="mono">${c.subscription_id ?? "—"}</td></tr>`,
+              html`<tr><td>${claimLink(c.id)}</td><td>${time(c.paid_at)}</td><td class="${c.expires_at <= now ? "bad" : ""}">${day(c.expires_at)}${c.expires_at <= now ? " (expired)" : ""}</td><td class="mono">${creemIds(c)}</td></tr>`,
           )}</tbody></table>`}
       <h2>Recent accounts</h2>
       ${o.recent.length === 0
@@ -202,10 +208,11 @@ export function claimPage(v: ClaimView, now: number, n: Notice): string {
       <table><tbody>
         <tr><th>Status</th><td>${c.status}${c.status === "paid" && !redeemable ? html` <span class="bad">(its 30 days to redeem are over)</span>` : ""}</td></tr>
         <tr><th>Started</th><td>${time(c.created_at)} on install <span class="mono">${c.install_id}</span></td></tr>
-        <tr><th>Checkout</th><td class="mono">${c.checkout_id ?? "—"}</td></tr>
+        <tr><th>Creem customer</th><td class="mono">${c.customer_id ?? "—"}</td></tr>
+        <tr><th>Creem checkout</th><td class="mono">${c.checkout_id ?? "—"}</td></tr>
         <tr><th>Paid</th><td>${time(c.paid_at)}</td></tr>
         <tr><th>Redeemable until</th><td>${day(c.expires_at)}</td></tr>
-        <tr><th>Subscription</th><td class="mono">${c.subscription_id ?? "—"}${v.subscription ? html` <span class="muted">(${v.subscription.status})</span>` : ""}</td></tr>
+        <tr><th>Creem subscription</th><td class="mono">${c.subscription_id ?? "—"}${v.subscription ? html` <span class="muted">(${v.subscription.status})</span>` : ""}</td></tr>
         <tr><th>Account</th><td>${v.account ? accountLink(v.account.id, v.account.email) : "—"}</td></tr>
       </tbody></table>
       ${redeemable
