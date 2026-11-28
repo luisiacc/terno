@@ -19,6 +19,7 @@ const server = await startDevServer({
   threads: Number(process.env.TERNO_THREADS ?? 3000),
   accounts: Number(process.env.TERNO_ACCOUNTS ?? 4),
   devAi: devAiKeys(withDotEnv(process.env)),
+  ...(process.env.TERNO_PRO_CHECKOUT_URL ? { proOffer: { checkoutUrl: process.env.TERNO_PRO_CHECKOUT_URL } } : {}),
   ...(real ? { aiFactory: real.realAiFactory() } : {}),
   ...(realMail ? { seed: false, autoSync: false, iconTransport: null } : {}),
 });

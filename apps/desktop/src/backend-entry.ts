@@ -209,6 +209,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,
       devAi: msg.devMode ? devAiKeys(process.env) : undefined,
+      // plan 297: Pro is offered only where a local build is pointed at a checkout, until plan 50's server exists
+      proOffer: msg.devMode && process.env.TERNO_PRO_CHECKOUT_URL ? { checkoutUrl: process.env.TERNO_PRO_CHECKOUT_URL } : undefined,
       demo: msg.demo,
       // plan 161: main sends these only for the demo mailbox (test-hooks.ts)
       ...(msg.testNow !== undefined ? { now: offsetClock(msg.testNow) } : {}),
