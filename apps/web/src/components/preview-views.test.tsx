@@ -3,7 +3,7 @@
  * Plan 297: the props-only views the setup step draws its examples with. Each renders from its props alone, the stores
  * left empty, and asks the backend nothing.
  */
-import type { MessageDetail } from "@terno/core";
+import type { FollowupRow, MessageDetail } from "@terno/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ const { Heading: FeedHeading, HeadingCount, Item, hasFaces, sectionTitle } = awa
 const { Heading: PeopleHeading, PersonRow } = await import("./people/people-list");
 const { SummaryCardView } = await import("./thread-summary");
 const { ReplyReadyView } = await import("./reply-ready");
+const { FollowupCardView } = await import("./thread-followups");
 const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
@@ -124,5 +125,24 @@ describe("the Reply ready card", () => {
     expect(host.querySelector("[data-testid=reply-ready-text]")!.textContent).toBe("Hi Sara,\nHere are the receipts.");
     expect(host.querySelector("[data-testid=reply-ready-to]")!.textContent).toBe("To Sara Holm");
     expect(host.querySelector("[data-testid=reply-ready-mode]")).not.toBeNull();
+  });
+});
+
+describe("the follow-up card", () => {
+  const DAY = 24 * HOUR;
+  const row = {
+    id: -5, threadId: -5, messageId: -51, rfcMessageId: null, item: 0, kind: "theirs", text: "send the signed quote", quote: null, personName: "Jonas Weber", personEmail: "jonas@example.com",
+    sentAt: Date.now() - 6 * DAY, dueAt: Date.now() - 2 * DAY, dated: false, deferredUntil: null, state: "due", inboxState: "none", closedReason: null, closedAt: null, notifiedAt: null, fromScan: false, revision: 1,
+    model: "claude-haiku-5-5", provider: "anthropic", createdAt: Date.now() - 6 * DAY,
+  } as unknown as FollowupRow;
+
+  it("draws the card from its row: what's owed, the reminder it offers, Later and Not a promise", async () => {
+    await draw(<FollowupCardView row={row} messages={[message(-51, "Jonas Weber", "jonas@example.com", Date.now() - 6 * DAY)]} mine={["ana@example.com"]} canNudge drafted={false} nudging={null} />);
+    expect(host.querySelector("[data-testid=followup-line]")!.className).toContain("ai-card");
+    expect(host.querySelector("[data-testid=followup-text]")!.textContent).toContain("Jonas Weber");
+    expect(text()).toContain("send the signed quote");
+    expect(host.querySelector("[data-testid=followup-done]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=followup-nudge]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=followup-dismiss]")!.textContent).toBe("Not a promise");
   });
 });
