@@ -204,7 +204,11 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       // and plan 41's notification smoke adds an IMAP account on its own plain-text servers (the demo mailbox only,
       // and only for an account whose servers are loopback: imap-seam.ts)
       providers: msg.demo && msg.testImapInsecure ? loopbackInsecure(registry, createRegistry({ imap: { allowInsecure: true } })) : registry,
-      openExternal: async (url) => send({ type: "open-external", url }),
+      // main opens HTTPS only: anything else fails here, where the caller hears it (plan 297, the Codex code review #2)
+      openExternal: async (url) => {
+        if (!/^https:\/\//i.test(url)) throw new Error("Only HTTPS opens in the browser");
+        send({ type: "open-external", url });
+      },
       googleClients: parseGoogleClients(process.env.TERNO_GOOGLE_CLIENTS),
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,

@@ -21,7 +21,7 @@ const registry: ProviderRegistry = {
   },
 };
 
-function setup(o: { checkoutUrl?: string; devAi?: boolean; demo?: boolean; open?: boolean } = {}) {
+function setup(o: { checkoutUrl?: string; devAi?: boolean; demo?: boolean; open?: boolean | "fails" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
   const backend = new Backend({
@@ -33,7 +33,7 @@ function setup(o: { checkoutUrl?: string; devAi?: boolean; demo?: boolean; open?
     demo: o.demo,
     devAi: o.devAi ? { anthropic: "env-anthropic" } : undefined,
     proOffer: o.checkoutUrl === undefined ? undefined : { checkoutUrl: o.checkoutUrl },
-    openExternal: o.open === false ? undefined : async (url) => void opened.push(url),
+    openExternal: o.open === false ? undefined : o.open === "fails" ? async () => { throw new Error("no browser"); } : async (url) => void opened.push(url),
   });
   const connect = (origin: "renderer" | "mcp") => {
     const [c, s] = createMemoryTransportPair();
@@ -89,5 +89,13 @@ describe("plan 297: checkout", () => {
       expect(await errorOf(client.call("plan.checkout", {})), JSON.stringify(o)).not.toBeNull();
       expect(opened).toEqual([]);
     }
+  });
+
+  it("says so when the browser doesn't open, instead of reporting a checkout that never showed (Codex code review #2)", async () => {
+    const { client } = setup({ checkoutUrl: CHECKOUT, open: "fails" });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const error = await errorOf(client.call("plan.checkout", {}));
+    expect(error?.code).toBe("UNAVAILABLE");
+    expect(error?.message).toContain("couldn’t open the checkout");
   });
 });

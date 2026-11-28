@@ -372,6 +372,58 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(step(page)).toHaveCount(0);
   });
 
+  test("the Codex code review: a refused checkout says why beside Get Pro; too narrow for the preview, the example sits in the column", async ({ app: page, server }) => {
+    await toPro(page);
+    const options = server.backend.options as { openExternal?: (url: string) => Promise<void> };
+    options.openExternal = async () => {
+      throw new Error("no browser");
+    };
+    // twice at once: one request (#6)
+    await page.getByTestId("first-run-get-pro").dblclick();
+    await expect(page.getByTestId("first-run-pro-error")).toHaveText("Terno couldn’t open the checkout in your browser. Try again.");
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    // #9: the preview beside the column is gone; the one under the six follows the choice
+    await page.setViewportSize({ width: 700, height: 900 });
+    const narrow = page.getByTestId("first-run-pro-narrow").getByTestId("first-run-pro-preview");
+    await expect(narrow).toHaveAttribute("data-feature", "whatMatters");
+    await page.getByTestId("first-run-pro-people").click();
+    await expect(narrow).toHaveAttribute("data-feature", "people");
+  });
+
+  test("the Codex code review #4: a detour to Settings while the account connects still lands on Pro's step", async ({ app: page, server }) => {
+    await open(page);
+    await page.getByTestId("first-run-continue").click();
+    await page.getByTestId("first-run-continue").click();
+    await imapForm(step(page));
+    await page.getByTestId("imap-email").fill("ana@icloud.com");
+    await page.getByTestId("imap-password").fill("app-password");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const options = server.backend.options as { providers: typeof server.backend.options.providers };
+    options.providers = { ...options.providers, verifyImap: () => gate };
+    await page.getByTestId("imap-submit").click();
+    await page.getByTestId("imap-email").focus();
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    // back while it's still connecting: the connection is still the setup's (no second submit)
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    await expect(page.getByTestId("first-run-skip")).toBeDisabled();
+    release();
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+  });
+
+  test("the Codex code review #5: the setup ended in another window ends here too", async ({ app: page }) => {
+    await toPro(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByTestId("first-run")).toHaveAttribute("data-step", "pro");
+    await other.getByTestId("first-run-free").click();
+    await expect(step(page)).toHaveCount(0);
+    await expect(page.getByTestId("pro-offer")).toBeVisible();
+    await other.close();
+  });
+
   test("Get Pro opens the checkout in the browser and ends the setup", async ({ app: page, server }) => {
     await toPro(page);
     await page.getByTestId("first-run-get-pro").click();

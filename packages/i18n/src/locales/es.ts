@@ -720,6 +720,7 @@ const es = {
   "pro.plan.simulated.hint": "La IA Pro del modo de desarrollo está activa, así que Terno funciona como lo hará Pro.",
   "pro.plan.needsOwner": "Conecta una cuenta primero. Tu primera cuenta será tu cuenta de Terno, a la que se factura Pro.",
   "errors.pro.unavailable": "Ahora no se puede comprar Pro aquí. Tu plan no ha cambiado.",
+  "errors.pro.openFailed": "Terno no pudo abrir el pago en tu navegador. Inténtalo de nuevo.",
   "errors.pro.needsDesktop": "Por ahora, comprar Pro necesita la app de escritorio.",
   "account.owner.title": "Tu cuenta de Terno",
   "account.owner.footer": "Se usa para iniciar sesión y para la facturación.",

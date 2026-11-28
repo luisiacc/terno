@@ -1,6 +1,7 @@
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
+import { useState } from "react";
 import { richT } from "~/lib/i18n";
 import { proPrice } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
@@ -40,13 +41,30 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 }
 
 /** The price, the one button, and the two lines that keep it honest (Free with your own key; where the mail goes). */
-export function ProBuy({ onBuy }: { onBuy: () => void }) {
+export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
   const monthly = useApp((s) => s.plan.offer.monthly);
+  /** one checkout at a time (the Codex code review #6: a double click opened two) */
+  const [pending, setPending] = useState(false);
+  /** said here: the mailbox's snacks are behind the setup */
+  const [error, setError] = useState<string | null>(null);
+  const buy = async () => {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    const why = await onBuy();
+    setPending(false);
+    setError(why);
+  };
   return (
     <div className="mt-auto pt-4" data-testid="first-run-pro-buy">
-      <Button size="lg" className="w-full" onClick={onBuy} data-testid="first-run-get-pro">
+      <Button size="lg" className="w-full" loading={pending} onClick={() => void buy()} data-testid="first-run-get-pro">
         {t("pro.get", { price: proPrice(monthly) })}
       </Button>
+      {error && (
+        <p role="alert" className="mt-2 text-center text-xs text-destructive-ink" data-testid="first-run-pro-error">
+          {error}
+        </p>
+      )}
       <p className="mt-2 text-center text-xs text-muted-foreground">{t("firstRun.pro.terms")}</p>
       <div className="hairline-t mt-3 grid gap-1.5 pt-2.5 text-xs text-muted-foreground">
         <p>{t("firstRun.pro.free")}</p>

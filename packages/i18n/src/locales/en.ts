@@ -729,6 +729,7 @@ const en = {
   "pro.plan.simulated.hint": "Dev mode’s Pro AI is on, so Terno runs the way Pro will.",
   "pro.plan.needsOwner": "Connect an account first. Your first account becomes your Terno account, which Pro is billed to.",
   "errors.pro.unavailable": "Pro can’t be bought here right now. Your plan hasn’t changed.",
+  "errors.pro.openFailed": "Terno couldn’t open the checkout in your browser. Try again.",
   "errors.pro.needsDesktop": "Buying Pro needs the desktop app for now.",
   "account.owner.title": "Your Terno account",
   "account.owner.footer": "Used to sign in and for billing.",
