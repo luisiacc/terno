@@ -1,7 +1,12 @@
 /**
  * The Worker's own words (plan 298 §5): the sign-in code's mail and the page a browser lands on after paying, in English
- * and Spanish like the app. Errors aren't worded here: the app words cloud-protocol's codes itself.
+ * and Spanish like the app. They're kept here, en and es side by side, rather than in @terno/i18n's catalogs: those are
+ * the app's (580 KB for both languages) and this Worker would ship them for a handful of lines. Errors aren't worded
+ * here: the app words cloud-protocol's codes itself.
  */
+
+/** the page's title: the product's name, the same in every language */
+const PAGE_TITLE = "Terno Pro";
 export type Language = "en" | "es";
 
 /** Spanish when the browser or app puts it first, English otherwise. */
@@ -21,12 +26,10 @@ export function codeMail(code: string, lang: Language): { subject: string; text:
 
 const RETURN_PAGE = {
   en: {
-    title: "Terno Pro",
     done: ["You're all set.", "Go back to Terno."],
     waiting: ["Your payment is being confirmed.", "Go back to Terno; it finishes there in a moment."],
   },
   es: {
-    title: "Terno Pro",
     done: ["Todo listo.", "Vuelve a Terno."],
     waiting: ["Estamos confirmando tu pago.", "Vuelve a Terno; termina allí en un momento."],
   },
@@ -42,7 +45,7 @@ export function returnPage(lang: Language, paid: boolean): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>${copy.title}</title>
+<title>${PAGE_TITLE}</title>
 <style>
 :root { --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; }
 @media (prefers-color-scheme: dark) { :root { --bg: #1c1c1e; --fg: #f5f5f7; --muted: #a1a1a6; } }

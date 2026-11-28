@@ -15,14 +15,11 @@ export class CreemError extends Error {
 }
 
 const ref = z.union([z.string(), z.object({ id: z.string() }).loose()]).transform((v) => (typeof v === "string" ? v : v.id));
-const iso = z.string().transform((s, ctx) => {
-  const ms = Date.parse(s);
-  if (Number.isNaN(ms)) {
-    ctx.addIssue({ code: "custom", message: "not a date" });
-    return z.NEVER;
-  }
-  return ms;
-});
+/** an ISO date as ms; anything else fails the parse (Creem answered something unreadable) */
+const iso = z
+  .string()
+  .refine((s) => !Number.isNaN(Date.parse(s)))
+  .transform((s) => Date.parse(s));
 const metadata = z.record(z.string(), z.unknown()).nullish();
 
 /** The checkout's order (OrderEntity): `paid` once paid, its `created_at` an ISO date. */
