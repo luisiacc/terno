@@ -32,7 +32,8 @@ class FakePro implements ProAccess {
   isPro = () => this.pro;
   managedConsent = () => this.pro && this.consent;
   relayOrigin = () => this.origin;
-  sessionGeneration = () => 0;
+  session = 0;
+  sessionGeneration = () => this.session;
   async aiCredential(_signal?: AbortSignal, rejected?: string): Promise<AiCredential> {
     this.asked.push(rejected);
     if (!this.issued.length || rejected === this.issued.at(-1)) this.issued.push(`relay-credential-${this.issued.length}-${"x".repeat(32)}`);
@@ -47,7 +48,7 @@ class FakePro implements ProAccess {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-  set(o: Partial<Pick<FakePro, "pro" | "consent" | "paused" | "origin">>): void {
+  set(o: Partial<Pick<FakePro, "pro" | "consent" | "paused" | "origin" | "session">>): void {
     Object.assign(this, o);
     this.emit();
   }
@@ -282,6 +283,23 @@ describe("switching stops what's in flight to the old destination", () => {
     t.pro.set({ consent: true });
     await vi.waitFor(() => expect(pushed.map((ai) => ai.managed?.state)).toEqual(["needsConsent", "on"]));
     expect(summaries).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Astra's review (16): a sign-in changes nothing the AI reads but the session, and what waited for it must wake
+describe("signing back in", () => {
+  it("wakes the AI jobs that stopped for it", async () => {
+    const t = await start();
+    let pushes = 0;
+    t.client.on("aiSettings", () => pushes++);
+    t.pro.set({ pro: true, consent: true });
+    await vi.waitFor(() => expect(pushes).toBe(1));
+    const summaries = vi.spyOn(t.backend.summaries, "settingsChanged");
+    const followups = vi.spyOn(t.backend.followups, "settingsChanged");
+    t.pro.set({ session: 1 });
+    await vi.waitFor(() => expect(pushes).toBe(2));
+    expect(summaries).toHaveBeenCalledTimes(1);
+    expect(followups).toHaveBeenCalledTimes(1);
   });
 });
 
