@@ -1,5 +1,7 @@
 import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-protocol";
+import { openaiChatTransport } from "@terno/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { usageMicros } from "../src/relay/usage";
 import { maxMicros } from "../src/relay/validate";
 import { proAccount, startWorker, type Harness, type ProAccount } from "./harness";
@@ -166,6 +168,35 @@ describe("plan 298: settling (revision 11)", () => {
     expect(JSON.parse(h.upstreamCalls[0]!.body).stream_options).toEqual({ include_usage: true });
     // luna: 600 × 0.1 + 300 × 0.5 + 400 × 0.01
     expect((await ledger(account.accountId)).map((r) => r.settled_micros)).toEqual([214]);
+  });
+
+  it("takes the app's own OpenAI request with plan 291's explicit prompt caching, forwards it, and prices its cached input at the table's rates", async () => {
+    const account = await proAccount(h, "openai-cache@example.com");
+    h.setUpstream(() =>
+      Response.json({
+        id: "c1",
+        object: "chat.completion",
+        created: 1,
+        model: "gpt-6-luna",
+        choices: [{ index: 0, message: { role: "assistant", content: '{"ok":true}', refusal: null }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 3000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 2000, cache_write_tokens: 500 } },
+      }),
+    );
+    // @terno/ai's transport as the backend builds it for Terno AI (relayConfig: explicitCache, the relay's base URL),
+    // over a real connection, with the AI credential as its key
+    const transport = openaiChatTransport({ id: "openai", explicitCache: true, model: "gpt-6-luna", baseURL: `${h.origin}/v1/ai/openai/v1`, apiKey: account.credential, fetch: globalThis.fetch, timeoutMs: 10_000, maxRetries: 0 });
+    const marked = { system: [{ text: "The rules every call shares.", cache: true }, { text: "It arrived Monday." }], messages: [{ role: "user" as const, content: `the mail ${CANARY}` }], maxTokens: 500, signal: new AbortController().signal };
+    await transport.complete({ ...marked, output: "text" });
+    await transport.complete({ ...marked, output: "json_schema", schema: { name: "answer", zod: z.object({ ok: z.boolean() }) } });
+    expect(h.upstreamCalls).toHaveLength(2);
+    for (const call of h.upstreamCalls) {
+      const body = JSON.parse(call.body);
+      expect(body.prompt_cache_options).toEqual({ mode: "explicit" });
+      expect(body.messages[0].content[0]).toMatchObject({ type: "text", prompt_cache_breakpoint: { mode: "explicit" } });
+    }
+    expect(JSON.parse(h.upstreamCalls[1]!.body).response_format.type).toBe("json_schema");
+    // luna: 500 uncached × 0.1 + 2000 read × 0.01 + 500 written × 0.125 + 100 out × 0.5
+    expect((await ledger(account.accountId)).map((r) => r.settled_micros)).toEqual([183, 183]);
   });
 
   it("settles a JSON answer (Anthropic, JEV) at its verified usage", async () => {
