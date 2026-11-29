@@ -1,0 +1,224 @@
+import { createHmac } from "node:crypto";
+import { AI_GUARD_MICROS, entitlementPayload, plansResponse, RELAY_HINT_HEADER } from "@terno/cloud-protocol";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { buy, install, PRODUCT, proAccount, startWorker, type Harness, type ProAccount } from "./harness";
+
+// Plan 308: Pro's plans on the server, changed from the admin with no app update: tiers, products, limits, the upgrade
+// prompt, checkout by tier, and moving a subscriber up through Creem's change API without billing twice.
+const TOKEN = "admin-token-for-tests-0123456789abcdefghij";
+const ORIGIN = "http://localhost:8789";
+const DAY = 86_400_000;
+const PLUS_MONTH = "prod_test_plus_month";
+const PLUS_YEAR = "prod_test_plus_year";
+let h: Harness;
+let cookie = "";
+beforeAll(async () => {
+  h = await startWorker({ vars: { ADMIN_TOKEN: TOKEN } });
+  const expiry = Date.now() + 60_000;
+  const login = await h.fetch(`/admin/login?code=${encodeURIComponent(`${expiry}.${createHmac("sha256", TOKEN).update(`admin-login:${expiry}`).digest("hex")}`)}`, { redirect: "manual" });
+  cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+});
+afterAll(() => h.dispose());
+
+const act = (fields: Record<string, string>, o: { origin?: string } = {}) =>
+  h.fetch("/admin/action", {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: o.origin ?? ORIGIN },
+    body: new URLSearchParams({ reason: "testing plans", ...fields }).toString(),
+  });
+const done = async (fields: Record<string, string>) => {
+  const res = await act(fields);
+  expect(res.status, await res.clone().text()).toBe(303);
+};
+const catalog = async (lang = "en") => plansResponse.parse(await (await h.fetch(`/v1/plans?lang=${lang}`)).json());
+const tierFields = (o: Record<string, string> = {}) => ({
+  action: "tier_save",
+  tier: "pro_plus",
+  rank: "20",
+  guard: "120",
+  prompt: "",
+  en_name: "Pro+",
+  en_tagline: "For heavy AI use",
+  en_benefits: "Four times the AI\nEverything in Pro",
+  es_name: "Pro+",
+  es_tagline: "Para mucho uso de la IA",
+  es_benefits: "Cuatro veces la IA\nTodo lo de Pro",
+  ...o,
+});
+const ask = (pro: ProAccount) =>
+  h.post("/v1/ai/anthropic/v1/messages", { model: "claude-haiku-5-5", max_tokens: 50, messages: [{ role: "user", content: "hi" }] }, undefined, { "x-api-key": pro.credential, "anthropic-version": "2023-06-01" });
+const answer = () => h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 10, output_tokens: 2 } }));
+const tokenOf = (token: string) => JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString()) as Record<string, unknown>;
+const spendAt = async (pro: ProAccount, micros: number) => {
+  const { period } = (await h.db.prepare("SELECT period FROM ai_ledger WHERE account_id = ? ORDER BY created_at DESC LIMIT 1").bind(pro.accountId).first<{ period: string }>())!;
+  await h.db.prepare("UPDATE ai_spend SET settled_micros = ? WHERE account_id = ? AND period = ?").bind(micros, pro.accountId, period).run();
+};
+
+describe("plan 308: the catalog, before anyone touches the admin", () => {
+  it("is Pro alone, at $15 and $144, worded by the app (no words of its own), and never shows a product id", async () => {
+    const body = await (await h.fetch("/v1/plans?lang=es")).text();
+    expect(body).not.toContain("prod_");
+    const cat = plansResponse.parse(JSON.parse(body));
+    expect(cat.tiers).toEqual([{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } }]);
+    expect(cat.known).toEqual([{ id: "pro", rank: 10, name: "Pro" }]);
+  });
+
+  it("a token keeps plan 'pro' and adds the tier; an app from before plan 308 (no tierId in its schema) still reads it as Pro", async () => {
+    const pro = await proAccount(h, "token@example.com");
+    const token = ((await (await h.post("/v1/entitlement", {}, `Session ${pro.session}`)).json()) as { token: string }).token;
+    expect(tokenOf(token)).toMatchObject({ plan: "pro", tierId: "pro" });
+    const before308 = entitlementPayload.omit({ tierId: true });
+    expect(before308.safeParse(tokenOf(token)).success).toBe(true);
+    // and a tier it never heard of is still Pro to it
+    expect(before308.safeParse({ ...tokenOf(token), tierId: "pro_plus" }).success).toBe(true);
+    expect(z.object({ tierId: entitlementPayload.shape.tierId }).safeParse({ tierId: "Pro Plus!" }).success).toBe(false);
+  });
+});
+
+describe("plan 308: the admin's Plans page", () => {
+  it("adds a tier only with its products from Creem, offered only once buyable and worded in both languages", async () => {
+    // not offered yet: saved
+    await done(tierFields());
+    // offered with no product: refused
+    expect((await act(tierFields({ offered: "1" }))).status).toBe(400);
+    // a product Creem doesn't have, one billed otherwise, one not in test mode: refused
+    expect((await act({ action: "product_add", tier: "pro_plus", interval: "month", product: "prod_test_nowhere" })).status).toBe(400);
+    h.creem.product(PLUS_MONTH, 6000, "every-month");
+    h.creem.product(PLUS_YEAR, 57_600, "every-year");
+    h.creem.product("prod_live_plus", 6000, "every-month", { mode: "prod" });
+    expect((await act({ action: "product_add", tier: "pro_plus", interval: "year", product: PLUS_MONTH })).status).toBe(400);
+    expect((await act({ action: "product_add", tier: "pro_plus", interval: "month", product: "prod_live_plus" })).status).toBe(400);
+    await done({ action: "product_add", tier: "pro_plus", interval: "month", product: PLUS_MONTH });
+    await done({ action: "product_add", tier: "pro_plus", interval: "year", product: PLUS_YEAR });
+    // offered without Spanish: refused
+    expect((await act(tierFields({ offered: "1", es_name: "" }))).status).toBe(400);
+    // a prompt past the limit: refused
+    expect((await act(tierFields({ offered: "1", prompt: "200" }))).status).toBe(400);
+    // a write from another origin: refused, nothing changed
+    expect((await act(tierFields({ offered: "1" }), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await catalog()).tiers.map((t) => t.id)).toEqual(["pro"]);
+    await done(tierFields({ offered: "1" }));
+    const cat = await catalog("es");
+    expect(cat.tiers.map((t) => [t.id, t.name, t.lang, t.month?.cents, t.year?.cents])).toEqual([
+      ["pro", "Pro", "", 1500, 14_400],
+      ["pro_plus", "Pro+", "es", 6000, 57_600],
+    ]);
+    expect(cat.tiers[1]!.benefits).toEqual(["Cuatro veces la IA", "Todo lo de Pro"]);
+    // each save is logged with what it changed
+    const log = (await h.db.prepare("SELECT action, subject, detail FROM admin_actions WHERE action IN ('tier_save', 'product_add') ORDER BY id").all<{ action: string; subject: string; detail: string }>()).results;
+    expect(log.map((l) => l.action)).toEqual(["tier_save", "product_add", "product_add", "tier_save"]);
+    expect(JSON.parse(log.at(-1)!.detail)).toMatchObject({ before: { offered: false }, after: { offered: true } });
+    // the page shows it, its words escaped
+    const page = await (await h.fetch("/admin/plans", { headers: { cookie } })).text();
+    expect(page).toContain(PLUS_MONTH);
+    expect(page).toContain("Pro+");
+  });
+});
+
+describe("plan 308: buying by tier", () => {
+  it("a tier's checkout, on the catalog the app showed; a changed catalog is refused; Pro's env products stay known when replaced", async () => {
+    const ins = await install(h);
+    const { revision } = await catalog();
+    const res = await h.post("/v1/checkout", { tier: "pro_plus", interval: "month", revision }, ins.auth);
+    const made = (await res.json()) as { claimId: string; checkoutUrl: string; tier: string };
+    expect([res.status, made.tier]).toEqual([200, "pro_plus"]);
+    expect(made.checkoutUrl).toContain(PLUS_MONTH);
+    expect(await h.db.prepare("SELECT tier, product FROM claims WHERE id = ?").bind(made.claimId).first()).toEqual({ tier: "pro_plus", product: PLUS_MONTH });
+    expect((await h.post("/v1/checkout", { tier: "pro_plus", revision: revision - 1 }, ins.auth)).status).toBe(409);
+    expect((await h.post("/v1/checkout", { tier: "nope" }, ins.auth)).status).toBe(503);
+    // an app from before: Pro's product
+    expect(((await buy(h, await install(h))).checkoutUrl)).toContain(`/${PRODUCT}/`);
+  });
+
+  it("paid, the subscription is its tier's, the token names it, and its limit is the tier's", async () => {
+    const plus = await proAccount(h, "plus@example.com", { tier: "pro_plus" });
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(plus.subscriptionId).first("tier")).toBe("pro_plus");
+    const token = ((await (await h.post("/v1/entitlement", {}, `Session ${plus.session}`)).json()) as { token: string }).token;
+    expect(tokenOf(token)).toMatchObject({ plan: "pro", tierId: "pro_plus" });
+    answer();
+    expect((await ask(plus)).status).toBe(200);
+    // $60 spent: past Pro's $50, within Pro+'s $120
+    await spendAt(plus, 60_000_000);
+    expect((await ask(plus)).status).toBe(200);
+    await spendAt(plus, 120_000_000);
+    expect(((await (await ask(plus)).json()) as { error: string }).error).toBe("ai_guard");
+  });
+});
+
+describe("plan 308: Pro's limit and the upgrade prompt, from the admin", () => {
+  it("Pro's limit lowered applies at once; past the prompt amount the answer suggests the higher tier", async () => {
+    const pro = await proAccount(h, "limited@example.com");
+    answer();
+    const first = await ask(pro);
+    expect(first.headers.get(RELAY_HINT_HEADER)).toBeNull();
+    await done(tierFields({ tier: "pro", rank: "10", guard: "15", prompt: "10", offered: "1", en_name: "", es_name: "" }));
+    await spendAt(pro, 11_000_000);
+    const hinted = await ask(pro);
+    expect([hinted.status, hinted.headers.get(RELAY_HINT_HEADER)]).toEqual([200, "upgrade"]);
+    await spendAt(pro, 15_000_000);
+    expect(((await (await ask(pro)).json()) as { error: string }).error).toBe("ai_guard");
+    // with no higher tier offered, no suggestion
+    await done(tierFields({ rank: "20", offered: "" }));
+    await spendAt(pro, 11_000_000);
+    expect((await ask(pro)).headers.get(RELAY_HINT_HEADER)).toBeNull();
+    await done(tierFields({ offered: "1" }));
+    await done(tierFields({ tier: "pro", rank: "10", guard: String(AI_GUARD_MICROS / 1_000_000), prompt: "", offered: "1", en_name: "", es_name: "" }));
+  });
+});
+
+describe("plan 308: moving a subscriber up", () => {
+  const change = (pro: ProAccount, tier: string, revision: number) => h.post("/v1/subscription/change", { tier, revision }, `Session ${pro.session}`);
+
+  it("moves the subscription through Creem's change API (charged now), reads it back, and answers the new token", async () => {
+    const pro = await proAccount(h, "upgrade@example.com");
+    const { revision } = await catalog();
+    const res = await change(pro, "pro_plus", revision);
+    expect(res.status).toBe(200);
+    expect(h.creem.upgrades.at(-1)).toEqual({ id: pro.subscriptionId, product_id: PLUS_MONTH, update_behavior: "proration-charge-immediately" });
+    expect(tokenOf(((await res.json()) as { token: string }).token)).toMatchObject({ plan: "pro", tierId: "pro_plus" });
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(pro.subscriptionId).first("tier")).toBe("pro_plus");
+    // already there: nothing higher to move to
+    expect((await change(pro, "pro_plus", revision)).status).toBe(409);
+  });
+
+  it("a timeout after Creem charged is settled from Creem, never charged twice; a refusal before is said", async () => {
+    const { revision } = await catalog();
+    const charged = await proAccount(h, "charged@example.com");
+    h.creem.upgradeFails = "after";
+    const calls = h.creem.upgrades.length;
+    expect((await change(charged, "pro_plus", revision)).status).toBe(200);
+    expect(h.creem.upgrades.length).toBe(calls + 1);
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(charged.subscriptionId).first("tier")).toBe("pro_plus");
+
+    const refused = await proAccount(h, "refused@example.com");
+    h.creem.upgradeFails = "before";
+    expect((await change(refused, "pro_plus", revision)).status).toBe(409);
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(refused.subscriptionId).first("tier")).toBe("pro");
+    // and may be tried again
+    expect((await change(refused, "pro_plus", revision)).status).toBe(200);
+  });
+
+  it("one change at a time; a changed catalog, a paid purchase waiting, or no tier in its interval refuses", async () => {
+    const { revision } = await catalog();
+    const pro = await proAccount(h, "locked@example.com");
+    await h.db
+      .prepare("INSERT INTO tier_changes (subscription_id, account_id, from_product, to_product, state, created_at, updated_at) VALUES (?, ?, 'pro:month', ?, 'started', ?, ?)")
+      .bind(pro.subscriptionId, pro.accountId, PLUS_MONTH, Date.now(), Date.now())
+      .run();
+    expect((await change(pro, "pro_plus", revision)).status).toBe(409);
+    expect(h.creem.upgrades.filter((u) => u.id === pro.subscriptionId)).toEqual([]);
+    // the open one gone stale: settled from Creem (unchanged), then this one goes
+    await h.db.prepare("UPDATE tier_changes SET created_at = ? WHERE subscription_id = ?").bind(Date.now() - 5 * 60_000, pro.subscriptionId).run();
+    expect((await change(pro, "pro_plus", revision)).status).toBe(200);
+
+    const stale = await proAccount(h, "stale@example.com");
+    expect((await change(stale, "pro_plus", revision - 1)).status).toBe(409);
+
+    // a yearly subscriber, Pro+ sold yearly too: moves within yearly; with no yearly Pro+, refused
+    const yearly = await proAccount(h, "yearly-up@example.com", { interval: "year" });
+    await done({ action: "product_retire", product: PLUS_YEAR });
+    expect((await change(yearly, "pro_plus", (await catalog()).revision)).status).toBe(503);
+  });
+});

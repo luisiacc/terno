@@ -15,13 +15,57 @@ export type InstallResponse = z.infer<typeof installResponse>;
 /** Plan 307: Pro is billed monthly or yearly; a checkout asks for one (none: monthly, as before plan 307). */
 export const PRO_INTERVALS = ["month", "year"] as const;
 export type ProInterval = (typeof PRO_INTERVALS)[number];
-export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional() });
+/** Plan 308: a tier of the server's catalog; its id's shape is all the app checks (any tier it has never heard of works) */
+export const tierId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+/** Pro: the tier every app from before plan 308 buys, and the one a token without `tierId` holds */
+export const PRO_TIER = "pro";
+/**
+ * Plan 308: `tier` (none: Pro) and `revision`, the catalog the app showed: a checkout on a catalog that changed since is
+ * refused `offer_changed`, so a price or a plan the app shows is the one bought.
+ */
+export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional(), revision: z.number().int().nonnegative().optional() });
 
 /**
  * Revision 3: the claim's secret is the install's proof it bought it; kept in the backend's secret store, hashed by the
  * Worker. Plan 307: `interval`, what the checkout sells (a server from before plan 307 says nothing: monthly).
  */
-export const checkoutResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), checkoutUrl: z.string().url().max(2048), interval: z.enum(PRO_INTERVALS).optional() });
+export const checkoutResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), checkoutUrl: z.string().url().max(2048), interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional() });
+
+/** Plan 308: a price as the catalog says it: cents, and the ISO currency. */
+const price = z.object({ cents: z.number().int().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) });
+
+/**
+ * Plan 308: one tier of Terno's plans, as `GET /v1/plans` serves it. `lang` is the language its words are in (the one
+ * asked, else English: the app keeps its own words for Pro when they aren't in the user's language); `month` and `year`
+ * are its prices where it's sold so.
+ */
+export const catalogTier = z.object({
+  id: tierId,
+  rank: z.number().int(),
+  lang: z.string().max(8),
+  name: z.string().min(1).max(40),
+  tagline: z.string().max(200),
+  benefits: z.array(z.string().min(1).max(200)).max(12),
+  month: price.nullable(),
+  year: price.nullable(),
+});
+export type CatalogTier = z.infer<typeof catalogTier>;
+
+/**
+ * Plan 308: `GET /v1/plans?lang=`: the tiers offered now, by rank, and `known`: the names of every tier there is (offered
+ * or not), so a subscriber to one no longer sold still sees its name. `revision` changes with any edit of the catalog.
+ */
+export const plansResponse = z.object({
+  revision: z.number().int().nonnegative(),
+  tiers: z.array(catalogTier).max(8),
+  known: z.array(z.object({ id: tierId, rank: z.number().int(), name: z.string().min(1).max(40) })).max(32),
+});
+export type PlansResponse = z.infer<typeof plansResponse>;
+
+/** Plan 308: moving the account's subscription to a higher tier (same interval), on the catalog the app showed. */
+export const changeRequest = z.object({ tier: tierId, revision: z.number().int().nonnegative() });
+/** …answered with the new entitlement (the token now names the tier) */
+export const changeResponse = z.object({ token: z.string().max(4096) });
 export type CheckoutResponse = z.infer<typeof checkoutResponse>;
 
 /** A purchase made on this install: none yet, waiting to be paid, paid and waiting for a Terno account, or moved to one. */
@@ -68,6 +112,10 @@ export const CLOUD_ERRORS = [
   "ai_busy",
   /** a request id the relay already answered and charged: it is never dispatched twice */
   "already_processed",
+  /** plan 308: the catalog changed since the app showed it (a price, a plan): refresh and ask again */
+  "offer_changed",
+  /** plan 308: the plan can't be changed now: another change under way, a purchase waiting to be confirmed, or Creem said no */
+  "change_refused",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**
@@ -145,4 +193,12 @@ export const CLOUD_ROUTES = {
   "POST /v1/entitlement": "session",
   "POST /v1/portal": "session",
   "POST /v1/ai/credential": "session",
+  "GET /v1/plans": "none",
+  "POST /v1/subscription/change": "session",
 } as const;
+
+/**
+ * Plan 308: on a relay answer, what Terno's server suggests (the SDKs ignore it): `upgrade` once the account's AI this
+ * month has passed its tier's prompt amount and a higher tier is offered.
+ */
+export const RELAY_HINT_HEADER = "x-terno-hint";

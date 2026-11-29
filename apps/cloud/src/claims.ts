@@ -1,6 +1,7 @@
 import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, checkoutRequest, claimRequest, type CheckoutResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
 import { requireInstall, requireSession } from "./auth";
-import { productFor, reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
+import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
+import { catalogOf, sellingProduct, tierById } from "./catalog";
 import type { Ctx } from "./context";
 import { CreemError, isCreemPage } from "./creem";
 import { hmacHex, randomId, randomToken, sameText, sha256 } from "./crypto";
@@ -27,34 +28,41 @@ export async function createInstall(c: Ctx): Promise<Response> {
 /**
  * `POST /v1/checkout` (install, revision 3): a claim and its Creem checkout. A pending claim under 24 hours old whose
  * checkout Creem still holds open is offered again (same URL) with a new secret, so the app keeps one proof. Plan 307:
- * monthly or yearly (`interval`, none: monthly); a pending claim is offered again only for the same interval.
+ * monthly or yearly (`interval`, none: monthly); a pending claim is offered again only for the same interval. Plan 308: a
+ * tier of the catalog (none: Pro), only while offered, on the catalog the app showed (`revision`, else `offer_changed`);
+ * the claim keeps the exact product, and a pending one is offered again only for that same product.
  */
 export async function checkout(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
-  const interval = (await readJson(c.req, checkoutRequest)).interval ?? "month";
-  // yearly where it isn't configured (a dev server without its product): refused, never sold as monthly
-  const productId = productFor(c.env, interval);
-  if (!productId) throw new Refusal("unavailable", 503);
+  const asked = await readJson(c.req, checkoutRequest);
+  const interval = asked.interval ?? "month";
+  const tierId = asked.tier ?? "pro";
+  const cat = await catalogOf(c);
+  if (asked.revision !== undefined && asked.revision !== cat.revision) throw new Refusal("offer_changed", 409);
+  // a tier not offered, or an interval it isn't sold in (yearly without its product): refused, never sold as another
+  const product = tierById(cat, tierId)?.offered ? sellingProduct(cat, tierId, interval) : null;
+  if (!product) throw new Refusal("unavailable", 503);
+  const productId = product.productId;
   const db = c.env.DB;
   // review 2026-11-28 #10: every checkout request counts, a reused one too (it asks Creem and rotates the proof)
   await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
   const recent = await db
-    .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL AND COALESCE(interval, 'month') = ? ORDER BY created_at DESC LIMIT 1")
-    .bind(installId, c.now - CLAIM_REUSE_MS, interval)
+    .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL AND COALESCE(interval, 'month') = ?3 AND COALESCE(product, ?4) = ?5 ORDER BY created_at DESC LIMIT 1")
+    .bind(installId, c.now - CLAIM_REUSE_MS, interval, interval === "year" ? c.env.CREEM_PRODUCT_ID_YEARLY ?? "" : c.env.CREEM_PRODUCT_ID, productId)
     .first<ClaimRow>();
   if (recent) {
     const { status: state } = await reconcileClaim(c, recent);
     if (state === "pending" || state === "paid") {
       const claimSecret = randomToken();
       await db.prepare("UPDATE claims SET secret_hash = ? WHERE id = ?").bind(await sha256(claimSecret), recent.id).run();
-      return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url!, interval } satisfies CheckoutResponse);
+      return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url!, interval, tier: tierId } satisfies CheckoutResponse);
     }
   }
   const claimId = randomId("clm");
   const claimSecret = randomToken();
   await db
-    .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at, interval) VALUES (?, ?, ?, 'pending', ?, ?, ?)")
-    .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS, interval)
+    .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at, interval, tier, product) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)")
+    .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS, interval, tierId, productId)
     .run();
   let made;
   try {
@@ -72,7 +80,7 @@ export async function checkout(c: Ctx): Promise<Response> {
     throw new Refusal("upstream", 502);
   }
   await db.prepare("UPDATE claims SET checkout_id = ?, checkout_url = ? WHERE id = ?").bind(made.id, made.checkout_url, claimId).run();
-  return json({ claimId, claimSecret, checkoutUrl: made.checkout_url, interval } satisfies CheckoutResponse);
+  return json({ claimId, claimSecret, checkoutUrl: made.checkout_url, interval, tier: tierId } satisfies CheckoutResponse);
 }
 
 /** The claim named by the body, proven by its secret; the wrong secret or an unknown id reads as not found. */

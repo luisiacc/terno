@@ -1,4 +1,5 @@
 import { CLAIM_REDEEM_MS, type ProInterval } from "@terno/cloud-protocol";
+import { catalogOf, catalogRead, productOf } from "./catalog";
 import { z } from "zod";
 import { webhookSecretOf } from "./config";
 import type { Ctx } from "./context";
@@ -26,6 +27,9 @@ export interface ClaimRow {
   checked_at: number | null;
   /** plan 307: what its checkout sells; null before plan 307 (monthly) */
   interval: string | null;
+  /** plan 308: its tier and the exact product its checkout sells (null before plan 308: Pro, the environment's product) */
+  tier?: string | null;
+  product?: string | null;
 }
 
 export interface SubscriptionRow {
@@ -46,18 +50,17 @@ export interface SubscriptionRow {
   suspended_at: number | null;
   /** plan 307: 'month' or 'year' by its Creem product; null for a grant or a row from before plan 307 */
   interval?: string | null;
+  /** plan 308: its tier, by its product (null: a grant, or a row from before plan 308: Pro) */
+  tier?: string | null;
 }
 
-/** Plan 307: Terno Pro's product for a billing interval, or null where it isn't sold (yearly unconfigured in dev). */
-export function productFor(env: Ctx["env"], interval: ProInterval): string | null {
-  return interval === "year" ? env.CREEM_PRODUCT_ID_YEARLY || null : env.CREEM_PRODUCT_ID;
-}
-
-/** Plan 307: the interval a Creem product of ours bills, or null when it isn't ours. */
-export function intervalOf(env: Ctx["env"], product: string): ProInterval | null {
-  if (product === env.CREEM_PRODUCT_ID) return "month";
-  if (env.CREEM_PRODUCT_ID_YEARLY && product === env.CREEM_PRODUCT_ID_YEARLY) return "year";
-  return null;
+/**
+ * A claim's product: the one it stored (plan 308), else (a claim from before plan 308) the environment's Pro product for
+ * its interval, which is what it was sold as.
+ */
+export function claimProduct(env: Ctx["env"], claim: Pick<ClaimRow, "interval" | "product">): string | null {
+  if (claim.product) return claim.product;
+  return claimInterval(claim) === "year" ? env.CREEM_PRODUCT_ID_YEARLY || null : env.CREEM_PRODUCT_ID;
 }
 
 /** a claim's interval as stored: one from before plan 307 sold monthly */
@@ -83,7 +86,8 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
       .bind(sub.id, claimId, sub.customer, sub.status, sub.current_period_start_date ?? null, periodEnd, sub.updated_at, until, c.now),
     // plan 307: the billing interval its product says, filled in on any read (a product never changes; a row from before
     // plan 307 gets it whatever Creem's updated_at, Codex #7)
-    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2), interval = COALESCE(?4, interval) WHERE id = ?3 AND source = 'creem'").bind(c.now, claimId, sub.id, intervalOf(c.env, sub.product)),
+    // plan 308: and its tier, by its product (an upgrade moves both)
+    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2), interval = COALESCE(?4, interval), tier = COALESCE(?5, tier) WHERE id = ?3 AND source = 'creem'").bind(c.now, claimId, sub.id, productOf(catalogRead(c), sub.product)?.interval ?? null, productOf(catalogRead(c), sub.product)?.tierId ?? null),
     // a refunded or charged-back payment ends Pro for good, even while Creem still says active (its dispute sample does),
     // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
     ...(revoked
@@ -96,13 +100,14 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
   ];
 }
 
-/** Ours: one of Terno Pro's products (monthly or yearly, plan 307), in test mode. */
+/** Ours: a product of Terno's catalog (any tier, either interval, retired ones too: plan 308), in test mode. */
 function ours(c: Ctx, obj: { product: string; mode: string }): boolean {
-  return intervalOf(c.env, obj.product) !== null && isTestMode(obj.mode);
+  return productOf(catalogRead(c), obj.product) !== null && isTestMode(obj.mode);
 }
 
 /** Creem's current state of a subscription of ours, or null when it isn't one (another product, production mode). */
 export async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription | null> {
+  await catalogOf(c);
   const sub = await c.creem.getSubscription(id);
   if (sub.id !== id || !ours(c, sub)) {
     c.notes.push("creem_mismatch");
@@ -119,11 +124,12 @@ export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedS
   const db = c.env.DB;
   if (claim.status !== "pending" || !claim.checkout_id) return [];
   const checked = db.prepare("UPDATE claims SET checked_at = ? WHERE id = ?").bind(c.now, claim.id);
+  await catalogOf(c);
   const checkout = await c.creem.getCheckout(claim.checkout_id);
   if (checkout.status === "expired") return [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)];
   if (checkout.status !== "completed") return [checked];
   // plan 307 (Codex #7): for the product this claim sells, so a monthly claim is never settled by a yearly payment
-  const proven = checkout.id === claim.checkout_id && ours(c, checkout) && checkout.product === productFor(c.env, claimInterval(claim)) && checkout.request_id === claim.id && checkout.metadata?.claimId === claim.id;
+  const proven = checkout.id === claim.checkout_id && ours(c, checkout) && checkout.product === claimProduct(c.env, claim) && checkout.request_id === claim.id && checkout.metadata?.claimId === claim.id;
   if (!proven || !checkout.subscription || !checkout.customer) {
     c.notes.push("creem_mismatch");
     return [checked];

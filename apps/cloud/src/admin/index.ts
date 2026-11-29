@@ -10,12 +10,15 @@ import { accountPage, actionName, claimPage, logListPage, messagePage, overviewP
 import { accountView, claimView, LOG_PAGE, logEntry, logPage, overview, search } from "./read";
 import { acceptLoginCode, adminEnabled, sameOrigin, sessionCookie, signedIn } from "./session";
 import { accountUsagePage, usagePage } from "./usage-pages";
+import { PLAN_ACTIONS, plansHref, plansPage, runPlanAction, type PlanAction } from "./plans";
+import { catalogOf } from "../catalog";
+import { html as htmlT } from "./html";
 import { accountUsage, GROUPINGS, parseMonth, usageOverview, type Grouping } from "./usage-read";
 import { monthOf } from "../relay/ledger";
 
 export { adminEnabled };
 
-export const ADMIN_ROUTES = ["GET /admin", "GET /admin/login", "GET /admin/account", "GET /admin/claim", "GET /admin/log", "GET /admin/usage", "GET /admin/usage/account", "POST /admin/action"] as const;
+export const ADMIN_ROUTES = ["GET /admin", "GET /admin/login", "GET /admin/account", "GET /admin/claim", "GET /admin/log", "GET /admin/usage", "GET /admin/usage/account", "GET /admin/plans", "POST /admin/action"] as const;
 
 /** plan 305: where the login goes on to: one of the admin's own pages, exactly, else the overview */
 const nextPage = (raw: string | null): AdminPage => ((ADMIN_PAGES as readonly string[]).includes(raw ?? "") ? (raw as AdminPage) : "/admin");
@@ -66,6 +69,10 @@ export async function admin(c: Ctx): Promise<Response> {
       const month = parseMonth(p.get("month")) ?? monthOf(c.now);
       return htmlResponse(c, accountUsagePage(view, await accountUsage(c.env.DB, view.account.id, month), monthOf(c.now)));
     }
+    case "GET /admin/plans": {
+      const n = await doneNotice(c);
+      return htmlResponse(c, plansPage(await catalogOf(c), n ? htmlT`<div class="notice good" role="status"><strong>${n.text}</strong>${n.detail ? htmlT`<div class="mono muted">${n.detail}</div>` : ""}</div>` : null));
+    }
     case "GET /admin/log": {
       const before = Number(p.get("before"));
       const rows = await logPage(c.env.DB, Number.isSafeInteger(before) && before > 0 ? before : null);
@@ -109,6 +116,18 @@ async function action(c: Ctx): Promise<Response> {
   }
   const input = inputOf(form);
   const back = input.get("back");
+  // plan 308: the catalog's actions, back to the Plans page
+  const name = input.get("action");
+  if ((PLAN_ACTIONS as readonly string[]).includes(name)) {
+    try {
+      const reason = input.get("reason");
+      if (reason.length < 3) throw new AdminError("Write a reason (it goes to the log).");
+      return redirect(plansHref(await runPlanAction(c, name as PlanAction, input, reason.slice(0, 500))));
+    } catch (error) {
+      if (!(error instanceof AdminError)) throw error;
+      return htmlResponse(c, plansPage(await catalogOf(c), htmlT`<div class="notice bad" role="status"><strong>${error.message}</strong></div>`), 400);
+    }
+  }
   try {
     const done = await runAction(c, input.get("action"), input);
     const [kind, id = ""] = back.split(/:(.*)/s);

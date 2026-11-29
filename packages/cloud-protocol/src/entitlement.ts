@@ -10,7 +10,13 @@ export const entitlementPayload = z.object({
   v: z.literal(1),
   keyId: z.string().min(1).max(64),
   accountId: z.string().min(1).max(64),
+  /** every paid tier is "pro" here: an app reads it as Pro's access whatever the tier (plan 308) */
   plan: z.literal("pro"),
+  /**
+   * Plan 308: the tier, from Terno's catalog (absent: Pro). Apps from before plan 308 drop it (their schema isn't
+   * strict), so a new tier never takes Pro away from an installed app.
+   */
+  tierId: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
   /** Creem's subscription status, as reconciled (plan 50 revision 6) */
   status: z.enum(["active", "trialing", "past_due", "scheduled_cancel"]),
   /** when the paid period ends (ms) */
