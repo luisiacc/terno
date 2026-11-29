@@ -6,6 +6,8 @@ import { inject } from "vitest";
 import { FakeCreem } from "./fake-creem";
 
 export const PRODUCT = "prod_test_terno_pro";
+/** plan 307: Terno Pro (yearly) */
+export const PRODUCT_YEARLY = "prod_test_terno_pro_yearly";
 export const WEBHOOK_SECRET = "whsec_test_0123456789abcdef";
 const API_KEY = "creem_test_fake_key_for_tests";
 
@@ -57,7 +59,7 @@ function migration(): string[] {
 }
 
 export async function startWorker(o: { vars?: Record<string, string>; base?: string } = {}): Promise<Harness> {
-  const creem = new FakeCreem(API_KEY, PRODUCT);
+  const creem = new FakeCreem(API_KEY, PRODUCT, PRODUCT_YEARLY);
   const logs: string[] = [];
   const upstreamCalls: UpstreamCall[] = [];
   const sentryCalls: UpstreamCall[] = [];
@@ -79,6 +81,7 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
         CREEM_API_KEY: API_KEY,
         CREEM_BASE_URL: "https://test-api.creem.io",
         CREEM_PRODUCT_ID: PRODUCT,
+        CREEM_PRODUCT_ID_YEARLY: PRODUCT_YEARLY,
         CREEM_WEBHOOK_SECRET: WEBHOOK_SECRET,
         SIGNING_KEY: key.privateKey,
         SIGNING_KEY_ID: keyId,
@@ -155,8 +158,8 @@ export interface Purchase {
   checkoutId: string;
 }
 
-export async function buy(h: Harness, ins: Install): Promise<Purchase> {
-  const res = await h.post("/v1/checkout", {}, ins.auth);
+export async function buy(h: Harness, ins: Install, interval?: "month" | "year"): Promise<Purchase> {
+  const res = await h.post("/v1/checkout", interval ? { interval } : {}, ins.auth);
   if (res.status !== 200) throw new Error(`checkout: ${res.status}`);
   const body = (await res.json()) as Omit<Purchase, "checkoutId">;
   return { ...body, checkoutId: body.checkoutUrl.split("/").pop()! };
@@ -185,9 +188,9 @@ export interface ProAccount {
 }
 
 /** Bought, paid, signed in, redeemed, and an AI credential: Pro end to end. */
-export async function proAccount(h: Harness, email: string, o: { now?: number } = {}): Promise<ProAccount> {
+export async function proAccount(h: Harness, email: string, o: { now?: number; interval?: "month" | "year" } = {}): Promise<ProAccount> {
   const ins = await install(h);
-  const purchase = await buy(h, ins);
+  const purchase = await buy(h, ins, o.interval);
   const sub = h.creem.pay(purchase.checkoutId, { now: o.now });
   const { session, accountId } = await signIn(h, ins, email);
   const redeemed = await h.post("/v1/claims/redeem", { claimId: purchase.claimId, claimSecret: purchase.claimSecret }, `Session ${session}`);

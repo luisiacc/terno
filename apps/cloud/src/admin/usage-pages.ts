@@ -15,6 +15,7 @@ import {
   GROUPINGS,
   perCall,
   NEAR_GUARD,
+  monthPrice,
   PRO_PRICE_MICROS,
   TOP,
   type AccountUsage,
@@ -120,7 +121,8 @@ const modelName = (r: GroupRow) => html`${r.model ?? "—"} <span class="muted">
 function userTable(o: UsageOverview, rows: UserRow[]): Html {
   if (!rows.length) return html`<p class="muted">No AI this month.</p>`;
   return html`<div class="table-wrap"><table><thead><tr><th>User</th><th class="num">Cost</th><th class="num">Margin</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache</th><th class="num">All time</th></tr></thead><tbody>${rows.map((r) => {
-    const margin = PRO_PRICE_MICROS - r.cost_micros;
+    // plan 307: against what their month brings ($12 billed yearly, $15 monthly or not known)
+    const margin = monthPrice(r.interval) - r.cost_micros;
     return html`<tr><td><a href="${href("/admin/usage/account", { id: r.account_id, month: o.month })}">${r.email ?? r.account_id}</a></td><td class="num">${money(r.cost_micros)}</td><td class="num ${r.paid ? (margin < 0 ? "bad" : "") : "muted"}">${r.paid ? money(margin) : "given"}</td><td class="num">${count(r.requests)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${money(r.all_cost ?? 0)}</td></tr>`;
   })}</tbody></table></div>${o.more ? html`<p class="muted">The ${TOP} costliest users this month are shown.</p>` : ""}`;
 }
@@ -206,6 +208,9 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
     return { label: axisLabel(m, i), value: r?.cost_micros ?? 0, current: m === u.month, title: `${longMonth(m)}: ${money(r?.cost_micros ?? 0)}, ${count(r?.requests ?? 0)} calls` };
   });
   const paid = v.subscriptions.some((s) => s.source === "creem");
+  // plan 307: their latest purchase's billing sets what a month brings
+  const latest = v.subscriptions.filter((s) => s.source === "creem").sort((a, b) => (b.period_end ?? 0) - (a.period_end ?? 0))[0];
+  const price = monthPrice(latest?.interval);
   return {
     title: `Usage · ${v.account.email}`,
     body: html`<p><a href="${href("/admin/usage", { month: u.month })}">← Usage</a> · <a href="${href("/admin/account", { id })}">Account</a></p>
@@ -213,7 +218,7 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
       <p class="muted">Their AI through Terno, in totals. Metrics only: no content is stored.${paid ? "" : " Their Pro was given, not bought."}</p>
       <div class="stats usage">
         ${stat(money(t.cost_micros), `AI cost in ${short(u.month)}`, `${count(t.requests)} calls${t.refused ? ` · ${count(t.refused)} refused` : ""}`)}
-        ${stat(paid ? money(PRO_PRICE_MICROS - t.cost_micros) : "given", "Margin", paid ? `against $${PRO_PRICE_MICROS / 1_000_000}` : "No revenue")}
+        ${stat(paid ? money(price - t.cost_micros) : "given", "Margin", paid ? `against $${price / 1_000_000} a month${latest?.interval === "year" ? " (billed yearly)" : ""}` : "No revenue")}
         ${stat(pct(cacheRate(t)), "Cache hit rate")}
         ${stat(ms(avgDuration(t)), "Average call", `first byte ${ms(avgFirstByte(t))}`)}
         ${stat(money(u.allTime.cost_micros), "All time", `${count(u.allTime.requests)} calls since ${u.months[0] ? longMonth(u.months[0].month) : "—"}`)}

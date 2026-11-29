@@ -5,6 +5,7 @@
  *
  *   --creem-key-file <path>  Creem's TEST API key (creem_test_…); required
  *   --product <id>           Creem's test product (default: Terno Pro's)
+ *   --product-yearly <id>    Creem's yearly test product (plan 307; default: Terno Pro (yearly)'s)
  *   --env-file <path>        where the developer's AI keys are (default: the repo's .env)
  *   --rotate                 a new signing key and secrets even if .dev.vars has them
  */
@@ -22,6 +23,7 @@ const { values } = parseArgs({
   options: {
     "creem-key-file": { type: "string" },
     product: { type: "string", default: "prod_6GGmbR31PwG8GghNUzop5N" },
+    "product-yearly": { type: "string", default: "prod_7i6cYKd2eqKkr6K6JHi370" },
     "env-file": { type: "string" },
     rotate: { type: "boolean", default: false },
   },
@@ -42,6 +44,7 @@ try {
 // test mode only: a live key is refused before anything is written
 if (!creemKey.startsWith("creem_test_") || /\s/.test(creemKey)) fail("the key file doesn't hold a Creem TEST key (creem_test_…); nothing was written");
 if (!values.product.startsWith("prod_")) fail("--product must be a Creem product id (prod_…)");
+if (!values["product-yearly"].startsWith("prod_")) fail("--product-yearly must be a Creem product id (prod_…)");
 
 const varsFile = new URL(".dev.vars", here);
 const keyFile = new URL(".dev-public-key.json", here);
@@ -65,6 +68,7 @@ const vars = {
   CREEM_BASE_URL: CREEM_TEST_BASE,
   CREEM_API_KEY: creemKey,
   CREEM_PRODUCT_ID: values.product,
+  CREEM_PRODUCT_ID_YEARLY: values["product-yearly"],
   // Creem signs webhooks with the store's secret; locally nothing delivers them unless tunnelled, so a placeholder
   // the tests and a tunnel can share (replace it with the dashboard's when one is registered)
   CREEM_WEBHOOK_SECRET: previous.CREEM_WEBHOOK_SECRET ?? `whsec_dev_${randomBytes(24).toString("hex")}`,

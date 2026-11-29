@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useApp } from "~/state/app";
 import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
+import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
 import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
 import { ProPreview } from "./first-run-pro-preview";
@@ -150,10 +151,10 @@ export function FirstRun() {
    * Get Pro: the checkout opens in the browser and the setup goes on to the account, which the purchase is matched to
    * when it connects (plan 50); a refusal keeps the offer up, with both choices
    */
-  const buy = async () => {
+  const buy = async (interval: ProInterval) => {
     // a late answer moves only the setup that asked (the Codex code review: never a preview begun since, or ended)
     const asked = useSetup.getState().preview;
-    const error = await checkout();
+    const error = await checkout(interval);
     const now = useSetup.getState();
     if (!error && now.preview === asked && now.place === "pro") pastOffer();
     return error;

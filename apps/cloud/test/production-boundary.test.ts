@@ -32,7 +32,7 @@ describe("plan 298 §1: production stays out of reach", () => {
   });
 
   it("plan 302: staging is test mode too, at exactly https://<name>.staging.terno.app; a local server never starts with it", () => {
-    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app" };
+    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app", CREEM_PRODUCT_ID_YEARLY: "prod_test_yearly" };
     expect(configProblem(staging)).toBeNull();
     // before Creem's webhook is registered: still serves (only the webhook route needs its secret)
     expect(configProblem({ ...staging, CREEM_WEBHOOK_SECRET: undefined })).toBeNull();
@@ -50,9 +50,15 @@ describe("plan 298 §1: production stays out of reach", () => {
       { MAIL_FROM: "signin@terno.app" },
       { MAIL_FROM: "signin@mail.staging.terno.app" },
       { MAIL_FROM: undefined },
+      // plan 307: staging sells yearly too, as a product of its own
+      { CREEM_PRODUCT_ID_YEARLY: undefined },
+      { CREEM_PRODUCT_ID_YEARLY: "yearly" },
+      { CREEM_PRODUCT_ID_YEARLY: staging.CREEM_PRODUCT_ID },
     ]) {
       expect(configProblem({ ...staging, ...bad }), JSON.stringify(bad)).toBeTypeOf("string");
     }
+    // a local server may run without it (yearly is then refused, monthly sold)
+    expect(configProblem({ ...good, CREEM_PRODUCT_ID_YEARLY: undefined })).toBeNull();
     expect(mailFromProblem("signin@terno.app", MAIL_DOMAINS.production)).toBeNull();
     expect(mailFromProblem("signin@staging.terno.app", MAIL_DOMAINS.production)).toBeTypeOf("string");
     expect(devConfigProblem(good)).toBeNull();

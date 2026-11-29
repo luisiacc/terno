@@ -13,6 +13,8 @@ export interface CloudConfig {
   CREEM_API_KEY?: string;
   CREEM_BASE_URL?: string;
   CREEM_PRODUCT_ID?: string;
+  /** plan 307: Pro billed yearly; optional in dev (a yearly checkout is refused without it), required on staging */
+  CREEM_PRODUCT_ID_YEARLY?: string;
   CREEM_WEBHOOK_SECRET?: string;
   SIGNING_KEY?: string;
   SIGNING_KEY_ID?: string;
@@ -37,6 +39,10 @@ export function configProblem(env: CloudConfig): string | null {
   if (!env.CREEM_API_KEY?.startsWith("creem_test_")) return "CREEM_API_KEY must be a Creem test key (creem_test_…)";
   if (env.CREEM_BASE_URL !== CREEM_TEST_BASE) return `CREEM_BASE_URL must be ${CREEM_TEST_BASE}`;
   if (!env.CREEM_PRODUCT_ID?.startsWith("prod_")) return "CREEM_PRODUCT_ID is missing";
+  if (env.CREEM_PRODUCT_ID_YEARLY !== undefined && env.CREEM_PRODUCT_ID_YEARLY !== "") {
+    if (!env.CREEM_PRODUCT_ID_YEARLY.startsWith("prod_")) return "CREEM_PRODUCT_ID_YEARLY must be a Creem product id (prod_…)";
+    if (env.CREEM_PRODUCT_ID_YEARLY === env.CREEM_PRODUCT_ID) return "CREEM_PRODUCT_ID_YEARLY must be another product than CREEM_PRODUCT_ID";
+  } else if (staging) return "CREEM_PRODUCT_ID_YEARLY is missing (staging sells yearly too)";
   // plan 302 revision 10: staging runs before Creem's webhook is registered; only the webhook route needs its secret
   if (!staging && (!env.CREEM_WEBHOOK_SECRET || env.CREEM_WEBHOOK_SECRET.length < 16)) return "CREEM_WEBHOOK_SECRET is missing";
   if (!env.SIGNING_KEY || !env.SIGNING_KEY_ID) return "SIGNING_KEY and SIGNING_KEY_ID are missing (pnpm --filter @terno/cloud setup:dev)";

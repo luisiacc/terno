@@ -1,12 +1,11 @@
-import { PRO_MONTHLY } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { useState } from "react";
 import { richT } from "~/lib/i18n";
-import { proPrice } from "~/lib/pro-offer";
-import { useApp } from "~/state/app";
+import type { ProInterval } from "~/lib/pro-offer";
+import { getProLabel, ProPlanChoice, useProPrices, YearlyPerMonth } from "./pro-plan-choice";
 import { ProRouting } from "./pro-routing";
 
 /**
@@ -44,9 +43,10 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 }
 
 /** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */
-export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
-  // a preview where the build sells nothing still shows Pro's price (plan 85 decision 12)
-  const monthly = useApp((s) => s.plan.offer.monthly) ?? PRO_MONTHLY;
+export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval) => Promise<string | null> }) {
+  // plan 307: monthly or yearly, monthly first (a preview where the build sells nothing still shows both prices)
+  const prices = useProPrices();
+  const [interval, choose] = useState<ProInterval>("month");
   /** one checkout at a time (the Codex code review #6: a double click opened two) */
   const [pending, setPending] = useState(false);
   /** said here: the mailbox's snacks are behind the setup */
@@ -55,21 +55,38 @@ export function ProBuy({ onBuy }: { onBuy: () => Promise<string | null> }) {
     if (pending) return;
     setPending(true);
     setError(null);
-    const why = await onBuy();
+    const why = await onBuy(interval);
     setPending(false);
     setError(why);
   };
   return (
     <div className="mt-auto pt-4" data-testid="first-run-pro-buy">
+      <ProPlanChoice value={interval} onValueChange={choose} disabled={pending} className="mb-2.5 w-full [&>*]:flex-1" />
       <Button size="lg" className="w-full" loading={pending} onClick={() => void buy()} data-testid="first-run-get-pro">
-        {t("pro.get", { price: proPrice(monthly) })}
+        {getProLabel(interval, prices)}
       </Button>
+      {interval === "year" && (
+        <p className="mt-1.5 text-center text-xs text-muted-foreground" data-testid="first-run-pro-per-month">
+          <YearlyPerMonth prices={prices} />
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-center text-xs text-destructive-ink" data-testid="first-run-pro-error">
           {error}
         </p>
       )}
-      <p className="mt-2 text-center text-xs text-muted-foreground">{t("firstRun.pro.terms")}</p>
+      {/* each phrase whole on its line: the line breaks only between them (plan 307: the guarantee leads) */}
+      <p className="mt-2 text-center text-xs text-muted-foreground" data-testid="first-run-pro-terms">
+        {t("firstRun.pro.terms")
+          .split(" · ")
+          .flatMap((phrase, i) => [
+            // the space before each "·" is where the line may break
+            ...(i > 0 ? [" "] : []),
+            <span key={phrase} className="whitespace-nowrap">
+              {i > 0 ? `· ${phrase}` : phrase}
+            </span>,
+          ])}
+      </p>
       <div className="hairline-t mt-3 grid justify-items-start gap-1.5 pt-2.5 text-xs text-muted-foreground">
         {/* the owner (2026-11-28): own keys are named, never priced against Pro */}
         <p data-testid="first-run-pro-free">{t("firstRun.pro.free")}</p>

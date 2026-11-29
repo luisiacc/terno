@@ -33,6 +33,11 @@ export const ZERO: Counters = Object.fromEntries(COUNTERS.map((k) => [k, 0])) as
 
 /** Pro's list price a month, before fees and tax: what each user's cost is set against (plan 85). */
 export const PRO_PRICE_MICROS = 15_000_000;
+/** Plan 307: billed yearly, what a month of it is ($144 / 12) */
+export const PRO_YEARLY_MONTH_MICROS = 12_000_000;
+
+/** What a paying user's month brings, by how their latest Creem subscription is billed (plan 307: $12 a month yearly). */
+export const monthPrice = (interval: string | null | undefined): number => (interval === "year" ? PRO_YEARLY_MONTH_MICROS : PRO_PRICE_MICROS);
 /** D1's limit on one database's size */
 export const D1_MAX_BYTES = 10 * 1024 ** 3;
 /** an account is near the guard from this share of its period's ceiling */
@@ -67,6 +72,8 @@ export interface UserRow extends Counters {
   all_requests: number;
   /** whether any of its Pro came from a purchase (else it was given: no revenue) */
   paid: number;
+  /** plan 307: how its latest purchase is billed ('month', 'year', or null when unknown) */
+  interval: string | null;
 }
 
 export interface GroupRow extends Counters {
@@ -110,7 +117,8 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
             `SELECT u.*, a.email,
                     (SELECT SUM(cost_micros) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_cost,
                     (SELECT SUM(requests) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_requests,
-                    EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem') AS paid
+                    EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem') AS paid,
+                    (SELECT s.interval FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem' ORDER BY s.period_end DESC LIMIT 1) AS interval
              FROM ai_usage_users u LEFT JOIN accounts a ON a.id = u.account_id
              WHERE u.month = ?1 ORDER BY u.cost_micros DESC LIMIT ${TOP + 1}`,
           )

@@ -449,6 +449,20 @@ test.describe("first-run setup: Pro's offer", () => {
     await other.close();
   });
 
+  test("plan 307: Pro bought yearly from setup: the choice, the button and a month of it; the server is asked for yearly and its checkout opens", async ({ app: page, server }) => {
+    await toPro(page);
+    const cloud = server.cloud!;
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await page.getByTestId("pro-interval-year").click();
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
+    await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(step(page)).toContainText("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("first-run-get-pro").click();
+    await expect.poll(() => server.opened).toEqual([cloud.checkoutUrl]);
+    expect(cloud.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year" });
+  });
+
   test("plan 298: Get Pro, the account, paid, the code, Pro, Terno AI's yes; My Account shows Pro and opens the portal", async ({ app: page, server }) => {
     const cloud = server.cloud!;
     await toPro(page);

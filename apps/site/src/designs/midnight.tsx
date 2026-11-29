@@ -1,3 +1,4 @@
+import { Rich } from "../parts/rich";
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
@@ -182,6 +183,9 @@ function Pro({ copy }: { copy: SiteCopy }) {
         </h2>
         <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
         <p className="mt-4 font-mono text-[0.78rem] leading-relaxed text-(--mn-dim)">{p.price}</p>
+        <p className="mt-1 font-mono text-[0.78rem] leading-relaxed text-(--mn-dim)" data-testid="pro-guarantee">
+          <Rich text={p.guarantee} />
+        </p>
       </div>
 
       <WhatMatters copy={copy} />

@@ -61,7 +61,7 @@ export type CreemSubscription = z.infer<typeof creemSubscription>;
 const portal = z.object({ customer_portal_link: z.string() }).loose();
 
 export interface Creem {
-  createCheckout(input: { requestId: string; claimId: string; successUrl: string }): Promise<CreemCheckout>;
+  createCheckout(input: { productId: string; requestId: string; claimId: string; successUrl: string }): Promise<CreemCheckout>;
   getCheckout(id: string): Promise<CreemCheckout>;
   getSubscription(id: string): Promise<CreemSubscription>;
   portalLink(customerId: string): Promise<string>;
@@ -114,8 +114,8 @@ export function creemClient(env: Env): Creem {
     return parsed.data;
   }
   return {
-    createCheckout: ({ requestId, claimId, successUrl }) =>
-      call("/v1/checkouts", creemCheckout, { product_id: env.CREEM_PRODUCT_ID, request_id: requestId, metadata: { claimId }, success_url: successUrl }),
+    createCheckout: ({ productId, requestId, claimId, successUrl }) =>
+      call("/v1/checkouts", creemCheckout, { product_id: productId, request_id: requestId, metadata: { claimId }, success_url: successUrl }),
     getCheckout: (id) => call(`/v1/checkouts?checkout_id=${encodeURIComponent(id)}`, creemCheckout),
     getSubscription: (id) => call(`/v1/subscriptions?subscription_id=${encodeURIComponent(id)}`, creemSubscription),
     portalLink: async (customerId) => (await call("/v1/customers/billing", portal, { customer_id: customerId })).customer_portal_link,

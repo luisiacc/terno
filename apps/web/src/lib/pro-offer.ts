@@ -54,12 +54,19 @@ export function proPrice(monthly: { amount: number; currency: string } | null): 
   return new Intl.NumberFormat(localeTag(), { style: "currency", currency: monthly.currency, maximumFractionDigits: monthly.amount % 1 ? 2 : 0 }).format(monthly.amount);
 }
 
+/** Plan 307: how Pro is billed */
+export type ProInterval = "month" | "year";
+
 /** the checkout being opened: a second click while it is gets the same answer, never a second checkout */
 let opening: Promise<string | null> | null = null;
 
-/** Get Pro: the backend checks the rule again and opens the checkout in the browser. Null once opened, else why not. */
-export function checkout(): Promise<string | null> {
-  opening ??= client.call("plan.checkout", {}).then(
+/**
+ * Get Pro: the backend checks the rule again and opens the checkout in the browser. Null once opened, else why not.
+ * Plan 307: monthly or yearly (the choice is locked while one opens, so the one in flight is the one chosen); none said
+ * (Open checkout again): the one pending, whichever it sells.
+ */
+export function checkout(interval?: ProInterval): Promise<string | null> {
+  opening ??= client.call("plan.checkout", interval ? { interval } : {}).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ).finally(() => {
@@ -69,7 +76,7 @@ export function checkout(): Promise<string | null> {
 }
 
 /** Get Pro from the main window, where a refusal is a snack. */
-export async function getPro(): Promise<void> {
-  const error = await checkout();
+export async function getPro(interval?: ProInterval): Promise<void> {
+  const error = await checkout(interval);
   if (error) snack.error(error);
 }

@@ -115,6 +115,24 @@ describe("screenshots", () => {
       }
   });
 
+  it("plan 307: every home design, in each language, gives Pro's monthly and yearly prices and the 14-day guarantee, linked to the terms' Refunds", () => {
+    for (const lang of ["en", "es"] as const)
+      for (const design of DESIGNS) {
+        const route = { ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design };
+        const page = new JSDOM(render(route).body).window.document;
+        const where = `${lang} ${design}`;
+        expect(page.body.textContent, where).toContain(lang === "es" ? "US$15 al mes, o US$144 al año" : "US$15 a month, or US$144 a year");
+        const guarantee = page.querySelector("[data-testid=pro-guarantee]");
+        expect(guarantee?.textContent, where).toContain(lang === "es" ? "Garantía de devolución de 14 días" : "14-day money-back guarantee");
+        expect(guarantee?.querySelector("a")?.getAttribute("href"), where).toBe(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
+      }
+    // the anchor it links to is the terms' Refunds section, which says the same 14 days
+    for (const path of ["/terms/", "/es/terms/"]) {
+      const terms = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
+      expect(terms.getElementById("refunds")?.textContent, path).toMatch(/14/);
+    }
+  });
+
   it("the Linux page has its own title and description, is indexed in each language, and its fallback page sends you to GitHub (plan 254)", () => {
     for (const lang of ["en", "es"] as const) {
       const path = lang === "es" ? "/es/download/linux/" : "/download/linux/";

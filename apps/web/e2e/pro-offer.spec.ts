@@ -17,14 +17,22 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("open-settings").click();
     await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("plan-offer")).toContainText("Pro adds Terno AI");
-    await expect(page.getByTestId("plan-group")).toContainText("Cancel anytime.");
+    await expect(page.getByTestId("plan-group")).toContainText("No trial, and a 14-day money-back guarantee. Checkout opens in your browser. Cancel anytime.");
     await page.keyboard.press("Escape");
     expect(server.cloud!.calls).toEqual([]);
+    // plan 307: with a yearly price, the box says the lowest a month and opens My Account, where the two are chosen
+    await expect(page.getByTestId("pro-offer-get")).toHaveText("Get Pro · from $12 a month");
     await page.getByTestId("pro-offer-get").click();
+    await expect(page.getByTestId("plan-offer")).toBeVisible();
+    expect(server.opened).toEqual([]);
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $15 a month");
+    await page.getByTestId("pro-interval-year").click();
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
+    await expect(page.getByTestId("plan-per-month")).toHaveText("$12 a month, billed yearly");
+    await page.getByTestId("plan-get-pro").click();
     await expect.poll(() => server.opened).toEqual([E2E_CHECKOUT]);
+    expect(server.cloud!.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year" });
 
-    await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-account").click();
     // plan 298: the checkout is open: My Account says so and opens the same one again, rather than offering Pro twice
     await expect(page.getByTestId("plan-pending")).toContainText("Your checkout is open in your browser");
     await expect(page.getByTestId("plan-offer")).toHaveCount(0);

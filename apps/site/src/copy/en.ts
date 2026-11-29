@@ -136,7 +136,9 @@ export const en = {
     status: "AI available today · Plan coming soon",
     title: "Nothing slips.",
     body: "Pro keeps track for you: who’s waiting on your answer, what you promised, and who hasn’t replied. Your reply is drafted in your voice, and no email goes out until you send it.",
-    price: "Planned: US$15 a month.",
+    /** plan 307: monthly or yearly ($144, the owner's pick), and the terms' 14-day refund said where the price is */
+    price: "Planned: US$15 a month, or US$144 a year (US$12 a month).",
+    guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
     reply: {
       title: "Replies that sound like you.",
       body: "When someone is waiting on you, a reply is ready under their message, in your voice. Fill the gaps, then send.",
@@ -285,7 +287,7 @@ export const en = {
     terms: {
       title: "Terms of Service",
       intro: "These terms cover using Terno, the email app, its AI features, Terno Pro and this website. They are short, and they say plainly what you can expect from us and what we expect from you.",
-      updated: "Last updated: November 27, 2026",
+      updated: "Last updated: November 28, 2026",
       contents: "On this page",
       sections: [
         {
@@ -350,9 +352,9 @@ export const en = {
             "Pro isn’t on sale yet. This section and Refunds apply once it is. Before then, our [Privacy policy](/privacy/) will also say what Pro’s AI sends through Terno’s service and what that service keeps.",
           ],
           points: [
-            "**Price.** Pro is US$15 a month. The price, and any tax added for where you live, is shown at checkout before you pay.",
+            "**Price.** Pro is US$15 a month, or US$144 a year. The price, and any tax added for where you live, is shown at checkout before you pay.",
             "**Payment.** Payments are handled by Creem (Armitage Labs OÜ), our reseller and merchant of record, which is the seller on your receipt and handles taxes, invoices and payment details. We never see your card.",
-            "**Renewal.** Pro is billed monthly in advance. Each billing period starts on the day of the month you subscribed, and Pro renews at the end of each one until you cancel.",
+            "**Renewal.** Pro is billed in advance, monthly or yearly as you choose at checkout. Each billing period starts on the day you subscribed, and Pro renews automatically at the end of each one until you cancel.",
             "**Cancelling.** Cancel at any time from the app or from the link in your receipt. You won’t be charged again, and Pro keeps working until the end of the billing period you paid for.",
             "**AI use.** Pro’s AI has no monthly allowance to keep track of: use it as much as you like. To guard against faults and abuse, it pauses if an account’s use in a billing period goes far beyond what even heavy everyday use needs. The app says so when it happens, Pro’s AI resumes when your next billing period starts, and you can switch to your own provider meanwhile. You are never charged extra automatically.",
             "**Price changes.** If the price changes, we’ll email you at least 30 days before it applies to your subscription, so you can cancel first.",

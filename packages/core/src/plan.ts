@@ -14,12 +14,16 @@ export interface ProOffer {
   available: boolean;
   /** the monthly price, formatted where it's shown (never written into a string) */
   monthly: { amount: number; currency: string } | null;
+  /** plan 307: the yearly price, where it can be bought */
+  yearly: { amount: number; currency: string } | null;
 }
 
-export const NO_PRO_OFFER: ProOffer = { available: false, monthly: null };
+export const NO_PRO_OFFER: ProOffer = { available: false, monthly: null, yearly: null };
 
 /** Pro's price until plan 85's catalog serves it (decision 12). */
 export const PRO_MONTHLY = { amount: 15, currency: "USD" } as const;
+/** Plan 307: Pro billed yearly, $12 a month (the owner, 2026-11-28) */
+export const PRO_YEARLY = { amount: 144, currency: "USD" } as const;
 
 /**
  * Plan 298: a purchase on this install, as far as the app knows: none, a checkout opened and not yet paid, or paid and

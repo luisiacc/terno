@@ -1,6 +1,6 @@
-import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, claimRequest, type CheckoutResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
+import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, checkoutRequest, claimRequest, type CheckoutResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
 import { requireInstall, requireSession } from "./auth";
-import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
+import { productFor, reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
 import { CreemError, isCreemPage } from "./creem";
 import { hmacHex, randomId, randomToken, sameText, sha256 } from "./crypto";
@@ -26,47 +26,53 @@ export async function createInstall(c: Ctx): Promise<Response> {
 
 /**
  * `POST /v1/checkout` (install, revision 3): a claim and its Creem checkout. A pending claim under 24 hours old whose
- * checkout Creem still holds open is offered again (same URL) with a new secret, so the app keeps one proof.
+ * checkout Creem still holds open is offered again (same URL) with a new secret, so the app keeps one proof. Plan 307:
+ * monthly or yearly (`interval`, none: monthly); a pending claim is offered again only for the same interval.
  */
 export async function checkout(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
+  const interval = (await readJson(c.req, checkoutRequest)).interval ?? "month";
+  // yearly where it isn't configured (a dev server without its product): refused, never sold as monthly
+  const productId = productFor(c.env, interval);
+  if (!productId) throw new Refusal("unavailable", 503);
   const db = c.env.DB;
   // review 2026-11-28 #10: every checkout request counts, a reused one too (it asks Creem and rotates the proof)
   await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
   const recent = await db
-    .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL ORDER BY created_at DESC LIMIT 1")
-    .bind(installId, c.now - CLAIM_REUSE_MS)
+    .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL AND COALESCE(interval, 'month') = ? ORDER BY created_at DESC LIMIT 1")
+    .bind(installId, c.now - CLAIM_REUSE_MS, interval)
     .first<ClaimRow>();
   if (recent) {
     const { status: state } = await reconcileClaim(c, recent);
     if (state === "pending" || state === "paid") {
       const claimSecret = randomToken();
       await db.prepare("UPDATE claims SET secret_hash = ? WHERE id = ?").bind(await sha256(claimSecret), recent.id).run();
-      return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url! } satisfies CheckoutResponse);
+      return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url!, interval } satisfies CheckoutResponse);
     }
   }
   const claimId = randomId("clm");
   const claimSecret = randomToken();
   await db
-    .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at) VALUES (?, ?, ?, 'pending', ?, ?)")
-    .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS)
+    .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at, interval) VALUES (?, ?, ?, 'pending', ?, ?, ?)")
+    .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS, interval)
     .run();
   let made;
   try {
-    made = await c.creem.createCheckout({ requestId: claimId, claimId, successUrl: `${c.env.PUBLIC_ORIGIN}/v1/return` });
+    made = await c.creem.createCheckout({ productId, requestId: claimId, claimId, successUrl: `${c.env.PUBLIC_ORIGIN}/v1/return` });
   } catch (error) {
     await db.prepare("DELETE FROM claims WHERE id = ?").bind(claimId).run();
     if (!(error instanceof CreemError)) throw error;
     c.notes.push("creem_failed");
     throw new Refusal("upstream", 502);
   }
-  if (!made.checkout_url || !isCreemPage(made.checkout_url)) {
+  // the checkout Creem made is for the product asked (Codex #7), on Creem's own pages
+  if (!made.checkout_url || !isCreemPage(made.checkout_url) || made.product !== productId) {
     await db.prepare("DELETE FROM claims WHERE id = ?").bind(claimId).run();
     c.notes.push("creem_mismatch");
     throw new Refusal("upstream", 502);
   }
   await db.prepare("UPDATE claims SET checkout_id = ?, checkout_url = ? WHERE id = ?").bind(made.id, made.checkout_url, claimId).run();
-  return json({ claimId, claimSecret, checkoutUrl: made.checkout_url } satisfies CheckoutResponse);
+  return json({ claimId, claimSecret, checkoutUrl: made.checkout_url, interval } satisfies CheckoutResponse);
 }
 
 /** The claim named by the body, proven by its secret; the wrong secret or an unknown id reads as not found. */

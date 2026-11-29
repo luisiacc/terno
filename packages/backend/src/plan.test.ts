@@ -110,7 +110,7 @@ describe("plan 297: the offer", () => {
     const fake = await cloud();
     const { client, backend } = setup();
     await backend.start();
-    expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, monthly: null } });
+    expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, monthly: null, yearly: null } });
     await client.call("accounts.addImap", imap("ana@example.com"));
     for (const method of ["plan.checkout", "plan.sendCode", "plan.portal"] as const) expect(await errorOf(client.call(method, {}))).not.toBeNull();
     expect(await errorOf(client.call("plan.verifyCode", { code: "123456" }))).not.toBeNull();
@@ -126,7 +126,7 @@ describe("plan 297: the offer", () => {
     const { client, backend } = setup({ cloud: fake });
     await backend.start();
     const { plan } = await client.call("app.bootstrap", {});
-    expect(plan).toEqual({ plan: { tier: "free" }, offer: { available: true, monthly: { amount: 15, currency: "USD" } }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } });
+    expect(plan).toEqual({ plan: { tier: "free" }, offer: { available: true, monthly: { amount: 15, currency: "USD" }, yearly: { amount: 144, currency: "USD" } }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } });
     await client.call("accounts.addImap", imap("ana@example.com"));
     await client.call("sync.focus", { focused: true });
     await client.call("plan.claimStatus", {});
@@ -147,6 +147,35 @@ describe("plan 297: the offer", () => {
 });
 
 describe("plan 298: checkout", () => {
+  it("plan 307: yearly is asked for and kept as yearly; Get Pro again reopens a checkout only for the same interval", async () => {
+    const fake = await cloud();
+    const { client, opened } = setup({ cloud: fake });
+    await client.call("plan.checkout", { interval: "year" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "year" } });
+    expect(opened).toHaveLength(1);
+    // the same interval: the one open is reopened, nothing asked; none said (Open checkout again) reopens it too
+    await client.call("plan.checkout", { interval: "year" });
+    await client.call("plan.checkout", {});
+    expect(paths(fake).filter((p) => p === "/v1/checkout")).toHaveLength(1);
+    expect(opened).toHaveLength(3);
+    // monthly: a checkout of its own
+    await client.call("plan.checkout", { interval: "month" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "month" } });
+    expect(opened).toHaveLength(4);
+  });
+
+  it("plan 307 (Codex #8): a server that doesn't say it sold yearly (one from before plan 307) is never opened as yearly", async () => {
+    const fake = await cloud();
+    fake.saysInterval = false;
+    const { client, opened } = setup({ cloud: fake });
+    const error = await errorOf(client.call("plan.checkout", { interval: "year" }));
+    expect(error?.message).toBe("Yearly isn’t available yet. Choose monthly, or try again later.");
+    expect(opened).toEqual([]);
+    // monthly still opens
+    await client.call("plan.checkout", {});
+    expect(opened).toEqual([fake.checkoutUrl]);
+  });
+
   it("registers the install, makes the purchase and keeps it before the browser opens; a second Get Pro reopens it", async () => {
     const fake = await cloud();
     const seenAtOpen: unknown[] = [];
