@@ -10,6 +10,9 @@
 //                                 docs/AI-DEMO.md
 //   add --cleandb to any of these → that profile (database, settings, first-run progress)
 //                                 goes to the Trash first, so the app starts as a fresh install
+//   add --staging (pnpm dev:desktop:staging) → Pro on staging's server (plan 302): setup offers Pro before the account,
+//                                 and checkout is Creem's test mode; without it a dev build has no Pro server and no
+//                                 Pro step
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { withDotEnv } from "../../../scripts/release-env.mjs";
@@ -216,6 +219,12 @@ delete env.ELECTRON_RUN_AS_NODE;
 // plan 146: Dev mode's keys (DEV_AI_ENV), and nothing else of the repo's .env
 const dotEnv = withDotEnv(process.env);
 for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"]) if (dotEnv[name]) env[name] = dotEnv[name];
+// --staging: staging's Pro server, its entitlements trusted by the public key committed with it (what's set wins)
+if (process.argv.includes("--staging")) {
+  env.TERNO_CLOUD_URL ||= "https://cloud.staging.terno.app";
+  env.TERNO_ENTITLEMENT_KEYS ||= readFileSync(join(repo, "apps/cloud/staging-public-key.json"), "utf8");
+  console.log(`[dev] Pro on ${env.TERNO_CLOUD_URL} (Creem's test mode)`);
+}
 if (demo) {
   env.TERNO_DEMO = "1";
   env.TERNO_USER_DATA = devProfile("Terno-dev-demo");

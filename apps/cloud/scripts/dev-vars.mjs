@@ -10,9 +10,10 @@
  */
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { newSigningKey } from "@terno/cloud-protocol";
-import { withDotEnv } from "../../../scripts/release-env.mjs";
+import { dotEnvFile, withDotEnv } from "../../../scripts/release-env.mjs";
 import { CREEM_TEST_BASE } from "../src/config.ts";
 import { readDevVars } from "./dev-vars-file.mjs";
 
@@ -52,7 +53,8 @@ if (!signing || !existsSync(keyFile)) {
   signing = { keyId: `dev-${new Date().toISOString().slice(0, 10)}`, ...made };
 }
 
-const envFile = values["env-file"] ? new URL(values["env-file"], `file://${process.cwd()}/`) : new URL("../../.env", here);
+// this checkout's .env, else the main checkout's (a worktree has none of its own)
+const envFile = values["env-file"] ? fileURLToPath(new URL(values["env-file"], `file://${process.cwd()}/`)) : dotEnvFile(fileURLToPath(new URL("../../", here)));
 const dotenv = existsSync(envFile) ? withDotEnv({}, envFile) : {};
 const aiKeys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"].filter((name) => dotenv[name]);
 
@@ -79,4 +81,4 @@ if (signing.publicKey) writeFileSync(keyFile, `${JSON.stringify({ keyId: signing
 
 console.log(`Wrote apps/cloud/.dev.vars (${Object.keys(vars).join(", ")})`);
 console.log(signing.publicKey ? `Wrote apps/cloud/.dev-public-key.json (signing key ${signing.keyId}, new)` : `Kept signing key ${signing.keyId} and apps/cloud/.dev-public-key.json`);
-if (!aiKeys.length) console.log(`No AI keys found in ${envFile.pathname}: the relay answers 503 until .env has ANTHROPIC_API_KEY, OPENAI_API_KEY or JEV_API_KEY (or pass --env-file).`);
+if (!aiKeys.length) console.log(`No AI keys found in ${envFile}: the relay answers 503 until .env has ANTHROPIC_API_KEY, OPENAI_API_KEY or JEV_API_KEY (or pass --env-file).`);

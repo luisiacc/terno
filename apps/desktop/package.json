@@ -22,7 +22,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev:demo": "node scripts/dev.mjs --demo",
     "dev:demo-ai": "node scripts/dev.mjs --demo-ai",
-    "dev:seeded": "node scripts/dev.mjs --seeded"
+    "dev:seeded": "node scripts/dev.mjs --seeded",
+    "dev:staging": "node scripts/dev.mjs --staging"
   },
   "dependencies": {
     "@terno/backend": "workspace:*",
