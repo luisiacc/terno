@@ -668,14 +668,28 @@ test.describe("plans 245 and 248: each style keeps the font it was given, any fo
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
     };
+    // the root's spacing before React mounts: what theme.js painted from the launch cache (Codex code review)
+    const early = async () => {
+      await reload(page);
+      return page.evaluate(() => (window as unknown as { __spacing: string }).__spacing);
+    };
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => Object.assign(window, { __spacing: getComputedStyle(document.documentElement).letterSpacing }), { once: true });
+    });
     await stub(page);
     await server.backend.server.invoke("settings.update", { design: "graphite", designFonts: {} }, ctx);
     await reload(page);
-    await scenario("Graphite in its own font: its tracking everywhere", () => look(true));
+    await scenario("Graphite in its own font: its tracking everywhere, from the first frame", async () => {
+      await look(true);
+      expect(await early()).toBe("-0.15px");
+    });
     await server.backend.server.invoke("settings.update", { designFonts: { graphite: "inter" } }, ctx);
     await reload(page);
     await expect(html).toHaveAttribute("data-font", "inter");
-    await scenario("Graphite given Inter: plain spacing everywhere the style's font tuned it", () => look(false));
+    await scenario("Graphite given Inter: plain spacing everywhere the style's font tuned it, from the first frame", async () => {
+      await look(false);
+      expect(await early()).toBe("normal");
+    });
   });
 });
 

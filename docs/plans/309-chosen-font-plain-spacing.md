@@ -47,3 +47,8 @@ A few more custom properties in blocks that already exist; no script, no layout 
 6. Taken as a note: a hand-seeded launch cache naming the style's own font as its choice would paint `data-font` until the app repaints; normal writes never store it.
 7. Plain-text mail follows the app: said in the design.
 8. Per-design blocks (one function, from `TYPE_ROLES`) rather than one shared block, since `wide` differs by design.
+
+## The Codex code review
+
+1. The first frame had no spacing check: the e2e now reads the root's spacing at `DOMContentLoaded` after a reload, from the launch cache, in both fonts (`-0.15px` in Graphite's own, `normal` given Inter).
+2. Skipped as very rare and not this change's: a composer suggestion copies the editor's type when drawn (`ghost.ts`), so a font change that lands while one shows (a failed save's rollback) leaves it in the old type until it's redrawn; the font family was already copied the same way.
