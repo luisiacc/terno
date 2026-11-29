@@ -5,9 +5,11 @@
  * arrived), one lookup at a time. Mail from Terno's own sender only, Spam included (the owner's choice: an exception to
  * "Spam triggers nothing" for this one field), Trash not. No body is read here, nothing is moved.
  *
- * It ends on the first code, a new start, `stop` (the field went away), the window's disconnect, its deadline (the
- * code's expiry), `end` (the owner changed, the code was confirmed) and `stopAll`. Each end clears its timer and its
- * QuickChecks watch; nothing else is held. Without a watch, `changed` is one comparison.
+ * Each new code it finds goes to the window once (Codex review #1, #5: a stale or forged one the server refuses doesn't
+ * stop the real one coming after it). It ends on a new start, `stop` (the field went away), the window's disconnect,
+ * its deadline (the code's expiry), `end` (the owner changed, the code was taken, a new code was sent) and `stopAll`;
+ * the window hears that it ended (`ended`), unless it asked. Each end clears its timer and its QuickChecks watch;
+ * nothing else is held. Without a watch, `changed` is one comparison.
  */
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -15,8 +17,10 @@ type Timer = ReturnType<typeof setTimeout>;
 export interface CodeWatchHooks {
   /** the newest stored code in the account from exactly `fromEmail`, at or after `since` (store.sync.latestCode) */
   lookup(p: { accountId: number; fromEmail: string; since: number }): Promise<{ code: string } | null>;
-  /** the code, to that window only */
+  /** a code, to that window only */
   found(clientId: string, code: string): void;
+  /** the watch is over (not at the window's own asking): the window stops expecting a code */
+  ended(clientId: string): void;
   /** one pass of the account now (the user just pressed Send code) */
   syncNow(accountId: number): void;
   /** QuickChecks.watch / unwatch, while it lasts */
@@ -38,8 +42,8 @@ export interface CodeWatchStart {
   until: number;
 }
 
-/** mail dated a little before the send still counts (the sender's clock) */
-export const CODE_CLOCK_SKEW_MS = 5 * 60_000;
+/** mail dated a little before the send still counts: `sentAt` is the server's, the Date header its mail service's */
+export const CODE_CLOCK_SKEW_MS = 60_000;
 
 interface Watch extends CodeWatchStart {
   key: string;
@@ -47,6 +51,8 @@ interface Watch extends CodeWatchStart {
   /** a lookup is under way; `again` asks for one more after it */
   looking: boolean;
   again: boolean;
+  /** codes already handed over */
+  delivered: Set<string>;
 }
 
 export class CodeWatch {
@@ -69,12 +75,15 @@ export class CodeWatch {
 
   /** Starts the one watch (ending any before it). False when there's nothing to watch for (expired, stopped). */
   start(p: CodeWatchStart): boolean {
-    this.end();
+    // the window it replaces (another window, or this one's Resend) hears it's over
+    this.end(p.clientId);
     const forMs = p.until - this.hooks.now();
     if (this.stopped || forMs <= 0) return false;
-    const w: Watch = { ...p, fromEmail: p.fromEmail.trim().toLowerCase(), key: `code-watch:${++this.seq}`, timer: null, looking: false, again: false };
+    const w: Watch = { ...p, fromEmail: p.fromEmail.trim().toLowerCase(), key: `code-watch:${++this.seq}`, timer: null, looking: false, again: false, delivered: new Set() };
     this.current = w;
-    w.timer = this.setTimer(() => this.endIf(w), forMs);
+    w.timer = this.setTimer(() => {
+      if (this.current === w) this.end();
+    }, forMs);
     this.hooks.watch(w.key, w.accountId, forMs);
     this.hooks.syncNow(w.accountId);
     // what's already stored (it may have come while the window was asking)
@@ -91,16 +100,19 @@ export class CodeWatch {
 
   /** The window's field went away: its watch ends (never another window's). */
   stop(clientId: string): void {
-    if (this.current?.clientId === clientId) this.end();
+    if (this.current?.clientId === clientId) this.end(clientId);
   }
 
   disconnected(clientId: string): void {
     this.stop(clientId);
   }
 
-  /** Ends the watch, whoever started it (the owner changed, the code was confirmed). */
-  end(): void {
-    if (this.current) this.endIf(this.current);
+  /** Ends the watch, whoever started it (the owner changed, the code was taken); its window hears, unless it asked. */
+  end(askedBy?: string): void {
+    const w = this.current;
+    if (!w) return;
+    this.endIf(w);
+    if (w.clientId !== askedBy) this.hooks.ended(w.clientId);
   }
 
   stopAll(): void {
@@ -133,8 +145,10 @@ export class CodeWatch {
       .then(
         (hit) => {
           if (this.current !== w) return;
-          if (hit && /^\d{6}$/.test(hit.code)) {
-            this.endIf(w);
+          // review #8: an answer after the code's expiry (its timer not run yet) hands nothing over
+          if (this.hooks.now() >= w.until) return this.end();
+          if (hit && /^\d{6}$/.test(hit.code) && !w.delivered.has(hit.code)) {
+            w.delivered.add(hit.code);
             this.hooks.found(w.clientId, hit.code);
           }
         },

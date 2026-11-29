@@ -66,6 +66,25 @@ describe("plan 304: the code field", () => {
     expect(watches.every((w) => w.stopped)).toBe(true);
   });
 
+  it("Codex review #5: the mailbox's code arriving while a typed one is tried is tried next when that one fails", async () => {
+    let finish!: (v: string | null) => void;
+    verifyCode.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const { root, click, field } = await mounted();
+    await click("pro-confirm-send");
+    await act(async () => {
+      const input = field()!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "111222");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("pro-confirm-submit");
+    await act(async () => watches[0]!.onCode("333444"));
+    // the typed one was wrong
+    await act(async () => finish("That code isn't right."));
+    expect(verifyCode.mock.calls).toEqual([["111222"], ["333444"]]);
+    expect(field()!.value).toBe("333444");
+    await act(async () => root.unmount());
+  });
+
   it("a confirmation already under way isn't doubled by the mailbox's code", async () => {
     let finish!: (v: string | null) => void;
     verifyCode.mockImplementationOnce(() => new Promise((r) => (finish = r)));
@@ -80,7 +99,9 @@ describe("plan 304: the code field", () => {
     await click("pro-confirm-submit");
     await act(async () => watches[0]!.onCode("333444"));
     expect(verifyCode.mock.calls).toEqual([["111222"]]);
+    // the typed one was right: the mailbox's isn't tried after it
     await act(async () => finish(null));
+    expect(verifyCode.mock.calls).toEqual([["111222"]]);
     await act(async () => root.unmount());
   });
 });

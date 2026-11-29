@@ -635,7 +635,7 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
     // nothing sent yet: nothing to watch for
     expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
     await client.call("plan.sendCode", {});
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     client.on("proCode", ({ code }) => codes.push(code));
     expect(await client.call("plan.watchCode", {})).toEqual({ watching: true });
     // someone else's mail, and Terno's in the Trash, are passed over
@@ -645,8 +645,24 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
     expect(codes).toEqual([]);
     await arrives(backend, ana.id, fake.lastCode("ana@example.com")!, { spam: true });
     await expect.poll(() => codes).toEqual([fake.lastCode("ana@example.com")]);
-    // found: the watch is over
+    // confirmed: the watch is over, and the window hears it
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! }).catch(() => {});
     expect(backend.codeWatch.watching).toBe(false);
+    await expect.poll(() => codes.at(-1)).toBeNull();
+  });
+
+  it("Codex review #2: a new code sent ends the watch for the one before (another window can't fill in the old one)", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: true });
+    const heard: (string | null)[] = [];
+    client.on("proCode", ({ code }) => heard.push(code));
+    await client.call("plan.sendCode", {});
+    expect(backend.codeWatch.watching).toBe(false);
+    await expect.poll(() => heard).toEqual([null]);
   });
 
   it("a code that wasn't mailed (the dev outbox) is typed, as before: nothing is watched", async () => {

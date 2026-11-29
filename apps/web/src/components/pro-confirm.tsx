@@ -27,7 +27,9 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
   const [watching, setWatching] = useState(false);
   // plan 304 (Codex critique #7): one gate for every submission, read synchronously (state is a render behind)
   const working = useRef(false);
-  const autoUsed = useRef(false);
+  /** the digits tried for the code sent last, and one from the mailbox waiting for a confirmation under way */
+  const tried = useRef(new Set<string>());
+  const waiting = useRef<string | null>(null);
   const hint = useId();
   const errorId = useId();
 
@@ -42,20 +44,30 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
     if ("error" in sent) return setError(sent.error);
     setSentTo(sent.email);
     setCode("");
-    autoUsed.current = false;
+    tried.current = new Set();
+    waiting.current = null;
     setSends((n) => n + 1);
   };
   /** the digits passed in, never read from state: pressing Confirm and the mailbox's code take the same path */
   const submit = async (digits: string) => {
     if (working.current || digits.length !== 6) return;
     working.current = true;
+    tried.current.add(digits);
     setBusy("verify");
     setError(null);
     const why = await verifyCode(digits);
     working.current = false;
     setBusy(null);
     // on success the plan's change takes this card away
-    if (why) setError(why);
+    if (!why) return;
+    setError(why);
+    // Codex review #5: the mailbox's code came while this one was being tried: it's tried now
+    const next = waiting.current;
+    waiting.current = null;
+    if (next && !tried.current.has(next)) {
+      setCode(next);
+      void submit(next);
+    }
   };
 
   // plan 304: one watch per code sent, ended when the field goes (or the next send replaces it)
@@ -63,9 +75,12 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
     if (!sends) return;
     setWatching(false);
     return watchCode((digits) => {
-      // once per code, and never over a send or a confirmation under way; typing stays possible either way
-      if (autoUsed.current || working.current) return;
-      autoUsed.current = true;
+      // each code once; over a confirmation under way it waits for that one's answer; typing stays possible
+      if (tried.current.has(digits)) return;
+      if (working.current) {
+        waiting.current = digits;
+        return;
+      }
       setCode(digits);
       void submit(digits);
     }, setWatching);

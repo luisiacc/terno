@@ -11,6 +11,7 @@ function setup(o: { stored?: { accountId: number; fromEmail: string; date: numbe
   let timerSeq = 0;
   const watches = new Map<string, number>();
   const found: [string, string][] = [];
+  const ended: string[] = [];
   const syncs: number[] = [];
   const lookups: { accountId: number; fromEmail: string; since: number }[] = [];
   let hold: Promise<void> | null = null;
@@ -22,6 +23,7 @@ function setup(o: { stored?: { accountId: number; fromEmail: string; date: numbe
       return hit ? { code: hit.code } : null;
     },
     found: (clientId, code) => found.push([clientId, code]),
+    ended: (clientId) => ended.push(clientId),
     syncNow: (accountId) => syncs.push(accountId),
     watch: (key, accountId) => watches.set(key, accountId),
     unwatch: (key) => watches.delete(key),
@@ -43,6 +45,7 @@ function setup(o: { stored?: { accountId: number; fromEmail: string; date: numbe
     settle,
     empty,
     found,
+    ended,
     syncs,
     lookups,
     stored,
@@ -62,12 +65,56 @@ function setup(o: { stored?: { accountId: number; fromEmail: string; date: numbe
 }
 
 describe("plan 304: the code watch", () => {
-  it("finds a code already stored when it starts (it came while the window asked), syncs the account once, and ends", async () => {
+  it("finds a code already stored when it starts (it came while the window asked) and syncs the account once", async () => {
     const s = setup({ stored: [{ accountId: 7, fromEmail: "signin@staging.terno.app", date: NOW, code: "482913" }] });
     expect(s.start()).toBe(true);
     expect(s.syncs).toEqual([7]);
     await s.settle();
     expect(s.found).toEqual([["win-1", "482913"]]);
+    s.watch.end();
+    s.empty();
+  });
+
+  it("Codex review #1, #5: each new code goes once; a later one (the real one after a stale or forged one) still comes", async () => {
+    const s = setup({ stored: [{ accountId: 7, fromEmail: "signin@staging.terno.app", date: NOW, code: "111111" }] });
+    s.start();
+    await s.settle();
+    s.watch.changed(7);
+    await s.settle();
+    expect(s.found).toEqual([["win-1", "111111"]]);
+    s.stored.push({ accountId: 7, fromEmail: "signin@staging.terno.app", date: NOW + 20_000, code: "222222" });
+    s.watch.changed(7);
+    await s.settle();
+    expect(s.found).toEqual([["win-1", "111111"], ["win-1", "222222"]]);
+    s.watch.end();
+    s.empty();
+  });
+
+  it("Codex review #8: a lookup answering after the code's expiry (its timer not run yet) hands nothing over and ends", async () => {
+    const s = setup();
+    const release = s.holdLookups();
+    s.start();
+    s.stored.push({ accountId: 7, fromEmail: "signin@staging.terno.app", date: NOW, code: "333333" });
+    s.advance(10 * 60_000);
+    release();
+    await s.settle();
+    expect(s.found).toEqual([]);
+    expect(s.ended).toEqual(["win-1"]);
+    s.empty();
+  });
+
+  it("Codex review #6: the window hears when its watch ends, unless it asked", async () => {
+    const s = setup();
+    s.start();
+    s.watch.stop("win-1");
+    expect(s.ended).toEqual([]);
+    s.start();
+    // replaced by another window: the first hears
+    s.start({ clientId: "win-2" });
+    expect(s.ended).toEqual(["win-1"]);
+    // the deadline, and an end from elsewhere (an owner change, the code taken)
+    s.fire();
+    expect(s.ended).toEqual(["win-1", "win-2"]);
     s.empty();
   });
 
@@ -83,6 +130,7 @@ describe("plan 304: the code watch", () => {
     s.watch.changed(7);
     await s.settle();
     expect(s.found).toEqual([["win-1", "105227"]]);
+    s.watch.end();
     s.empty();
   });
 
@@ -120,6 +168,7 @@ describe("plan 304: the code watch", () => {
     s.watch.changed(7);
     await s.settle();
     expect(s.found).toEqual([["win-2", "333444"]]);
+    s.watch.end();
     s.empty();
   });
 

@@ -651,10 +651,16 @@ export class BackendCore {
     });
     this.codeWatch = new CodeWatch({
       lookup: async (p) => {
+        // review #3: a mailbox that isn't the owner's any more (an owner change under way) gives nothing; its watch ends
+        if ((await this.store.owner.get())?.accountId !== p.accountId) {
+          this.codeWatch.end();
+          return null;
+        }
         const hit = await this.store.sync.latestCode(p);
         return hit && { code: hit.code };
       },
       found: (clientId, code) => this.server.emitTo(clientId, "proCode", { code }),
+      ended: (clientId) => this.server.emitTo(clientId, "proCode", { code: null }),
       syncNow: (accountId) => this.syncInBackground(accountId),
       watch: (key, accountId, forMs) => this.quickChecks.watch(key, accountId, forMs),
       unwatch: (key) => this.quickChecks.unwatch(key),
@@ -2562,7 +2568,7 @@ export class BackendCore {
       this.opsQueued(result.opIds);
       this.reconcileFlags(result.flagReconcileAccounts);
       this.notifyChanged(result.touched, false);
-      this.bodyArrived(messageId);
+      this.bodyArrived(messageId, message.accountId);
       return { changed: result.touched.length > 0 };
     } finally { body.release(); }
   }
@@ -2729,7 +2735,7 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           this.notifyChanged(r.touched, false);
-          this.bodyArrived(messageId);
+          this.bodyArrived(messageId, accountId);
         },
         removeMessages: async (ids) => {
           checkCurrent();
@@ -3073,7 +3079,7 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           this.notifyChanged(r.touched, false);
-          this.bodyArrived(messageId);
+          this.bodyArrived(messageId, accountId);
         },
         updateFlags: async (updates, o) => {
           const touched = new Set<number>();
@@ -3587,11 +3593,11 @@ export class BackendCore {
   }
 
   /** Plan 116: a body arrived (a sync's, or one the reader asked for): its filters and category may make it go; a forward waiting for its files goes now. */
-  private bodyArrived(messageId: number): void {
+  private bodyArrived(messageId: number, accountId: number): void {
     // plan 191: an agent's wait may hold it until a filter that reads bodies has seen it
     this.agentWaits.bodyArrived(messageId);
-    // plan 304: a body may have brought the code (plan 261 stores it as the body comes)
-    this.codeWatch.changed(null);
+    // plan 304: a body may have brought the code (plan 261 stores it as the body comes); only its own account is asked
+    this.codeWatch.changed(accountId);
     // plan 132: a summary may have waited for it (both ways a body arrives come here); plan 134: so may the AI's look
     this.summaries.wake();
     this.followups.wake();

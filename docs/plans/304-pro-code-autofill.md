@@ -66,3 +66,19 @@ Ten points; nine taken, one declined. They replace the design's "hears arrivals"
 **Performance and resources.** With no code pending: `changed` is one null check per pass and per body; no listener, timer or store read. With one pending (at most the code's 10 minutes, usually seconds): one indexed lookup when it starts and one per pass of the owner's account or arriving body, never more than one running with one queued (a backfill's thousand bodies cost a handful of lookups); one deadline timer; one QuickChecks registration (the same 5-second cadence an agent's wait or a focused window uses); no message body read by this code (plan 261 found the code when the body came). In the window: one event listener and one effect per code sent, both removed on unmount or Resend.
 
 Tests: `code-watch.test.ts` (each end — found, a new start, stop, disconnect, the deadline, an owner change, stop-all — leaves no watch, timer or QuickChecks registration, and a code arriving after goes to nobody; another window's stop doesn't end this one's; one lookup at a time); the store conformance test in both engines; `plan.test.ts` (Spam counts, another sender and Trash don't, the code comes to the window that asked; nothing watched for a code that wasn't mailed; stop, confirmation and an owner change end it); `pro-confirm.test.tsx` (watches after Send code, fills in and confirms once, Resend replaces the watch, unmount ends it, a confirmation under way isn't doubled).
+
+## Codex code review (2026-11-28)
+
+Nine points; eight taken, one declined.
+
+1. **A Resend could submit the previous code** (it was stored, within the 5-minute look-back). The look-back is now from the server's own send time (its expiry less the code's 10 minutes) with 60 s for the mail service's Date header; and the watch no longer ends on the first code: each new distinct code goes to the window once, so a stale one the server refuses costs one try and the real one still comes. A challenge id in the mail was not added (it would need the body read, or the subject changed).
+2. **A Resend ends the previous watch** (`sendCode` retires the challenge before setting the new one), so another window can't fill in the old code.
+3. **Owner check before handing over:** the lookup ends the watch when its mailbox isn't the owner's any more (an owner change under way).
+4. **The challenge ends as soon as the server takes the code,** whatever fails after (saving the session, redeeming, the entitlement).
+5. **A mailbox code arriving during a typed attempt** waits for that attempt; if it fails, the mailbox's code is tried (each digits tried at most once).
+6. **The window hears the end:** `proCode` with `code: null` when the watch ends other than at its own asking (expired, replaced, the owner changed, the code taken); the listener is removed and the hint goes; an end heard before `watchCode`'s answer stands.
+7. **Declined:** a look-alike (Unicode-folded) sender. Search normalization of `from_email` could let a crafted address match; at worst a wrong code is filled in and refused, as with a plainly forged From, and the real one still comes (point 1).
+8. **Expiry rechecked before delivery:** a lookup answering after the deadline (its timer not run yet) hands nothing over and ends the watch.
+9. **A body's arrival asks only for its own account** (`bodyArrived(messageId, accountId)`), so another account's backfill costs nothing.
+
+Tests added: each new code once and a later one still coming; expiry recheck; the end heard by the window unless it asked (stop, replacement, deadline); a new code sent ends the previous watch (backend, through RPC); a mailbox code waiting for a typed attempt and tried when it fails, never after a typed one that succeeded (web).

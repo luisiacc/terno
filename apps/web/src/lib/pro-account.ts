@@ -63,12 +63,22 @@ export async function sendCode(): Promise<{ email: string } | { error: string }>
  */
 export function watchCode(onCode: (code: string) => void, onWatching: (watching: boolean) => void): () => void {
   let live = true;
+  // Codex review #6: the backend says when the watch is over (expired, replaced, the owner changed, the code taken)
+  let over = false;
   const off = client.on("proCode", ({ code }) => {
-    if (live) onCode(code);
+    if (!live) return;
+    if (code === null) {
+      over = true;
+      off();
+      onWatching(false);
+      return;
+    }
+    onCode(code);
   });
   client.call("plan.watchCode", {}).then(
     ({ watching }) => {
-      if (live) onWatching(watching);
+      // an end heard before this answer stands
+      if (live && !over) onWatching(watching);
     },
     () => {
       if (live) onWatching(false);
