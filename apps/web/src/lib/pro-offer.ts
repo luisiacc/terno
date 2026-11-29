@@ -1,4 +1,4 @@
-import { proOfferEligible } from "@terno/core";
+import { proOfferEligible, type Price } from "@terno/core";
 import { localeTag } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
@@ -67,13 +67,13 @@ let openingKey: string | undefined;
  * Plan 307: monthly or yearly (the choice is locked while one opens, so the one in flight is the one chosen); none said
  * (Open checkout again): the one pending, whichever it sells.
  */
-export function checkout(interval?: ProInterval, tier?: string, revision?: number | null): Promise<string | null> {
+export function checkout(interval?: ProInterval, tier?: string, revision?: number | null, price?: Price | null): Promise<string | null> {
   const key = interval === undefined ? undefined : `${interval}|${tier ?? ""}|${revision ?? ""}`;
   // another interval or plan asked while one opens (a click elsewhere): it waits for that one, then opens its own, never takes its answer
-  if (opening && openingKey !== key) return opening.then(() => checkout(interval, tier, revision));
+  if (opening && openingKey !== key) return opening.then(() => checkout(interval, tier, revision, price));
   openingKey = key;
-  // plan 308 (Codex code review #1): with the plans' revision this window showed
-  opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}), ...(revision != null ? { revision } : {}) }).then(
+  // plan 308 (Codex code review #1): with the plans' revision this window showed, and the price it showed
+  opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}), ...(revision != null ? { revision } : {}), ...(price ? { price } : {}) }).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ).finally(() => {
@@ -83,7 +83,7 @@ export function checkout(interval?: ProInterval, tier?: string, revision?: numbe
 }
 
 /** Get Pro from the main window, where a refusal is a snack. */
-export async function getPro(interval?: ProInterval, tier?: string, revision?: number | null): Promise<void> {
-  const error = await checkout(interval, tier, revision);
+export async function getPro(interval?: ProInterval, tier?: string, revision?: number | null, price?: Price | null): Promise<void> {
+  const error = await checkout(interval, tier, revision, price);
   if (error) snack.error(error);
 }

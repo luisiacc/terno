@@ -1,3 +1,4 @@
+import type { Price } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
@@ -45,7 +46,7 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 }
 
 /** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */
-export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string, revision: number | null) => Promise<string | null> }) {
+export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string, revision: number | null, price: Price | null) => Promise<string | null> }) {
   // plan 307: monthly or yearly, monthly first (a preview where the build sells nothing still shows both prices); plan
   // 308: and which plan, where Terno sells more than one
   const { tiers, tier, setTier, interval, setInterval: choose, prices } = useProChoice();
@@ -60,7 +61,7 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
     if (pending) return;
     setPending(true);
     setError(null);
-    const why = await onBuy(interval, tier?.id ?? "pro", revision);
+    const why = await onBuy(interval, tier?.id ?? "pro", revision, interval === "year" ? prices.yearly : prices.monthly);
     setPending(false);
     setError(why);
   };

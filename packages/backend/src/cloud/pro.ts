@@ -1,5 +1,5 @@
 import { aiCredentialResponse, changeResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
-import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type ProOffer, type Purchase } from "@terno/core";
+import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
@@ -88,8 +88,6 @@ export function cloudRpcError(error: unknown): RpcError {
       return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
     case "already_processed":
       return new RpcError("BAD_REQUEST", L("errors.cloud.alreadyProcessed"), details);
-    case "offer_changed":
-      return new RpcError("BAD_REQUEST", L("errors.cloud.offerChanged"), details);
     case "change_refused":
       return new RpcError("BAD_REQUEST", L("errors.cloud.changeRefused"), details);
     default:
@@ -125,7 +123,7 @@ export class ProService implements ProAccess {
   private seen = "";
   private claimAskedAt = -Infinity;
   /** plan 308: the plans' read in flight (every caller shares it), and when one last failed */
-  private catalogFetch: Promise<void> | null = null;
+  private catalogFetch: Promise<boolean> | null = null;
   private catalogFailedAt = -Infinity;
   /** plan 308: when the relay's hint was last kept */
   private hintKeptAt = -Infinity;
@@ -395,11 +393,30 @@ export class ProService implements ProAccess {
    * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
    * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
    */
-  async checkout(asked?: "month" | "year", askedTier?: string, shown?: number): Promise<void> {
+  async checkout(asked?: "month" | "year", askedTier?: string, shown?: number, price?: Price): Promise<void> {
     this.need();
     const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
-    const url = await this.serial(async () => {
+    let url: string;
+    try {
+      url = await this.openCheckout(asked, askedTier, shown);
+    } catch (error) {
+      if (!(error instanceof OfferChanged)) throw error;
+      // the owner (2026-11-29): the plans changed since they were shown; at the price shown it goes on, on the plans just
+      // read, with nothing said; at another price the window already shows it, and says so
+      url = await this.openCheckout(asked, askedTier, await this.offerStill(error.tier, error.interval, price)).catch(settled);
+    }
+    await this.publish();
+    try {
+      await open(url);
+    } catch {
+      throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
+    }
+  }
+
+  /** one try at a checkout, on the plans' revision the window showed (or the last read); the checkout's URL */
+  private openCheckout(asked: "month" | "year" | undefined, askedTier: string | undefined, shown: number | undefined): Promise<string> {
+    return this.serial(async () => {
       let record = await this.load();
       const latest = record.claims.at(-1);
       const pending = latest?.state === "pending" ? latest : undefined;
@@ -436,21 +453,35 @@ export class ProService implements ProAccess {
         for (const c of dropped) await this.host.secrets.delete(claimSecret(c.id), "other");
         return made.checkoutUrl;
       } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);
         throw cloudRpcError(error);
       }
-    }).catch((error: unknown) => this.staleOffer(error));
-    await this.publish();
-    try {
-      await open(url);
-    } catch {
-      throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
-    }
+    });
   }
 
-  /** Plan 308: a checkout or a change refused because the plans changed: they're read again, then the refusal said. */
-  private async staleOffer(error: unknown): Promise<never> {
-    if (error instanceof RpcError && (error.details as { cloud?: string } | undefined)?.cloud === "offer_changed") await this.readCatalog(true);
-    throw error;
+  /**
+   * The owner (2026-11-29): the plans changed since the window showed them. They're read again (the window updates in
+   * place); if the plan is still sold at the price the window showed, the new revision to go on with, said nothing of;
+   * otherwise the one fact that stops it: the new price, or that it's no longer sold. Never charged at a price unseen.
+   */
+  private async offerStill(tier: string, interval: "month" | "year", price: Price | undefined): Promise<number> {
+    // a window that didn't say what it showed showed the plans as last read
+    const before = (await this.load()).catalog?.data.tiers.find((t) => t.id === tier);
+    const was = before && (interval === "year" ? before.year : before.month);
+    const shownCents = price ? Math.round(price.amount * 100) : was?.cents;
+    const shownCurrency = price?.currency ?? was?.currency;
+    if (!(await this.readCatalog(true))) throw new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"));
+    const record = await this.load();
+    const data = record.catalog?.data;
+    const sold = data?.tiers.find((t) => t.id === tier);
+    const name = (sold ? offerTier(sold, catalogLang()).name : this.tierName(record, tier)) ?? "Pro";
+    const now = sold && (interval === "year" ? sold.year : sold.month);
+    if (!data || !now) throw new RpcError("BAD_REQUEST", L("errors.cloud.planGone", { name }));
+    if (shownCents !== now.cents || shownCurrency !== now.currency) {
+      const amount = new Intl.NumberFormat(getLocale(), { style: "currency", currency: now.currency, maximumFractionDigits: now.cents % 100 ? 2 : 0 }).format(now.cents / 100);
+      throw new RpcError("BAD_REQUEST", L(interval === "year" ? "errors.cloud.priceNowYear" : "errors.cloud.priceNowMonth", { name, price: amount }));
+    }
+    return data.revision;
   }
 
   // ───────────────────────────── plan 308: the plans ─────────────────────────────
@@ -466,15 +497,17 @@ export class ProService implements ProAccess {
     return this.state();
   }
 
-  private readCatalog(force: boolean): Promise<void> {
-    if (!this.client) return Promise.resolve();
+  /** true once the plans are as the server has them now (read, or read recently enough); false when a read failed */
+  private readCatalog(force: boolean): Promise<boolean> {
+    if (!this.client) return Promise.resolve(false);
     // a read the user's refusal asked for never shares one that may decide nothing is due
     if (force && this.catalogFetch) return this.catalogFetch.then(() => this.readCatalog(true));
     this.catalogFetch ??= (async () => {
       const lang = catalogLang();
       const now = this.host.now();
       const kept = (await this.load()).catalog;
-      if (!force && ((kept && kept.lang === lang && now - kept.at < CATALOG_EVERY_MS) || now - this.catalogFailedAt < CATALOG_RETRY_MS)) return;
+      if (!force && kept && kept.lang === lang && now - kept.at < CATALOG_EVERY_MS) return true;
+      if (!force && now - this.catalogFailedAt < CATALOG_RETRY_MS) return false;
       let data: PlansResponse;
       try {
         data = await this.need().get(`/v1/plans?lang=${lang}`, plansResponse);
@@ -490,13 +523,14 @@ export class ProService implements ProAccess {
           });
           await this.publish();
         }
-        return;
+        return false;
       }
       await this.serial(async () => {
         const record = await this.load();
         await this.save({ ...record, catalog: { lang, at: now, data } });
       });
       if (!kept || kept.lang !== lang || JSON.stringify(kept.data) !== JSON.stringify(data)) await this.publish();
+      return true;
     })().finally(() => {
       this.catalogFetch = null;
     });
@@ -508,9 +542,20 @@ export class ProService implements ProAccess {
    * (the difference charged now, as My Account says before the click), on the plans the user was shown; the new
    * entitlement, which names the tier, is verified and kept, and the AI pause (the old tier's limit) lifts.
    */
-  async change(tier: string, shown: number, interval: "month" | "year"): Promise<PlanState> {
+  async change(tier: string, shown: number, interval: "month" | "year", price?: Price): Promise<PlanState> {
     this.need();
-    await this.serial(async () => {
+    try {
+      await this.changeAt(tier, shown, interval);
+    } catch (error) {
+      if (!(error instanceof OfferChanged)) throw error;
+      // the owner (2026-11-29): at the price shown it goes on, on the plans just read; else the new price, said
+      await this.changeAt(tier, await this.offerStill(tier, interval, price), interval).catch(settled);
+    }
+    return this.publish();
+  }
+
+  private changeAt(tier: string, shown: number, interval: "month" | "year"): Promise<void> {
+    return this.serial(async () => {
       const record = await this.verify();
       if (!this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
       const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
@@ -526,10 +571,10 @@ export class ProService implements ProAccess {
         this.changed();
       } catch (error) {
         if (error instanceof CloudRequestError && error.code === "unauthorized") await this.signedOut(record);
+        if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);
         throw cloudRpcError(error);
       }
-    }).catch((error: unknown) => this.staleOffer(error));
-    return this.publish();
+    });
   }
 
   /** Plan 308: the relay's hint, kept (at most hourly) and shown as the upgrade prompt where a higher tier is sold. */
@@ -917,6 +962,22 @@ export class ProService implements ProAccess {
   exclusive<T>(work: () => Promise<T>): Promise<T> {
     return this.serial(work);
   }
+}
+
+/** Plan 308: the server refused a checkout or a change because the plans changed since the window showed them. */
+class OfferChanged extends Error {
+  constructor(
+    readonly tier: string,
+    readonly interval: "month" | "year",
+  ) {
+    super("offer_changed");
+  }
+}
+
+/** a second try refused as stale too (the plans changed again at once): said as the server being busy, never a loop */
+function settled(error: unknown): never {
+  if (error instanceof OfferChanged) throw new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"));
+  throw error;
 }
 
 /** A shared promise, with this caller free to stop waiting when its own signal aborts (the promise goes on for others). */

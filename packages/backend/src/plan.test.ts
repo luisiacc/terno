@@ -734,9 +734,11 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
 describe("plan 308: Terno's plans, from its server", () => {
   const PRO: CatalogTier = { id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } };
   const PLUS: CatalogTier = { id: "pro_plus", rank: 20, lang: "en", name: "Pro+", tagline: "For heavy use", benefits: ["Four times the AI"], month: { cents: 3000, currency: "USD" }, year: null };
-  /** Pro+ on sale beside Pro, at this revision */
-  const sellPlus = (fake: FakeCloud, revision = 2) => {
-    fake.plans = () => ({ revision, tiers: [PRO, PLUS], known: [{ id: "pro", rank: 10, name: "Pro" }, { id: "pro_plus", rank: 20, name: "Pro+" }] });
+  /** Pro+ on sale beside Pro, at this revision (its prices changed, or taken off sale, where said) */
+  const sellPlus = (fake: FakeCloud, revision = 2, o: { proMonth?: number; plusMonth?: number; noPlus?: boolean } = {}) => {
+    const pro = { ...PRO, month: { cents: o.proMonth ?? 1500, currency: "USD" } };
+    const plus = { ...PLUS, month: { cents: o.plusMonth ?? 3000, currency: "USD" } };
+    fake.plans = () => ({ revision, tiers: o.noPlus ? [pro] : [pro, plus], known: [{ id: "pro", rank: 10, name: "Pro" }, { id: "pro_plus", rank: 20, name: "Pro+" }] });
   };
   const plansRead = (fake: FakeCloud) => paths(fake).filter((p) => p === "/v1/plans").length;
 
@@ -778,7 +780,7 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect((await client.call("plan.catalog", {})).offer.revision).toBe(3);
   });
 
-  it("a checkout sends the plan and the revision shown; a stale one reads the plans again and says so; a server that sells another plan isn't opened", async () => {
+  it("a checkout sends the plan and the revision shown; plans changed since go on at the same price, else say the new price or that it's gone; a server that sells another plan isn't opened", async () => {
     const fake = await cloud();
     sellPlus(fake);
     const { client, events, opened } = setup({ cloud: fake });
@@ -787,16 +789,28 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "month", tier: "pro_plus", revision: 2 } });
     expect(opened).toEqual([fake.checkoutUrl]);
 
+    // the owner (2026-11-29): the plans changed, Pro's yearly price didn't: it goes on at once, on the plans read again
     sellPlus(fake, 3);
-    const stale = await errorOf(client.call("plan.checkout", { tier: "pro", interval: "year" }));
-    expect(stale?.message).toBe("Terno’s plans just changed. Look them over and try again.");
+    await client.call("plan.checkout", { tier: "pro", interval: "year", revision: 2, price: { amount: 144, currency: "USD" } });
+    expect(fake.calls.filter((c) => c.path === "/v1/checkout").map((c) => c.body.revision)).toEqual([2, 2, 3]);
+    expect(opened).toHaveLength(2);
     expect(events.at(-1)?.offer.revision).toBe(3);
+
+    // Pro's monthly price changed: nothing opens, the window shows the new price, and says it
+    sellPlus(fake, 4, { proMonth: 1800 });
+    expect((await errorOf(client.call("plan.checkout", { tier: "pro", interval: "month", revision: 3, price: { amount: 15, currency: "USD" } })))?.message).toBe("Pro now costs $18 a month.");
+    expect(events.at(-1)?.offer.tiers[0]?.monthly).toEqual({ amount: 18, currency: "USD" });
+    expect(opened).toHaveLength(2);
 
     // (not the checkout already open for Pro+ monthly, which opens again as it is)
     fake.saysTier = false;
-    const other = await errorOf(client.call("plan.checkout", { tier: "pro_plus", interval: "year" }));
+    const other = await errorOf(client.call("plan.checkout", { tier: "pro_plus", interval: "year", revision: 4 }));
     expect(other?.message).toBe("That plan isn’t available right now. Try again later.");
-    expect(opened).toHaveLength(1);
+    fake.saysTier = true;
+    // taken off sale since it was shown
+    sellPlus(fake, 5, { proMonth: 1800, noPlus: true });
+    expect((await errorOf(client.call("plan.checkout", { tier: "pro_plus", interval: "year", revision: 4, price: { amount: 288, currency: "USD" } })))?.message).toBe("Pro+ isn’t sold any more.");
+    expect(opened).toHaveLength(2);
   });
 
   it("a subscriber is offered the plan up in their interval; Upgrade moves them, names the new plan and lifts the old limit's pause", async () => {
@@ -808,23 +822,23 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect(read.plan).toMatchObject({ tier: "pro", tierId: "pro", name: null, interval: "month" });
     expect(read.upgrade).toMatchObject({ id: "pro_plus", name: "Pro+", monthly: { amount: 30, currency: "USD" } });
 
-    // Codex code review #1: the plans changed and were read again since the window showed revision 2 (a Pro screen open
-    // elsewhere): the change goes on what this window showed, and is refused, never charged at the newer price
-    sellPlus(fake, 3);
-    clock.now += 61 * 60_000;
-    expect((await client.call("plan.catalog", {})).offer.revision).toBe(3);
-    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 2, interval: "month" })))?.message).toBe("Terno’s plans just changed. Look them over and try again.");
-    // nor in another interval than the one priced
-    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "year" })))?.message).toContain("can’t be changed here right now");
-
+    // never in another interval than the one priced
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 2, interval: "year" })))?.message).toContain("can’t be changed here right now");
+    // Codex code review #1, the owner (2026-11-29): Pro+'s price changed since the window showed it: never charged at it;
+    // the window shows the new price, and says it
+    sellPlus(fake, 3, { plusMonth: 3500 });
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 2, interval: "month", price: { amount: 30, currency: "USD" } })))?.message).toBe("Pro+ now costs $35 a month.");
+    expect(fake.calls.filter((c) => c.path === "/v1/subscription/change").map((c) => c.body.revision)).toEqual([2, 2]);
+    // the plans changed again, the price shown ($35) didn't: it goes on at once, on the plans read again
+    sellPlus(fake, 4, { plusMonth: 3500 });
     backend.pro.notePaused(clock.now + 5 * DAY);
-    const moved = await client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "month" });
-    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/subscription/change", body: { tier: "pro_plus", revision: 3, interval: "month" } });
+    const moved = await client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "month", price: { amount: 35, currency: "USD" } });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/subscription/change", body: { tier: "pro_plus", revision: 4, interval: "month" } });
     expect(moved.plan).toMatchObject({ tier: "pro", tierId: "pro_plus", name: "Pro+" });
     expect(moved.upgrade).toBeUndefined();
     expect(backend.pro.pausedUntil()).toBeNull();
     // nothing higher: refused in plain words
-    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "month" })))?.message).toContain("can’t be changed here right now");
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 4, interval: "month" })))?.message).toContain("can’t be changed here right now");
   });
 
   it("Codex code review #7: a plan changed on another Mac, read in a refresh, lifts this one's pause", async () => {
