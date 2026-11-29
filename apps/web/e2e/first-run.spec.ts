@@ -512,9 +512,9 @@ test.describe("first-run setup: its moves (plan 306)", () => {
   /** records, from now, every setup move marked and every view-transition pseudo-element animating (one runs 240 ms: by the time a check answers it may be over) */
   const record = (page: Page) =>
     page.evaluate(() => {
-      const w = window as unknown as { __moves?: { marked: string[]; pseudo: boolean; stop: boolean } };
+      const w = window as unknown as { __moves?: { marked: string[]; pseudo: Record<string, number>; stop: boolean } };
       if (w.__moves) w.__moves.stop = true;
-      const rec = (w.__moves = { marked: [] as string[], pseudo: false, stop: false });
+      const rec = (w.__moves = { marked: [] as string[], pseudo: {} as Record<string, number>, stop: false });
       new MutationObserver((ms, obs) => {
         if (rec.stop) return obs.disconnect();
         for (const m of ms) {
@@ -524,14 +524,21 @@ test.describe("first-run setup: its moves (plan 306)", () => {
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-setup-move"] });
       const tick = () => {
         if (rec.stop) return;
-        if (document.getAnimations().some((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? "").startsWith("::view-transition"))) rec.pseudo = true;
+        // each view-transition pseudo-element animating, by name, with its length (delay included)
+        for (const a of document.getAnimations()) {
+          const effect = a.effect as KeyframeEffect | null;
+          const pseudo = effect?.pseudoElement ?? "";
+          if (!pseudo.startsWith("::view-transition")) continue;
+          const t = effect!.getTiming();
+          rec.pseudo[pseudo] = Number(t.duration) + Number(t.delay ?? 0);
+        }
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
   const moved = (page: Page) =>
     page.evaluate(() => {
-      const w = window as unknown as { __moves: { marked: string[]; pseudo: boolean } };
+      const w = window as unknown as { __moves: { marked: string[]; pseudo: Record<string, number> } };
       return { marked: w.__moves.marked, pseudo: w.__moves.pseudo };
     });
   /** nothing left once it's over: no names, no marker */
@@ -545,17 +552,26 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     const before = await heightOf();
     await record(page);
     await page.getByTestId("first-run-preview-2").click();
-    await expect.poll(() => moved(page)).toEqual({ marked: ["lines"], pseudo: true });
+    // each row its own group, nested in the rows' clipping group, for the setup's 240 ms (the owner's exception)
+    /** the recorded lengths of the pseudo-elements whose names match */
+    const lengths = async (name: RegExp) => Object.entries((await moved(page)).pseudo).filter(([k]) => name.test(k)).map(([, v]) => v);
+    await expect.poll(() => lengths(/^::view-transition-group\(setup-row-/)).toEqual(Array(7).fill(240));
+    expect((await moved(page)).marked).toEqual(["lines"]);
+    expect(await lengths(/^::view-transition-group\(setup-(rows|subject-.+|avatar-.+)\)$/)).toHaveLength(15);
     await expect.poll(() => settled(page)).toBe(0);
     expect(await heightOf()).toBeGreaterThan(before);
 
+    // the reader leaves, then comes back
     await record(page);
     await page.getByTestId("first-run-layout-list").click();
-    await expect.poll(() => moved(page)).toEqual({ marked: ["layout"], pseudo: true });
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-old(setup-reader)"]).toBe(240);
     await expect.poll(() => settled(page)).toBe(0);
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await record(page);
     await page.getByTestId("first-run-layout-split").click();
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-new(setup-reader)"]).toBe(240);
     await expect.poll(() => settled(page)).toBe(0);
+    await expect(preview(page)).toHaveAttribute("data-layout", "split");
 
     // the Look step: the same picture, repainted (each choice remounted it, fading in from transparent: the flash)
     await page.getByTestId("first-run-continue").click();
@@ -573,19 +589,25 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     const features = page.getByTestId("first-run-pro-features").getByRole("radio");
     await record(page);
     await features.nth(2).click();
-    await expect.poll(() => moved(page)).toEqual({ marked: ["pro"], pseudo: true });
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-new(root)"]).toBe(240);
+    expect((await moved(page)).marked).toEqual(["pro"]);
     await expect.poll(() => settled(page)).toBe(0);
     await expect(features.nth(2)).toHaveAttribute("aria-checked", "true");
+    // the example shown is the one picked
+    await expect(page.getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", (await features.nth(2).getAttribute("data-testid"))!.replace("first-run-pro-", ""));
   });
 
   test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
     await open(page);
+    const rows = preview(page).getByTestId("thread-row");
+    const before = await rows.first().evaluate((el) => el.getBoundingClientRect().height);
     await record(page);
     await page.getByTestId("first-run-preview-2").click();
+    await expect.poll(() => rows.first().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(before);
     await page.getByTestId("first-run-layout-list").click();
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await page.waitForTimeout(300);
-    expect(await moved(page)).toEqual({ marked: [], pseudo: false });
+    expect(await moved(page)).toEqual({ marked: [], pseudo: {} });
   });
 });

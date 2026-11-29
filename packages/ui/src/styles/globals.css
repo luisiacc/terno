@@ -439,13 +439,17 @@
   object-fit: none;
   object-position: left top;
 }
-/* a layout change's rows: the old shape is mostly gone before the new one comes (cross-fading them doubled every word),
-   the two overlapping only faintly so the list is never empty; the list's card and header resize under them, solid */
+/* the lines' rows, avatars and subjects nest in the rows' own group, clipped to the list as the list clips them */
+[data-setup-scope]::view-transition-group-children(.setup-clip) {
+  overflow: clip;
+}
+/* a layout change's rows: the old shape fades evenly and is gone at 45%, the new one comes from 25% (cross-fading them
+   whole doubled every word; an ease-out old one was all but gone before the new one started, a blank list) */
 [data-setup-scope]::view-transition-old(.setup-through) {
-  animation: setup-fade-out calc(var(--motion-setup) * 0.4) var(--motion-ease) both;
+  animation: setup-fade-out calc(var(--motion-setup) * 0.45) linear both;
 }
 [data-setup-scope]::view-transition-new(.setup-through) {
-  animation: setup-fade-in calc(var(--motion-setup) * 0.7) var(--motion-ease) calc(var(--motion-setup) * 0.3) both;
+  animation: setup-fade-in calc(var(--motion-setup) * 0.75) var(--motion-ease) calc(var(--motion-setup) * 0.25) both;
 }
 @keyframes setup-fade-out {
   to {
@@ -486,10 +490,10 @@
     transform: translateX(32px);
   }
 }
-/* Pro's examples: the old one is mostly gone before the new one fades in, rising 6 px (two whole examples cross-fading
-   doubled their words) */
+/* Pro's examples: the same fade-through as the rows (the old one gone at 45%, the new one from 25%), the new one rising
+   6 px (two whole examples cross-fading doubled their words) */
 [data-setup-scope][data-setup-move="pro"]::view-transition-old(root) {
-  animation: setup-fade-out calc(var(--motion-setup) * 0.35) var(--motion-ease) both;
+  animation: setup-fade-out calc(var(--motion-setup) * 0.45) linear both;
   opacity: 1;
 }
 [data-setup-scope][data-setup-move="pro"]::view-transition-new(root) {
