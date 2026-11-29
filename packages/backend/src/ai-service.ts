@@ -445,7 +445,8 @@ export class AiService {
       },
       now: () => this.b.now(),
     };
-    const config = relayConfig({ upstream, baseURL: `${origin}${RELAY_PATHS[upstream]}`, model: route.model, access, fetch: this.b.net.fetchFor("ai", { providerLocality: "cloud" }) });
+    // plan 305: the job, so Terno's totals say what each feature costs (the client is per job already)
+    const config = relayConfig({ upstream, baseURL: `${origin}${RELAY_PATHS[upstream]}`, model: route.model, access, feature: task, fetch: this.b.net.fetchFor("ai", { providerLocality: "cloud" }) });
     ai = this.factory(config, {
       wrapTransport: (transport) => revocable(this.managedLimiter.wrap(transport, { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
     });

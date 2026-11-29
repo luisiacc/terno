@@ -1,3 +1,4 @@
+import { RELAY_FEATURE_HEADER } from "@terno/cloud-protocol";
 import { L, localeTag } from "@terno/i18n";
 import { AiError, type ProviderConfig } from "./types";
 
@@ -70,9 +71,11 @@ async function relayError(res: Response): Promise<{ error?: unknown; until?: unk
  * `x-api-key`, Bearer for OpenAI and JEV), nothing while the guard's pause lasts, and the relay's own answers read
  * first: `ai_guard` (the month's guard reached) pauses Terno AI until its date; `ai_busy` (no room for this request
  * yet) waits a moment and tries again, twice at most; `too_large` (no room for it ever) and `already_processed` (a
- * retried request the relay already took) fail this request alone; a refused credential is replaced once.
+ * retried request the relay already took) fail this request alone; a refused credential is replaced once. Plan 305:
+ * `feature` (the app's job) goes in its own header, for Terno's totals of what each feature costs; nothing else of the
+ * request is described.
  */
-export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: typeof fetch): typeof fetch {
+export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: typeof fetch, feature?: string): typeof fetch {
   const send = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, token: string) => {
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
@@ -80,6 +83,7 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
     headers.delete("x-api-key");
     if (upstream === "anthropic") headers.set("x-api-key", token);
     else headers.set("authorization", `Bearer ${token}`);
+    if (feature) headers.set(RELAY_FEATURE_HEADER, feature);
     return base(input, { ...init, headers });
   };
   const credential = async (signal: AbortSignal | undefined, rejected?: string): Promise<string> => {
@@ -144,7 +148,7 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
  * fetch over the network policy's. The SDK's own retries stay off: a refused credential is retried here, once, and the
  * guard never is.
  */
-export function relayConfig(o: { upstream: RelayUpstream; baseURL: string; model: string; access: RelayAccess; fetch: typeof fetch; browserOrigin?: string }): ProviderConfig {
+export function relayConfig(o: { upstream: RelayUpstream; baseURL: string; model: string; access: RelayAccess; fetch: typeof fetch; feature?: string; browserOrigin?: string }): ProviderConfig {
   return {
     id: o.upstream,
     // the relay passes OpenAI's own request fields through: prompt caching's breakpoints go as to OpenAI (plan 291)
@@ -152,7 +156,7 @@ export function relayConfig(o: { upstream: RelayUpstream; baseURL: string; model
     model: o.model,
     baseURL: o.baseURL,
     apiKey: PLACEHOLDER_KEY,
-    fetch: relayFetch(o.access, o.upstream, o.fetch),
+    fetch: relayFetch(o.access, o.upstream, o.fetch, o.feature),
     ...(o.browserOrigin !== undefined ? { browserOrigin: o.browserOrigin } : {}),
     timeoutMs: 30_000,
     maxRetries: 0,

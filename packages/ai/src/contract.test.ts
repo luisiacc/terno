@@ -337,6 +337,8 @@ describeProviderContract({
     expect(req.url).toBe("/v1/ai/anthropic/v1/messages?beta=true");
     expect(req.headers["x-api-key"]).toBe(RELAY_CREDENTIAL);
     expect(req.headers.authorization).toBeUndefined();
+    // plan 305: no feature given, no feature header
+    expect(req.headers["x-terno-feature"]).toBeUndefined();
     expect(req.body.model).toBe("claude-opus-5-5");
   },
 });
@@ -350,6 +352,18 @@ describeProviderContract({
     openaiAuth(RELAY_CREDENTIAL)(req);
     expect(req.headers["x-api-key"]).toBeUndefined();
     expect(req.body.model).toBe("gpt-6-luna");
+  },
+});
+
+// plan 305: the job the request is for, in its own header, beside the credential
+describeProviderContract({
+  name: "openai, through Terno's relay, for a feature",
+  dialect: openaiDialect("/v1/ai/openai/v1/chat/completions"),
+  config: (url) => ({ id: "openai", baseURL: `${url}/v1/ai/openai/v1`, apiKey: "terno-relay", model: "gpt-6-luna" }),
+  fetch: relayFetch(fakeAccess().access, "openai", fetch, "summary"),
+  checkRequest: (req) => {
+    openaiAuth(RELAY_CREDENTIAL)(req);
+    expect(req.headers["x-terno-feature"]).toBe("summary");
   },
 });
 
