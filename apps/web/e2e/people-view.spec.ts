@@ -79,6 +79,9 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("people-heading").first()).toContainText("Longest waiting first");
     await expect(row(page, "Ana Ruiz").first()).toContainText("Owes you a reply · The signed contract");
     await expect(row(page, "Ana Ruiz").first().getByTestId("person-row-when")).toHaveText("6 daysOpen for 6 days");
+    // rows never touch: a lit row and the one under it keep the lists' gap (two pixels, each inset one)
+    const [a, b] = await page.getByTestId("person-row").evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect()));
+    expect(b!.top - a!.bottom).toBe(2);
   });
 
   await scenario("the search finds people by a name's start and by domain, marks what matched, and Esc clears it", async () => {
@@ -110,6 +113,8 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(items(page).nth(1)).toContainText("Phase 2 scope");
     await expect(items(page).nth(1)).toContainText("Waiting on you");
     await expect(page.getByTestId("person-conversation").filter({ hasText: "Phase 2 scope" })).toBeVisible();
+    const [i, j] = await items(page).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+    expect(j!.top - i!.bottom).toBe(2);
     await axeBothModes(page, '[data-testid="people"]', '[data-testid="person-page"]');
   });
 

@@ -104,6 +104,8 @@ function Loading() {
 
 /** a page draws this many open items, then this many more each time it's asked */
 const ITEMS_STEP = 30;
+/** two pixels between lines, as the lists' rows have (each inset a pixel): two lit lines never touch */
+const ROWS_GAP = "flex flex-col gap-0.5";
 
 function Body({ page }: { page: Page }) {
   const accounts = useApp((s) => s.accounts);
@@ -158,7 +160,7 @@ function Body({ page }: { page: Page }) {
         </h2>
         {page.items.length ? (
           <>
-            <ul data-testid="person-items" className="-mx-3">
+            <ul data-testid="person-items" className={cn("-mx-3", ROWS_GAP)}>
               {now.slice(0, shown).map((item) => (
                 <PersonItemLine key={personItemId(item)} item={item} morphName={morphName("i", personItemId(item))} />
               ))}
@@ -175,7 +177,7 @@ function Body({ page }: { page: Page }) {
                   {t("people.laterGroup")}
                   <span className="tabular">{formatNumber(later.length)}</span>
                 </h3>
-                <ul data-testid="person-later-items" className="-mx-3">
+                <ul data-testid="person-later-items" className={cn("-mx-3", ROWS_GAP)}>
                   {later.slice(0, laterShown).map((item) => (
                     <PersonItemLine key={personItemId(item)} item={item} morphName={morphName("i", personItemId(item))} />
                   ))}
@@ -199,7 +201,7 @@ function Body({ page }: { page: Page }) {
           {t("people.recent")}
         </h2>
         {page.conversations.length ? (
-          <ul data-testid="person-conversations" className="-mx-3">
+          <ul data-testid="person-conversations" className={cn("-mx-3", ROWS_GAP)}>
             {page.conversations.map((c) => (
               <li key={c.id} className="group/conv relative rounded-lg hover:bg-row-hover">
                 <button type="button" data-testid="person-conversation" data-place={`conv:${c.id}`} onClick={() => openFromPerson(c.id)} className="block w-full min-w-0 rounded-lg px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">

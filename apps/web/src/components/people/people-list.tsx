@@ -63,6 +63,8 @@ export function People() {
 const WIDE = "mx-auto w-full max-w-[44rem]";
 /** the header's: its own padding outside the reading width, as the rows' scroller has (title, field and rows on one line) */
 const WIDE_HEADER = "mx-auto w-full max-w-[45rem] pr-2";
+/** a row inset a pixel above and below, as the thread list's and What matters' are: two lit rows never touch */
+const ROW_GAP = "py-px";
 
 function PeopleList({ wide }: { wide: boolean }) {
   const design = useDesign();
@@ -79,7 +81,7 @@ function PeopleList({ wide }: { wide: boolean }) {
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => (rows[i]!.kind === "heading" ? 44 : 60),
+    estimateSize: (i) => (rows[i]!.kind === "heading" ? 44 : 62),
     getItemKey: (i) => `${rows[i]!.kind}:${rows[i]!.id}`,
     overscan: 8,
     paddingEnd: 16,
@@ -272,7 +274,7 @@ function PeopleList({ wide }: { wide: boolean }) {
           {virtualizer.getVirtualItems().map((v) => {
             const row = rows[v.index]!;
             return (
-              <li key={v.key} ref={virtualizer.measureElement} data-index={v.index} aria-setsize={rows.length} aria-posinset={v.index + 1} className="absolute inset-x-0 top-0" style={{ transform: `translateY(${v.start}px)` }}>
+              <li key={v.key} ref={virtualizer.measureElement} data-index={v.index} aria-setsize={rows.length} aria-posinset={v.index + 1} className={cn("absolute inset-x-0 top-0", row.kind !== "heading" && ROW_GAP)} style={{ transform: `translateY(${v.start}px)` }}>
                 {row.kind === "heading" ? <Heading row={row} /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
               </li>
             );
