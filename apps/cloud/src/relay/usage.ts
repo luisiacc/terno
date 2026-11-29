@@ -46,6 +46,12 @@ export interface UsageMeter {
   push(chunk: Uint8Array): void;
   /** the verified usage once the stream said it all, else null */
   final(): TokenUsage | null;
+  /**
+   * A stream stopped before its end (review 2026-11-28, Fable #8): the input and cache tokens the provider reported at
+   * the start, with `maxOutput` for the output it may have written; null when the start said nothing (OpenAI reports
+   * only at the end), and the request settles at its maximum.
+   */
+  partial(maxOutput: number): TokenUsage | null;
 }
 
 /** a line longer than this isn't read for usage (the request then settles at its maximum) */
@@ -114,6 +120,10 @@ export function sseMeter(upstream: "anthropic" | "openai"): UsageMeter {
         pending = "";
       }
       return done;
+    },
+    partial(maxOutput) {
+      if (broken || !start) return null;
+      return { input: start.input, output: Math.max(start.output, maxOutput), cacheRead: start.cacheRead, cacheWrite: start.cacheWrite };
     },
   };
 }

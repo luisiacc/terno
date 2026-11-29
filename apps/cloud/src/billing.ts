@@ -137,8 +137,12 @@ function paidAtOf(checkout: CreemCheckout, now: number): number {
   return order && order.status === "paid" ? Math.min(order.created_at, now) : now;
 }
 
-/** Reconciles a claim with Creem now and answers the claim as stored after it; Creem unreachable leaves it as it was. */
-export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow> {
+/**
+ * Reconciles a claim with Creem now and answers the claim as stored after it. Creem unreachable leaves it as it was; with
+ * `strict` (what the app acts on: its status, its redemption) that's a 502 `upstream` rather than the stored "pending"
+ * presented as Creem's answer (review 2026-11-28 #2: the app would otherwise open a second checkout for a paid one).
+ */
+export async function reconcileClaim(c: Ctx, claim: ClaimRow, o: { strict?: boolean } = {}): Promise<ClaimRow> {
   try {
     const statements = await claimPayment(c, claim);
     if (statements.length) await c.env.DB.batch(statements);
@@ -146,23 +150,44 @@ export async function reconcileClaim(c: Ctx, claim: ClaimRow): Promise<ClaimRow>
   } catch (error) {
     if (!(error instanceof CreemError)) throw error;
     c.notes.push("creem_failed");
+    if (o.strict) throw new Refusal("upstream", 502);
     return claim;
   }
 }
 
-/** Re-reads from Creem the subscriptions last synced before `maxAgeMs` ago (renewals arrive this way without webhooks). */
+/** Creem's statuses a subscription doesn't come back from: never asked about again (review 2026-11-28, Fable #3) */
+const FINAL = new Set(["canceled", "expired"]);
+/** a subscription Creem just failed on is asked again after this, not on every request (per isolate, best effort) */
+const RETRY_AFTER_FAILURE_MS = 60_000;
+const failedUntil = new Map<string, number>();
+
+/** Whether a row should be read again from Creem: Creem's own, older than `maxAgeMs`, able to change, not just failed. */
+export function needsResync(row: SubscriptionRow, now: number, maxAgeMs: number): boolean {
+  if (row.source !== "creem" || row.revoked !== null || FINAL.has(row.status)) return false;
+  return now - row.synced_at >= maxAgeMs && (failedUntil.get(row.id) ?? 0) <= now;
+}
+
+/**
+ * Re-reads from Creem the subscriptions that need it (renewals arrive this way without webhooks), in parallel: a slow
+ * Creem costs one wait, not one per row. A failure is noted and retried a minute later.
+ */
 export async function resyncStale(c: Ctx, rows: readonly SubscriptionRow[], maxAgeMs: number): Promise<void> {
-  for (const row of rows) {
-    // plan 301: a grant isn't Creem's
-    if (row.source !== "creem" || c.now - row.synced_at < maxAgeMs) continue;
-    try {
-      const sub = await fetchSubscription(c, row.id);
-      if (sub) await c.env.DB.batch(writeSubscription(c, sub, null));
-    } catch (error) {
-      if (!(error instanceof CreemError)) throw error;
-      c.notes.push("creem_failed");
-    }
-  }
+  if (failedUntil.size > 1_000) failedUntil.clear();
+  await Promise.all(
+    rows
+      .filter((row) => needsResync(row, c.now, maxAgeMs))
+      .map(async (row) => {
+        try {
+          const sub = await fetchSubscription(c, row.id);
+          if (sub) await c.env.DB.batch(writeSubscription(c, sub, null));
+          failedUntil.delete(row.id);
+        } catch (error) {
+          if (!(error instanceof CreemError)) throw error;
+          c.notes.push("creem_failed");
+          failedUntil.set(row.id, Date.now() + RETRY_AFTER_FAILURE_MS);
+        }
+      }),
+  );
 }
 
 const envelope = z.object({ id: z.string().min(1).max(128), eventType: z.string().min(1).max(64), object: z.record(z.string(), z.unknown()) });
@@ -196,11 +221,14 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
     const claim = checkoutId ? await claimBy(c, "checkout_id", checkoutId) : null;
     const subId = refOf(object.subscription) ?? claim?.subscription_id ?? null;
     const statements: D1PreparedStatement[] = [];
-    if (subId) {
-      const sub = await fetchSubscription(c, subId);
-      if (sub) statements.push(...writeSubscription(c, sub, claim?.id ?? null));
-      statements.push(db.prepare("UPDATE subscriptions SET revoked = ?1, eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(type === "refund.created" ? "refund" : "dispute", subId));
-    }
+    const sub = subId ? await fetchSubscription(c, subId) : null;
+    if (sub) statements.push(...writeSubscription(c, sub, claim?.id ?? null));
+    // review 2026-11-28 #3: a refund ends Pro only when Creem says the payment was refunded in full (a partial refund
+    // leaves its last transaction "partiallyRefunded", and Pro stays); writeSubscription has applied that already. A
+    // dispute (a chargeback) ends it outright, whatever the subscription says yet.
+    const ends = type === "dispute.created" || (sub !== null && revocationOf(sub) !== null);
+    if (!ends) return statements;
+    if (subId && type === "dispute.created") statements.push(db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, 'dispute'), eligible_until = 0 WHERE id = ? AND source = 'creem'").bind(subId));
     // before redemption the purchase is gone with the money
     statements.push(
       db

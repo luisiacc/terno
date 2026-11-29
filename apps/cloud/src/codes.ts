@@ -35,8 +35,12 @@ export async function sendCode(c: Ctx): Promise<Response> {
   const code = sixDigits();
   const id = randomId("chl");
   const expiresAt = c.now + CODE_TTL_MS;
-  // stored only within the limits, in one statement, so parallel sends can't slip past them
-  const withinLimits = `(SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4) < ?5
+  // stored only within the limits, in one statement, so parallel sends can't slip past them. Review 2026-11-28 (Fable
+  // #10): an install that has signed in as this address before isn't held by the address's hourly limit (a stranger's
+  // install could otherwise use it up and lock its owner out); it keeps the same limit for itself
+  const withinLimits = `((SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4) < ?5
+      OR (EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE a.email = ?1 AND s.install_id = ?2)
+        AND (SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND install_id = ?2 AND created_at > ?3 - ?4) < ?5))
     AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?2 AND created_at > ?3 - ?6) < ?7`;
   const limits = [email, installId, c.now, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY] as const;
   const made = await db
@@ -84,18 +88,25 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   const counted = await db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND used_at IS NULL RETURNING attempts").bind(challenge.id, CODE_TRIES).first();
   if (!counted) throw new Refusal("too_many_tries", 429);
   if (!sameText(challenge.code_hash, await codeHash(c, installId, email, code))) throw new Refusal("code_invalid", 400);
-  const used = await db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(c.now, challenge.id).run();
-  if (used.meta.changes !== 1) throw new Refusal("code_invalid", 400);
-
-  await db.prepare("INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING").bind(randomId("acct"), email, c.now).run();
-  const account = await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
-  if (!account) throw new Error("account missing after insert");
+  // review 2026-11-28 #9: the code's use, the account and the session in one transaction, so a failure between them
+  // never spends a right code without a session (a retry of the same code then works)
   const session = randomToken();
-  await db
-    .prepare("INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(await sha256(session), account.id, installId, c.now, c.now, c.now + SESSION_TTL_MS)
-    .run();
-  return json({ session, accountId: account.id, email } satisfies SessionResponse);
+  const [used, , made] = await db.batch([
+    db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(c.now, challenge.id),
+    db.prepare("INSERT INTO accounts (id, email, created_at) SELECT ?1, ?2, ?3 WHERE changes() = 1 ON CONFLICT(email) DO NOTHING").bind(randomId("acct"), email, c.now),
+    db
+      .prepare(
+        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
+         SELECT ?1, a.id, ?2, ?3, ?3, ?4 FROM accounts a
+         WHERE a.email = ?5 AND EXISTS (SELECT 1 FROM email_challenges WHERE id = ?6 AND used_at = ?3)
+         RETURNING account_id`,
+      )
+      .bind(await sha256(session), installId, c.now, c.now + SESSION_TTL_MS, email, challenge.id),
+  ]);
+  if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
+  const accountId = (made?.results[0] as { account_id?: string } | undefined)?.account_id;
+  if (!accountId) throw new Error("session missing after sign-in");
+  return json({ session, accountId, email } satisfies SessionResponse);
 }
 
 /** `POST /v1/auth/signout` (session): this session ends, and the AI credentials it issued with it. */

@@ -31,6 +31,8 @@ export async function createInstall(c: Ctx): Promise<Response> {
 export async function checkout(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const db = c.env.DB;
+  // review 2026-11-28 #10: every checkout request counts, a reused one too (it asks Creem and rotates the proof)
+  await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
   const recent = await db
     .prepare("SELECT * FROM claims WHERE install_id = ? AND status = 'pending' AND created_at > ? AND checkout_url IS NOT NULL ORDER BY created_at DESC LIMIT 1")
     .bind(installId, c.now - CLAIM_REUSE_MS)
@@ -43,7 +45,6 @@ export async function checkout(c: Ctx): Promise<Response> {
       return json({ claimId: recent.id, claimSecret, checkoutUrl: recent.checkout_url! } satisfies CheckoutResponse);
     }
   }
-  await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
   const claimId = randomId("clm");
   const claimSecret = randomToken();
   await db
@@ -85,7 +86,7 @@ export async function claimStatus(c: Ctx): Promise<Response> {
   const claim = await provenClaim(c);
   if (claim.install_id !== installId) throw new Refusal("not_found", 404);
   let now = claim;
-  if (claim.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) now = await reconcileClaim(c, claim);
+  if (claim.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) now = await reconcileClaim(c, claim, { strict: true });
   else if (claim.status === "paid" && claim.subscription_id) {
     const sub = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
     if (sub) await resyncStale(c, [sub], PAID_RESYNC_MS);
@@ -125,7 +126,7 @@ export async function redeem(c: Ctx): Promise<Response> {
   const db = c.env.DB;
   if (claim.install_id !== session.installId) throw new Refusal("claim_used", 409);
   if (claim.status === "redeemed" && claim.account_id !== session.accountId) throw new Refusal("claim_used", 409);
-  const now = claim.status === "pending" ? await reconcileClaim(c, claim) : claim;
+  const now = claim.status === "pending" ? await reconcileClaim(c, claim, { strict: true }) : claim;
   if (now.status === "pending") throw new Refusal("claim_not_paid", 409);
   if (now.status === "void" || (now.status === "paid" && c.now >= now.expires_at)) throw new Refusal("not_found", 404);
   if (now.status === "paid") {

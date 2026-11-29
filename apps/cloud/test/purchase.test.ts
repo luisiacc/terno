@@ -206,6 +206,8 @@ describe("plan 298: webhooks (revision 2)", () => {
     await recheck(p.claimId);
     expect((await status(ins, p)).body.state).toBe("paid");
     const refund = { id: "ref_1", object: "refund", checkout: { id: p.checkoutId }, subscription: { id: sub.id, product: sub.product, customer: sub.customer } };
+    // Creem shows the refund on the subscription's last payment, as it does for a full refund
+    h.creem.update(sub.id, { last_transaction: { ...sub.last_transaction!, status: "refunded" } });
     expect((await deliver(h, { id: "evt_refund_early", eventType: "refund.created", object: refund })).status).toBe(200);
     expect((await status(ins, p)).body.state).toBe("none");
     const { session } = await signIn(h, ins, "refunded@example.com");
@@ -216,13 +218,33 @@ describe("plan 298: webhooks (revision 2)", () => {
     for (const eventType of ["refund.created", "dispute.created"]) {
       const pro = await proAccount(h, `ended-${eventType}@example.com`);
       expect(await entitlement(pro.session)).not.toBeNull();
+      // a refund in full shows on the subscription's last payment; a dispute ends it whatever the subscription says yet
+      const last = h.creem.subscriptions.get(pro.subscriptionId)!.last_transaction!;
+      if (eventType === "refund.created") h.creem.update(pro.subscriptionId, { last_transaction: { ...last, status: "refunded" } });
       expect((await deliver(h, { id: `evt_${eventType}`, eventType, object: { id: "x_1", subscription: pro.subscriptionId } })).status).toBe(200);
       expect(await entitlement(pro.session)).toBeNull();
       expect((await h.post("/v1/ai/credential", {}, `Session ${pro.session}`)).status).toBe(403);
-      h.creem.update(pro.subscriptionId, { status: "active" });
+      h.creem.update(pro.subscriptionId, { status: "active", last_transaction: { ...last, status: "paid" } });
       await stale(pro.subscriptionId);
       expect(await entitlement(pro.session)).toBeNull();
     }
+  });
+
+  it("review 2026-11-28 #3: a partial refund keeps Pro, and keeps a paid purchase redeemable", async () => {
+    const pro = await proAccount(h, "partial-refund@example.com");
+    const last = h.creem.subscriptions.get(pro.subscriptionId)!.last_transaction!;
+    h.creem.update(pro.subscriptionId, { last_transaction: { ...last, status: "partiallyRefunded" } });
+    expect((await deliver(h, { id: "evt_partial", eventType: "refund.created", object: { id: "ref_p", subscription: pro.subscriptionId } })).status).toBe(200);
+    expect(await entitlement(pro.session)).not.toBeNull();
+    expect((await subRow(pro.subscriptionId))?.revoked).toBeNull();
+
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    const sub = h.creem.pay(p.checkoutId);
+    await recheck(p.claimId);
+    h.creem.update(sub.id, { last_transaction: { ...sub.last_transaction!, status: "partiallyRefunded" } });
+    expect((await deliver(h, { id: "evt_partial_2", eventType: "refund.created", object: { id: "ref_p2", checkout: { id: p.checkoutId }, subscription: { id: sub.id } } })).status).toBe(200);
+    expect((await status(ins, p)).body.state).toBe("paid");
   });
 });
 
@@ -380,6 +402,7 @@ describe("plan 298: Astra review", () => {
     const p = await buy(h, ins);
     const sub = h.creem.pay(p.checkoutId);
     const refund = { id: "ref_2", object: "refund", subscription: { id: sub.id } };
+    h.creem.update(sub.id, { last_transaction: { ...sub.last_transaction!, status: "refunded" } });
     expect((await deliver(h, { id: "evt_refund_first", eventType: "refund.created", object: refund })).status).toBe(200);
     expect((await claimRow(p.claimId))?.status).toBe("pending");
     await recheck(p.claimId);

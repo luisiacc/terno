@@ -1,4 +1,4 @@
-import { RELAY_MAX_OUTPUT_TOKENS, RELAY_MODELS, priceOf, type ModelPrice, type RelayUpstream } from "@terno/cloud-protocol";
+import { LONG_CONTEXT_TOKENS, RELAY_MAX_OUTPUT_TOKENS, RELAY_MODELS, priceOf, type ModelPrice, type RelayUpstream } from "@terno/cloud-protocol";
 import { z } from "zod";
 import { Refusal } from "../http";
 
@@ -94,6 +94,8 @@ export interface RelayRequest {
   body: string;
   /** the most this request can cost, in micro-dollars (revision 10) */
   maxMicros: number;
+  /** the most output it may ask for (a stopped stream is charged this much output: review 2026-11-28, Fable #8) */
+  maxOutput: number;
   /** Anthropic's beta features, validated */
   betas: string[];
 }
@@ -147,8 +149,11 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
     if (betas.some((b) => !ANTHROPIC_BETAS.includes(b))) throw new Refusal("bad_request", 400);
     const body = checked(anthropicBody, value);
     const price = modelPrice(upstream, body.model);
+    // a token is at least a byte: a body no larger than the threshold can't reach a model's long-context price
+    const longContext = LONG_CONTEXT_TOKENS[body.model];
+    if (longContext !== undefined && size > longContext) throw new Refusal("too_large", 413);
     const out = outputCap(body.max_tokens);
-    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(body), maxMicros: maxMicros(price, size, out), betas: [...new Set(betas)] };
+    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(body), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: [...new Set(betas)] };
   }
   if (upstream === "openai") {
     const body = checked(openaiBody, value);
@@ -160,10 +165,10 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
     if (!stream && body.stream_options) throw new Refusal("bad_request", 400);
     // usage arrives in the stream's last chunk only when asked for: the relay always asks, so it can settle
     const forwarded = stream ? { ...body, stream_options: { include_usage: true } } : body;
-    return { upstream, model: body.model, price, stream, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), betas: [] };
+    return { upstream, model: body.model, price, stream, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: [] };
   }
   const body = checked(jevBody, value);
   const price = modelPrice(upstream, body.model);
   // System One writes no text: its output is a choice per question
-  return { upstream, model: body.model, price, stream: false, body: JSON.stringify(body), maxMicros: maxMicros(price, size, 16), betas: [] };
+  return { upstream, model: body.model, price, stream: false, body: JSON.stringify(body), maxMicros: maxMicros(price, size, 16), maxOutput: 16, betas: [] };
 }

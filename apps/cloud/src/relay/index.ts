@@ -4,7 +4,7 @@ import { sha256 } from "../crypto";
 import type { Env } from "../env";
 import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
-import { resyncStale, type SubscriptionRow } from "../billing";
+import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
 import { reportError } from "../report";
@@ -59,12 +59,15 @@ async function access(c: Ctx, token: string): Promise<{ accountId: string; subs:
  * a stale row of an account that is Pro is read again after the answer has started, never before it.
  */
 async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
-  const isStale = (row: SubscriptionRow) => row.source === "creem" && c.now - row.synced_at >= RESYNC_MS;
+  const isStale = (row: SubscriptionRow) => needsResync(row, c.now, RESYNC_MS);
   const best = choosePro(subs, c.now);
   if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
   const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
   return fresh && { pro: fresh, resync: false };
 }
+
+/** when a period is over and no renewal is known yet, the app asks again this soon (review 2026-11-28, Astra #5) */
+const RENEWAL_RETRY_MS = 15 * 60_000;
 
 /** an SDK's own retry key, reused as the ledger's request id so a retry finds its row */
 function requestIdOf(req: Request): string {
@@ -99,19 +102,35 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // gone before anything was asked of it: nothing reserved, nothing charged (Codex review #3)
   if (c.req.signal.aborted) throw new Refusal("bad_request", 400);
   // revision 10: Creem's billing period, from the subscription's own dates (a grant's: the month, plan 301)
-  const budget = budgetOf(pro, c.now);
-  const slot = await reserve(db, {
-    accountId,
-    period: budget.period,
-    requestId: requestIdOf(c.req),
-    upstream,
-    model: request.model,
-    micros: request.maxMicros,
-    subscriptionId: pro.sub.id,
-    periodEnd: budget.end,
-    guardMicros: AI_GUARD_MICROS,
-    now: c.now,
-  });
+  const requestId = requestIdOf(c.req);
+  const reserveIn = (p: ProNow) => {
+    const budget = budgetOf(p, c.now);
+    return reserve(db, {
+      accountId,
+      period: budget.period,
+      requestId,
+      upstream,
+      model: request.model,
+      micros: request.maxMicros,
+      subscriptionId: p.sub.id,
+      // a period already over (a renewal not heard of yet): the pause it implies is short, never a date in the past
+      periodEnd: budget.end > c.now ? budget.end : c.now + RENEWAL_RETRY_MS,
+      guardMicros: AI_GUARD_MICROS,
+      now: c.now,
+    });
+  };
+  let slot: Slot;
+  try {
+    slot = await reserveIn(pro);
+  } catch (error) {
+    // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
+    // on: a renewal not heard of yet. Creem is asked (bounded), and the request tries once more in the new period.
+    const ended = budgetOf(pro, c.now).end <= c.now;
+    if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
+    const renewed = await proFor(c, accountId);
+    if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
+    slot = await reserveIn(renewed);
+  }
   const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
   // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
@@ -210,7 +229,7 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
         try {
           chunk = await reader.read();
         } catch (error) {
-          await finish(upstreamAbort.signal.aborted ? meter.final() : null);
+          await finish(upstreamAbort.signal.aborted ? (meter.final() ?? meter.partial(request.maxOutput)) : null);
           controller.error(error);
           return;
         }
@@ -226,7 +245,7 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
         // the app went away: stop the provider too, and settle with what was verified, else the maximum
         gone();
         reader.cancel().catch(() => {});
-        const done = finish(meter.final());
+        const done = finish(meter.final() ?? meter.partial(request.maxOutput));
         c.exec.waitUntil(done);
         await done;
       },

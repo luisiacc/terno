@@ -254,7 +254,7 @@ describe("plan 298: settling (revision 11)", () => {
     expect((await ledger(account.accountId)).map((r) => [r.state, r.settled_micros])).toEqual([["settled", maxMicros(priceOf("gpt-6-luna")!, bytes(body), 1000)]]);
   });
 
-  it("a client that goes away stops the provider and settles at the maximum when usage wasn't verified", async () => {
+  it("a client that goes away stops the provider and settles from what the stream's start reported, with its full output allowance (review 2026-11-28, Fable #8)", async () => {
     const account = await proAccount(h, "gone@example.com");
     // the provider keeps the answer coming (Anthropic's pings) until it's told to stop
     let stopped = false;
@@ -283,9 +283,13 @@ describe("plan 298: settling (revision 11)", () => {
     stopped = true;
     // settled while the provider was still answering (it would run 10 s)
     expect(Date.now() - t0).toBeLessThan(5_000);
-    expect((await ledger(account.accountId)).map((r) => [r.state, r.settled_micros])).toEqual([["settled", maxMicros(priceOf("claude-sonnet-5-5")!, bytes(body), 1000)]]);
+    // message_start said 1000 in, 100 cache reads, 50 writes; output is charged at the request's whole allowance (1000)
+    const charged = usageMicros(priceOf("claude-sonnet-5-5")!, { input: 1000, output: 1000, cacheRead: 100, cacheWrite: 50 });
+    expect(charged).toBeLessThan(maxMicros(priceOf("claude-sonnet-5-5")!, bytes(body), 1000));
+    expect((await ledger(account.accountId)).map((r) => [r.state, r.settled_micros])).toEqual([["settled", charged]]);
     const settledLine = h.logs.map((l) => JSON.parse(l) as { route: string; notes?: string[] }).filter((l) => l.route === "POST /v1/ai/anthropic").pop();
-    expect(settledLine?.notes).toEqual(expect.arrayContaining(["client_gone", "usage_missing"]));
+    // the start's usage was there, so it isn't missing
+    expect(settledLine?.notes).toEqual(["client_gone"]);
   });
 
   it("a request id already answered is never dispatched again (already_processed); one released before dispatch may go out", async () => {
@@ -341,19 +345,19 @@ describe("plan 298: the $50 guard (revision 10)", () => {
     const results = await Promise.all(Array.from({ length: 8 }, () => asAnthropic(account, body)));
     const answers = await Promise.all(results.map(async (r) => [r.status, (await r.json()) as { error?: string }] as const));
     expect(answers.filter(([s]) => s === 200)).toHaveLength(2);
-    // the month isn't spent: the rest are told to wait for what's in flight, or that they can't fit
-    for (const [, json] of answers.filter(([s]) => s !== 200)) expect(["ai_busy", "too_large"]).toContain(json.error);
+    // the month isn't spent: the rest are told to wait for what's in flight, or that the month has no room for them
+    for (const [, json] of answers.filter(([s]) => s !== 200)) expect(["ai_busy", "ai_guard"]).toContain(json.error);
     const spent = (await ledger(account.accountId)).reduce((n, r) => n + r.settled_micros + r.reserved_micros, 0);
     expect(spent).toBeLessThanOrEqual(AI_GUARD_MICROS);
   });
 
-  it("Astra 11: ai_guard only once settled spend reaches the guard; too_large when this request alone can't fit; ai_busy when only what's in flight is in the way", async () => {
+  it("Astra 11 and review 2026-11-28 Fable #6: ai_guard when the period has no room for the request; too_large only when it couldn't fit even an empty period; ai_busy when only what's in flight is in the way", async () => {
     h.setUpstream(() => Response.json({ content: [] }));
     const spentOut = await guarded("guard-spent@example.com", AI_GUARD_MICROS);
     expect(await (await asAnthropic(spentOut.account, body)).json()).toEqual({ error: "ai_guard", until: spentOut.periodEnd });
+    // the last few cents: an ordinary request is told the month's AI is used up, not that its text is too long
     const nearly = await guarded("guard-nearly@example.com", AI_GUARD_MICROS - Math.floor(each() / 2));
-    const big = await asAnthropic(nearly.account, body);
-    expect([big.status, await big.json()]).toEqual([400, { error: "too_large" }]);
+    expect(await (await asAnthropic(nearly.account, body)).json()).toEqual({ error: "ai_guard", until: nearly.periodEnd });
     const busy = await guarded("guard-busy@example.com", AI_GUARD_MICROS - 2 * each(), each() + 1);
     const res = await asAnthropic(busy.account, body);
     const json = (await res.json()) as { error: string; until: number };
