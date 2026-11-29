@@ -305,7 +305,7 @@ describe("plan 310: a filing's pill", () => {
     expect(el.querySelector("[data-testid=row-marks]")!.className).toContain("@container/marks");
     await unmount();
     ({ el } = await row({ compact: true, filed }));
-    expect(el.querySelector("[data-category-pill]")!.className).toContain("@max-[30rem]/rows:[&>span:first-child]:hidden");
+    expect(el.querySelector("[data-category-pill]")!.className).toContain("@max-[24rem]/rows:[&>span:first-child]:hidden");
   });
 
   it("another category's filing leaves this dot a dot; a wide row draws none", async () => {

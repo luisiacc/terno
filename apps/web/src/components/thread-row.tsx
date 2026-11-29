@@ -352,7 +352,7 @@ const SENDER_COLUMN = "flex w-[clamp(5rem,24cqw,11rem)] min-w-0 shrink items-cen
 
 /** Plan 310: where a filing's pill has no room for its name, it shows as the plain dot (no edge, no name) */
 const NO_NAME_NARROW_MARKS = "@max-[6rem]/marks:border-transparent @max-[6rem]/marks:[&>span:first-child]:hidden";
-const NO_NAME_NARROW_LIST = "@max-[30rem]/rows:border-transparent @max-[30rem]/rows:[&>span:first-child]:hidden";
+const NO_NAME_NARROW_LIST = "[&>span:first-child]:max-w-20 @max-[24rem]/rows:border-transparent @max-[24rem]/rows:[&>span:first-child]:hidden";
 
 /** On the Inbox's top and in its own list, the date a row shows is when it's owed. */
 function RowDate({ thread, reminderTop, fallback, className, title }: { thread: ThreadSummary; reminderTop?: boolean; fallback: string; className: string; title?: string }) {
@@ -411,7 +411,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   const dots = cats.map((c, i) =>
     // plan 310: a filing's moment, said in the row's sentence and the snackbar already. Only as the first mark: its room is
     // taken on its left, where another dot would move (Codex review). Too little room for a name and it stays the dot: a
-    // three-line row's marks narrower than 6rem, a compact row in a list narrower than 30rem
+    // three-line row's marks narrower than 6rem, a compact row in a list narrower than 24rem (5rem of name at most)
     filed?.categoryId === c.id && i === 0 && !wide ? (
       <CategoryPill key={c.id} aria-hidden data-cat-dot={c.id} data-filed={filed.phase} color={c.color as CategoryColor} title={c.name} className={line ? NO_NAME_NARROW_LIST : NO_NAME_NARROW_MARKS}>
         {c.name}
