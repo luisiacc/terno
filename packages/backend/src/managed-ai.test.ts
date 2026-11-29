@@ -318,7 +318,7 @@ describe("the guard's pause (ai_guard)", () => {
     t.pro.set({ pro: true, consent: true, origin: stub.url });
     const summaries = vi.spyOn(t.backend.summaries, "settingsChanged");
     const error = await t.backend.aiService.generateFilter("archive uber", "renderer").catch((e: unknown) => e);
-    expect(error).toMatchObject({ details: { aiErrorKind: "paused" }, message: expect.stringContaining("Terno AI is paused for this account until") });
+    expect(error).toMatchObject({ details: { aiErrorKind: "paused" }, message: expect.stringContaining("are paused until") });
     expect(stub.requests).toHaveLength(1);
     expect(t.pro.pausedUntil()).toBe(until);
     expect((await t.settingsAi()).managed).toEqual({ state: "paused", pausedUntil: until });

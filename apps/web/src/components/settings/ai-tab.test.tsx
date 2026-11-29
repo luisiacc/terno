@@ -206,7 +206,7 @@ describe("Settings → AI under Pro (plan 298)", () => {
     const s = settings({ managed: { state: "paused", pausedUntil: until } });
     useApp.setState({ devAi: null, settings: s } as never);
     const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
-    expect($(host, "ai-managed-paused")!.textContent).toBe("Terno AI is paused for this account until December 12. Your mail is fine; AI features resume then.");
+    expect($(host, "ai-managed-paused")!.textContent).toBe("You’ve used all of this month’s Terno AI. What matters, follow-ups, summaries, Reply ready and the other AI features are paused until December 12, when it renews. Your mail is fine.");
     for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
   });
 

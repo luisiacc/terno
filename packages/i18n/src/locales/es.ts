@@ -3203,7 +3203,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.ai.serverUrlMissing": "Indica la URL del servidor en Ajustes → IA.",
   "errors.ai.devSwitchOff": "La IA de Pro del modo desarrollador está desactivada. Actívala en Ajustes → Modo desarrollador.",
   "errors.ai.devKeyFromEnv": "La IA de Pro del modo desarrollador usa las claves del entorno. Desactívala para guardar una clave aquí.",
-  "errors.ai.managed.paused": "Terno AI está en pausa para esta cuenta hasta el {date}. Tu correo está bien; las funciones de IA vuelven entonces.",
+  "errors.ai.managed.paused": "Has usado todo el Terno AI de este mes. Lo importante, los seguimientos, los resúmenes, Respuesta lista y las demás funciones de IA están en pausa hasta el {date}, cuando se renueva. Tu correo está bien.",
   "errors.ai.managed.refused": "Terno AI no pudo confirmar tu Pro. Revisa tu plan en Ajustes → Mi cuenta.",
   "errors.ai.managed.unreachable": "No se pudo conectar con Terno AI. Revisa tu conexión; las funciones de IA lo vuelven a intentar solas.",
   "errors.ai.managed.signIn": "Vuelve a iniciar sesión en tu cuenta de Terno en Ajustes → Mi cuenta para usar Terno AI.",
