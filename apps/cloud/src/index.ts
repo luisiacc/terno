@@ -50,6 +50,9 @@ export default {
     try {
       // plan 301: with the admin off, its paths don't exist, whatever else is wrong
       if (adminPath && !adminEnabled(env)) throw new Refusal("not_found", 404);
+      // plan 302 review #1: a local admin on a deployed environment's data serves the admin and nothing else, so the
+      // app's own routes (sign-in, checkout, the relay) never run here against that environment's database
+      if (env.ADMIN_TARGET && !adminPath) throw new Refusal("not_found", 404);
       // plan 302: staging answers only at its own address (never a workers.dev or preview URL)
       if (env.ENVIRONMENT === "staging" && url.origin !== env.PUBLIC_ORIGIN) throw new Refusal("not_found", 404);
       if (configProblem(env)) {

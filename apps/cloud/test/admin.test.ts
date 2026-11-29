@@ -340,8 +340,13 @@ describe("plan 302: the admin on a deployed environment's data", () => {
       expect(page).toContain("Staging's data");
       expect(page).toContain("<title>Overview · Terno Pro admin · Staging</title>");
       expect(page).not.toContain("Local · Creem test mode");
-      // and a sign-in page before the cookie, too
-      expect(await (await remote.fetch("/admin")).text()).toContain("Staging's data");
+      // and a sign-in page before the cookie, too, naming the command that opens it again (review #6)
+      const signedOut = await (await remote.fetch("/admin")).text();
+      expect(signedOut).toContain("Staging's data");
+      expect(signedOut).toContain("pnpm admin:staging");
+      // review #1: nothing but the admin runs against that environment's data
+      for (const path of ["/v1/installs", "/v1/auth/code", "/v1/checkout", "/v1/ai/anthropic/v1/messages"]) expect((await remote.post(path, {})).status, path).toBe(404);
+      expect((await remote.fetch("/")).status).toBe(404);
     } finally {
       await remote.dispose();
     }

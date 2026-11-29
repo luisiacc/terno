@@ -21,17 +21,18 @@ const htmlResponse = (c: Ctx, content: PageContent, status = 200) => new Respons
 const redirect = (to: string, extra: Record<string, string> = {}) => new Response(null, { status: 303, headers: { location: to, "cache-control": "no-store", ...extra } });
 const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
-const SIGN_IN_AGAIN = "Run pnpm --filter @terno/cloud admin in a terminal to open this page signed in.";
+/** how to come back signed in: the command that started this admin (review #6) */
+const signInAgain = (c: Ctx) => `Run ${c.env.ADMIN_TARGET ? `pnpm admin:${c.env.ADMIN_TARGET.toLowerCase()}` : "pnpm --filter @terno/cloud admin"} in a terminal to open this page signed in.`;
 
 export async function admin(c: Ctx): Promise<Response> {
   const route = `${c.req.method} ${c.url.pathname}`;
   if (!(ADMIN_ROUTES as readonly string[]).includes(route)) return notFound();
   if (route === "GET /admin/login") {
     // the code is in this URL once: a used, expired or forged one signs nobody in
-    if (!(await acceptLoginCode(c, c.url.searchParams.get("code") ?? ""))) return htmlResponse(c, messagePage("Sign in again", `That sign-in link has expired or was used. ${SIGN_IN_AGAIN}`), 403);
+    if (!(await acceptLoginCode(c, c.url.searchParams.get("code") ?? ""))) return htmlResponse(c, messagePage("Sign in again", `That sign-in link has expired or was used. ${signInAgain(c)}`), 403);
     return redirect(href("/admin"), { "set-cookie": await sessionCookie(c) });
   }
-  if (!(await signedIn(c))) return htmlResponse(c, messagePage("Signed out", SIGN_IN_AGAIN), 401);
+  if (!(await signedIn(c))) return htmlResponse(c, messagePage("Signed out", signInAgain(c)), 401);
   if (c.req.method === "POST") {
     if (!sameOrigin(c)) return htmlResponse(c, messagePage("Refused", "That form wasn't sent from this page."), 403);
     return action(c);
