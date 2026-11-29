@@ -12,8 +12,16 @@ const email = z.string().trim().toLowerCase().email().max(320);
 export const installResponse = z.object({ installId: id, installSecret: z.string().min(32).max(128) });
 export type InstallResponse = z.infer<typeof installResponse>;
 
-/** Revision 3: the claim's secret is the install's proof it bought it; kept in the backend's secret store, hashed by the Worker. */
-export const checkoutResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), checkoutUrl: z.string().url().max(2048) });
+/** Plan 307: Pro is billed monthly or yearly; a checkout asks for one (none: monthly, as before plan 307). */
+export const PRO_INTERVALS = ["month", "year"] as const;
+export type ProInterval = (typeof PRO_INTERVALS)[number];
+export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional() });
+
+/**
+ * Revision 3: the claim's secret is the install's proof it bought it; kept in the backend's secret store, hashed by the
+ * Worker. Plan 307: `interval`, what the checkout sells (a server from before plan 307 says nothing: monthly).
+ */
+export const checkoutResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), checkoutUrl: z.string().url().max(2048), interval: z.enum(PRO_INTERVALS).optional() });
 export type CheckoutResponse = z.infer<typeof checkoutResponse>;
 
 /** A purchase made on this install: none yet, waiting to be paid, paid and waiting for a Terno account, or moved to one. */

@@ -35,6 +35,8 @@ export interface Claim {
   state: "pending" | "paid";
   checkoutUrl: string;
   createdAt: number;
+  /** plan 307: what its checkout sells (one kept before plan 307 sold monthly) */
+  interval: "month" | "year";
 }
 
 /** at most this many purchases are kept (the oldest goes first); and none past 30 days, when the server lets them go too */
@@ -58,7 +60,7 @@ function readClaim(raw: unknown): Claim | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
   const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
-  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt) } : null;
+  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month" } : null;
 }
 
 /** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */

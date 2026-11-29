@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkoutUrlAllowed, FREE_PLAN, proOfferEligible, PRO_MONTHLY, type PlanState } from "./plan";
 
-const OFFERED: PlanState = { plan: { tier: "free" }, offer: { available: true, monthly: PRO_MONTHLY } };
+const OFFERED: PlanState = { plan: { tier: "free" }, offer: { available: true, monthly: PRO_MONTHLY, yearly: null } };
 const base = { state: OFFERED, simulated: false, demo: false };
 
 describe("plan 297", () => {

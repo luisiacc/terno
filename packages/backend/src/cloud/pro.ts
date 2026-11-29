@@ -1,5 +1,5 @@
 import { aiCredentialResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type EntitlementPayload, type TrustedKey } from "@terno/cloud-protocol";
-import { checkoutUrlAllowed, NO_PRO_OFFER, PRO_MONTHLY, type PlanState, type Purchase } from "@terno/core";
+import { checkoutUrlAllowed, NO_PRO_OFFER, PRO_MONTHLY, PRO_YEARLY, type PlanState, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
@@ -14,6 +14,11 @@ export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
 export const REFRESH_WITHIN_MS = 7 * 24 * 60 * 60_000;
 /** …but not more often than this at wake-ups (a window brought to the front again and again) */
 export const REFRESH_EVERY_MS = 60 * 60_000;
+/**
+ * Plan 307 (Codex #4): and once it's this old, whatever the period: a yearly entitlement would otherwise be checked once
+ * a year, and a refund or a suspension would go unseen in the app until then (the relay refuses at once either way).
+ */
+export const REFRESH_AGE_MS = 30 * 24 * 60 * 60_000;
 /** a pending purchase is asked about at most this often at wake-ups */
 export const CLAIM_EVERY_MS = 10_000;
 /** the relay's credential is fetched again this long before it expires */
@@ -167,7 +172,7 @@ export class ProService implements ProAccess {
       signInAgain: !!record.email && (!record.signedIn || !this.linked(record)),
       aiConsent: record.aiConsent,
     };
-    return { plan: pro ? { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd } : { tier: "free" }, offer: { available: true, monthly: { ...PRO_MONTHLY } }, purchase };
+    return { plan: pro ? { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd } : { tier: "free" }, offer: { available: true, monthly: { ...PRO_MONTHLY }, yearly: { ...PRO_YEARLY } }, purchase };
   }
 
   /** The plan as of now, its entitlement verified again (plan 85 revision 6: on each use). */
@@ -221,7 +226,7 @@ export class ProService implements ProAccess {
     if (!this.refreshable(current)) return;
     // review #3: a token that's missing, expired or doesn't verify is due too (a subscriber back after the grace)
     const end = this.verified?.periodEnd;
-    const due = current.stale || !this.verified || (end !== undefined && end - now < REFRESH_WITHIN_MS);
+    const due = current.stale || !this.verified || (end !== undefined && end - now < REFRESH_WITHIN_MS) || now - this.verified.issuedAt >= REFRESH_AGE_MS;
     if (due && (current.stale || now - current.refreshedAt >= REFRESH_EVERY_MS)) {
       await this.refreshEntitlement();
       await this.publish();
@@ -305,14 +310,19 @@ export class ProService implements ProAccess {
    * Get Pro (the handler checked the offer applies): a purchase made on Terno's server, kept before the browser opens
    * (a restart after paying finds it), then its checkout opened. A pending one under a day old opens again (rev. 3).
    */
-  async checkout(): Promise<void> {
+  /**
+   * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
+   * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
+   */
+  async checkout(asked?: "month" | "year"): Promise<void> {
     this.need();
     const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       let record = await this.load();
       const latest = record.claims.at(-1);
-      if (latest?.state === "pending" && this.host.now() - latest.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(latest.id)))) return latest.checkoutUrl;
+      const interval = asked ?? (latest?.state === "pending" ? latest.interval : "month");
+      if (latest?.state === "pending" && latest.interval === interval && this.host.now() - latest.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(latest.id)))) return latest.checkoutUrl;
       try {
         // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
         // confirmed, never bought again, and a new one is added beside the rest, never in place of one
@@ -322,10 +332,14 @@ export class ProService implements ProAccess {
         }
         const installed = await this.install(record);
         record = installed.record;
-        const made = await this.need().post("/v1/checkout", {}, checkoutResponse, installed.auth);
+        const made = await this.need().post("/v1/checkout", { interval }, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
+        // plan 307 (Codex #8): a server that doesn't say it sold what was asked (one from before plan 307 sells monthly
+        // whatever it's asked) isn't opened as yearly
+        if ((made.interval ?? "month") !== interval) throw new RpcError("UNAVAILABLE", L("errors.pro.yearlyUnavailable"));
         await this.host.secrets.put(claimSecret(made.claimId), made.claimSecret, "other");
-        const claims = [...record.claims, { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now() }];
+        // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
+        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval }];
         // review 2026-11-28 (Astra #1): over the cap, the oldest unpaid checkouts go first; a paid one never does
         const over = Math.max(0, claims.length - CLAIMS_MAX);
         const dropped = claims.filter((c) => c.state === "pending" && c.id !== made.claimId).slice(0, over);

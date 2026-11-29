@@ -47,11 +47,13 @@ export class FakeCreem {
   constructor(
     readonly apiKey: string,
     readonly productId: string,
+    /** plan 307: Terno Pro (yearly), its subscriptions a year long */
+    readonly yearlyProductId: string | null = null,
   ) {}
 
   /**
    * The buyer paid on Creem's page (at `now`): the checkout completes with a paid order and a new subscription, active
-   * for a month. `customer` reuses a Creem customer (the same buyer paying again).
+   * for a month (a year for the yearly product, plan 307). `customer` reuses a Creem customer (the same buyer paying again).
    */
   pay(checkoutId: string, o: { now?: number; status?: string; customer?: string; subscription?: Partial<FakeSubscription> } = {}): FakeSubscription {
     const checkout = this.checkouts.get(checkoutId);
@@ -64,10 +66,10 @@ export class FakeCreem {
       object: "subscription",
       mode: "test",
       status: o.status ?? "active",
-      product: { id: this.productId },
+      product: { id: checkout.product },
       customer,
       current_period_start_date: new Date(now).toISOString(),
-      current_period_end_date: new Date(now + 30 * DAY).toISOString(),
+      current_period_end_date: new Date(now + (checkout.product === this.yearlyProductId ? 365 : 30) * DAY).toISOString(),
       updated_at: new Date(now).toISOString(),
       metadata: checkout.metadata,
       last_transaction: { id: `tran_${this.seq}`, object: "transaction", status: "paid", created_at: now },
@@ -103,7 +105,7 @@ export class FakeCreem {
     }
     if (req.method === "POST" && url.pathname === "/v1/checkouts") {
       const body = (await req.json()) as { product_id: string; request_id?: string; metadata?: Record<string, unknown>; success_url?: string };
-      if (body.product_id !== this.productId) return Response.json({ message: "Product not found" }, { status: 404 });
+      if (body.product_id !== this.productId && body.product_id !== this.yearlyProductId) return Response.json({ message: "Product not found" }, { status: 404 });
       const id = `ch_${++this.seq}`;
       const checkout: FakeCheckout = { id, object: "checkout", mode: "test", status: "pending", product: body.product_id, request_id: body.request_id, metadata: body.metadata, success_url: body.success_url, checkout_url: `https://creem.io/test/checkout/${body.product_id}/${id}` };
       this.checkouts.set(id, checkout);

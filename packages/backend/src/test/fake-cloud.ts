@@ -14,6 +14,8 @@ export interface FakeCloud {
   calls: { path: string; auth: string | null; body: Record<string, unknown> }[];
   /** what the checkout URL is (fixed, so a test can match it) */
   checkoutUrl: string;
+  /** plan 307: whether the checkout says what it sells (false: a server from before plan 307, monthly whatever's asked) */
+  saysInterval: boolean;
   portalUrl: string;
   /** Creem completed the checkout: the latest claim (or that one) is paid */
   pay(claimId?: string): void;
@@ -66,6 +68,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     keys: [{ keyId, publicKey }],
     calls: [],
     checkoutUrl: o.checkoutUrl ?? "https://checkout.creem.io/test/terno-fake",
+    saysInterval: true,
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
     mailFrom: "signin@terno.app",
@@ -117,7 +120,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         const claimId = id(), claimSecret = secret();
         claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null });
         lastClaim = claimId;
-        return [200, { claimId, claimSecret, checkoutUrl: fake.checkoutUrl }];
+        return [200, { claimId, claimSecret, checkoutUrl: fake.checkoutUrl, ...(fake.saysInterval ? { interval: body.interval === "year" ? "year" : "month" } : {}) }];
       }
       case "/v1/claims/status": {
         if (!installId) return fail(401, "unauthorized");

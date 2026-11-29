@@ -125,7 +125,8 @@ export const es: SiteCopy = {
     status: "IA disponible hoy · Plan próximamente",
     title: "Que nada se te escape.",
     body: "Pro lleva la cuenta por ti: quién espera tu respuesta, qué prometiste y quién no te ha respondido. Tu respuesta llega redactada con tu forma de escribir, y ningún correo sale hasta que lo envías.",
-    price: "Previsto: US$15 al mes.",
+    price: "Previsto: US$15 al mes, o US$144 al año (US$12 al mes).",
+    guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {
       title: "Respuestas que suenan como tú.",
       body: "Cuando alguien espera tu respuesta, la tienes lista bajo su mensaje, con tu forma de escribir. Completa lo que falta y envía.",
@@ -269,7 +270,7 @@ export const es: SiteCopy = {
     terms: {
       title: "Términos del servicio",
       intro: "Estos términos cubren el uso de Terno, la app de correo, sus funciones de IA, Terno Pro y este sitio web. Son breves y dicen con claridad qué puedes esperar de nosotros y qué esperamos de ti.",
-      updated: "Última actualización: 27 de noviembre de 2026",
+      updated: "Última actualización: 28 de noviembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -334,9 +335,9 @@ export const es: SiteCopy = {
             "Pro aún no está a la venta. Esta sección y la de Reembolsos se aplican cuando lo esté. Antes de eso, nuestra [política de privacidad](/es/privacy/) también dirá qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
           ],
           points: [
-            "**Precio.** Pro cuesta 15 US$ al mes. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
+            "**Precio.** Pro cuesta 15 US$ al mes, o 144 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
             "**Pago.** Los pagos los gestiona Creem (Armitage Labs OÜ), nuestro revendedor y comerciante registrado (merchant of record), que figura como vendedor en tu recibo y se ocupa de los impuestos, las facturas y los datos de pago. Nunca vemos tu tarjeta.",
-            "**Renovación.** Pro se cobra mensualmente por adelantado. Cada periodo de facturación empieza el día del mes en que te suscribiste, y Pro se renueva al final de cada uno hasta que lo canceles.",
+            "**Renovación.** Pro se cobra por adelantado, cada mes o cada año, según elijas al pagar. Cada periodo de facturación empieza el día en que te suscribiste, y Pro se renueva automáticamente al final de cada uno hasta que lo canceles.",
             "**Cancelación.** Cancela cuando quieras desde la app o desde el enlace de tu recibo. No se te volverá a cobrar, y Pro sigue funcionando hasta el final del periodo de facturación que pagaste.",
             "**Uso de la IA.** La IA de Pro no tiene una cantidad mensual que vigilar: úsala cuanto quieras. Para protegerla de fallos y abusos, se pausa si el uso de una cuenta en un periodo de facturación va mucho más allá de lo que necesita incluso el uso diario más intenso. La app te lo dice cuando ocurre, la IA de Pro se reanuda cuando empieza tu siguiente periodo de facturación y, mientras tanto, puedes usar tu propio proveedor. Nunca se te cobra nada extra automáticamente.",
             "**Cambios de precio.** Si el precio cambia, te escribiremos al menos 30 días antes de que se aplique a tu suscripción, para que puedas cancelar antes.",

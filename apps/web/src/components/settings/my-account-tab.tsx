@@ -4,9 +4,10 @@ import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
 import { checkPurchase, openPortal } from "~/lib/pro-account";
-import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
+import { getPro, offerEligible, type ProInterval } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
 import { ProConfirm, ProPending } from "../pro-confirm";
+import { getProLabel, ProPlanChoice, useProPrices, YearlyPerMonth } from "../pro-plan-choice";
 import { TernoAiReady } from "../terno-ai-ready";
 import { OwnerCard } from "./owner-card";
 import { SettingsGroup } from "./parts";
@@ -38,12 +39,20 @@ function PlanGroup() {
   const offered = useApp(offerEligible);
   const owner = useApp((s) => s.owner?.email ?? null);
   const demo = useApp((s) => s.demo);
-  const price = proPrice(state.offer.monthly);
   const plan = state.plan;
   const purchase = state.purchase;
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  /** plan 307: how Pro is billed, monthly first */
+  const [interval, setInterval_] = useState<ProInterval>("month");
+  const [buying, setBuying] = useState(false);
+  const prices = useProPrices();
+  const buyPro = async () => {
+    setBuying(true);
+    await getPro(interval);
+    setBuying(false);
+  };
 
   // plan 298: a purchase waiting in the browser is asked about when this opens (the window's return asks too)
   const claim = purchase?.claim;
@@ -109,9 +118,18 @@ function PlanGroup() {
               ))}
             </ul>
           </div>
-          <Button data-testid="plan-get-pro" onClick={() => void getPro()}>
-            {t("pro.get", { price })}
-          </Button>
+          {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens */}
+          <div className="flex w-60 shrink-0 flex-col items-stretch gap-2">
+            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="[&>*]:flex-1" />
+            <Button data-testid="plan-get-pro" loading={buying} onClick={() => void buyPro()}>
+              {getProLabel(interval, prices)}
+            </Button>
+            {interval === "year" && (
+              <p className="text-center text-xs text-muted-foreground" data-testid="plan-per-month">
+                <YearlyPerMonth prices={prices} />
+              </p>
+            )}
+          </div>
         </div>
       )}
       {canRestore &&

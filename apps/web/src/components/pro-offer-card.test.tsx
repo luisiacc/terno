@@ -9,6 +9,8 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 const call = vi.fn(async () => ({ ok: true }));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
+const openSettings = vi.fn();
+vi.mock("~/lib/settings-place", async (orig) => ({ ...(await orig<object>()), openSettings }));
 
 const { ProOfferCard } = await import("./pro-offer-card");
 const { PRO_BOX_KEY, useProBox } = await import("~/lib/pro-offer");
@@ -22,7 +24,7 @@ document.body.append(rules);
 const root = createRoot(host);
 const card = () => host.querySelector<HTMLElement>("[data-testid=pro-offer]");
 const OWNER = { email: "ana@example.com" } as never;
-const OFFER = { plan: { tier: "free" as const }, offer: { available: true, monthly: { amount: 15, currency: "USD" } } };
+const OFFER = { plan: { tier: "free" as const }, offer: { available: true, monthly: { amount: 15, currency: "USD" }, yearly: null } };
 
 async function show(state: Record<string, unknown> = {}) {
   await act(async () => {
@@ -47,9 +49,19 @@ describe("ProOfferCard", () => {
     expect(call).toHaveBeenCalledWith("plan.checkout", {});
   });
 
+  it("plan 307: with a yearly price too, it says the lowest a month and opens My Account, where the two are chosen", async () => {
+    openSettings.mockClear();
+    await show({ plan: { ...OFFER, offer: { ...OFFER.offer, yearly: { amount: 144, currency: "USD" } } } });
+    const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
+    expect(get.textContent).toContain("Get Pro · from $12 a month");
+    await act(async () => get.click());
+    expect(openSettings).toHaveBeenCalledWith("account");
+    expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
+  });
+
   it("isn't there with no offer, on Pro, under Dev mode's Pro AI or in a demo", async () => {
     for (const state of [
-      { plan: { ...OFFER, offer: { available: false, monthly: null } } },
+      { plan: { ...OFFER, offer: { available: false, monthly: null, yearly: null } } },
       { plan: { ...OFFER, plan: { tier: "pro", renews: true, periodEnd: null } } },
       { devAi: { anthropic: true, openai: false, jev: false }, settings: { devAi: true } },
       { demo: true },

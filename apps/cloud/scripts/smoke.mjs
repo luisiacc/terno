@@ -25,6 +25,10 @@ try {
   const auth = `Install ${installId}:${installSecret}`;
   const { claimId, claimSecret, checkoutUrl } = await post("/v1/checkout", {}, auth);
   console.log(checkoutUrl);
+  // plan 307: yearly sells too, as its own checkout (never the monthly one offered again)
+  const yearly = await post("/v1/checkout", { interval: "year" }, auth);
+  if (yearly.interval !== "year" || yearly.checkoutUrl === checkoutUrl) throw new Error("smoke: the yearly checkout isn't yearly");
+  console.log(yearly.checkoutUrl);
   if (values["no-wait"]) process.exit(0);
   console.error(`Waiting for the payment (up to ${values.timeout} min)…`);
   const deadline = Date.now() + Number(values.timeout) * 60_000;

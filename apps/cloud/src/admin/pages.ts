@@ -105,7 +105,8 @@ function subscriptionState(s: AccountView["subscriptions"][number], now: number)
   return html`<span class="muted">Not Pro</span>`;
 }
 
-const sourceLabel = (s: SubscriptionRow) => (s.source === "grant" ? "Given here" : "Creem");
+/** where it came from, and for Creem's how it's billed (plan 307; a row from before plan 307 doesn't say) */
+const sourceLabel = (s: SubscriptionRow) => (s.source === "grant" ? "Given here" : s.interval === "year" ? "Creem · yearly" : s.interval === "month" ? "Creem · monthly" : "Creem");
 
 function logTable(rows: (LogEntry & { email?: string | null })[], withAccount: boolean): Html {
   if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
