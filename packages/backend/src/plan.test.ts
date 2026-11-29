@@ -236,7 +236,10 @@ describe("plan 298: from paid to Pro", () => {
     expect(state.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: false });
     expect(run.events.at(-1)?.plan.tier).toBe("pro");
     expect(run.backend.pro.isPro()).toBe(true);
-    expect(paths(fake).slice(-3)).toEqual(["/v1/auth/code/verify", "/v1/claims/redeem", "/v1/entitlement"]);
+    // review 2026-11-28 (Astra #7): the redemption's own entitlement is kept; it isn't asked for a second time
+    const tail = paths(fake).slice(paths(fake).lastIndexOf("/v1/auth/code/verify"));
+    expect(tail.slice(0, 2)).toEqual(["/v1/auth/code/verify", "/v1/claims/redeem"]);
+    expect(tail).not.toContain("/v1/entitlement");
     await run.stop();
 
     // Pro after a restart, verified offline: nothing asked (the period isn't ending)
@@ -527,3 +530,89 @@ describe("plan 298: the server's newer refusals, in plain words", () => {
     expect(cloudRpcError(new CloudRequestError("already_processed", 409)).message).toContain("already handled");
   });
 });
+
+describe("plan 298: the 2026-11-28 review (Fable and Codex Astra)", () => {
+  it("Astra #1, Fable #9: a purchase paid more than 30 days after its checkout opened is kept, on the server's word, and redeemed", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    const [claim] = await claimsOf(backend);
+    clock.now += 31 * DAY;
+    fake.pay(claim!.id);
+    expect((await client.call("plan.claimStatus", {})).purchase?.claim).toBe("paid");
+    expect(await backend.store.secrets.has(claimSecret(claim!.id))).toBe(true);
+    await client.call("accounts.addImap", imap("late@example.com"));
+    await client.call("plan.sendCode", {});
+    expect((await client.call("plan.verifyCode", { code: fake.lastCode("late@example.com")! })).plan.tier).toBe("pro");
+  });
+
+  it("Fable #4: a purchase paid while already signed in becomes Pro on the next wake-up, with no new code", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("signed@example.com"));
+    await client.call("plan.sendCode", {});
+    // signed in, nothing to show for it yet
+    expect(await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("signed@example.com")! }))).not.toBeNull();
+    await client.call("plan.checkout", {});
+    fake.pay();
+    await client.call("plan.claimStatus", {});
+    const codes = paths(fake).filter((p) => p === "/v1/auth/code").length;
+    clock.now += 60_000;
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(() => backend.pro.isPro()).toBe(true);
+    expect(paths(fake).filter((p) => p === "/v1/auth/code").length).toBe(codes);
+  });
+
+  it("Fable #4: a purchase the server no longer has is skipped, not a failed sign-in", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("plan.checkout", {});
+    const [gone] = await claimsOf(backend);
+    fake.pay(gone!.id);
+    await client.call("plan.claimStatus", {});
+    fake.forget(gone!.id);
+    await client.call("accounts.addImap", imap("skipped@example.com"));
+    await client.call("plan.sendCode", {});
+    // signed in; no Pro to show (the purchase is gone), said as such, not as a refusal of the sign-in
+    const error = await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("skipped@example.com")! }));
+    expect(error?.code).toBe("NOT_FOUND");
+    expect(await claimsOf(backend)).toEqual([]);
+    expect(await backend.store.secrets.has(SECRET.session)).toBe(true);
+  });
+
+  it("Fable #5: one caller cancelling doesn't fail the others waiting on the same credential", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    await client.call("plan.consentAi", { consent: true });
+    const release = fake.hold("/v1/ai/credential");
+    const first = new AbortController();
+    const a = backend.pro.aiCredential(first.signal);
+    const b = backend.pro.aiCredential();
+    // the shared request is on its way before the first caller gives up
+    await expect.poll(() => paths(fake).includes("/v1/ai/credential")).toBe(true);
+    first.abort();
+    await expect(a).rejects.toBeDefined();
+    release();
+    expect((await b).token).toEqual(expect.any(String));
+  });
+
+  it("Astra #8: a pause belongs to the session it happened in: signing in again starts unpaused", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    backend.pro.notePaused(clock.now + 10 * DAY);
+    expect(backend.pro.pausedUntil()).not.toBeNull();
+    await client.call("plan.sendCode", {});
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(backend.pro.pausedUntil()).toBeNull();
+  });
+
+  it("Fable #12: an owner change ends the old session on the server too", async () => {
+    const fake = await cloud();
+    const { client } = await proRun(fake);
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
+    await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
+    await expect.poll(() => paths(fake).includes("/v1/auth/signout")).toBe(true);
+  });
+});
+

@@ -17,6 +17,8 @@ export interface FakeCloud {
   portalUrl: string;
   /** Creem completed the checkout: the latest claim (or that one) is paid */
   pay(claimId?: string): void;
+  /** the server no longer has this purchase (voided, expired): its status is none, and redeeming it is not_found */
+  forget(claimId: string): void;
   /** the last code mailed to that address */
   lastCode(email: string): string | null;
   /** an account's subscription ends or changes (status as Creem's, reconciled) */
@@ -64,6 +66,9 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     checkoutUrl: o.checkoutUrl ?? "https://checkout.creem.io/test/terno-fake",
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
+    forget(claimId) {
+      claims.delete(claimId);
+    },
     pay(claimId) {
       const claim = claims.get(claimId ?? lastClaim ?? "");
       if (claim && claim.state === "pending") claim.state = "paid";
@@ -84,6 +89,13 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     down: false,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+
+  /** the account's entitlement, as the Worker signs it, or null without Pro */
+  async function mint(account: string): Promise<string | null> {
+    const sub = subs.get(account);
+    if (!sub) return null;
+    return signEntitlement({ v: 1, keyId, accountId: account, plan: "pro", status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
+  }
 
   async function route(path: string, auth: string | null, body: Record<string, unknown>): Promise<[number, unknown]> {
     const fail = (status: number, error: CloudError): [number, unknown] => [status, { error }];
@@ -119,7 +131,8 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         claim.state = "redeemed";
         claim.account = signedIn.account;
         if (!subs.has(signedIn.account)) subs.set(signedIn.account, { status: "active", periodEnd: now() + 30 * DAY });
-        return [200, { state: "redeemed", claimId: body.claimId }];
+        // as the real Worker answers: the account's entitlement, so Pro can start without another call
+        return [200, { token: await mint(signedIn.account) }];
       }
       case "/v1/auth/code": {
         if (!installId) return fail(401, "unauthorized");
@@ -140,10 +153,12 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
       }
       case "/v1/entitlement": {
         if (!signedIn) return fail(401, "unauthorized");
-        const sub = subs.get(signedIn.account);
-        if (!sub) return [200, { token: null }];
-        const token = await signEntitlement({ v: 1, keyId, accountId: signedIn.account, plan: "pro", status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
-        return [200, { token }];
+        return [200, { token: await mint(signedIn.account) }];
+      }
+      case "/v1/auth/signout": {
+        if (!signedIn) return fail(401, "unauthorized");
+        for (const [token, s] of sessions) if (s === signedIn) sessions.delete(token);
+        return [200, { ok: true }];
       }
       case "/v1/portal":
         if (!signedIn) return fail(401, "unauthorized");

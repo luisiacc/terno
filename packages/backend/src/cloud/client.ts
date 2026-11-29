@@ -86,7 +86,9 @@ export class CloudClient {
     if (!res.ok) {
       const parsed = errorResponse.safeParse(json);
       if (parsed.success) throw new CloudRequestError(parsed.data.error, res.status, parsed.data.until);
-      throw new CloudRequestError(res.status === 401 || res.status === 403 ? "unauthorized" : res.status === 404 ? "not_found" : "unavailable", res.status);
+      // review 2026-11-28 (Astra #6): only the server's own words change the app's state; a gateway's bare 403 or 404 is
+      // something in the way, retried later, never a sign-out or "no Pro"
+      throw new CloudRequestError("unavailable", res.status);
     }
     const parsed = schema.safeParse(json);
     if (!parsed.success) throw new CloudRequestError("unavailable", res.status);

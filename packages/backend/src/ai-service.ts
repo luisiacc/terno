@@ -426,6 +426,7 @@ export class AiService {
     if (ai) return ai;
     if (this.clients.size > 16) this.clients.clear();
     const revoked = this.devAiEpoch.signal;
+    const generation = pro.sessionGeneration();
     const access: RelayAccess = {
       credential: async (signal, rejected) => {
         try {
@@ -436,6 +437,8 @@ export class AiService {
       },
       pausedUntil: () => pro.pausedUntil(),
       paused: (until) => {
+        // review 2026-11-28 (Astra #8): a pause answered under an earlier session (another account) isn't this one's
+        if (pro.sessionGeneration() !== generation) return;
         pro.notePaused(until);
         // what Pro tells its listeners, said here too: a ProAccess that's quiet about it still stops the jobs
         this.proChanged();

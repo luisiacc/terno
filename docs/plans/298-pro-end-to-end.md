@@ -138,7 +138,7 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 **Speed of Terno AI (the owner's concern: a person waiting on a summary or a draft must not wait on the relay)**
 - [x] Cut the relay's request path to two database round trips before the provider (done 2026-11-28, below): the credential and the account's subscriptions read in one D1 batch; the reservation written already as `dispatched` (no separate `dispatch()` write). It was about six sequential queries.
 - [x] Take the stale-reservation sweep and the 10-minute Creem resync off the request path (done 2026-11-28): they run once the provider has answered (`waitUntil`), and the sweep runs inline before any refusal, so correctness never depends on `waitUntil` (revision 11). A request no longer waits on Creem's API.
-- [ ] Turn on Smart Placement (or place the Worker by the D1 primary) so each round trip is local; consider D1 read replication for the credential and subscription reads.
+- [ ] Turn on Smart Placement (or place the Worker by the D1 primary) so each round trip is local; consider D1 read replication for the credential and subscription reads. **Before turning replication on** (review 2026-11-28, Fable #13): the Worker reads its own writes in places (the claim after a redemption, a reconciled claim, the ledger after a refused reservation); those paths need `withSession("first-primary")` or `RETURNING` in place of the follow-up read.
 - [ ] Measure time to first token through the relay against the provider directly, on staging, from a few regions; add it as a perf gate so it can't creep back.
 - [ ] Revisit `ai_busy` near the $50 guard: a person's request can wait about 5 s twice there. Fine only if it stays that rare.
 
@@ -183,3 +183,40 @@ The owner, worried that a person waiting on a summary or a draft would wait on T
 - **A request whose client went away before it was sent** isn't charged (before, it was charged its maximum). Not testable in Miniflare; by reading.
 - Tests: Creem isn't asked before the provider answers; a stale Pro row is served, then the next request follows Creem; a refusal settles a lost Worker's reservation first and says the true reason (`ai_guard`, not `ai_busy`); a retry of its own lost attempt is judged after it's settled (`already_processed` if it was sent, sent again if not). Each fails without its fix. Worker suite: 94 tests.
 - **Codex's review** raised 7 points; 3 are fixed above (#3, #5, #6). Left, as rare or older than this change: a sign-out finishing during a request's upload still lets that request reserve (#1, the session is checked before the body is read); a reservation could be swept as lost if its upload outlasted the request deadline (#2); an admin action during an upload can pick a row that just lost its place (#4); a released id's retry and an unheard-of renewal take a few more round trips (#7, slow paths).
+
+
+## The 2026-11-28 review of the server (Fable and Codex Astra)
+
+The owner: "do a pass with fable and codex astra of review of everything done here for the server. look for potential bugs, possible scale issues later on that can be fixed now, security, hardening of security and logic, so maybe users can fulfill their actions while doing stuff like interacting in the app or purchasing the app, so they are treated gracefully and the user can proceed normally without beingstopped. fix any findings."
+
+Both read the same brief, read-only, with none of my conclusions. Astra reported 12 findings, Fable 13; four overlapped. All were fixed except where noted, each with a test that fails without its fix (`apps/cloud/test/review-2026-11-28.test.ts`, the review block in `packages/backend/src/plan.test.ts`, `packages/backend/src/cloud/client.test.ts`).
+
+**A payment always becomes Pro**
+- **A purchase's proof stays until the server says it's done** (Astra #1, Fable #9). The app dropped a purchase 30 days after its checkout opened, by its own clock; the server's 30 days run from the payment. Now a purchase goes only when the server says redeemed or gone, or when it's still unpaid 30 days after opening; over the cap of five, unpaid ones go first.
+- **Creem unreachable is said as such** (Astra #2). A pending purchase's status, and a redemption, answer 502 `upstream` when Creem can't be asked, rather than the stored "pending" as if Creem had said it (which let the app open a second checkout for a paid one).
+- **A partial refund keeps Pro** (Astra #3, Fable #1). `refund.created` re-reads the subscription and ends Pro only when Creem shows the last payment refunded in full (the same rule as reconciliation); a dispute ends it outright, as before. A partial refund no longer voids an unredeemed purchase either.
+- **A redemption's own entitlement is kept** (Astra #7): verified and saved with the purchase's removal, not thrown away and asked for again.
+- **A refused purchase doesn't fail the sign-in, and paid purchases are redeemed on wake-up** (Fable #4). Per purchase: still being paid stays; one the server no longer has goes; not Pro just now stays; the sign-in carries on, and the entitlement is always fetched. A purchase paid while already signed in, or one a lost connection left, is redeemed on the next wake-up with no new code.
+- **A right code is never spent without a session** (Astra #9): its use, the account and the session are one transaction.
+
+**Nobody is stopped by something in the way**
+- **A gateway's bare 403 or 404 is "unavailable"** (Astra #6): only the server's own error body can sign the app out or say "no Pro".
+- **A slow Creem waits at most 3 s** (Fable #3). A Pro decision re-reads stale rows in parallel and waits for them at most `RESYNC_WAIT_MS`; past that it decides on the stored rows and the re-read finishes after the answer. A subscription that can't come back (canceled, expired, refunded) isn't asked about again, and one Creem just failed on waits a minute. (Deciding on stored rows alone was tried and dropped: a cancellation Creem knew of would have minted a token good for two more weeks.)
+- **A renewal unknown to the rows doesn't keep the AI paused** (Astra #5, Fable #7): the guard refusing in a period that's over, or on a stale row, asks Creem (bounded) and tries once more in the new period; with no renewal known, the refusal says to ask again in 15 minutes, never at a time already past.
+- **Near the $50 guard, the answer is the guard** (Fable #6): `too_large` only for a request that couldn't fit an empty period; one that doesn't fit what's left is `ai_guard` until the period ends.
+- **One caller's cancel doesn't fail the others** (Fable #5): the shared AI-credential fetch carries no caller's signal; each caller stops waiting on its own.
+- **A pause belongs to its account** (Astra #8): a new session starts unpaused, and a pause answered under an earlier session is ignored.
+- **A stranger can't lock out a returning install** (Fable #10): an install that has signed in as an address isn't held by that address's hourly limit (it keeps its own). Not solved: a brand-new install of the real owner can still be crowded out for an hour by someone asking for that address's codes.
+- **An owner change ends the old session on the server too** (Fable #12, best effort).
+
+**Spend, honestly**
+- **Haiku is never sent a body that could reach its long-context price** (Astra #4): over 100,000 bytes (a token is at least a byte) it's `too_large` (`LONG_CONTEXT_TOKENS`). Pro's routing doesn't use Haiku.
+- **A stopped Anthropic stream is charged from what its start reported** (Fable #8): the input and cache tokens of `message_start`, plus the request's whole output allowance, instead of the body's bytes at the cache-write price (about four times more). OpenAI reports only at the end, so it still settles at its maximum.
+
+**Scale**
+- **One row per account and period for the guard** (Astra #11, Fable #2): `ai_spend`, kept by triggers on `ai_ledger` (migration 0003, backfilled), so a reservation reads one row instead of summing the period's requests. D1 counts a trigger's writes in `meta.changes`, so the ledger now reads its own rows back with `RETURNING`.
+- **The ledger lets go** (Fable #2): the sweep deletes an account's finished rows after 62 days.
+- **Indexes** (Astra #12, Fable #11): `email_challenges(created_at)`, `dev_outbox(created_at)`, `subscriptions(customer_id)`, `claims(customer_id)`; the code issue's expiry delete no longer scans every user's rows.
+- **Read replication** (Fable #13): a note on the checklist above.
+
+The app's test server (`packages/backend/src/test/fake-cloud.ts`) now answers a redemption as the real Worker does (with the entitlement) and serves `/v1/auth/signout`.
