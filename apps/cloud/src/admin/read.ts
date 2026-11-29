@@ -138,12 +138,14 @@ export async function accountView(db: D1Database, id: string, now: number): Prom
       .prepare(
         `SELECT COALESCE((SELECT settled_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0) AS spent,
                 COALESCE((SELECT in_flight_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0) AS inFlight,
-                (SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2) AS lifted`,
+                (SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2) AS lifted,
+                COALESCE((SELECT guard_micros FROM plan_tiers WHERE id = ?3), ?4) AS guard`,
       )
-      .bind(id, period)
-      .first<{ spent: number; inFlight: number; lifted: number }>();
-    const s = row ?? { spent: 0, inFlight: 0, lifted: 0 };
-    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted: s.lifted, ceiling: AI_GUARD_MICROS + s.lifted };
+      // plan 308: the tier's own limit (a grant, or no row: the default)
+      .bind(id, period, pro.row.tier ?? "pro", AI_GUARD_MICROS)
+      .first<{ spent: number; inFlight: number; lifted: number; guard: number }>();
+    const s = row ?? { spent: 0, inFlight: 0, lifted: 0, guard: AI_GUARD_MICROS };
+    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted: s.lifted, ceiling: s.guard + s.lifted };
   }
   return {
     account,

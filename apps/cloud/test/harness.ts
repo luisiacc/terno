@@ -158,8 +158,8 @@ export interface Purchase {
   checkoutId: string;
 }
 
-export async function buy(h: Harness, ins: Install, interval?: "month" | "year"): Promise<Purchase> {
-  const res = await h.post("/v1/checkout", interval ? { interval } : {}, ins.auth);
+export async function buy(h: Harness, ins: Install, interval?: "month" | "year", tier?: string): Promise<Purchase> {
+  const res = await h.post("/v1/checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}) }, ins.auth);
   if (res.status !== 200) throw new Error(`checkout: ${res.status}`);
   const body = (await res.json()) as Omit<Purchase, "checkoutId">;
   return { ...body, checkoutId: body.checkoutUrl.split("/").pop()! };
@@ -188,9 +188,9 @@ export interface ProAccount {
 }
 
 /** Bought, paid, signed in, redeemed, and an AI credential: Pro end to end. */
-export async function proAccount(h: Harness, email: string, o: { now?: number; interval?: "month" | "year" } = {}): Promise<ProAccount> {
+export async function proAccount(h: Harness, email: string, o: { now?: number; interval?: "month" | "year"; tier?: string } = {}): Promise<ProAccount> {
   const ins = await install(h);
-  const purchase = await buy(h, ins, o.interval);
+  const purchase = await buy(h, ins, o.interval, o.tier);
   const sub = h.creem.pay(purchase.checkoutId, { now: o.now });
   const { session, accountId } = await signIn(h, ins, email);
   const redeemed = await h.post("/v1/claims/redeem", { claimId: purchase.claimId, claimSecret: purchase.claimSecret }, `Session ${session}`);

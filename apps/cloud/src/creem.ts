@@ -60,11 +60,32 @@ export type CreemSubscription = z.infer<typeof creemSubscription>;
 
 const portal = z.object({ customer_portal_link: z.string() }).loose();
 
+/** Plan 308: a product as Creem has it (ProductEntity), checked before the admin sells it. */
+export const creemProduct = z
+  .object({
+    id: z.string(),
+    mode: z.string(),
+    status: z.string(),
+    price: z.number().int(),
+    currency: z.string(),
+    billing_type: z.string(),
+    billing_period: z.string(),
+  })
+  .loose();
+export type CreemProduct = z.infer<typeof creemProduct>;
+
 export interface Creem {
   createCheckout(input: { productId: string; requestId: string; claimId: string; successUrl: string }): Promise<CreemCheckout>;
   getCheckout(id: string): Promise<CreemCheckout>;
   getSubscription(id: string): Promise<CreemSubscription>;
   portalLink(customerId: string): Promise<string>;
+  /** plan 308 */
+  getProduct(id: string): Promise<CreemProduct>;
+  /**
+   * Plan 308: moves a subscription to another product, the prorated difference charged now (Creem's
+   * `proration-charge-immediately`, read 2026-11-28: api-reference/endpoint/upgrade-subscription).
+   */
+  upgradeSubscription(id: string, productId: string): Promise<CreemSubscription>;
 }
 
 /** Creem's own pages are HTTPS on creem.io: anything else isn't handed to the app to open. */
@@ -119,5 +140,7 @@ export function creemClient(env: Env): Creem {
     getCheckout: (id) => call(`/v1/checkouts?checkout_id=${encodeURIComponent(id)}`, creemCheckout),
     getSubscription: (id) => call(`/v1/subscriptions?subscription_id=${encodeURIComponent(id)}`, creemSubscription),
     portalLink: async (customerId) => (await call("/v1/customers/billing", portal, { customer_id: customerId })).customer_portal_link,
+    getProduct: (id) => call(`/v1/products?product_id=${encodeURIComponent(id)}`, creemProduct),
+    upgradeSubscription: (id, productId) => call(`/v1/subscriptions/${encodeURIComponent(id)}/upgrade`, creemSubscription, { product_id: productId, update_behavior: "proration-charge-immediately" }),
   };
 }

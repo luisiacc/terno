@@ -35,7 +35,7 @@ function render(v: unknown): string {
 }
 
 /** The admin's pages: a link is only ever to one of these (plan 305: the login's `next` too). */
-export const ADMIN_PAGES = ["/admin", "/admin/account", "/admin/claim", "/admin/log", "/admin/usage", "/admin/usage/account"] as const;
+export const ADMIN_PAGES = ["/admin", "/admin/account", "/admin/claim", "/admin/log", "/admin/usage", "/admin/usage/account", "/admin/plans"] as const;
 export type AdminPage = (typeof ADMIN_PAGES)[number];
 
 /** A link inside the admin: a fixed path and its parameters, encoded. */
@@ -104,6 +104,9 @@ details.action{border:1px solid var(--line);border-radius:10px;padding:10px 14px
 details.action summary{cursor:pointer;font-weight:500}
 details.action form{display:grid;gap:8px;margin-top:10px}
 details.action label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+details.action label.inline{display:flex;align-items:center;gap:8px}
+details.action fieldset{border:1px solid var(--line);border-radius:8px;display:grid;gap:8px;padding:8px 10px}
+details.action legend{font-size:12.5px;color:var(--muted);padding:0 4px}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 th.num{text-align:right}
 td,th{padding-right:14px}
@@ -160,5 +163,5 @@ export interface PageContent {
  */
 export function page({ title, body }: PageContent, where: string | null): string {
   const label = where ? html`<span class="pill bad">${where}'s data</span>` : html`<span class="muted">Local · Creem test mode</span>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin${where ? ` · ${esc(where)}` : ""}</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/usage")}">Usage</a><a href="${href("/admin/log")}">Log</a></nav>${label}</header><main>${body}</main>`}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin${where ? ` · ${esc(where)}` : ""}</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/usage")}">Usage</a><a href="${href("/admin/plans")}">Plans</a><a href="${href("/admin/log")}">Log</a></nav>${label}</header><main>${body}</main>`}</body></html>`;
 }

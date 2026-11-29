@@ -2,7 +2,6 @@
  * Plan 305: the usage pages. Metrics only: what Terno AI cost, per user, feature and model, from the totals. No content
  * exists to show: none is stored.
  */
-import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import { barChart, lineChart, meter, share, type Point } from "./charts";
 import { day, href, html, type Html, type PageContent } from "./html";
 import type { AccountView } from "./read";
@@ -177,7 +176,7 @@ export function usagePage(o: UsageOverview, by: Grouping): PageContent {
         ${stat(count(t.refused), "Refused by the guard", t.errors ? `${count(t.errors)} provider errors` : "No provider errors")}
       </div>
       ${trendCharts(o.trend, o.month, "Everyone")}
-      <h2>Near the $${AI_GUARD_MICROS / 1_000_000} guard</h2>
+      <h2>Near the AI limit</h2>
       ${nearGuard(o)}
       <div class="bar-head"><h2>${longMonth(o.month)}</h2>${switcher(o.month, by)}</div>
       ${by === "user" ? userTable(o, o.rows as UserRow[]) : by === "feature" ? groupTable(o.rows as GroupRow[], t.cost_micros, (r) => featureName(r.feature), "Feature") : groupTable(o.rows as GroupRow[], t.cost_micros, modelName, "Model")}

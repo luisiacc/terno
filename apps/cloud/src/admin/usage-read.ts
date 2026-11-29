@@ -142,7 +142,8 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
          FROM ai_spend s JOIN accounts a ON a.id = s.account_id
          WHERE s.settled_micros + s.in_flight_micros >= ?1`,
       )
-      .bind(Math.floor(AI_GUARD_MICROS * NEAR_GUARD)),
+      // plan 308: from the lowest tier's limit, so a tier with a smaller one is never missed
+      .bind(Math.floor(Math.min(AI_GUARD_MICROS, ...((await db.prepare("SELECT guard_micros FROM plan_tiers").all<{ guard_micros: number }>()).results.map((t) => t.guard_micros))) * NEAR_GUARD)),
   ]);
   const perMonth = new Map((trend!.results as (Counters & { month: string })[]).map((r) => [r.month, r]));
   const usersPerMonth = new Map((users!.results as { month: string; users: number }[]).map((r) => [r.month, r.users]));
@@ -162,7 +163,7 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
   };
 }
 
-/** Of the candidates, those whose row is their current period's, near its ceiling (the $50 plus what was lifted). */
+/** Of the candidates, those whose row is their current period's, near its ceiling (the tier's limit plus what was lifted). */
 async function currentNear(db: D1Database, rows: { account_id: string; period: string; spent: number; email: string; lifted: number }[], now: number): Promise<NearGuard[]> {
   if (!rows.length) return [];
   const ids = [...new Set(rows.map((r) => r.account_id))];
@@ -172,6 +173,8 @@ async function currentNear(db: D1Database, rows: { account_id: string; period: s
     const part = ids.slice(i, i + 90);
     subs.push(...(await db.prepare(`SELECT * FROM subscriptions WHERE account_id IN (${part.map(() => "?").join(",")})`).bind(...part).all<SubscriptionRow>()).results);
   }
+  // plan 308: each tier's own limit
+  const guards = new Map((await db.prepare("SELECT id, guard_micros FROM plan_tiers").all<{ id: string; guard_micros: number }>()).results.map((t) => [t.id, t.guard_micros]));
   const out: NearGuard[] = [];
   for (const r of rows) {
     const pro = choosePro(
@@ -180,7 +183,7 @@ async function currentNear(db: D1Database, rows: { account_id: string; period: s
     );
     if (!pro) continue;
     const budget = budgetOf({ sub: pro.row, elig: pro.elig }, now);
-    const ceiling = AI_GUARD_MICROS + r.lifted;
+    const ceiling = (guards.get(pro.row.tier ?? "pro") ?? AI_GUARD_MICROS) + r.lifted;
     if (budget.period === r.period && r.spent >= ceiling * NEAR_GUARD) out.push({ account_id: r.account_id, email: r.email, spent: r.spent, ceiling, end: budget.end });
   }
   return out.sort((a, b) => b.spent / b.ceiling - a.spent / a.ceiling);

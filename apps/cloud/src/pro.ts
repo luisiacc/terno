@@ -84,6 +84,8 @@ export async function mint(c: Ctx, accountId: string, pro: ProNow): Promise<stri
       keyId: c.env.SIGNING_KEY_ID,
       accountId,
       plan: "pro",
+      // plan 308: the tier (a grant, or a row from before plan 308: Pro); installed apps ignore it and keep Pro's access
+      tierId: pro.sub.tier ?? "pro",
       status: pro.elig.status,
       periodEnd: pro.sub.period_end ?? pro.elig.until,
       graceUntil: pro.elig.until,

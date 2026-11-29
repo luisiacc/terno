@@ -1,7 +1,6 @@
 /**
  * Plan 301: the admin's pages, in English (the owner's tool, not the product: revision 11 and the plan's Copy).
  */
-import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
 import type { Eligibility } from "../eligibility";
 import type { ActionName } from "./actions";
@@ -23,7 +22,9 @@ const ACTION_NAMES: Record<ActionName, string> = {
   lift: "Lifted the AI limit",
   resync: "Read again from Creem",
 };
-export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? a;
+/** plan 308: the Plans page's */
+const PLAN_ACTION_NAMES: Record<string, string> = { tier_save: "Saved a plan", product_add: "Added a product", product_retire: "Retired a product" };
+export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? PLAN_ACTION_NAMES[a] ?? a;
 
 function notice(n: Notice): Html {
   if (!n) return html``;
@@ -143,7 +144,7 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
       <p class="muted">When the app notices: Pro given or restored, the next time the app comes to the front (at most hourly) for an account it doesn't hold Pro for. Pro ended, AI requests are refused at once and the app follows within the hour (its next AI credential is refused, which makes it ask again); a request already under way finishes. Signed out, the app asks for a code at its next request. After the $50 guard, the app's AI stays paused until it restarts or the period ends, even once lifted.</p>
       <div class="actions">
         ${actionForm({ action: "grant", title: "Give Pro until a date", hint: "Pro without a purchase, not renewing. Creem never sees it.", back, target, button: "Give Pro", fields: html`<label>Until (the end of that day, UTC)<input type="date" name="until" required></label>` })}
-        ${b ? actionForm({ action: "lift", title: "Lift this period's AI limit", hint: `Adds what's been spent so far, so the account has a fresh $${AI_GUARD_MICROS / 1_000_000} until ${day(b.end)}.`, back, target, button: "Lift the limit" }) : ""}
+        ${b ? actionForm({ action: "lift", title: "Lift this period's AI limit", hint: `Adds what's been spent so far, so the account has a fresh ${dollars(b.ceiling - b.lifted)} until ${day(b.end)}.`, back, target, button: "Lift the limit" }) : ""}
         ${hasCreem ? actionForm({ action: "resync", title: "Read again from Creem", hint: "Asks Creem for each of its subscriptions now and stores what it says.", back, target, button: "Read again" }) : ""}
         ${actionForm({ action: "sign_out", title: "Sign out everywhere", hint: "Every session and AI credential ends. The app asks for a code next time.", back, target, danger: true, button: "Sign out everywhere" })}
         ${v.subscriptions.map((s) =>
@@ -170,7 +171,7 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
 
       <h2>AI this period</h2>
       ${b
-        ? html`<p>${dollars(b.spent)} spent${b.inFlight ? html` and ${dollars(b.inFlight)} in flight` : ""} of ${dollars(b.ceiling)}${b.lifted ? html` <span class="muted">($${AI_GUARD_MICROS / 1_000_000} plus ${dollars(b.lifted)} lifted)</span>` : ""} · the period ends ${day(b.end)}</p>
+        ? html`<p>${dollars(b.spent)} spent${b.inFlight ? html` and ${dollars(b.inFlight)} in flight` : ""} of ${dollars(b.ceiling)}${b.lifted ? html` <span class="muted">(${dollars(b.ceiling - b.lifted)} plus ${dollars(b.lifted)} lifted)</span>` : ""} · the period ends ${day(b.end)}</p>
             <p class="muted mono">${b.period}</p>`
         : html`<p class="muted">Not Pro, so no AI through Terno.</p>`}
       <p><a href="${href("/admin/usage/account", { id: v.account.id })}">Usage: cost by month, feature and model →</a></p>

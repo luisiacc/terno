@@ -6,6 +6,8 @@
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
+import { plans } from "./catalog";
+import { changePlan } from "./change";
 import { checkout, claimStatus, createInstall, redeem } from "./claims";
 import { sendCode, signOut, verifyCode } from "./codes";
 import { configProblem } from "./config";
@@ -34,6 +36,9 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   "POST /v1/entitlement": entitlement,
   "POST /v1/portal": portal,
   "POST /v1/ai/credential": aiCredential,
+  // plan 308
+  "GET /v1/plans": plans,
+  "POST /v1/subscription/change": changePlan,
 };
 
 export default {

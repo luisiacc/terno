@@ -35,6 +35,14 @@ export interface FakeSubscription {
 
 export class FakeCreem {
   readonly checkouts = new Map<string, FakeCheckout>();
+  /**
+   * Plan 308: products as Creem holds them (Pro's two are there from the start); a test adds a tier's with `product()`.
+   * A product's period length is its billing period's.
+   */
+  readonly products = new Map<string, { id: string; mode: string; status: string; price: number; currency: string; billing_type: string; billing_period: string }>();
+  /** plan 308: the upgrade calls, in order; `upgradeFails`: the next one answers 503 (after changing the product or not) */
+  readonly upgrades: { id: string; product_id: string; update_behavior: string }[] = [];
+  upgradeFails: "before" | "after" | null = null;
   readonly subscriptions = new Map<string, FakeSubscription>();
   /** every call, as method and path (never bodies or keys) */
   readonly calls: string[] = [];
@@ -49,7 +57,15 @@ export class FakeCreem {
     readonly productId: string,
     /** plan 307: Terno Pro (yearly), its subscriptions a year long */
     readonly yearlyProductId: string | null = null,
-  ) {}
+  ) {
+    this.product(productId, 1500, "every-month");
+    if (yearlyProductId) this.product(yearlyProductId, 14_400, "every-year");
+  }
+
+  /** plan 308: a product in Creem's test mode */
+  product(id: string, price: number, period: "every-month" | "every-year", o: { mode?: string; status?: string; currency?: string } = {}): void {
+    this.products.set(id, { id, mode: o.mode ?? "test", status: o.status ?? "active", price, currency: o.currency ?? "USD", billing_type: "recurring", billing_period: period });
+  }
 
   /**
    * The buyer paid on Creem's page (at `now`): the checkout completes with a paid order and a new subscription, active
@@ -69,7 +85,7 @@ export class FakeCreem {
       product: { id: checkout.product },
       customer,
       current_period_start_date: new Date(now).toISOString(),
-      current_period_end_date: new Date(now + (checkout.product === this.yearlyProductId ? 365 : 30) * DAY).toISOString(),
+      current_period_end_date: new Date(now + (this.products.get(checkout.product)?.billing_period === "every-year" ? 365 : 30) * DAY).toISOString(),
       updated_at: new Date(now).toISOString(),
       metadata: checkout.metadata,
       last_transaction: { id: `tran_${this.seq}`, object: "transaction", status: "paid", created_at: now },
@@ -105,7 +121,7 @@ export class FakeCreem {
     }
     if (req.method === "POST" && url.pathname === "/v1/checkouts") {
       const body = (await req.json()) as { product_id: string; request_id?: string; metadata?: Record<string, unknown>; success_url?: string };
-      if (body.product_id !== this.productId && body.product_id !== this.yearlyProductId) return Response.json({ message: "Product not found" }, { status: 404 });
+      if (!this.products.has(body.product_id)) return Response.json({ message: "Product not found" }, { status: 404 });
       const id = `ch_${++this.seq}`;
       const checkout: FakeCheckout = { id, object: "checkout", mode: "test", status: "pending", product: body.product_id, request_id: body.request_id, metadata: body.metadata, success_url: body.success_url, checkout_url: `https://creem.io/test/checkout/${body.product_id}/${id}` };
       this.checkouts.set(id, checkout);
@@ -118,6 +134,26 @@ export class FakeCreem {
     if (req.method === "GET" && url.pathname === "/v1/subscriptions") {
       const sub = this.subscriptions.get(url.searchParams.get("subscription_id") ?? "");
       return sub ? Response.json(sub) : Response.json({ message: "Not found" }, { status: 404 });
+    }
+    if (req.method === "GET" && url.pathname === "/v1/products") {
+      const product = this.products.get(url.searchParams.get("product_id") ?? "");
+      return product ? Response.json(product) : Response.json({ message: "Not found" }, { status: 404 });
+    }
+    const upgrade = /^\/v1\/subscriptions\/([^/]+)\/upgrade$/.exec(url.pathname);
+    if (req.method === "POST" && upgrade) {
+      const body = (await req.json()) as { product_id: string; update_behavior: string };
+      const sub = this.subscriptions.get(decodeURIComponent(upgrade[1]!));
+      if (!sub) return Response.json({ message: "Not found" }, { status: 404 });
+      if (!this.products.has(body.product_id)) return Response.json({ message: "Product not found" }, { status: 404 });
+      this.upgrades.push({ id: sub.id, ...body });
+      const fails = this.upgradeFails;
+      this.upgradeFails = null;
+      if (fails === "before") return new Response("unavailable", { status: 503 });
+      // the product moves, the period stays (Creem's proration-charge-immediately)
+      Object.assign(sub, { product: { id: body.product_id }, updated_at: new Date(Date.parse(String(sub.updated_at)) + 1000).toISOString() });
+      // a charge taken, the answer lost
+      if (fails === "after") return new Response("unavailable", { status: 503 });
+      return Response.json(sub);
     }
     if (req.method === "POST" && url.pathname === "/v1/customers/billing") {
       const { customer_id } = (await req.json()) as { customer_id: string };

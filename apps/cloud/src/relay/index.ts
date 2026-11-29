@@ -1,4 +1,5 @@
-import { AI_GUARD_MICROS, RELAY_DEADLINE_MS, RELAY_MAX_BODY_BYTES, type RelayUpstream } from "@terno/cloud-protocol";
+import { AI_GUARD_MICROS, RELAY_DEADLINE_MS, RELAY_HINT_HEADER, RELAY_MAX_BODY_BYTES, type RelayUpstream } from "@terno/cloud-protocol";
+import { catalogFrom, catalogStatements, higherOffered, rememberCatalog, tierById, type Catalog } from "../catalog";
 import type { Ctx } from "../context";
 import { sha256 } from "../crypto";
 import type { Env } from "../env";
@@ -45,15 +46,19 @@ const LIVE_CREDENTIAL = `SELECT a.account_id FROM ai_credentials a JOIN sessions
  * The account behind the credential and its subscriptions, in one round trip (the owner, 2026-11-28: a person waiting
  * on a draft mustn't wait on the relay; this was three reads, and a Creem call every 10 minutes).
  */
-async function access(c: Ctx, token: string): Promise<{ accountId: string; subs: SubscriptionRow[] }> {
+async function access(c: Ctx, token: string): Promise<{ accountId: string; subs: SubscriptionRow[]; cat: Catalog }> {
   const hash = await sha256(token);
-  const [who, subs] = await c.env.DB.batch([
+  // plan 308: and the catalog (a few rows: each tier's limit and prompt), in the same round trip
+  const [who, subs, tiers, products] = await c.env.DB.batch([
     c.env.DB.prepare(LIVE_CREDENTIAL).bind(hash, c.now),
     c.env.DB.prepare(`SELECT * FROM subscriptions WHERE account_id = (${LIVE_CREDENTIAL})`).bind(hash, c.now),
+    ...catalogStatements(c.env.DB),
   ]);
   const accountId = (who!.results[0] as { account_id: string } | undefined)?.account_id;
   if (!accountId) throw new Refusal("unauthorized", 401);
-  return { accountId, subs: subs!.results as SubscriptionRow[] };
+  const cat = catalogFrom(c.env, tiers!.results, products!.results);
+  rememberCatalog(c, cat);
+  return { accountId, subs: subs!.results as SubscriptionRow[], cat };
 }
 
 /**
@@ -90,7 +95,7 @@ const passHeaders = (upstream: Response, extra: Record<string, string> = {}) => 
  * read, and the reservation settles once. Content is never logged or stored.
  */
 export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> {
-  const { accountId, subs } = await access(c, tokenOf(c, upstream));
+  const { accountId, subs, cat } = await access(c, tokenOf(c, upstream));
   const key = keyOf(c.env, upstream);
   if (!key) {
     c.notes.push("upstream_unconfigured");
@@ -106,6 +111,8 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // revision 10: Creem's billing period, from the subscription's own dates (a grant's: the month, plan 301)
   const requestId = await requestIdOf(c.req);
   const feature = featureOf(c.req.headers);
+  /** plan 308: the tier's monthly limit (a grant, or a tier the catalog doesn't know: the default $50) */
+  const guardOf = (p: ProNow) => tierById(cat, p.sub.tier)?.guardMicros ?? AI_GUARD_MICROS;
   const reserveIn = (p: ProNow) => {
     const budget = budgetOf(p, c.now);
     return reserve(db, {
@@ -119,12 +126,13 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       subscriptionId: p.sub.id,
       // a period already over (a renewal not heard of yet): the pause it implies is short, never a date in the past
       periodEnd: budget.end > c.now ? budget.end : c.now + RENEWAL_RETRY_MS,
-      guardMicros: AI_GUARD_MICROS,
+      guardMicros: guardOf(p),
       // the moment it's written (Codex review #4): the sweep ages it from here, after the body was read
       now: Date.now(),
     });
   };
   let slot: Slot;
+  let held = pro;
   try {
     try {
       slot = await reserveIn(pro);
@@ -136,6 +144,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       const renewed = await proFor(c, accountId);
       if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
       slot = await reserveIn(renewed);
+      held = renewed;
     }
   } catch (error) {
     // plan 305: the guard's final word, counted once the refusal is on its way (a moment's ai_busy isn't one)
@@ -144,7 +153,10 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
     }
     throw error;
   }
+  // plan 308: whether to suggest a higher tier, read beside the provider's call (never before it)
+  const hint = upgradeHint(c, cat, held, slot);
   const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
+  if (await hint) answer.headers.set(RELAY_HINT_HEADER, "upgrade");
   // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
   // plan 303: a failure here is still left for the next request, and reported as ours
@@ -280,6 +292,21 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
     { highWaterMark: 0 },
   );
   return new Response(body, { status: res.status, headers: passHeaders(res) });
+}
+
+/**
+ * Plan 308: the answer says `upgrade` once the period's spend is at or past the tier's prompt amount, a higher tier is
+ * offered, and the subscription can be moved to it (a Creem one; a grant isn't). A failure only loses the hint.
+ */
+async function upgradeHint(c: Ctx, cat: Catalog, pro: ProNow, slot: Slot): Promise<boolean> {
+  const prompt = tierById(cat, pro.sub.tier)?.promptMicros ?? null;
+  if (prompt === null || pro.sub.source !== "creem" || !higherOffered(cat, pro.sub.tier).length) return false;
+  try {
+    const row = await c.env.DB.prepare("SELECT settled_micros + in_flight_micros AS spent FROM ai_spend WHERE account_id = ? AND period = ?").bind(slot.accountId, slot.period).first<{ spent: number }>();
+    return (row?.spent ?? 0) >= prompt;
+  } catch {
+    return false;
+  }
 }
 
 /** A relay path this Worker serves, by the request's path and query, or null. */
