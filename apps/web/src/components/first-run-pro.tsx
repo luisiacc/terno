@@ -61,7 +61,7 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval) => Promise<st
   };
   return (
     <div className="mt-auto pt-4" data-testid="first-run-pro-buy">
-      <ProPlanChoice value={interval} onValueChange={choose} disabled={pending} className="mb-2.5 w-full [&>*]:flex-1" />
+      <ProPlanChoice value={interval} onValueChange={choose} disabled={pending} className="mb-2.5 w-full [&>*]:flex-auto" />
       <Button size="lg" className="w-full" loading={pending} onClick={() => void buy()} data-testid="first-run-get-pro">
         {getProLabel(interval, prices)}
       </Button>

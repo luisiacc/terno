@@ -3,6 +3,7 @@ import { localeTag, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
+import { richT } from "~/lib/i18n";
 import { checkPurchase, openPortal } from "~/lib/pro-account";
 import { getPro, offerEligible, type ProInterval } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
@@ -117,17 +118,18 @@ function PlanGroup() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{t("pro.plan.adds")}</p>
             <ul className="mt-2 grid gap-1.5 text-sm">
-              {(["pro.plan.adds.features", "pro.plan.adds.setup", "pro.plan.adds.work"] as const).map((key) => (
+              {/* the owner (2026-11-28): what Pro does, feature by feature, as setup names them */}
+              {(["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const).map((key) => (
                 <li key={key} className="flex gap-2">
                   <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span>{t(key)}</span>
+                  <span className="text-muted-foreground">{richT(key, { b: (chunk) => <span className="font-medium text-foreground">{chunk}</span> })}</span>
                 </li>
               ))}
             </ul>
           </div>
           {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens */}
           <div className="flex w-60 shrink-0 flex-col items-stretch gap-2">
-            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="[&>*]:flex-1" />
+            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="[&>*]:flex-auto" />
             <Button data-testid="plan-get-pro" loading={buying} onClick={() => void buyPro()}>
               {getProLabel(interval, prices)}
             </Button>
