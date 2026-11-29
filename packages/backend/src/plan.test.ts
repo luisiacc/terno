@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { PlanState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
+import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { CloudRequestError } from "./cloud/client";
@@ -613,6 +614,72 @@ describe("plan 298: the 2026-11-28 review (Fable and Codex Astra)", () => {
     const work = await client.call("accounts.addImap", imap("work@acme.studio"));
     await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
     await expect.poll(() => paths(fake).includes("/v1/auth/signout")).toBe(true);
+  });
+});
+
+describe("plan 304: Terno's code, filled in from the owner's own mailbox", () => {
+  /** the code mailed to the owner, as the owner's mailbox stores it once it arrives */
+  async function arrives(backend: Backend, accountId: number, code: string, o: { spam?: boolean; trash?: boolean; from?: string } = {}) {
+    await backend.store.sync.ingest(
+      [msg({ accountId, from: { name: "Terno", email: o.from ?? "signin@terno.app" }, subject: "Your Terno code", bodyText: `Your Terno code is ${code}.\n\nIt works for 10 minutes.`, date: clock.now, isSpam: o.spam ?? false, isTrash: o.trash ?? false })],
+      { applyFilters: false, now: clock.now, classifier: null },
+    );
+    backend.codeWatch.changed(accountId);
+  }
+
+  it("watches only once a code was mailed: the code from Terno's sender, in Spam too, comes to the window that asked", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    const ana = await client.call("accounts.addImap", imap("ana@example.com"));
+    // nothing sent yet: nothing to watch for
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
+    await client.call("plan.sendCode", {});
+    const codes: string[] = [];
+    client.on("proCode", ({ code }) => codes.push(code));
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: true });
+    // someone else's mail, and Terno's in the Trash, are passed over
+    await arrives(backend, ana.id, "111111", { from: "signin@evil.example" });
+    await arrives(backend, ana.id, "222222", { trash: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(codes).toEqual([]);
+    await arrives(backend, ana.id, fake.lastCode("ana@example.com")!, { spam: true });
+    await expect.poll(() => codes).toEqual([fake.lastCode("ana@example.com")]);
+    // found: the watch is over
+    expect(backend.codeWatch.watching).toBe(false);
+  });
+
+  it("a code that wasn't mailed (the dev outbox) is typed, as before: nothing is watched", async () => {
+    const fake = await cloud();
+    fake.mailFrom = null;
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
+    expect(backend.codeWatch.watching).toBe(false);
+  });
+
+  it("the window's field going away, the code being confirmed, or the owner changing ends the watch", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    await client.call("plan.watchCode", {});
+    await client.call("plan.stopCodeWatch", {});
+    expect(backend.codeWatch.watching).toBe(false);
+    // confirmed by typing: the code is used, nothing more to watch for
+    await client.call("plan.watchCode", {});
+    await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! }));
+    expect(backend.codeWatch.watching).toBe(false);
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
+    // a new code, then a new owner: the old owner's code isn't watched for
+    await client.call("plan.sendCode", {});
+    await client.call("plan.watchCode", {});
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
+    await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
+    await expect.poll(() => backend.codeWatch.watching).toBe(false);
   });
 });
 

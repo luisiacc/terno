@@ -346,6 +346,26 @@ export function defineFactsConformance(fresh: () => Promise<MailStore>, reopen: 
       expect(row).toMatchObject({ inInbox: false });
     });
 
+    it("plan 304: the newest code from exactly one sender since a moment, Spam included, Trash, sent mail and other accounts not", async () => {
+      const store = await fresh();
+      const [a, b] = await withAccounts(store, 2);
+      const terno = addr("signin@staging.terno.app", "Terno");
+      const code = (n: string) => `Your Terno code is ${n}.\n\nIt works for 10 minutes.`;
+      await ingest(store, [
+        msg({ accountId: a!, providerMsgId: "old", from: terno, subject: "Your Terno code", bodyText: code("111111"), date: NOW - 10 * 60_000 }),
+        msg({ accountId: a!, providerMsgId: "spam", from: terno, subject: "Your Terno code", bodyText: code("222222"), isSpam: true, date: NOW - 60_000 }),
+        msg({ accountId: a!, providerMsgId: "trash", from: terno, subject: "Your Terno code", bodyText: code("333333"), isTrash: true, date: NOW - 30_000 }),
+        msg({ accountId: a!, providerMsgId: "other-sender", from: addr("signin@evil.example"), subject: "Your Terno code", bodyText: code("444444"), date: NOW - 20_000 }),
+        msg({ accountId: b!, providerMsgId: "other-account", from: terno, subject: "Your Terno code", bodyText: code("555555"), date: NOW - 10_000 }),
+        msg({ accountId: a!, providerMsgId: "no-code", from: terno, subject: "Welcome", bodyText: "Thanks for trying Terno.", date: NOW - 5_000 }),
+      ]);
+      // the one in Spam, the newest from that sender in that account with a code since the moment
+      expect(await store.sync.latestCode({ accountId: a!, fromEmail: "Signin@Staging.Terno.app", since: NOW - 5 * 60_000 })).toMatchObject({ code: "222222" });
+      // nothing since a later moment
+      expect(await store.sync.latestCode({ accountId: a!, fromEmail: "signin@staging.terno.app", since: NOW })).toBeNull();
+      expect(await store.sync.latestCode({ accountId: b!, fromEmail: "signin@staging.terno.app", since: NOW - 5 * 60_000 })).toMatchObject({ code: "555555" });
+    });
+
     it("says whether the body is still to come (a filter that reads bodies hasn't seen it): headers only, yes; a full body or one too big to capture, no", async () => {
       const store = await fresh();
       const [a] = await withAccounts(store);

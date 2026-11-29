@@ -477,6 +477,23 @@ export function resetFacts(db: Db): void {
  * Plan 41: newly inserted messages as they are now, for the notification rule. By primary
  * key and one correspondent per sender: what it costs follows the ids, never the mailbox.
  */
+/**
+ * Plan 304: the newest message in the account from exactly this sender, at or after `since`, carrying a code; Spam
+ * included, Trash, sent mail and drafts not. By the sender's index: a code sender's mail is a handful of rows.
+ */
+export function latestCode(db: Db, p: { accountId: number; fromEmail: string; since: number }): { messageId: number; code: string; date: number } | null {
+  const row = db.get<{ id: number; code: string; date: number }>(
+    `SELECT id, code, date FROM messages INDEXED BY messages_from
+     WHERE from_email IN (?2, ?3) AND account_id = ?1 AND date >= ?4 AND code IS NOT NULL AND is_trash = 0 AND is_sent = 0 AND is_draft = 0
+     ORDER BY date DESC, id DESC LIMIT 1`,
+    p.accountId,
+    p.fromEmail.toLowerCase(),
+    p.fromEmail,
+    p.since,
+  );
+  return row ? { messageId: row.id, code: row.code, date: row.date } : null;
+}
+
 export function arrivalRows(db: Db, ids: readonly number[]): ArrivalRow[] {
   if (ids.length === 0) return [];
   // plans 83, 86: a thread in a category hidden from the Inbox, or in a Gmail tab, isn't Inbox mail to notify about

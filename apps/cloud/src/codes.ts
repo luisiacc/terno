@@ -53,8 +53,9 @@ export async function sendCode(c: Ctx): Promise<Response> {
     // plan 302 review #6: the outbox's codes go after an hour whether or not anything else is written to it
     db.prepare("DELETE FROM dev_outbox WHERE created_at < ?").bind(c.now - HOUR),
   ]);
+  let sent: { from: string | null };
   try {
-    await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
+    sent = await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
   } catch (error) {
     // plan 302: the provider refused or failed. Review #5: this code never existed (it doesn't count against the limits)
     // and the one sent before stays good; the app says the service is unavailable and the user can try again
@@ -68,7 +69,8 @@ export async function sendCode(c: Ctx): Promise<Response> {
     .prepare("UPDATE email_challenges SET used_at = ?1 WHERE install_id = ?2 AND email = ?3 AND used_at IS NULL AND (created_at < ?4 OR (created_at = ?4 AND id < ?5))")
     .bind(c.now, installId, email, c.now, id)
     .run();
-  return json({ expiresAt } satisfies CodeSent);
+  // plan 304: the sender it went out as, so the app can find it in the owner's inbox; none when only kept (the outbox)
+  return json({ expiresAt, ...(sent.from ? { from: sent.from } : {}) } satisfies CodeSent);
 }
 
 /**

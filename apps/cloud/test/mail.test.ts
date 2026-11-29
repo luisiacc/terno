@@ -8,7 +8,7 @@ describe("plan 302: sign-in mail", () => {
   it("sends plain text from Terno's address through the binding, and turns the provider's refusal into a MailError with its code", async () => {
     const sent: unknown[] = [];
     const ok = emailService({ send: async (m: unknown) => (sent.push(m), { messageId: "m1" }) } as unknown as MailBinding, { email: "signin@staging.terno.app", name: "Terno" });
-    await ok.send({ to: "owner@terno.app", subject: "Your Terno code", text: "Your Terno code is 123456." });
+    expect(await ok.send({ to: "owner@terno.app", subject: "Your Terno code", text: "Your Terno code is 123456." })).toEqual({ from: "signin@staging.terno.app" });
     expect(sent).toEqual([{ from: { email: "signin@staging.terno.app", name: "Terno" }, to: "owner@terno.app", subject: "Your Terno code", text: "Your Terno code is 123456." }]);
     const refused = emailService({ send: async () => Promise.reject(Object.assign(new Error("nope"), { code: "E_RECIPIENT_SUPPRESSED" })) } as unknown as MailBinding, { email: "a@b.c", name: "Terno" });
     await expect(refused.send({ to: "x@terno.app", subject: "s", text: "t" })).rejects.toMatchObject({ name: "MailError", code: "E_RECIPIENT_SUPPRESSED" });

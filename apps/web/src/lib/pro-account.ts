@@ -55,6 +55,33 @@ export async function sendCode(): Promise<{ email: string } | { error: string }>
   }
 }
 
+/**
+ * Plan 304: while this window's code field is open, the backend watches the owner's mailbox (Spam included) for the code
+ * just sent, and `onCode` hears it. The listener is attached before the watch starts (a code already there comes at
+ * once); `stop` removes the listener and ends this window's watch. Says whether anything is being watched for (a code
+ * kept in the dev outbox isn't mailed: the field is typed).
+ */
+export function watchCode(onCode: (code: string) => void, onWatching: (watching: boolean) => void): () => void {
+  let live = true;
+  const off = client.on("proCode", ({ code }) => {
+    if (live) onCode(code);
+  });
+  client.call("plan.watchCode", {}).then(
+    ({ watching }) => {
+      if (live) onWatching(watching);
+    },
+    () => {
+      if (live) onWatching(false);
+    },
+  );
+  return () => {
+    if (!live) return;
+    live = false;
+    off();
+    void client.call("plan.stopCodeWatch", {}).catch(() => {});
+  };
+}
+
 export function verifyCode(code: string): Promise<string | null> {
   return run(() => client.call("plan.verifyCode", { code }), applyPlan);
 }

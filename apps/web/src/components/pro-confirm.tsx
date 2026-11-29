@@ -1,8 +1,8 @@
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
-import { useId, useState } from "react";
-import { checkPurchase, sendCode, verifyCode } from "~/lib/pro-account";
+import { useEffect, useId, useRef, useState } from "react";
+import { checkPurchase, sendCode, verifyCode, watchCode } from "~/lib/pro-account";
 import { checkout } from "~/lib/pro-offer";
 
 /** Why the owner confirms who they are: a purchase just paid, a restore on a new install, or Pro asking again. */
@@ -14,35 +14,62 @@ const BODY = { paid: null, restore: "pro.confirm.restore.body", again: "pro.conf
 /**
  * Plan 298: the owner confirms it's them with a 6-digit code mailed to their address; the backend then moves the paid
  * purchase to their Terno account and Pro starts (or a restore brings it back). One field, pasted or typed; every
- * refusal said under it in the backend's plain words.
+ * refusal said under it in the backend's plain words. Plan 304: while it's open, the code is looked for in the owner's
+ * own mailbox (Spam too) and, found, filled in and confirmed once (the owner's choice); typing still works meanwhile.
  */
 export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: string }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** each code sent starts one watch for it (Resend, a new one) */
+  const [sends, setSends] = useState(0);
+  const [watching, setWatching] = useState(false);
+  // plan 304 (Codex critique #7): one gate for every submission, read synchronously (state is a render behind)
+  const working = useRef(false);
+  const autoUsed = useRef(false);
   const hint = useId();
   const errorId = useId();
 
   const send = async () => {
-    if (busy) return;
+    if (working.current) return;
+    working.current = true;
     setBusy("send");
     setError(null);
     const sent = await sendCode();
+    working.current = false;
     setBusy(null);
     if ("error" in sent) return setError(sent.error);
     setSentTo(sent.email);
     setCode("");
+    autoUsed.current = false;
+    setSends((n) => n + 1);
   };
-  const verify = async () => {
-    if (busy || code.length !== 6) return;
+  /** the digits passed in, never read from state: pressing Confirm and the mailbox's code take the same path */
+  const submit = async (digits: string) => {
+    if (working.current || digits.length !== 6) return;
+    working.current = true;
     setBusy("verify");
     setError(null);
-    const why = await verifyCode(code);
+    const why = await verifyCode(digits);
+    working.current = false;
     setBusy(null);
     // on success the plan's change takes this card away
     if (why) setError(why);
   };
+
+  // plan 304: one watch per code sent, ended when the field goes (or the next send replaces it)
+  useEffect(() => {
+    if (!sends) return;
+    setWatching(false);
+    return watchCode((digits) => {
+      // once per code, and never over a send or a confirmation under way; typing stays possible either way
+      if (autoUsed.current || working.current) return;
+      autoUsed.current = true;
+      setCode(digits);
+      void submit(digits);
+    }, setWatching);
+  }, [sends]);
   const body = BODY[reason];
 
   return (
@@ -51,13 +78,14 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
       {body && <p className="mt-0.5 text-xs text-muted-foreground">{t(body)}</p>}
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground" data-testid="pro-confirm-hint">
         {sentTo ? t("pro.confirm.sent", { email: sentTo }) : t("pro.confirm.to", { email })}
+        {sentTo && watching ? ` ${t("pro.confirm.watching")}` : ""}
       </p>
       {sentTo ? (
         <form
           className="mt-2.5 flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void verify();
+            void submit(code);
           }}
         >
           <Input
