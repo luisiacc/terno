@@ -34,8 +34,12 @@ function render(v: unknown): string {
   return esc(v);
 }
 
+/** The admin's pages: a link is only ever to one of these (plan 305: the login's `next` too). */
+export const ADMIN_PAGES = ["/admin", "/admin/account", "/admin/claim", "/admin/log", "/admin/usage", "/admin/usage/account"] as const;
+export type AdminPage = (typeof ADMIN_PAGES)[number];
+
 /** A link inside the admin: a fixed path and its parameters, encoded. */
-export function href(path: "/admin" | "/admin/account" | "/admin/claim" | "/admin/log", params: Record<string, string | number | undefined> = {}): string {
+export function href(path: AdminPage, params: Record<string, string | number | undefined> = {}): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
   const query = q.toString();
@@ -62,8 +66,8 @@ export const PAGE_HEADERS = {
 } as const;
 
 const STYLE = `
-:root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--soft:#f5f5f7;--accent:#0a66d8;--bad:#c4271c;--good:#1a7f37;--warn:#9a6700}
-@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--muted:#a1a1a6;--line:#38383a;--soft:#2c2c2e;--accent:#4aa3ff;--bad:#ff6b5e;--good:#4cc76a;--warn:#e3b341}}
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--soft:#f5f5f7;--accent:#0a66d8;--bad:#c4271c;--good:#1a7f37;--warn:#9a6700;--series:#2a78d6}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--muted:#a1a1a6;--line:#38383a;--soft:#2c2c2e;--accent:#4aa3ff;--bad:#ff6b5e;--good:#4cc76a;--warn:#e3b341;--series:#3987e5}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif}
 header{display:flex;align-items:center;gap:20px;padding:14px 28px;border-bottom:1px solid var(--line)}
@@ -100,6 +104,46 @@ details.action{border:1px solid var(--line);border-radius:10px;padding:10px 14px
 details.action summary{cursor:pointer;font-weight:500}
 details.action form{display:grid;gap:8px;margin-top:10px}
 details.action label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th.num{text-align:right}
+td,th{padding-right:14px}
+.stats.usage{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.stat b.name{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
+.stat small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.bar-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:8px 0 4px}
+.bar-head h1{margin:0}
+.switch{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:var(--soft)}
+.switch a{padding:4px 12px;border-radius:7px;color:var(--fg)}
+.switch a[aria-current]{background:var(--bg);box-shadow:0 0 0 1px var(--line);font-weight:500}
+.switch a:hover{text-decoration:none}
+.months{display:inline-flex;align-items:center;gap:10px}
+.months a{padding:2px 8px;border-radius:6px}
+.months .off{color:var(--muted);padding:2px 8px;opacity:.5}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:24px;margin:8px 0}
+.charts h2{margin:16px 0 2px}
+.chart{margin:0;overflow-x:auto}
+.chart svg{display:block;width:100%;min-width:340px;height:auto}
+.chart text{font:11px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;fill:var(--muted)}
+.chart text.now{fill:var(--fg);font-weight:600}
+.chart text.value{fill:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .axis{stroke:var(--muted);stroke-width:1;opacity:.6}
+.chart .hit{fill:transparent}
+.chart .bar{fill:var(--series);fill-opacity:.72}
+.chart .col.now .bar,.chart .col:hover .bar{fill-opacity:1}
+.chart .col:hover .hit{fill:var(--soft);fill-opacity:.6}
+.chart .line{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart .dot{fill:var(--series);stroke:var(--bg);stroke-width:2}
+.chart .col.now .dot,.chart .col:hover .dot{r:5}
+.chart .ref{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4}
+.chart .ref-label{fill:var(--muted)}
+.share,.meter{display:inline-block;vertical-align:middle;width:72px;height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-right:8px}
+.share>span,.meter>span{display:block;height:100%;border-radius:3px;background:var(--series)}
+.meter{width:120px}
+.meter>span{background:var(--warn)}
+.meter.full>span{background:var(--bad)}
+.table-wrap{overflow-x:auto}
+@media (max-width:640px){header{flex-wrap:wrap;padding:12px 16px}main{padding:16px 16px 48px}.stats.usage{grid-template-columns:1fr 1fr}.stat b{font-size:19px}}
 `;
 
 /** What a page function makes: its title and body; the response wraps them (`page`). */
@@ -114,5 +158,5 @@ export interface PageContent {
  */
 export function page({ title, body }: PageContent, where: string | null): string {
   const label = where ? html`<span class="pill bad">${where}'s data</span>` : html`<span class="muted">Local · Creem test mode</span>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin${where ? ` · ${esc(where)}` : ""}</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/log")}">Log</a></nav>${label}</header><main>${body}</main>`}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Terno Pro admin${where ? ` · ${esc(where)}` : ""}</title><style>${STYLE}</style></head><body>${html`<header><strong>Terno Pro admin</strong><nav><a href="${href("/admin")}">Overview</a><a href="${href("/admin/usage")}">Usage</a><a href="${href("/admin/log")}">Log</a></nav>${label}</header><main>${body}</main>`}</body></html>`;
 }

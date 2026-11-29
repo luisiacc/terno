@@ -11,7 +11,8 @@ import { parseArgs } from "node:util";
 // one pair of files per running server, by port: --port picks one when several run (a dev and a mock run side by side)
 const dir = new URL("../", import.meta.url);
 // `pnpm … admin -- --port 8790` passes the "--" through
-const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { port: { type: "string" } } });
+// --path: the admin page to land on (plan 305: `pnpm admin:demo` opens /admin/usage); the Worker takes only its own pages
+const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { port: { type: "string" }, path: { type: "string" } } });
 const ports = readdirSync(dir)
   .map((f) => /^\.dev-admin-(\d+)\.json$/.exec(f)?.[1])
   .filter(Boolean);
@@ -42,7 +43,7 @@ function loginCode(secret, expiry) {
   return `${expiry}.${createHmac("sha256", secret).update(`admin-login:${expiry}`).digest("hex")}`;
 }
 
-const url = `${origin}/admin/login?code=${encodeURIComponent(loginCode(token, Date.now() + 60_000))}`;
+const url = `${origin}/admin/login?code=${encodeURIComponent(loginCode(token, Date.now() + 60_000))}${values.path ? `&next=${encodeURIComponent(values.path)}` : ""}`;
 const opened = process.platform === "darwin" ? spawnSync("open", [url]) : process.platform === "win32" ? spawnSync("cmd", ["/c", "start", "", url]) : spawnSync("xdg-open", [url]);
 if (opened.status !== 0) console.log(`Open this within a minute (it works once): ${url}`);
-else console.log(`admin: opened ${origin}/admin${mock ? " (mock data)" : ""}. The link works once, within a minute.`);
+else console.log(`admin: opened ${origin}${values.path ?? "/admin"}${mock ? " (mock data)" : ""}. The link works once, within a minute.`);

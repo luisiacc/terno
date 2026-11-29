@@ -170,13 +170,9 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
       <h2>AI this period</h2>
       ${b
         ? html`<p>${dollars(b.spent)} spent${b.inFlight ? html` and ${dollars(b.inFlight)} in flight` : ""} of ${dollars(b.ceiling)}${b.lifted ? html` <span class="muted">($${AI_GUARD_MICROS / 1_000_000} plus ${dollars(b.lifted)} lifted)</span>` : ""} · the period ends ${day(b.end)}</p>
-            <p class="muted mono">${b.period}</p>
-            ${v.ledger.length
-              ? html`<table><thead><tr><th>When</th><th>Model</th><th>State</th><th>Cost</th></tr></thead><tbody>${v.ledger.map(
-                  (l) => html`<tr><td>${time(l.created_at)}</td><td>${l.upstream} · ${l.model}</td><td>${l.state}</td><td>${dollars(l.settled_micros || l.reserved_micros)}</td></tr>`,
-                )}</tbody></table>`
-              : html`<p class="muted">No requests this period.</p>`}`
+            <p class="muted mono">${b.period}</p>`
         : html`<p class="muted">Not Pro, so no AI through Terno.</p>`}
+      <p><a href="${href("/admin/usage/account", { id: v.account.id })}">Usage: cost by month, feature and model →</a></p>
 
       <h2>Purchases</h2>
       ${v.claims.length === 0

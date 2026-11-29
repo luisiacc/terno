@@ -211,7 +211,8 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       const pro = choosePro(rows, c.now);
       if (!pro) throw new AdminError("This account isn't Pro now, so it has no AI limit to lift.");
       const { period } = budgetOf({ sub: pro.row, elig: pro.elig }, c.now);
-      // revision 4: only settled spend not already lifted, so pressing it twice adds nothing
+      // revision 4: only settled spend not already lifted, so pressing it twice adds nothing (plan 305: the period's counter,
+      // which keeps what was spent when the ledger's rows go)
       return commit(
         c,
         [
@@ -219,7 +220,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
             .prepare(
               `INSERT INTO ai_guard_lifts (account_id, period, micros, created_at)
                SELECT ?1, ?2, spent - lifted, ?3 FROM (
-                 SELECT (SELECT COALESCE(SUM(settled_micros), 0) FROM ai_ledger WHERE account_id = ?1 AND period = ?2) AS spent,
+                 SELECT (SELECT COALESCE((SELECT settled_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0)) AS spent,
                         (SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2) AS lifted)
                WHERE spent - lifted > 0`,
             )

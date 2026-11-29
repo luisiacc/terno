@@ -10,6 +10,7 @@
     "dev": "tsx scripts/dev.mjs",
     "dev:mock": "tsx scripts/dev.mjs --mock",
     "admin": "node scripts/admin.mjs",
+    "admin:demo": "node scripts/admin-demo.mjs",
     "deploy:staging": "tsx scripts/deploy-staging.mjs",
     "admin:staging": "tsx scripts/admin-remote.mjs --env staging",
     "admin:production": "tsx scripts/admin-remote.mjs --env production",

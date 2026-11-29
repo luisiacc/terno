@@ -4,8 +4,8 @@ import { buy, install, lastCode, proAccount, signIn, startWorker, type Harness }
 
 // The 2026-11-28 review of the Pro server (Fable and Codex Astra): each fix, failing without it.
 const DAY = 86_400_000;
-/** finished ledger rows are kept two months (LEDGER_KEEP_MS in src/relay/ledger.ts) */
-const LEDGER_KEEP_MS = 62 * DAY;
+/** finished ledger rows are kept a day (LEDGER_KEEP_MS in src/relay/ledger.ts; plan 305: two months before) */
+const LEDGER_KEEP_MS = DAY;
 let h: Harness;
 beforeAll(async () => (h = await startWorker()));
 afterAll(() => h.dispose());
@@ -92,7 +92,7 @@ describe("review 2026-11-28: Terno AI", () => {
     expect(counter).toBeGreaterThan(0);
   });
 
-  it("Fable #2: the ledger lets finished rows go after two months; recent ones stay", async () => {
+  it("Fable #2, plan 305: the ledger lets finished rows go after a day; recent ones stay", async () => {
     const pro = await proAccount(h, "retention@example.com");
     const old = Date.now() - LEDGER_KEEP_MS - DAY;
     await h.db

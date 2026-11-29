@@ -8,7 +8,9 @@ import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
 import { reportError } from "../report";
-import { reserve, settle, sweep, type Slot } from "./ledger";
+import { featureOf } from "./feature";
+import { requestIdFor } from "./request-id";
+import { countRefusal, reserve, settle, sweep, type Outcome, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
 import { ANTHROPIC_VERSION, parseRelay, type RelayRequest } from "./validate";
 
@@ -69,10 +71,10 @@ async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promi
 /** when a period is over and no renewal is known yet, the app asks again this soon (review 2026-11-28, Astra #5) */
 const RENEWAL_RETRY_MS = 15 * 60_000;
 
-/** an SDK's own retry key, reused as the ledger's request id so a retry finds its row */
-function requestIdOf(req: Request): string {
+/** an SDK's own retry key (else a fresh one), as the ledger's request id so a retry finds its row */
+function requestIdOf(req: Request): Promise<string> {
   const given = req.headers.get("idempotency-key");
-  return given && /^[A-Za-z0-9_.:-]{8,128}$/.test(given) ? given : crypto.randomUUID();
+  return requestIdFor(given && /^[A-Za-z0-9_.:-]{8,128}$/.test(given) ? given : crypto.randomUUID());
 }
 
 const passHeaders = (upstream: Response, extra: Record<string, string> = {}) => {
@@ -102,7 +104,8 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // gone before anything was asked of it: nothing reserved, nothing charged (Codex review #3)
   if (c.req.signal.aborted) throw new Refusal("bad_request", 400);
   // revision 10: Creem's billing period, from the subscription's own dates (a grant's: the month, plan 301)
-  const requestId = requestIdOf(c.req);
+  const requestId = await requestIdOf(c.req);
+  const feature = featureOf(c.req.headers);
   const reserveIn = (p: ProNow) => {
     const budget = budgetOf(p, c.now);
     return reserve(db, {
@@ -111,6 +114,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       requestId,
       upstream,
       model: request.model,
+      feature,
       micros: request.maxMicros,
       subscriptionId: p.sub.id,
       // a period already over (a renewal not heard of yet): the pause it implies is short, never a date in the past
@@ -121,15 +125,23 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   };
   let slot: Slot;
   try {
-    slot = await reserveIn(pro);
+    try {
+      slot = await reserveIn(pro);
+    } catch (error) {
+      // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
+      // on: a renewal not heard of yet. Creem is asked (bounded), and the request tries once more in the new period.
+      const ended = budgetOf(pro, c.now).end <= c.now;
+      if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
+      const renewed = await proFor(c, accountId);
+      if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
+      slot = await reserveIn(renewed);
+    }
   } catch (error) {
-    // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
-    // on: a renewal not heard of yet. Creem is asked (bounded), and the request tries once more in the new period.
-    const ended = budgetOf(pro, c.now).end <= c.now;
-    if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
-    const renewed = await proFor(c, accountId);
-    if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
-    slot = await reserveIn(renewed);
+    // plan 305: the guard's final word, counted once the refusal is on its way (a moment's ai_busy isn't one)
+    if (error instanceof Refusal && (error.error === "ai_guard" || error.error === "too_large")) {
+      c.exec.waitUntil(countRefusal(db, { accountId, feature, upstream, model: request.model, now: c.now }).catch((e: unknown) => reportError(c, e, "usage", error.status)));
+    }
+    throw error;
   }
   const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
   // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
@@ -144,6 +156,10 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
   const db = c.env.DB;
   const clock = () => Date.now();
   const costOf = (usage: TokenUsage | null) => (usage ? usageMicros(request.price, usage) : null);
+  // plan 305: what the totals keep of it. `billed` is what it's charged (a stopped stream's estimate included); `seen`
+  // is only what the provider reported
+  let firstByte: number | null = null;
+  const done = (outcome: Outcome, billed: number | null, seen: TokenUsage | null = null) => settle(db, slot, { micros: billed, usage: seen, outcome, firstByteMs: firstByte }, clock());
   const upstreamAbort = new AbortController();
   // the app went away (enable_request_signal): the provider's answer stops too, and the stream below settles
   const gone = () => {
@@ -153,11 +169,12 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
   // gone between the reservation and the call: nothing was asked of the provider, so nothing is charged
   if (c.req.signal.aborted) {
     gone();
-    await settle(db, slot, 0, clock());
+    await done("stopped", 0);
     throw new Refusal("bad_request", 400);
   }
   c.req.signal.addEventListener("abort", gone, { once: true });
   let res: Response;
+  const dispatched = clock();
   try {
     res = await fetch(UPSTREAMS[request.upstream] + search, {
       method: "POST",
@@ -169,13 +186,14 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
   } catch {
     // it may have reached the provider: dispatched without usage settles at the maximum
     c.notes.push("upstream_failed");
-    await settle(db, slot, null, clock());
+    await done(upstreamAbort.signal.aborted ? "stopped" : "failed", null);
     throw new Refusal("upstream", 502);
   }
+  firstByte = clock() - dispatched;
 
   if (!res.ok || !res.body) {
     // the provider answered with an error, which it doesn't bill
-    await settle(db, slot, 0, clock());
+    await done("provider_error", 0);
     c.notes.push("upstream_failed");
     if (res.status === 401 || res.status === 403 || res.status < 400) {
       await res.body?.cancel().catch(() => {});
@@ -192,7 +210,7 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
     } catch {
       // plan 303: the provider dropped its answer after the headers: its failure, not ours; charged its maximum
       c.notes.push("upstream_failed");
-      await settle(db, slot, null, clock());
+      await done(upstreamAbort.signal.aborted ? "stopped" : "failed", null);
       throw new Refusal("upstream", 502);
     }
     let usage: TokenUsage | null = null;
@@ -202,18 +220,19 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
       usage = null;
     }
     if (!usage) c.notes.push("usage_missing");
-    await settle(db, slot, costOf(usage), clock());
+    await done(usage ? "ok" : "no_usage", costOf(usage), usage);
     return new Response(text, { status: res.status, headers: passHeaders(res) });
   }
 
   const meter = sseMeter(request.upstream === "anthropic" ? "anthropic" : "openai");
   const reader = res.body.getReader();
   let settled: Promise<void> | null = null;
-  const finish = (usage: TokenUsage | null) => {
+  /** how the stream ended: `seen` the usage it reported in full, `billed` an estimate when it was cut short */
+  const finish = (outcome: Outcome, seen: TokenUsage | null, billed: TokenUsage | null = seen) => {
     if (settled) return settled;
-    if (!usage) c.notes.push("usage_missing");
+    if (!billed) c.notes.push("usage_missing");
     // the request's second line: how its stream ended, after the first went out with the headers
-    return (settled = settle(db, slot, costOf(usage), clock()).then(
+    return (settled = done(outcome, costOf(billed), seen).then(
       () => logRequest({ rid: c.rid, route: c.route, status: res.status, ms: clock() - c.now, notes: [...new Set(c.notes)] }),
       (error: unknown) => {
         // plan 303: reported once, here, wherever the stream ends; the stream fails as before
@@ -229,12 +248,16 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
         try {
           chunk = await reader.read();
         } catch (error) {
-          await finish(upstreamAbort.signal.aborted ? (meter.final() ?? meter.partial(request.maxOutput)) : null);
+          if (upstreamAbort.signal.aborted) {
+            const seen = meter.final();
+            await finish("stopped", seen, seen ?? meter.partial(request.maxOutput));
+          } else await finish("failed", null);
           controller.error(error);
           return;
         }
         if (chunk.done) {
-          await finish(meter.final());
+          const seen = meter.final();
+          await finish(seen ? "ok" : "no_usage", seen);
           controller.close();
           return;
         }
@@ -245,9 +268,10 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
         // the app went away: stop the provider too, and settle with what was verified, else the maximum
         gone();
         reader.cancel().catch(() => {});
-        const done = finish(meter.final() ?? meter.partial(request.maxOutput));
-        c.exec.waitUntil(done);
-        await done;
+        const seen = meter.final();
+        const ended = finish("stopped", seen, seen ?? meter.partial(request.maxOutput));
+        c.exec.waitUntil(ended);
+        await ended;
       },
     },
     // nothing is read from the provider until the app reads: its pace is the stream's

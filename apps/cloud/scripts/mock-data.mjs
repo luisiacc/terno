@@ -2,9 +2,11 @@
  * Plan 301 revision 12: the admin's mock data, for the separate mock database only (`pnpm --filter @terno/cloud
  * dev:mock`). Fictional people at example.com in every state the admin shows: Pro active, cancelling, past due, ended,
  * refunded, ended by the admin, given by the admin, near and at the $50 guard, Free; purchases pending, paid and not
- * redeemed (fresh and expired), void; sessions live, signed out and expired; a few log rows. It empties every table
- * first, so it runs again from scratch. Times are relative to `now`.
+ * redeemed (fresh and expired), void; sessions live, signed out and expired; a few log rows. Plan 305: a year of AI
+ * usage totals for them and thirty more (mock-usage.mjs). It empties every table first, so it runs again from scratch.
+ * Times are relative to `now`.
  */
+import { usageSql } from "./mock-usage.mjs";
 
 const DAY = 24 * 60 * 60_000;
 const MONTH = 30 * DAY;
@@ -15,8 +17,8 @@ const PAST_DUE = 7 * DAY;
 const q = (v) => (v === null || v === undefined ? "NULL" : typeof v === "number" ? String(Math.round(v)) : `'${String(v).replace(/'/g, "''")}'`);
 const insert = (table, row) => `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(q).join(", ")});`;
 
-/** every table, children first */
-const TABLES = ["admin_logins", "admin_actions", "ai_guard_lifts", "ai_ledger", "ai_credentials", "dev_outbox", "throttles", "email_challenges", "webhook_events", "sessions", "subscriptions", "claims", "accounts", "installs"];
+/** every table, children first (plan 305: the spend counter and the totals outlive the ledger's rows, so they're emptied too) */
+const TABLES = ["admin_logins", "admin_actions", "ai_guard_lifts", "ai_ledger", "ai_spend", "ai_usage", "ai_usage_users", "ai_usage_totals", "ai_credentials", "dev_outbox", "throttles", "email_challenges", "webhook_events", "sessions", "subscriptions", "claims", "accounts", "installs"];
 
 /** The statements, one per line, for `wrangler d1 execute --file`. */
 export function mockSql(now) {
@@ -91,18 +93,43 @@ export function mockSql(now) {
   const spend = (p, period, dollars, requests, o = {}) => {
     const gap = o.gap ?? 3 * 60 * 60_000;
     const each = Math.floor((dollars * 1_000_000) / requests);
+    // plan 305: each with its job and what the provider reported, as the relay records them
     const models = [
-      ["openai", "gpt-6-luna"],
-      ["anthropic", "claude-sonnet-5-5"],
-      ["openai", "gpt-6-sol"],
-      ["jev", "jev-latest"],
+      ["anthropic", "claude-sonnet-5-5", "reply", 2, 10],
+      ["anthropic", "claude-opus-5-5", "filter", 4, 20],
+      ["anthropic", "claude-sonnet-5-5", "writing", 2, 10],
+      ["anthropic", "claude-sonnet-5-5", "ask", 2, 10],
     ];
     for (let i = 0; i < requests; i++) {
-      const [upstream, model] = models[i % models.length];
+      const [upstream, model, feature, inPrice, outPrice] = models[i % models.length];
       const last = i === requests - 1;
       const micros = last ? Math.round(dollars * 1_000_000) - each * (requests - 1) : each;
       const at = now - (requests - i) * gap;
-      out.push(insert("ai_ledger", { account_id: p.account, period, request_id: id("req"), upstream, model, attempt: 1, reserved_micros: 0, settled_micros: micros, state: "settled", created_at: at, settled_at: at + 4_000 }));
+      // what a call of that size reads: 40% of its cost written out, the rest read, half of that from the cache
+      const output = Math.round((micros * 0.4) / outPrice);
+      const read = Math.round((micros * 0.6) / inPrice);
+      out.push(
+        insert("ai_ledger", {
+          account_id: p.account,
+          period,
+          request_id: id("req"),
+          upstream,
+          model,
+          attempt: 1,
+          reserved_micros: 0,
+          settled_micros: micros,
+          state: "settled",
+          created_at: at,
+          settled_at: at + 4_000,
+          feature,
+          outcome: "ok",
+          input_tokens: Math.round(read * 0.5),
+          output_tokens: output,
+          cache_read_tokens: Math.round(read * 0.5),
+          cache_write_tokens: 0,
+          first_byte_ms: 600,
+        }),
+      );
     }
   };
   const log = (p, action, subject, reason, detail, ago) =>
@@ -158,11 +185,11 @@ export function mockSql(now) {
   // near the $50 guard, and at it
   const ines = person("ines.garcia@example.com", 90 * DAY);
   const inesSub = bought(ines, { status: "active", periodStart: now - 25 * DAY, periodEnd: now + 5 * DAY, eligibleUntil: now + 5 * DAY + GRACE });
-  spend(ines, inesSub.period, 46.8, 60);
+  spend(ines, inesSub.period, 46.8, 600, { gap: 50 * 60_000 });
   session(ines);
   const tom = person("tom.becker@example.com", 45 * DAY);
   const tomSub = bought(tom, { status: "active", periodStart: now - 15 * DAY, periodEnd: now + 15 * DAY, eligibleUntil: now + 15 * DAY + GRACE });
-  spend(tom, tomSub.period, 50, 80);
+  spend(tom, tomSub.period, 50, 900, { gap: 25 * 60_000 });
   session(tom);
 
   // Free, signed in, never bought
@@ -202,6 +229,23 @@ export function mockSql(now) {
   claim("paid", { at: now - 35 * DAY, sub: true });
   claim("void", { at: now - 12 * DAY });
   log(null, "resync", null, "Checking Creem after a support email", { sub_mock_example: "unknown to Creem" }, 6 * DAY);
+
+  // plan 305: their earlier months, and thirty more users over the year
+  out.push(
+    ...usageSql(now, {
+      person,
+      bought,
+      insert,
+      named: [
+        { account: maya.account, persona: "normal", since: 75 * DAY },
+        { account: daniel.account, persona: "light", since: 50 * DAY },
+        { account: priya.account, persona: "normal", since: 64 * DAY },
+        { account: sara.account, persona: "light", since: 120 * DAY },
+        { account: ines.account, persona: "heavy", since: 90 * DAY },
+        { account: tom.account, persona: "heavy", since: 45 * DAY, refusals: 14 },
+      ],
+    }),
+  );
 
   return `${out.join("\n")}\n`;
 }

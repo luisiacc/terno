@@ -2,6 +2,7 @@ import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-pro
 import { openaiChatTransport } from "@terno/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { requestIdFor } from "../src/relay/request-id";
 import { usageMicros } from "../src/relay/usage";
 import { maxMicros } from "../src/relay/validate";
 import { proAccount, startWorker, type Harness, type ProAccount } from "./harness";
@@ -300,15 +301,16 @@ describe("plan 298: settling (revision 11)", () => {
     const again = await asAnthropic(account, anthropicBody(), key);
     expect([again.status, await again.json()]).toEqual([409, { error: "already_processed" }]);
     expect(h.upstreamCalls).toHaveLength(1);
-    expect((await ledger(account.accountId)).map((r) => [r.request_id, r.attempt, r.settled_micros])).toEqual([["stainless-node-retry-1234", 1, ANTHROPIC_STREAM_MICROS]]);
+    expect((await ledger(account.accountId)).map((r) => [r.request_id, r.attempt, r.settled_micros])).toEqual([[await requestIdFor("stainless-node-retry-1234"), 1, ANTHROPIC_STREAM_MICROS]]);
 
     const { period } = (await ledger(account.accountId))[0]!;
     await h.db
-      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, 'released-id-0001', 'anthropic', 'claude-sonnet-5-5', 1, 0, 0, 'released', ?)")
-      .bind(account.accountId, period, Date.now())
+      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, 0, 0, 'released', ?)")
+      .bind(account.accountId, period, await requestIdFor("released-id-0001"), Date.now())
       .run();
     expect((await asAnthropic(account, anthropicBody(), { "idempotency-key": "released-id-0001" })).status).toBe(200);
-    expect((await ledger(account.accountId)).find((r) => r.request_id === "released-id-0001")).toMatchObject({ attempt: 2, state: "settled", settled_micros: ANTHROPIC_STREAM_MICROS });
+    const released = await requestIdFor("released-id-0001");
+    expect((await ledger(account.accountId)).find((r) => r.request_id === released)).toMatchObject({ attempt: 2, state: "settled", settled_micros: ANTHROPIC_STREAM_MICROS });
   });
 
   it("reservations left past the request deadline settle on the account's next request: dispatched at their maximum, undispatched released", async () => {
@@ -316,7 +318,7 @@ describe("plan 298: settling (revision 11)", () => {
     h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 1, output_tokens: 1 } }));
     await asAnthropic(account, anthropicBody());
     const { period } = (await ledger(account.accountId))[0]!;
-    const old = Date.now() - 11 * 60_000;
+    const old = Date.now() - 12 * 60_000;
     const insert = h.db.prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, ?, 0, ?, ?)");
     await h.db.batch([insert.bind(account.accountId, period, "stale-dispatched", 5000, "dispatched", old), insert.bind(account.accountId, period, "stale-reserved", 7000, "reserved", old), insert.bind(account.accountId, period, "live", 9000, "dispatched", Date.now())]);
     await asAnthropic(account, anthropicBody());
@@ -373,7 +375,7 @@ describe("plan 298: the $50 guard (revision 10)", () => {
     const { period } = (await h.db.prepare("SELECT period FROM ai_ledger WHERE account_id = ? LIMIT 1").bind(left.account.accountId).first<{ period: string }>())!;
     await h.db
       .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, 'lost', 'anthropic', 'claude-sonnet-5-5', 1, ?, 0, 'dispatched', ?)")
-      .bind(left.account.accountId, period, 2 * each(), Date.now() - 11 * 60_000)
+      .bind(left.account.accountId, period, 2 * each(), Date.now() - 12 * 60_000)
       .run();
     const res = await asAnthropic(left.account, body);
     expect([res.status, await res.json()]).toEqual([429, { error: "ai_guard", until: left.periodEnd }]);
@@ -385,9 +387,9 @@ describe("plan 298: the $50 guard (revision 10)", () => {
     const first = await asAnthropic(account, body);
     await first.text();
     const { period } = (await ledger(account.accountId))[0]!;
-    const old = Date.now() - 11 * 60_000;
+    const old = Date.now() - 12 * 60_000;
     const insert = h.db.prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, ?, 0, ?, ?)");
-    await h.db.batch([insert.bind(account.accountId, period, "own-dispatched-1", 1000, "dispatched", old), insert.bind(account.accountId, period, "own-reserved-01", 1000, "reserved", old)]);
+    await h.db.batch([insert.bind(account.accountId, period, await requestIdFor("own-dispatched-1"), 1000, "dispatched", old), insert.bind(account.accountId, period, await requestIdFor("own-reserved-01"), 1000, "reserved", old)]);
     // sent before: settled at its maximum, so its retry is already processed (not ai_busy)
     const sent = await asAnthropic(account, body, { "idempotency-key": "own-dispatched-1" });
     expect([sent.status, await sent.json()]).toEqual([409, { error: "already_processed" }]);
