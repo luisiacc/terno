@@ -55,3 +55,12 @@ One store write per phase per filing, read by one Map lookup per row; only the f
 10. The pill keeps the full name as its title; `aria-hidden`, the row's sentence says the category once (tested).
 11. Renders: one Map read per row, gated off in wide and Review rows; the drop gate (`perf.spec.ts`, "dropping") still passes with at most one row render to the dot.
 12. The drop keeps its immediate row flash and count bump; the dot appears in the same frame (optimistic patch) and grows once the move is confirmed. `dot-pop` goes: it would scale the pill.
+
+## The Codex code review
+
+1. Skipped as very rare: a filing whose reply lands after the user switched lists (the RPC takes milliseconds) pills the row in the new list for a few seconds; harmless.
+2. A compact row in a list narrower than 30rem has no room for a name beside the subject's floor and the date: the pill stays the dot there (a container query on the list), as a three-line row's marks narrower than 6rem already did.
+3. A filed category that isn't the row's first mark stays a dot: its room is taken on its left, where it would move the dot before it.
+4. Undo withdraws only its own filing's pills (by the filing's key), never an earlier filing's of the same rows.
+5. The pointer holds a pill only on a row that draws one (a wide row doesn't), so no hold outlives its pill.
+6. Back on the row during the second after a leave, that second starts again at the next leave.

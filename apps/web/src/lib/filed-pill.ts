@@ -38,10 +38,10 @@ function update(ids: readonly number[], key: number, phase: FiledPhase | null): 
   return mine;
 }
 
-/** The pill on these rows, for this category, for FILED_PILL_MS (longer while the pointer is on one of them). */
-export function showFiledPill(threadIds: readonly number[], categoryId: number): void {
+/** The pill on these rows, for this category, for FILED_PILL_MS (longer while the pointer is on one of them); its key. */
+export function showFiledPill(threadIds: readonly number[], categoryId: number): number | null {
   const ids = [...new Set(threadIds)];
-  if (!ids.length) return;
+  if (!ids.length) return null;
   const key = ++filings;
   const ms = motionNow();
   const byThread = new Map(useFiledPills.getState().byThread);
@@ -50,15 +50,16 @@ export function showFiledPill(threadIds: readonly number[], categoryId: number):
   // the growth's length (--motion-slow), then at rest: a row mounted later doesn't grow again
   if (ms) setTimeout(() => update(ids, key, "open"), Math.min(Math.round(ms * 1.33), 100));
   setTimeout(() => close(ids, key), FILED_PILL_MS);
+  return key;
 }
 
 function close(ids: readonly number[], key: number): void {
   let mine = ids.filter((id) => useFiledPills.getState().byThread.get(id)?.key === key);
   if (!mine.length) return;
-  // the row under the pointer stays open by itself; the rest of the filing closes now
+  // the row under the pointer stays open by itself (where it shows the pill: a wide row doesn't); the rest closes now
   const held = document.querySelector<HTMLElement>(rowSelector(mine, ":hover"));
   const heldId = Number(held?.dataset.threadId);
-  if (held && mine.includes(heldId)) {
+  if (held?.querySelector("[data-category-pill]") && mine.includes(heldId)) {
     holdWhileHovered(held, () => close([heldId], key));
     mine = mine.filter((id) => id !== heldId);
     if (!mine.length) return;
@@ -71,30 +72,43 @@ function close(ids: readonly number[], key: number): void {
 }
 
 /**
- * Waits for the pointer to leave the row, then a second (back on it by then, it holds again). A row unmounted under the
- * pointer (a scroll) fires no leave, so it looks again after another hold, and again only while it's still hovered.
+ * Waits for the pointer to leave the row, then a second; back on the row meanwhile, that second starts again at the next
+ * leave. A row unmounted under the pointer (a scroll) fires no leave, so after another hold it looks again (and holds
+ * again only while it's still hovered).
  */
 function holdWhileHovered(row: HTMLElement, then: () => void): void {
-  let done = false;
-  const go = (delay: number) => () => {
-    if (done) return;
-    done = true;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const finish = () => {
     row.removeEventListener("pointerleave", left);
+    row.removeEventListener("pointerenter", back);
+    clearTimeout(grace);
     clearTimeout(fallback);
-    setTimeout(then, delay);
+    then();
   };
-  const left = go(AFTER_LEAVE_MS);
-  row.addEventListener("pointerleave", left, { once: true });
-  const fallback = setTimeout(go(0), FILED_PILL_MS);
+  const left = () => {
+    clearTimeout(grace);
+    grace = setTimeout(finish, AFTER_LEAVE_MS);
+  };
+  const back = () => clearTimeout(grace);
+  row.addEventListener("pointerleave", left);
+  row.addEventListener("pointerenter", back);
+  const fallback = setTimeout(finish, FILED_PILL_MS);
 }
 
 /** What a filing pills: a move, every thread it moved (other dots may have gone); an add, only the ones it added. */
 export const filedRows = (filed: Filed): number[] => (filed.moved ? filed.threadIds : filed.addedIds);
 
-/** Undo takes the filing back: its pill goes at once (a move undone may leave the category's dot, which says nothing now). */
-export function withdrawFiledPills(threadIds: readonly number[], categoryId: number): void {
+/** Each filing's pills, by its key, for its Undo */
+const keys = new WeakMap<Filed, number>();
+
+/**
+ * Undo takes the filing back: its own pills go at once (a move undone may leave the category's dot, which says nothing
+ * now), never an earlier filing's of the same rows.
+ */
+export function withdrawFiledPills(filed: Filed): void {
+  const key = keys.get(filed);
   const { byThread } = useFiledPills.getState();
-  const gone = threadIds.filter((id) => byThread.get(id)?.categoryId === categoryId);
+  const gone = filed.threadIds.filter((id) => key !== undefined && byThread.get(id)?.key === key);
   if (!gone.length) return;
   const next = new Map(byThread);
   for (const id of gone) next.delete(id);
@@ -106,7 +120,10 @@ export function withdrawFiledPills(threadIds: readonly number[], categoryId: num
  * pill belongs to the list it was filed in: another list (a search, a folder, another view) starts with none.
  */
 export function installFiledPills(): () => void {
-  const off = onFiled((filed) => showFiledPill(filedRows(filed), filed.categoryId));
+  const off = onFiled((filed) => {
+    const key = showFiledPill(filedRows(filed), filed.categoryId);
+    if (key !== null) keys.set(filed, key);
+  });
   const offList = useList.subscribe((s, before) => {
     if (s.key !== before.key && useFiledPills.getState().byThread.size) useFiledPills.setState({ byThread: new Map() });
   });

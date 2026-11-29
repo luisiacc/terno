@@ -288,6 +288,26 @@ describe("plan 310: a filing's pill", () => {
     expect(el.textContent!.match(/Clients/g)).toHaveLength(2);
   });
 
+  it("a filed category that isn't the row's first mark stays a dot: its room would move the dot before it (Codex review)", async () => {
+    Object.assign(thread, { categoryIds: [7, 9] });
+    try {
+      const { el } = await row({ filed: { ...filed, categoryId: 9 } });
+      expect(el.querySelector("[data-category-pill]")).toBeNull();
+      expect(el.querySelectorAll("[data-slot=category-dot]")).toHaveLength(2);
+    } finally {
+      Object.assign(thread, { categoryIds: [7] });
+    }
+  });
+
+  it("with no room for a name it stays the dot: a three-line row's narrow marks, a compact row's narrow list", async () => {
+    let { el } = await row({ filed });
+    expect(el.querySelector("[data-category-pill]")!.className).toContain("@max-[6rem]/marks:[&>span:first-child]:hidden");
+    expect(el.querySelector("[data-testid=row-marks]")!.className).toContain("@container/marks");
+    await unmount();
+    ({ el } = await row({ compact: true, filed }));
+    expect(el.querySelector("[data-category-pill]")!.className).toContain("@max-[30rem]/rows:[&>span:first-child]:hidden");
+  });
+
   it("another category's filing leaves this dot a dot; a wide row draws none", async () => {
     let { el } = await row({ filed: { ...filed, categoryId: 9 } });
     expect(el.querySelector("[data-category-pill]")).toBeNull();
