@@ -8,7 +8,6 @@ import { buy, install, PRODUCT, proAccount, startWorker, type Harness, type ProA
 // prompt, checkout by tier, and moving a subscriber up through Creem's change API without billing twice.
 const TOKEN = "admin-token-for-tests-0123456789abcdefghij";
 const ORIGIN = "http://localhost:8789";
-const DAY = 86_400_000;
 const PLUS_MONTH = "prod_test_plus_month";
 const PLUS_YEAR = "prod_test_plus_year";
 let h: Harness;
@@ -68,8 +67,11 @@ describe("plan 308: the catalog, before anyone touches the admin", () => {
   it("a token keeps plan 'pro' and adds the tier; an app from before plan 308 (no tierId in its schema) still reads it as Pro", async () => {
     const pro = await proAccount(h, "token@example.com");
     const token = ((await (await h.post("/v1/entitlement", {}, `Session ${pro.session}`)).json()) as { token: string }).token;
-    expect(tokenOf(token)).toMatchObject({ plan: "pro", tierId: "pro" });
-    const before308 = entitlementPayload.omit({ tierId: true });
+    // and how it's billed, so the app offers an upgrade in that interval
+    expect(tokenOf(token)).toMatchObject({ plan: "pro", tierId: "pro", interval: "month" });
+    const yearly = await proAccount(h, "token-year@example.com", { interval: "year" });
+    expect(tokenOf(((await (await h.post("/v1/entitlement", {}, `Session ${yearly.session}`)).json()) as { token: string }).token)).toMatchObject({ interval: "year" });
+    const before308 = entitlementPayload.omit({ tierId: true, interval: true });
     expect(before308.safeParse(tokenOf(token)).success).toBe(true);
     // and a tier it never heard of is still Pro to it
     expect(before308.safeParse({ ...tokenOf(token), tierId: "pro_plus" }).success).toBe(true);

@@ -2,7 +2,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PlanState } from "@terno/core";
+import type { CatalogTier } from "@terno/cloud-protocol";
+import { BUILT_IN_PRO, type PlanState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
@@ -110,7 +111,7 @@ describe("plan 297: the offer", () => {
     const fake = await cloud();
     const { client, backend } = setup();
     await backend.start();
-    expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, monthly: null, yearly: null } });
+    expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, tiers: [], revision: null } });
     await client.call("accounts.addImap", imap("ana@example.com"));
     for (const method of ["plan.checkout", "plan.sendCode", "plan.portal"] as const) expect(await errorOf(client.call(method, {}))).not.toBeNull();
     expect(await errorOf(client.call("plan.verifyCode", { code: "123456" }))).not.toBeNull();
@@ -126,7 +127,7 @@ describe("plan 297: the offer", () => {
     const { client, backend } = setup({ cloud: fake });
     await backend.start();
     const { plan } = await client.call("app.bootstrap", {});
-    expect(plan).toEqual({ plan: { tier: "free" }, offer: { available: true, monthly: { amount: 15, currency: "USD" }, yearly: { amount: 144, currency: "USD" } }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } });
+    expect(plan).toEqual({ plan: { tier: "free" }, offer: { available: true, tiers: [BUILT_IN_PRO], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } });
     await client.call("accounts.addImap", imap("ana@example.com"));
     await client.call("sync.focus", { focused: true });
     await client.call("plan.claimStatus", {});
@@ -139,7 +140,8 @@ describe("plan 297: the offer", () => {
     const fake = await cloud();
     const { mcp, opened } = setup({ cloud: fake });
     expect((await mcp.call("app.bootstrap", {})).plan).toBeUndefined();
-    for (const method of ["plan.checkout", "plan.claimStatus", "plan.sendCode", "plan.portal", "plan.refresh"] as const) expect(await errorOf(mcp.call(method, {}))).not.toBeNull();
+    for (const method of ["plan.checkout", "plan.claimStatus", "plan.sendCode", "plan.portal", "plan.refresh", "plan.catalog", "plan.dismissHint"] as const) expect(await errorOf(mcp.call(method, {}))).not.toBeNull();
+    expect(await errorOf(mcp.call("plan.change", { tier: "pro_plus" }))).not.toBeNull();
     expect(await errorOf(mcp.call("plan.consentAi", { consent: true }))).not.toBeNull();
     expect(opened).toEqual([]);
     expect(fake.calls).toEqual([]);
@@ -262,7 +264,7 @@ describe("plan 298: from paid to Pro", () => {
     run = setup({ cloud: fake, dir });
     await run.backend.start();
     const state = await run.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
-    expect(state.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY });
+    expect(state.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month" });
     expect(state.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: false });
     expect(run.events.at(-1)?.plan.tier).toBe("pro");
     expect(run.backend.pro.isPro()).toBe(true);
@@ -301,7 +303,7 @@ describe("plan 298: from paid to Pro", () => {
     await client.call("accounts.addImap", imap("ana@example.com"));
     await client.call("plan.sendCode", {});
     const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
-    expect(state.plan).toEqual({ tier: "pro", renews: false, periodEnd: NOW + 3 * DAY });
+    expect(state.plan).toEqual({ tier: "pro", renews: false, periodEnd: NOW + 3 * DAY, tierId: "pro", name: null, interval: null });
 
     const other = setup({ cloud: fake });
     await other.client.call("accounts.addImap", imap("leo@example.com"));
@@ -728,3 +730,138 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
   });
 });
 
+
+describe("plan 308: Terno's plans, from its server", () => {
+  const PRO: CatalogTier = { id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } };
+  const PLUS: CatalogTier = { id: "pro_plus", rank: 20, lang: "en", name: "Pro+", tagline: "For heavy use", benefits: ["Four times the AI"], month: { cents: 3000, currency: "USD" }, year: null };
+  /** Pro+ on sale beside Pro, at this revision */
+  const sellPlus = (fake: FakeCloud, revision = 2) => {
+    fake.plans = () => ({ revision, tiers: [PRO, PLUS], known: [{ id: "pro", rank: 10, name: "Pro" }, { id: "pro_plus", rank: 20, name: "Pro+" }] });
+  };
+  const plansRead = (fake: FakeCloud) => paths(fake).filter((p) => p === "/v1/plans").length;
+
+  it("are read only when a Pro screen asks, at most hourly, never at launch; the offer is theirs; a failed read keeps the last", async () => {
+    const fake = await cloud();
+    sellPlus(fake);
+    const { client, backend, events } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("sync.focus", { focused: true });
+    await settle();
+    expect(fake.calls).toEqual([]);
+    expect((await client.call("app.bootstrap", {})).plan?.offer).toEqual({ available: true, tiers: [BUILT_IN_PRO], revision: null });
+
+    const state = await client.call("plan.catalog", {});
+    expect(state.offer).toEqual({
+      available: true,
+      revision: 2,
+      // Pro has no words of its own on the server: the app's own; Pro+ is worded by the catalog
+      tiers: [
+        { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: { amount: 15, currency: "USD" }, yearly: { amount: 144, currency: "USD" } },
+        { id: "pro_plus", rank: 20, name: "Pro+", tagline: "For heavy use", benefits: ["Four times the AI"], monthly: { amount: 30, currency: "USD" }, yearly: null },
+      ],
+    });
+    expect(events.at(-1)?.offer.revision).toBe(2);
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/plans", auth: null, body: { lang: "en" } });
+    await client.call("plan.catalog", {});
+    expect(plansRead(fake)).toBe(1);
+
+    // an hour on, read again; unreachable, the last read stands and isn't tried again for a while
+    clock.now += 61 * 60_000;
+    fake.down = true;
+    expect((await client.call("plan.catalog", {})).offer.revision).toBe(2);
+    expect(plansRead(fake)).toBe(2);
+    await client.call("plan.catalog", {});
+    expect(plansRead(fake)).toBe(2);
+    fake.down = false;
+    clock.now += 6 * 60_000;
+    sellPlus(fake, 3);
+    expect((await client.call("plan.catalog", {})).offer.revision).toBe(3);
+  });
+
+  it("a checkout sends the plan and the revision shown; a stale one reads the plans again and says so; a server that sells another plan isn't opened", async () => {
+    const fake = await cloud();
+    sellPlus(fake);
+    const { client, events, opened } = setup({ cloud: fake });
+    await client.call("plan.catalog", {});
+    await client.call("plan.checkout", { tier: "pro_plus" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "month", tier: "pro_plus", revision: 2 } });
+    expect(opened).toEqual([fake.checkoutUrl]);
+
+    sellPlus(fake, 3);
+    const stale = await errorOf(client.call("plan.checkout", { tier: "pro", interval: "year" }));
+    expect(stale?.message).toBe("Terno’s plans just changed. Look them over and try again.");
+    expect(events.at(-1)?.offer.revision).toBe(3);
+
+    // (not the checkout already open for Pro+ monthly, which opens again as it is)
+    fake.saysTier = false;
+    const other = await errorOf(client.call("plan.checkout", { tier: "pro_plus", interval: "year" }));
+    expect(other?.message).toBe("That plan isn’t available right now. Try again later.");
+    expect(opened).toHaveLength(1);
+  });
+
+  it("a subscriber is offered the plan up in their interval; Upgrade moves them, names the new plan and lifts the old limit's pause", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    sellPlus(fake);
+    expect((await client.call("app.bootstrap", {})).plan?.upgrade).toBeUndefined();
+    const read = await client.call("plan.catalog", {});
+    expect(read.plan).toMatchObject({ tier: "pro", tierId: "pro", name: null, interval: "month" });
+    expect(read.upgrade).toMatchObject({ id: "pro_plus", name: "Pro+", monthly: { amount: 30, currency: "USD" } });
+
+    // the plans changed since they were shown: refused, read again
+    sellPlus(fake, 3);
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus" })))?.message).toBe("Terno’s plans just changed. Look them over and try again.");
+
+    backend.pro.notePaused(clock.now + 5 * DAY);
+    const moved = await client.call("plan.change", { tier: "pro_plus" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/subscription/change", body: { tier: "pro_plus", revision: 3 } });
+    expect(moved.plan).toMatchObject({ tier: "pro", tierId: "pro_plus", name: "Pro+" });
+    expect(moved.upgrade).toBeUndefined();
+    expect(backend.pro.pausedUntil()).toBeNull();
+    // nothing higher: refused in plain words
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus" })))?.message).toContain("can’t be changed here right now");
+  });
+
+  it("a yearly subscriber isn't offered a plan sold only monthly", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake });
+    await client.call("plan.checkout", { interval: "year" });
+    fake.pay();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", {});
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    sellPlus(fake);
+    const state = await client.call("plan.catalog", {});
+    expect(state.plan).toMatchObject({ tier: "pro", interval: "year" });
+    expect(state.upgrade).toBeUndefined();
+  });
+
+  it("the relay's hint: the prompt shows where a plan up is sold, kept at most hourly, gone for a month once dismissed", async () => {
+    const fake = await cloud();
+    sellPlus(fake);
+    const free = setup({ cloud: fake });
+    free.backend.pro.noteHint();
+    await settle();
+    expect(fake.calls).toEqual([]);
+
+    const { client, backend, events } = await proRun(fake);
+    backend.pro.noteHint();
+    // the plans read for it (the prompt names the plan up)
+    await expect.poll(() => events.at(-1)?.suggestUpgrade).toBe(true);
+    expect(events.at(-1)?.upgrade?.id).toBe("pro_plus");
+    const writes = plansRead(fake);
+    backend.pro.noteHint();
+    await settle();
+    expect(plansRead(fake)).toBe(writes);
+
+    expect((await client.call("plan.dismissHint", {})).suggestUpgrade).toBeUndefined();
+    clock.now += 2 * 60 * 60_000;
+    backend.pro.noteHint();
+    await settle();
+    expect((await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBeUndefined();
+    // a month on, heard again: shown again
+    clock.now += 30 * DAY;
+    backend.pro.noteHint();
+    await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBe(true);
+  });
+});

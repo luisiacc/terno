@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { newSigningKey, signEntitlement, type CloudError, type TrustedKey } from "@terno/cloud-protocol";
+import { newSigningKey, signEntitlement, type CloudError, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
 
 /**
  * Plan 298's tests: Terno's server, faked on loopback with the protocol's routes (`@terno/cloud-protocol`), so the
@@ -16,6 +16,13 @@ export interface FakeCloud {
   checkoutUrl: string;
   /** plan 307: whether the checkout says what it sells (false: a server from before plan 307, monthly whatever's asked) */
   saysInterval: boolean;
+  /**
+   * Plan 308: Terno's plans as `GET /v1/plans` serves them (by `lang`: Pro has no words of its own, as the default
+   * catalog). A checkout or a change on another revision is refused `offer_changed`; a change moves to a higher tier.
+   */
+  plans: (lang: string) => PlansResponse;
+  /** plan 308: whether the checkout says which plan it sells (false: a server from before plan 308, Pro whatever's asked) */
+  saysTier: boolean;
   portalUrl: string;
   /** Creem completed the checkout: the latest claim (or that one) is paid */
   pay(claimId?: string): void;
@@ -26,7 +33,7 @@ export interface FakeCloud {
   /** plan 304: who the code is mailed from (null: kept, not mailed, as the dev outbox) */
   mailFrom: string | null;
   /** an account's subscription ends or changes (status as Creem's, reconciled) */
-  subscription(email: string, sub: { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number } | null): void;
+  subscription(email: string, sub: { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number; tier?: string; interval?: "month" | "year" } | null): void;
   /** every request answered with a redirect elsewhere (revision 6: never followed) */
   redirectAll: boolean;
   /** sessions the server forgets (expired, revoked) */
@@ -49,11 +56,11 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
   const { privateKey, publicKey } = await newSigningKey();
   const keyId = "fake-1";
   const installs = new Map<string, string>();
-  const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null }>();
+  const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year" }>();
   const codes = new Map<string, string>();
   const sessions = new Map<string, { account: string; email: string }>();
   const accounts = new Map<string, string>();
-  const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number }>();
+  const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number; tier?: string; interval?: "month" | "year" }>();
   let lastClaim: string | null = null;
   const holds = new Map<string, Promise<void>>();
 
@@ -69,6 +76,8 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     calls: [],
     checkoutUrl: o.checkoutUrl ?? "https://checkout.creem.io/test/terno-fake",
     saysInterval: true,
+    saysTier: true,
+    plans: () => ({ revision: 1, tiers: [{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } }], known: [{ id: "pro", rank: 10, name: "Pro" }] }),
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
     mailFrom: "signin@terno.app",
@@ -100,7 +109,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
   async function mint(account: string): Promise<string | null> {
     const sub = subs.get(account);
     if (!sub) return null;
-    return signEntitlement({ v: 1, keyId, accountId: account, plan: "pro", status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
+    return signEntitlement({ v: 1, keyId, accountId: account, plan: "pro", ...(sub.tier ? { tierId: sub.tier } : {}), ...(sub.interval ? { interval: sub.interval } : {}), status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
   }
 
   async function route(path: string, auth: string | null, body: Record<string, unknown>): Promise<[number, unknown]> {
@@ -117,10 +126,15 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
       }
       case "/v1/checkout": {
         if (!installId) return fail(401, "unauthorized");
+        const plans = fake.plans("en");
+        if (body.revision !== undefined && body.revision !== plans.revision) return fail(409, "offer_changed");
+        const tier = fake.saysTier && typeof body.tier === "string" ? body.tier : "pro";
+        if (!plans.tiers.some((t) => t.id === tier)) return fail(503, "unavailable");
+        const interval = body.interval === "year" ? "year" : "month";
         const claimId = id(), claimSecret = secret();
-        claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null });
+        claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null, tier, interval });
         lastClaim = claimId;
-        return [200, { claimId, claimSecret, checkoutUrl: fake.checkoutUrl, ...(fake.saysInterval ? { interval: body.interval === "year" ? "year" : "month" } : {}) }];
+        return [200, { claimId, claimSecret, checkoutUrl: fake.checkoutUrl, ...(fake.saysInterval ? { interval } : {}), ...(fake.saysTier ? { tier } : {}) }];
       }
       case "/v1/claims/status": {
         if (!installId) return fail(401, "unauthorized");
@@ -136,7 +150,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         if (claim.state === "redeemed" && claim.account !== signedIn.account) return fail(409, "claim_used");
         claim.state = "redeemed";
         claim.account = signedIn.account;
-        if (!subs.has(signedIn.account)) subs.set(signedIn.account, { status: "active", periodEnd: now() + 30 * DAY });
+        if (!subs.has(signedIn.account)) subs.set(signedIn.account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval });
         // as the real Worker answers: the account's entitlement, so Pro can start without another call
         return [200, { token: await mint(signedIn.account) }];
       }
@@ -170,6 +184,19 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
       case "/v1/portal":
         if (!signedIn) return fail(401, "unauthorized");
         return [200, { url: fake.portalUrl }];
+      case "/v1/plans":
+        return [200, fake.plans(String(body.lang ?? "en"))];
+      case "/v1/subscription/change": {
+        if (!signedIn) return fail(401, "unauthorized");
+        const plans = fake.plans("en");
+        if (body.revision !== plans.revision) return fail(409, "offer_changed");
+        const sub = subs.get(signedIn.account);
+        const rank = (id: string) => plans.known.find((t) => t.id === id)?.rank ?? -1;
+        const target = plans.tiers.find((t) => t.id === body.tier);
+        if (!sub?.interval || !target || target.rank <= rank(sub.tier ?? "pro") || !(sub.interval === "year" ? target.year : target.month)) return fail(409, "change_refused");
+        sub.tier = target.id;
+        return [200, { token: await mint(signedIn.account) }];
+      }
       case "/v1/ai/credential":
         if (!signedIn) return fail(401, "unauthorized");
         if (!subs.has(signedIn.account)) return fail(403, "not_pro");
@@ -183,13 +210,16 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
-      const path = new URL(req.url ?? "/", "http://x").pathname;
+      const url = new URL(req.url ?? "/", "http://x");
+      const path = url.pathname;
       let body: Record<string, unknown> = {};
       try {
         body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
       } catch {
         // an unreadable body is an empty one here
       }
+      // plan 308: a GET's query, read as its body (the plans' language)
+      if (req.method === "GET") body = Object.fromEntries(url.searchParams);
       const auth = req.headers.authorization ?? null;
       fake.calls.push({ path, auth, body });
       if (fake.down) {

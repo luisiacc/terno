@@ -210,6 +210,15 @@ describe("Settings → AI under Pro (plan 298)", () => {
     for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
   });
 
+  it("plan 308: paused, with a plan up sold, the note offers it", async () => {
+    const until = new Date(2026, 11, 12, 12).getTime();
+    const s = settings({ managed: { state: "paused", pausedUntil: until } });
+    const upgrade = { id: "pro_plus", rank: 20, name: "Pro+", tagline: null, benefits: null, monthly: { amount: 30, currency: "USD" }, yearly: null };
+    useApp.setState({ devAi: null, settings: s, plan: { plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" }, offer: { available: true, tiers: [], revision: 2 }, upgrade } } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-managed-paused-upgrade")!.textContent).toBe("Get more with Pro+");
+  });
+
   // Astra's review (2): revision 7
   it("Pro ended: the own provider shown as it was, with the question before any mail goes to it again", async () => {
     const s = settings({ managed: { state: "ownNeedsConfirm", pausedUntil: null } });

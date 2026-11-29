@@ -61,17 +61,27 @@ export class CloudClient {
   ) {}
 
   /** POSTs `body` to `path` on Terno's server and reads the answer with `schema`; a refusal is a CloudRequestError. */
-  async post<T>(path: `/v1/${string}`, body: unknown, schema: Schema<T>, auth: CloudAuth, signal?: AbortSignal): Promise<T> {
+  post<T>(path: `/v1/${string}`, body: unknown, schema: Schema<T>, auth: CloudAuth, signal?: AbortSignal): Promise<T> {
+    return this.request("POST", path, JSON.stringify(body ?? {}), schema, auth, signal);
+  }
+
+  /** Plan 308: GETs what Terno's server says to anyone (its plans): no credential is ever sent with it. */
+  get<T>(path: `/v1/${string}`, schema: Schema<T>, signal?: AbortSignal): Promise<T> {
+    return this.request("GET", path, undefined, schema, null, signal);
+  }
+
+  private async request<T>(method: "GET" | "POST", path: `/v1/${string}`, body: string | undefined, schema: Schema<T>, auth: CloudAuth, signal?: AbortSignal): Promise<T> {
     const url = new URL(path, this.origin);
     // pinned: whatever the path, the request stays on the configured server
     if (url.origin !== this.origin) throw new CloudRequestError("bad_request", 0);
-    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (body !== undefined) headers["content-type"] = "application/json";
     const credential = authorization(auth);
     if (credential) headers.authorization = credential;
     const timeout = AbortSignal.timeout(CLOUD_TIMEOUT_MS);
     let res: Response;
     try {
-      res = await this.send(url, { method: "POST", headers, body: JSON.stringify(body ?? {}), redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      res = await this.send(url, { method, headers, body, redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (error) {
       if (signal?.aborted) throw error;
       // offline, refused, timed out, or a redirect the policy refused: the server isn't reachable as configured

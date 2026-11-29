@@ -1,23 +1,14 @@
-import { changeRequest, type ProInterval } from "@terno/cloud-protocol";
+import { changeRequest } from "@terno/cloud-protocol";
 import { requireSession } from "./auth";
 import { fetchSubscription, writeSubscription, type SubscriptionRow } from "./billing";
 import { catalogOf, higherOffered, sellingProduct, tierById } from "./catalog";
 import type { Ctx } from "./context";
 import { CreemError } from "./creem";
 import { json, readJson, Refusal } from "./http";
-import { mint, proFor } from "./pro";
+import { intervalOf, mint, proFor } from "./pro";
 
 /** a change left open longer than this (a Worker lost mid-call) is settled from what Creem says, then may be tried again */
 export const CHANGE_STALE_MS = 2 * 60_000;
-/** a period longer than this is yearly, for a row from before plan 307 that doesn't say */
-const LONG_PERIOD_MS = 45 * 24 * 60 * 60_000;
-
-/** how a subscription is billed, from what it stored (plan 307), else its period's length */
-function intervalOf(sub: SubscriptionRow): ProInterval {
-  if (sub.interval === "year" || sub.interval === "month") return sub.interval;
-  return sub.period_start != null && sub.period_end != null && sub.period_end - sub.period_start > LONG_PERIOD_MS ? "year" : "month";
-}
-
 const refused = () => new Refusal("change_refused", 409);
 
 /**

@@ -1,4 +1,4 @@
-import { RELAY_FEATURE_HEADER } from "@terno/cloud-protocol";
+import { RELAY_FEATURE_HEADER, RELAY_HINT_HEADER } from "@terno/cloud-protocol";
 import { L, localeTag } from "@terno/i18n";
 import { AiError, type ProviderConfig } from "./types";
 
@@ -20,6 +20,8 @@ export interface RelayAccess {
   pausedUntil(): number | null;
   /** the relay said the guard was reached: nothing goes until then */
   paused(until: number): void;
+  /** plan 308: the relay suggested a bigger plan (this month's use is past the amount Terno set for it) */
+  hinted(): void;
   now(): number;
 }
 
@@ -109,7 +111,10 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
       // an upstream's own error passes as it came (its `error` is an object): only the relay's codes are read here
       const body = res.status >= 400 ? await relayError(res) : null;
       const code = typeof body?.error === "string" ? body.error : null;
-      if (code === null) return res;
+      if (code === null) {
+        if (res.ok && res.headers.get(RELAY_HINT_HEADER) === "upgrade") access.hinted();
+        return res;
+      }
       const until = typeof body?.until === "number" && body.until > access.now() ? body.until : null;
       if (code === "ai_guard") {
         await res.body?.cancel().catch(() => {});

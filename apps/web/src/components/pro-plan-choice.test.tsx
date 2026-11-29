@@ -2,26 +2,31 @@
 /** Plan 307: Pro bought monthly or yearly, one choice where it's bought; the guarantee said beside it. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import type { OfferTier } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-vi.mock("~/rpc/connection", () => ({ client: { call: async () => ({}), on: () => () => {}, connectionVersion: 1 } }));
+const call = vi.fn(async (..._args: unknown[]) => ({}));
+vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
 
 const { ProBuy } = await import("./first-run-pro");
 const { useApp } = await import("~/state/app");
+// the plans as the backend answers them: the same as shown
+call.mockImplementation(async (method: unknown) => (method === "plan.catalog" ? useApp.getState().plan : {}));
 
 const MONTHLY = { amount: 15, currency: "USD" };
 const YEARLY = { amount: 144, currency: "USD" };
+const tier = (prices: { monthly: typeof MONTHLY | null; yearly: typeof YEARLY | null }) => ({ id: "pro", rank: 10, name: null, tagline: null, benefits: null, ...prices });
 
-async function mounted(offer: { monthly: typeof MONTHLY | null; yearly: typeof YEARLY | null }) {
+async function mounted(prices: { monthly: typeof MONTHLY | null; yearly: typeof YEARLY | null }, more: OfferTier[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const onBuy = vi.fn(async () => null);
   await act(async () => {
-    useApp.setState({ plan: { plan: { tier: "free" }, offer: { available: true, ...offer } } });
+    useApp.setState({ plan: { plan: { tier: "free" }, offer: { available: true, tiers: [tier(prices), ...more], revision: 1 } } });
     root.render(<ProBuy onBuy={onBuy} />);
   });
   const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid=${id}]`);
@@ -39,10 +44,10 @@ describe("plan 307: setup's Get Pro", () => {
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
     expect(q("first-run-pro-per-month")!.textContent).toBe("$12 a month, billed yearly");
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenCalledWith("year");
+    expect(onBuy).toHaveBeenCalledWith("year", "pro");
     await act(async () => q("pro-interval-month")!.click());
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenLastCalledWith("month");
+    expect(onBuy).toHaveBeenLastCalledWith("month", "pro");
     await act(async () => root.unmount());
   });
 
@@ -50,6 +55,29 @@ describe("plan 307: setup's Get Pro", () => {
     const { root, q } = await mounted({ monthly: MONTHLY, yearly: null });
     expect(q("pro-interval")).toBeNull();
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $15 a month");
+    await act(async () => root.unmount());
+  });
+
+  it("plan 308: one plan sold draws no plan choice; two do, and the one chosen names the button, its prices and what's bought", async () => {
+    const one = await mounted({ monthly: MONTHLY, yearly: YEARLY });
+    expect(one.q("pro-tier")).toBeNull();
+    await act(async () => one.root.unmount());
+    const plus = { id: "pro_plus", rank: 20, name: "Pro+", tagline: "For heavy use", benefits: null, monthly: { amount: 30, currency: "USD" }, yearly: null };
+    const { root, q, onBuy } = await mounted({ monthly: MONTHLY, yearly: YEARLY }, [plus]);
+    expect(q("pro-tier")!.textContent).toBe("ProTerno AI, nothing to set upPro+For heavy use");
+    await act(async () => q("pro-interval-year")!.click());
+    await act(async () => q("pro-tier-pro_plus")!.click());
+    // Pro+ is sold monthly only: no interval choice, and the year chosen for Pro falls back to its month
+    expect(q("pro-interval")).toBeNull();
+    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro+ · $30 a month");
+    await act(async () => q("first-run-get-pro")!.click());
+    expect(onBuy).toHaveBeenLastCalledWith("month", "pro_plus");
+    await act(async () => root.unmount());
+  });
+
+  it("plan 308: the step asks for Terno's plans as it opens", async () => {
+    const { root } = await mounted({ monthly: MONTHLY, yearly: null });
+    expect(call).toHaveBeenCalledWith("plan.catalog", {});
     await act(async () => root.unmount());
   });
 });

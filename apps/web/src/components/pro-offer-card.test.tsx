@@ -12,7 +12,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connect
 const openSettings = vi.fn();
 vi.mock("~/lib/settings-place", async (orig) => ({ ...(await orig<object>()), openSettings }));
 
-const { ProOfferCard } = await import("./pro-offer-card");
+const { ProOfferCard, ProUpgradePrompt } = await import("./pro-offer-card");
 const { PRO_BOX_KEY, useProBox } = await import("~/lib/pro-offer");
 const { useApp } = await import("~/state/app");
 
@@ -24,7 +24,9 @@ document.body.append(rules);
 const root = createRoot(host);
 const card = () => host.querySelector<HTMLElement>("[data-testid=pro-offer]");
 const OWNER = { email: "ana@example.com" } as never;
-const OFFER = { plan: { tier: "free" as const }, offer: { available: true, monthly: { amount: 15, currency: "USD" }, yearly: null } };
+const PRO = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: { amount: 15, currency: "USD" }, yearly: null };
+const PLUS = { id: "pro_plus", rank: 20, name: "Pro+", tagline: "For heavy use", benefits: ["Four times the AI"], monthly: { amount: 30, currency: "USD" }, yearly: { amount: 288, currency: "USD" } };
+const OFFER = { plan: { tier: "free" as const }, offer: { available: true, tiers: [PRO], revision: 1 } };
 
 async function show(state: Record<string, unknown> = {}) {
   await act(async () => {
@@ -70,7 +72,7 @@ describe("ProOfferCard", () => {
 
   it("plan 307: with a yearly price too, it says the lowest a month and opens My Account, where the two are chosen", async () => {
     openSettings.mockClear();
-    await show({ plan: { ...OFFER, offer: { ...OFFER.offer, yearly: { amount: 144, currency: "USD" } } } });
+    await show({ plan: { ...OFFER, offer: { ...OFFER.offer, tiers: [{ ...PRO, yearly: { amount: 144, currency: "USD" } }] } } });
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
     expect(get.textContent).toContain("Get Pro · from $12 a month");
     await act(async () => get.click());
@@ -80,8 +82,10 @@ describe("ProOfferCard", () => {
 
   it("isn't there with no offer, on Pro, under Dev mode's Pro AI or in a demo", async () => {
     for (const state of [
-      { plan: { ...OFFER, offer: { available: false, monthly: null, yearly: null } } },
-      { plan: { ...OFFER, plan: { tier: "pro", renews: true, periodEnd: null } } },
+      { plan: { ...OFFER, offer: { available: false, tiers: [], revision: null } } },
+      // plan 308: a catalog with nothing on sale
+      { plan: { ...OFFER, offer: { available: true, tiers: [], revision: 2 } } },
+      { plan: { ...OFFER, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" } } },
       { devAi: { anthropic: true, openai: false, jev: false }, settings: { devAi: true } },
       { demo: true },
     ]) {
@@ -100,6 +104,34 @@ describe("ProOfferCard", () => {
     expect(document.activeElement).toBe(rules);
   });
 
+  it("plan 308: with more than one plan sold, it opens My Account (where the plan is chosen), never a checkout", async () => {
+    openSettings.mockClear();
+    await show({ plan: { ...OFFER, offer: { available: true, tiers: [PRO, PLUS], revision: 4 } } });
+    const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
+    expect(get.textContent).toContain("Get Pro · $15 a month");
+    await act(async () => get.click());
+    expect(openSettings).toHaveBeenCalledWith("account");
+    expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
+  });
+
+  it("plan 308: a checkout for another plan asked while one opens waits for it, then opens its own", async () => {
+    const { checkout } = await import("~/lib/pro-offer");
+    let release!: () => void;
+    call.mockImplementationOnce(() => new Promise((r) => (release = () => r({ ok: true }))));
+    const plus = checkout("month", "pro_plus");
+    const pro = checkout("month", "pro");
+    await act(async () => {});
+    release();
+    await act(async () => {
+      await plus;
+      await pro;
+    });
+    expect(call.mock.calls).toEqual([
+      ["plan.checkout", { interval: "month", tier: "pro_plus" }],
+      ["plan.checkout", { interval: "month", tier: "pro" }],
+    ]);
+  });
+
   it("another window's dismissal reaches this one", async () => {
     await show();
     await act(async () => {
@@ -107,5 +139,34 @@ describe("ProOfferCard", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_KEY }));
     });
     expect(card()).toBeNull();
+  });
+});
+
+describe("ProUpgradePrompt (plan 308)", () => {
+  const SUB = { tier: "pro" as const, renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" as const };
+  const prompt = () => host.querySelector<HTMLElement>("[data-testid=pro-upgrade-prompt]");
+  async function showPrompt(plan: Record<string, unknown>) {
+    await act(async () => {
+      useApp.setState({ plan: { plan: SUB, offer: { available: true, tiers: [PRO, PLUS], revision: 4 }, ...plan } as never, owner: OWNER, demo: false });
+      root.render(<ProUpgradePrompt />);
+    });
+  }
+
+  it("shows only when the server suggested it and a plan up is sold; See opens My Account; × dismisses it in the backend", async () => {
+    await showPrompt({ upgrade: PLUS });
+    expect(prompt()).toBeNull();
+    await showPrompt({ suggestUpgrade: true });
+    expect(prompt()).toBeNull();
+    await showPrompt({ upgrade: PLUS, suggestUpgrade: true });
+    expect(prompt()!.textContent).toContain("You’ve used a lot of Terno AI this month");
+    expect(prompt()!.textContent).toContain("Pro+ gives you more.");
+    openSettings.mockClear();
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-upgrade-prompt-see]")!.click());
+    expect(openSettings).toHaveBeenCalledWith("account");
+    const close = host.querySelector<HTMLButtonElement>("[data-testid=pro-upgrade-prompt-dismiss]")!;
+    close.focus();
+    await act(async () => close.click());
+    expect(call).toHaveBeenCalledWith("plan.dismissHint", {});
+    expect(document.activeElement).toBe(rules);
   });
 });

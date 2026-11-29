@@ -460,7 +460,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await axeBothModes(page, "[data-testid=first-run]");
     await page.getByTestId("first-run-get-pro").click();
     await expect.poll(() => server.opened).toEqual([cloud.checkoutUrl]);
-    expect(cloud.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year" });
+    expect(cloud.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year", tier: "pro", revision: 1 });
   });
 
   test("plan 298: Get Pro, the account, paid, the code, Pro, Terno AI's yes; My Account shows Pro and opens the portal", async ({ app: page, server }) => {

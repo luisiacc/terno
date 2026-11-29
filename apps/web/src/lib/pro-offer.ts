@@ -59,19 +59,20 @@ export type ProInterval = "month" | "year";
 
 /** the checkout being opened: a second click while it is gets the same answer, never a second checkout */
 let opening: Promise<string | null> | null = null;
-/** plan 307 (Codex review #1): what the one opening sells (undefined: the pending one's) */
-let openingInterval: ProInterval | undefined;
+/** plan 307 (Codex review #1): what the one opening sells (undefined: the pending one's); plan 308: and which plan */
+let openingKey: string | undefined;
 
 /**
  * Get Pro: the backend checks the rule again and opens the checkout in the browser. Null once opened, else why not.
  * Plan 307: monthly or yearly (the choice is locked while one opens, so the one in flight is the one chosen); none said
  * (Open checkout again): the one pending, whichever it sells.
  */
-export function checkout(interval?: ProInterval): Promise<string | null> {
-  // another interval asked while one opens (a click elsewhere): it waits for that one, then opens its own, never takes its answer
-  if (opening && openingInterval !== interval) return opening.then(() => checkout(interval));
-  openingInterval = interval;
-  opening ??= client.call("plan.checkout", interval ? { interval } : {}).then(
+export function checkout(interval?: ProInterval, tier?: string): Promise<string | null> {
+  const key = interval === undefined ? undefined : `${interval}|${tier ?? ""}`;
+  // another interval or plan asked while one opens (a click elsewhere): it waits for that one, then opens its own, never takes its answer
+  if (opening && openingKey !== key) return opening.then(() => checkout(interval, tier));
+  openingKey = key;
+  opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}) }).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ).finally(() => {
@@ -81,7 +82,7 @@ export function checkout(interval?: ProInterval): Promise<string | null> {
 }
 
 /** Get Pro from the main window, where a refusal is a snack. */
-export async function getPro(interval?: ProInterval): Promise<void> {
-  const error = await checkout(interval);
+export async function getPro(interval?: ProInterval, tier?: string): Promise<void> {
+  const error = await checkout(interval, tier);
   if (error) snack.error(error);
 }

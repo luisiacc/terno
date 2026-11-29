@@ -2,10 +2,11 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { richT } from "~/lib/i18n";
+import { readPlans } from "~/lib/pro-account";
 import type { ProInterval } from "~/lib/pro-offer";
-import { getProLabel, ProPlanChoice, useProPrices, YearlyPerMonth } from "./pro-plan-choice";
+import { getProLabel, ProPlanChoice, ProTierChoice, useProChoice, YearlyPerMonth } from "./pro-plan-choice";
 import { ProRouting } from "./pro-routing";
 
 /**
@@ -43,10 +44,12 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 }
 
 /** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */
-export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval) => Promise<string | null> }) {
-  // plan 307: monthly or yearly, monthly first (a preview where the build sells nothing still shows both prices)
-  const prices = useProPrices();
-  const [interval, choose] = useState<ProInterval>("month");
+export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string) => Promise<string | null> }) {
+  // plan 307: monthly or yearly, monthly first (a preview where the build sells nothing still shows both prices); plan
+  // 308: and which plan, where Terno sells more than one
+  const { tiers, tier, setTier, interval, setInterval: choose, prices } = useProChoice();
+  // plan 308: Terno's plans read as the step opens (at most hourly)
+  useEffect(() => readPlans(), []);
   /** one checkout at a time (the Codex code review #6: a double click opened two) */
   const [pending, setPending] = useState(false);
   /** said here: the mailbox's snacks are behind the setup */
@@ -55,14 +58,15 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval) => Promise<st
     if (pending) return;
     setPending(true);
     setError(null);
-    const why = await onBuy(interval);
+    const why = await onBuy(interval, tier?.id ?? "pro");
     setPending(false);
     setError(why);
   };
   return (
     <div className="mt-auto pt-4" data-testid="first-run-pro-buy">
-      <ProPlanChoice value={interval} onValueChange={choose} disabled={pending} className="mb-2.5 w-full [&>*]:flex-auto" />
-      <Button size="lg" className="w-full" loading={pending} onClick={() => void buy()} data-testid="first-run-get-pro">
+      <ProTierChoice tiers={tiers} value={tier?.id ?? ""} onValueChange={setTier} disabled={pending} className="mb-2.5 gap-1" />
+      <ProPlanChoice prices={prices} value={interval} onValueChange={choose} disabled={pending} className="mb-2.5 w-full [&>*]:flex-auto" />
+      <Button size="lg" className="w-full" loading={pending} disabled={!tier} onClick={() => void buy()} data-testid="first-run-get-pro">
         {getProLabel(interval, prices)}
       </Button>
       {interval === "year" && (
