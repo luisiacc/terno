@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { AI_GUARD_MICROS, entitlementPayload, plansResponse, RELAY_HINT_HEADER } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { buy, install, PRODUCT, proAccount, startWorker, type Harness, type ProAccount } from "./harness";
+import { buy, deliver, install, PRODUCT, proAccount, startWorker, type Harness, type ProAccount } from "./harness";
 
 // Plan 308: Pro's plans on the server, changed from the admin with no app update: tiers, products, limits, the upgrade
 // prompt, checkout by tier, and moving a subscriber up through Creem's change API without billing twice.
@@ -194,12 +194,53 @@ describe("plan 308: moving a subscriber up", () => {
     expect(h.creem.upgrades.length).toBe(calls + 1);
     expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(charged.subscriptionId).first("tier")).toBe("pro_plus");
 
-    const refused = await proAccount(h, "refused@example.com");
+    // Codex code review #2: no answer, and Creem still on the old product: it stays locked (the charge may yet land), and
+    // only a try after the lock is stale, on Creem's word, goes again
+    const unanswered = await proAccount(h, "unanswered@example.com");
     h.creem.upgradeFails = "before";
+    expect((await change(unanswered, "pro_plus", revision)).status).toBe(409);
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(unanswered.subscriptionId).first("tier")).toBe("pro");
+    const tries = () => h.creem.upgrades.filter((u) => u.id === unanswered.subscriptionId).length;
+    expect((await change(unanswered, "pro_plus", revision)).status).toBe(409);
+    expect(tries()).toBe(1);
+    await h.db.prepare("UPDATE tier_changes SET created_at = ? WHERE subscription_id = ?").bind(Date.now() - 5 * 60_000, unanswered.subscriptionId).run();
+    expect((await change(unanswered, "pro_plus", revision)).status).toBe(200);
+    expect(tries()).toBe(2);
+
+    // Creem's own refusal charged nothing: said, and may be tried again at once
+    const refused = await proAccount(h, "refused@example.com");
+    h.creem.upgradeFails = "refused";
     expect((await change(refused, "pro_plus", revision)).status).toBe(409);
     expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(refused.subscriptionId).first("tier")).toBe("pro");
-    // and may be tried again
     expect((await change(refused, "pro_plus", revision)).status).toBe(200);
+  });
+
+  it("Codex code review #1, #9: an interval other than the one priced is refused; a paid purchase waiting refuses until it's expired", async () => {
+    const { revision } = await catalog();
+    const pro = await proAccount(h, "terms@example.com");
+    expect((await h.post("/v1/subscription/change", { tier: "pro_plus", revision, interval: "year" }, `Session ${pro.session}`)).status).toBe(409);
+    expect(h.creem.upgrades.filter((u) => u.id === pro.subscriptionId)).toEqual([]);
+    // another purchase paid on this install, not yet confirmed: that one comes first
+    const another = await buy(h, pro.ins);
+    h.creem.pay(another.checkoutId);
+    expect((await h.post("/v1/claims/status", { claimId: another.claimId, claimSecret: another.claimSecret }, pro.ins.auth)).status).toBe(200);
+    expect((await change(pro, "pro_plus", revision)).status).toBe(409);
+    // past its time to be redeemed, it no longer stands in the way
+    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1000, another.claimId).run();
+    expect((await h.post("/v1/subscription/change", { tier: "pro_plus", revision, interval: "month" }, `Session ${pro.session}`)).status).toBe(200);
+  });
+
+  it("Codex code review #6: a resync that read Creem before the upgrade never puts the old tier back", async () => {
+    const { revision } = await catalog();
+    const pro = await proAccount(h, "late-resync@example.com");
+    const before = structuredClone(h.creem.subscriptions.get(pro.subscriptionId)!);
+    expect((await change(pro, "pro_plus", revision)).status).toBe(200);
+    // Creem answers a read with the snapshot from before the change (a resync begun earlier, finishing now)
+    const after = h.creem.subscriptions.get(pro.subscriptionId)!;
+    h.creem.subscriptions.set(pro.subscriptionId, before);
+    expect((await deliver(h, { id: "evt_late_resync", eventType: "subscription.update", object: { id: pro.subscriptionId } })).status).toBe(200);
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(pro.subscriptionId).first("tier")).toBe("pro_plus");
+    h.creem.subscriptions.set(pro.subscriptionId, after);
   });
 
   it("one change at a time; a changed catalog, a paid purchase waiting, or no tier in its interval refuses", async () => {

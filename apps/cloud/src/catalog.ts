@@ -105,10 +105,13 @@ interface ProductRow {
 export const tierOf = (row: TierRow): Tier => ({ id: row.id, rank: row.rank, offered: row.offered === 1, guardMicros: row.guard_micros, promptMicros: row.prompt_micros, copy: parseCopy(row.copy), updatedAt: row.updated_at });
 
 /** the statements that read the catalog: for a batch the caller already makes (the relay's access) */
-export const catalogStatements = (db: D1Database) => [db.prepare("SELECT * FROM plan_tiers"), db.prepare("SELECT * FROM plan_products")] as const;
+export const catalogStatements = (db: D1Database) => [db.prepare("SELECT * FROM plan_tiers"), db.prepare("SELECT * FROM plan_products"), db.prepare("SELECT revision FROM plan_revision WHERE id = 1")] as const;
+
+/** Codex code review #4: one more revision, in the batch of the edit it counts */
+export const bumpRevision = (db: D1Database) => db.prepare("INSERT INTO plan_revision (id, revision) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET revision = revision + 1");
 
 /** The catalog from its rows, the defaults where they're missing. */
-export function catalogFrom(env: Ctx["env"], tierRows: unknown[], productRows: unknown[]): Catalog {
+export function catalogFrom(env: Ctx["env"], tierRows: unknown[], productRows: unknown[], revisionRows: unknown[] = []): Catalog {
   const tiers = (tierRows as TierRow[]).map(tierOf);
   if (!tiers.some((t) => t.id === PRO_TIER)) tiers.push(DEFAULT_PRO);
   const products: Product[] = (productRows as ProductRow[]).flatMap((r) =>
@@ -121,8 +124,8 @@ export function catalogFrom(env: Ctx["env"], tierRows: unknown[], productRows: u
     const replaced = products.some((q) => q.tierId === PRO_TIER && q.interval === p.interval && q.retiredAt === null);
     products.push(replaced ? { ...p, retiredAt: 0 } : p);
   }
-  const stamps = [...(tierRows as TierRow[]).map((r) => r.updated_at), ...(productRows as ProductRow[]).flatMap((r) => [r.added_at, r.retired_at ?? 0])];
-  return { tiers: tiers.sort((a, b) => a.rank - b.rank), products, revision: Math.max(0, ...stamps) };
+  const revision = (revisionRows[0] as { revision?: number } | undefined)?.revision ?? 0;
+  return { tiers: tiers.sort((a, b) => a.rank - b.rank), products, revision };
 }
 
 /** this request's catalog, read once (an admin edit reads it afresh: `forgetCatalog`) */
@@ -130,8 +133,8 @@ const loaded = new WeakMap<Ctx, Catalog>();
 export async function catalogOf(c: Ctx): Promise<Catalog> {
   const had = loaded.get(c);
   if (had) return had;
-  const [tiers, products] = await c.env.DB.batch([...catalogStatements(c.env.DB)]);
-  const cat = catalogFrom(c.env, tiers!.results, products!.results);
+  const [tiers, products, revision] = await c.env.DB.batch([...catalogStatements(c.env.DB)]);
+  const cat = catalogFrom(c.env, tiers!.results, products!.results, revision!.results);
   loaded.set(c, cat);
   return cat;
 }

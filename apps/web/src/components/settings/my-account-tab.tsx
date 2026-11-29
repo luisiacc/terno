@@ -46,7 +46,7 @@ function Benefits({ tier }: { tier: OfferTier | null }) {
  * Plan 308: a subscriber's way up: the next plan's name, line and what it adds, what it costs in the way they're billed,
  * and, before the click, that the difference for the rest of the period is charged now (Creem's own proration).
  */
-function PlanUpgrade({ upgrade, interval }: { upgrade: OfferTier; interval: "month" | "year" }) {
+function PlanUpgrade({ upgrade, interval, revision }: { upgrade: OfferTier; interval: "month" | "year"; revision: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = tierName(upgrade);
@@ -54,7 +54,7 @@ function PlanUpgrade({ upgrade, interval }: { upgrade: OfferTier; interval: "mon
   const go = async () => {
     setBusy(true);
     setError(null);
-    const why = await changePlan(upgrade.id);
+    const why = await changePlan(upgrade.id, revision, interval);
     setBusy(false);
     if (why) setError(why);
     else snack(t("pro.upgrade.done", { name }));
@@ -114,7 +114,7 @@ function PlanGroup() {
   const [switching, setSwitching] = useState(false);
   const buyPro = async () => {
     setBuying(true);
-    await getPro(interval, tier?.id);
+    await getPro(interval, tier?.id, state.offer.revision);
     setBuying(false);
   };
   // plan 308: Terno's plans read as this opens (at most hourly; never without a server)
@@ -168,7 +168,7 @@ function PlanGroup() {
       )}
       {purchase?.signInAgain && confirm("again")}
       {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
-      {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} />}
+      {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && state.offer.revision !== null && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} revision={state.offer.revision} />}
       {!pro && claim === "paid" && confirm("paid")}
       {!pro && claim === "pending" && <ProPending />}
       {/* plan 307 (Codex review #5): a checkout open for one plan, the other can still be chosen, on request */}

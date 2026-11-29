@@ -222,3 +222,55 @@ Twelve points; all are taken. They change the design above as follows.
   - the header appears only past the amount with a higher tier offered;
   - the provider's call isn't delayed by the spend read;
   - the app's prompt shows once, is dismissed for the period, and opens My Account.
+
+## Built
+
+**Server** (a53e048a7):
+
+- Migration 0006: `plan_tiers` (rank, offered, `guard_micros`, `prompt_micros`, JSON copy), `plan_products` (every product ever sold, `retired_at`), `tier_changes` (the one-open-change lock), `claims.tier`/`product`, `subscriptions.tier`.
+- `catalog.ts`: the catalog read once per request, with the default Pro from env when no row exists; `GET /v1/plans?lang=`.
+- Checkout by tier on the revision shown; the guard reads the tier's limit; the relay's `x-terno-hint: upgrade` past the prompt amount, read beside the provider call.
+- `POST /v1/subscription/change` through Creem's upgrade API, settled from Creem, never charged twice.
+- The admin's Plans page: tiers, products checked against Creem, every save logged with before and after.
+
+**App** (92a88cbbd):
+
+- The token says how a Creem subscription is billed (`interval`, optional), so the upgrade is offered in that interval.
+- `ProOffer` is `{ available, tiers, revision }`; `Plan`'s Pro adds `tierId`, `name` and `interval`; `PlanState` adds `upgrade` and `suggestUpgrade`.
+- The backend reads the plans (`plan.catalog`) only when setup's Pro step or My Account opens, at most hourly and per language, with one read shared by every caller. A failed read keeps the last for five minutes. It never reads at launch or without a server. A hint or a pause also reads them when due, so the prompt and the note can name the plan up.
+- A checkout sends the tier and revision and refuses a server that sells another tier. `offer_changed` reads the plans again and says "Terno's plans just changed".
+- `plan.change` verifies and keeps the new token and lifts the pause.
+- The relay's hint is kept at most hourly. It lapses after a week without one, and a dismissal holds for 30 days.
+- Web:
+  - a plan choice (cards) above Monthly | Yearly in setup and My Account, shown only with two or more plans;
+  - the chosen plan's benefits;
+  - "Get more with {name}" with the charge said before Upgrade;
+  - the sidebar prompt in the offer's place;
+  - the AI pause note's link.
+- Strings in en and es.
+- Tests:
+  - backend `plan.test.ts` (catalog rules, checkout by tier, stale revision, upgrade, yearly, hint);
+  - relay hint (`contract.test.ts`);
+  - web units;
+  - e2e `pro-offer.spec.ts` (Pro+ chosen, bought as Pro, prompted, upgraded);
+  - the My Account baselines updated (they predated plan 307's approved layout).
+
+## Codex code review (2026-11-28)
+
+Twelve points. Ten were fixed, each with a regression test; two were left, with reasons.
+
+1. **An upgrade or checkout could charge at a price the window didn't show.** The window now sends the revision it rendered and, for an upgrade, the interval whose price it showed. The server refuses another interval before anything is charged.
+2. **An unanswered Creem call could be tried again while its charge was still unknown.** The lock now stays open until Creem's word settles it:
+   - a timeout or 5xx that leaves the old product keeps it locked;
+   - a stale lock is released only when Creem can be read, never on a failed read;
+   - Creem's own 4xx refusal charged nothing, so it's released and said at once.
+3. **A change could act on a subscription another change had just moved.** Under the lock, the subscription is read again (tier, Creem's `updated_at`, status) before Creem is called. Settling an earlier open change answers success only for the same target.
+4. **The revision was a timestamp.** It's now a `plan_revision` counter, bumped in each edit's own batch (in migration 0006, which hasn't shipped yet).
+5. **Not fixed: a price edited inside Creem behind the catalog.** Prices live in Creem, and the owner's rule is that a new price is a new product (see "Creem's change API"). The admin checks every product's price when it's added.
+6. **A resync read before an upgrade could put the old tier back.** Tier and interval now move only on a Creem read as new as the stored one, or fill in a value never set.
+7. **A pause outlived a plan change.** Any tier change seen in a verified token (an upgrade here, or a refresh after one made on another Mac) lifts the pause.
+8. **The limit was read before the reservation.** It's now read inside the reservation's SQL, by the subscription's tier, with the catalog's value as the fallback.
+9. **An expired paid claim blocked upgrades.** Only a paid claim that can still be redeemed blocks one now.
+10. **After a rollback, the app kept a newer server's plans.** A `not_found` from `/v1/plans` restores the built-in Pro. An unreachable server keeps the last read.
+11. **Not fixed: a pre-308 app's fixed $15.** There are no installed users yet (the owner, 2026-11-23). Changing Pro's own product, or taking it off sale, is the owner's deliberate act.
+12. **The prompt's dismissal followed the install across periods and accounts.** A dismissal now lasts until the month's period end (at most 30 days). A hint is kept only for the account it was heard under, and another account starts clean.

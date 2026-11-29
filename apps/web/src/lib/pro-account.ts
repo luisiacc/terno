@@ -113,8 +113,8 @@ export function readPlans(): void {
 }
 
 /** Plan 308: Upgrade to a higher plan; why not, else null (the plan comes back as the new one). */
-export function changePlan(tier: string): Promise<string | null> {
-  return run(() => client.call("plan.change", { tier }), applyPlan);
+export function changePlan(tier: string, revision: number, interval: "month" | "year"): Promise<string | null> {
+  return run(() => client.call("plan.change", { tier, revision, interval }), applyPlan);
 }
 
 /** Plan 308: the upgrade prompt's ×, away for a month. */

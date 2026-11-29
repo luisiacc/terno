@@ -32,12 +32,15 @@ export async function changePlan(c: Ctx): Promise<Response> {
   if (!pro || pro.sub.source !== "creem" || pro.sub.revoked || pro.sub.suspended_at || pro.sub.status !== "active" || !pro.sub.customer_id) throw refused();
   const sub = pro.sub;
   const interval = intervalOf(sub);
+  // Codex code review #1: the price shown was for this interval, or nothing is charged
+  if (asked.interval && asked.interval !== interval) throw refused();
   const target = tierById(cat, asked.tier);
   if (!target || !higherOffered(cat, sub.tier).some((t) => t.id === target.id)) throw refused();
   const product = sellingProduct(cat, target.id, interval);
   // the tier isn't sold in this subscription's interval (yearly to monthly isn't a change this makes)
   if (!product) throw new Refusal("unavailable", 503);
-  const waiting = await db.prepare("SELECT 1 FROM claims WHERE install_id = ? AND status = 'paid' LIMIT 1").bind(installId).first();
+  // (Codex code review #9: only one that can still be redeemed; an expired one never blocks)
+  const waiting = await db.prepare("SELECT 1 FROM claims WHERE install_id = ? AND status = 'paid' AND expires_at > ? LIMIT 1").bind(installId, c.now).first();
   if (waiting) throw refused();
 
   // the lock: one open change per subscription; an open one is settled from Creem first
@@ -46,9 +49,14 @@ export async function changePlan(c: Ctx): Promise<Response> {
     const now = await fetchSubscription(c, sub.id).catch(() => null);
     if (now?.product === open.to_product) {
       await db.batch([...writeSubscription(c, now, null), db.prepare("UPDATE tier_changes SET state = 'done', updated_at = ? WHERE id = ?").bind(c.now, open.id)]);
-      return answer(c, accountId);
+      // Codex code review #3: success only for the change asked for now; another one settled is said as a refusal (the
+      // app's next refresh shows the plan it's on)
+      if (open.to_product === product.productId) return answer(c, accountId);
+      throw refused();
     }
-    if (c.now - open.created_at < CHANGE_STALE_MS) throw refused();
+    // Codex code review #2: released only on Creem's word, after long enough that the call that may have charged is over:
+    // an unreadable Creem keeps it locked, whatever its age
+    if (!now || c.now - open.created_at < CHANGE_STALE_MS) throw refused();
     await db.prepare("UPDATE tier_changes SET state = 'failed', updated_at = ? WHERE id = ? AND state = 'started'").bind(c.now, open.id).run();
   }
   const lock = await db
@@ -56,14 +64,24 @@ export async function changePlan(c: Ctx): Promise<Response> {
     .bind(sub.id, accountId, currentProduct(sub), product.productId, c.now)
     .first<{ id: number }>();
   if (!lock) throw refused();
+  // Codex code review #3: under the lock, the subscription is still the one judged above (a change that finished in
+  // between moved it: this one could otherwise send it down)
+  const held = await proFor(c, accountId);
+  if (!held || held.sub.id !== sub.id || held.sub.tier !== sub.tier || held.sub.creem_updated_at !== sub.creem_updated_at || held.sub.status !== "active") {
+    await db.prepare("UPDATE tier_changes SET state = 'failed', updated_at = ? WHERE id = ?").bind(c.now, lock.id).run();
+    throw refused();
+  }
 
   let unclear = false;
+  let declined = false;
   try {
     await c.creem.upgradeSubscription(sub.id, product.productId);
   } catch (error) {
     if (!(error instanceof CreemError)) throw error;
-    // a refusal or no answer: what Creem did is read back below, never assumed
-    unclear = true;
+    // no answer, or a failure on Creem's side: what Creem did is read back below, never assumed. Creem's own refusal (a
+    // 4xx other than a timeout or a rate limit) charged nothing
+    declined = error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+    unclear = !declined;
     c.notes.push("creem_failed");
   }
   let after;
@@ -74,10 +92,13 @@ export async function changePlan(c: Ctx): Promise<Response> {
     // left open: the next try settles it from Creem (it may have charged)
     throw new Refusal("upstream", 502);
   }
+  // Codex code review #2: the call went unanswered and Creem still shows the old product: it stays locked, and a try after
+  // `CHANGE_STALE_MS` settles it from Creem, so a charge that lands late is never asked for twice
+  if (unclear && after && after.id === sub.id && after.product !== product.productId) throw refused();
   if (!after || after.id !== sub.id || after.customer !== sub.customer_id || after.product !== product.productId) {
     await db.prepare("UPDATE tier_changes SET state = 'failed', updated_at = ? WHERE id = ?").bind(c.now, lock.id).run();
     if (after && after.product === product.productId) c.notes.push("creem_mismatch");
-    throw unclear ? refused() : new Refusal("upstream", 502);
+    throw declined ? refused() : new Refusal("upstream", 502);
   }
   await db.batch([...writeSubscription(c, after, null), db.prepare("UPDATE tier_changes SET state = 'done', updated_at = ? WHERE id = ?").bind(c.now, lock.id)]);
   return answer(c, accountId);

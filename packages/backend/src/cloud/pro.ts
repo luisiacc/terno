@@ -172,7 +172,11 @@ export class ProService implements ProAccess {
     const record = await this.load();
     this.ownerEmail = this.origin ? ((await this.host.store.owner.get())?.email ?? null) : null;
     const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, this.host.now()) : null;
+    const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
     this.verified = check?.ok ? check.payload : null;
+    // plan 308 (Codex code review #7): the pause was the old plan's limit; another plan (an upgrade here, or one made on
+    // another Mac and read in a refresh) starts unpaused, and the relay says again if this one's limit is reached too
+    if (tierBefore !== null && this.verified && (this.verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
     this.changed();
     return record;
   }
@@ -204,7 +208,7 @@ export class ProService implements ProAccess {
     const plan: Plan = { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd, tierId: pro.tierId ?? PRO_TIER_ID, name: this.tierName(record, pro.tierId ?? PRO_TIER_ID), interval: pro.interval ?? null };
     const upgrade = this.upgradeFor(record, plan);
     const now = this.host.now();
-    const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now - record.hintDismissedAt >= HINT_QUIET_MS;
+    const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now >= record.hintQuietUntil;
     return { plan, offer, purchase, ...(upgrade ? { upgrade } : {}), ...(suggestUpgrade ? { suggestUpgrade } : {}) };
   }
 
@@ -380,7 +384,7 @@ export class ProService implements ProAccess {
    * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
    * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
    */
-  async checkout(asked?: "month" | "year", askedTier?: string): Promise<void> {
+  async checkout(asked?: "month" | "year", askedTier?: string, shown?: number): Promise<void> {
     this.need();
     const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
@@ -402,7 +406,8 @@ export class ProService implements ProAccess {
         const installed = await this.install(record);
         record = installed.record;
         // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
-        const revision = record.catalog?.data.revision;
+        // (Codex code review #1: the window's, where it says which it showed)
+        const revision = shown ?? record.catalog?.data.revision;
         const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}) }, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
         // plan 307 (Codex #8): a server that doesn't say it sold what was asked (one from before plan 307 sells monthly
@@ -465,6 +470,15 @@ export class ProService implements ProAccess {
       } catch (error) {
         this.catalogFailedAt = now;
         this.host.log("warn", "Terno's plans weren't read", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
+        // Codex code review #10: the server says it has no plans (one from before plan 308, a rollback): what it sells is
+        // the built-in Pro, not plans kept from a newer one. Unreachable: the last read stands
+        if (kept && error instanceof CloudRequestError && error.code === "not_found") {
+          await this.serial(async () => {
+            const record = await this.load();
+            await this.save({ ...record, catalog: null });
+          });
+          await this.publish();
+        }
         return;
       }
       await this.serial(async () => {
@@ -483,17 +497,16 @@ export class ProService implements ProAccess {
    * (the difference charged now, as My Account says before the click), on the plans the user was shown; the new
    * entitlement, which names the tier, is verified and kept, and the AI pause (the old tier's limit) lifts.
    */
-  async change(tier: string): Promise<PlanState> {
+  async change(tier: string, shown: number, interval: "month" | "year"): Promise<PlanState> {
     this.need();
     await this.serial(async () => {
       const record = await this.verify();
       if (!this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
       const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
       if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
-      const revision = record.catalog?.data.revision;
-      if (revision === undefined) throw new RpcError("BAD_REQUEST", L("errors.cloud.offerChanged"), { cloud: "offer_changed" });
       try {
-        const { token } = await this.need().post("/v1/subscription/change", { tier, revision }, changeResponse, { session });
+        // Codex code review #1: on the plans and the price the window showed, never ones read since
+        const { token } = await this.need().post("/v1/subscription/change", { tier, revision: shown, interval }, changeResponse, { session });
         const check = await verifyEntitlement(token, this.keys, this.host.now());
         // what doesn't verify isn't kept: the change is the server's, and the next refresh reads it
         if (!check.ok || check.payload.accountId !== record.accountId) throw new RpcError("UNAVAILABLE", L("errors.cloud.refused"));
@@ -514,8 +527,11 @@ export class ProService implements ProAccess {
     const now = this.host.now();
     if (now - this.hintKeptAt < HINT_SAVE_EVERY_MS) return;
     this.hintKeptAt = now;
+    // the account it was heard for (Codex code review #12): kept only while that one is still signed in
+    const account = this.record?.accountId ?? null;
     void this.serial(async () => {
       const record = await this.load();
+      if (record.accountId !== account) return;
       await this.save({ ...record, hintAt: now });
     })
       // the prompt names the plan up: the plans read if they're due
@@ -524,12 +540,17 @@ export class ProService implements ProAccess {
       .catch((error: unknown) => this.host.log("warn", "Pro's upgrade hint wasn't kept", error instanceof Error ? error.name : error));
   }
 
-  /** Plan 308: the upgrade prompt's ×: it stays away for a month. */
+  /**
+   * Plan 308: the upgrade prompt's ×: it stays away until next month (Codex code review #12: the period's end where it's
+   * monthly and sooner, else 30 days), when a new month's use may bring it back.
+   */
   async dismissHint(): Promise<PlanState> {
     if (!this.client) return this.state();
     await this.serial(async () => {
-      const record = await this.load();
-      await this.save({ ...record, hintDismissedAt: this.host.now() });
+      const record = await this.verify();
+      const now = this.host.now();
+      const end = this.verified?.interval === "month" && this.verified.periodEnd > now ? this.verified.periodEnd : Infinity;
+      await this.save({ ...record, hintQuietUntil: Math.min(now + HINT_QUIET_MS, end) });
     });
     return this.publish();
   }
@@ -638,7 +659,7 @@ export class ProService implements ProAccess {
         await this.host.secrets.put(SECRET.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent };
+        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0 }) };
         await this.save(record);
         // still the owner who signed in, right before a purchase moves to their account
         const now = await this.host.store.owner.get();

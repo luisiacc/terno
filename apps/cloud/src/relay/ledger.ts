@@ -35,6 +35,11 @@ const SPENT = "(SELECT COALESCE((SELECT settled_micros + in_flight_micros FROM a
 const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7)";
 /** plan 301: what the admin added to this period's guard */
 const LIFTED = "(SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2)";
+/**
+ * Plan 308 (Codex code review #8): the subscription's tier's limit as it is when the row is written, so an admin's edit
+ * can't race a request that read the catalog before it; `?8` (the tier's default) where the tier has no row.
+ */
+const GUARD = "COALESCE((SELECT guard_micros FROM plan_tiers WHERE id = (SELECT COALESCE(tier, 'pro') FROM subscriptions WHERE id = ?9)), ?8)";
 
 /**
  * Reserves the request's maximum, written already as `dispatched`: the relay calls the provider straight after with
@@ -48,7 +53,7 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
     .prepare(
       `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at, feature)
        SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'dispatched', ?7, ?10
-       WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
+       WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ${GUARD} + ${LIFTED}
        ON CONFLICT DO NOTHING
        RETURNING attempt`,
     )
@@ -71,7 +76,7 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
     const again = await db
       .prepare(
         `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'dispatched', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL, feature = ?10
-         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
+         WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ${GUARD} + ${LIFTED}
          RETURNING attempt`,
       )
       .bind(...args)

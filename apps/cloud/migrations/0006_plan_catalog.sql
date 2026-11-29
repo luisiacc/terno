@@ -26,6 +26,13 @@ CREATE TABLE plan_products (
   retired_at INTEGER
 );
 CREATE INDEX plan_products_tier ON plan_products(tier_id, interval, retired_at);
+
+-- The catalog's revision: one more with every edit, in the edit's own batch, so what an app was shown is told apart from
+-- any later edit whatever order they commit in (the Codex code review #4: never a timestamp). No row: revision 0.
+CREATE TABLE plan_revision (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  revision INTEGER NOT NULL
+);
 -- at most one product on sale per tier and interval
 CREATE UNIQUE INDEX plan_products_selling ON plan_products(tier_id, interval) WHERE retired_at IS NULL;
 

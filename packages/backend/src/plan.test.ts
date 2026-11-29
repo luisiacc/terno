@@ -141,7 +141,7 @@ describe("plan 297: the offer", () => {
     const { mcp, opened } = setup({ cloud: fake });
     expect((await mcp.call("app.bootstrap", {})).plan).toBeUndefined();
     for (const method of ["plan.checkout", "plan.claimStatus", "plan.sendCode", "plan.portal", "plan.refresh", "plan.catalog", "plan.dismissHint"] as const) expect(await errorOf(mcp.call(method, {}))).not.toBeNull();
-    expect(await errorOf(mcp.call("plan.change", { tier: "pro_plus" }))).not.toBeNull();
+    expect(await errorOf(mcp.call("plan.change", { tier: "pro_plus", revision: 1, interval: "month" }))).not.toBeNull();
     expect(await errorOf(mcp.call("plan.consentAi", { consent: true }))).not.toBeNull();
     expect(opened).toEqual([]);
     expect(fake.calls).toEqual([]);
@@ -808,18 +808,48 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect(read.plan).toMatchObject({ tier: "pro", tierId: "pro", name: null, interval: "month" });
     expect(read.upgrade).toMatchObject({ id: "pro_plus", name: "Pro+", monthly: { amount: 30, currency: "USD" } });
 
-    // the plans changed since they were shown: refused, read again
+    // Codex code review #1: the plans changed and were read again since the window showed revision 2 (a Pro screen open
+    // elsewhere): the change goes on what this window showed, and is refused, never charged at the newer price
     sellPlus(fake, 3);
-    expect((await errorOf(client.call("plan.change", { tier: "pro_plus" })))?.message).toBe("Terno’s plans just changed. Look them over and try again.");
+    clock.now += 61 * 60_000;
+    expect((await client.call("plan.catalog", {})).offer.revision).toBe(3);
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 2, interval: "month" })))?.message).toBe("Terno’s plans just changed. Look them over and try again.");
+    // nor in another interval than the one priced
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "year" })))?.message).toContain("can’t be changed here right now");
 
     backend.pro.notePaused(clock.now + 5 * DAY);
-    const moved = await client.call("plan.change", { tier: "pro_plus" });
-    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/subscription/change", body: { tier: "pro_plus", revision: 3 } });
+    const moved = await client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "month" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/subscription/change", body: { tier: "pro_plus", revision: 3, interval: "month" } });
     expect(moved.plan).toMatchObject({ tier: "pro", tierId: "pro_plus", name: "Pro+" });
     expect(moved.upgrade).toBeUndefined();
     expect(backend.pro.pausedUntil()).toBeNull();
     // nothing higher: refused in plain words
-    expect((await errorOf(client.call("plan.change", { tier: "pro_plus" })))?.message).toContain("can’t be changed here right now");
+    expect((await errorOf(client.call("plan.change", { tier: "pro_plus", revision: 3, interval: "month" })))?.message).toContain("can’t be changed here right now");
+  });
+
+  it("Codex code review #7: a plan changed on another Mac, read in a refresh, lifts this one's pause", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    backend.pro.notePaused(clock.now + 5 * DAY);
+    await client.call("plan.refresh", {});
+    expect(backend.pro.pausedUntil()).not.toBeNull();
+    fake.subscription("ana@example.com", { status: "active", periodEnd: NOW + 30 * DAY, tier: "pro_plus", interval: "month" });
+    await client.call("plan.refresh", {});
+    expect(backend.pro.pausedUntil()).toBeNull();
+  });
+
+  it("Codex code review #10: a server with no plans (from before plan 308, a rollback) sells the built-in Pro again; unreachable keeps the last", async () => {
+    const fake = await cloud();
+    sellPlus(fake);
+    const { client } = setup({ cloud: fake });
+    expect((await client.call("plan.catalog", {})).offer.revision).toBe(2);
+    clock.now += 61 * 60_000;
+    fake.down = true;
+    expect((await client.call("plan.catalog", {})).offer.revision).toBe(2);
+    fake.down = false;
+    fake.noPlans = true;
+    clock.now += 6 * 60_000;
+    expect((await client.call("plan.catalog", {})).offer).toEqual({ available: true, tiers: [BUILT_IN_PRO], revision: null });
   });
 
   it("a yearly subscriber isn't offered a plan sold only monthly", async () => {
@@ -854,13 +884,18 @@ describe("plan 308: Terno's plans, from its server", () => {
     await settle();
     expect(plansRead(fake)).toBe(writes);
 
+    // twenty days into the month: heard again, then dismissed
+    clock.now = NOW + 20 * DAY;
+    backend.pro.noteHint();
+    await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBe(true);
     expect((await client.call("plan.dismissHint", {})).suggestUpgrade).toBeUndefined();
     clock.now += 2 * 60 * 60_000;
     backend.pro.noteHint();
     await settle();
     expect((await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBeUndefined();
-    // a month on, heard again: shown again
-    clock.now += 30 * DAY;
+    // Codex code review #12: the next period (the month renewed at NOW + 30 days), heard again: shown again, though only
+    // ten days have passed since the dismissal
+    clock.now = NOW + 30 * DAY + 60_000;
     backend.pro.noteHint();
     await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBe(true);
   });
