@@ -133,7 +133,7 @@ function fakeAccess(now = Date.UTC(2026, 10, 28)) {
   const issued: string[] = [];
   const asked: (string | undefined)[] = [];
   let pausedUntil: number | null = null;
-  let hints = 0;
+  const hints: (number | null)[] = [];
   const access: RelayAccess = {
     credential: async (_signal, rejected) => {
       asked.push(rejected);
@@ -142,10 +142,10 @@ function fakeAccess(now = Date.UTC(2026, 10, 28)) {
     },
     pausedUntil: () => pausedUntil,
     paused: (until) => (pausedUntil = until),
-    hinted: () => hints++,
+    hinted: (until) => hints.push(until),
     now: () => now,
   };
-  return { access, issued, asked, pausedUntil: () => pausedUntil, hints: () => hints };
+  return { access, issued, asked, pausedUntil: () => pausedUntil, hints: () => hints.length, hintUntil: () => hints.at(-1) };
 }
 const RELAY_CREDENTIAL = `relay-credential-0-${"x".repeat(32)}`;
 
@@ -396,9 +396,12 @@ describe("Terno's relay answering for itself (plan 298)", () => {
 
   it("plan 308: an answer carrying the upgrade hint tells Pro, once per answer; one without (or an error) doesn't", async () => {
     const m = managed("anthropic");
-    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "upgrade" } });
+    const renews = Date.UTC(2026, 11, 1);
+    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "upgrade", "x-terno-hint-until": String(renews) } });
     await createAi(m.config).generateFilter("x", ctx);
     expect(m.hints()).toBe(1);
+    // with when the month's allowance renews
+    expect(m.hintUntil()).toBe(renews);
     stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "something-else" } });
     await createAi(m.config).generateFilter("x", ctx);
     stub.handle = () => ({ status: 429, json: { error: "ai_guard", until }, headers: { "x-terno-hint": "upgrade" } });

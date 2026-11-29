@@ -145,9 +145,9 @@ describe("ProOfferCard", () => {
 describe("ProUpgradePrompt (plan 308)", () => {
   const SUB = { tier: "pro" as const, renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" as const };
   const prompt = () => host.querySelector<HTMLElement>("[data-testid=pro-upgrade-prompt]");
-  async function showPrompt(plan: Record<string, unknown>) {
+  async function showPrompt(plan: Record<string, unknown>, managed: { state: string; pausedUntil: number | null } = { state: "on", pausedUntil: null }) {
     await act(async () => {
-      useApp.setState({ plan: { plan: SUB, offer: { available: true, tiers: [PRO, PLUS], revision: 4 }, ...plan } as never, owner: OWNER, demo: false });
+      useApp.setState({ plan: { plan: SUB, offer: { available: true, tiers: [PRO, PLUS], revision: 4 }, ...plan } as never, owner: OWNER, demo: false, settings: { devAi: false, ai: { managed } } as never });
       root.render(<ProUpgradePrompt />);
     });
   }
@@ -157,9 +157,11 @@ describe("ProUpgradePrompt (plan 308)", () => {
     expect(prompt()).toBeNull();
     await showPrompt({ suggestUpgrade: true });
     expect(prompt()).toBeNull();
-    await showPrompt({ upgrade: PLUS, suggestUpgrade: true });
-    expect(prompt()!.textContent).toContain("You’ve used a lot of Terno AI this month");
-    expect(prompt()!.textContent).toContain("Pro+ gives you more.");
+    // the owner (2026-11-29): what stops when it runs out, and until when
+    const renews = new Date(2026, 11, 1, 12).getTime();
+    await showPrompt({ upgrade: PLUS, suggestUpgrade: true, aiRenews: renews });
+    expect(prompt()!.textContent).toContain("You’ve used most of this month’s Terno AI");
+    expect(prompt()!.textContent).toContain("When it runs out, What matters, follow-ups and the other AI features stop until December\u00a01. Pro+ gives you more.");
     openSettings.mockClear();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-upgrade-prompt-see]")!.click());
     expect(openSettings).toHaveBeenCalledWith("account");
@@ -168,5 +170,22 @@ describe("ProUpgradePrompt (plan 308)", () => {
     await act(async () => close.click());
     expect(call).toHaveBeenCalledWith("plan.dismissHint", {});
     expect(document.activeElement).toBe(rules);
+  });
+
+  it("the owner (2026-11-29): at the allowance it says AI is paused until the date, with or without a plan up, and hides until that pause ends", async () => {
+    const until = Date.now() + 5 * 24 * 60 * 60_000;
+    const date = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long" }).format(until).replace(/ /g, "\u00a0");
+    await showPrompt({}, { state: "paused", pausedUntil: until });
+    expect(prompt()!.dataset.state).toBe("paused");
+    expect(prompt()!.textContent).toContain(`Terno AI is paused until ${date}`);
+    expect(prompt()!.textContent).toContain("What matters, follow-ups, summaries and Reply ready stop until then. Your mail is fine.");
+    expect(host.querySelector("[data-testid=pro-upgrade-prompt-see]")).toBeNull();
+    await showPrompt({ upgrade: PLUS }, { state: "paused", pausedUntil: until });
+    expect(prompt()!.textContent).toContain("Pro+ gives you more.");
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-upgrade-prompt-dismiss]")!.click());
+    expect(prompt()).toBeNull();
+    // another pause shows again
+    await showPrompt({ upgrade: PLUS }, { state: "paused", pausedUntil: until + 30 * 24 * 60 * 60_000 });
+    expect(prompt()!.dataset.state).toBe("paused");
   });
 });

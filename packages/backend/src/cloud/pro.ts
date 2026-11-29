@@ -209,7 +209,18 @@ export class ProService implements ProAccess {
     const upgrade = this.upgradeFor(record, plan);
     const now = this.host.now();
     const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now >= record.hintQuietUntil;
-    return { plan, offer, purchase, ...(upgrade ? { upgrade } : {}), ...(suggestUpgrade ? { suggestUpgrade } : {}) };
+    const aiRenews = this.aiRenews(record, plan);
+    return { plan, offer, purchase, ...(upgrade ? { upgrade } : {}), ...(suggestUpgrade ? { suggestUpgrade } : {}), ...(aiRenews ? { aiRenews } : {}) };
+  }
+
+  /**
+   * The owner (2026-11-29): when this month's AI allowance renews, for the windows to say until when AI would stop: the
+   * relay's word with its last hint, else a monthly subscription's period end.
+   */
+  private aiRenews(record: CloudRecord, plan: Extract<Plan, { tier: "pro" }>): number | null {
+    const now = this.host.now();
+    if (record.hintUntil > now) return record.hintUntil;
+    return plan.interval === "month" && plan.periodEnd !== null && plan.periodEnd > now ? plan.periodEnd : null;
   }
 
   /** Plan 308: what's sold, from Terno's plans as last read (the built-in Pro before any read) */
@@ -522,17 +533,18 @@ export class ProService implements ProAccess {
   }
 
   /** Plan 308: the relay's hint, kept (at most hourly) and shown as the upgrade prompt where a higher tier is sold. */
-  noteHint(): void {
+  noteHint(until: number | null = null): void {
     if (!this.client || !this.isPro()) return;
     const now = this.host.now();
-    if (now - this.hintKeptAt < HINT_SAVE_EVERY_MS) return;
+    // a new renewal date (a new month) is kept at once; the same hint again, at most hourly
+    if (now - this.hintKeptAt < HINT_SAVE_EVERY_MS && (until === null || until === this.record?.hintUntil)) return;
     this.hintKeptAt = now;
     // the account it was heard for (Codex code review #12): kept only while that one is still signed in
     const account = this.record?.accountId ?? null;
     void this.serial(async () => {
       const record = await this.load();
       if (record.accountId !== account) return;
-      await this.save({ ...record, hintAt: now });
+      await this.save({ ...record, hintAt: now, ...(until !== null ? { hintUntil: until } : {}) });
     })
       // the prompt names the plan up: the plans read if they're due
       .then(() => this.readCatalog(false))
@@ -549,7 +561,7 @@ export class ProService implements ProAccess {
     await this.serial(async () => {
       const record = await this.verify();
       const now = this.host.now();
-      const end = this.verified?.interval === "month" && this.verified.periodEnd > now ? this.verified.periodEnd : Infinity;
+      const end = record.hintUntil > now ? record.hintUntil : this.verified?.interval === "month" && this.verified.periodEnd > now ? this.verified.periodEnd : Infinity;
       await this.save({ ...record, hintQuietUntil: Math.min(now + HINT_QUIET_MS, end) });
     });
     return this.publish();
@@ -659,7 +671,7 @@ export class ProService implements ProAccess {
         await this.host.secrets.put(SECRET.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0 }) };
+        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }) };
         await this.save(record);
         // still the owner who signed in, right before a purchase moves to their account
         const now = await this.host.store.owner.get();

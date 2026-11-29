@@ -37,6 +37,8 @@ export interface CloudRecord {
    */
   hintAt: number;
   hintQuietUntil: number;
+  /** when the month's AI allowance renews, as the relay last said with its hint (0: not said) */
+  hintUntil: number;
 }
 
 export interface Claim {
@@ -61,7 +63,7 @@ export const SECRET = { install: "cloud:install", session: "cloud:session" } as 
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintQuietUntil: 0 });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -104,6 +106,7 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     catalog: readCatalog(r.catalog),
     hintAt: num(r.hintAt),
     hintQuietUntil: num(r.hintQuietUntil),
+    hintUntil: num(r.hintUntil),
   };
 }
 

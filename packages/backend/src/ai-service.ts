@@ -443,8 +443,8 @@ export class AiService {
         // what Pro tells its listeners, said here too: a ProAccess that's quiet about it still stops the jobs
         this.proChanged();
       },
-      hinted: () => {
-        if (pro.sessionGeneration() === generation) pro.noteHint();
+      hinted: (until) => {
+        if (pro.sessionGeneration() === generation) pro.noteHint(until);
       },
       now: () => this.b.now(),
     };

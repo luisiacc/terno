@@ -1,4 +1,4 @@
-import { AI_GUARD_MICROS, RELAY_DEADLINE_MS, RELAY_HINT_HEADER, RELAY_MAX_BODY_BYTES, type RelayUpstream } from "@terno/cloud-protocol";
+import { AI_GUARD_MICROS, RELAY_DEADLINE_MS, RELAY_HINT_HEADER, RELAY_HINT_UNTIL_HEADER, RELAY_MAX_BODY_BYTES, type RelayUpstream } from "@terno/cloud-protocol";
 import { catalogFrom, catalogStatements, higherOffered, rememberCatalog, tierById, type Catalog } from "../catalog";
 import type { Ctx } from "../context";
 import { sha256 } from "../crypto";
@@ -156,7 +156,11 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // plan 308: whether to suggest a higher tier, read beside the provider's call (never before it)
   const hint = upgradeHint(c, cat, held, slot);
   const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
-  if (await hint) answer.headers.set(RELAY_HINT_HEADER, "upgrade");
+  if (await hint) {
+    answer.headers.set(RELAY_HINT_HEADER, "upgrade");
+    // the owner (2026-11-29): the app says until when AI would stop, so it's told when the month's allowance renews
+    answer.headers.set(RELAY_HINT_UNTIL_HEADER, String(budgetOf(held, c.now).end));
+  }
   // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
   // plan 303: a failure here is still left for the next request, and reported as ours
