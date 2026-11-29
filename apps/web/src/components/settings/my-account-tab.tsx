@@ -129,7 +129,7 @@ function PlanGroup() {
           </div>
           {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens */}
           <div className="flex w-60 shrink-0 flex-col items-stretch gap-2">
-            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="[&>*]:flex-auto" />
+            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="w-full [&>*]:flex-auto" />
             <Button data-testid="plan-get-pro" loading={buying} onClick={() => void buyPro()}>
               {getProLabel(interval, prices)}
             </Button>
