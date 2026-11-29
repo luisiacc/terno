@@ -6,7 +6,8 @@
  *
  * It uses the environment's private state (~/.config/terno/<env>.json, written by its deploy) for Creem's test key, so
  * "Read again from Creem" asks the same Creem account. A fresh admin secret each run, in a private temporary env file
- * that's removed when the admin stops (Ctrl-C).
+ * that's removed when the admin stops (Ctrl-C). It serves the admin and nothing else (the app's routes answer 404).
+ * Wrangler's DevTools inspector stays on loopback for this user (the CLI can't turn it off).
  */
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -46,7 +47,11 @@ const name = target === "staging" ? "Staging" : "Production";
 const token = randomBytes(32).toString("base64url");
 
 const dir = mkdtempSync(join(tmpdir(), `terno-admin-${target}-`));
+let cleaned = false;
+/** review #4: once, whatever ends the run (wrangler exiting, failing to start, or a signal) */
 const cleanup = () => {
+  if (cleaned) return;
+  cleaned = true;
   rmSync(dir, { recursive: true, force: true });
   ipv6?.close();
 };
@@ -105,7 +110,11 @@ const watch = (chunk) => {
 child.stdout.on("data", watch);
 child.stderr.on("data", watch);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
-child.on("exit", (code) => {
+child.on("error", (error) => {
+  cleanup();
+  fail(`couldn't start wrangler (${error.code ?? error.message})`);
+});
+child.on("close", (code) => {
   cleanup();
   if (!opened) console.error(`admin:${target}: the local admin didn't start (wrangler exited ${code}).`);
   process.exit(code ?? 0);
