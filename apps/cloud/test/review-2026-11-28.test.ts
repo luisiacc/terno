@@ -125,6 +125,9 @@ describe("review 2026-11-28: Terno AI", () => {
     h.creem.update(pro.subscriptionId, { current_period_start_date: new Date(end).toISOString(), current_period_end_date: new Date(next).toISOString() });
     answer();
     expect((await ask(pro.credential)).status).toBe(200);
+    // plan 305 (Codex review #12): the first period's refusal, answered by the renewal, isn't counted as one
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE account_id = ? AND outcome = 'refused'").bind(pro.accountId).first("n")).toBe(0);
   });
 
   it("Astra #5: with no renewal known, a refusal in a period that's over asks again soon, never at a time already past", async () => {

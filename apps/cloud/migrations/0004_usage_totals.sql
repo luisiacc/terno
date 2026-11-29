@@ -56,6 +56,14 @@ CREATE TABLE ai_usage_users (
 -- a month's users, costliest first, without reading other months
 CREATE INDEX ai_usage_users_month ON ai_usage_users(month, cost_micros);
 
+-- how many users had AI each month, counted when a user's month first appears (an upsert that updates fires no INSERT
+-- trigger), so the trend reads twelve rows, not every user's (Codex review #9)
+CREATE TABLE ai_usage_months (
+  month TEXT PRIMARY KEY,
+  users INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TRIGGER ai_usage_months_user AFTER INSERT ON ai_usage_users BEGIN INSERT INTO ai_usage_months (month, users) VALUES (NEW.month, 1) ON CONFLICT DO UPDATE SET users = users + 1; END;
+
 CREATE TABLE ai_usage_totals (
   month TEXT NOT NULL,
   feature TEXT NOT NULL,
@@ -92,7 +100,13 @@ CREATE TRIGGER ai_usage_inserted AFTER INSERT ON ai_ledger WHEN NEW.state = 'set
 -- only what it still held in flight. Migration 0003's trigger subtracted settled spend too, which would have handed a
 -- user's spend back mid-period.
 DROP TRIGGER ai_spend_delete;
+-- the admin's accounts near the guard, by the spend's level, without reading every period (Codex review #9)
+CREATE INDEX ai_spend_level ON ai_spend(settled_micros + in_flight_micros);
 CREATE TRIGGER ai_spend_delete AFTER DELETE ON ai_ledger WHEN OLD.state IN ('reserved', 'dispatched') BEGIN UPDATE ai_spend SET in_flight_micros = in_flight_micros - OLD.reserved_micros WHERE account_id = OLD.account_id AND period = OLD.period; END;
 
 -- what's settled now, into the totals (no users yet: staging's few rows); feature and outcome weren't known then
 INSERT INTO ai_usage_add SELECT account_id, strftime('%Y-%m', COALESCE(settled_at, created_at) / 1000, 'unixepoch'), 'other', upstream, model, 'unknown', COUNT(*), 0, 0, 0, 0, 0, 0, SUM(settled_micros), 0, 0, 0 FROM ai_ledger WHERE state = 'settled' GROUP BY 1, 2, 4, 5;
+-- then the finished rows go (Codex review #2): they held SDK retry keys as sent, which the ledger now stores only hashed.
+-- Their cost stays in the totals (just above) and in ai_spend (the delete trigger above keeps settled spend). Rows in
+-- flight stay until they settle.
+DELETE FROM ai_ledger WHERE state IN ('settled', 'released');

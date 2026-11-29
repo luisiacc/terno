@@ -18,7 +18,7 @@ const q = (v) => (v === null || v === undefined ? "NULL" : typeof v === "number"
 const insert = (table, row) => `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(q).join(", ")});`;
 
 /** every table, children first (plan 305: the spend counter and the totals outlive the ledger's rows, so they're emptied too) */
-const TABLES = ["admin_logins", "admin_actions", "ai_guard_lifts", "ai_ledger", "ai_spend", "ai_usage", "ai_usage_users", "ai_usage_totals", "ai_credentials", "dev_outbox", "throttles", "email_challenges", "webhook_events", "sessions", "subscriptions", "claims", "accounts", "installs"];
+const TABLES = ["admin_logins", "admin_actions", "ai_guard_lifts", "ai_ledger", "ai_spend", "ai_usage", "ai_usage_users", "ai_usage_months", "ai_usage_totals", "ai_credentials", "dev_outbox", "throttles", "email_challenges", "webhook_events", "sessions", "subscriptions", "claims", "accounts", "installs"];
 
 /** The statements, one per line, for `wrangler d1 execute --file`. */
 export function mockSql(now) {

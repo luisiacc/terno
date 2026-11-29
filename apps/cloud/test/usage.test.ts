@@ -1,7 +1,10 @@
 import { createHmac } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { proAccount, startWorker, type Harness, type ProAccount } from "./harness";
+import { requestIdFor } from "../src/relay/request-id";
+import { proAccount, startWorker, statements, type Harness, type ProAccount } from "./harness";
 
 // Plan 305: what Terno AI costs, kept as totals as each request ends; no content, no row per request kept.
 const TOKEN = "admin-token-for-tests-0123456789abcdefghij";
@@ -44,6 +47,8 @@ describe("plan 305: recording, with no content", () => {
   it("a JSON answer adds its feature, observed tokens, cost, outcome and timing to all three totals", async () => {
     const pro = await proAccount(h, "record@example.com");
     answer();
+    const everyone = () => one("SELECT COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(metered), 0) AS metered, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(cost_micros), 0) AS cost FROM ai_usage_totals WHERE month = ? AND feature = 'summary'", month());
+    const before = (await everyone())!;
     const res = await ask(pro, { "x-terno-feature": "summary" });
     expect(res.status).toBe(200);
     await res.text();
@@ -56,7 +61,9 @@ describe("plan 305: recording, with no content", () => {
     const t = await totals(pro.accountId);
     expect(t.detail).toEqual([{ feature: "summary", upstream: "anthropic", model: "claude-sonnet-5-5", outcome: "ok", requests: 1, refused: 0, metered: 1, input_tokens: 1000, output_tokens: 200, cache_read_tokens: 300, cache_write_tokens: 100, cost_micros: cost, timed: 1 }]);
     expect(t.user).toEqual({ requests: 1, refused: 0, metered: 1, cost_micros: cost });
-    expect(await one("SELECT requests, cost_micros FROM ai_usage_totals WHERE month = ? AND feature = 'summary' AND model = 'claude-sonnet-5-5' AND outcome = 'ok'", month())).toMatchObject({ requests: expect.any(Number), cost_micros: expect.any(Number) });
+    // Codex review #12: everyone's totals moved by exactly this request
+    const after = (await everyone())!;
+    expect([Number(after.requests) - Number(before.requests), Number(after.metered) - Number(before.metered), Number(after.input) - Number(before.input), Number(after.cost) - Number(before.cost)]).toEqual([1, 1, 1000, cost]);
   });
 
   it("a stream's usage, read as it passes, is recorded the same way", async () => {
@@ -183,6 +190,44 @@ describe("plan 305: totals outlive the ledger's rows", () => {
   });
 });
 
+describe("plan 305, Codex review #3: an idle account's lost attempt", () => {
+  it("a day-old dispatched row, retried, is settled as lost and kept: the retry is told it was answered, never sent again", async () => {
+    const pro = await proAccount(h, "idle-lost@example.com");
+    const sub = (await one("SELECT period_start, period_end FROM subscriptions WHERE id = ?", pro.subscriptionId)) as { period_start: number; period_end: number };
+    await h.db
+      .prepare("INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at, feature) VALUES (?, ?, ?, 'anthropic', 'claude-sonnet-5-5', 1, 5000, 0, 'dispatched', ?, 'reply')")
+      .bind(pro.accountId, `${pro.subscriptionId}:${sub.period_start}-${sub.period_end}`, await requestIdFor("idle-retry-key-0001"), Date.now() - 2 * DAY)
+      .run();
+    answer();
+    const again = await ask(pro, { "idempotency-key": "idle-retry-key-0001" });
+    expect([again.status, await again.json()]).toEqual([409, { error: "already_processed" }]);
+    expect(h.upstreamCalls).toHaveLength(0);
+    expect((await totals(pro.accountId)).detail).toEqual([expect.objectContaining({ outcome: "lost", requests: 1, cost_micros: 5000 })]);
+  });
+});
+
+describe("plan 305, Codex review #2: the migration on a ledger that has rows", () => {
+  it("adds what's settled to the totals, lets the finished rows (and their raw retry keys) go, and keeps the period's spend", () => {
+    const dir = new URL("../migrations/", import.meta.url);
+    const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+    const db = new DatabaseSync(":memory:");
+    const run = (f: string) => statements(readFileSync(new URL(f, dir), "utf8")).forEach((s) => db.exec(s));
+    files.filter((f) => f < "0004").forEach(run);
+    const at = Date.UTC(2026, 10, 20);
+    db.exec(`INSERT INTO accounts (id, email, created_at) VALUES ('a1', 'a1@example.com', ${at})`);
+    db.exec(`INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at, settled_at) VALUES
+      ('a1', 'p1', 'stainless-node-retry-raw-key', 'anthropic', 'claude-sonnet-5-5', 1, 0, 700, 'settled', ${at}, ${at}),
+      ('a1', 'p1', 'second-raw-key-000000', 'anthropic', 'claude-sonnet-5-5', 1, 0, 300, 'settled', ${at}, ${at}),
+      ('a1', 'p1', 'in-flight-raw-key-0000', 'anthropic', 'claude-sonnet-5-5', 1, 900, 0, 'dispatched', ${at}, NULL)`);
+    files.filter((f) => f >= "0004").forEach(run);
+    expect(db.prepare("SELECT request_id, state FROM ai_ledger").all()).toEqual([{ request_id: "in-flight-raw-key-0000", state: "dispatched" }]);
+    expect(db.prepare("SELECT settled_micros, in_flight_micros FROM ai_spend WHERE account_id = 'a1'").get()).toEqual({ settled_micros: 1000, in_flight_micros: 900 });
+    expect(db.prepare("SELECT month, feature, outcome, requests, cost_micros FROM ai_usage").all()).toEqual([{ month: "2026-11", feature: "other", outcome: "unknown", requests: 2, cost_micros: 1000 }]);
+    expect(db.prepare("SELECT users FROM ai_usage_months WHERE month = '2026-11'").get()).toEqual({ users: 1 });
+    db.close();
+  });
+});
+
 describe("plan 305: the totals' own rules", () => {
   it("a row written already settled counts once, in the UTC month it settled", async () => {
     const pro = await proAccount(h, "months@example.com");
@@ -205,6 +250,7 @@ describe("plan 305: the totals' own rules", () => {
 
 // ---- the pages
 
+const plan = async (sql: string) => JSON.stringify((await h.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()).results);
 const loginCode = (expiry: number) => `${expiry}.${createHmac("sha256", TOKEN).update(`admin-login:${expiry}`).digest("hex")}`;
 const login = (next?: string) => h.fetch(`/admin/login?code=${encodeURIComponent(loginCode(Date.now() + 60_000))}${next === undefined ? "" : `&next=${encodeURIComponent(next)}`}`, { redirect: "manual" });
 let cookie = "";
@@ -259,8 +305,21 @@ describe("plan 305: the usage pages", () => {
     }
   });
 
+  it("Codex review #8: a user's outcomes are ordered by their totals, with refusals counted apart from calls", async () => {
+    await h.db.prepare("INSERT INTO accounts (id, email, created_at) VALUES ('acct_order', 'order@example.com', ?)").bind(Date.now()).run();
+    const add = h.db.prepare("INSERT INTO ai_usage_add VALUES ('acct_order', ?, ?, 'anthropic', 'claude-sonnet-5-5', ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0)");
+    await h.db.batch([add.bind(month(), "ask", "ok", 1, 0), add.bind(month(), "reply", "ok", 20, 0), add.bind(month(), "reply", "provider_error", 10, 0), add.bind(month(), "reply", "refused", 0, 4)]);
+    const text = await (await page("/admin/usage/account?id=acct_order")).text();
+    const table = text.slice(text.indexOf("How calls ended"));
+    expect(table.indexOf("Answered")).toBeLessThan(table.indexOf("Provider error"));
+    expect(table).toMatch(/Answered<\/td><td class="num">21<\/td><td class="num">—<\/td>/);
+    expect(table).toMatch(/Refused by the guard<\/td><td class="num">—<\/td><td class="num">4<\/td>/);
+  });
+
   it("their queries read by key or index, never a scan of the per-user totals", async () => {
-    const plan = async (sql: string) => JSON.stringify((await h.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()).results);
+    // Codex review #9: the accounts near the guard by the spend's level, and each month's users counted once
+    expect(await plan("SELECT s.account_id FROM ai_spend s WHERE s.settled_micros + s.in_flight_micros >= 40000000")).toContain("ai_spend_level");
+    expect(await plan("SELECT month, users FROM ai_usage_months WHERE month BETWEEN '2025-12' AND '2026-11'")).toMatch(/SEARCH ai_usage_months USING PRIMARY KEY/);
     expect(await plan("SELECT * FROM ai_usage_users WHERE month = '2026-11' ORDER BY cost_micros DESC LIMIT 201")).toContain("ai_usage_users_month");
     expect(await plan("SELECT feature, SUM(cost_micros) FROM ai_usage WHERE account_id = 'a' AND month = '2026-11' GROUP BY feature")).toMatch(/SEARCH ai_usage USING PRIMARY KEY/);
     expect(await plan("SELECT SUM(cost_micros) FROM ai_usage_users WHERE account_id = 'a'")).toMatch(/SEARCH ai_usage_users USING PRIMARY KEY/);

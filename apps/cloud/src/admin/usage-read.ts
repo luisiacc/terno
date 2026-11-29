@@ -122,7 +122,8 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
     db.prepare(`SELECT ${SUMS_ERRORS} FROM ai_usage_totals WHERE month = ?`).bind(month),
     db.prepare(`SELECT ${SUMS} FROM ai_usage_totals`),
     db.prepare(`SELECT month, ${SUMS} FROM ai_usage_totals WHERE month BETWEEN ?1 AND ?2 GROUP BY month`).bind(first, month),
-    db.prepare("SELECT month, COUNT(*) AS users FROM ai_usage_users WHERE month BETWEEN ?1 AND ?2 AND requests > 0 GROUP BY month").bind(first, month),
+    // counted as each user's month first appears (migration 0004), so twelve rows, never every user's
+    db.prepare("SELECT month, users FROM ai_usage_months WHERE month BETWEEN ?1 AND ?2").bind(first, month),
     db.prepare(`SELECT upstream, model, ${SUMS} FROM ai_usage_totals WHERE month = ?1 GROUP BY upstream, model ORDER BY cost_micros DESC`).bind(month),
     grouped,
     // candidates near the guard in any period; which period is current is decided below, by the one rule
@@ -194,7 +195,7 @@ export async function accountUsage(db: D1Database, accountId: string, month: str
     db.prepare("SELECT * FROM ai_usage_users WHERE account_id = ? ORDER BY month").bind(accountId),
     db.prepare(`SELECT feature, ${SUMS_ERRORS} FROM ai_usage WHERE account_id = ?1 AND month = ?2 GROUP BY feature ORDER BY cost_micros DESC`).bind(accountId, month),
     db.prepare(`SELECT upstream, model, ${SUMS_ERRORS} FROM ai_usage WHERE account_id = ?1 AND month = ?2 GROUP BY upstream, model ORDER BY cost_micros DESC`).bind(accountId, month),
-    db.prepare(`SELECT outcome, ${SUMS} FROM ai_usage WHERE account_id = ?1 AND month = ?2 GROUP BY outcome ORDER BY requests + refused DESC`).bind(accountId, month),
+    db.prepare(`SELECT outcome, ${SUMS} FROM ai_usage WHERE account_id = ?1 AND month = ?2 GROUP BY outcome ORDER BY SUM(requests) + SUM(refused) DESC`).bind(accountId, month),
   ]);
   const all = (months!.results as (Counters & { month: string })[]).map((r) => ({ ...counters(r), month: r.month }));
   const allTime = all.reduce<Counters>((sum, r) => Object.fromEntries(COUNTERS.map((k) => [k, sum[k] + r[k]])) as unknown as Counters, { ...ZERO });

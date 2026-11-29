@@ -10,7 +10,7 @@ import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
 import { reportError } from "../report";
 import { featureOf } from "./feature";
 import { requestIdFor } from "./request-id";
-import { countRefusal, reserve, settle, sweep, type Outcome, type Slot } from "./ledger";
+import { countRefusal, release, reserve, settle, sweep, type Outcome, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
 import { ANTHROPIC_VERSION, parseRelay, type RelayRequest } from "./validate";
 
@@ -120,7 +120,8 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       // a period already over (a renewal not heard of yet): the pause it implies is short, never a date in the past
       periodEnd: budget.end > c.now ? budget.end : c.now + RENEWAL_RETRY_MS,
       guardMicros: AI_GUARD_MICROS,
-      now: c.now,
+      // the moment it's written (Codex review #4): the sweep ages it from here, after the body was read
+      now: Date.now(),
     });
   };
   let slot: Slot;
@@ -166,10 +167,11 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
     c.notes.push("client_gone");
     upstreamAbort.abort();
   };
-  // gone between the reservation and the call: nothing was asked of the provider, so nothing is charged
+  // gone between the reservation and the call: nothing was asked of the provider, so nothing is charged or counted
+  // (Codex review #5: not a call), and a retry may go
   if (c.req.signal.aborted) {
     gone();
-    await done("stopped", 0);
+    await release(db, slot, clock());
     throw new Refusal("bad_request", 400);
   }
   c.req.signal.addEventListener("abort", gone, { once: true });
