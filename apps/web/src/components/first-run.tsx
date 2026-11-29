@@ -27,6 +27,7 @@ import { ThemeCard } from "./settings/appearance-cards";
 import { previewChoices } from "./settings/list-settings";
 import { FirstRunPreview } from "./first-run-preview";
 import { sampleMailbox } from "./first-run-sample";
+import type { Price } from "@terno/core";
 
 type Step = SetupStep;
 
@@ -151,10 +152,10 @@ export function FirstRun() {
    * Get Pro: the checkout opens in the browser and the setup goes on to the account, which the purchase is matched to
    * when it connects (plan 50); a refusal keeps the offer up, with both choices
    */
-  const buy = async (interval: ProInterval, tier: string, revision: number | null) => {
+  const buy = async (interval: ProInterval, tier: string, revision: number | null, price: Price | null) => {
     // a late answer moves only the setup that asked (the Codex code review: never a preview begun since, or ended)
     const asked = useSetup.getState().preview;
-    const error = await checkout(interval, tier, revision);
+    const error = await checkout(interval, tier, revision, price);
     const now = useSetup.getState();
     if (!error && now.preview === asked && now.place === "pro") pastOffer();
     return error;

@@ -1,4 +1,4 @@
-import type { PlanState } from "@terno/core";
+import type { PlanState, Price } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { useSetup } from "~/lib/first-run";
@@ -115,8 +115,8 @@ export function readPlans(): void {
 }
 
 /** Plan 308: Upgrade to a higher plan; why not, else null (the plan comes back as the new one). */
-export function changePlan(tier: string, revision: number, interval: "month" | "year"): Promise<string | null> {
-  return run(() => client.call("plan.change", { tier, revision, interval }), applyPlan);
+export function changePlan(tier: string, revision: number, interval: "month" | "year", price: Price | null): Promise<string | null> {
+  return run(() => client.call("plan.change", { tier, revision, interval, ...(price ? { price } : {}) }), applyPlan);
 }
 
 /** Plan 308: the upgrade prompt's ×, away for a month. */

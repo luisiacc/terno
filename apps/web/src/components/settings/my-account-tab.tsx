@@ -54,7 +54,7 @@ function PlanUpgrade({ upgrade, interval, revision }: { upgrade: OfferTier; inte
   const go = async () => {
     setBusy(true);
     setError(null);
-    const why = await changePlan(upgrade.id, revision, interval);
+    const why = await changePlan(upgrade.id, revision, interval, price);
     setBusy(false);
     if (why) setError(why);
     else snack(t("pro.upgrade.done", { name }));
@@ -114,7 +114,7 @@ function PlanGroup() {
   const [switching, setSwitching] = useState(false);
   const buyPro = async () => {
     setBuying(true);
-    await getPro(interval, tier?.id, state.offer.revision);
+    await getPro(interval, tier?.id, state.offer.revision, interval === "year" ? prices.yearly : prices.monthly);
     setBuying(false);
   };
   // plan 308: Terno's plans read as this opens (at most hourly; never without a server)
