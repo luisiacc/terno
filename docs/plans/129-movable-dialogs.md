@@ -33,7 +33,7 @@ Inside those, a control keeps its press: `button, a, input, textarea, select, la
 
 **Remembered for the session, per dialog:** a module `Map` keyed on the `movable` id, read in a `useState` initializer. It survives the language remount and reopening, as a Mac window keeps its place. A new launch opens centred. **Double-click a handle** to put it back in the middle.
 
-**The dim clears while moved.** A moved dialog's backdrop goes transparent (within `--motion`), because the reason to move it is to see the app's real colors, and a 45 % black wash in dark themes would falsify them. It still catches clicks: the dialog stays modal, the app behind stays inert, and a click outside still closes it, as it always has. Back in the middle, the dim returns.
+**The dim stays while moved** (revised 2026-11-29, owner). The first version cleared the backdrop while a dialog was moved, to show the app's real colors; the owner reversed it: the dim is what keeps attention on the dialog, and an app turning bright white the moment Settings is nudged reads as a glitch. The backdrop keeps its color wherever the dialog sits; it still catches clicks, the dialog stays modal, and a click outside still closes it.
 
 **A11y.** A pointer convenience on non-control surfaces: no new focus stop, role or name, and every control is unchanged. No i18n strings.
 
@@ -44,7 +44,7 @@ Inside those, a control keeps its press: `button, a, input, textarea, select, la
 - E2E `apps/web/e2e/dialog-move.spec.ts`, tagged `@design`:
   - dragging Settings by its title row moves it by the pointer's delta; dragging by the sidebar works too; a tab press in the sidebar selects without moving; the close still closes
   - a release over the backdrop leaves it open
-  - the dim clears when moved and returns on double-click
+  - the dim stays while moved and once let go; a double-click puts it back in the middle
   - changing theme while moved leaves it in place; switching language leaves it in place; closing and reopening leaves it in place
   - it can't leave the window; shrinking the window pulls it back
   - a focused field keeps focus through a drag

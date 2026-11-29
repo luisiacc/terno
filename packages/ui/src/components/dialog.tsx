@@ -32,8 +32,8 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        // moved aside (plan 129), the app shows its real colors: the backdrop stays, and still catches a click
-        "fixed inset-0 isolate z-50 bg-overlay transition-[background-color] duration-base data-moved:bg-transparent data-closed:duration-fast data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        // a moved dialog keeps it (plan 129, revised): the dim is what holds attention on the dialog
+        "fixed inset-0 isolate z-50 bg-overlay duration-base data-closed:duration-fast data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -74,7 +74,7 @@ function DialogSurface({
   const move = useDialogMove(movable)
   return (
     <>
-      <DialogOverlay data-moved={move.moved ? "" : undefined} />
+      <DialogOverlay />
       <DialogPrimitive.Popup
         render={(elementProps, state) => <ModalHostPopup open={state.open} elementProps={elementProps} />}
         data-slot="dialog-content"

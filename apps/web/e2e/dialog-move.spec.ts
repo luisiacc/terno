@@ -92,18 +92,22 @@ test.describe("config dialogs move (plan 129)", () => {
       await expect(settings(page)).not.toHaveAttribute("style", /translate/);
       expect(await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(color);
     });
-    await scenario("the dim clears while moved, and a double-click on the handle puts it back", async () => {
+    await scenario("the dim stays while moved, and a double-click on the handle puts it back", async () => {
       await freshStart(page);
       const start = await openSettings(page);
       const dim = await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor);
       expect(dim).not.toMatch(/, 0\)$|^transparent$/);
-      // already while dragging, button still down
+      // while dragging (button still down) and once let go, the app behind stays dimmed: attention stays on the dialog
       await drag(page, page.getByTestId("settings-header"), 120, 0, { release: false });
-      await expect(backdrop(page)).toHaveAttribute("data-moved");
+      await expect(settings(page)).toHaveAttribute("data-moving");
+      expect(await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(dim);
       await page.mouse.up();
-      await expect.poll(() => backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/, 0\)$|^transparent$/);
+      await expect(settings(page)).toHaveAttribute("style", /translate/);
+      // any fade the backdrop runs is over first, so a dim that only starts to clear can't pass
+      await backdrop(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      expect(await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(dim);
       await page.getByTestId("settings-header").dblclick({ position: { x: 20, y: 10 } });
-      await expect(backdrop(page)).not.toHaveAttribute("data-moved");
+      await expect(settings(page)).not.toHaveAttribute("style", /translate/);
       expect((await box(settings(page))).x).toBeCloseTo(start.x, 0);
       expect(await backdrop(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(dim);
     });
@@ -122,7 +126,6 @@ test.describe("config dialogs move (plan 129)", () => {
       await page.getByTestId("open-settings").click();
       expect((await box(settings(page))).x).toBeCloseTo(spot.x, 0);
       expect((await box(settings(page))).y).toBeCloseTo(spot.y, 0);
-      await expect(backdrop(page)).toHaveAttribute("data-moved");
     });
     await scenario("a focused field keeps its focus through a drag", async () => {
       await freshStart(page);

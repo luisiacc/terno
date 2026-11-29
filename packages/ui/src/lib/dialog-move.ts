@@ -88,7 +88,7 @@ export function useDialogMove(id: string | undefined) {
     }
   }, [element, spot, moving, commit])
 
-  if (!id) return { moved: false, props: {} }
+  if (!id) return { props: {} }
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     const popup = e.currentTarget
@@ -117,7 +117,6 @@ export function useDialogMove(id: string | undefined) {
   }
 
   return {
-    moved: spot !== null || moving,
     props: {
       ref: setElement,
       "data-movable": "",
