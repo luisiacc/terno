@@ -8,6 +8,7 @@ import { day, dollars, href, html, time, type Html, type PageContent } from "./h
 
 const page = (title: string, body: Html): PageContent => ({ title, body });
 import type { AccountView, ClaimView, LogEntry, Overview } from "./read";
+import { PLAN_ACTION_NAMES } from "./plans";
 
 /** a notice above a page: what an action did, or why it didn't */
 export type Notice = { kind: "good" | "bad"; text: string; detail?: string | null } | null;
@@ -23,8 +24,7 @@ const ACTION_NAMES: Record<ActionName, string> = {
   resync: "Read again from Creem",
 };
 /** plan 308: the Plans page's */
-const PLAN_ACTION_NAMES: Record<string, string> = { tier_save: "Saved a plan", product_add: "Added a product", product_retire: "Retired a product" };
-export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? PLAN_ACTION_NAMES[a] ?? a;
+export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? (PLAN_ACTION_NAMES as Record<string, string>)[a] ?? a;
 
 function notice(n: Notice): Html {
   if (!n) return html``;

@@ -32,12 +32,10 @@ const done = async (fields: Record<string, string>) => {
   expect(res.status, await res.clone().text()).toBe(303);
 };
 const catalog = async (lang = "en") => plansResponse.parse(await (await h.fetch(`/v1/plans?lang=${lang}`)).json());
-const tierFields = (o: Record<string, string> = {}) => ({
-  action: "tier_save",
+/** Pro+'s words, as the Plans page's "Change what customers read" sends them */
+const words = (o: Record<string, string> = {}) => ({
+  action: "plan_words",
   tier: "pro_plus",
-  rank: "20",
-  guard: "120",
-  prompt: "",
   en_name: "Pro+",
   en_tagline: "For heavy AI use",
   en_benefits: "Four times the AI\nEverything in Pro",
@@ -46,6 +44,8 @@ const tierFields = (o: Record<string, string> = {}) => ({
   es_benefits: "Cuatro veces la IA\nTodo lo de Pro",
   ...o,
 });
+const sell = (tier: string, on: boolean) => ({ action: "plan_sale", tier, sell: on ? "1" : "0" });
+const ai = (tier: string, guard: string, prompt = "") => ({ action: "plan_ai", tier, guard, prompt });
 const ask = (pro: ProAccount) =>
   h.post("/v1/ai/anthropic/v1/messages", { model: "claude-haiku-5-5", max_tokens: 50, messages: [{ role: "user", content: "hi" }] }, undefined, { "x-api-key": pro.credential, "anthropic-version": "2023-06-01" });
 const answer = () => h.setUpstream(() => Response.json({ content: [], usage: { input_tokens: 10, output_tokens: 2 } }));
@@ -80,11 +80,15 @@ describe("plan 308: the catalog, before anyone touches the admin", () => {
 });
 
 describe("plan 308: the admin's Plans page", () => {
-  it("adds a tier only with its products from Creem, offered only once buyable and worded in both languages", async () => {
-    // not offered yet: saved
-    await done(tierFields());
-    // offered with no product: refused
-    expect((await act(tierFields({ offered: "1" }))).status).toBe(400);
+  it("adds a plan off sale, prices it only from Creem, and sells it only once it has a price and its name in both languages", async () => {
+    // added from its name, at the bottom of the list (the biggest), off sale
+    await done({ action: "plan_add", en_name: "Pro+", es_name: "", guard: "120" });
+    expect((await act({ action: "plan_add", en_name: "Pro+", es_name: "" })).status).toBe(400);
+    await done(words());
+    // on sale with no price: refused, saying what's missing
+    const early = await act(sell("pro_plus", true));
+    expect(early.status).toBe(400);
+    expect(await early.text()).toContain("add a price");
     // a product Creem doesn't have, one billed otherwise, one not in test mode: refused
     expect((await act({ action: "product_add", tier: "pro_plus", interval: "month", product: "prod_test_nowhere" })).status).toBe(400);
     h.creem.product(PLUS_MONTH, 6000, "every-month");
@@ -94,14 +98,15 @@ describe("plan 308: the admin's Plans page", () => {
     expect((await act({ action: "product_add", tier: "pro_plus", interval: "month", product: "prod_live_plus" })).status).toBe(400);
     await done({ action: "product_add", tier: "pro_plus", interval: "month", product: PLUS_MONTH });
     await done({ action: "product_add", tier: "pro_plus", interval: "year", product: PLUS_YEAR });
-    // offered without Spanish: refused
-    expect((await act(tierFields({ offered: "1", es_name: "" }))).status).toBe(400);
-    // a prompt past the limit: refused
-    expect((await act(tierFields({ offered: "1", prompt: "200" }))).status).toBe(400);
+    // a nudge past the allowance: refused
+    expect((await act(ai("pro_plus", "120", "200"))).status).toBe(400);
     // a write from another origin: refused, nothing changed
-    expect((await act(tierFields({ offered: "1" }), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await act(sell("pro_plus", true), { origin: "https://evil.example" })).status).toBe(403);
     expect((await catalog()).tiers.map((t) => t.id)).toEqual(["pro"]);
-    await done(tierFields({ offered: "1" }));
+    // a note for the log is optional
+    await done({ ...sell("pro_plus", true), reason: "" });
+    // on sale, its Spanish name can't be taken away
+    expect((await act(words({ es_name: "" }))).status).toBe(400);
     const cat = await catalog("es");
     expect(cat.tiers.map((t) => [t.id, t.name, t.lang, t.month?.cents, t.year?.cents])).toEqual([
       ["pro", "Pro", "", 1500, 14_400],
@@ -109,13 +114,25 @@ describe("plan 308: the admin's Plans page", () => {
     ]);
     expect(cat.tiers[1]!.benefits).toEqual(["Cuatro veces la IA", "Todo lo de Pro"]);
     // each save is logged with what it changed
-    const log = (await h.db.prepare("SELECT action, subject, detail FROM admin_actions WHERE action IN ('tier_save', 'product_add') ORDER BY id").all<{ action: string; subject: string; detail: string }>()).results;
-    expect(log.map((l) => l.action)).toEqual(["tier_save", "product_add", "product_add", "tier_save"]);
+    const log = (await h.db.prepare("SELECT action, subject, detail FROM admin_actions WHERE action LIKE 'plan_%' OR action = 'product_add' ORDER BY id").all<{ action: string; subject: string; detail: string }>()).results;
+    expect(log.map((l) => l.action)).toEqual(["plan_add", "plan_words", "product_add", "product_add", "plan_sale"]);
     expect(JSON.parse(log.at(-1)!.detail)).toMatchObject({ before: { offered: false }, after: { offered: true } });
     // the page shows it, its words escaped
     const page = await (await h.fetch("/admin/plans", { headers: { cookie } })).text();
     expect(page).toContain(PLUS_MONTH);
     expect(page).toContain("Pro+");
+    // no jargon (the owner, 2026-11-29)
+    expect(page.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ")).not.toMatch(/\brank\b|\btier\b|Offered|guard/i);
+  });
+
+  it("moves a plan up or down the list, which is the order the app shows and what counts as bigger", async () => {
+    const order = async () => (await catalog()).known.sort((a, b) => a.rank - b.rank).map((t) => t.id);
+    expect(await order()).toEqual(["pro", "pro_plus"]);
+    await done({ action: "plan_move", tier: "pro_plus", dir: "up", reason: "" });
+    expect(await order()).toEqual(["pro_plus", "pro"]);
+    expect((await act({ action: "plan_move", tier: "pro_plus", dir: "up" })).status).toBe(400);
+    await done({ action: "plan_move", tier: "pro_plus", dir: "down" });
+    expect(await order()).toEqual(["pro", "pro_plus"]);
   });
 });
 
@@ -155,18 +172,18 @@ describe("plan 308: Pro's limit and the upgrade prompt, from the admin", () => {
     answer();
     const first = await ask(pro);
     expect(first.headers.get(RELAY_HINT_HEADER)).toBeNull();
-    await done(tierFields({ tier: "pro", rank: "10", guard: "15", prompt: "10", offered: "1", en_name: "", es_name: "" }));
+    await done(ai("pro", "15", "10"));
     await spendAt(pro, 11_000_000);
     const hinted = await ask(pro);
     expect([hinted.status, hinted.headers.get(RELAY_HINT_HEADER)]).toEqual([200, "upgrade"]);
     await spendAt(pro, 15_000_000);
     expect(((await (await ask(pro)).json()) as { error: string }).error).toBe("ai_guard");
     // with no higher tier offered, no suggestion
-    await done(tierFields({ rank: "20", offered: "" }));
+    await done(sell("pro_plus", false));
     await spendAt(pro, 11_000_000);
     expect((await ask(pro)).headers.get(RELAY_HINT_HEADER)).toBeNull();
-    await done(tierFields({ offered: "1" }));
-    await done(tierFields({ tier: "pro", rank: "10", guard: String(AI_GUARD_MICROS / 1_000_000), prompt: "", offered: "1", en_name: "", es_name: "" }));
+    await done(sell("pro_plus", true));
+    await done(ai("pro", String(AI_GUARD_MICROS / 1_000_000)));
   });
 });
 
