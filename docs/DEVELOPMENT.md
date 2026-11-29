@@ -12,6 +12,7 @@ pnpm brand              # every icon (app, Tahoe, DMG, favicons, the in-app mark
 pnpm --filter @terno/desktop gen:dmg-background   # the DMG window's background (apps/desktop/src/dmg-layout.ts), plan 226
 
 pnpm dev:desktop         # Electron + Vite HMR on your real profile
+pnpm dev:desktop:staging # the same, with Pro on staging's server (Creem test mode): setup offers Pro before the account
 pnpm dev:desktop:demo    # separate profile with the written demo mailbox (plan 292, ~7k messages; scripts/demo-corpus)
 pnpm dev:demo-ai         # the demo mailbox with every AI feature already holding something, on real models (Dev mode);
                          # the first launch prepares it (~4 min, ~US$0.15), --fresh starts over: docs/AI-DEMO.md
