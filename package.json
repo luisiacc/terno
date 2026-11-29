@@ -11,6 +11,7 @@
     "postinstall": "node apps/desktop/scripts/ensure-electron.mjs",
     "dev": "pnpm --filter @terno/backend-dev dev & pnpm --filter @terno/web dev",
     "dev:desktop": "pnpm --filter @terno/desktop dev",
+    "dev:desktop:staging": "pnpm --filter @terno/desktop dev:staging",
     "build": "pnpm --filter @terno/web build && pnpm --filter @terno/desktop build",
     "dist:mac": "TERNO_RELEASE=1 pnpm build && TERNO_RELEASE=1 pnpm --filter @terno/desktop dist:mac",
     "dist:linux": "TERNO_RELEASE=1 pnpm build && TERNO_RELEASE=1 pnpm --filter @terno/desktop dist:linux",

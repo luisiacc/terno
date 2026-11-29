@@ -27,7 +27,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { newSigningKey } from "@terno/cloud-protocol";
-import { TERNO_DSN, withDotEnv } from "../../../scripts/release-env.mjs";
+import { dotEnvFile, TERNO_DSN, withDotEnv } from "../../../scripts/release-env.mjs";
 import { configProblem } from "../src/config.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -63,20 +63,8 @@ const readSecret = (path, what) => {
   }
 };
 
-/**
- * The .env with the AI keys: this checkout's, else the main checkout's (a git worktree has no .env of its own). The
- * main checkout is the parent of git's common directory (paths, never URLs: a name may hold # or %).
- */
-function defaultEnvFile() {
-  const own = resolve(cwd, "../../.env");
-  if (existsSync(own)) return own;
-  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
-  if (common.status === 0) {
-    const main = join(dirname(common.stdout.trim()), ".env");
-    if (existsSync(main)) return main;
-  }
-  return own;
-}
+/** The .env with the AI keys: this checkout's, else the main checkout's (`dotEnvFile`, shared with every script). */
+const defaultEnvFile = () => dotEnvFile(resolve(cwd, "../.."));
 
 // staging's state, one file for every checkout; a worktree's older copy moves there once
 const stateDir = join(homedir(), ".config", "terno");

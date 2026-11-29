@@ -1,4 +1,7 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // What a release build carries (plan 78). The DSN is public by design: it can
 // only submit events, to the `terno` project (luisiaccorg). A release gets it
@@ -14,8 +17,26 @@ export function buildDsn(env = process.env) {
   return env.TERNO_RELEASE === "1" ? TERNO_DSN : "";
 }
 
-/** The repo's .env (git-ignored), under the process environment: what is already set wins. */
-export function withDotEnv(env = process.env, file = new URL("../.env", import.meta.url)) {
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * The repo's .env (git-ignored): this checkout's, else the main checkout's. A git worktree has no .env of its own, and
+ * without it a worktree's build had no Google or Microsoft client ("This copy of Terno can't connect Google accounts").
+ * The main checkout is the parent of git's common directory (paths, never URLs: a name may hold # or %).
+ */
+export function dotEnvFile(root = ROOT) {
+  const own = join(root, ".env");
+  if (existsSync(own)) return own;
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8" });
+  if (common.status === 0) {
+    const main = join(dirname(common.stdout.trim()), ".env");
+    if (existsSync(main)) return main;
+  }
+  return own;
+}
+
+/** The repo's .env (dotEnvFile), under the process environment: what is already set wins. */
+export function withDotEnv(env = process.env, file = dotEnvFile()) {
   let text = "";
   try { text = readFileSync(file, "utf8"); } catch { return { ...env }; }
   const out = {};
