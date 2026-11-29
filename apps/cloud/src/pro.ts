@@ -60,7 +60,8 @@ export function budgetOf(pro: ProNow, now: number): Budget {
     const [from, to] = monthOf(start, end, now);
     return { period: `${pro.sub.id}:${from}-${to}`, end: to };
   }
-  const d = new Date(now);
+  // past the period's end (a renewal not heard of yet), its last month still counts (Codex review #6: never a fresh one)
+  const d = new Date(Math.min(now, end - 1));
   const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
   return { period: `${pro.sub.id}:${month}`, end: Math.min(end, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)) };
 }

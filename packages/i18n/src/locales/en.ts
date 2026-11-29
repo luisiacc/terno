@@ -743,6 +743,7 @@ const en = {
   "pro.pending.body": "Once it’s paid, Pro starts here after you confirm it’s you.",
   "pro.pending.check": "Check again",
   "pro.pending.reopen": "Open the checkout again",
+  "pro.pending.switch": "Choose another plan",
   "pro.confirm.restore.title": "Restore Pro",
   "pro.confirm.restore.body": "Confirm it’s you, and the Pro on your Terno account comes back.",
   "pro.confirm.again.title": "Confirm it’s you to keep Pro",

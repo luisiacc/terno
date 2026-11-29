@@ -209,7 +209,8 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
   });
   const paid = v.subscriptions.some((s) => s.source === "creem");
   // plan 307: their latest purchase's billing sets what a month brings
-  const latest = v.subscriptions.filter((s) => s.source === "creem").sort((a, b) => (b.period_end ?? 0) - (a.period_end ?? 0))[0];
+  // (one refunded never before one that holds: Codex review #8)
+  const latest = v.subscriptions.filter((s) => s.source === "creem").sort((a, b) => Number(a.revoked !== null) - Number(b.revoked !== null) || (b.period_end ?? 0) - (a.period_end ?? 0))[0];
   const price = monthPrice(latest?.interval);
   return {
     title: `Usage · ${v.account.email}`,

@@ -118,7 +118,7 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
                     (SELECT SUM(cost_micros) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_cost,
                     (SELECT SUM(requests) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_requests,
                     EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem') AS paid,
-                    (SELECT s.interval FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem' ORDER BY s.period_end DESC LIMIT 1) AS interval
+                    (SELECT s.interval FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem' ORDER BY s.revoked IS NULL DESC, s.period_end DESC LIMIT 1) AS interval
              FROM ai_usage_users u LEFT JOIN accounts a ON a.id = u.account_id
              WHERE u.month = ?1 ORDER BY u.cost_micros DESC LIMIT ${TOP + 1}`,
           )

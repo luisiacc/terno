@@ -39,6 +39,13 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("plan-reopen").click();
     await expect.poll(() => server.opened).toEqual([E2E_CHECKOUT, E2E_CHECKOUT]);
     expect(server.cloud!.calls.filter((c) => c.path === "/v1/checkout")).toHaveLength(1);
+    // plan 307 (Codex review #5): the other plan can still be chosen, on request
+    await page.getByTestId("plan-switch").click();
+    await expect(page.getByTestId("plan-offer")).toBeVisible();
+    // (the choice made before is kept) and the other picked
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
+    await page.getByTestId("pro-interval-month").click();
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $15 a month");
     await page.keyboard.press("Escape");
 
     await page.getByTestId("pro-offer-dismiss").click();

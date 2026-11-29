@@ -59,6 +59,8 @@ export type ProInterval = "month" | "year";
 
 /** the checkout being opened: a second click while it is gets the same answer, never a second checkout */
 let opening: Promise<string | null> | null = null;
+/** plan 307 (Codex review #1): what the one opening sells (undefined: the pending one's) */
+let openingInterval: ProInterval | undefined;
 
 /**
  * Get Pro: the backend checks the rule again and opens the checkout in the browser. Null once opened, else why not.
@@ -66,6 +68,9 @@ let opening: Promise<string | null> | null = null;
  * (Open checkout again): the one pending, whichever it sells.
  */
 export function checkout(interval?: ProInterval): Promise<string | null> {
+  // another interval asked while one opens (a click elsewhere): it waits for that one, then opens its own, never takes its answer
+  if (opening && openingInterval !== interval) return opening.then(() => checkout(interval));
+  openingInterval = interval;
   opening ??= client.call("plan.checkout", interval ? { interval } : {}).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),

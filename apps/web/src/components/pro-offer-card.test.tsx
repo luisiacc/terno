@@ -49,6 +49,25 @@ describe("ProOfferCard", () => {
     expect(call).toHaveBeenCalledWith("plan.checkout", {});
   });
 
+  it("plan 307 (Codex review #1): a checkout for another interval asked while one opens waits for it, then opens its own", async () => {
+    const { checkout } = await import("~/lib/pro-offer");
+    let release!: () => void;
+    call.mockImplementationOnce(() => new Promise((r) => (release = () => r({ ok: true }))));
+    const yearly = checkout("year");
+    const monthly = checkout("month");
+    await act(async () => {});
+    expect(call.mock.calls).toEqual([["plan.checkout", { interval: "year" }]]);
+    release();
+    await act(async () => {
+      await yearly;
+      await monthly;
+    });
+    expect(call.mock.calls).toEqual([
+      ["plan.checkout", { interval: "year" }],
+      ["plan.checkout", { interval: "month" }],
+    ]);
+  });
+
   it("plan 307: with a yearly price too, it says the lowest a month and opens My Account, where the two are chosen", async () => {
     openSettings.mockClear();
     await show({ plan: { ...OFFER, offer: { ...OFFER.offer, yearly: { amount: 144, currency: "USD" } } } });

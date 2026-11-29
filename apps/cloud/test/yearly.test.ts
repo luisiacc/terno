@@ -22,7 +22,8 @@ describe("plan 307: the checkout sells what was asked", () => {
     const yearly = await buy(h, ins, "year");
     expect(yearly.checkoutUrl).toContain(PRODUCT_YEARLY);
     expect((await claimOf(yearly.claimId))?.interval).toBe("year");
-    const res = await h.post("/v1/checkout", {}, ins.auth);
+    // Codex review #11: no body at all, as an app from before plan 307 sends it
+    const res = await h.fetch("/v1/checkout", { method: "POST", headers: { authorization: ins.auth } });
     const monthly = (await res.json()) as { claimId: string; checkoutUrl: string; interval: string };
     expect(monthly.interval).toBe("month");
     expect(monthly.checkoutUrl).toContain(`/${PRODUCT}/`);
@@ -80,10 +81,29 @@ describe("plan 307: a yearly subscription", () => {
     await h.db.prepare("UPDATE ai_spend SET settled_micros = ? WHERE account_id = ? AND period = ?").bind(AI_GUARD_MICROS, pro.accountId, period).run();
     const refused = await ask(pro);
     expect(await refused.json()).toEqual({ error: "ai_guard", until: monthsOn(sub.period_start, 1) });
-    // a month on (the year started 40 days ago): a fresh $50
+  });
+
+  it("Codex review #10: the month counted is the one now falls in, from the stored dates (the year begun 40 days ago: its second)", async () => {
+    const pro = await proAccount(h, "yearly-second@example.com", { interval: "year" });
     const start = Date.now() - 40 * DAY;
-    await h.db.prepare("UPDATE subscriptions SET period_start = ?, period_end = ? WHERE id = ?").bind(start, start + 365 * DAY, pro.subscriptionId).run();
+    await h.db.prepare("UPDATE subscriptions SET period_start = ?, period_end = ? WHERE id = ?").bind(start, monthsOn(start, 12), pro.subscriptionId).run();
+    answer();
     expect((await ask(pro)).status).toBe(200);
+    const { period } = (await h.db.prepare("SELECT period FROM ai_ledger WHERE account_id = ?").bind(pro.accountId).first<{ period: string }>())!;
+    expect(period).toBe(`${pro.subscriptionId}:${monthsOn(start, 1)}-${monthsOn(start, 2)}`);
+    await h.db.prepare("UPDATE ai_spend SET settled_micros = ? WHERE account_id = ? AND period = ?").bind(AI_GUARD_MICROS, pro.accountId, period).run();
+    expect(await (await ask(pro)).json()).toEqual({ error: "ai_guard", until: monthsOn(start, 2) });
+  });
+
+  it("Codex review #6: a yearly row without a start, past its end (grace), keeps counting its last month, never a fresh one", async () => {
+    const pro = await proAccount(h, "yearly-nostart@example.com", { interval: "year" });
+    const end = Date.now() - 60 * 60_000;
+    await h.db.prepare("UPDATE subscriptions SET period_start = NULL, period_end = ?, eligible_until = ? WHERE id = ?").bind(end, end + 14 * DAY, pro.subscriptionId).run();
+    answer();
+    expect((await ask(pro)).status).toBe(200);
+    const { period } = (await h.db.prepare("SELECT period FROM ai_ledger WHERE account_id = ?").bind(pro.accountId).first<{ period: string }>())!;
+    const last = new Date(end - 1);
+    expect(period).toBe(`${pro.subscriptionId}:${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}`);
   });
 
   it("a monthly subscription's guard is its own period, as before", async () => {

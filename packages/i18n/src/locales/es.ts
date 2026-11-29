@@ -734,6 +734,7 @@ const es = {
   "pro.pending.body": "Cuando esté pagado, Pro empieza aquí después de confirmar que eres tú.",
   "pro.pending.check": "Comprobar de nuevo",
   "pro.pending.reopen": "Abrir el pago otra vez",
+  "pro.pending.switch": "Elegir otro plan",
   "pro.confirm.restore.title": "Restaurar Pro",
   "pro.confirm.restore.body": "Confirma que eres tú y vuelve el Pro de tu cuenta de Terno.",
   "pro.confirm.again.title": "Confirma que eres tú para seguir con Pro",
