@@ -298,3 +298,16 @@ A plan that can't be sold yet says what's missing ("add a price and its name in 
 - **Add a plan.** It takes a name (English, and Spanish if different) and an allowance. Its code comes from the name (Pro+ → `pro_plus`) and never changes. A new plan starts off sale, at the bottom of the list.
 - **Note for the log.** Optional. Every change is still logged with its before and after.
 - **Dark mode.** Primary buttons get dark text on the light blue, so the label reads.
+
+## A changed plan, settled in place (the owner, 2026-11-29)
+
+> if it says 'look them over and try again' we should just update them in place, not say this BS that doesn't help
+
+The window now sends the price it showed, along with the plans' revision. When the server refuses a checkout or an upgrade because the plans changed, the app reads them again and the window updates in place:
+
+- **The plan is still sold at the price shown:** it goes on at once with the new revision, and nothing is said.
+- **The price changed:** nothing is bought or charged, and the one fact is said ("Pro+ now costs $35 a month.").
+- **The plan was taken off sale:** "Pro+ isn't sold any more."
+- **The server refuses a second time, or the plans can't be read:** it's said as the server not answering. A stale plan is never retried in a loop.
+
+"Terno's plans just changed. Look them over and try again." is gone, in both languages.

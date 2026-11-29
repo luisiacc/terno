@@ -44,10 +44,10 @@ describe("plan 307: setup's Get Pro", () => {
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
     expect(q("first-run-pro-per-month")!.textContent).toBe("$12 a month, billed yearly");
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenCalledWith("year", "pro", 1);
+    expect(onBuy).toHaveBeenCalledWith("year", "pro", 1, { amount: 144, currency: "USD" });
     await act(async () => q("pro-interval-month")!.click());
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenLastCalledWith("month", "pro", 1);
+    expect(onBuy).toHaveBeenLastCalledWith("month", "pro", 1, { amount: 15, currency: "USD" });
     await act(async () => root.unmount());
   });
 
@@ -71,7 +71,7 @@ describe("plan 307: setup's Get Pro", () => {
     expect(q("pro-interval")).toBeNull();
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro+ · $30 a month");
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenLastCalledWith("month", "pro_plus", 1);
+    expect(onBuy).toHaveBeenLastCalledWith("month", "pro_plus", 1, { amount: 30, currency: "USD" });
     await act(async () => root.unmount());
   });
 
