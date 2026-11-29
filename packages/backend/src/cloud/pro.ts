@@ -1,4 +1,4 @@
-import { aiCredentialResponse, checkoutResponse, claimStatusResponse, codeSentResponse, entitlementResponse, installResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type EntitlementPayload, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type EntitlementPayload, type TrustedKey } from "@terno/cloud-protocol";
 import { checkoutUrlAllowed, NO_PRO_OFFER, PRO_MONTHLY, type PlanState, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -90,7 +90,8 @@ export class ProService implements ProAccess {
   private credential: AiCredential | null = null;
   private credentialFetch: Promise<AiCredential> | null = null;
   /** plan 304: the code sent and not yet confirmed (in memory: a restart sends a new one) */
-  private challenge: { accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null = null;
+  private challenge: { id: number; accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null = null;
+  private challengeSeq = 0;
   private paused: number | null = null;
   private readonly listeners = new Set<() => void>();
   /** what onChange listeners last saw */
@@ -395,10 +396,14 @@ export class ProService implements ProAccess {
       if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
       try {
         const { auth } = await this.install(await this.load());
-        const sentAt = this.host.now();
         const sent = await this.need().post("/v1/auth/code", { email: owner.email }, codeSentResponse, auth);
-        // plan 304: where the code will land and who it comes from, for its watch (none when it wasn't mailed)
-        this.challenge = sent.from && owner.accountId !== null ? { accountId: owner.accountId, email: owner.email, fromEmail: sent.from, sentAt, until: sent.expiresAt } : null;
+        // plan 304 (Codex review #2): the code before this one is retired by the server, so is its watch
+        this.endChallenge();
+        // where the code will land and who it comes from, for its watch (none when it wasn't mailed). Review #1: when it
+        // was sent by the server's own clock (its expiry less the code's life), not this device's
+        if (sent.from && owner.accountId !== null) {
+          this.challenge = { id: ++this.challengeSeq, accountId: owner.accountId, email: owner.email, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
+        }
         return { email: owner.email };
       } catch (error) {
         throw cloudRpcError(error);
@@ -407,7 +412,7 @@ export class ProService implements ProAccess {
   }
 
   /** Plan 304: the code waiting to be confirmed, while it's good: the owner's mailbox and the sender it comes from. */
-  codeChallenge(): { accountId: number; fromEmail: string; sentAt: number; until: number } | null {
+  codeChallenge(): { id: number; accountId: number; fromEmail: string; sentAt: number; until: number } | null {
     const c = this.challenge;
     return c && c.until > this.host.now() ? c : null;
   }
@@ -437,6 +442,8 @@ export class ProService implements ProAccess {
         if (!record.installId || !install) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
         const installAuth: CloudAuth = { install: { id: record.installId, secret: install } };
         const signed = await client.post("/v1/auth/code/verify", { email: owner.email, code }, sessionResponse, installAuth);
+        // plan 304 (Codex review #4): the server took the code: nothing watches for it any more, whatever follows
+        this.endChallenge();
         if (normal(signed.email) !== normal(owner.email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
         await this.host.secrets.put(SECRET.session, signed.session, "other");
         this.sessionEnded();
@@ -452,8 +459,6 @@ export class ProService implements ProAccess {
         throw cloudRpcError(error);
       }
     });
-    // plan 304: the code is used: its watch ends
-    this.endChallenge();
     const state = await this.publish();
     // signed in, but nothing to show for it yet: say which (the purchase still being paid, or no Pro on that account)
     // (an owner change since: the plan as it is, which asks the new owner to confirm)

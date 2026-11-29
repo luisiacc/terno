@@ -1818,8 +1818,8 @@ export interface Events {
   owner: OwnerIdentity | null;
   /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
   plan: PlanState;
-  /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it */
-  proCode: { code: string };
+  /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it; null: the watch is over */
+  proCode: { code: string | null };
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */
