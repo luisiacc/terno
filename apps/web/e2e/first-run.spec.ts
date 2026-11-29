@@ -341,7 +341,7 @@ test.describe("first-run setup: Pro's offer", () => {
     // the owner's review (2026-11-28): the strong line leads; the terms lead with the positive; own keys named, never priced
     await expect(page.getByRole("heading", { name: "Dozens of emails arrive. A few need you." })).toBeVisible();
     await expect(step(page)).toContainText("Cancel anytime · Secure checkout in your browser");
-    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the whole email client, forever. Its AI runs on a local model or your own keys. Pro has nothing to set up, and files new mail into your categories too.");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the whole email client without AI, and still the best way to do email. You can add your own AI keys, but then setting them up and keeping them working is on you. With Pro, AI just works.");
     // a 900 px-tall window holds the whole column without scrolling
     const fits = await page.getByTestId("first-run-pro-buy").evaluate((el) => {
       let box = el.parentElement;
