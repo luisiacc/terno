@@ -47,6 +47,7 @@ function PlanGroup() {
   /** plan 307: how Pro is billed, monthly first */
   const [interval, setInterval_] = useState<ProInterval>("month");
   const [buying, setBuying] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const prices = useProPrices();
   const buyPro = async () => {
     setBuying(true);
@@ -104,8 +105,14 @@ function PlanGroup() {
       {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
       {!pro && claim === "paid" && confirm("paid")}
       {!pro && claim === "pending" && <ProPending />}
+      {/* plan 307 (Codex review #5): a checkout open for one plan, the other can still be chosen, on request */}
+      {offered && claim === "pending" && !switching && (
+        <Button variant="link" size="sm" className="-mt-2 mb-1 self-start text-xs" onClick={() => setSwitching(true)} data-testid="plan-switch">
+          {t("pro.pending.switch")}
+        </Button>
+      )}
       {/* a checkout already open: its line above opens it again, rather than the offer twice */}
-      {offered && claim !== "pending" && (
+      {offered && (claim !== "pending" || switching) && (
         <div className="flex items-start gap-4 py-3" data-testid="plan-offer">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{t("pro.plan.adds")}</p>

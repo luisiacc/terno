@@ -154,3 +154,20 @@ Twelve points: ten taken, two taken in part.
 - **Site:** `pro.price` and `pro.guarantee` in Letter, Lumen and Midnight; the terms' Price and Renewal, and their date.
 
 Screenshots, light and dark: setup's Pro step and My Account with Yearly chosen, and the sidebar box.
+
+## Codex code review (2026-11-28)
+
+Twelve points: eight taken, four declined.
+
+1. **A click for one interval took another's checkout still opening** (one promise shared across surfaces): taken. Another interval waits for it, then opens its own.
+2. **Declined: a Yearly request to a server from before plan 307, with a Monthly checkout pending, rotates that one's proof.** Such a server exists only before this deploy (staging is updated with it; no users).
+3. **Declined: rolling back the Worker after the migration.** Not planned. The columns are additive and the old Worker reads them as monthly.
+4. **Declined: changing a configured product id with checkouts outstanding.** A configuration change that would get its own plan.
+5. **My Account offered only "Open checkout again" while a checkout was open:** taken. "Choose another plan" shows the choice again.
+6. **A yearly row without a start date got a fresh calendar month in grace:** taken. Its month is the one before its end.
+7. **Declined: the renewal lookup skipped for a row synced in the last 10 minutes.** Monthly has always worked this way; the next retry finds the renewal.
+8. **The admin margin used a refunded purchase over a later one:** taken. A refunded purchase never comes first.
+9. **The terms said the AI pause lasts until the next billing period:** taken. It's a month's in both languages, "on a yearly plan, each month of the year", and tested.
+10. **The yearly relay test passed with a guard stuck on the first month:** taken. The stored dates are fixed 40 days into the year, and the second month's key and refusal date are asserted.
+11. **The "no body" test sent `{}`:** taken. It now sends a literal POST without a body.
+12. **The interactive smoke printed the yearly link but waited on the monthly one:** taken. It makes the yearly checkout without printing it.

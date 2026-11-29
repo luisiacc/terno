@@ -130,6 +130,8 @@ describe("screenshots", () => {
     for (const path of ["/terms/", "/es/terms/"]) {
       const terms = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
       expect(terms.getElementById("refunds")?.textContent, path).toMatch(/14/);
+      // Codex review #9: the AI guard is a month's, on a yearly plan too
+      expect(terms.body.textContent, path).toContain(path.startsWith("/es/") ? "en el plan anual, cada mes del año" : "on a yearly plan, each month of the year");
     }
   });
 
