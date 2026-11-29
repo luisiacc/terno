@@ -6,7 +6,7 @@
  * in the same batch. The app reads it when a Pro screen opens: no app update.
  */
 import type { Ctx } from "../context";
-import { CATALOG_LANGS, catalogOf, forgetCatalog, sellingProduct, type Catalog, type Tier } from "../catalog";
+import { bumpRevision, CATALOG_LANGS, catalogOf, forgetCatalog, sellingProduct, type Catalog, type Tier } from "../catalog";
 import { CreemError } from "../creem";
 import { dollars, href, html, time, type Html, type PageContent } from "./html";
 import { AdminError } from "./actions";
@@ -130,7 +130,8 @@ export async function runPlanAction(c: Ctx, name: PlanAction, input: Input, reas
       break;
     }
   }
-  const results = await db.batch<{ id: number }>(statements);
+  // the revision moves with the edit, in its batch (the log row stays last: its id is the answer)
+  const results = await db.batch<{ id: number }>([bumpRevision(db), ...statements]);
   forgetCatalog(c);
   const id = results.at(-1)?.results[0]?.id;
   if (id === undefined) throw new AdminError("Nothing was saved.");

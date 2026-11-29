@@ -23,6 +23,8 @@ export interface FakeCloud {
   plans: (lang: string) => PlansResponse;
   /** plan 308: whether the checkout says which plan it sells (false: a server from before plan 308, Pro whatever's asked) */
   saysTier: boolean;
+  /** plan 308: a server from before plan 308 (or one rolled back): `/v1/plans` is not found */
+  noPlans: boolean;
   portalUrl: string;
   /** Creem completed the checkout: the latest claim (or that one) is paid */
   pay(claimId?: string): void;
@@ -77,6 +79,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     checkoutUrl: o.checkoutUrl ?? "https://checkout.creem.io/test/terno-fake",
     saysInterval: true,
     saysTier: true,
+    noPlans: false,
     plans: () => ({ revision: 1, tiers: [{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } }], known: [{ id: "pro", rank: 10, name: "Pro" }] }),
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
@@ -185,6 +188,8 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         if (!signedIn) return fail(401, "unauthorized");
         return [200, { url: fake.portalUrl }];
       case "/v1/plans":
+        // plan 308: a server from before it has no such route
+        if (fake.noPlans) return fail(404, "not_found");
         return [200, fake.plans(String(body.lang ?? "en"))];
       case "/v1/subscription/change": {
         if (!signedIn) return fail(401, "unauthorized");
@@ -193,7 +198,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         const sub = subs.get(signedIn.account);
         const rank = (id: string) => plans.known.find((t) => t.id === id)?.rank ?? -1;
         const target = plans.tiers.find((t) => t.id === body.tier);
-        if (!sub?.interval || !target || target.rank <= rank(sub.tier ?? "pro") || !(sub.interval === "year" ? target.year : target.month)) return fail(409, "change_refused");
+        if (!sub?.interval || (body.interval !== undefined && body.interval !== sub.interval) || !target || target.rank <= rank(sub.tier ?? "pro") || !(sub.interval === "year" ? target.year : target.month)) return fail(409, "change_refused");
         sub.tier = target.id;
         return [200, { token: await mint(signedIn.account) }];
       }

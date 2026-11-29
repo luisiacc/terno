@@ -42,7 +42,7 @@ export class FakeCreem {
   readonly products = new Map<string, { id: string; mode: string; status: string; price: number; currency: string; billing_type: string; billing_period: string }>();
   /** plan 308: the upgrade calls, in order; `upgradeFails`: the next one answers 503 (after changing the product or not) */
   readonly upgrades: { id: string; product_id: string; update_behavior: string }[] = [];
-  upgradeFails: "before" | "after" | null = null;
+  upgradeFails: "before" | "after" | "refused" | null = null;
   readonly subscriptions = new Map<string, FakeSubscription>();
   /** every call, as method and path (never bodies or keys) */
   readonly calls: string[] = [];
@@ -149,6 +149,8 @@ export class FakeCreem {
       const fails = this.upgradeFails;
       this.upgradeFails = null;
       if (fails === "before") return new Response("unavailable", { status: 503 });
+      // Creem's own refusal (a discount on the subscription, say): nothing changed or charged
+      if (fails === "refused") return Response.json({ message: "Subscription cannot be upgraded" }, { status: 422 });
       // the product moves, the period stays (Creem's proration-charge-immediately)
       Object.assign(sub, { product: { id: body.product_id }, updated_at: new Date(Date.parse(String(sub.updated_at)) + 1000).toISOString() });
       // a charge taken, the answer lost

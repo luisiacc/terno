@@ -31,9 +31,12 @@ export interface CloudRecord {
   aiConsent: boolean;
   /** plan 308: Terno's plans as last read, in the language asked, and when (none: the built-in Pro) */
   catalog: { lang: string; at: number; data: PlansResponse } | null;
-  /** plan 308: when the relay last suggested a bigger plan, and when the user last dismissed the suggestion */
+  /**
+   * plan 308: when the relay last suggested a bigger plan, and until when a dismissal keeps the suggestion away (the
+   * period's end, at most 30 days). Both the signed-in account's: another account starts with neither.
+   */
   hintAt: number;
-  hintDismissedAt: number;
+  hintQuietUntil: number;
 }
 
 export interface Claim {
@@ -58,7 +61,7 @@ export const SECRET = { install: "cloud:install", session: "cloud:session" } as 
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintDismissedAt: 0 });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintQuietUntil: 0 });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -100,7 +103,7 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     aiConsent: r.aiConsent === true,
     catalog: readCatalog(r.catalog),
     hintAt: num(r.hintAt),
-    hintDismissedAt: num(r.hintDismissedAt),
+    hintQuietUntil: num(r.hintQuietUntil),
   };
 }
 

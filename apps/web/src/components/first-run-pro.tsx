@@ -5,6 +5,7 @@ import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { useEffect, useState } from "react";
 import { richT } from "~/lib/i18n";
 import { readPlans } from "~/lib/pro-account";
+import { useApp } from "~/state/app";
 import type { ProInterval } from "~/lib/pro-offer";
 import { getProLabel, ProPlanChoice, ProTierChoice, useProChoice, YearlyPerMonth } from "./pro-plan-choice";
 import { ProRouting } from "./pro-routing";
@@ -44,10 +45,11 @@ export function ProChoices({ value, onValueChange }: { value: ProFeature; onValu
 }
 
 /** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */
-export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string) => Promise<string | null> }) {
+export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string, revision: number | null) => Promise<string | null> }) {
   // plan 307: monthly or yearly, monthly first (a preview where the build sells nothing still shows both prices); plan
   // 308: and which plan, where Terno sells more than one
   const { tiers, tier, setTier, interval, setInterval: choose, prices } = useProChoice();
+  const revision = useApp((s) => s.plan.offer.revision);
   // plan 308: Terno's plans read as the step opens (at most hourly)
   useEffect(() => readPlans(), []);
   /** one checkout at a time (the Codex code review #6: a double click opened two) */
@@ -58,7 +60,7 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string)
     if (pending) return;
     setPending(true);
     setError(null);
-    const why = await onBuy(interval, tier?.id ?? "pro");
+    const why = await onBuy(interval, tier?.id ?? "pro", revision);
     setPending(false);
     setError(why);
   };

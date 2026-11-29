@@ -67,12 +67,13 @@ let openingKey: string | undefined;
  * Plan 307: monthly or yearly (the choice is locked while one opens, so the one in flight is the one chosen); none said
  * (Open checkout again): the one pending, whichever it sells.
  */
-export function checkout(interval?: ProInterval, tier?: string): Promise<string | null> {
-  const key = interval === undefined ? undefined : `${interval}|${tier ?? ""}`;
+export function checkout(interval?: ProInterval, tier?: string, revision?: number | null): Promise<string | null> {
+  const key = interval === undefined ? undefined : `${interval}|${tier ?? ""}|${revision ?? ""}`;
   // another interval or plan asked while one opens (a click elsewhere): it waits for that one, then opens its own, never takes its answer
-  if (opening && openingKey !== key) return opening.then(() => checkout(interval, tier));
+  if (opening && openingKey !== key) return opening.then(() => checkout(interval, tier, revision));
   openingKey = key;
-  opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}) }).then(
+  // plan 308 (Codex code review #1): with the plans' revision this window showed
+  opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}), ...(revision != null ? { revision } : {}) }).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ).finally(() => {
@@ -82,7 +83,7 @@ export function checkout(interval?: ProInterval, tier?: string): Promise<string 
 }
 
 /** Get Pro from the main window, where a refusal is a snack. */
-export async function getPro(interval?: ProInterval, tier?: string): Promise<void> {
-  const error = await checkout(interval, tier);
+export async function getPro(interval?: ProInterval, tier?: string, revision?: number | null): Promise<void> {
+  const error = await checkout(interval, tier, revision);
   if (error) snack.error(error);
 }

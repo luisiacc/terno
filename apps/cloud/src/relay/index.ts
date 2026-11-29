@@ -49,14 +49,14 @@ const LIVE_CREDENTIAL = `SELECT a.account_id FROM ai_credentials a JOIN sessions
 async function access(c: Ctx, token: string): Promise<{ accountId: string; subs: SubscriptionRow[]; cat: Catalog }> {
   const hash = await sha256(token);
   // plan 308: and the catalog (a few rows: each tier's limit and prompt), in the same round trip
-  const [who, subs, tiers, products] = await c.env.DB.batch([
+  const [who, subs, tiers, products, revision] = await c.env.DB.batch([
     c.env.DB.prepare(LIVE_CREDENTIAL).bind(hash, c.now),
     c.env.DB.prepare(`SELECT * FROM subscriptions WHERE account_id = (${LIVE_CREDENTIAL})`).bind(hash, c.now),
     ...catalogStatements(c.env.DB),
   ]);
   const accountId = (who!.results[0] as { account_id: string } | undefined)?.account_id;
   if (!accountId) throw new Refusal("unauthorized", 401);
-  const cat = catalogFrom(c.env, tiers!.results, products!.results);
+  const cat = catalogFrom(c.env, tiers!.results, products!.results, revision!.results);
   rememberCatalog(c, cat);
   return { accountId, subs: subs!.results as SubscriptionRow[], cat };
 }

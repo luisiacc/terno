@@ -852,13 +852,17 @@ export const contract = {
   "app.bootstrap": m<Bootstrap>()(empty),
   /** plan 297: opens Pro's checkout in the browser from an explicit click; refused unless the offer applies (rev. 9) */
   "plan.checkout": m<{ ok: true }>()(
-    z.object({ /** plan 307: monthly unless said */ interval: z.enum(["month", "year"]).optional(), /** plan 308: the plan (Pro unless said) */ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional() }).strict(),
+    z.object({ /** plan 307: monthly unless said */ interval: z.enum(["month", "year"]).optional(), /** plan 308: the plan (Pro unless said) */ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(), /** plan 308: the plans' revision the window showed */ revision: z.number().int().nonnegative().optional() }).strict(),
     { timeoutMs: 60_000 },
   ),
   /** plan 308: Terno's plans, read from its server when a Pro screen opens (at most hourly); the windows hear a change */
   "plan.catalog": m<PlanState>()(empty, { timeoutMs: 30_000 }),
   /** plan 308: Upgrade: the subscription moved to a higher plan (the difference charged now, said before the click) */
-  "plan.change": m<PlanState>()(z.object({ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/) }).strict(), { timeoutMs: 60_000 }),
+  "plan.change": m<PlanState>()(
+    // the plans' revision and the interval whose price the window showed: the server refuses anything else before charging
+    z.object({ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), revision: z.number().int().nonnegative(), interval: z.enum(["month", "year"]) }).strict(),
+    { timeoutMs: 60_000 },
+  ),
   /** plan 308: the upgrade prompt's ×: away for a month */
   "plan.dismissHint": m<PlanState>()(empty),
   /** plan 298: asks Terno's server how this install's purchase stands (a checkout opened: paid yet?) */

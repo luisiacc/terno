@@ -87,7 +87,16 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
     // plan 307: the billing interval its product says, filled in on any read (a product never changes; a row from before
     // plan 307 gets it whatever Creem's updated_at, Codex #7)
     // plan 308: and its tier, by its product (an upgrade moves both)
-    db.prepare("UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2), interval = COALESCE(?4, interval), tier = COALESCE(?5, tier) WHERE id = ?3 AND source = 'creem'").bind(c.now, claimId, sub.id, productOf(catalogRead(c), sub.product)?.interval ?? null, productOf(catalogRead(c), sub.product)?.tierId ?? null),
+    // (Codex code review #6: only from a read as new as what's stored, or to fill in one never set: a resync fetched before an
+    // upgrade and finished after it never puts the old tier back)
+    db
+      .prepare(
+        `UPDATE subscriptions SET synced_at = ?1, claim_id = COALESCE(claim_id, ?2),
+           interval = CASE WHEN interval IS NULL OR ?6 >= creem_updated_at THEN COALESCE(?4, interval) ELSE interval END,
+           tier = CASE WHEN tier IS NULL OR ?6 >= creem_updated_at THEN COALESCE(?5, tier) ELSE tier END
+         WHERE id = ?3 AND source = 'creem'`,
+      )
+      .bind(c.now, claimId, sub.id, productOf(catalogRead(c), sub.product)?.interval ?? null, productOf(catalogRead(c), sub.product)?.tierId ?? null, sub.updated_at),
     // a refunded or charged-back payment ends Pro for good, even while Creem still says active (its dispute sample does),
     // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
     ...(revoked

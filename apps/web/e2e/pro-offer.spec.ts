@@ -101,7 +101,7 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("plan-upgrade-button").click();
     await expect(page.getByTestId("plan-current")).toContainText("Pro+");
     await expect(up).toHaveCount(0);
-    expect(cloud.calls.find((c) => c.path === "/v1/subscription/change")?.body).toEqual({ tier: "pro_plus", revision: 2 });
+    expect(cloud.calls.find((c) => c.path === "/v1/subscription/change")?.body).toEqual({ tier: "pro_plus", revision: 2, interval: "month" });
     await page.keyboard.press("Escape");
     // on the plan up, there's nothing more to suggest
     await expect(prompt).toHaveCount(0);

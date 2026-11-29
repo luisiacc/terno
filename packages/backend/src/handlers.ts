@@ -552,16 +552,16 @@ export function createHandlers(b: Backend): Handlers {
 
     // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here. Plan 298: the
     // purchase is made on Terno's server and kept before its checkout opens
-    "plan.checkout": async ({ interval, tier }) => {
+    "plan.checkout": async ({ interval, tier, revision }) => {
       const settings = await readSettings(store);
       const eligible = proOfferEligible({ state: await planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
       if (!eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
-      await b.pro.checkout(interval, tier);
+      await b.pro.checkout(interval, tier, revision);
       return { ok: true as const };
     },
     // plan 308: each from a Pro screen opening or a click there
     "plan.catalog": () => b.pro.catalog(),
-    "plan.change": ({ tier }) => b.pro.change(tier),
+    "plan.change": ({ tier, revision, interval }) => b.pro.change(tier, revision, interval),
     "plan.dismissHint": () => b.pro.dismissHint(),
     // plan 298: the rest of the purchase, each from something the user did (or a window's wake-up for their purchase)
     "plan.claimStatus": () => b.pro.claimStatus(),

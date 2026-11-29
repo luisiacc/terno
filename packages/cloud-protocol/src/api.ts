@@ -63,7 +63,12 @@ export const plansResponse = z.object({
 export type PlansResponse = z.infer<typeof plansResponse>;
 
 /** Plan 308: moving the account's subscription to a higher tier (same interval), on the catalog the app showed. */
-export const changeRequest = z.object({ tier: tierId, revision: z.number().int().nonnegative() });
+export const changeRequest = z.object({
+  tier: tierId,
+  revision: z.number().int().nonnegative(),
+  /** the interval whose price the app showed (Codex code review #1): another is refused before anything is charged */
+  interval: z.enum(PRO_INTERVALS).optional(),
+});
 /** …answered with the new entitlement (the token now names the tier) */
 export const changeResponse = z.object({ token: z.string().max(4096) });
 export type CheckoutResponse = z.infer<typeof checkoutResponse>;
