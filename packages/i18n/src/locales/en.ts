@@ -3238,7 +3238,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.ai.devSwitchOff": "Dev mode's Pro AI is off. Turn it on in Settings → Dev mode.",
   "errors.ai.devKeyFromEnv": "Dev mode's Pro AI is using the environment's keys. Turn it off to save a key here.",
   // plan 298: Terno AI (Pro's managed AI) through Terno's relay
-  "errors.ai.managed.paused": "Terno AI is paused for this account until {date}. Your mail is fine; AI features resume then.",
+  "errors.ai.managed.paused": "You’ve used all of this month’s Terno AI. What matters, follow-ups, summaries, Reply ready and the other AI features are paused until {date}, when it renews. Your mail is fine.",
   "errors.ai.managed.refused": "Terno AI couldn’t confirm your Pro. Check your plan in Settings → My Account.",
   "errors.ai.managed.unreachable": "Couldn’t reach Terno AI. Check your connection; AI features try again on their own.",
   "errors.ai.managed.signIn": "Sign in to your Terno account again in Settings → My Account to use Terno AI.",
