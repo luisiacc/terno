@@ -1258,7 +1258,7 @@ const en = {
   "firstRun.pro.features": "What Pro does",
   "firstRun.pro.hint": "Click one to see it at work.",
   "firstRun.pro.terms": "Cancel anytime · Secure checkout in your browser",
-  "firstRun.pro.free": "Free is the whole email client, forever. Its AI runs on a local model or your own keys. Pro has nothing to set up, and files new mail into your categories too.",
+  "firstRun.pro.free": "Free is the whole email client without AI, and still the best way to do email. You can add your own AI keys, but then setting them up and keeping them working is on you. With Pro, AI just works.",
   "firstRun.pro.data": "How your data is handled",
   "firstRun.pro.data.sorts": "Pro sorts your mail as it arrives, once you turn Pro on.",
   "firstRun.pro.data.relay": "Only the text a feature needs from a conversation is sent. Terno’s relay passes it on and stores none of it, and Anthropic’s and OpenAI’s API terms say they don’t train their models on it.",
