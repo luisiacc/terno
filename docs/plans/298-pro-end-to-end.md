@@ -145,7 +145,7 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 **Environments and secrets**
 - [ ] `staging` and `production` in `wrangler.jsonc`, each with its own D1 and migrations; the local-only start guard (test key, test base URL) stays for dev.
 - [ ] Secrets through `wrangler secret`: Creem live key per environment, product id(s), Ed25519 signing key with its `keyId`, the code HMAC secret, the webhook secret, the AI upstream keys (Terno's own accounts, not a developer's).
-- [ ] A key-rotation plan for the entitlement signing key (the app trusts keys by `keyId`).
+- [ ] A key-rotation plan for the entitlement signing key (the app trusts keys by `keyId`), and a backup of the production private key outside this Mac. Losing it means an app update before anyone's Pro can be checked again.
 - [ ] `PUBLIC_ORIGIN` on an HTTPS domain (Creem refuses bare IPs), and its DNS.
 
 **Billing**
@@ -155,7 +155,18 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 
 **Sign-in mail**
 - [x] A real `MailSink` on Cloudflare Email Service (plan 302: built and used on staging).
+- [x] **terno.app onboarded for Email Sending (2026-11-28, the owner: "lets add spf,dkim and dmarc"):** `wrangler email sending enable terno.app` added, and they're live (checked through 1.1.1.1):
+  - SPF on the bounce domain (`cf-bounce.terno.app`: `v=spf1 include:_spf.mx.cloudflare.net ~all`, with its MX);
+  - DKIM (`cf-bounce._domainkey.terno.app`);
+  - DMARC `p=reject` (`_dmarc.terno.app`).
+
+  terno.app's root SPF and MX (Email Routing, inbound) are unchanged, and nothing else sends as terno.app. staging.terno.app already had the same three.
+- [ ] Before release: one real code mailed as `signin@terno.app` to a Gmail and an Outlook inbox, with SPF, DKIM and DMARC passing in the headers and the mail landing in the Inbox, not Spam.
 - [ ] **Production sends from `terno.app`, never the staging domain** (the owner, 2026-11-28). Onboard `terno.app` itself for Email Sending (`wrangler email sending enable terno.app`) and send as `signin@terno.app`; production's `send_email` binding allows only that sender. `configProblem` already refuses a sender on the wrong domain for the environment (`MAIL_DOMAINS`). Onboarding adds DMARC `p=reject` on `_dmarc.terno.app` when none exists: terno.app's own mail is Cloudflare Email Routing (inbound only) today, so nothing else sends as terno.app, but check again first. No address allowlist in production (that's staging's guard), and the dev outbox stays out of it.
+
+**Terno AI's cost (from the 2026-11-28 readiness review)**
+- [ ] Anthropic's server-side fallbacks off for managed requests (the relay accepts `fallbacks: "default"`). Each fallback attempt is billed at its own model's rate, which the $50 guard's reservation didn't price (plan 305's Codex review #1).
+- [ ] Hard monthly spend limits in the Anthropic, OpenAI and TypeSafe (JEV) consoles, so a guard bug can't run up an open-ended bill.
 
 **The app**
 - [ ] Release builds get `TERNO_CLOUD_URL` and `TERNO_ENTITLEMENT_KEYS` through `scripts/release-env.mjs` (plan 85 revision 12); dev, demo and test builds get none; a bundle scan proves it.
@@ -168,6 +179,8 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 - [ ] Ask Google's verification team whether the relay needs a new CASA assessment (plan 85 decision 14).
 - [ ] The site's terms: what happens at the guard (AI pauses until the period ends), and that Terno AI is the only provider under Pro.
 - [ ] Google and Microsoft ID-token sign-in (`openid email`) after their scope reviews (plan 50 §12.2; revision 4 deferred it).
+
+- [ ] Deleting an account: the user asks, or the admin does it. Its sessions, credentials, subscriptions' link, totals and address go; Creem keeps its own records. The privacy policy will promise it.
 
 **Operations**
 - [ ] Rate-limit bindings on installs, codes and webhooks; logs kept short with Logpush off; D1 Time Travel on; an alert on relay error rates and on accounts reaching the guard.
