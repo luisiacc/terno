@@ -29,6 +29,10 @@ export interface Harness {
   /** every line the Worker logged */
   logs: string[];
   upstreamCalls: UpstreamCall[];
+  /** plan 303: what reached a fake Sentry ingest (*.ingest.sentry.io, or a redirect's target) */
+  sentryCalls: UpstreamCall[];
+  /** how the fake ingest answers (200 by default) */
+  setSentry(fn: Upstream): void;
   setUpstream(fn: Upstream): void;
   publicKey: { keyId: string; publicKey: string };
   dispose(): Promise<void>;
@@ -56,6 +60,8 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
   const creem = new FakeCreem(API_KEY, PRODUCT);
   const logs: string[] = [];
   const upstreamCalls: UpstreamCall[] = [];
+  const sentryCalls: UpstreamCall[] = [];
+  let sentry: Upstream = () => new Response("{}", { status: 200 });
   let upstream: Upstream = () => Response.json({ error: "no upstream in this test" }, { status: 500 });
   const key = await newSigningKey();
   const keyId = "test-key";
@@ -90,6 +96,10 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
           upstreamCalls.push({ url: req.url, headers: Object.fromEntries(req.headers), body });
           return upstream(req);
         }
+        if (url.host.endsWith(".ingest.sentry.io") || url.host === "elsewhere.example") {
+          sentryCalls.push({ url: req.url, headers: Object.fromEntries(req.headers), body: await req.clone().text() });
+          return sentry(req);
+        }
         return new Response("no network in tests", { status: 599 });
       },
       handleStructuredLogs: (log: { message: string }) => logs.push(log.message),
@@ -110,6 +120,8 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
     creem,
     logs,
     upstreamCalls,
+    sentryCalls,
+    setSentry: (fn) => (sentry = fn),
     setUpstream: (fn) => (upstream = fn),
     publicKey: { keyId, publicKey: key.publicKey },
     dispose: () => mf.dispose(),

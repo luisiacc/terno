@@ -10,6 +10,8 @@
     "./legacy-env": "./src/legacy-env.ts",
     "./diag": "./src/diag/index.ts",
     "./diag/envelope": "./src/diag/envelope.ts",
+    "./diag/ingest": "./src/diag/ingest.ts",
+    "./diag/error": "./src/diag/error.ts",
     "./updates": "./src/updates/index.ts",
     "./mailbox": "./src/mailbox/index.ts",
     "./mail-link": "./src/mail-link.ts",

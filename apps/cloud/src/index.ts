@@ -16,6 +16,7 @@ import { json, Refusal } from "./http";
 import { logRequest } from "./log";
 import { mailSinkFor } from "./mail";
 import { relay, relayRoute } from "./relay";
+import { reportError } from "./report";
 
 type Handler = (c: Ctx) => Promise<Response>;
 
@@ -64,9 +65,15 @@ export default {
       res = await handler(c);
     } catch (error) {
       if (error instanceof Refusal) res = error.response();
-      else {
+      else if (req.signal.aborted) {
+        // plan 303: the app hung up mid-request (a body cut short): not our bug, nothing to report
+        c.notes.push("client_gone");
+        res = json({ error: "unavailable" }, 500);
+      } else {
         c.notes.push("internal_error");
         res = json({ error: "unavailable" }, 500);
+        // plan 303: our bug, to Sentry after the answer has gone
+        exec.waitUntil(reportError(c, error, "request", 500));
       }
     }
     logRequest({ rid, route, status: res.status, ms: Date.now() - started, ...(c.notes.length ? { notes: [...new Set(c.notes)] } : {}) });

@@ -24,6 +24,8 @@ export interface Env extends CloudConfig {
   SIGN_IN_ALLOW?: string;
   /** plan 302: which deploy is serving (shown on staging's home page) */
   CF_VERSION_METADATA?: WorkerVersionMetadata;
+  /** plan 303: the `terno` Sentry project's public DSN; absent or not a DSN, nothing is reported */
+  SENTRY_DSN?: string;
   /** plan 301: the admin page's secret for this run (32+ characters); absent, the admin doesn't exist */
   ADMIN_TOKEN?: string;
   /** plan 302: whose database a local admin shows (`pnpm admin:staging`), marked on every page */

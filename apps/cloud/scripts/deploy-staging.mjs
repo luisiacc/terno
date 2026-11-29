@@ -27,7 +27,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { newSigningKey } from "@terno/cloud-protocol";
-import { withDotEnv } from "../../../scripts/release-env.mjs";
+import { TERNO_DSN, withDotEnv } from "../../../scripts/release-env.mjs";
 import { configProblem } from "../src/config.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -119,6 +119,9 @@ const secrets = {
   CODE_HMAC_SECRET: state.codeHmac,
   ...(state.webhookSecret ? { CREEM_WEBHOOK_SECRET: state.webhookSecret } : {}),
   SIGN_IN_ALLOW: state.signInAllow.join(","),
+  // plan 303: the server's bugs to the `terno` Sentry project, set on every deploy (TERNO_SENTRY_DSN overrides it, and
+  // empty turns reports off: "off" isn't a DSN, so nothing is sent)
+  SENTRY_DSN: (process.env.TERNO_SENTRY_DSN ?? TERNO_DSN) || "off",
   ...ai,
 };
 

@@ -7,6 +7,7 @@ import { logRequest } from "../log";
 import { resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
+import { reportError } from "../report";
 import { reserve, settle, sweep, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
 import { ANTHROPIC_VERSION, parseRelay, type RelayRequest } from "./validate";
@@ -114,8 +115,9 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   const answer = await forward(c, request, key, slot, upstream === "anthropic" ? c.url.search : "");
   // once the provider has answered, never before (Codex review #6): what a lost Worker left is cleared (inline before
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
-  c.exec.waitUntil(sweep(db, accountId, Date.now()).catch(() => {}));
-  if (now.resync) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch(() => {}));
+  // plan 303: a failure here is still left for the next request, and reported as ours
+  c.exec.waitUntil(sweep(db, accountId, Date.now()).catch((error: unknown) => reportError(c, error, "sweep", answer.status)));
+  if (now.resync) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch((error: unknown) => reportError(c, error, "resync", answer.status)));
   return answer;
 }
 
@@ -165,7 +167,15 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
 
   const isStream = request.stream && (res.headers.get("content-type") ?? "").includes("text/event-stream");
   if (!isStream || request.upstream === "jev") {
-    const text = await res.text();
+    let text: string;
+    try {
+      text = await res.text();
+    } catch {
+      // plan 303: the provider dropped its answer after the headers: its failure, not ours; charged its maximum
+      c.notes.push("upstream_failed");
+      await settle(db, slot, null, clock());
+      throw new Refusal("upstream", 502);
+    }
     let usage: TokenUsage | null = null;
     try {
       usage = jsonUsage(request.upstream, JSON.parse(text));
@@ -184,7 +194,14 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
     if (settled) return settled;
     if (!usage) c.notes.push("usage_missing");
     // the request's second line: how its stream ended, after the first went out with the headers
-    return (settled = settle(db, slot, costOf(usage), clock()).then(() => logRequest({ rid: c.rid, route: c.route, status: res.status, ms: clock() - c.now, notes: [...new Set(c.notes)] })));
+    return (settled = settle(db, slot, costOf(usage), clock()).then(
+      () => logRequest({ rid: c.rid, route: c.route, status: res.status, ms: clock() - c.now, notes: [...new Set(c.notes)] }),
+      (error: unknown) => {
+        // plan 303: reported once, here, wherever the stream ends; the stream fails as before
+        c.exec.waitUntil(reportError(c, error, "settle", res.status));
+        throw error;
+      },
+    ));
   };
   const body = new ReadableStream<Uint8Array>(
     {
