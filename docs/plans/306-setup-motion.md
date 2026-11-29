@@ -67,3 +67,70 @@ Asked here about the 100 ms cap (AGENTS.md: motion within `--motion`, ≤ 100 ms
 - The steps' own slide.
 - The app's 100 ms cap: this exception is setup only.
 - Animating the Look step: the owner asked for none.
+
+## Revisions after the Codex review of the plan
+
+Twelve points: eight taken, one taken in part, three not needed.
+
+1. **Element-scoped view transitions (`Element.startViewTransition`), never a document one.** Chromium 156 in Electron 45 and Playwright has them. The app behind the dialog, the dialog and plan 251's morphs are out of every capture, and names can't collide. *(Points 1, 6.)*
+2. **The scale:** the scope is inside the scaled canvas, and the groups follow it. Checked in recorded frames.
+3. **A row's words must not double.** A row's lines keep their place as it grows (`rowHeight` adds exactly the preview's line), so a cropped row cross-fades cleanly. The avatar (centred) and the subject (4 px lower with no preview) glide as one picture each.
+4. **The commit boundary:** the choice runs inside the transition's callback under `flushSync`. It is the appearance's synchronous optimistic commit; persistence stays outside.
+5. **Interruption:** a second choice skips the first, whose update still runs (the choice stands). Names belong to the latest move only. *(Points 5 and 2 of the code review.)*
+6. **Setup's CSS is on the scope's own pseudo-elements** (`[data-setup-scope]::view-transition-*`), so the app's `--motion` rules and `data-morph-still` don't reach it. *(Point 7.)*
+7. **Taken in part:** a new move is gated on motion. A move already running when motion is turned off finishes its 240 ms.
+8. **Not needed:** the flash's cause. It was confirmed as the keyed remount: the test that a Look choice keeps the same picture node fails with the key put back.
+9. **Narrow Pro scope** fixed (point 9 of the code review).
+10. **Tests** with motion opted in, asserting real pseudo-elements and lengths (point 11 of the code review).
+11. **Not needed:** a perf gate. Nothing runs at rest, and a move is about 23 composited groups for 240 ms, a few times per setup.
+
+## Built
+
+- **`lib/setup-motion.ts`:** `setupMove(scope, kind, update)`, with these gates:
+  - motion off, reduced or paused, or no API, runs the choice at once;
+  - a hidden picture (the narrow window's panel) runs it at once too;
+  - a transition refused at the start still applies the choice.
+- **`first-run.tsx`:**
+  - the layout radio and the lines control go through `setupMove(appScope, …)`, and Pro's choices through `setupMove(proScope, "pro", …)`, wide or narrow;
+  - the right panel's picture is keyed by step, not by every choice.
+- **`first-run-preview.tsx`:** the scope (`data-setup-scope`), the list, its rows and the reader marked (`data-setup-morph`).
+- **`thread-row.tsx`:** `data-row-avatar`.
+- **`globals.css`:**
+  - `--motion-setup` (`min(240ms, --motion × 1000)`);
+  - the scope's timing (drawer curve), with the root unanimated;
+  - `setup-crop` (pictures at their own size, cropped top left);
+  - `setup-glide` (one picture);
+  - `setup-clip` (the rows' group clips its children);
+  - `setup-through` (old fades out evenly by 45%, new fades in from 25%);
+  - `setup-side` (the reader 32 px and a fade);
+  - Pro's fade-through with a 6 px rise.
+
+Recorded with playback slowed 20× (CDP `Animation.setPlaybackRate`), light and dark, and looked at:
+
+- **Lines up:** each row grows with its new line fading in and the rows below sliding.
+- **Lines down:** the line fades as the row closes over it.
+- **Avatars and subjects:** never doubled.
+- **Split ↔ List:**
+  - the reader slides out and fades;
+  - the list widens;
+  - its rows fade through, never two shapes at once at full strength, never an empty list.
+- **Pro:** the old example goes and the new one rises in.
+- **Look step:** the picture repaints in the window's own frame, with no fade.
+
+## Codex code review (2026-11-28)
+
+Eleven points: eight taken, one taken in part, two declined.
+
+1. **Declined:** a choice made again within the same frame (about 16 ms), before the first one's callback runs, is not seen as a change by the radio. Too rare to restructure the controls for.
+2. **A skipped move's update ran after the next move named its elements, and cleared or overwrote those names:** taken. Only the latest move touches names.
+3. **Declined:** closing a Show Setup Again preview within the same frame as a choice. Same rarity as point 1.
+4. **Taken in part:** turning motion off mid-move. New moves respect it; a running one finishes.
+5. **The `ready` rejection of a skipped move reached error reporting, and a hidden picture started a move:** taken. `ready` is caught, and hidden scopes are skipped.
+6. **Named rows escaped the list's clip:** taken. They nest in the rows' own group (`view-transition-group`), whose children are clipped.
+7. **The subject ghosted between None and 1 line:** taken. It glides as one picture.
+8. **The fade-through nearly blanked:** taken. The old picture now fades linearly to 45% and the new one comes from 25%; seen in frames.
+9. **Narrow Pro faded its card:** taken. The scope is the inner wrapper.
+10. **Back from Look snapped the picture's mode:** taken. The picture is keyed by step, so it comes in with each step and stays through its choices.
+11. **The tests:** taken. They assert each row's, subject's and avatar's group at 240 ms, the reader leaving and coming back, both layout ends, the Pro example shown, and the final lines with motion off.
+
+Tests: `setup-motion.test.ts` (7, the skipped-move test failing without its guard) and `first-run.spec.ts` (21, including the Look-step remount test, which fails with the old key back).

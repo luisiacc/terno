@@ -313,8 +313,11 @@ export function FirstRun() {
         <ProChoices value={feature} onValueChange={showFeature} />
         {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six */}
         {!wide && (
-          <div ref={proScope} data-setup-scope className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
-            <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+          <div className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
+            {/* the example moves, not its card (Codex code review #9) */}
+            <div ref={proScope} data-setup-scope className="size-full">
+              <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+            </div>
           </div>
         )}
         <ProBuy onBuy={buy} />
@@ -399,7 +402,8 @@ export function FirstRun() {
               </div>
             )
           ) : (
-            <div key="app" className="size-full animate-in fade-in-0 duration-base ease-motion">
+            // keyed by step: it comes in with each step (Back from Look's dark palette fades back, Codex code review #10)
+            <div key={`app ${step}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
               <FirstRunPreview scope={appScope} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
             </div>
           )}

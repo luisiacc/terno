@@ -19,8 +19,8 @@ function picture() {
     <div id="app"><div data-morph="row-1" data-thread-id="1"></div></div>
     <div id="scope" data-setup-scope>
       <section data-setup-morph="list"><div data-setup-morph="rows">
-        <div data-thread-id="1"><span data-row-avatar></span></div>
-        <div data-thread-id="2"><span data-row-avatar></span></div>
+        <div data-thread-id="1"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
+        <div data-thread-id="2"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
       </div></section>
       <section data-setup-morph="reader"></section>
     </div>`;
@@ -37,7 +37,7 @@ function picture() {
 const named = () =>
   [...document.querySelectorAll<HTMLElement>("*")]
     .filter((el) => el.style.getPropertyValue("view-transition-name"))
-    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class")]);
+    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class"), el.style.getPropertyValue("view-transition-group")].filter(Boolean));
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -69,21 +69,24 @@ test("motion off, reduced (data-motion off) or paused, no scope, or no element-s
   expect(update).toHaveBeenCalledTimes(2);
 });
 
-test("lines: each row cropped and its avatar gliding, in the picture only (never the app's elements), marked while it runs", async () => {
+test("lines: each row cropped, its avatar and subject gliding, nested in the rows' clipping group, in the picture only (never the app's elements), marked while it runs", async () => {
   const scope = picture();
   const update = vi.fn();
   setupMove(scope, "lines", update);
   expect(named()).toEqual([
-    ["setup-row-1", "setup-crop"],
-    ["setup-avatar-1", "setup-glide"],
-    ["setup-row-2", "setup-crop"],
-    ["setup-avatar-2", "setup-glide"],
+    ["setup-rows", "setup-clip"],
+    ["setup-row-1", "setup-crop", "setup-rows"],
+    ["setup-avatar-1", "setup-glide", "setup-rows"],
+    ["setup-subject-1", "setup-glide", "setup-rows"],
+    ["setup-row-2", "setup-crop", "setup-rows"],
+    ["setup-avatar-2", "setup-glide", "setup-rows"],
+    ["setup-subject-2", "setup-glide", "setup-rows"],
   ]);
   expect(scope.dataset.setupMove).toBe("lines");
   // the update runs inside the transition, and what it drew is named after it
   started[0]!.update();
   expect(update).toHaveBeenCalledOnce();
-  expect(named()).toHaveLength(4);
+  expect(named()).toHaveLength(7);
   started[0]!.finish();
   await settle();
   expect(named()).toEqual([]);
@@ -107,12 +110,18 @@ test("pro: the example's own picture moves (nothing inside it is named)", () => 
   expect(scope.dataset.setupMove).toBe("pro");
 });
 
-test("a second choice meanwhile ends the first where it lands; the first's end never clears the second's names", async () => {
+test("a second choice meanwhile ends the first where it lands; the first's update and end never touch the second's names", async () => {
   const scope = picture();
-  setupMove(scope, "lines", () => {});
+  const first = vi.fn();
+  setupMove(scope, "lines", first);
   setupMove(scope, "layout", () => {});
   expect(started[0]!.skipped).toBe(1);
   // only the second move's names: the first's were cleared, not left to collide
+  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows", "setup-reader"]);
+  // Codex code review #2: the skipped move's update still runs (its choice stands) before the second's first picture,
+  // and leaves the second's names alone
+  started[0]!.update();
+  expect(first).toHaveBeenCalledOnce();
   expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows", "setup-reader"]);
   started[0]!.finish();
   await settle();
@@ -122,6 +131,15 @@ test("a second choice meanwhile ends the first where it lands; the first's end n
   await settle();
   expect(named()).toEqual([]);
   expect(scope.dataset.setupMove).toBeUndefined();
+});
+
+test("a picture not shown (the narrow window's hidden panel) moves nothing: the choice applies at once", () => {
+  const scope = picture();
+  scope.checkVisibility = () => false;
+  const update = vi.fn();
+  setupMove(scope, "layout", update);
+  expect(update).toHaveBeenCalledOnce();
+  expect(started).toEqual([]);
 });
 
 test("a transition refused at the start still applies the choice", () => {
