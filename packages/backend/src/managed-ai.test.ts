@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AiError, createAi, type CompletionRequest, type ModelTransport, type ProviderConfig } from "@terno/ai";
-import { RELAY_PATHS, type AiCredential } from "@terno/cloud-protocol";
+import { RELAY_FEATURE_HEADER, RELAY_FEATURES, RELAY_PATHS, type AiCredential } from "@terno/cloud-protocol";
 import { AI_JOBS, aiCanRun, routeFor } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type AiSettings } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
@@ -183,8 +183,13 @@ describe("Terno AI is chosen in AiService (revision 8)", () => {
     // what the model wrote doesn't matter here: where it was asked, and with what
     await t.backend.aiService.generateFilter("archive uber", "renderer").catch(() => {});
     expect(stub.requests.length).toBeGreaterThan(0);
-    for (const r of stub.requests) expect([r.url, r.headers["x-api-key"], r.headers.authorization]).toEqual(["/v1/ai/anthropic/v1/messages?beta=true", t.pro.issued[0], undefined]);
+    // plan 305: and the job it's for, in the relay's feature header
+    for (const r of stub.requests) expect([r.url, r.headers["x-api-key"], r.headers.authorization, r.headers[RELAY_FEATURE_HEADER]]).toEqual(["/v1/ai/anthropic/v1/messages?beta=true", t.pro.issued[0], undefined, "filter"]);
     expect(JSON.stringify(stub.requests)).not.toContain(OWN_KEY);
+  });
+
+  it("plan 305: every job the app runs is one the relay's feature list names (else its cost would show as Other)", () => {
+    expect(AI_JOBS.filter((job) => !(RELAY_FEATURES as readonly string[]).includes(job))).toEqual([]);
   });
 
   it("the saved providers come back unchanged when Pro ends", async () => {

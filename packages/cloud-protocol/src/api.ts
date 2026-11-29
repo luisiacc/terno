@@ -102,6 +102,15 @@ export const RELAY_MAX_BODY_BYTES = 1_000_000;
 /** A reservation not settled by then is settled at its maximum by the next request (revision 11). */
 export const RELAY_DEADLINE_MS = 10 * 60_000;
 
+/**
+ * Plan 305: which of the app's AI jobs a relay request is for, in this header, so Terno's totals say what each feature
+ * costs. The app's jobs (`@terno/core`'s AI_JOBS, every one listed here: a test checks); the relay records anything else,
+ * or nothing, as "other", and never refuses a request for it.
+ */
+export const RELAY_FEATURE_HEADER = "x-terno-feature";
+export const RELAY_FEATURES = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize"] as const;
+export type RelayFeature = (typeof RELAY_FEATURES)[number] | "other";
+
 /** Revision 4: how long a sign-in code and the AI credential are good for, and a session's sliding life. */
 export const CODE_TTL_MS = 10 * 60_000;
 export const AI_CREDENTIAL_TTL_MS = 60 * 60_000;
