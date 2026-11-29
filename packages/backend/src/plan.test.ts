@@ -875,9 +875,13 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect(fake.calls).toEqual([]);
 
     const { client, backend, events } = await proRun(fake);
-    backend.pro.noteHint();
+    // a monthly subscriber: the allowance renews with the period, before the relay says anything
+    expect((await client.call("app.bootstrap", {})).plan?.aiRenews).toBe(NOW + 30 * DAY);
+    backend.pro.noteHint(NOW + 3 * DAY);
     // the plans read for it (the prompt names the plan up)
     await expect.poll(() => events.at(-1)?.suggestUpgrade).toBe(true);
+    // and the relay's renewal date is what's said
+    expect(events.at(-1)?.aiRenews).toBe(NOW + 3 * DAY);
     expect(events.at(-1)?.upgrade?.id).toBe("pro_plus");
     const writes = plansRead(fake);
     backend.pro.noteHint();

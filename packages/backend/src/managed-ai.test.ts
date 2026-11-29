@@ -40,7 +40,7 @@ class FakePro implements ProAccess {
     return { token: this.issued.at(-1)!, expiresAt: Date.now() + 3_600_000 };
   }
   pausedUntil = () => (this.paused !== null && this.paused > Date.now() ? this.paused : null);
-  noteHint(): void {}
+  noteHint(_until?: number | null): void {}
   notePaused(until: number): void {
     this.paused = until;
     this.emit();

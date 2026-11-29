@@ -176,6 +176,8 @@ describe("plan 308: Pro's limit and the upgrade prompt, from the admin", () => {
     await spendAt(pro, 11_000_000);
     const hinted = await ask(pro);
     expect([hinted.status, hinted.headers.get(RELAY_HINT_HEADER)]).toEqual([200, "upgrade"]);
+    // and when the month's allowance renews, for the app to say
+    expect(Number(hinted.headers.get("x-terno-hint-until"))).toBeGreaterThan(Date.now());
     await spendAt(pro, 15_000_000);
     expect(((await (await ask(pro)).json()) as { error: string }).error).toBe("ai_guard");
     // with no higher tier offered, no suggestion

@@ -1,4 +1,4 @@
-import { RELAY_FEATURE_HEADER, RELAY_HINT_HEADER } from "@terno/cloud-protocol";
+import { RELAY_FEATURE_HEADER, RELAY_HINT_HEADER, RELAY_HINT_UNTIL_HEADER } from "@terno/cloud-protocol";
 import { L, localeTag } from "@terno/i18n";
 import { AiError, type ProviderConfig } from "./types";
 
@@ -20,8 +20,11 @@ export interface RelayAccess {
   pausedUntil(): number | null;
   /** the relay said the guard was reached: nothing goes until then */
   paused(until: number): void;
-  /** plan 308: the relay suggested a bigger plan (this month's use is past the amount Terno set for it) */
-  hinted(): void;
+  /**
+   * plan 308: the relay suggested a bigger plan (this month's use is past the amount Terno set for it); `until`: when the
+   * month's allowance renews, where it said
+   */
+  hinted(until: number | null): void;
   now(): number;
 }
 
@@ -112,7 +115,10 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
       const body = res.status >= 400 ? await relayError(res) : null;
       const code = typeof body?.error === "string" ? body.error : null;
       if (code === null) {
-        if (res.ok && res.headers.get(RELAY_HINT_HEADER) === "upgrade") access.hinted();
+        if (res.ok && res.headers.get(RELAY_HINT_HEADER) === "upgrade") {
+          const until = Number(res.headers.get(RELAY_HINT_UNTIL_HEADER));
+          access.hinted(Number.isFinite(until) && until > access.now() ? until : null);
+        }
         return res;
       }
       const until = typeof body?.until === "number" && body.until > access.now() ? body.until : null;

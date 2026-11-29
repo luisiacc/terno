@@ -207,3 +207,5 @@ export const CLOUD_ROUTES = {
  * month has passed its tier's prompt amount and a higher tier is offered.
  */
 export const RELAY_HINT_HEADER = "x-terno-hint";
+/** …and beside it, when this month's AI allowance renews (ms), so the app can say until when AI would stop */
+export const RELAY_HINT_UNTIL_HEADER = "x-terno-hint-until";

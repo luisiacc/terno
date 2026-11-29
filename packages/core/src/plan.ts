@@ -84,6 +84,8 @@ export interface PlanState {
   upgrade?: OfferTier;
   /** plan 308: Terno's server suggested it (this month's AI use is past the amount the owner set) and it wasn't dismissed */
   suggestUpgrade?: boolean;
+  /** the owner (2026-11-29): when this month's Terno AI allowance renews, where it's known (ms) */
+  aiRenews?: number;
 }
 
 export const FREE_PLAN: PlanState = { plan: { tier: "free" }, offer: NO_PRO_OFFER };
