@@ -9,6 +9,7 @@ vi.hoisted(() => {
 });
 import type { Category, ThreadSummary } from "@terno/core";
 import type { DesignVariants } from "@terno/ui/designs/index";
+import type { FiledPill } from "~/lib/filed-pill";
 import { ThreadRowView } from "./thread-row";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -26,7 +27,7 @@ afterEach(async () => {
   host?.remove();
 });
 
-async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wide?: boolean; account?: boolean; review?: number; lines?: 0 | 1 | 2; unread?: boolean; selected?: boolean; checked?: boolean } = {}) {
+async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wide?: boolean; account?: boolean; review?: number; lines?: 0 | 1 | 2; unread?: boolean; selected?: boolean; checked?: boolean; filed?: FiledPill } = {}) {
   host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -37,7 +38,7 @@ async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wi
         thread={{ ...thread, unread: opts.unread ?? thread.unread }} top={0} height={72} compact={opts.compact ?? false} wide={opts.wide ?? false} icons={false} layout={opts.layout ?? "avatar"} review={opts.review ?? null}
         reminderTop={false} selected={opts.selected ?? false} checked={opts.checked ?? false} inSelection={false}
         account={opts.account ? { text: "Studio", email: "me@studio.example" } as never : undefined}
-        categories={categories} hasDraft={false} code={null} reminder={undefined} remindersList={false} interactive={false} lines={opts.lines}
+        categories={categories} hasDraft={false} code={null} reminder={undefined} remindersList={false} interactive={false} lines={opts.lines} filed={opts.filed}
       />,
     ),
   );
@@ -53,7 +54,7 @@ it.each(["avatar", "classic", "large-avatar"] as const)("a three-line %s row end
   expect(marks.querySelector("[data-cat-dot='7']")).not.toBeNull();
   expect(marks.querySelectorAll("svg")).toHaveLength(2); // the clip and the star
   // they take what the sender leaves, and drop whole from the end when that's short (one glyph tall, wrapping, clipped)
-  for (const c of ["flex-1", "basis-0", "flex-wrap", "overflow-hidden", "h-3", "justify-end"]) expect(marks.className).toContain(c);
+  for (const c of ["flex-1", "basis-0", "flex-wrap", "overflow-clip", "h-3", "justify-end"]) expect(marks.className).toContain(c);
   // the date still ends the line, after them
   expect(marks.nextElementSibling!.lastElementChild!.getAttribute("data-testid")).toBe("row-date");
   // the preview's line: no mark
@@ -265,5 +266,34 @@ describe("plan 208 (after relief-r03): a read row's words in the design's read i
     const subject = el.querySelector("[data-testid=row-subject]")!.className;
     expect(subject).toContain("text-muted-foreground");
     expect(subject).not.toContain(READ);
+  });
+});
+
+describe("plan 310: a filing's pill", () => {
+  const filed: FiledPill = { categoryId: 7, phase: "opening", key: 1 };
+
+  it.each([{ compact: false }, { compact: true }])("takes its dot's place, named and ending in the dot (compact %o)", async ({ compact }) => {
+    const { el } = await row({ compact, filed });
+    const pill = el.querySelector<HTMLElement>("[data-category-pill]")!;
+    expect(pill.getAttribute("data-cat-dot")).toBe("7");
+    expect(pill.dataset.filed).toBe("opening");
+    expect(pill.getAttribute("aria-hidden")).toBe("true");
+    expect(pill.textContent).toBe("Clients");
+    expect(pill.title).toBe("Clients");
+    // the category's own dot ends it, where the bare dot was (its margin), and no other dot stands for it
+    expect(pill.lastElementChild!.getAttribute("data-slot")).toBe("category-dot");
+    expect(el.querySelectorAll("[data-cat-dot='7']")).toHaveLength(1);
+    for (const c of ["-mr-1", "-my-0.5", "basis-0", "max-w-fit", "border-cat-"]) expect(pill.className).toContain(c);
+    // said once, in the row's sentence, as before
+    expect(el.textContent!.match(/Clients/g)).toHaveLength(2);
+  });
+
+  it("another category's filing leaves this dot a dot; a wide row draws none", async () => {
+    let { el } = await row({ filed: { ...filed, categoryId: 9 } });
+    expect(el.querySelector("[data-category-pill]")).toBeNull();
+    expect(el.querySelector("[data-cat-dot='7']")!.getAttribute("data-slot")).toBe("category-dot");
+    await unmount();
+    ({ el } = await row({ wide: true, filed }));
+    expect(el.querySelector("[data-category-pill]")).toBeNull();
   });
 });

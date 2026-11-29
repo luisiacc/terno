@@ -10,6 +10,7 @@ import { usePage } from "~/lib/page";
 import { useSnack } from "~/lib/snack";
 import { regressions } from "~/lib/render-probe";
 import { onFiled, undoFiled } from "~/lib/categorize";
+import { installFiledPills, withdrawFiledPills } from "~/lib/filed-pill";
 import { registerUndo } from "~/lib/snack";
 import { installKeyboard } from "~/lib/keyboard";
 import { useApp } from "~/state/app";
@@ -168,11 +169,16 @@ export function App() {
     () =>
       onFiled((filed, source) => {
         // z / ⌘Z, the snackbar's Deshacer and its z: one undo, run once (z still takes it back after the snackbar is gone)
-        const undo = registerUndo(() => undoFiled(filed));
+        const undo = registerUndo(() => {
+          withdrawFiledPills(filed.threadIds, filed.categoryId);
+          return undoFiled(filed);
+        });
         if (source !== "snackbar") showCategorySnackbar(filed, undo, source);
       }),
     [],
   );
+  // plan 310: and a filing's rows that stay on screen say its category for a moment
+  useEffect(() => installFiledPills(), []);
 
   const recovering = useDraftRecovery((s) => s.open);
   if (recovering) return <RecoveryBoundary><RecoveryWorkspace /></RecoveryBoundary>;

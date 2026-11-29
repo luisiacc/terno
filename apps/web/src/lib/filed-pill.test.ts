@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+/**
+ * Plan 310: a filing's pill. What a move and an add pill (through onFiled, with the RPC client mocked), its phases with
+ * motion and without, a newer filing outliving an older one's timers, and the pointer holding it open.
+ */
+import type { ThreadSummary } from "@terno/core";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const fake = vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  g.requestAnimationFrame = () => 0;
+  return { motion: 75, fail: false };
+});
+
+vi.mock("~/rpc/connection", () => ({
+  client: {
+    call: (method: string, params: { threadIds?: number[] }) => {
+      if (fake.fail) return Promise.reject(new Error("offline"));
+      if (method === "categories.addThreads") return Promise.resolve({ addedIds: params.threadIds!.filter((id) => id !== 2), batchId: 1 });
+      if (method === "categories.moveThreads") return Promise.resolve({ addedIds: params.threadIds!.filter((id) => id !== 2), batchId: 1 });
+      return Promise.resolve({});
+    },
+  },
+}));
+vi.mock("~/lib/flash", async (original) => ({ ...(await original<typeof import("~/lib/flash")>()), motionNow: () => fake.motion }));
+
+const { addToCategory, moveToCategory } = await import("./categorize");
+const { FILED_PILL_MS, installFiledPills, showFiledPill, useFiledPills, withdrawFiledPills } = await import("./filed-pill");
+const { useList } = await import("~/state/list");
+
+const CAT = 7;
+const pill = (id: number) => useFiledPills.getState().byThread.get(id);
+const phase = (id: number) => pill(id)?.phase;
+
+let uninstall = () => {};
+beforeEach(() => {
+  vi.useFakeTimers();
+  fake.motion = 75;
+  fake.fail = false;
+  useFiledPills.setState({ byThread: new Map() });
+  const items = [1, 2, 3].map((id) => ({ id, unread: false, categoryIds: id === 2 ? [CAT] : [] }) as unknown as ThreadSummary);
+  useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
+  uninstall = installFiledPills();
+});
+afterEach(() => {
+  uninstall();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+it("a move pills every thread it moved (one already in the category lost its other dots); an add only the ones it added", async () => {
+  await moveToCategory(CAT, [1, 2]);
+  expect([pill(1)?.categoryId, pill(2)?.categoryId]).toEqual([CAT, CAT]);
+  useFiledPills.setState({ byThread: new Map() });
+  await addToCategory(CAT, [2, 3]);
+  expect(pill(2)).toBeUndefined();
+  expect(pill(3)?.categoryId).toBe(CAT);
+});
+
+it("a refused filing pills nothing", async () => {
+  fake.fail = true;
+  await moveToCategory(CAT, [1]);
+  expect(pill(1)).toBeUndefined();
+});
+
+it("with motion: grows, rests, closes, then the dot; with none: the pill, then the dot", async () => {
+  showFiledPill([1], CAT);
+  expect(phase(1)).toBe("opening");
+  vi.advanceTimersByTime(100);
+  expect(phase(1)).toBe("open");
+  vi.advanceTimersByTime(FILED_PILL_MS - 100);
+  expect(phase(1)).toBe("closing");
+  vi.advanceTimersByTime(95);
+  expect(pill(1)).toBeUndefined();
+
+  fake.motion = 0;
+  showFiledPill([1], CAT);
+  expect(phase(1)).toBe("open");
+  vi.advanceTimersByTime(FILED_PILL_MS);
+  expect(pill(1)).toBeUndefined();
+});
+
+it("a newer filing of the row keeps its pill whole through the older one's timers", () => {
+  showFiledPill([1], CAT);
+  vi.advanceTimersByTime(3000);
+  showFiledPill([1], 8);
+  vi.advanceTimersByTime(1100);
+  expect(pill(1)).toMatchObject({ categoryId: 8, phase: "open" });
+  vi.advanceTimersByTime(FILED_PILL_MS);
+  expect(pill(1)).toBeUndefined();
+});
+
+function rowEl(id: number): HTMLElement {
+  const row = document.createElement("div");
+  row.dataset.threadId = String(id);
+  document.body.append(row);
+  return row;
+}
+/** jsdom has no pointer: the row "under it" answers a :hover query */
+const hover = (row: HTMLElement) => vi.spyOn(document, "querySelector").mockImplementation((sel: string) => (sel.includes(`"${row.dataset.threadId}"]:hover`) ? row : null));
+
+it("the pointer on a row holds its pill alone (the rest of the filing closes); a second after it leaves, it closes", () => {
+  const row = rowEl(1);
+  const hovered = hover(row);
+  showFiledPill([1, 3], CAT);
+  vi.advanceTimersByTime(FILED_PILL_MS);
+  expect(phase(3)).toBe("closing");
+  vi.advanceTimersByTime(500);
+  expect(phase(1)).toBe("open");
+  hovered.mockRestore();
+  row.dispatchEvent(new Event("pointerleave"));
+  vi.advanceTimersByTime(999);
+  expect(phase(1)).toBe("open");
+  vi.advanceTimersByTime(1);
+  expect(phase(1)).toBe("closing");
+});
+
+it("back on the row within that second, it holds again", () => {
+  const row = rowEl(1);
+  let hovered = hover(row);
+  showFiledPill([1], CAT);
+  vi.advanceTimersByTime(FILED_PILL_MS);
+  hovered.mockRestore();
+  row.dispatchEvent(new Event("pointerleave"));
+  vi.advanceTimersByTime(500);
+  hovered = hover(row);
+  vi.advanceTimersByTime(600);
+  expect(phase(1)).toBe("open");
+  hovered.mockRestore();
+});
+
+it("a row unmounted under the pointer (no leave) still closes, on the fallback's look", () => {
+  const row = document.createElement("div");
+  row.dataset.threadId = "1";
+  const hovered = hover(row);
+  showFiledPill([1], CAT);
+  vi.advanceTimersByTime(FILED_PILL_MS);
+  hovered.mockRestore();
+  vi.advanceTimersByTime(FILED_PILL_MS + 1);
+  expect(phase(1)).toBe("closing");
+});
+
+it("Undo takes the pill away at once; another list starts with none", () => {
+  showFiledPill([1, 3], CAT);
+  withdrawFiledPills([1], CAT);
+  withdrawFiledPills([3], 8);
+  expect(pill(1)).toBeUndefined();
+  expect(pill(3)).toBeDefined();
+  useList.setState({ key: "search:x" });
+  expect(pill(3)).toBeUndefined();
+});

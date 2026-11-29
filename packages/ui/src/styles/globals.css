@@ -511,13 +511,24 @@
   animation-iteration-count: 2;
   animation-fill-mode: forwards;
 }
-@keyframes dot-pop {
+/*
+ * Plan 310: a filing's pill (CategoryPill) unrolls from its dot toward the sender, and rolls back into it. The clip starts
+ * and ends on the dot's circle (16 px pill, its 8 px dot 4 px in from the right and the top), so the dot never moves.
+ */
+@keyframes filed-pill {
   from {
-    transform: scale(0);
+    clip-path: inset(4px 4px 4px calc(100% - 12px) round 4px);
   }
-  60% {
-    transform: scale(1.4);
+  to {
+    clip-path: inset(0 round 8px);
   }
+}
+[data-category-pill][data-filed="opening"] {
+  animation: filed-pill var(--motion-slow) var(--motion-ease) both;
+}
+/* (played in reverse, its curve is reversed too: the motion ease reads as an exit's, quickening into the dot) */
+[data-category-pill][data-filed="closing"] {
+  animation: filed-pill var(--motion-base) var(--motion-ease) reverse both;
 }
 @keyframes count-bump {
   45% {

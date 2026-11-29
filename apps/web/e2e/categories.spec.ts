@@ -46,8 +46,29 @@ test.describe("categories", () => {
       await expect(target.locator("[data-slot=category-dot]")).toHaveCount(1);
       const unread = (await target.getAttribute("data-unread")) !== null;
       if (unread) await expect(page.getByTestId(`nav-category-${viajes}`).locator("[data-slot=nav-count]")).toHaveText(String(before + 1));
+      // plan 310: the row stays in the Inbox, so its new dot says the category's name for a moment; only that row's
+      const pill = target.locator(`[data-category-pill][data-cat-dot="${viajes}"]`);
+      await expect(pill).toHaveText("Viajes");
+      await expect(page.locator("[data-category-pill]")).toHaveCount(1);
       await page.getByTestId("snackbar-undo").click();
       await expect(target.locator("[data-slot=category-dot]")).toHaveCount(0);
+      await expect(page.locator("[data-category-pill]")).toHaveCount(0);
+    });
+    await scenario("plan 310: a filing's pill goes back to the dot after a few seconds", async () => {
+      const viajes = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM categories WHERE name = 'Viajes'")!.id;
+      const row = page.locator(`[data-testid=thread-row]:not(:has([data-slot=category-dot]))`).first();
+      const id = (await row.getAttribute("data-thread-id"))!;
+      await row.dispatchEvent("mousedown");
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("Meta+k");
+      await page.getByTestId("palette-input").fill("add to viajes");
+      await page.keyboard.press("Enter");
+      const target = page.locator(`[data-thread-id="${id}"]`);
+      await expect(target.locator("[data-category-pill]")).toHaveText("Viajes");
+      // the pointer elsewhere: it doesn't hold it
+      await page.mouse.move(0, 0);
+      await expect(target.locator("[data-category-pill]")).toHaveCount(0, { timeout: 6000 });
+      await expect(target.locator(`[data-slot=category-dot][data-cat-dot="${viajes}"]`)).toHaveCount(1);
     });
   });
 

@@ -2,7 +2,7 @@ import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
 import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
-import { CategoryDot } from "@terno/ui/components/category-dot";
+import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
 import { cn } from "@terno/ui/lib/utils";
 import type { Returned } from "~/state/put-away";
@@ -30,6 +30,7 @@ import { useFollowups } from "~/state/followups";
 import { rowLine as placedLine, sectionOf } from "~/lib/put-away";
 import { onlyOnTop } from "~/state/list";
 import { useExcerpts } from "~/state/excerpts";
+import { useFiledPills, type FiledPill } from "~/lib/filed-pill";
 
 export interface ThreadRowProps {
   thread: ThreadSummary;
@@ -122,6 +123,9 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
   const excerpt = useExcerpts((s) => (match && s.match === match ? s.byThread.get(thread.id) : undefined));
   /** plan 285: one Set lookup, only in Follow-ups (only this row renders when its answer changes) */
   const late = useFollowups((s) => lateTags && s.late.has(thread.id));
+  /** plan 310: a filing's pill (one Map read: only the filed rows render); a wide row names its category already, and a
+   * Review row's marks share the date's group with its answers */
+  const filed = useFiledPills((s) => (wide || review !== null ? undefined : s.byThread.get(thread.id)));
   return (
     <ThreadRowView
       thread={thread}
@@ -154,6 +158,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
       position={position}
       placedView={placedView}
       late={late}
+      filed={filed}
       interactive
     />
   );
@@ -178,6 +183,8 @@ type ViewProps = Omit<ThreadRowProps, "showAccount" | "wide" | "review" | "remin
   placedView?: PlacedView;
   /** Plan 285: in Follow-ups, the sidebar's number counts it: a Late tag says so (never the dot: opening it doesn't end it) */
   late?: boolean;
+  /** Plan 310: just filed, its category's dot says the name for a moment */
+  filed?: FiledPill;
   inCategory?: number | null;
   kept?: boolean;
   hasDraft: boolean;
@@ -349,7 +356,7 @@ function RowDate({ thread, reminderTop, fallback, className, title }: { thread: 
   return <span data-testid="row-date" data-due-at={dueAt ?? undefined} title={said ?? title} className={className}>{dueAt !== null ? (dayOnly ? dayDate(dueAt) : reminderShort(dueAt)) : noDay ? "" : fallback}</span>;
 }
 
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late }: ViewProps) {
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed }: ViewProps) {
   const cats = thread.categoryIds.length ? categories.filter((c) => c.id !== inCategory && thread.categoryIds.includes(c.id)) : [];
   const classic = layout === "classic";
   const big = layout === "large-avatar";
@@ -397,7 +404,17 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   );
   const clip = thread.hasAttachments && <Paperclip className="size-3 text-muted-foreground" />;
   const star = thread.starred && <Star className="size-3 fill-star text-star" />;
-  const dots = cats.map((c) => <CategoryDot key={c.id} data-cat-dot={c.id} color={c.color as CategoryColor} title={c.name} />);
+  const dots = cats.map((c) =>
+    filed?.categoryId === c.id && !wide ? (
+      // plan 310: a filing's moment, said in the row's sentence and the snackbar already
+      // (a three-line row's marks narrower than 6rem leave too little for a name: it stays the dot)
+      <CategoryPill key={c.id} aria-hidden data-cat-dot={c.id} data-filed={filed.phase} color={c.color as CategoryColor} title={c.name} className="@max-[6rem]/marks:border-transparent @max-[6rem]/marks:[&>span:first-child]:hidden">
+        {c.name}
+      </CategoryPill>
+    ) : (
+      <CategoryDot key={c.id} data-cat-dot={c.id} color={c.color as CategoryColor} title={c.name} />
+    ),
+  );
   // plan 87: due, in the accent (the Inbox's top); set, quiet
   const bell = reminder && <AlarmClock aria-hidden data-testid="row-reminder" data-due={reminder.due || undefined} className={cn("size-3 shrink-0", opened || checked ? "" : reminder.due ? "text-primary" : "text-muted-foreground")} />;
   // plan 64: a search looks everywhere, so a row in Spam or Trash says so (quiet, before the date; said once at the end)
@@ -581,10 +598,12 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   /**
    * Plan 194: what gives way on a three-line row's first line, when it's short: the marks first, whole, from the end (the
    * bell, then the star, …: their box is one glyph tall and wraps, so what doesn't fit drops below it, out of sight), then
-   * the sender truncates; the code, the words and the date never do. They take only what the sender (65% at most) leaves
+   * the sender truncates; the code, the words and the date never do. They take only what the sender (65% at most) leaves.
+   * Plan 310: clipped with 4 px to spare, so a filing's pill (2 px taller each way, its dot's 4 px margin) shows whole and a
+   * wrapped line (20 px down) still doesn't
    */
   const topMarks = markCount > 0 && (
-    <span data-testid="row-marks" title={cats.length > 2 ? cats.map((c) => c.name).join(", ") : undefined} className="flex h-3 min-w-0 flex-1 basis-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-2 overflow-hidden pl-1">
+    <span data-testid="row-marks" title={cats.length > 2 ? cats.map((c) => c.name).join(", ") : undefined} className="flex h-3 min-w-0 flex-1 basis-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-2 overflow-clip pl-1 @container/marks [overflow-clip-margin:4px]">
       {lineMarks}
     </span>
   );

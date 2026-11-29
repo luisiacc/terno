@@ -1,5 +1,6 @@
 import { cn } from "cn"
 import type { CategoryColor } from "@terno/core"
+import { Badge } from "./badge"
 
 const DOT: Record<CategoryColor, string> = {
   rose: "bg-cat-rose",
@@ -21,6 +22,17 @@ const SOFT: Record<CategoryColor, string> = {
   brown: "bg-cat-brown/15 text-cat-brown-ink",
   violet: "bg-cat-violet/15 text-cat-violet-ink",
   slate: "bg-cat-slate/15 text-cat-slate-ink",
+}
+
+const EDGE: Record<CategoryColor, string> = {
+  rose: "border-cat-rose",
+  amber: "border-cat-amber",
+  lime: "border-cat-lime",
+  emerald: "border-cat-emerald",
+  cyan: "border-cat-cyan",
+  brown: "border-cat-brown",
+  violet: "border-cat-violet",
+  slate: "border-cat-slate",
 }
 
 /** A category's mark: a small filled dot. */
@@ -47,4 +59,24 @@ function CategoryBadge({ color, children, className, ...props }: { color: Catego
   )
 }
 
-export { AccountMark, CategoryDot, CategoryBadge }
+/**
+ * Plan 310: a dot saying its category for a moment (a filing's): the name in an outlined pill, no fill, that ends in the
+ * dot. Its margins put the dot exactly where the bare dot is and keep a mark's 12 px line. It counts as nothing when a
+ * line decides what wraps (basis 0), then takes the room left, up to its own width, so nothing beside it moves or wraps;
+ * short of room, or a long name, the name truncates. `data-filed` (opening, closing) runs its clip (globals.css).
+ */
+function CategoryPill({ color, children, className, ...props }: { color: CategoryColor; children: React.ReactNode } & React.ComponentProps<"span">) {
+  return (
+    <Badge
+      variant="outline"
+      data-category-pill
+      {...props}
+      className={cn("-my-0.5 -mr-1 h-4 max-w-fit min-w-0 shrink grow basis-0 justify-end gap-1 rounded-full pr-0.75 pl-1.5 text-2xs leading-none font-medium text-muted-foreground transition-none", EDGE[color] ?? EDGE.slate, className)}
+    >
+      <span className="max-w-28 min-w-0 truncate">{children}</span>
+      <CategoryDot color={color} />
+    </Badge>
+  )
+}
+
+export { AccountMark, CategoryDot, CategoryBadge, CategoryPill }

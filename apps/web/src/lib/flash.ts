@@ -40,13 +40,12 @@ function play(css: string, ms: number): void {
   setTimeout(() => setRule(key, null), ms + 60);
 }
 
-/** After a drop: rows flash, their new dot pops in, the category's count bumps. */
+/** After a drop: rows flash, the category's count bumps (plan 310: the dot's moment is its pill, lib/filed-pill). */
 export function flashDrop(ids: readonly number[], categoryId: number): void {
   const id = Math.trunc(categoryId);
   play(
     [
       `${rowSelector(ids)}{animation:drop-flash var(--motion-slow) var(--motion-ease)}`,
-      `${rowSelector(ids, ` [data-cat-dot="${id}"]`)}{animation:dot-pop var(--motion-base) var(--motion-ease)}`,
       `[data-drop-target="${id}"] [data-slot=nav-count]{animation:count-bump var(--motion-slow) var(--motion-ease)}`,
     ].join("\n"),
     Math.min(motionMs() * 1.33, 100),
