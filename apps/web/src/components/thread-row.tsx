@@ -627,6 +627,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
     <span
       className={cn("shrink-0", !line && !big && "self-start mt-0.5", picking && "group/pick relative")}
       data-testid={toggles ? "row-include-avatar" : undefined}
+      // plan 306: setup's picture moves it on its own (it sits centred on a row that grows)
+      data-row-avatar
       onMouseDown={toggles ? (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.closest<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); } : undefined}
       onClick={toggles ? (e) => { e.stopPropagation(); toggleRow(thread.id); } : undefined}
     >

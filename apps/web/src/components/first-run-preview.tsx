@@ -36,6 +36,8 @@ interface Props {
   /** plan 187 */
   previewLines: AppSettings["previewLines"];
   sample: SampleMailbox;
+  /** plan 306: the element setup's moves are scoped to (lib/setup-motion.ts) */
+  scope?: React.Ref<HTMLDivElement>;
 }
 
 /**
@@ -47,11 +49,11 @@ interface Props {
  * Header and reader.tsx's ReaderHeader (same classes, same design variants):
  * a change there should be made here too. No store, no backend, no icons.
  */
-export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample }: Props) {
+export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample, scope }: Props) {
   const split = layout === "split";
   return (
     <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
-      <div className="app-panes-carded grid h-full" style={{ gridTemplateColumns: split ? "var(--sidebar-w) max(var(--list-min), var(--list-max)) minmax(0, 1fr)" : "var(--sidebar-w) minmax(0, 1fr)" }}>
+      <div ref={scope} data-setup-scope className="app-panes-carded grid h-full" style={{ gridTemplateColumns: split ? "var(--sidebar-w) max(var(--list-min), var(--list-max)) minmax(0, 1fr)" : "var(--sidebar-w) minmax(0, 1fr)" }}>
         <Sidebar design={design} sample={sample} />
         <List design={design} sample={sample} wide={!split} compact={density === "compact"} lines={previewLines} selected={split ? sample.open.thread.id : null} />
         {split && <Reader design={design} sample={sample} />}
@@ -164,7 +166,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
   // List's full-width list keeps its chrome on one line where the design's filters are a menu (thread-list.tsx's Header)
   const oneRow = wide && quick === "menu";
   return (
-    <section className="pane-card flex h-full min-h-0 flex-col overflow-hidden bg-pane">
+    <section data-setup-morph="list" className="pane-card flex h-full min-h-0 flex-col overflow-hidden bg-pane">
       <div className="shrink-0 pr-4 pb-2 pl-2">
         {oneRow ? (
           // the title, then what the row leaves empty: the controls keep the right edge
@@ -205,7 +207,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
         )}
         </div>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div data-setup-morph="rows" className="relative min-h-0 flex-1 overflow-hidden">
         {sample.threads.map((thread, i) => (
           <ThreadRowView
             key={thread.id}
@@ -243,7 +245,7 @@ function Reader({ design, sample }: { design: DesignDefinition; sample: SampleMa
   const subject = <h2 className="type-reader-subject">{thread.subject}</h2>;
   const column = READING_COLUMN;
   return (
-    <section className="pane-card flex h-full min-h-0 flex-col overflow-hidden">
+    <section data-setup-morph="reader" className="pane-card flex h-full min-h-0 flex-col overflow-hidden">
       <div className={cn(column, "flex h-(--pane-bar) shrink-0 items-center gap-2 [&>:first-child]:-ml-2")}>
         <div className="flex items-center gap-0.5">
           {tool(<Archive />)}

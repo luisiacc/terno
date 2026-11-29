@@ -13,6 +13,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useApp } from "~/state/app";
 import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
+import { setupMove } from "~/lib/setup-motion";
 import { checkout } from "~/lib/pro-offer";
 import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
 import { ProPreview } from "./first-run-pro-preview";
@@ -84,6 +85,10 @@ export function FirstRun() {
   const setBusy = (b: boolean) => useSetup.setState({ busy: b });
   /** plan 297: the Pro step's example in view (the first until another is picked; nothing moves by itself) */
   const [feature, setFeature] = useState<ProFeature>(PRO_FEATURES[0]);
+  /** plan 306: the pictures setup's moves are scoped to (the Pro example's: beside the six, or under them when narrow) */
+  const appScope = useRef<HTMLDivElement>(null);
+  const proScope = useRef<HTMLDivElement>(null);
+  const showFeature = (f: ProFeature) => setupMove(proScope.current, "pro", () => setFeature(f));
   /** plan 297: the offer's step is counted only where this build can sell Pro (the account isn't known yet) */
   const sells = useApp((s) => s.plan.offer.available && !s.demo && !(s.devAi && s.settings?.devAi));
   /** plan 298: Get Pro was pressed: after the account, the purchase is confirmed and Pro starts */
@@ -185,7 +190,8 @@ export function FirstRun() {
   const body = {
     layout: (
       <>
-        <RadioGroup aria-label={t("firstRun.layout.label")} value={settings.layout} onValueChange={(layout) => pick({ layout: layout as AppSettings["layout"] })}>
+        {/* plan 306: the picture moves to the choice (the list widens, the reader slides) */}
+        <RadioGroup aria-label={t("firstRun.layout.label")} value={settings.layout} onValueChange={(layout) => setupMove(appScope.current, "layout", () => pick({ layout: layout as AppSettings["layout"] }))}>
           <Choice testId="first-run-layout-split" value="split" mark={<Columns2 className="size-5 shrink-0" />} title={t("settings.appearance.layout.split")} body={t("firstRun.layout.split.body")} />
           <Choice testId="first-run-layout-list" value="list" mark={<Rows3 className="size-5 shrink-0" />} title={t("settings.appearance.layout.list")} body={t("firstRun.layout.list.body")} />
         </RadioGroup>
@@ -201,7 +207,8 @@ export function FirstRun() {
                 variant="segmented"
                 disabled={compact}
                 value={[String(settings.previewLines)]}
-                onValueChange={(v: string[]) => v[0] && pick({ previewLines: Number(v[0]) as PreviewLines })}
+                // plan 306: the rows grow or close over their preview's line
+                onValueChange={(v: string[]) => v[0] && setupMove(appScope.current, "lines", () => pick({ previewLines: Number(v[0]) as PreviewLines }))}
                 data-testid="first-run-preview-toggle"
               >
                 {previewChoices().map((c) => (
@@ -303,10 +310,10 @@ export function FirstRun() {
     ),
     pro: (
       <div className="flex min-h-full flex-col">
-        <ProChoices value={feature} onValueChange={setFeature} />
+        <ProChoices value={feature} onValueChange={showFeature} />
         {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six */}
         {!wide && (
-          <div className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
+          <div ref={proScope} data-setup-scope className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
             <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
           </div>
         )}
@@ -380,16 +387,20 @@ export function FirstRun() {
           </div>
         </div>
         <div className="relative min-h-0 bg-tint p-6 max-[760px]:hidden">
-          {/* each choice comes in the same way the steps do: one --motion-base fade (colors swap in one frame underneath) */}
+          {/* plan 306: the picture comes in with its step (one --motion-base fade) and then stays: a choice moves inside it
+              (lib/setup-motion.ts) or, on the Look step, repaints it in the window's own frame. It was keyed by every choice,
+              and each remount faded in from transparent: the Look step's flash */}
           {step === "pro" ? (
             wide && (
-              <div key={`pro ${feature}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
-                <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+              <div key="pro" className="size-full animate-in fade-in-0 duration-base ease-motion">
+                <div ref={proScope} data-setup-scope className="size-full">
+                  <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+                </div>
               </div>
             )
           ) : (
-            <div key={`${settings.layout} ${settings.previewLines} ${design.id} ${theme.id} ${previewMode}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
-              <FirstRunPreview design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
+            <div key="app" className="size-full animate-in fade-in-0 duration-base ease-motion">
+              <FirstRunPreview scope={appScope} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
             </div>
           )}
         </div>

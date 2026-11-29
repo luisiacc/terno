@@ -409,6 +409,101 @@
   object-position: left top;
 }
 /*
+ * Plan 306: setup's moves (apps/web/src/lib/setup-motion.ts), scoped to the setup's pictures. The owner's exception to
+ * the 100 ms cap, setup only: 240 ms, and nothing with motion off (the helper never starts one then; 0 here too).
+ */
+:root {
+  --motion-setup: min(240ms, calc(var(--motion) * 1000));
+}
+[data-setup-scope]::view-transition-group(*),
+[data-setup-scope]::view-transition-old(*),
+[data-setup-scope]::view-transition-new(*) {
+  animation-duration: var(--motion-setup);
+  animation-timing-function: var(--motion-ease-drawer);
+}
+/* what isn't named changes at once (the sidebar, the canvas): only what the choice is about moves */
+[data-setup-scope]::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+[data-setup-scope]::view-transition-new(root) {
+  animation: none;
+}
+/* a row or a pane resizing: its pictures at their own size, cropped at the top left as the group grows or closes; the
+   lines both pictures share are the same pixels, so they hold still while what differs cross-fades */
+[data-setup-scope]::view-transition-group(.setup-crop) {
+  overflow: clip;
+}
+[data-setup-scope]::view-transition-old(.setup-crop),
+[data-setup-scope]::view-transition-new(.setup-crop) {
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+/* a layout change's rows: the old shape is mostly gone before the new one comes (cross-fading them doubled every word),
+   the two overlapping only faintly so the list is never empty; the list's card and header resize under them, solid */
+[data-setup-scope]::view-transition-old(.setup-through) {
+  animation: setup-fade-out calc(var(--motion-setup) * 0.4) var(--motion-ease) both;
+}
+[data-setup-scope]::view-transition-new(.setup-through) {
+  animation: setup-fade-in calc(var(--motion-setup) * 0.7) var(--motion-ease) calc(var(--motion-setup) * 0.3) both;
+}
+@keyframes setup-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes setup-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* an avatar moves with its row as one picture: two pictures of it in different places would ghost */
+[data-setup-scope]::view-transition-old(.setup-glide) {
+  animation: none;
+  opacity: 0;
+}
+[data-setup-scope]::view-transition-new(.setup-glide) {
+  animation: none;
+}
+/* the reader leaving (Split to List) slides right and fades; coming back, it comes in from there */
+[data-setup-scope]::view-transition-old(.setup-side):only-child {
+  animation-name: setup-side-out;
+  animation-timing-function: var(--motion-ease-drawer);
+}
+[data-setup-scope]::view-transition-new(.setup-side):only-child {
+  animation-name: setup-side-in;
+  animation-timing-function: var(--motion-ease-drawer);
+}
+@keyframes setup-side-out {
+  to {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes setup-side-in {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+/* Pro's examples: the old one is mostly gone before the new one fades in, rising 6 px (two whole examples cross-fading
+   doubled their words) */
+[data-setup-scope][data-setup-move="pro"]::view-transition-old(root) {
+  animation: setup-fade-out calc(var(--motion-setup) * 0.35) var(--motion-ease) both;
+  opacity: 1;
+}
+[data-setup-scope][data-setup-move="pro"]::view-transition-new(root) {
+  animation: setup-pro-in calc(var(--motion-setup) * 0.75) var(--motion-ease) calc(var(--motion-setup) * 0.25) both;
+}
+@keyframes setup-pro-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/*
  * Laid over a scroller from outside it, going with its content (the learned offer over the list): moved by the
  * scroller's timeline (--list-scroll), so the compositor moves it in the frame the content moves; a scroll event comes
  * a frame later, and what it moved trailed the rows. Gone (hidden, no Tab stop) once scrolled past its height

@@ -471,7 +471,8 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(confirm).toContainText("Terno emails a 6-digit code to ana@icloud.com.");
     await axeBothModes(page, "[data-testid=first-run]");
     await page.getByTestId("pro-confirm-send").click();
-    await expect(page.getByTestId("pro-confirm-hint")).toHaveText("Code sent to ana@icloud.com. It works for 10 minutes.");
+    // plan 304: the server said who mailed it, so Terno watches the owner's mailbox for it
+    await expect(page.getByTestId("pro-confirm-hint")).toHaveText("Code sent to ana@icloud.com. It works for 10 minutes. Terno fills it in when the email arrives.");
     // a wrong code is said plainly, and the field keeps its place
     const code = cloud.lastCode("ana@icloud.com")!;
     await page.getByTestId("pro-confirm-code").fill(code === "000000" ? "111111" : "000000");
@@ -501,5 +502,90 @@ test.describe("first-run setup: Pro's offer", () => {
     await axeBothModes(page, "[data-testid=settings-dialog]");
     await page.getByTestId("plan-manage").click();
     await expect.poll(() => server.opened.at(-1)).toBe(cloud.portalUrl);
+  });
+});
+
+// Plan 306: setup's moves. The owner's exception to the 100 ms cap, setup only (240 ms); with motion off, nothing moves.
+test.describe("first-run setup: its moves (plan 306)", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, reducedMotion: "no-preference" });
+
+  /** records, from now, every setup move marked and every view-transition pseudo-element animating (one runs 240 ms: by the time a check answers it may be over) */
+  const record = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __moves?: { marked: string[]; pseudo: boolean; stop: boolean } };
+      if (w.__moves) w.__moves.stop = true;
+      const rec = (w.__moves = { marked: [] as string[], pseudo: false, stop: false });
+      new MutationObserver((ms, obs) => {
+        if (rec.stop) return obs.disconnect();
+        for (const m of ms) {
+          const v = (m.target as HTMLElement).dataset.setupMove;
+          if (v && !rec.marked.includes(v)) rec.marked.push(v);
+        }
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-setup-move"] });
+      const tick = () => {
+        if (rec.stop) return;
+        if (document.getAnimations().some((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? "").startsWith("::view-transition"))) rec.pseudo = true;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  const moved = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __moves: { marked: string[]; pseudo: boolean } };
+      return { marked: w.__moves.marked, pseudo: w.__moves.pseudo };
+    });
+  /** nothing left once it's over: no names, no marker */
+  const settled = (page: Page) => page.evaluate(() => document.querySelectorAll("[style*=view-transition-name], [data-setup-move]").length);
+
+  test("the lines, Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
+    await open(page);
+    const rows = preview(page).getByTestId("thread-row");
+    const heightOf = () => rows.first().evaluate((el) => el.getBoundingClientRect().height);
+    const before = await heightOf();
+    await record(page);
+    await page.getByTestId("first-run-preview-2").click();
+    await expect.poll(() => moved(page)).toEqual({ marked: ["lines"], pseudo: true });
+    await expect.poll(() => settled(page)).toBe(0);
+    expect(await heightOf()).toBeGreaterThan(before);
+
+    await record(page);
+    await page.getByTestId("first-run-layout-list").click();
+    await expect.poll(() => moved(page)).toEqual({ marked: ["layout"], pseudo: true });
+    await expect.poll(() => settled(page)).toBe(0);
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await page.getByTestId("first-run-layout-split").click();
+    await expect.poll(() => settled(page)).toBe(0);
+
+    // the Look step: the same picture, repainted (each choice remounted it, fading in from transparent: the flash)
+    await page.getByTestId("first-run-continue").click();
+    await preview(page).evaluate((el) => ((el as unknown as { kept: boolean }).kept = true));
+    await record(page);
+    await page.getByTestId("first-run-design-graphite").click();
+    await expect(preview(page)).toHaveAttribute("data-design", "graphite");
+    await page.getByTestId("theme-card-dracula").click();
+    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
+    expect(await preview(page).evaluate((el) => (el as unknown as { kept?: boolean }).kept === true)).toBe(true);
+    expect((await moved(page)).marked).toEqual([]);
+
+    // Pro's examples
+    await page.getByTestId("first-run-continue").click();
+    const features = page.getByTestId("first-run-pro-features").getByRole("radio");
+    await record(page);
+    await features.nth(2).click();
+    await expect.poll(() => moved(page)).toEqual({ marked: ["pro"], pseudo: true });
+    await expect.poll(() => settled(page)).toBe(0);
+    await expect(features.nth(2)).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
+    await open(page);
+    await record(page);
+    await page.getByTestId("first-run-preview-2").click();
+    await page.getByTestId("first-run-layout-list").click();
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await page.waitForTimeout(300);
+    expect(await moved(page)).toEqual({ marked: [], pseudo: false });
   });
 });
