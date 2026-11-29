@@ -1,7 +1,7 @@
-import { aiCredentialResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type EntitlementPayload, type TrustedKey } from "@terno/cloud-protocol";
-import { checkoutUrlAllowed, NO_PRO_OFFER, PRO_MONTHLY, PRO_YEARLY, type PlanState, type Purchase } from "@terno/core";
+import { aiCredentialResponse, changeResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
-import { L } from "@terno/i18n";
+import { getLocale, L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
@@ -23,6 +23,24 @@ export const REFRESH_AGE_MS = 30 * 24 * 60 * 60_000;
 export const CLAIM_EVERY_MS = 10_000;
 /** the relay's credential is fetched again this long before it expires */
 const CREDENTIAL_MARGIN_MS = 60_000;
+/** Plan 308: Terno's plans are read again at most this often (a Pro screen opened, a hint, a pause)… */
+export const CATALOG_EVERY_MS = 60 * 60_000;
+/** …and after a read that failed, not again before this unless the user asked (a checkout refused as stale) */
+const CATALOG_RETRY_MS = 5 * 60_000;
+/** plan 308: the relay's upgrade hint, kept at most this often; one not heard again for this long has lapsed (a new month) */
+const HINT_SAVE_EVERY_MS = 60 * 60_000;
+export const HINT_LAPSES_MS = 7 * 24 * 60 * 60_000;
+/** plan 308: a dismissed upgrade prompt stays away this long (until next month) */
+export const HINT_QUIET_MS = 30 * 24 * 60 * 60_000;
+/** the languages Terno's plans are worded in (the server's CATALOG_LANGS) */
+const catalogLang = (): "en" | "es" => (getLocale().startsWith("es") ? "es" : "en");
+
+/** Plan 308: a tier as the windows show it. Pro's words in another language than the user's are the app's own. */
+function offerTier(t: CatalogTier, lang: string): OfferTier {
+  const own = t.lang === lang || (t.id !== PRO_TIER_ID && t.lang !== "");
+  const price = (p: CatalogTier["month"]) => (p ? { amount: p.cents / 100, currency: p.currency } : null);
+  return { id: t.id, rank: t.rank, name: own ? t.name : null, tagline: own && t.tagline ? t.tagline : null, benefits: own && t.benefits.length ? t.benefits : null, monthly: price(t.month), yearly: price(t.year) };
+}
 
 /** an answer whose body says nothing more than that it worked */
 const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
@@ -70,6 +88,10 @@ export function cloudRpcError(error: unknown): RpcError {
       return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
     case "already_processed":
       return new RpcError("BAD_REQUEST", L("errors.cloud.alreadyProcessed"), details);
+    case "offer_changed":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.offerChanged"), details);
+    case "change_refused":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.changeRefused"), details);
     default:
       return new RpcError("UNAVAILABLE", L("errors.cloud.refused"), details);
   }
@@ -102,6 +124,11 @@ export class ProService implements ProAccess {
   /** what onChange listeners last saw */
   private seen = "";
   private claimAskedAt = -Infinity;
+  /** plan 308: the plans' read in flight (every caller shares it), and when one last failed */
+  private catalogFetch: Promise<void> | null = null;
+  private catalogFailedAt = -Infinity;
+  /** plan 308: when the relay's hint was last kept */
+  private hintKeptAt = -Infinity;
   /**
    * Review #9, #16: bumped whenever the session is set or dropped. A credential request applies its answer only while
    * its session is still the current one, and the AI service hears the change (a sign-in wakes what waited for it).
@@ -172,7 +199,46 @@ export class ProService implements ProAccess {
       signInAgain: !!record.email && (!record.signedIn || !this.linked(record)),
       aiConsent: record.aiConsent,
     };
-    return { plan: pro ? { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd } : { tier: "free" }, offer: { available: true, monthly: { ...PRO_MONTHLY }, yearly: { ...PRO_YEARLY } }, purchase };
+    const offer = this.offer(record);
+    if (!pro) return { plan: { tier: "free" }, offer, purchase };
+    const plan: Plan = { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd, tierId: pro.tierId ?? PRO_TIER_ID, name: this.tierName(record, pro.tierId ?? PRO_TIER_ID), interval: pro.interval ?? null };
+    const upgrade = this.upgradeFor(record, plan);
+    const now = this.host.now();
+    const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now - record.hintDismissedAt >= HINT_QUIET_MS;
+    return { plan, offer, purchase, ...(upgrade ? { upgrade } : {}), ...(suggestUpgrade ? { suggestUpgrade } : {}) };
+  }
+
+  /** Plan 308: what's sold, from Terno's plans as last read (the built-in Pro before any read) */
+  private offer(record: CloudRecord): ProOffer {
+    const c = record.catalog;
+    if (!c) return { available: true, tiers: [BUILT_IN_PRO], revision: null };
+    const lang = catalogLang();
+    return { available: true, tiers: c.data.tiers.map((t) => offerTier(t, lang)), revision: c.data.revision };
+  }
+
+  /** a tier's name as the catalog words it in the user's language (null: the app's own, "Pro") */
+  private tierName(record: CloudRecord, id: string): string | null {
+    const data = record.catalog?.data;
+    const offered = data?.tiers.find((t) => t.id === id);
+    if (offered) return offerTier(offered, catalogLang()).name;
+    return id === PRO_TIER_ID ? null : (data?.known.find((t) => t.id === id)?.name ?? null);
+  }
+
+  /**
+   * Plan 308: the next tier up the catalog sells in the subscriber's interval. Only for a Creem subscription (the token
+   * says how it's billed), on a catalog read from the server (its revision goes with the change), with no purchase on
+   * this install waiting to be confirmed (that one comes first).
+   */
+  private upgradeFor(record: CloudRecord, plan: Extract<Plan, { tier: "pro" }>): OfferTier | undefined {
+    const data = record.catalog?.data;
+    if (!data || !plan.interval || record.claims.some((c) => c.state === "paid")) return undefined;
+    const own = data.tiers.find((t) => t.id === plan.tierId)?.rank ?? data.known.find((t) => t.id === plan.tierId)?.rank;
+    if (own === undefined) return undefined;
+    const lang = catalogLang();
+    return data.tiers
+      .filter((t) => t.rank > own && (plan.interval === "year" ? t.year : t.month))
+      .sort((a, b) => a.rank - b.rank)
+      .map((t) => offerTier(t, lang))[0];
   }
 
   /** The plan as of now, its entitlement verified again (plan 85 revision 6: on each use). */
@@ -300,8 +366,8 @@ export class ProService implements ProAccess {
     const made = await this.need().post("/v1/installs", {}, installResponse, null);
     // the secret before the id that names it: a crash between leaves an id-less secret, replaced next time
     await this.host.secrets.put(SECRET.install, made.installSecret, "other");
-    // a new install has no purchase or account the server knows of
-    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId };
+    // a new install has no purchase or account the server knows of; the plans read are the server's, kept (plan 308)
+    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog };
     await this.save(next);
     return { record: next, auth: { install: { id: made.installId, secret: made.installSecret } } };
   }
@@ -314,15 +380,18 @@ export class ProService implements ProAccess {
    * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
    * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
    */
-  async checkout(asked?: "month" | "year"): Promise<void> {
+  async checkout(asked?: "month" | "year", askedTier?: string): Promise<void> {
     this.need();
     const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       let record = await this.load();
       const latest = record.claims.at(-1);
-      const interval = asked ?? (latest?.state === "pending" ? latest.interval : "month");
-      if (latest?.state === "pending" && latest.interval === interval && this.host.now() - latest.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(latest.id)))) return latest.checkoutUrl;
+      const pending = latest?.state === "pending" ? latest : undefined;
+      const interval = asked ?? pending?.interval ?? "month";
+      // plan 308: the plan chosen; none said (Open checkout again, an app from before plan 308): the pending one's, else Pro
+      const tier = askedTier ?? (asked === undefined ? pending?.tier : undefined) ?? PRO_TIER_ID;
+      if (pending && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(pending.id)))) return pending.checkoutUrl;
       try {
         // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
         // confirmed, never bought again, and a new one is added beside the rest, never in place of one
@@ -332,14 +401,18 @@ export class ProService implements ProAccess {
         }
         const installed = await this.install(record);
         record = installed.record;
-        const made = await this.need().post("/v1/checkout", { interval }, checkoutResponse, installed.auth);
+        // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
+        const revision = record.catalog?.data.revision;
+        const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}) }, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
         // plan 307 (Codex #8): a server that doesn't say it sold what was asked (one from before plan 307 sells monthly
         // whatever it's asked) isn't opened as yearly
         if ((made.interval ?? "month") !== interval) throw new RpcError("UNAVAILABLE", L("errors.pro.yearlyUnavailable"));
+        // plan 308: nor as another plan than the one chosen (a server from before plan 308 sells Pro whatever it's asked)
+        if ((made.tier ?? PRO_TIER_ID) !== tier) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
         await this.host.secrets.put(claimSecret(made.claimId), made.claimSecret, "other");
         // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
-        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval }];
+        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier }];
         // review 2026-11-28 (Astra #1): over the cap, the oldest unpaid checkouts go first; a paid one never does
         const over = Math.max(0, claims.length - CLAIMS_MAX);
         const dropped = claims.filter((c) => c.state === "pending" && c.id !== made.claimId).slice(0, over);
@@ -349,13 +422,116 @@ export class ProService implements ProAccess {
       } catch (error) {
         throw cloudRpcError(error);
       }
-    });
+    }).catch((error: unknown) => this.staleOffer(error));
     await this.publish();
     try {
       await open(url);
     } catch {
       throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
     }
+  }
+
+  /** Plan 308: a checkout or a change refused because the plans changed: they're read again, then the refusal said. */
+  private async staleOffer(error: unknown): Promise<never> {
+    if (error instanceof RpcError && (error.details as { cloud?: string } | undefined)?.cloud === "offer_changed") await this.readCatalog(true);
+    throw error;
+  }
+
+  // ───────────────────────────── plan 308: the plans ─────────────────────────────
+
+  /**
+   * Terno's plans, read when a Pro screen opens (setup's Pro step, My Account): at most hourly, in the user's language,
+   * every caller at once sharing one read. Never at launch, never without a configured server; a read that fails keeps
+   * what was read before (or the built-in Pro). The windows hear the change.
+   */
+  async catalog(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    await this.readCatalog(false);
+    return this.state();
+  }
+
+  private readCatalog(force: boolean): Promise<void> {
+    if (!this.client) return Promise.resolve();
+    // a read the user's refusal asked for never shares one that may decide nothing is due
+    if (force && this.catalogFetch) return this.catalogFetch.then(() => this.readCatalog(true));
+    this.catalogFetch ??= (async () => {
+      const lang = catalogLang();
+      const now = this.host.now();
+      const kept = (await this.load()).catalog;
+      if (!force && ((kept && kept.lang === lang && now - kept.at < CATALOG_EVERY_MS) || now - this.catalogFailedAt < CATALOG_RETRY_MS)) return;
+      let data: PlansResponse;
+      try {
+        data = await this.need().get(`/v1/plans?lang=${lang}`, plansResponse);
+      } catch (error) {
+        this.catalogFailedAt = now;
+        this.host.log("warn", "Terno's plans weren't read", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
+        return;
+      }
+      await this.serial(async () => {
+        const record = await this.load();
+        await this.save({ ...record, catalog: { lang, at: now, data } });
+      });
+      if (!kept || kept.lang !== lang || JSON.stringify(kept.data) !== JSON.stringify(data)) await this.publish();
+    })().finally(() => {
+      this.catalogFetch = null;
+    });
+    return this.catalogFetch;
+  }
+
+  /**
+   * Plan 308: Upgrade. The account's subscription moved to a higher tier through Creem's change API on Terno's server
+   * (the difference charged now, as My Account says before the click), on the plans the user was shown; the new
+   * entitlement, which names the tier, is verified and kept, and the AI pause (the old tier's limit) lifts.
+   */
+  async change(tier: string): Promise<PlanState> {
+    this.need();
+    await this.serial(async () => {
+      const record = await this.verify();
+      if (!this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
+      const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+      if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
+      const revision = record.catalog?.data.revision;
+      if (revision === undefined) throw new RpcError("BAD_REQUEST", L("errors.cloud.offerChanged"), { cloud: "offer_changed" });
+      try {
+        const { token } = await this.need().post("/v1/subscription/change", { tier, revision }, changeResponse, { session });
+        const check = await verifyEntitlement(token, this.keys, this.host.now());
+        // what doesn't verify isn't kept: the change is the server's, and the next refresh reads it
+        if (!check.ok || check.payload.accountId !== record.accountId) throw new RpcError("UNAVAILABLE", L("errors.cloud.refused"));
+        await this.save({ ...record, entitlement: token, refreshedAt: this.host.now(), stale: false });
+        this.paused = null;
+        this.changed();
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "unauthorized") await this.signedOut(record);
+        throw cloudRpcError(error);
+      }
+    }).catch((error: unknown) => this.staleOffer(error));
+    return this.publish();
+  }
+
+  /** Plan 308: the relay's hint, kept (at most hourly) and shown as the upgrade prompt where a higher tier is sold. */
+  noteHint(): void {
+    if (!this.client || !this.isPro()) return;
+    const now = this.host.now();
+    if (now - this.hintKeptAt < HINT_SAVE_EVERY_MS) return;
+    this.hintKeptAt = now;
+    void this.serial(async () => {
+      const record = await this.load();
+      await this.save({ ...record, hintAt: now });
+    })
+      // the prompt names the plan up: the plans read if they're due
+      .then(() => this.readCatalog(false))
+      .then(() => this.publish())
+      .catch((error: unknown) => this.host.log("warn", "Pro's upgrade hint wasn't kept", error instanceof Error ? error.name : error));
+  }
+
+  /** Plan 308: the upgrade prompt's ×: it stays away for a month. */
+  async dismissHint(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    await this.serial(async () => {
+      const record = await this.load();
+      await this.save({ ...record, hintDismissedAt: this.host.now() });
+    });
+    return this.publish();
   }
 
   /** How the purchases stand on Terno's server (paid yet?); nothing is asked when there's none. */
@@ -675,6 +851,8 @@ export class ProService implements ProAccess {
   notePaused(until: number): void {
     this.paused = until;
     this.changed();
+    // plan 308: the pause's note offers the plan up: the plans read if they're due
+    if (this.isPro()) void this.readCatalog(false).then(() => this.publish(), () => {});
   }
 
   onChange(listener: () => void): () => void {

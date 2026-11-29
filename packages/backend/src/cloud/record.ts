@@ -1,3 +1,4 @@
+import { plansResponse, type PlansResponse } from "@terno/cloud-protocol";
 import type { MailStore } from "@terno/store";
 
 /**
@@ -28,6 +29,11 @@ export interface CloudRecord {
   stale: boolean;
   /** rev. 7: the user's yes to Terno AI */
   aiConsent: boolean;
+  /** plan 308: Terno's plans as last read, in the language asked, and when (none: the built-in Pro) */
+  catalog: { lang: string; at: number; data: PlansResponse } | null;
+  /** plan 308: when the relay last suggested a bigger plan, and when the user last dismissed the suggestion */
+  hintAt: number;
+  hintDismissedAt: number;
 }
 
 export interface Claim {
@@ -37,6 +43,8 @@ export interface Claim {
   createdAt: number;
   /** plan 307: what its checkout sells (one kept before plan 307 sold monthly) */
   interval: "month" | "year";
+  /** plan 308: the plan it buys (one kept before plan 308 bought Pro) */
+  tier: string;
 }
 
 /** at most this many purchases are kept (the oldest goes first); and none past 30 days, when the server lets them go too */
@@ -50,17 +58,27 @@ export const SECRET = { install: "cloud:install", session: "cloud:session" } as 
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintDismissedAt: 0 });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const CLAIM_STATES = new Set(["pending", "paid"]);
+const TIER_ID = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** plan 308: the plans as kept, only when they still read as the protocol says (else read again when next asked) */
+function readCatalog(raw: unknown): CloudRecord["catalog"] {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  const data = plansResponse.safeParse(c.data);
+  const lang = str(c.lang);
+  return data.success && lang ? { lang, at: num(c.at), data: data.data } : null;
+}
 
 function readClaim(raw: unknown): Claim | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
   const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
-  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month" } : null;
+  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro" } : null;
 }
 
 /** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */
@@ -80,6 +98,9 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     refreshedAt: num(r.refreshedAt),
     stale: r.stale === true,
     aiConsent: r.aiConsent === true,
+    catalog: readCatalog(r.catalog),
+    hintAt: num(r.hintAt),
+    hintDismissedAt: num(r.hintDismissedAt),
   };
 }
 

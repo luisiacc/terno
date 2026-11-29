@@ -133,6 +133,7 @@ function fakeAccess(now = Date.UTC(2026, 10, 28)) {
   const issued: string[] = [];
   const asked: (string | undefined)[] = [];
   let pausedUntil: number | null = null;
+  let hints = 0;
   const access: RelayAccess = {
     credential: async (_signal, rejected) => {
       asked.push(rejected);
@@ -141,9 +142,10 @@ function fakeAccess(now = Date.UTC(2026, 10, 28)) {
     },
     pausedUntil: () => pausedUntil,
     paused: (until) => (pausedUntil = until),
+    hinted: () => hints++,
     now: () => now,
   };
-  return { access, issued, asked, pausedUntil: () => pausedUntil };
+  return { access, issued, asked, pausedUntil: () => pausedUntil, hints: () => hints };
 }
 const RELAY_CREDENTIAL = `relay-credential-0-${"x".repeat(32)}`;
 
@@ -390,6 +392,18 @@ describe("Terno's relay answering for itself (plan 298)", () => {
     expect(m.pausedUntil()).toBe(until);
     await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "paused" });
     expect(stub.requests).toHaveLength(1);
+  });
+
+  it("plan 308: an answer carrying the upgrade hint tells Pro, once per answer; one without (or an error) doesn't", async () => {
+    const m = managed("anthropic");
+    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "upgrade" } });
+    await createAi(m.config).generateFilter("x", ctx);
+    expect(m.hints()).toBe(1);
+    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "something-else" } });
+    await createAi(m.config).generateFilter("x", ctx);
+    stub.handle = () => ({ status: 429, json: { error: "ai_guard", until }, headers: { "x-terno-hint": "upgrade" } });
+    await createAi(m.config).generateFilter("x", ctx).catch(() => {});
+    expect(m.hints()).toBe(1);
   });
 
   it("JEV: the guard pauses it too, before its reader calls it a rate limit", async () => {

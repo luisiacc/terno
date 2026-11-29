@@ -103,3 +103,21 @@ export function openPortal(): Promise<string | null> {
 export function consentToTernoAi(consent: boolean): Promise<string | null> {
   return run(() => client.call("plan.consentAi", { consent }), applyPlan);
 }
+
+/**
+ * Plan 308: Terno's plans, read when a Pro screen opens (setup's Pro step, My Account). The backend reads at most hourly
+ * and never without a server; a read that fails keeps what's shown, so nothing is said.
+ */
+export function readPlans(): void {
+  void run(() => client.call("plan.catalog", {}), applyPlan);
+}
+
+/** Plan 308: Upgrade to a higher plan; why not, else null (the plan comes back as the new one). */
+export function changePlan(tier: string): Promise<string | null> {
+  return run(() => client.call("plan.change", { tier }), applyPlan);
+}
+
+/** Plan 308: the upgrade prompt's ×, away for a month. */
+export function dismissUpgradePrompt(): Promise<string | null> {
+  return run(() => client.call("plan.dismissHint", {}), applyPlan);
+}

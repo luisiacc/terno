@@ -1,4 +1,4 @@
-import { signEntitlement } from "@terno/cloud-protocol";
+import { signEntitlement, type ProInterval } from "@terno/cloud-protocol";
 import { needsResync, resyncStale, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
 import { choosePro, type Eligibility } from "./eligibility";
@@ -76,6 +76,9 @@ function yearly(sub: SubscriptionRow): boolean {
   return sub.period_start != null && sub.period_end != null && sub.period_end - sub.period_start > LONG_PERIOD_MS;
 }
 
+/** plan 308: how a subscription is billed */
+export const intervalOf = (sub: SubscriptionRow): ProInterval => (yearly(sub) ? "year" : "month");
+
 /** The signed entitlement for an account that's Pro now (plan 298 §2): grace capped by eligibility. */
 export async function mint(c: Ctx, accountId: string, pro: ProNow): Promise<string> {
   return signEntitlement(
@@ -86,6 +89,8 @@ export async function mint(c: Ctx, accountId: string, pro: ProNow): Promise<stri
       plan: "pro",
       // plan 308: the tier (a grant, or a row from before plan 308: Pro); installed apps ignore it and keep Pro's access
       tierId: pro.sub.tier ?? "pro",
+      // plan 308: how a Creem subscription is billed, so the app offers an upgrade in that interval (a grant has none)
+      ...(pro.sub.source === "creem" ? { interval: intervalOf(pro.sub) } : {}),
       status: pro.elig.status,
       periodEnd: pro.sub.period_end ?? pro.elig.until,
       graceUntil: pro.elig.until,

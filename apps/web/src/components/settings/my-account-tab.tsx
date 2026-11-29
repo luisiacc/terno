@@ -1,24 +1,87 @@
-import type { Plan } from "@terno/core";
+import type { OfferTier, Plan } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
 import { richT } from "~/lib/i18n";
-import { checkPurchase, openPortal } from "~/lib/pro-account";
-import { getPro, offerEligible, type ProInterval } from "~/lib/pro-offer";
+import { changePlan, checkPurchase, openPortal, readPlans } from "~/lib/pro-account";
+import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
+import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
 import { ProConfirm, ProPending } from "../pro-confirm";
-import { getProLabel, ProPlanChoice, useProPrices, YearlyPerMonth } from "../pro-plan-choice";
+import { getProLabel, ProPlanChoice, ProTierChoice, tierName, useProChoice, YearlyPerMonth } from "../pro-plan-choice";
 import { TernoAiReady } from "../terno-ai-ready";
 import { OwnerCard } from "./owner-card";
 import { SettingsGroup } from "./parts";
 
 const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
 
-/** Pro's line: when it renews, or until when it lasts (rev. 11: a date the token doesn't give reads as plain Pro). */
+/**
+ * Pro's line: when it renews, or until when it lasts (rev. 11: a date the token doesn't give reads as plain Pro). Plan
+ * 308: named as the plan is (Pro+, or Pro in the app's own words).
+ */
 function proLine(plan: Extract<Plan, { tier: "pro" }>): string {
-  if (plan.periodEnd === null) return t("pro.plan.pro");
-  return plan.renews ? t("pro.plan.renews", { date: longDate(plan.periodEnd) }) : t("pro.plan.until", { date: longDate(plan.periodEnd) });
+  const name = tierName(plan);
+  if (plan.periodEnd === null) return name;
+  return plan.renews ? t("pro.plan.renews", { name, date: longDate(plan.periodEnd) }) : t("pro.plan.until", { name, date: longDate(plan.periodEnd) });
+}
+
+const PRO_BENEFITS = ["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const;
+
+/** What a plan does: the catalog's lines for it, or Pro's own six, feature by feature as setup names them (the owner, 2026-11-28). */
+function Benefits({ tier }: { tier: OfferTier | null }) {
+  return (
+    <ul className="mt-2 grid gap-1.5 text-sm" data-testid="plan-benefits">
+      {(tier?.benefits ?? PRO_BENEFITS).map((line) => (
+        <li key={line} className="flex gap-2">
+          <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-muted-foreground">{tier?.benefits ? line : richT(line as (typeof PRO_BENEFITS)[number], { b: (chunk) => <span className="font-medium text-foreground">{chunk}</span> })}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Plan 308: a subscriber's way up: the next plan's name, line and what it adds, what it costs in the way they're billed,
+ * and, before the click, that the difference for the rest of the period is charged now (Creem's own proration).
+ */
+function PlanUpgrade({ upgrade, interval }: { upgrade: OfferTier; interval: "month" | "year" }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = tierName(upgrade);
+  const price = interval === "year" ? upgrade.yearly : upgrade.monthly;
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    const why = await changePlan(upgrade.id);
+    setBusy(false);
+    if (why) setError(why);
+    else snack(t("pro.upgrade.done", { name }));
+  };
+  return (
+    <div className="flex items-start gap-4 py-3" data-testid="plan-upgrade">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{t("pro.upgrade.title", { name })}</p>
+        {upgrade.tagline && <p className="mt-0.5 text-xs text-muted-foreground">{upgrade.tagline}</p>}
+        {upgrade.benefits && <Benefits tier={upgrade} />}
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="plan-upgrade-charge">
+          {t(interval === "year" ? "pro.upgrade.charge.year" : "pro.upgrade.charge.month", { price: proPrice(price) })}
+        </p>
+        {error && (
+          <p role="alert" className="mt-2 text-xs text-destructive-ink" data-testid="plan-upgrade-error">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="flex w-60 shrink-0 flex-col items-stretch gap-1.5">
+        <Button data-testid="plan-upgrade-button" loading={busy} onClick={() => void go()}>
+          {t("pro.upgrade.button", { name })}
+        </Button>
+        <p className="text-center text-xs text-muted-foreground">{t(interval === "year" ? "pro.upgrade.year" : "pro.upgrade.month", { price: proPrice(price) })}</p>
+      </div>
+    </div>
+  );
 }
 
 /** Plan 297: who you are to Terno and what plan you're on. The Terno account card moved here from Accounts. */
@@ -45,16 +108,17 @@ function PlanGroup() {
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
-  /** plan 307: how Pro is billed, monthly first */
-  const [interval, setInterval_] = useState<ProInterval>("month");
+  /** plan 307: how Pro is billed, monthly first; plan 308: and which plan, where Terno sells more than one */
+  const { tiers, tier, setTier, interval, setInterval: setInterval_, prices } = useProChoice();
   const [buying, setBuying] = useState(false);
   const [switching, setSwitching] = useState(false);
-  const prices = useProPrices();
   const buyPro = async () => {
     setBuying(true);
-    await getPro(interval);
+    await getPro(interval, tier?.id);
     setBuying(false);
   };
+  // plan 308: Terno's plans read as this opens (at most hourly; never without a server)
+  useEffect(() => readPlans(), []);
 
   // plan 298: a purchase waiting in the browser is asked about when this opens (the window's return asks too)
   const claim = purchase?.claim;
@@ -104,6 +168,7 @@ function PlanGroup() {
       )}
       {purchase?.signInAgain && confirm("again")}
       {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
+      {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} />}
       {!pro && claim === "paid" && confirm("paid")}
       {!pro && claim === "pending" && <ProPending />}
       {/* plan 307 (Codex review #5): a checkout open for one plan, the other can still be chosen, on request */}
@@ -116,21 +181,15 @@ function PlanGroup() {
       {offered && (claim !== "pending" || switching) && (
         <div className="flex items-start gap-4 py-3" data-testid="plan-offer">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{t("pro.plan.adds")}</p>
-            <ul className="mt-2 grid gap-1.5 text-sm">
-              {/* the owner (2026-11-28): what Pro does, feature by feature, as setup names them */}
-              {(["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const).map((key) => (
-                <li key={key} className="flex gap-2">
-                  <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="text-muted-foreground">{richT(key, { b: (chunk) => <span className="font-medium text-foreground">{chunk}</span> })}</span>
-                </li>
-              ))}
-            </ul>
+            {/* plan 308: a plan the catalog words says what it includes (its line is on its card), else Pro's own */}
+            <p className="text-sm font-medium">{tier?.name ? t("pro.plan.includes", { name: tier.name }) : t("pro.plan.adds")}</p>
+            <Benefits tier={tier} />
           </div>
-          {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens */}
+          {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens. Plan 308: the plan above it */}
           <div className="flex w-60 shrink-0 flex-col items-stretch gap-2">
-            <ProPlanChoice value={interval} onValueChange={setInterval_} disabled={buying} className="w-full [&>*]:flex-auto" />
-            <Button data-testid="plan-get-pro" loading={buying} onClick={() => void buyPro()}>
+            <ProTierChoice tiers={tiers} value={tier?.id ?? ""} onValueChange={setTier} disabled={buying} className="gap-1" />
+            <ProPlanChoice prices={prices} value={interval} onValueChange={setInterval_} disabled={buying} className="w-full [&>*]:flex-auto" />
+            <Button data-testid="plan-get-pro" loading={buying} disabled={!tier} onClick={() => void buyPro()}>
               {getProLabel(interval, prices)}
             </Button>
             {interval === "year" && (

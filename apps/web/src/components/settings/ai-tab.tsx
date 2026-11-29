@@ -38,7 +38,8 @@ import {
 } from "~/lib/ai";
 import { formatBytes } from "~/lib/format";
 import { client } from "~/rpc/connection";
-import { setApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
+import { tierName } from "../pro-plan-choice";
 import { reconcileSettings } from "~/lib/appearance";
 import WritingStyle from "./writing-style";
 
@@ -168,8 +169,24 @@ function ManagedGroup({ ai }: { ai: AiSettings }) {
       <SettingsRow find={false} label={t("ai.managed.note")} hint={t("ai.managed.hint")} testId="ai-managed-note">
         {() => null}
       </SettingsRow>
-      {managed.state === "paused" && managed.pausedUntil !== null && <SettingsNote testId="ai-managed-paused">{t("errors.ai.managed.paused", { date: longDate(managed.pausedUntil) })}</SettingsNote>}
+      {managed.state === "paused" && managed.pausedUntil !== null && (
+        <SettingsNote testId="ai-managed-paused">
+          {t("errors.ai.managed.paused", { date: longDate(managed.pausedUntil) })}
+          <PausedUpgrade />
+        </SettingsNote>
+      )}
     </SettingsGroup>
+  );
+}
+
+/** Plan 308: at the limit, the plan up where Terno sells one (My Account says what it adds and costs). */
+function PausedUpgrade() {
+  const upgrade = useApp((s) => s.plan.upgrade);
+  if (!upgrade) return null;
+  return (
+    <Button variant="link" size="sm" className="mt-1 block text-xs" data-testid="ai-managed-paused-upgrade" onClick={() => openSettingsTab("account")}>
+      {t("pro.paused.more", { name: tierName(upgrade) })}
+    </Button>
   );
 }
 

@@ -17,6 +17,8 @@ export const entitlementPayload = z.object({
    * strict), so a new tier never takes Pro away from an installed app.
    */
   tierId: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
+  /** plan 308: how a Creem subscription is billed (absent: a grant, or a server from before it): an upgrade keeps it */
+  interval: z.enum(["month", "year"]).optional(),
   /** Creem's subscription status, as reconciled (plan 50 revision 6) */
   status: z.enum(["active", "trialing", "past_due", "scheduled_cancel"]),
   /** when the paid period ends (ms) */
