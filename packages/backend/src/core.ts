@@ -23,6 +23,7 @@ import { Connectivity, type ConnectivityOptions, type NetReason } from "./connec
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
 import { AgentSearches } from "./agent-searches";
 import { AGENT_ARRIVALS_MAX, AgentMailWaits, AgentWaitBusyError, type AgentWaitMatch, type AgentWaitResult } from "./agent-mail-waits";
+import { CodeWatch } from "./code-watch";
 import { AiAssist } from "./ai-assist";
 import { upgradeChecks } from "./account-checks";
 import { AccountGate, type GateChange } from "./account-gate";
@@ -392,6 +393,8 @@ export class BackendCore {
   readonly quickChecks: QuickChecks;
   /** plan 191: agents waiting for new mail on one account */
   readonly agentWaits: AgentMailWaits;
+  /** plan 304: Terno's sign-in code, found in the owner's mailbox while its field is open */
+  readonly codeWatch: CodeWatch;
   /** plan 22: sender icons (website icons), idle until the first lookup */
   readonly icons: IconService;
   /** plan 328: the contacts' photos, memory only, and the switch's lifecycle */
@@ -434,6 +437,8 @@ export class BackendCore {
       entitlementKeys: options.entitlementKeys,
       opener: () => this.options.openExternal,
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
+      // plan 304: the code was confirmed, or the owner changed: nothing watches for it any more
+      codeEnded: () => this.codeWatch.end(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
@@ -644,6 +649,18 @@ export class BackendCore {
       listed: (durationMs) => log.info("icons.contacts", { durationMs }),
       now: () => this.now(),
     });
+    this.codeWatch = new CodeWatch({
+      lookup: async (p) => {
+        const hit = await this.store.sync.latestCode(p);
+        return hit && { code: hit.code };
+      },
+      found: (clientId, code) => this.server.emitTo(clientId, "proCode", { code }),
+      syncNow: (accountId) => this.syncInBackground(accountId),
+      watch: (key, accountId, forMs) => this.quickChecks.watch(key, accountId, forMs),
+      unwatch: (key) => this.quickChecks.unwatch(key),
+      now: () => this.now(),
+      log: (message, error) => this.log("warn", message, error instanceof Error ? error.message : error),
+    });
     this.icons = new IconService({
       transport: options.iconTransport ?? null,
       files: this.platform.files,
@@ -692,6 +709,7 @@ export class BackendCore {
         this.quickChecks.disconnected(ctx.clientId);
         this.agentWaits.disconnected(ctx.clientId);
         this.agentSearches.disconnected(ctx.clientId);
+        this.codeWatch.disconnected(ctx.clientId);
       },
     });
   }
@@ -1102,6 +1120,23 @@ export class BackendCore {
   }
 
   /**
+   * Plan 304: this window's code field watches the owner's mailbox for the code just sent; the code comes as `proCode`
+   * to this window only. Nothing to watch for (no code mailed, expired, the window gone): `watching: false`, the field
+   * is typed as before.
+   */
+  watchCode(ctx: CallContext): { watching: boolean } {
+    const c = this.pro.codeChallenge();
+    if (!c || !this.server.connected(ctx)) return { watching: false };
+    return { watching: this.codeWatch.start({ clientId: ctx.clientId, accountId: c.accountId, fromEmail: c.fromEmail, sentAt: c.sentAt, until: c.until }) };
+  }
+
+  /** Plan 304: this window's code field went away (never another window's watch). */
+  stopCodeWatch(ctx: CallContext): { ok: true } {
+    this.codeWatch.stop(ctx.clientId);
+    return { ok: true };
+  }
+
+  /**
    * Plan 191: an agent waits up to `waitMs` for new mail on one account (a code, a reply). Refused, in words for the
    * agent, when no mail can come (no such account, a sign-in to redo, offline). `checks` says how the account hears of
    * new mail meanwhile: every 5 s (a synced, healthy account whose provider takes quick checks: only then is it
@@ -1385,6 +1420,7 @@ export class BackendCore {
     this.quickChecks.stop();
     // plan 191: waits end now; a look still reading the store is awaited before it closes (below)
     const agentWaitsStopped = this.agentWaits.stop();
+    this.codeWatch.stopAll();
     const accountsClosed = Promise.allSettled([...this.lifetimes.values()].map((life) => this.dropAccount(life.id, { remove: life.removing })));
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.idleTimer) clearInterval(this.idleTimer);
@@ -2766,6 +2802,8 @@ export class BackendCore {
           arrivals.end();
           // plan 191: not a first sync's (its live mail is the mailbox, not news)
           if (agentArrivals.length && before?.syncState.lastSyncAt != null && this.current(life)) this.agentWaits.arrived(accountId, agentArrivals);
+          // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)
+          if (this.current(life)) this.codeWatch.changed(accountId);
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
@@ -3552,6 +3590,8 @@ export class BackendCore {
   private bodyArrived(messageId: number): void {
     // plan 191: an agent's wait may hold it until a filter that reads bodies has seen it
     this.agentWaits.bodyArrived(messageId);
+    // plan 304: a body may have brought the code (plan 261 stores it as the body comes)
+    this.codeWatch.changed(null);
     // plan 132: a summary may have waited for it (both ways a body arrives come here); plan 134: so may the AI's look
     this.summaries.wake();
     this.followups.wake();

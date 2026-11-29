@@ -858,6 +858,10 @@ export const contract = {
   "plan.sendCode": m<{ email: string }>()(empty),
   /** plan 298: the code: signs in as the owner, moves a paid purchase to that Terno account, and fetches Pro */
   "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 60_000 }),
+  /** plan 304: watch the owner's mailbox for the code just sent; it arrives as the `proCode` event, to this window only */
+  "plan.watchCode": m<{ watching: boolean }>()(empty),
+  /** plan 304: this window's code field went away: its watch ends */
+  "plan.stopCodeWatch": m<{ ok: true }>()(empty),
   /** plan 298: opens the subscription's page (Creem's portal) in the browser */
   "plan.portal": m<{ ok: true }>()(empty),
   /** plan 298: asks Terno's server for the linked account's Pro again (and a pending purchase's state) */
@@ -1819,6 +1823,8 @@ export interface Events {
   owner: OwnerIdentity | null;
   /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
   plan: PlanState;
+  /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it */
+  proCode: { code: string };
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */

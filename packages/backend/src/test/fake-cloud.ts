@@ -21,6 +21,8 @@ export interface FakeCloud {
   forget(claimId: string): void;
   /** the last code mailed to that address */
   lastCode(email: string): string | null;
+  /** plan 304: who the code is mailed from (null: kept, not mailed, as the dev outbox) */
+  mailFrom: string | null;
   /** an account's subscription ends or changes (status as Creem's, reconciled) */
   subscription(email: string, sub: { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number } | null): void;
   /** every request answered with a redirect elsewhere (revision 6: never followed) */
@@ -66,6 +68,7 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
     checkoutUrl: o.checkoutUrl ?? "https://checkout.creem.io/test/terno-fake",
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
+    mailFrom: "signin@terno.app",
     forget(claimId) {
       claims.delete(claimId);
     },
@@ -138,7 +141,8 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         if (!installId) return fail(401, "unauthorized");
         const email = String(body.email).toLowerCase();
         codes.set(email, String(randomInt(0, 1_000_000)).padStart(6, "0"));
-        return [200, { ok: true }];
+        // as the Worker answers: when the code expires, and who mailed it (none when only kept: plan 304)
+        return [200, { expiresAt: now() + 10 * 60_000, ...(fake.mailFrom ? { from: fake.mailFrom } : {}) }];
       }
       case "/v1/auth/code/verify": {
         if (!installId) return fail(401, "unauthorized");

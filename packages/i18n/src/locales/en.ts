@@ -742,6 +742,7 @@ const en = {
   "pro.confirm.again.body": "Terno needs to check it’s still you before Pro carries on here.",
   "pro.confirm.to": "Terno emails a 6-digit code to {email}.",
   "pro.confirm.sent": "Code sent to {email}. It works for 10 minutes.",
+  "pro.confirm.watching": "Terno fills it in when the email arrives.",
   "pro.confirm.send": "Send code",
   "pro.confirm.code": "6-digit code",
   "pro.confirm.submit": "Confirm",

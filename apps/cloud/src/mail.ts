@@ -1,7 +1,7 @@
 import type { Env } from "./env";
-import { domainOf, emailService, MailError, TEST_DOMAIN, type MailMessage } from "./mail-send";
+import { domainOf, emailService, MailError, TEST_DOMAIN, type MailMessage, type Sent } from "./mail-send";
 
-export { MailError, mayMailCode, type MailMessage } from "./mail-send";
+export { MailError, mayMailCode, type MailMessage, type Sent } from "./mail-send";
 
 /**
  * Revision 4: where sign-in codes go. Locally, a dev-only table (tests and `pnpm --filter @terno/cloud last-code` read
@@ -9,7 +9,8 @@ export { MailError, mayMailCode, type MailMessage } from "./mail-send";
  * receives no mail and is kept in the outbox for automated runs. Nothing reaches the console either way.
  */
 export interface MailSink {
-  send(message: MailMessage): Promise<void>;
+  /** plan 304: the sender it went out as, or null when it was only kept (the outbox) */
+  send(message: MailMessage): Promise<Sent>;
 }
 
 /** the dev outbox keeps this many messages, none older than an hour (plan 302 revision 8: codes last 10 minutes) */
@@ -24,6 +25,7 @@ export function devOutbox(db: D1Database, now: () => number): MailSink {
         db.prepare("INSERT INTO dev_outbox (to_email, subject, body, created_at) VALUES (?, ?, ?, ?)").bind(to, subject, text, at),
         db.prepare("DELETE FROM dev_outbox WHERE id <= (SELECT MAX(id) FROM dev_outbox) - ? OR created_at < ?").bind(OUTBOX_KEEP, at - OUTBOX_MAX_AGE_MS),
       ]);
+      return { from: null };
     },
   };
 }

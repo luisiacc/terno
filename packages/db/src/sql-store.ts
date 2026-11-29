@@ -120,7 +120,7 @@ import { startCheckpointWorker, type CheckpointWorker } from "./checkpoint";
 import { adoptProviderThread, deleteMessages, findIngestMessage, ingestMessages, recomputeThreads, setMessageBody } from "./ingest";
 import { oneFolderAccounts, placeReadFolder } from "./message-folders";
 import { tabsIdle, tabsSlice } from "./tabs";
-import { answeredThreads, arrivalRows, backfillSlice, factsIdle, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
+import { answeredThreads, arrivalRows, backfillSlice, factsIdle, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { changeOwner, claimOwner, getOwner } from "./owner";
 import { countScopeThreads, getCounts, getSummaries, getThread, warmThreadRead, listThreads, scopeThreadIds, SUMMARY_COLUMNS, toSummary, type SummaryRow } from "./queries";
 import {
@@ -814,6 +814,7 @@ export class SqlMailStore implements MailStore {
     remove: async (ids, check) => { check?.(); return { touched: [...deleteMessages(this.db, ids)] }; },
     pendingMessageIds: async (accountId) => messagesWithPendingOps(this.db, accountId),
     arrivals: async (ids) => arrivalRows(this.db, ids),
+    latestCode: async (p) => latestCode(this.db, p),
   };
 
   // ───────────────────────────── ops ─────────────────────────────

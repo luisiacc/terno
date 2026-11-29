@@ -89,7 +89,11 @@ export const RELAY_MODELS: Readonly<Record<RelayUpstream, readonly string[]>> = 
 export const AI_GUARD_MICROS = 50_000_000;
 
 /** `POST /v1/auth/code`: a code is on its way to the address, good until then (ms). */
-export const codeSentResponse = z.object({ expiresAt: z.number().int() });
+export const codeSentResponse = z.object({
+  expiresAt: z.number().int(),
+  /** plan 304: the address the code was mailed from (absent when it wasn't mailed, e.g. the dev outbox) */
+  from: email.optional(),
+});
 export type CodeSent = z.infer<typeof codeSentResponse>;
 
 /** Revision 9: the relay's per-request caps (the app's tasks stay well under them). */

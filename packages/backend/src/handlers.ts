@@ -563,6 +563,8 @@ export function createHandlers(b: Backend): Handlers {
     "plan.claimStatus": () => b.pro.claimStatus(),
     "plan.sendCode": () => b.pro.sendCode(),
     "plan.verifyCode": ({ code }) => b.pro.verifyCode(code),
+    "plan.watchCode": (_p, ctx) => b.watchCode(ctx),
+    "plan.stopCodeWatch": (_p, ctx) => b.stopCodeWatch(ctx),
     "plan.portal": async () => {
       await b.pro.portal();
       return { ok: true as const };

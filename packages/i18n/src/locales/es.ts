@@ -733,6 +733,7 @@ const es = {
   "pro.confirm.again.body": "Terno necesita comprobar que sigues siendo tú antes de que Pro continúe aquí.",
   "pro.confirm.to": "Terno envía un código de 6 dígitos a {email}.",
   "pro.confirm.sent": "Código enviado a {email}. Sirve durante 10 minutos.",
+  "pro.confirm.watching": "Terno lo completa cuando llegue el correo.",
   "pro.confirm.send": "Enviar código",
   "pro.confirm.code": "Código de 6 dígitos",
   "pro.confirm.submit": "Confirmar",
