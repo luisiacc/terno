@@ -274,3 +274,27 @@ Twelve points. Ten were fixed, each with a regression test; two were left, with 
 10. **After a rollback, the app kept a newer server's plans.** A `not_found` from `/v1/plans` restores the built-in Pro. An unreachable server keeps the last read.
 11. **Not fixed: a pre-308 app's fixed $15.** There are no installed users yet (the owner, 2026-11-23). Changing Pro's own product, or taking it off sale, is the owner's deliberate act.
 12. **The prompt's dismissal followed the install across periods and accounts.** A dismissal now lasts until the month's period end (at most 30 days). A hint is kept only for the account it was heard under, and another account starts clean.
+
+## The Plans page in plain words (the owner, 2026-11-29)
+
+> i dont understand those pages, please make them more intuitive and easy to use and understand, like wth is 'rankk'
+
+Each plan is now a card that answers the owner's questions directly:
+
+| Line | What it says |
+| --- | --- |
+| Price | "$15 a month or $144 a year" |
+| AI allowance | "up to $50 of AI per subscriber each month" |
+| Upgrade nudge | "after $40, they're asked to move to a bigger plan", or "Never" |
+| Customers read | the words the app shows |
+| On sale / Not on sale | its state, with **Start selling** or **Stop selling** |
+
+A plan that can't be sold yet says what's missing ("add a price and its name in Spanish").
+
+- **No jargon.** The page never shows rank, tier, offered or guard.
+- **Order.** Plans are listed smallest to biggest, and **Move up** / **Move down** set the order. The stored rank is spaced again on every move.
+- **Changes.** Each change is its own small form ("Change the price", "Change the AI allowance or the upgrade nudge", "Change what customers read") and its own action: `plan_ai`, `plan_words`, `plan_sale`, `plan_move`, `product_add`, `product_retire`.
+- **New price.** Creem's steps are written out, and the prices on sale now come first, each with **Stop selling this price**.
+- **Add a plan.** It takes a name (English, and Spanish if different) and an allowance. Its code comes from the name (Pro+ → `pro_plus`) and never changes. A new plan starts off sale, at the bottom of the list.
+- **Note for the log.** Optional. Every change is still logged with its before and after.
+- **Dark mode.** Primary buttons get dark text on the light blue, so the label reads.

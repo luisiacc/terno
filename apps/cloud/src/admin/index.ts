@@ -120,9 +120,9 @@ async function action(c: Ctx): Promise<Response> {
   const name = input.get("action");
   if ((PLAN_ACTIONS as readonly string[]).includes(name)) {
     try {
-      const reason = input.get("reason");
-      if (reason.length < 3) throw new AdminError("Write a reason (it goes to the log).");
-      return redirect(plansHref(await runPlanAction(c, name as PlanAction, input, reason.slice(0, 500))));
+      // the owner (2026-11-29): a note is welcome, never required here; the log says what changed either way
+      const reason = input.get("reason").trim().slice(0, 500) || "—";
+      return redirect(plansHref(await runPlanAction(c, name as PlanAction, input, reason)));
     } catch (error) {
       if (!(error instanceof AdminError)) throw error;
       return htmlResponse(c, plansPage(await catalogOf(c), htmlT`<div class="notice bad" role="status"><strong>${error.message}</strong></div>`), 400);
