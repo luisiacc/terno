@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { useSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
-import { snack } from "~/lib/snack";
+import { snack, withdrawSnack } from "~/lib/snack";
 import { getApp, setApp } from "~/state/app";
 
 /**
@@ -35,6 +35,8 @@ export function applyPlan(plan: PlanState): void {
   const before = getApp().plan;
   setApp({ plan });
   const paid = plan.purchase?.claim === "paid" && before.purchase?.claim !== "paid" && plan.plan.tier === "free";
+  // the purchase confirmed (or gone): its note doesn't stay to ask for what's done
+  if (plan.purchase?.claim !== "paid" || plan.plan.tier === "pro") withdrawSnack("pro-paid");
   // the setup and My Account say it themselves; elsewhere a quiet note leads there
   if (paid && !useSetup.getState().open) {
     snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => openSettings("account") } });
