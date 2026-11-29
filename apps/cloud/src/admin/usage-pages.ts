@@ -51,23 +51,30 @@ export const longMonth = (m: string) => `${LONG[monthIndex(m)]!} ${m.slice(0, 4)
 /** "Jan" on the axis, with the year where it turns (the first column's year is in the tooltips and the title) */
 const axisLabel = (m: string, _i: number) => (m.endsWith("-01") ? `${short(m)} ’${m.slice(2, 4)}` : short(m));
 
-const FEATURE_NAMES: Record<string, string> = {
-  summary: "Summaries",
-  writing: "Writing",
-  voice: "Voice",
-  intent: "Reading an instruction",
-  reply: "Replies",
-  replyCheck: "Reply ready check",
-  ask: "Ask",
-  askPlan: "Ask's planner",
-  followup: "Follow-ups",
-  dated: "Dates",
-  digest: "Digest",
-  filter: "Filters",
-  categorize: "Categories",
-  other: "Other",
+/**
+ * Each job by the feature the owner sees in the app (the owner, 2026-11-28: "ask, filters, reply, writing" said nothing),
+ * with a line on what it does.
+ */
+const FEATURES: Record<string, { name: string; what: string }> = {
+  summary: { name: "Summaries", what: "A conversation's summary card, and who has to act" },
+  categorize: { name: "Sorting into categories", what: "New mail placed in its category" },
+  filter: { name: "Filter from a description", what: "A filter rule written from a sentence" },
+  followup: { name: "Follow-ups", what: "Promises found in mail, yours and theirs" },
+  dated: { name: "Dates and deadlines", what: "Due dates and events read for What matters" },
+  digest: { name: "Newsletter digest", what: "The newsletters section of What matters" },
+  replyCheck: { name: "Reply ready: needs a reply?", what: "Decides whether a message needs an answer" },
+  reply: { name: "Reply ready: drafts", what: "The reply prepared before you open the message" },
+  writing: { name: "Write with AI", what: "Drafting and rewriting in the composer" },
+  intent: { name: "Write with AI: your note", what: "Reads the instruction typed for AI in a draft" },
+  voice: { name: "Your writing style", what: "Learns how you write, so drafts sound like you" },
+  ask: { name: "Ask: answers", what: "Answering a question about your mail" },
+  askPlan: { name: "Ask: searching", what: "Plans the search behind an answer" },
+  other: { name: "Other", what: "Requests that didn't say which feature" },
 };
-const featureName = (f: string | undefined) => (f ? (FEATURE_NAMES[f] ?? f) : "—");
+const featureName = (f: string | undefined): Html => {
+  const known = f ? FEATURES[f] : undefined;
+  return known ? html`${known.name}<div class="muted small">${known.what}</div>` : html`${f ?? "—"}`;
+};
 
 const OUTCOME_NAMES: Record<string, string> = {
   ok: "Answered",
@@ -104,7 +111,7 @@ function groupTable(rows: GroupRow[], total: number, name: (r: GroupRow) => Html
   if (!rows.length) return html`<p class="muted">No AI this month.</p>`;
   return html`<div class="table-wrap"><table><thead><tr><th>${first}</th><th class="num">Cost</th><th>Share</th><th class="num">Calls</th><th class="num">Per call</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache</th><th class="num">Latency</th><th class="num">First byte</th><th class="num">Errors</th><th class="num">Refused</th></tr></thead><tbody>${rows.map(
     (r) =>
-      html`<tr><td>${name(r)}</td><td class="num">${money(r.cost_micros)}</td><td>${share(total > 0 ? r.cost_micros / total : 0)}<span class="muted">${pct(total > 0 ? r.cost_micros / total : null)}</span></td><td class="num">${count(r.requests)}</td><td class="num">${perCall(r) === null ? "—" : money(perCall(r)!)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${ms(avgDuration(r))}</td><td class="num">${ms(avgFirstByte(r))}</td><td class="num">${r.errors ? count(r.errors) : "—"}</td><td class="num">${r.refused ? count(r.refused) : "—"}</td></tr>`,
+      html`<tr><td>${name(r)}</td><td class="num">${money(r.cost_micros)}</td><td class="nowrap">${share(total > 0 ? r.cost_micros / total : 0)}<span class="muted">${pct(total > 0 ? r.cost_micros / total : null)}</span></td><td class="num">${count(r.requests)}</td><td class="num">${perCall(r) === null ? "—" : money(perCall(r)!)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${ms(avgDuration(r))}</td><td class="num">${ms(avgFirstByte(r))}</td><td class="num">${r.errors ? count(r.errors) : "—"}</td><td class="num">${r.refused ? count(r.refused) : "—"}</td></tr>`,
   )}</tbody></table></div>`;
 }
 
@@ -112,9 +119,9 @@ const modelName = (r: GroupRow) => html`${r.model ?? "—"} <span class="muted">
 
 function userTable(o: UsageOverview, rows: UserRow[]): Html {
   if (!rows.length) return html`<p class="muted">No AI this month.</p>`;
-  return html`<div class="table-wrap"><table><thead><tr><th>User</th><th class="num">Cost</th><th class="num">Margin</th><th>Of the guard</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache</th><th class="num">All time</th></tr></thead><tbody>${rows.map((r) => {
+  return html`<div class="table-wrap"><table><thead><tr><th>User</th><th class="num">Cost</th><th class="num">Margin</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache</th><th class="num">All time</th></tr></thead><tbody>${rows.map((r) => {
     const margin = PRO_PRICE_MICROS - r.cost_micros;
-    return html`<tr><td><a href="${href("/admin/usage/account", { id: r.account_id, month: o.month })}">${r.email ?? r.account_id}</a></td><td class="num">${money(r.cost_micros)}</td><td class="num ${r.paid ? (margin < 0 ? "bad" : "") : "muted"}">${r.paid ? money(margin) : "given"}</td><td>${share(r.cost_micros / AI_GUARD_MICROS)}<span class="muted">${pct(r.cost_micros / AI_GUARD_MICROS)}</span></td><td class="num">${count(r.requests)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${money(r.all_cost ?? 0)}</td></tr>`;
+    return html`<tr><td><a href="${href("/admin/usage/account", { id: r.account_id, month: o.month })}">${r.email ?? r.account_id}</a></td><td class="num">${money(r.cost_micros)}</td><td class="num ${r.paid ? (margin < 0 ? "bad" : "") : "muted"}">${r.paid ? money(margin) : "given"}</td><td class="num">${count(r.requests)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${money(r.all_cost ?? 0)}</td></tr>`;
   })}</tbody></table></div>${o.more ? html`<p class="muted">The ${TOP} costliest users this month are shown.</p>` : ""}`;
 }
 
@@ -221,9 +228,9 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
       ${groupTable(u.byModel, t.cost_micros, modelName, "Model")}
       <h2>How calls ended</h2>
       ${u.byOutcome.length
-        ? html`<div class="table-wrap"><table><thead><tr><th>Outcome</th><th class="num">Calls</th><th class="num">Cost</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache read</th><th class="num">Cache written</th><th class="num">Latency</th></tr></thead><tbody>${u.byOutcome.map(
+        ? html`<div class="table-wrap"><table><thead><tr><th>Outcome</th><th class="num">Calls</th><th class="num">Refused</th><th class="num">Cost</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache read</th><th class="num">Cache written</th><th class="num">Latency</th></tr></thead><tbody>${u.byOutcome.map(
             (r) =>
-              html`<tr><td>${outcomeName(r.outcome)}</td><td class="num">${count(r.requests + r.refused)}</td><td class="num">${money(r.cost_micros)}</td><td class="num">${count(r.input_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${count(r.cache_read_tokens)}</td><td class="num">${count(r.cache_write_tokens)}</td><td class="num">${ms(avgDuration(r))}</td></tr>`,
+              html`<tr><td>${outcomeName(r.outcome)}</td><td class="num">${r.requests ? count(r.requests) : "—"}</td><td class="num">${r.refused ? count(r.refused) : "—"}</td><td class="num">${money(r.cost_micros)}</td><td class="num">${count(r.input_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${count(r.cache_read_tokens)}</td><td class="num">${count(r.cache_write_tokens)}</td><td class="num">${ms(avgDuration(r))}</td></tr>`,
           )}</tbody></table></div>`
         : html`<p class="muted">No AI this month.</p>`}`,
   };

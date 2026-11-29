@@ -6,7 +6,7 @@
  * Plan 301: each run makes a fresh admin secret, kept in a private env file (never an argument), for
  * `pnpm --filter @terno/cloud admin` to sign in with. `--mock` (`pnpm --filter @terno/cloud dev:mock`) runs on a separate
  * local database, emptied and filled with mock data first, so nothing done there reaches the real test-mode rows. Plan
- * 305: one mock database per port (`.wrangler/mock-<port>`), removed when the run ends, so two mock runs (a `dev:mock`
+ * 305: one mock database per run (`.wrangler/mock-<pid>`), removed when the run ends, so two mock runs (a `dev:mock`
  * and `pnpm admin:demo`) never share or wipe one.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -42,7 +42,7 @@ try {
   process.exit(1);
 }
 
-const MOCK_DIR = `.wrangler/mock-${port}`;
+const MOCK_DIR = `.wrangler/mock-${process.pid}`;
 const mockDir = new URL(`../${MOCK_DIR}`, import.meta.url);
 const persist = mock ? ["--persist-to", MOCK_DIR] : [];
 
@@ -76,7 +76,8 @@ if (port !== DEFAULT_PORT) {
 const adminVars = new URL(`../.dev-admin-${port}.vars`, import.meta.url);
 const adminInfo = new URL(`../.dev-admin-${port}.json`, import.meta.url);
 writeFileSync(adminVars, `ADMIN_TOKEN=${randomBytes(32).toString("base64url")}\n`, { mode: 0o600 });
-writeFileSync(adminInfo, JSON.stringify({ origin: `http://localhost:${port}`, mock }), { mode: 0o600 });
+// plan 305: `pid` tells `pnpm admin:demo` which of the running servers is the one it started
+writeFileSync(adminInfo, JSON.stringify({ origin: `http://localhost:${port}`, mock, pid: process.pid }), { mode: 0o600 });
 const cleanup = () => {
   rmSync(adminVars, { force: true });
   rmSync(adminInfo, { force: true });

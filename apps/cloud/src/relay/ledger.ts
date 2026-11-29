@@ -152,6 +152,17 @@ export async function settle(db: D1Database, slot: Slot, s: Settlement, now: num
     .run();
 }
 
+/**
+ * Gives a reservation back without a call having been made (the app went away before it was sent, Codex review #5):
+ * nothing charged, nothing counted, and a retry of the same request may go.
+ */
+export async function release(db: D1Database, slot: Slot, now: number): Promise<void> {
+  await db
+    .prepare(`UPDATE ai_ledger SET reserved_micros = 0, state = 'released', settled_at = ?5 WHERE ${KEY} AND state IN ('reserved', 'dispatched')`)
+    .bind(...keyArgs(slot), now)
+    .run();
+}
+
 /** a count as stored: a whole, non-negative number below 2^53 */
 const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), Number.MAX_SAFE_INTEGER) : 0);
 
@@ -184,8 +195,9 @@ export async function sweep(db: D1Database, accountId: string, now: number): Pro
     db
       .prepare("UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?3 WHERE account_id = ?1 AND state = 'reserved' AND created_at < ?2 RETURNING 1")
       .bind(accountId, cut, now),
-    // plan 305: finished rows go after a day; their cost stays in ai_spend and the totals
-    db.prepare("DELETE FROM ai_ledger WHERE account_id = ?1 AND state IN ('settled', 'released') AND created_at < ?2").bind(accountId, now - LEDGER_KEEP_MS),
+    // plan 305: finished rows go a day after they finished (Codex review #3: not after they began, or a lost attempt
+    // settled just above would go at once and its retry be sent again); their cost stays in ai_spend and the totals
+    db.prepare("DELETE FROM ai_ledger WHERE account_id = ?1 AND state IN ('settled', 'released') AND COALESCE(settled_at, created_at) < ?2").bind(accountId, now - LEDGER_KEEP_MS),
   ]);
   // the ledger's own rows (D1's change count would include the spend counter's, written by triggers)
   return results.reduce((n, r) => n + r.results.length, 0);

@@ -109,6 +109,8 @@ th.num{text-align:right}
 td,th{padding-right:14px}
 .stats.usage{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .stat b.name{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
+.small{font-size:12px}
+.nowrap{white-space:nowrap}
 .stat small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
 .bar-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:8px 0 4px}
 .bar-head h1{margin:0}

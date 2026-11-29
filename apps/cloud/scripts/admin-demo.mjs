@@ -10,9 +10,8 @@ import { fileURLToPath } from "node:url";
 
 const dir = new URL("../", import.meta.url);
 const cwd = fileURLToPath(dir);
-/** the servers already running when this starts: the one it starts is the new one */
-const running = () => new Set(readdirSync(dir).filter((f) => /^\.dev-admin-\d+\.json$/.test(f)));
-const before = running();
+/** every running local server's admin file */
+const running = () => readdirSync(dir).filter((f) => /^\.dev-admin-\d+\.json$/.test(f));
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -27,18 +26,17 @@ const stop = (signal) => {
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop(signal));
 server.on("exit", (code) => process.exit(stopping ? 0 : (code ?? 1)));
 
-/** its admin file once it's written: the port, and that it's the mock run */
+/** its admin file once it's written: the one with this server's PID (another demo or dev run has its own) */
 async function started() {
   const end = Date.now() + 120_000;
   while (Date.now() < end) {
     if (server.exitCode !== null) return null;
     for (const f of running()) {
-      if (before.has(f)) continue;
       const info = new URL(f, dir);
       if (!existsSync(info)) continue;
       try {
-        const { origin, mock } = JSON.parse(readFileSync(info, "utf8"));
-        if (mock) return { origin, port: /(\d+)/.exec(f)[1] };
+        const { origin, mock, pid } = JSON.parse(readFileSync(info, "utf8"));
+        if (mock && pid === server.pid) return { origin, port: /(\d+)/.exec(f)[1] };
       } catch {
         // written a moment from now
       }

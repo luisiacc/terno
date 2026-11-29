@@ -248,3 +248,74 @@ Twelve points. The owner's change, which keeps totals only and no row per reques
     - The overview, the account page and the lift action read `ai_spend`.
 11. **`next` and SVG safety:** taken.
 12. **Demo races and reseeding:** taken. The demo uses a per-port database, waits for HTTP readiness, stops only its own child, resets the totals on reseed, and tests with database assertions.
+
+## Built
+
+- **App:** `relayFetch` sends `x-terno-feature` when its config names a feature, and `managedTask` passes its job.
+- **Migration 0004:** the ledger's metric columns; `ai_usage`, `ai_usage_users` and `ai_usage_totals`, fed through the `ai_usage_add` view by the ledger's triggers; `ai_usage_months` (users per month, counted when a user's month first appears); `ai_spend_delete` keeping settled spend; the `ai_spend_level` index; the backfill.
+- **Relay:**
+  - `featureOf` reads the feature header.
+  - `requestIdFor` hashes the retry key.
+  - `settle` takes a `Settlement` (billed cost, observed usage, outcome, first byte).
+  - `countRefusal` runs after the answer.
+  - `release` covers a request abandoned before its call.
+  - `LEDGER_KEEP_MS` is 1 day and `LOST_AFTER_MS` is the provider deadline plus a minute.
+- **Admin:**
+  - `/admin/usage`, with month links and a switch for by user, by feature or by model;
+  - `/admin/usage/account`;
+  - a "Usage" link in the header and on each account;
+  - the overview, the account page and the lift action read `ai_spend` or the totals, never the ledger;
+  - charts in `charts.ts`, reads in `usage-read.ts`, pages in `usage-pages.ts`;
+  - the login takes `next` (exactly one of the admin's pages).
+- **Demo:** `pnpm admin:demo` (`scripts/admin-demo.mjs`) and `mock-usage.mjs`. `dev.mjs --mock` keeps one mock database per run.
+
+**Feature names (the owner, 2026-11-28):** "i dont get what ask,filters,reply,writing mean lets make those more clear on what feature they are". Each job shows as the feature the owner sees in the app, with a line on what it does:
+
+| Job | Shown as |
+| --- | --- |
+| `summary` | Summaries |
+| `categorize` | Sorting into categories |
+| `filter` | Filter from a description |
+| `followup` | Follow-ups |
+| `dated` | Dates and deadlines |
+| `digest` | Newsletter digest |
+| `replyCheck` | Reply ready: needs a reply? |
+| `reply` | Reply ready: drafts |
+| `writing` | Write with AI |
+| `intent` | Write with AI: your note |
+| `voice` | Your writing style |
+| `ask` | Ask: answers |
+| `askPlan` | Ask: searching |
+
+**Screenshots (light, dark, phone):**
+
+- On a desktop, six tiles sit in a row and the two trend charts side by side. A user's single chart takes half the width.
+- On a phone, the tiles go two to a row, and the wide tables scroll inside their own box.
+
+## Codex code review (2026-11-28)
+
+Twelve points: nine taken, one taken in part, two declined.
+
+1. **Anthropic's server-side fallbacks** could bill other models' attempts at rates the reservation didn't price, and the totals would name the requested model. **Declined here.** The guard's reservation is plan 298's and this plan didn't change it; it is raised with the owner as its own question.
+2. **Raw retry keys in existing rows:** taken. Migration 0004 deletes the finished rows after the backfill; their cost stays in the totals and `ai_spend`. **Not taken:** the retry-across-deploy double charge, which would need a retry in flight at the deploy (there are no users yet).
+3. **A day-old lost attempt settled and deleted in one sweep,** so its retry was sent again: taken. Expiry runs from `settled_at`.
+4. **Reservation time** is now written when the row is written, not when the Worker began. No test: the window is a slow upload.
+5. **An abort before the call** releases the reservation (no call counted, a retry may go), instead of settling a phantom call at zero. No Miniflare test: the window is between two awaits.
+6. **Partial input and cache tokens of a stopped stream:** declined. Recording them as metered would mix partial counts into the per-call averages. The billed cost is recorded.
+7. **Taken in part:** the user table's "Of the guard" column is gone. It set a calendar month's cost against a billing period's ceiling; the near-the-guard list does that properly. "Paid" stays as "has a Creem subscription" (given-only accounts show "given").
+8. **Outcome table:** calls and refusals are separate columns, and ordering is by the sums.
+9. **Reads at scale:** users per month come from `ai_usage_months` (twelve rows), and near-the-guard candidates come by the `ai_spend_level` index.
+10. **The demo** finds its own server by the PID in the admin file.
+11. **The mock database** is per run (`.wrangler/mock-<pid>`), not per port.
+12. **Tests:** exact before-and-after deltas in everyone's totals for one request, and no refusal counted when the renewal answers it.
+
+Tests added:
+
+- a day-old dispatched row retried is `lost` and answered as already processed, never sent again;
+- the migration on a populated ledger (Node's SQLite): settled rows go into the totals, finished rows are deleted, in-flight rows and `ai_spend` are kept, and users are counted;
+- outcomes ordered by their sums, with refusals apart from calls;
+- the query plans for `ai_spend_level` and `ai_usage_months`;
+- exact deltas in everyone's totals;
+- no refusal counted after a renewal.
+
+The first and third fail without their fixes.
