@@ -36,3 +36,7 @@ Eight points, all taken.
 8. **Deploy wiring.** `deploy:staging` sets `SENTRY_DSN` on every deploy: `TERNO_SENTRY_DSN` if set (empty turns reports off, deployed as `off`), else the project's DSN from `scripts/release-env.mjs`. The event's environment is `ENVIRONMENT`; its release `cloud@<version id>` (`cloud@dev` without version metadata).
 
 Tests (`test/report.test.ts`, a fake ingest at `*.ingest.sentry.io`): an unexpected throw (a missing table) sends one report with the route, request id, status, environment and release, and nothing from the request, its headers or the error's message; a refusal sends nothing; the relay's sweep failing after a 200 is reported as `sweep`; a redirect from the ingest isn't followed; no DSN, a non-Sentry host or `off` send nothing; the event builder keeps only the bundle's frames, outermost first, a known class and an HTTP status. A D1 failure has no frames of ours (it comes from inside the binding). Not testable in Miniflare: a client hanging up, a provider dropping its body.
+
+## Live (2026-11-28)
+
+Staging deployed with `SENTRY_DSN` (version a240e18f). One synthetic event, built and serialized by the server's own `buildEvent` and core's `serializeEnvelope`, posted to the `terno` project's ingest: 200, and Sentry's API shows event `512faa77…` with environment `staging`, release `cloud@a240e18f-…`, tags `proc: cloud`, `route`, `where`, its one bundle frame, no message, no user, no IP or geo. Its issue ("Error" on `GET /synthetic-check`) can be resolved in Sentry.
