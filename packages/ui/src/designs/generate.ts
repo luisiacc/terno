@@ -107,7 +107,7 @@ export function generateDesignsCss(designs: readonly DesignDefinition[] = DESIGN
   const first = designs.find((d) => d.id === fallback) ?? designs[0];
   if (!first) return `${GENERATED_HEADER}\n`;
   const rest = designs.filter((d) => d !== first);
-  return [GENERATED_HEADER, block(first, `:root,\n[data-design="${first.id}"]`), ...rest.map((d) => block(d, `[data-design="${d.id}"]`)), ...fonts.map(fontBlock), ...designs.map(localBlock)].join("\n\n") + "\n";
+  return [GENERATED_HEADER, block(first, `:root,\n[data-design="${first.id}"]`), ...rest.map((d) => block(d, `[data-design="${d.id}"]`)), ...fonts.map(fontBlock), ...designs.map(localBlock), ...designs.map(plainTrackingBlock)].join("\n\n") + "\n";
 }
 
 /**
@@ -121,6 +121,16 @@ export function generateDesignsCss(designs: readonly DesignDefinition[] = DESIGN
 function localBlock(d: DesignDefinition): string {
   // without the name (a preview's first frame), the own stack twice draws the same
   return `[data-design="${d.id}"][data-font="local"] {\n  --ds-font-sans: var(--local-font, ${d.fonts.sans}), ${d.fonts.sans};\n  --ds-font-display: var(--local-font, ${d.fonts.display}), ${d.fonts.display};\n  --ds-font-features: normal;\n  font-feature-settings: normal;\n}`;
+}
+
+/**
+ * Plan 309: a style's letter spacing is tuned for its own font, so a font the user gave it (any `data-font`) draws with
+ * plain spacing: the base, the tracking utilities and every role. Wide spacing stays where it widens (small capitals
+ * and codes, a rule for capitals rather than for a font); where it doesn't (Graphite's flat tightening), it goes too.
+ */
+function plainTrackingBlock(d: DesignDefinition): string {
+  const plain = ["--ds-tracking-tight", "--ds-tracking-display", "--ds-tracking-base", ...(parseFloat(d.tracking.wide) > 0 ? [] : ["--ds-tracking-wide"]), ...TYPE_ROLES.map((role) => `--type-${kebab(role)}-tracking`)];
+  return `[data-design="${d.id}"][data-font] {\n${plain.map((k) => `  ${k}: normal;`).join("\n")}\n}`;
 }
 
 function fontBlock(t: Typeface): string {

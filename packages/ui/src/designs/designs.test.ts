@@ -275,4 +275,23 @@ describe("plan 245: a style takes another font", () => {
       expect(css).toContain(`[data-design="${d.id}"][data-font="local"] {\n  --ds-font-sans: var(--local-font, ${d.fonts.sans}), ${d.fonts.sans};\n  --ds-font-display: var(--local-font, ${d.fonts.display}), ${d.fonts.display};\n  --ds-font-features: normal;\n  font-feature-settings: normal;\n}`);
     }
   });
+
+  it("plan 309: a chosen font draws with plain spacing; the style's tuning stays on its own font, and caps keep the spacing that widens them", () => {
+    const css = generateDesignsCss();
+    const roles = TYPE_ROLES.map((r) => `--type-${r.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}-tracking`);
+    for (const d of DESIGNS) {
+      const start = css.indexOf(`[data-design="${d.id}"][data-font] {`);
+      expect(start, d.id).toBeGreaterThan(css.indexOf("[data-design][data-font="));
+      const plain = css.slice(start, css.indexOf("}", start));
+      for (const v of ["--ds-tracking-tight", "--ds-tracking-display", "--ds-tracking-base", ...roles]) expect(plain, `${d.id} ${v}`).toContain(`  ${v}: normal;`);
+      // Lumen's 0.025em spaces its small capitals in any font; Graphite's flat -0.15px is SF's and goes
+      if (parseFloat(d.tracking.wide) > 0) expect(plain, d.id).not.toContain("--ds-tracking-wide");
+      else expect(plain, d.id).toContain("  --ds-tracking-wide: normal;");
+      // only spacing: the font itself is the font blocks'
+      expect(plain, d.id).not.toMatch(/--ds-font|font-feature/);
+      // the design's own block keeps its tuning
+      const own = css.slice(css.indexOf(`[data-design="${d.id}"] {`));
+      expect(own.slice(0, own.indexOf("}")), d.id).toContain(`  --type-list-title-tracking: ${d.type.listTitle.tracking};`);
+    }
+  });
 });

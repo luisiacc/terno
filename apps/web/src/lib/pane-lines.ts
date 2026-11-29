@@ -7,7 +7,7 @@
 export const READING_COLUMN = "mx-auto w-full max-w-(--reader-max) px-(--reader-pad-x) @max-[420px]:px-4";
 
 /** A reader-pane title: the subject, New message, the selection's count. Narrow (a container query), a step smaller. */
-export const PANE_TITLE = "type-reader-subject @max-[560px]:text-xl @max-[560px]:tracking-[-0.01em]";
+export const PANE_TITLE = "type-reader-subject @max-[560px]:text-xl @max-[560px]:tracking-(--pane-title-narrow-tracking)";
 
 /** Under the reader's toolbar row, the gap to its title's line */
 export const PANE_TITLE_GAP = "pt-(--pane-title-gap) @max-[560px]:pt-0";

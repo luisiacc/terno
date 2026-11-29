@@ -637,6 +637,46 @@ test.describe("plans 245 and 248: each style keeps the font it was given, any fo
     await expect(html).toHaveAttribute("data-font", "local");
     await expect.poll(async () => (await server.backend.server.invoke("app.bootstrap", {}, ctx)).settings.designFonts).toEqual({ lumen: "local:Menlo" });
   });
+
+  test("plan 309: a chosen font draws with plain letter spacing; the style's tuning stays on its own font", async ({ app: page, server }) => {
+    const html = page.locator("html");
+    const subject = page.getByTestId("reader-subject");
+    const spacing = (l: ReturnType<Page["locator"]>) => l.evaluate((el) => getComputedStyle(el).letterSpacing);
+    // narrow (the reader under 560 px), the title is a step smaller and -0.01em tighter in the style's own font
+    const narrowOwn = () => subject.evaluate((el) => -0.01 * parseFloat(getComputedStyle(el).fontSize));
+    const card = (id: string) => page.getByTestId(`design-card-${id}`).locator("span[style*=letter-spacing]");
+    const sample = (font: string) => page.locator(`[data-font-option="${font}"] [data-design]`);
+    const look = async (own: boolean) => {
+      // Graphite's flat -0.15px is SF's: the root (every control), the title's tracking-tight, the reader's subject
+      const graphite = own ? "-0.15px" : "normal";
+      await expect.poll(() => spacing(html)).toBe(graphite);
+      await expect.poll(() => spacing(page.getByTestId("list-title"))).toBe(graphite);
+      await openRow(page, 1);
+      await expect.poll(() => spacing(subject)).toBe(graphite);
+      await page.setViewportSize({ width: 960, height: 700 });
+      if (own) expect(parseFloat(await spacing(subject))).toBeCloseTo(await narrowOwn(), 3);
+      else await expect.poll(() => spacing(subject)).toBe("normal");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // Settings: Graphite's card follows its font, Lumen's keeps Lumen's own -0.02em; the list's samples each their own
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-appearance").click();
+      await expect.poll(() => spacing(card("graphite"))).toBe(graphite);
+      expect(parseFloat(await spacing(card("lumen")))).toBeLessThan(0);
+      await page.getByTestId("font-field").click();
+      await expect.poll(() => spacing(sample("system"))).toBe("-0.15px");
+      await expect.poll(() => spacing(sample("inter"))).toBe("normal");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    };
+    await stub(page);
+    await server.backend.server.invoke("settings.update", { design: "graphite", designFonts: {} }, ctx);
+    await reload(page);
+    await scenario("Graphite in its own font: its tracking everywhere", () => look(true));
+    await server.backend.server.invoke("settings.update", { designFonts: { graphite: "inter" } }, ctx);
+    await reload(page);
+    await expect(html).toHaveAttribute("data-font", "inter");
+    await scenario("Graphite given Inter: plain spacing everywhere the style's font tuned it", () => look(false));
+  });
 });
 
 test.describe("Lumen: search behind a button", () => {

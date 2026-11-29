@@ -1151,3 +1151,113 @@
   --ds-font-features: normal;
   font-feature-settings: normal;
 }
+
+[data-design="lumen"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="graphite"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --ds-tracking-wide: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="relief"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --ds-tracking-wide: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="atelier"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="luma"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="macos"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}

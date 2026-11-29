@@ -213,6 +213,8 @@
   /* from that row to a reader-pane title's first line (the subject, New message, the selection); the design adds
      --pane-title-lead where its subject sits under a line of chips */
   --pane-title-gap: 0.5rem;
+  /* narrow, the title a step smaller and a touch tighter: in the style's own font only (plan 309) */
+  --pane-title-narrow-tracking: -0.01em;
   /* the text measure, about 75 characters a line in the body type: a message's text, a draft's and the text it quotes
      (a smaller quote keeps the same width, not the same count) */
   --read-max: calc(35 * var(--type-body-size));
@@ -222,6 +224,11 @@
   /* a scroller's bar, and the gutter a pane keeps for it (scrollbar-gutter: stable): what centres over a pane's column
      without scrolling (a toast) keeps it too */
   --scrollbar-w: 8px;
+}
+
+/* plan 309: a font the user gave the style draws with plain spacing (the design's tracking resets in designs.generated.css) */
+[data-design][data-font] {
+  --pane-title-narrow-tracking: normal;
 }
 @media (min-resolution: 2dppx) {
   :root {
