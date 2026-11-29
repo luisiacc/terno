@@ -5,6 +5,7 @@ import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import type { ClaimRow, SubscriptionRow } from "../billing";
 import { choosePro, eligibility, factsOf, type Eligibility } from "../eligibility";
 import { budgetOf } from "../pro";
+import { monthOf } from "../relay/ledger";
 
 export interface AccountRow {
   id: string;
@@ -31,26 +32,11 @@ export interface SessionRow {
   revoked_at: number | null;
 }
 
-export interface LedgerRow {
-  request_id: string;
-  upstream: string;
-  model: string;
-  state: string;
-  reserved_micros: number;
-  settled_micros: number;
-  created_at: number;
-}
-
 export interface FullClaim extends ClaimRow {
   customer_id: string | null;
   paid_at: number | null;
   redeemed_at: number | null;
 }
-
-const monthStart = (now: number) => {
-  const d = new Date(now);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-};
 
 export interface Overview {
   accounts: number;
@@ -66,7 +52,8 @@ export async function overview(db: D1Database, now: number): Promise<Overview> {
     db.prepare("SELECT COUNT(*) AS n FROM accounts"),
     db.prepare("SELECT COUNT(DISTINCT account_id) AS n FROM subscriptions WHERE account_id IS NOT NULL AND eligible_until > ?").bind(now),
     db.prepare("SELECT COUNT(*) AS n FROM claims WHERE status = 'paid' AND expires_at > ?").bind(now),
-    db.prepare("SELECT COALESCE(SUM(settled_micros), 0) AS n FROM ai_ledger WHERE settled_at >= ?").bind(monthStart(now)),
+    // plan 305: the month's totals, not the ledger (which keeps a day)
+    db.prepare("SELECT COALESCE(SUM(cost_micros), 0) AS n FROM ai_usage_totals WHERE month = ?").bind(monthOf(now)),
     db.prepare("SELECT c.*, i.created_at AS install_created FROM claims c JOIN installs i ON i.id = c.install_id WHERE c.status = 'paid' ORDER BY c.paid_at DESC LIMIT 50"),
     db.prepare("SELECT * FROM accounts ORDER BY created_at DESC LIMIT 50"),
   ]);
@@ -129,7 +116,6 @@ export interface AccountView {
   budget: { period: string; end: number; spent: number; inFlight: number; lifted: number; ceiling: number } | null;
   claims: FullClaim[];
   sessions: SessionRow[];
-  ledger: LedgerRow[];
   log: LogEntry[];
 }
 
@@ -145,24 +131,19 @@ export async function accountView(db: D1Database, id: string, now: number): Prom
   const rows = (subs?.results ?? []) as SubscriptionRow[];
   const pro = choosePro(rows, now);
   let budget: AccountView["budget"] = null;
-  let ledger: LedgerRow[] = [];
   if (pro) {
     const { period, end } = budgetOf({ sub: pro.row, elig: pro.elig }, now);
-    const [sums, lifts, recent] = await db.batch([
-      db
-        .prepare(
-          `SELECT COALESCE(SUM(settled_micros), 0) AS spent,
-                  COALESCE(SUM(CASE WHEN state IN ('reserved', 'dispatched') THEN reserved_micros ELSE 0 END), 0) AS inFlight
-           FROM ai_ledger WHERE account_id = ? AND period = ?`,
-        )
-        .bind(id, period),
-      db.prepare("SELECT COALESCE(SUM(micros), 0) AS lifted FROM ai_guard_lifts WHERE account_id = ? AND period = ?").bind(id, period),
-      db.prepare("SELECT request_id, upstream, model, state, reserved_micros, settled_micros, created_at FROM ai_ledger WHERE account_id = ? AND period = ? ORDER BY created_at DESC LIMIT 20").bind(id, period),
-    ]);
-    const s = (sums?.results[0] ?? { spent: 0, inFlight: 0 }) as { spent: number; inFlight: number };
-    const lifted = ((lifts?.results[0] ?? { lifted: 0 }) as { lifted: number }).lifted;
-    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted, ceiling: AI_GUARD_MICROS + lifted };
-    ledger = (recent?.results ?? []) as LedgerRow[];
+    // plan 305: the period's counter (it keeps what was spent when the ledger's rows go), not a sum of the ledger
+    const row = await db
+      .prepare(
+        `SELECT COALESCE((SELECT settled_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0) AS spent,
+                COALESCE((SELECT in_flight_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0) AS inFlight,
+                (SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2) AS lifted`,
+      )
+      .bind(id, period)
+      .first<{ spent: number; inFlight: number; lifted: number }>();
+    const s = row ?? { spent: 0, inFlight: 0, lifted: 0 };
+    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted: s.lifted, ceiling: AI_GUARD_MICROS + s.lifted };
   }
   return {
     account,
@@ -171,7 +152,6 @@ export async function accountView(db: D1Database, id: string, now: number): Prom
     budget,
     claims: (claims?.results ?? []) as FullClaim[],
     sessions: (sessions?.results ?? []) as SessionRow[],
-    ledger,
     log: (log?.results ?? []) as LogEntry[],
   };
 }

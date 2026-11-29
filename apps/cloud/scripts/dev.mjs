@@ -5,7 +5,9 @@
  *
  * Plan 301: each run makes a fresh admin secret, kept in a private env file (never an argument), for
  * `pnpm --filter @terno/cloud admin` to sign in with. `--mock` (`pnpm --filter @terno/cloud dev:mock`) runs on a separate
- * local database, emptied and filled with mock data first, so nothing done there reaches the real test-mode rows.
+ * local database, emptied and filled with mock data first, so nothing done there reaches the real test-mode rows. Plan
+ * 305: one mock database per port (`.wrangler/mock-<port>`), removed when the run ends, so two mock runs (a `dev:mock`
+ * and `pnpm admin:demo`) never share or wipe one.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -29,23 +31,6 @@ if (problem) {
 }
 
 const mock = process.argv.includes("--mock");
-const MOCK_DIR = ".wrangler/mock";
-const persist = mock ? ["--persist-to", MOCK_DIR] : [];
-
-const env = { ...process.env };
-delete env.ELECTRON_RUN_AS_NODE;
-const wrangler = (args, o = {}) => ["wrangler", args, { cwd, env, stdio: "inherit", ...o }];
-if (mock) rmSync(new URL(`../${MOCK_DIR}`, import.meta.url), { recursive: true, force: true });
-const migrated = spawnSync(...wrangler(["d1", "migrations", "apply", "DB", "--local", ...persist]));
-if (migrated.status !== 0) process.exit(migrated.status ?? 1);
-if (mock) {
-  const seedFile = new URL(`../${MOCK_DIR}/seed.sql`, import.meta.url);
-  mkdirSync(new URL(".", seedFile), { recursive: true });
-  writeFileSync(seedFile, mockSql(Date.now()));
-  const seeded = spawnSync(...wrangler(["d1", "execute", "DB", "--local", ...persist, "--file", fileURLToPath(seedFile)], { stdio: ["ignore", "ignore", "inherit"] }));
-  if (seeded.status !== 0) process.exit(seeded.status ?? 1);
-  console.log("dev: mock data loaded into a separate local database (.wrangler/mock); the real test-mode data is untouched.");
-}
 
 let port;
 let ipv6;
@@ -55,6 +40,30 @@ try {
 } catch (error) {
   console.error(`dev: ${error.message}. Stop what holds ${port ?? DEFAULT_PORT}, or free a port after it.`);
   process.exit(1);
+}
+
+const MOCK_DIR = `.wrangler/mock-${port}`;
+const mockDir = new URL(`../${MOCK_DIR}`, import.meta.url);
+const persist = mock ? ["--persist-to", MOCK_DIR] : [];
+
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+const wrangler = (args, o = {}) => ["wrangler", args, { cwd, env, stdio: "inherit", ...o }];
+const failed = (status) => {
+  ipv6?.close();
+  if (mock) rmSync(mockDir, { recursive: true, force: true });
+  process.exit(status ?? 1);
+};
+if (mock) rmSync(mockDir, { recursive: true, force: true });
+const migrated = spawnSync(...wrangler(["d1", "migrations", "apply", "DB", "--local", ...persist]));
+if (migrated.status !== 0) failed(migrated.status);
+if (mock) {
+  const seedFile = new URL(`../${MOCK_DIR}/seed.sql`, import.meta.url);
+  mkdirSync(new URL(".", seedFile), { recursive: true });
+  writeFileSync(seedFile, mockSql(Date.now()));
+  const seeded = spawnSync(...wrangler(["d1", "execute", "DB", "--local", ...persist, "--file", fileURLToPath(seedFile)], { stdio: ["ignore", "ignore", "inherit"] }));
+  if (seeded.status !== 0) failed(seeded.status);
+  console.log(`dev: mock data loaded into a separate local database (${MOCK_DIR}, removed when this stops); the real test-mode data is untouched.`);
 }
 if (port !== DEFAULT_PORT) {
   console.log(
@@ -71,6 +80,7 @@ writeFileSync(adminInfo, JSON.stringify({ origin: `http://localhost:${port}`, mo
 const cleanup = () => {
   rmSync(adminVars, { force: true });
   rmSync(adminInfo, { force: true });
+  if (mock) rmSync(mockDir, { recursive: true, force: true });
 };
 console.log(`dev: the admin page is at http://localhost:${port}/admin. Open it signed in with: pnpm --filter @terno/cloud admin${port === DEFAULT_PORT ? "" : ` -- --port ${port}`}`);
 

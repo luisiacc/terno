@@ -5,14 +5,20 @@
 import type { Ctx } from "../context";
 import { readCapped } from "../http";
 import { AdminError, inputOf, runAction } from "./actions";
-import { href, page, PAGE_HEADERS, type PageContent } from "./html";
+import { ADMIN_PAGES, href, page, PAGE_HEADERS, type AdminPage, type PageContent } from "./html";
 import { accountPage, actionName, claimPage, logListPage, messagePage, overviewPage, type Notice } from "./pages";
 import { accountView, claimView, LOG_PAGE, logEntry, logPage, overview, search } from "./read";
 import { acceptLoginCode, adminEnabled, sameOrigin, sessionCookie, signedIn } from "./session";
+import { accountUsagePage, usagePage } from "./usage-pages";
+import { accountUsage, GROUPINGS, parseMonth, usageOverview, type Grouping } from "./usage-read";
+import { monthOf } from "../relay/ledger";
 
 export { adminEnabled };
 
-export const ADMIN_ROUTES = ["GET /admin", "GET /admin/login", "GET /admin/account", "GET /admin/claim", "GET /admin/log", "POST /admin/action"] as const;
+export const ADMIN_ROUTES = ["GET /admin", "GET /admin/login", "GET /admin/account", "GET /admin/claim", "GET /admin/log", "GET /admin/usage", "GET /admin/usage/account", "POST /admin/action"] as const;
+
+/** plan 305: where the login goes on to: one of the admin's own pages, exactly, else the overview */
+const nextPage = (raw: string | null): AdminPage => ((ADMIN_PAGES as readonly string[]).includes(raw ?? "") ? (raw as AdminPage) : "/admin");
 
 export const isAdminPath = (path: string) => path === "/admin" || path.startsWith("/admin/");
 
@@ -30,7 +36,7 @@ export async function admin(c: Ctx): Promise<Response> {
   if (route === "GET /admin/login") {
     // the code is in this URL once: a used, expired or forged one signs nobody in
     if (!(await acceptLoginCode(c, c.url.searchParams.get("code") ?? ""))) return htmlResponse(c, messagePage("Sign in again", `That sign-in link has expired or was used. ${signInAgain(c)}`), 403);
-    return redirect(href("/admin"), { "set-cookie": await sessionCookie(c) });
+    return redirect(href(nextPage(c.url.searchParams.get("next"))), { "set-cookie": await sessionCookie(c) });
   }
   if (!(await signedIn(c))) return htmlResponse(c, messagePage("Signed out", signInAgain(c)), 401);
   if (c.req.method === "POST") {
@@ -49,6 +55,17 @@ export async function admin(c: Ctx): Promise<Response> {
       return accountResponse(c, p.get("id") ?? "", await doneNotice(c));
     case "GET /admin/claim":
       return claimResponse(c, p.get("id") ?? "", await doneNotice(c));
+    case "GET /admin/usage": {
+      const month = parseMonth(p.get("month")) ?? monthOf(c.now);
+      const by = (GROUPINGS as readonly string[]).includes(p.get("by") ?? "") ? (p.get("by") as Grouping) : "user";
+      return htmlResponse(c, usagePage(await usageOverview(c.env.DB, month, by, c.now), by));
+    }
+    case "GET /admin/usage/account": {
+      const view = await accountView(c.env.DB, p.get("id") ?? "", c.now);
+      if (!view) return htmlResponse(c, messagePage("Not found", "There's no such account."), 404);
+      const month = parseMonth(p.get("month")) ?? monthOf(c.now);
+      return htmlResponse(c, accountUsagePage(view, await accountUsage(c.env.DB, view.account.id, month), monthOf(c.now)));
+    }
     case "GET /admin/log": {
       const before = Number(p.get("before"));
       const rows = await logPage(c.env.DB, Number.isSafeInteger(before) && before > 0 ? before : null);

@@ -17,7 +17,7 @@ export interface ReportContext {
 }
 
 /** where the error happened: the request itself, or a job after its answer */
-export type Where = "request" | "sweep" | "resync" | "settle";
+export type Where = "request" | "sweep" | "resync" | "settle" | "usage";
 
 /** class names that say what went wrong without saying anything about the data */
 const CLASSES = new Set(["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "EvalError", "URIError", "AggregateError", "CreemError"]);

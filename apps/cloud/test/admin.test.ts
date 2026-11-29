@@ -355,30 +355,38 @@ describe("plan 302: the admin on a deployed environment's data", () => {
 });
 
 describe("plan 301: the mock data (revision 12)", () => {
-  it("review #9: seeded just after a month starts, the grant's requests all fall in that month's bucket", () => {
-    const now = Date.UTC(2026, 11, 1, 0, 10);
-    const rows = mockSql(now)
-      .split("\n")
-      .filter((l: string) => l.startsWith("INSERT INTO ai_ledger") && l.includes(":2026-12'"));
-    expect(rows.length).toBe(8);
-    for (const l of rows) expect(Number(/'settled', (\d+),/.exec(l)![1])).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 1));
-  });
-
   it("loads into an empty database, again from scratch, and every page renders", async () => {
     const mock = await startWorker({ vars: { ADMIN_TOKEN: TOKEN } });
     try {
-      const seed = async () => mock.db.batch(statements(mockSql(Date.now())).map((s) => mock.db.prepare(s)));
-      const counts = async () => Promise.all(["accounts", "subscriptions", "claims", "sessions", "ai_ledger", "admin_actions"].map((t) => mock.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first("n")));
+      // review #9 and plan 305 (Codex #12): seeded at a fixed time just after a month starts, twice, from the database
+      const now = Date.UTC(2026, 11, 1, 0, 10);
+      const seed = async (at = now) => mock.db.batch(statements(mockSql(at)).map((s) => mock.db.prepare(s)));
+      const TABLES = ["accounts", "subscriptions", "claims", "sessions", "ai_ledger", "admin_actions", "ai_spend", "ai_usage", "ai_usage_users", "ai_usage_totals"];
+      const counts = async () => Promise.all(TABLES.map((t) => mock.db.prepare(`SELECT COUNT(*) AS n, ${t.startsWith("ai_usage") ? "SUM(cost_micros)" : "0"} AS c FROM ${t}`).first()));
       await seed();
       const first = await counts();
       await seed();
       expect(await counts()).toEqual(first);
+      // the grant's requests all fall in this month's bucket, however early in it
+      const grant = await mock.db.prepare("SELECT COUNT(*) AS n, MIN(created_at) AS first FROM ai_ledger WHERE period LIKE '%:2026-12'").first<{ n: number; first: number }>();
+      expect(grant!.n).toBe(8);
+      expect(grant!.first).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 1));
+      // plan 305: a year of totals, the three tables agreeing
+      const months = await mock.db.prepare("SELECT COUNT(DISTINCT month) AS n FROM ai_usage_totals").first<number>("n");
+      expect(months).toBe(12);
+      const sum = (t: string) => mock.db.prepare(`SELECT SUM(requests) AS r, SUM(cost_micros) AS c FROM ${t}`).first();
+      expect(await sum("ai_usage_users")).toEqual(await sum("ai_usage"));
+      expect(await sum("ai_usage_totals")).toEqual(await sum("ai_usage"));
+
+      // and once more at the real time, for the pages (Pro, periods and the guard are judged against now)
+      await seed(Date.now());
       const res = await mock.fetch(`/admin/login?code=${encodeURIComponent(loginCode(Date.now() + 60_000))}`, { redirect: "manual" });
       const c = res.headers.get("set-cookie")!.split(";")[0]!;
       const overview = await (await mock.fetch("/admin", { headers: { cookie: c } })).text();
       expect(overview).toContain("maya.chen@example.com");
       for (const { id } of (await mock.db.prepare("SELECT id FROM accounts").all<{ id: string }>()).results) {
         expect((await mock.fetch(`/admin/account?id=${id}`, { headers: { cookie: c } })).status, id).toBe(200);
+        expect((await mock.fetch(`/admin/usage/account?id=${id}`, { headers: { cookie: c } })).status, id).toBe(200);
       }
       for (const { id } of (await mock.db.prepare("SELECT id FROM claims").all<{ id: string }>()).results) {
         expect((await mock.fetch(`/admin/claim?id=${id}`, { headers: { cookie: c } })).status, id).toBe(200);
@@ -386,6 +394,12 @@ describe("plan 301: the mock data (revision 12)", () => {
       // the states it promises, by the one rule
       const ines = await mock.db.prepare("SELECT id FROM accounts WHERE email = 'ines.garcia@example.com'").first<string>("id");
       expect(await (await mock.fetch(`/admin/account?id=${ines}`, { headers: { cookie: c } })).text()).toContain("$46.80 spent");
+      // plan 305: twelve months charted, the one at the guard listed near it, every grouping
+      const usage = await (await mock.fetch("/admin/usage", { headers: { cookie: c } })).text();
+      expect(usage.match(/<g class="col[^"]*"><title>/g)?.length).toBe(24);
+      expect(usage).toContain("tom.becker@example.com");
+      expect(usage).toContain("At the guard");
+      for (const by of ["feature", "model"]) expect((await mock.fetch(`/admin/usage?by=${by}`, { headers: { cookie: c } })).status).toBe(200);
     } finally {
       await mock.dispose();
     }

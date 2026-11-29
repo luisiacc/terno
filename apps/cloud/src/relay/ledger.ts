@@ -1,5 +1,6 @@
 import { RELAY_DEADLINE_MS } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
+import type { TokenUsage } from "./usage";
 
 /**
  * Revisions 10 and 11: the $50 guard's ledger. A request reserves its maximum in one conditional statement that
@@ -20,6 +21,8 @@ export interface Reservation {
   requestId: string;
   upstream: string;
   model: string;
+  /** plan 305: the app's job (already checked against the list) */
+  feature: string;
   micros: number;
   subscriptionId: string;
   periodEnd: number;
@@ -40,11 +43,11 @@ const LIFTED = "(SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE accou
  * reservations once and tries again, so what a lost Worker left never blocks a request (revision 11).
  */
 export async function reserve(db: D1Database, r: Reservation, swept = false): Promise<Slot> {
-  const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId] as const;
+  const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId, r.feature] as const;
   const fresh = await db
     .prepare(
-      `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'dispatched', ?7
+      `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at, feature)
+       SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6, 0, 'dispatched', ?7, ?10
        WHERE ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
        ON CONFLICT DO NOTHING
        RETURNING attempt`,
@@ -56,7 +59,7 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
   if (fresh) return { ...slot, attempt: 1 };
   const existing = await db.prepare("SELECT state, created_at FROM ai_ledger WHERE account_id = ? AND period = ? AND request_id = ?").bind(r.accountId, r.period, r.requestId).first<{ state: string; created_at: number }>();
   // its own earlier attempt, left by a lost Worker: settled first, then judged (Codex review #5: else busy forever)
-  if (existing && !swept && (existing.state === "reserved" || existing.state === "dispatched") && existing.created_at < r.now - RELAY_DEADLINE_MS) {
+  if (existing && !swept && (existing.state === "reserved" || existing.state === "dispatched") && existing.created_at < r.now - LOST_AFTER_MS) {
     await sweep(db, r.accountId, r.now);
     return reserve(db, r, true);
   }
@@ -67,7 +70,7 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
     if (existing.state !== "released") throw new Refusal("ai_busy", 429, r.now + BUSY_RETRY_MS);
     const again = await db
       .prepare(
-        `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'dispatched', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL
+        `UPDATE ai_ledger SET attempt = attempt + 1, reserved_micros = ?6, state = 'dispatched', created_at = ?7, upstream = ?4, model = ?5, settled_at = NULL, feature = ?10
          WHERE account_id = ?1 AND period = ?2 AND request_id = ?3 AND state = 'released' AND ${ELIGIBLE} AND ${SPENT} + ?6 <= ?8 + ${LIFTED}
          RETURNING attempt`,
       )
@@ -82,8 +85,18 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
   throw await guardRefusal(db, r);
 }
 
-/** finished ledger rows are kept this long: past any monthly billing period they belong to (review 2026-11-28, Fable #2) */
-export const LEDGER_KEEP_MS = 62 * 24 * 60 * 60_000;
+/**
+ * Finished ledger rows are kept this long, for a retry of the same request to be told it was already answered; nothing
+ * else reads them. Plan 305: the ledger is the guard's working table, not a history. What each request cost goes into
+ * the totals as it settles (migration 0004), and the period's spend stays in `ai_spend` when its rows go.
+ */
+export const LEDGER_KEEP_MS = 24 * 60 * 60_000;
+
+/**
+ * A reservation is taken for lost this long after it was made: the provider's own timeout (from the moment it's called,
+ * a little after the reservation) plus a margin, so a live stream is never settled as lost (plan 305, Codex #5).
+ */
+export const LOST_AFTER_MS = RELAY_DEADLINE_MS + 60_000;
 
 /** a request refused only for what's in flight asks again after this */
 export const BUSY_RETRY_MS = 5_000;
@@ -109,14 +122,50 @@ async function guardRefusal(db: D1Database, r: Reservation): Promise<Refusal> {
 const KEY = "account_id = ?1 AND period = ?2 AND request_id = ?3 AND attempt = ?4";
 const keyArgs = (s: Slot) => [s.accountId, s.period, s.requestId, s.attempt] as const;
 
-/** Settles an attempt once: `micros` is its verified cost, or null for its reserved maximum. */
-export async function settle(db: D1Database, slot: Slot, micros: number | null, now: number): Promise<void> {
+/**
+ * Plan 305: how a request ended, for the totals. `ok` usage verified; `no_usage` answered without it (charged its maximum);
+ * `provider_error` the provider's own error (not billed); `failed` unreachable or its answer dropped (its maximum);
+ * `stopped` the app went away mid-answer; `lost` settled by the sweep; `refused` the guard said no (never a call).
+ */
+export type Outcome = "ok" | "no_usage" | "provider_error" | "failed" | "stopped" | "lost" | "refused";
+
+export interface Settlement {
+  /** what it's charged: its verified cost, or null for its reserved maximum */
+  micros: number | null;
+  /** the tokens the provider reported, only as reported: never an estimate */
+  usage: TokenUsage | null;
+  outcome: Outcome;
+  /** from dispatch to the provider's response headers; null when it never answered */
+  firstByteMs: number | null;
+}
+
+/** Settles an attempt once; its numbers go into the totals by the ledger's trigger (migration 0004), in this statement. */
+export async function settle(db: D1Database, slot: Slot, s: Settlement, now: number): Promise<void> {
+  const u = s.usage;
   await db
     .prepare(
-      `UPDATE ai_ledger SET settled_micros = settled_micros + COALESCE(?5, reserved_micros), reserved_micros = 0, state = 'settled', settled_at = ?6
+      `UPDATE ai_ledger SET settled_micros = settled_micros + COALESCE(?5, reserved_micros), reserved_micros = 0, state = 'settled', settled_at = ?6,
+         outcome = ?7, input_tokens = ?8, output_tokens = ?9, cache_read_tokens = ?10, cache_write_tokens = ?11, first_byte_ms = ?12
        WHERE ${KEY} AND state IN ('reserved', 'dispatched')`,
     )
-    .bind(...keyArgs(slot), micros, now)
+    .bind(...keyArgs(slot), s.micros, now, s.outcome, u ? whole(u.input) : null, u ? whole(u.output) : null, u ? whole(u.cacheRead) : null, u ? whole(u.cacheWrite) : null, s.firstByteMs === null ? null : whole(s.firstByteMs))
+    .run();
+}
+
+/** a count as stored: a whole, non-negative number below 2^53 */
+const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), Number.MAX_SAFE_INTEGER) : 0);
+
+/** The UTC month a moment falls in, as the totals key it. */
+export const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
+
+/**
+ * Plan 305: the guard's final refusal, counted in the totals (not a call, so never in cost per call). Runs after the
+ * refusal has been answered (waitUntil); a failure only loses the count.
+ */
+export async function countRefusal(db: D1Database, r: { accountId: string; feature: string; upstream: string; model: string; now: number }): Promise<void> {
+  await db
+    .prepare("INSERT INTO ai_usage_add VALUES (?1, ?2, ?3, ?4, ?5, 'refused', 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)")
+    .bind(r.accountId, monthOf(r.now), r.feature, r.upstream, r.model)
     .run();
 }
 
@@ -127,15 +176,15 @@ export async function settle(db: D1Database, slot: Slot, micros: number | null, 
  * provider, and never relied on waitUntil alone. Returns how many rows it settled.
  */
 export async function sweep(db: D1Database, accountId: string, now: number): Promise<number> {
-  const cut = now - RELAY_DEADLINE_MS;
+  const cut = now - LOST_AFTER_MS;
   const results = await db.batch([
     db
-      .prepare("UPDATE ai_ledger SET settled_micros = settled_micros + reserved_micros, reserved_micros = 0, state = 'settled', settled_at = ?3 WHERE account_id = ?1 AND state = 'dispatched' AND created_at < ?2 RETURNING 1")
+      .prepare("UPDATE ai_ledger SET settled_micros = settled_micros + reserved_micros, reserved_micros = 0, state = 'settled', settled_at = ?3, outcome = 'lost' WHERE account_id = ?1 AND state = 'dispatched' AND created_at < ?2 RETURNING 1")
       .bind(accountId, cut, now),
     db
       .prepare("UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?3 WHERE account_id = ?1 AND state = 'reserved' AND created_at < ?2 RETURNING 1")
       .bind(accountId, cut, now),
-    // review 2026-11-28 (Fable #2): the ledger keeps a closed period's finished rows for two months, then lets them go
+    // plan 305: finished rows go after a day; their cost stays in ai_spend and the totals
     db.prepare("DELETE FROM ai_ledger WHERE account_id = ?1 AND state IN ('settled', 'released') AND created_at < ?2").bind(accountId, now - LEDGER_KEEP_MS),
   ]);
   // the ledger's own rows (D1's change count would include the spend counter's, written by triggers)

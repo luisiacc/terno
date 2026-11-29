@@ -44,6 +44,7 @@
     "deploy:staging": "pnpm --filter @terno/cloud deploy:staging",
     "admin:staging": "pnpm --filter @terno/cloud admin:staging",
     "admin:production": "pnpm --filter @terno/cloud admin:production",
+    "admin:demo": "pnpm --filter @terno/cloud admin:demo",
     "test:site": "pnpm --filter @terno/site test:site",
     "waitlist:csv": "pnpm --filter @terno/site run waitlist:csv"
   },
