@@ -11,7 +11,12 @@ export interface ModelPrice {
   cacheWrite?: number;
 }
 
-/** Haiku's 100k-token surcharge isn't modelled, since no task sends that much. */
+/**
+ * Haiku's price above 100k input tokens isn't in this table: the relay never admits a Haiku request that could reach it
+ * (`LONG_CONTEXT_TOKENS`), so the guard always prices what it lets through (review 2026-11-28 #4).
+ */
+export const LONG_CONTEXT_TOKENS: Readonly<Record<string, number>> = { "claude-haiku-5-5": 100_000 };
+
 export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },

@@ -1,7 +1,8 @@
 import { signEntitlement } from "@terno/cloud-protocol";
-import { resyncStale, type SubscriptionRow } from "./billing";
+import { needsResync, resyncStale, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
 import { choosePro, type Eligibility } from "./eligibility";
+import { reportError } from "./report";
 
 /** a linked subscription is re-read from Creem when older than this before Pro is decided for an account */
 export const RESYNC_MS = 10 * 60_000;
@@ -11,12 +12,28 @@ export interface ProNow {
   elig: Eligibility;
 }
 
-/** The account's best eligible subscription now (revision 2's rule, on fresh state), or null: not Pro. */
+/** how long a Pro decision waits for Creem before deciding on the stored rows (review 2026-11-28, Fable #3) */
+export const RESYNC_WAIT_MS = 3_000;
+
+/**
+ * The account's best eligible subscription now (revision 2's rule, on fresh state), or null: not Pro. Stale rows are
+ * read again from Creem first, but waited for at most `RESYNC_WAIT_MS`: a healthy Creem gives the exact answer, a slow
+ * or hung one never holds the app up (the decision is then the stored rows', and the re-read finishes after the answer).
+ */
 export async function proFor(c: Ctx, accountId: string): Promise<ProNow | null> {
-  const read = () => c.env.DB.prepare("SELECT * FROM subscriptions WHERE account_id = ?").bind(accountId).all<SubscriptionRow>();
-  const before = (await read()).results;
-  if (before.some((row) => row.source === "creem" && c.now - row.synced_at >= RESYNC_MS)) await resyncStale(c, before, RESYNC_MS);
-  const best = choosePro((await read()).results, c.now);
+  const read = async () => (await c.env.DB.prepare("SELECT * FROM subscriptions WHERE account_id = ?").bind(accountId).all<SubscriptionRow>()).results;
+  let rows = await read();
+  if (rows.some((row) => needsResync(row, c.now, RESYNC_MS))) {
+    const resync = resyncStale(c, rows, RESYNC_MS).then(
+      () => true,
+      (error: unknown) => reportError(c, error, "resync").then(() => true),
+    );
+    c.exec.waitUntil(resync);
+    const done = await Promise.race([resync, new Promise<false>((r) => setTimeout(() => r(false), RESYNC_WAIT_MS))]);
+    if (done) rows = await read();
+    else c.notes.push("creem_failed");
+  }
+  const best = choosePro(rows, c.now);
   return best && { sub: best.row, elig: best.elig };
 }
 
