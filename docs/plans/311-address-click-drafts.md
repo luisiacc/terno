@@ -49,3 +49,10 @@ Codex's critique of the plan (10 points), and what changed:
 7. **Middle click** (point 8): handled for an address (Design 3); side buttons untouched.
 8. **The anchor once** (point 9): the click finds it once, classifies its written `href` and opens its resolved one; the e2e clicks inside nested elements.
 9. **Dispatch outside** (point 10): the e2e records `window.open` (web): an address calls nothing, a two-person `mailto:` and a page call it as before. The desktop bridge is the same `openLink`; no packaged smoke.
+
+## What the Codex code review changed
+
+No bugs found; three test gaps:
+
+1. **Cancelled in the mail** (finding 1): a draft opening and the system's mail app launching too would have passed. The e2e now asserts the click, Enter's click and the middle click on an address are cancelled in the frame; it fails without the middle click's `preventDefault`.
+2. **Not changed:** a packaged smoke recording the shell for page links and other `mailto:` links on the desktop (finding 2: the same `openLink` the click always called, and Electron's popup handler is untouched), and full-view or held-send runs of the click (finding 3: both frames are `HtmlBody` with the message's `accountId`, the same listener).

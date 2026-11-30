@@ -34,13 +34,13 @@ async function ingest(server: DevServer, key: string, subject: string, body: { h
  * Whether the right-click that comes next was cancelled: kept as it starts (capture, on the mail's window or the page's),
  * read once it's over, by the page (mail runs no script)
  */
-async function watchCancel(page: Page, frame: boolean): Promise<void> {
-  await page.evaluate((frame) => {
+async function watchCancel(page: Page, frame: boolean, type = "contextmenu"): Promise<void> {
+  await page.evaluate(({ frame, type }) => {
     const w = window as unknown as { menuEvent?: Event };
     delete w.menuEvent;
     const on = frame ? document.querySelector<HTMLIFrameElement>("[data-testid=reader] iframe[data-mail]")!.contentWindow! : window;
-    on.addEventListener("contextmenu", (e) => { w.menuEvent = e; }, { once: true, capture: true });
-  }, frame);
+    on.addEventListener(type, (e) => { w.menuEvent = e; }, { once: true, capture: true });
+  }, { frame, type });
 }
 const cancelled = (page: Page) => page.evaluate(() => (window as unknown as { menuEvent?: Event }).menuEvent?.defaultPrevented);
 
@@ -138,7 +138,10 @@ test("a right-click on a link in a mail offers the link's own items", async ({ a
 
   await scenario("a click on an address: a new draft to it, from the message's account, with the link's subject; typing goes into it", async () => {
     await back();
+    // (cancelled in the mail too: a draft and the system's mail app both would pass the rest)
+    await watchCancel(page, true, "click");
     await mail.locator("#support span").click();
+    expect(await cancelled(page)).toBe(true);
     await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "casasupport@support.test", subject: "Assessment 42", accountId });
     await expect(page.getByTestId("compose-body")).toBeFocused();
     await page.keyboard.type("Hello");
@@ -149,10 +152,14 @@ test("a right-click on a link in a mail offers the link's own items", async ({ a
   await scenario("Enter on a focused address, and a middle click: the same draft, with no subject where the link gives none", async () => {
     await back();
     await mail.locator("#plain").focus();
+    await watchCancel(page, true, "click");
     await page.keyboard.press("Enter");
     await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "help@support.test", subject: "", accountId });
+    expect(await cancelled(page)).toBe(true);
     await back();
+    await watchCancel(page, true, "auxclick");
     await mail.locator("#icon img").click({ button: "middle" });
+    expect(await cancelled(page)).toBe(true);
     await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "icon@support.test", accountId });
     expect(await opened()).toEqual([]);
   });
