@@ -10,7 +10,8 @@ vi.mock("./snack", async () => {
   const useSnack = create(() => ({ current: null as { id: string } | null }));
   const show = (tone: string) => (message: string | { message: string; id?: string }, o?: object) =>
     snacks.said.push(typeof message === "string" ? { tone, message, ...o } : { tone, ...message });
-  return { useSnack, snack: Object.assign(show("neutral"), { success: show("success"), error: show("error") }) };
+  const dismissSnack = (id: string) => snacks.said.push({ tone: "dismissed", message: id });
+  return { useSnack, dismissSnack, snack: Object.assign(show("neutral"), { success: show("success"), error: show("error") }) };
 });
 vi.mock("~/state/list", async () => {
   const { create } = await import("zustand");
@@ -132,6 +133,40 @@ it("Make default while the system asks: read once when the window is back; Use s
   await makeDefaultMail();
   state = { ...OTHER, isDefault: true };
   window.dispatchEvent(new Event("focus"));
+  await settle();
+  expect(snacks.said).toMatchObject([{ tone: "success", message: t("defaultMail.made") }]);
+});
+
+it("Codex code review: a window back from hidden asks (nothing else changed); one another window already asked from goes unseen", async () => {
+  useList.setState({ items: [{ id: 1 }] as never });
+  let visibility = "hidden";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  try {
+    startDefaultMail();
+    await settle();
+    vi.advanceTimersByTime(OFFER_DELAY_MS * 2);
+    expect(offers()).toEqual([]);
+    visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(OFFER_DELAY_MS);
+    expect(offers()).toHaveLength(1);
+    // queued behind other snacks meanwhile, another window asked and marked it
+    localStorage.setItem(OFFERED_KEY, "1");
+    useSnack.setState({ current: { id: OFFER_ID } as never });
+    expect(snacks.said.at(-1)).toEqual({ tone: "dismissed", message: OFFER_ID });
+  } finally {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+  }
+});
+
+it("Codex code review: the window back before main's answer is handled still reads once", async () => {
+  let answer!: (r: { ok: boolean; state: DefaultMailState }) => void;
+  make = () => new Promise((r) => (answer = r));
+  const done = makeDefaultMail();
+  state = { ...OTHER, isDefault: true };
+  window.dispatchEvent(new Event("focus"));
+  answer({ ok: true, state: OTHER });
+  await done;
   await settle();
   expect(snacks.said).toMatchObject([{ tone: "success", message: t("defaultMail.made") }]);
 });

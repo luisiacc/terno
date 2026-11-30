@@ -59,6 +59,8 @@ describe("mailtoDraft (plan 313)", () => {
       `mailto:${"l".repeat(321)}`,
       `mailto:a@x.example?subject=${"s".repeat(999)}`,
       `mailto:a@x.example?body=${"b".repeat(MAILTO_BODY_MAX + 1)}`,
+      // a hostile list is refused before it's read (main reads it)
+      `mailto:${"a,".repeat(300_000)}`,
     ]) expect(mailtoDraft(uri), uri.slice(0, 40)).toBeNull();
   });
 

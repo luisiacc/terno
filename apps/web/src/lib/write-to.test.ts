@@ -12,6 +12,10 @@ vi.mock("./snack", () => ({
     error: (message: string, o?: { description?: string }) => snacks.said.push({ tone: "error", message, ...o }),
   }),
 }));
+const style = vi.hoisted(() => ({ asks: [] as (() => void)[] }));
+vi.mock("~/components/settings/writing-style", () => ({ leaveStyleEditors: (then: () => void) => style.asks.push(then) }));
+const uploads = vi.hoisted(() => ({ keys: new Set<string>() }));
+vi.mock("./attachments", () => ({ attachmentUploading: (key: string) => uploads.keys.has(key) }));
 vi.mock("./drafts", async () => {
   const { create } = await import("zustand");
   const useDrafts = create(() => ({ drafts: {} as Record<string, Record<string, unknown>> }));
@@ -38,6 +42,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   vi.clearAllMocks();
   made = 0;
+  style.asks.length = 0;
+  uploads.keys.clear();
   snacks.said.length = 0;
   useDrafts.setState({ drafts: {} });
   setApp({ accounts: [{ id: 1 }] as never, dialog: null, compose: null });
@@ -45,7 +51,7 @@ beforeEach(() => {
 });
 
 it("fills To, Cc, Bcc, the subject (as chosen) and the body, and closes a dialog for it", async () => {
-  setApp({ dialog: "settings" });
+  setApp({ dialog: "palette" });
   openMailto({ to: "ana@x.example, bo@x.example", cc: "cy@x.example", bcc: "dee@x.example", subject: "Hi", body: "One\nTwo" });
   await flush();
   const [mode, thread, , prefill] = compose.composeLanding.mock.calls[0]!;
@@ -100,4 +106,56 @@ it("the open message steps aside; a draft only an earlier link wrote is replaced
   await flush();
   expect(discardDraft).toHaveBeenCalledTimes(1);
   expect(compose.composeLanding).toHaveBeenCalledTimes(3);
+});
+
+it("Codex code review: Settings gives way only once its Writing style editors let go (one with changes asks first)", async () => {
+  setApp({ dialog: "settings" });
+  openMailto({ ...EMPTY, to: "a@x.example" });
+  await flush();
+  expect(compose.composeLanding).not.toHaveBeenCalled();
+  expect((await import("~/state/app")).getApp().dialog).toBe("settings");
+  style.asks[0]!();
+  await flush();
+  expect((await import("~/state/app")).getApp().dialog).toBeNull();
+  expect(compose.composeLanding).toHaveBeenCalledTimes(1);
+  // a newer link while one is being asked about: only the newer opens
+  setApp({ dialog: "settings" });
+  openMailto({ ...EMPTY, to: "old@x.example" });
+  openMailto({ ...EMPTY, to: "new@x.example" });
+  await flush();
+  for (const then of style.asks.splice(1)) then();
+  await flush();
+  expect(compose.composeLanding).toHaveBeenCalledTimes(2);
+  expect(compose.composeLanding.mock.calls[1]![3](1)).toEqual({ toText: "new@x.example" });
+});
+
+it("Codex code review: a newer open cancels a link still waiting for an account, a broken one too", async () => {
+  const { supersedeMailto } = await import("./write-to");
+  setApp({ accounts: [] });
+  openMailto({ ...EMPTY, to: "waiting@x.example" });
+  openMailto(null);
+  setApp({ accounts: [{ id: 1 }] as never });
+  await flush();
+  expect(compose.composeLanding).not.toHaveBeenCalled();
+  setApp({ accounts: [] });
+  openMailto({ ...EMPTY, to: "waiting@x.example" });
+  // a notification's click or a terno:// link
+  supersedeMailto();
+  setApp({ accounts: [{ id: 1 }] as never });
+  await flush();
+  expect(compose.composeLanding).not.toHaveBeenCalled();
+});
+
+it("Codex code review: a link's draft with a file, another From, formatting or a file on its way is the user's, kept", async () => {
+  const touched: Record<string, unknown>[] = [{ attachments: [{ assetId: "f1" }] }, { accountId: 2 }, { bodyHtml: "<div><b>Bold</b></div>" }, {}];
+  for (const [i, change] of touched.entries()) {
+    openMailto({ ...EMPTY, to: `p${i}@x.example` });
+    await flush();
+    const key = `k${made}`;
+    useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, ...change } } }));
+    if (i === touched.length - 1) uploads.keys.add(key);
+  }
+  openMailto({ ...EMPTY, to: "last@x.example" });
+  await flush();
+  expect(discardDraft).not.toHaveBeenCalled();
 });

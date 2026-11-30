@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { DefaultMailState } from "~/desktop";
 import { useList } from "~/state/list";
 import { getApp, useApp } from "~/state/app";
-import { snack, useSnack } from "./snack";
+import { dismissSnack, snack, useSnack } from "./snack";
 
 /**
  * Plan 313: Terno as the default email app (macOS). Main reads and changes it (LaunchServices); the system may ask the
@@ -13,7 +13,16 @@ import { snack, useSnack } from "./snack";
  */
 export const useDefaultMail = create<{ state: DefaultMailState | null }>(() => ({ state: null }));
 
-const bridge = () => (typeof window === "undefined" ? undefined : window.ternoDesktop?.defaultMail);
+type Bridge = NonNullable<NonNullable<Window["ternoDesktop"]>["defaultMail"]>;
+/** e2e (render-probe builds): a stand-in for main */
+let testBridge: Bridge | null = null;
+const bridge = (): Bridge | undefined => testBridge ?? (typeof window === "undefined" ? undefined : window.ternoDesktop?.defaultMail);
+
+/** e2e (render-probe builds): a stand-in for main, so Settings' row and the question can be driven on the web build. */
+export function setDefaultMailBridgeForTests(fake: Bridge): void {
+  testBridge = fake;
+  startDefaultMail();
+}
 
 /** The state now (null: not a desktop that has it, or main didn't answer). */
 export async function readDefaultMail(): Promise<DefaultMailState | null> {
@@ -36,20 +45,28 @@ export async function readDefaultMail(): Promise<DefaultMailState | null> {
 export async function makeDefaultMail(): Promise<void> {
   const b = bridge();
   if (!b) return;
+  // listening from before the call: the system's dialog can come and go before main's answer is handled
+  let returned = false;
+  const back = () => {
+    returned = true;
+  };
+  window.addEventListener("focus", back);
   let result: Awaited<ReturnType<typeof b.make>> = null;
   try {
     result = await b.make();
   } catch {
     result = null;
   }
+  window.removeEventListener("focus", back);
   if (result) useDefaultMail.setState({ state: result.state });
   if (!result?.ok) return void snack.error(t("defaultMail.failed"), { description: t("defaultMail.failedHint") });
   if (result.state.isDefault) return void snack.success(t("defaultMail.made"));
-  const back = () => {
-    window.removeEventListener("focus", back);
+  const readOnce = () => {
+    window.removeEventListener("focus", readOnce);
     void readDefaultMail().then((state) => state?.isDefault && snack.success(t("defaultMail.made")));
   };
-  window.addEventListener("focus", back);
+  if (returned) readOnce();
+  else window.addEventListener("focus", readOnce);
 }
 
 export const OFFERED_KEY = "terno:default-mail-offered";
@@ -107,11 +124,12 @@ export function startDefaultMail(): () => void {
       // something came over the mail during the pause: wait for it to clear
       if (!canAsk()) return;
       for (const off of offs.splice(0)) off();
-      // on screen: asked (a later window finds the mark)
+      // on screen: asked (a later window finds the mark); another window asked first: this one goes unseen
       offs.push(useSnack.subscribe((s) => {
         if (s.current?.id !== OFFER_ID) return;
-        markOffered();
         stop();
+        if (offered()) return dismissSnack(OFFER_ID);
+        markOffered();
       }));
       snack({
         id: OFFER_ID,
@@ -128,8 +146,9 @@ export function startDefaultMail(): () => void {
       timer = setTimeout(ask, OFFER_DELAY_MS);
     };
     // the first rows may already be there (boot waits for the first list), or come with a sync; an account connecting
-    // or a dialog closing changes the app, not the rows
-    offs.push(useList.subscribe(check), useApp.subscribe(check));
+    // or a dialog closing changes the app, not the rows; a window coming back from hidden changes neither
+    document.addEventListener("visibilitychange", check);
+    offs.push(useList.subscribe(check), useApp.subscribe(check), () => document.removeEventListener("visibilitychange", check));
     check();
   });
   return stop;

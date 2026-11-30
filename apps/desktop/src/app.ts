@@ -831,7 +831,7 @@ ipcMain.on("terno:open-external", (_e, url: string) => {
   if (typeof url === "string" && /^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
 });
 // plan 313: Terno as the default email app; the page asks, main answers from LaunchServices
-const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA) });
+const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) });
 ipcMain.handle("terno:default-mail", (e, action: unknown) => {
   if (!trusted(e)) return null;
   return action === "make" ? defaultMail.make() : defaultMail.state();
@@ -854,8 +854,9 @@ if (!app.requestSingleInstanceLock()) {
   // the run marker and crash dumps belong to the instance that holds the lock
   mainDiag.open(app.getPath("userData"), { trusted, windows: () => windows, demo, restartEngine, quitting: () => quitState !== "running" });
   app.on("second-instance", (_event, argv) => {
-    // plan 201: a second launch with a link (Linux, a dev or test run) opens it here (and brings this window forward)
-    links.argv(argv);
+    // plan 201: a second launch with a link (Linux, a dev or test run) opens it here, in the window it brings forward
+    // (plan 313, Codex code review: never another one focused after it)
+    if (links.argv(argv)) return;
     const w = [...windows][0];
     if (w) {
       if (w.isMinimized()) w.restore();

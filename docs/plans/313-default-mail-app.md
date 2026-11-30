@@ -127,3 +127,27 @@ Codex's critique of the plan (12 points), and what changed:
 12. **Smoke coverage** (point 12): the packaged smoke now covers `open-url`, a second launch and a cold start with a mailto. Driving LaunchServices itself stays out of automated tests (it would change the machine's real default); see Verification.
 
 Changes to the design above: §5's `offer` is gone (`can` covers it); §2 refuses rather than caps; §3 sends fields, not the URL; §4 holds while there's no account; §8 marks when shown.
+
+## What the Codex code review changed
+
+Ten findings; each fixed with a test that fails without the fix (checked by reverting the fix):
+
+1. **A link's draft the user changed could be discarded** (finding 1): "untouched" compared only recipients, subject and plain text. It now compares From, recipients, subject, the body as text and as formatted, and the files, and a file still uploading counts as a change (`write-to.test.ts`; the e2e types into the second of three link drafts and finds it kept, the untouched one gone).
+2. **A long hostile list could hold up main** (finding 2): measured, the worst case (800 KB of commas) took 122 ms. `mailtoDraft` now refuses a recipient field past what a draft could hold (its length, or more than four separators per allowed recipient) before reading it (`mailto.test.ts`).
+3. **Another profile override** (finding 3): `TERNO_TEST_APP_DATA` counts as a test's profile too, beside `TERNO_USER_DATA`.
+4. **Writing style edits under Settings** (finding 4): a link arriving while Settings is open goes through `leaveStyleEditors` first (an editor with changes asks; the link opens after, unless a newer one came meanwhile).
+5. **A held link opening after a newer one** (finding 5): any newer open (another email link, a broken one, a terno:// link, a notification's click) cancels a link still waiting (`supersedeMailto`).
+6. **A window back from hidden** (finding 6): the question also waits on `visibilitychange`.
+7. **Two windows** (finding 7): when the snack comes on screen and another window has already asked, it's dismissed unseen.
+8. **The system's dialog closing before main answers** (finding 8): Make default listens for the window's return from before the call; a return that came first is read at once.
+9. **A second launch's focus** (finding 9): `second-instance` no longer focuses the first window after a link was handed over (`LinkReceiver.argv` says whether there was one); the link's window is the one brought forward.
+10. **The smoke's second link** (finding 10): it now checks the first draft is gone from the drafts and compares bodies exactly.
+
+Not changed: an AppKit completion for the system's answer (finding 8's alternative): a native module for one button; the focus read covers the answer.
+
+## Verification
+
+- Unit: `mailto`, `mail-link`, `mail-links`, `default-mail` (desktop and web), `protocols`, `write-to`, the Settings row, Settings' find.
+- e2e (`default-mail.spec.ts`, a stand-in for main): the row in light and dark with axe, Make default and LaunchServices refusing, the question once and not again, a link's new message (To, Cc, subject, body, focus in the body, Settings closed for it), links one after another leaving one draft. Screenshots looked at.
+- Packaged smoke (`links.smoke.ts`): `Info.plist` claims `terno` and `mailto`; a mailto by `open-url`, by a second launch and at a cold start opens its new message; a broken one says so; no row on a test's profile.
+- **Not automated, by design:** LaunchServices itself (the real switch, and whether macOS 26.4+ shows its Use / Keep confirmation for `mailto`) would change this machine's real default. To check by hand on an installed build: Settings → General → Default email app → Make default; then click an email link in Safari.

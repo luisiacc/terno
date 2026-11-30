@@ -61,6 +61,9 @@ export function mailtoDraft(uri: string): MailtoDraft | null {
   }
   // a field's text as the composer would hold it typed: one line, each entry read and written back; null past a draft's bounds
   const field = (parts: readonly string[]): string | null => {
+    // past what a draft's bounds could hold, refused before it's read (main reads it: a long hostile list can't hold it up)
+    const text = parts.join(",");
+    if (text.length > FIELD_TEXT_MAX || (text.match(/[,;]/g)?.length ?? 0) > MAX_RECIPIENTS * 4) return null;
     const list = parts.flatMap((p) => parseAddressList(oneLine(p))).filter((a) => a.email);
     return list.length <= MAX_RECIPIENTS && list.every((a) => a.name.length <= 300 && a.email.length <= 320) ? formatAddressList(list) : null;
   };
@@ -71,6 +74,9 @@ export function mailtoDraft(uri: string): MailtoDraft | null {
   if (to === null || cc === null || bcc === null || subjectLine.length > MAILTO_SUBJECT_MAX || text.length > MAILTO_BODY_MAX) return null;
   return { to, cc, bcc, subject: subjectLine, body: text };
 }
+
+/** every recipient a draft holds, each at its longest (a name, an address, the punctuation between) */
+const FIELD_TEXT_MAX = MAX_RECIPIENTS * (300 + 320 + 8);
 
 // eslint-disable-next-line no-control-regex
 const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, " ");

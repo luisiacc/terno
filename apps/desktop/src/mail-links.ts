@@ -32,12 +32,16 @@ export class LinkReceiver {
     if (target) this.take(target);
   }
 
-  /** a launch's arguments: the first that is a link */
-  argv(argv: readonly unknown[]): void {
+  /** a launch's arguments: the first that is a link (true: there was one) */
+  argv(argv: readonly unknown[]): boolean {
     for (const arg of argv) {
       const target = linkTarget(arg);
-      if (target) return this.take(target);
+      if (target) {
+        this.take(target);
+        return true;
+      }
     }
+    return false;
   }
 
   /** a link is waiting for the first window (plan 226: a move's relaunch would drop it) */

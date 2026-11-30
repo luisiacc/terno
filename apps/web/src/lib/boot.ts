@@ -34,7 +34,8 @@ import { withPendingOrder } from "~/lib/reorder";
 import { acceptNextFavorites, applyFavoriteFolders, applyFolderRenames } from "~/lib/folders";
 import { installNativeReload } from "~/lib/native-reload";
 import { openFromNotice, startAttention } from "~/lib/notify";
-import { startDefaultMail } from "~/lib/default-mail";
+import { setDefaultMailBridgeForTests, startDefaultMail } from "~/lib/default-mail";
+import { openMailto } from "~/lib/write-to";
 import { applyFollowups, loadFollowups } from "~/lib/followups";
 import { applyReminders, loadReminders } from "~/lib/reminders";
 import { applyPins, loadPins } from "~/lib/pins";
@@ -101,6 +102,9 @@ export async function boot(): Promise<void> {
       },
       updatesBridge: setBridgeForTests,
       mailboxBridge: setMailboxBridgeForTests,
+      // plan 313: Default email app's stand-in for main, and an email link from another app as main hands it over
+      defaultMailBridge: setDefaultMailBridgeForTests,
+      openMailto,
       // the perf gate times the switch itself (no save, no font wait)
       setDesign: (design: DesignId) => {
         const settings = { ...getApp().settings!, design };

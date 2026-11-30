@@ -132,25 +132,28 @@ test("a link to an email Terno doesn't have says so, and nothing moves", async (
 
 /** Plan 313: the new message an email link opened, as the composer shows it. */
 async function showsNewMessage(o: { to: string[]; cc?: string[]; subject: string; body: string }) {
-  for (const a of o.to) await expect(page.getByTestId("compose-to")).toContainText(a);
-  for (const a of o.cc ?? []) await expect(page.getByTestId("compose-cc")).toContainText(a);
+  for (const a of o.to) await expect(page.getByTestId("compose-to-field")).toContainText(a);
+  for (const a of o.cc ?? []) await expect(page.getByTestId("compose-cc-field")).toContainText(a);
   await expect(page.getByTestId("compose-subject")).toHaveValue(o.subject);
-  await expect(page.getByTestId("compose-body")).toContainText(o.body);
+  await expect(page.getByTestId("compose-body")).toHaveText(o.body);
 }
 
 test("plan 313: an email link from another app opens a new message with what it says: a click (open-url) and a second launch", async () => {
   // the Default email app row isn't offered on a test's profile (a copy must never take the user's links), nor the question
   await page.getByTestId("open-settings").click();
+  await page.getByTestId("tab-general").click();
   await expect(page.getByTestId("general-tab")).toBeVisible();
   await expect(page.getByTestId("default-mail-row")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await app.evaluate(({ app: a }, url) => void a.emit("open-url", { preventDefault() {} }, url), "mailto:ana@smoke.test,bo@smoke.test?cc=cy@smoke.test&subject=Lunch%20on%20Friday&body=Are%20you%20free%3F%0D%0A%0D%0AAna");
-  await showsNewMessage({ to: ["ana@smoke.test", "bo@smoke.test"], cc: ["cy@smoke.test"], subject: "Lunch on Friday", body: "Are you free?" });
+  await showsNewMessage({ to: ["ana@smoke.test", "bo@smoke.test"], cc: ["cy@smoke.test"], subject: "Lunch on Friday", body: "Are you free?Ana" });
   // nobody touched it: the next link replaces it rather than leave a draft behind
   await secondLaunch(["mailto:dee@smoke.test?subject=Second"]);
   await showsNewMessage({ to: ["dee@smoke.test"], subject: "Second", body: "" });
-  await expect(page.getByTestId("compose-to")).not.toContainText("ana@smoke.test");
+  await expect(page.getByTestId("compose-to-field")).not.toContainText("ana@smoke.test");
+  // gone, not kept among the drafts (Codex code review)
+  await expect(page.getByTestId("strip-item").filter({ hasText: "Lunch on Friday" })).toHaveCount(0);
   // one Terno can't read says so
   await app.evaluate(({ app: a }) => void a.emit("open-url", { preventDefault() {} }, "mailto:a@smoke.test?subject=%E0%A4%A"));
   await expect(page.getByTestId("snack-message")).toContainText("Couldn’t read that email link");

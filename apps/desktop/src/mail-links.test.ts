@@ -55,7 +55,8 @@ describe("links reaching main (plan 201)", () => {
     app.emit("open-url", { preventDefault() {} }, "mailto:ana@x.example?subject=Hi");
     r.ready();
     expect(opened).toEqual(["mailto:ana@x.example"]);
-    r.argv(["terno", "--flag", "MAILTO:bo@x.example"]);
+    expect(r.argv(["terno", "--flag", "MAILTO:bo@x.example"])).toBe(true);
+    expect(r.argv(["terno", "--flag"])).toBe(false);
     // raw control characters aren't a mailto at all; a broken escape is one Terno says it couldn't read
     app.emit("open-url", { preventDefault() {} }, "mailto:a@x.example\nbcc:b@x.example");
     app.emit("open-url", { preventDefault() {} }, "mailto:a@x.example?subject=%E0%A4%A");
