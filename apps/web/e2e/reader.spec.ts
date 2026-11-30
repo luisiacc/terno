@@ -698,7 +698,8 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
     const yuki = { name: "Yuki", email: "yuki@acme.studio" };
     const one = (n: number, bodyHtml: string) => ({ accountId: account.id, providerMsgId: `tall-${n}`, providerThreadId: "tall-thread", rfcMessageId: `<tall-${n}@e2e.test>`, inReplyTo: null, references: [], from: yuki, replyTo: [], to: [{ name: "", email: account.email }], cc: [], bcc: [], subject: "Una larga de verdad", date: E2E_NOW - 1000 + n, snippet: "Hola", bodyText: null, bodyHtml, bodyState: "full" as const, listId: null, isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100 });
     // a simple mail's own dark ink (plan 158): themed in the reader, so themed in the full view too, never black left on the page
-    const tall = `<div>${Array.from({ length: 1400 }, (_, i) => `<p style="margin:0;height:20px;color:#111">Line ${i}</p>`).join("")}</div>`;
+    // plan 315 (Codex review): a sender's own !important scroller, which the full view's reflow must still open up
+    const tall = `<style>.boxed{max-height:40px!important;overflow:auto!important}</style><div class="boxed" id="boxed">${"Boxed line<br>".repeat(8)}</div><div>${Array.from({ length: 1400 }, (_, i) => `<p style="margin:0;height:20px;color:#111">Line ${i}</p>`).join("")}</div>`;
     const { touched } = await store.sync.ingest([one(1, "<p>Corta</p>"), one(2, tall)], { applyFilters: false, now: E2E_NOW, classifier: null });
     await selectThread(page, touched[0]!, 'subject:"Una larga de verdad"');
     await page.getByRole("button", { name: "Show full message", exact: true }).click();
@@ -709,6 +710,11 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
       return { p: getComputedStyle(d.querySelector("p")!).color, body: getComputedStyle(d.body).color };
     });
     expect(ink.p).toBe(ink.body);
+    const boxed = await scroller.locator("iframe").first().evaluate((f) => {
+      const el = (f as HTMLIFrameElement).contentDocument!.getElementById("boxed")!;
+      return { maxHeight: getComputedStyle(el).maxHeight, overflow: getComputedStyle(el).overflowY };
+    });
+    expect(boxed).toEqual({ maxHeight: "none", overflow: "visible" });
     await page.keyboard.press("Shift+E");
     await page.keyboard.press("Shift+P");
     await expect(scroller.locator("iframe")).toBeVisible();
@@ -798,6 +804,50 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
       await expect.poll(async () => (await reader()).inside).toBe(false);
       expect(await reader()).toEqual({ lines: 0, link: false, whole: false, inside: false });
       expect(await frame.evaluate((f) => (f as HTMLIFrameElement).contentDocument!.querySelectorAll("[data-terno-wrap-anywhere]").length)).toBe(0);
+    });
+  });
+
+  test("plan 315: a mail renders as its sender wrote it: its stylesheet and <body>, a phone layout's width query, Apple Mail's deep quotes, <pre>, and a layout wider than the frame scaled to fit", async ({ app: page, server }) => {
+    const store = server.backend.store;
+    const account = (await store.accounts.list())[0]!;
+    const one = (key: string, subject: string, bodyHtml: string) => ({ accountId: account.id, providerMsgId: key, providerThreadId: null, rfcMessageId: `<${key}@e2e.test>`, inReplyTo: null, references: [], from: { name: "Upstash", email: "news@upstash.test" }, replyTo: [], to: [{ name: "", email: account.email }], cc: [], bcc: [], subject, date: E2E_NOW, snippet: subject, bodyText: null, bodyHtml, bodyState: "full" as const, listId: null, isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: bodyHtml.length });
+    // a template's sheet in <head>: a code block's box, a hidden preview line, a column a width query stacks; <body>'s own page and font
+    const styled = `<html><head><style>.code{background:#fff4e5;padding:8px;font-family:monospace} .preview{display:none} .col{display:inline-block;width:45%} @media (max-width:4000px){.col{display:block!important;width:auto!important}} .scroll{max-height:40px;overflow:auto}</style></head><body bgcolor="#eef4ff" style="font-family:Georgia"><div class="preview">Hidden preview text</div><pre class="code">npm install @upstash/redis@latest</pre><div class="col">Left</div><div class="col">Right</div><div class="scroll">One<br>two<br>three<br>four<br>five</div><pre id="long">${"log-line-without-any-break ".repeat(2)}${"x".repeat(400)}</pre></body></html>`;
+    let quote = "<p id='deepest'>The oldest message, long enough to need its own line or two in any column: thanks for the invitation to the call.</p>";
+    for (let i = 0; i < 6; i++) quote = `<div>On Nov ${17 - i}, Ana wrote:</div><blockquote type="cite">${quote}</blockquote>`;
+    const thread = `<div>Confirmed.</div><div>${quote}</div><div>Sent from my phone</div>`;
+    const wide = `<table width="900" style="min-width:900px;background:#ffffff;color:#333333">${Array.from({ length: 30 }, (_, i) => `<tr><td>Line ${i}</td><td></td></tr>`).join("")}<tr><td>Order</td><td id="edge" align="right">Total $80.00</td></tr></table>`;
+    const { touched } = await store.sync.ingest([one("css-styled", "Una hoja de estilo", styled), one("css-thread", "Citas de Apple Mail", thread), one("css-wide", "Más ancho que el marco", wide)], { applyFilters: false, now: E2E_NOW, classifier: null });
+    const frame = page.locator("[data-testid=reader] iframe").first();
+
+    await scenario("its stylesheet and <body>: the code block's box, the hidden line, the width query's stacked columns, the page and font; <pre> wraps", async () => {
+      await selectThread(page, touched[0]!, 'subject:"Una hoja de estilo"');
+      await expect.poll(() => frame.evaluate((f) => { const d = (f as HTMLIFrameElement).contentDocument!; return !!d.querySelector(".code"); })).toBe(true);
+      expect(await frame.evaluate((f) => {
+        const d = (f as HTMLIFrameElement).contentDocument!;
+        const css = (sel: string) => getComputedStyle(d.querySelector(sel)!);
+        const flow = d.querySelector<HTMLElement>("[data-terno-flow]")!;
+        const pad = getComputedStyle(d.body);
+        const room = d.documentElement.clientWidth - Number.parseFloat(pad.paddingLeft) - Number.parseFloat(pad.paddingRight);
+        return { code: css(".code").backgroundColor, preview: d.querySelector<HTMLElement>(".preview")!.checkVisibility(), col: css(".col").display, page: css("[data-terno-body]").backgroundColor, font: css(".col").fontFamily, inside: flow.scrollWidth <= room + 0.5, sheets: d.querySelectorAll("[data-terno-flow] style").length, inHead: d.head.querySelectorAll("style").length, scroller: css(".scroll").overflowY };
+      })).toEqual({ code: "rgb(255, 244, 229)", preview: false, col: "block", page: "rgb(238, 244, 255)", font: "Georgia", inside: true, sheets: 0, inHead: 2, scroller: "clip" });
+    });
+    await scenario("Apple Mail's quotes, six deep, keep a column to read: the oldest message never narrows to a few letters", async () => {
+      await selectThread(page, touched[1]!, 'subject:"Citas de Apple Mail"');
+      await expect.poll(() => frame.evaluate((f) => { const d = (f as HTMLIFrameElement).contentDocument!; return !!d.getElementById("deepest"); })).toBe(true);
+      const widths = await frame.evaluate((f) => { const d = (f as HTMLIFrameElement).contentDocument!; return ({ deepest: d.getElementById("deepest")!.getBoundingClientRect().width, flow: d.querySelector("[data-terno-flow]")!.getBoundingClientRect().width }); });
+      expect(widths.deepest).toBeGreaterThan(widths.flow * 0.75);
+    });
+    await scenario("a layout wider than the frame is scaled to fit, its right edge on screen, never cut off", async () => {
+      await selectThread(page, touched[2]!, 'subject:"Más ancho que el marco"');
+      await expect.poll(() => frame.evaluate((f) => { const d = (f as HTMLIFrameElement).contentDocument!; return d.querySelector<HTMLElement>("[data-terno-flow]")!.style.zoom; })).not.toBe("");
+      const fit = await frame.evaluate((f) => { const d = (f as HTMLIFrameElement).contentDocument!; return ({ zoom: Number(d.querySelector<HTMLElement>("[data-terno-flow]")!.style.zoom), right: d.getElementById("edge")!.getBoundingClientRect().right, width: d.documentElement.clientWidth }); });
+      expect(fit.zoom).toBeLessThan(1);
+      expect(fit.zoom).toBeGreaterThanOrEqual(0.5);
+      expect(fit.right).toBeLessThanOrEqual(fit.width);
+      // its height is the scaled mail's, in the frame's pixels (Codex review: its unscaled extent left a gap below it)
+      const height = await frame.evaluate((f) => ({ frame: f.getBoundingClientRect().height, mail: (f as HTMLIFrameElement).contentDocument!.querySelector("[data-terno-flow]")!.getBoundingClientRect().height }));
+      expect(height.frame).toBeLessThan(height.mail + 60);
     });
   });
 
@@ -910,6 +960,11 @@ test.describe("plan 37: “Load content” for every remote image the frame woul
         ['<img src="//t.test/p.gif">', true, true],
         ['<div style="background:url(//t.test/a.png)">x</div>', true, true],
         ['<a href="//acme.test/">Acme</a>', false, true],
+        // plan 315 (Codex review): a quoted address with parentheses, a hex escape, and image-set()'s plain strings
+        ['<div style="background:url(&quot;https://x.test/a(1).png&quot;)">x</div>', true],
+        ['<div style="background:url(&quot;\\68ttps://x.test/a.png&quot;)">x</div>', true],
+        ['<div style="background-image:image-set(&quot;https://x.test/a.png&quot; 1x)">x</div>', true],
+        ['<div style="background-image:image-set(&quot;data:image/png;base64,AA&quot; 1x)">x</div>', false],
       ];
       const results = await page.evaluate((list) => list.map(([html, , rel]) => (window as unknown as Probe).__terno.hasRemoteContent(html, rel)), cases);
       expect(results).toEqual(cases.map(([, expected]) => expected));

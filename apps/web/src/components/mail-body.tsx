@@ -14,6 +14,8 @@ import { t } from "@terno/i18n";
 import { mailColors, useAppearance } from "~/lib/appearance";
 import { csp, fitMailWrap, forgetMailWrap, hasRemoteContent, mailDesign, QUIET_ATTR, WRAP_CSS } from "~/lib/mail";
 import { darkenMail, darkenPictures } from "~/lib/mail-dark";
+import { applyMailStyles, type MailStyles } from "~/lib/mail-css";
+import { exposeForTests } from "~/lib/render-probe";
 import { showOriginal, useMailOriginal } from "~/lib/mail-original";
 import { splitTextQuote } from "~/lib/quote";
 import { withoutTrailingQuote } from "~/lib/quote-html";
@@ -39,6 +41,17 @@ const WEB = import.meta.env.VITE_TARGET === "web";
  */
 const purify = DOMPurify(window);
 if (!WEB) purify.addHook("afterSanitizeAttributes", (node) => { if (node.nodeName === "IMG") node.setAttribute("crossorigin", "anonymous"); });
+
+/**
+ * A mail as the reader shows it: sanitized, its stylesheet's paint written onto its elements and its layout handed back
+ * for the frame's head (plan 315: never a <style> inside the mail).
+ */
+function readerHtml(html: string): MailStyles & { html: string } {
+  const body = purify.sanitize(html, { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"], RETURN_DOM: true }) as HTMLElement;
+  const styles = applyMailStyles(body);
+  return { ...styles, html: body.innerHTML };
+}
+exposeForTests({ readerHtml });
 
 
 /**
@@ -78,6 +91,37 @@ function plainAgain(event: Event): void {
   if (img?.nodeName === "IMG" && img.hasAttribute("crossorigin")) img.removeAttribute("crossorigin");
 }
 
+/** Plan 315: the elements a mail's sheet positions or crops (a selector list from `applyMailStyles`). */
+function watchedIn(body: HTMLElement, watched: string): HTMLElement[] {
+  if (!watched) return [];
+  try {
+    return [...body.querySelectorAll<HTMLElement>(watched)];
+  } catch {
+    return []; // (one selector the engine refuses refuses the list: none of them positions anything here then)
+  }
+}
+
+/** Plan 315: a picture whose height the frame took from its tag, while it isn't loaded. */
+const HELD_HEIGHT = "data-terno-held-height";
+/**
+ * Plan 315: a picture that didn't load (blocked until "Load content", refused, gone) keeps the height its tag gives it,
+ * as in any browser. The frame's `height:auto` (there so a picture scaled to fit keeps its shape) would otherwise let a
+ * mail's own `width:auto` stretch it into a blank square as wide as the mail, or wrap its description a letter a line.
+ */
+function holdHeight(img: HTMLImageElement): void {
+  const height = img.getAttribute("height")?.trim();
+  if (!height || !/^\d+(?:\.\d+)?$/.test(height) || img.style.height) return;
+  img.style.height = `${height}px`;
+  img.setAttribute(HELD_HEIGHT, "");
+}
+/** A picture's load or failure: one that loads after all (asked for again) gets its own shape back. */
+function pictureSettled(event: Event): void {
+  const img = event.target as HTMLImageElement | null;
+  if (img?.nodeName !== "IMG") return;
+  if (event.type === "error") holdHeight(img);
+  else if (img.hasAttribute(HELD_HEIGHT)) { img.style.removeProperty("height"); img.removeAttribute(HELD_HEIGHT); }
+}
+
 /**
  * Plan 295: what a loaded mail gets in a dark theme. "dark": a designed mail rewritten onto the theme's colors, and its
  * pictures read; "pictures": a themed mail (already on the dark page) has only its pictures read, so a dark logo never
@@ -107,9 +151,9 @@ function paint(root: HTMLElement, look: MailLook): void {
   root.dataset.mail = look.mail;
 }
 
-export interface HtmlBodyProps { /** plan 158: a search's words, marked in the loaded mail */ marks?: readonly MatchNeedle[]; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string }
+export interface HtmlBodyProps { /** plan 158: a search's words, marked in the loaded mail */ marks?: readonly MatchNeedle[]; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles }
 
-export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label }: HtmlBodyProps) {
+export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given }: HtmlBodyProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const loaded = useRef<{ markup: string; doc: Document; tabs: WeakMap<Node, string | null> } | null>(null);
   const hydrateRef = useRef(hydrate);
@@ -138,7 +182,10 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // re-rendered when the painted theme changes (the colors are literals inside the document)
   const themeKey = useAppearance((s) => s.themeKey);
   const mode = useAppearance((s) => s.mode);
-  const sanitized = useMemo(() => purify.sanitize(html, { WHOLE_DOCUMENT: false, FORBID_TAGS: ["style"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"] }), [html]);
+  const prepared = useMemo(() => readerHtml(html), [html]);
+  const sanitized = prepared.html;
+  // plan 315: the mail's kept layout (a full view's section gets the whole mail's: its own slice has no sheet)
+  const styles: MailStyles = given ?? prepared;
   // plan 158: a designed mail keeps its colors on paper; a simple one takes the theme's, its grey text marked quiet
   // (a section of the full-message view: its paper or theme is the caller's, from the whole mail; its quiet text still marked)
   const design = useMemo(() => mailDesign(sanitized), [sanitized]);
@@ -201,10 +248,12 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // (and no picture or gradient behind: a simple mail has none, and a darkened mail's full view would put the theme's ink on them)
   // (keyed on the root's data-mail, so "Always paper" shows it as written, without a rebuild)
   const themedStyle = `html[data-mail=themed] [data-terno-flow] *:not(:where(mark[data-reader-match])){color:inherit!important;background-color:transparent!important;background-image:none!important}html[data-mail=themed] [data-terno-flow] a,html[data-mail=themed] [data-terno-flow] a *{color:var(--m-link)!important}html[data-mail=themed] [data-terno-flow] [${QUIET_ATTR}]{color:var(--m-quiet)!important}`;
+  // plan 315: the mail's own layout in the head; a full view's section takes it without its !important, so the section's
+  // reflow always wins over it (Codex review: a sender's scroller came back inside the view that opens it)
   const doc = useMemo(
     () =>
-      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? themedStyle : markStyle + themedStyle}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:break-word;color-scheme:var(--m-scheme)}${WRAP_CSS}body{padding:var(--m-pad);${section ? "" : "max-height:20000px;overflow:clip;box-sizing:border-box;position:relative;contain:paint"}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto}a{color:var(--m-link)}table{max-width:100%}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style></head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
-    [built, section, sourceId, measured],
+      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? themedStyle : markStyle + themedStyle}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:break-word;color-scheme:var(--m-scheme)}${WRAP_CSS}body{padding:var(--m-pad);${section ? "" : "max-height:20000px;overflow:clip;box-sizing:border-box;position:relative;contain:paint"}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto;overflow-wrap:normal}a{color:var(--m-link)}table{max-width:100%}[data-terno-flow] blockquote[type=cite]{margin:0 0 0 .8ex;padding-left:1ex;border-left:1px solid color-mix(in srgb,currentColor 30%,transparent)}[data-terno-flow] pre{white-space:pre-wrap}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style>${styles.css ? `<style>${section ? styles.css.replace(/!\s*important/gi, "") : styles.css}</style>` : ""}</head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
+    [built, section, sourceId, measured, styles.css],
   );
   const source = useCallback((signal: AbortSignal) => new Promise<{ root: HTMLElement; tabs: WeakMap<Node, string | null> }>((resolve, reject) => {
     const frame = ref.current;
@@ -266,7 +315,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         }
         const tabStops = section ? [] : [...d.querySelectorAll<HTMLElement>("a[href], area[href], button, input, select, textarea, [tabindex]")].map((element) => ({ element, tab: element.getAttribute("tabindex") }));
         loaded.current = { markup: flow.dataset.ternoDocument!, doc: d, tabs: new WeakMap(tabStops.map(({ element, tab }) => [element, tab])) };
-        const styled = [...d.body.querySelectorAll<HTMLElement>(section ? "[style]:not(svg *)" : "[style]")];
+        // (and what the mail's sheet positions or crops: plan 315)
+        const styled = [...new Set([...d.body.querySelectorAll<HTMLElement>(section ? "[style]:not(svg *)" : "[style]"), ...watchedIn(d.body, styles.watched)])];
         const positioned = styled.filter((element) => ["absolute", "fixed"].includes(getComputedStyle(element).position));
         const cropped = styled.filter((element) => {
           const overflow = getComputedStyle(element).overflowY;
@@ -285,9 +335,11 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           if (!active || frame.contentDocument !== d || !flow.isConnected) return;
           if (!section) d.body.style.height = "auto";
           const padding = getComputedStyle(d.body);
-          // plan 314: at its words, unless that runs it past the frame (a full view's section always breaks anywhere)
-          if (!section) fitMailWrap(flow, d.documentElement.clientWidth - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight));
-          const content = Math.ceil(Math.max(Math.max(flow.getBoundingClientRect().height, flow.scrollHeight) + Number.parseFloat(padding.paddingTop) + Number.parseFloat(padding.paddingBottom), d.body.scrollHeight, positioned.reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)));
+          // (a mail scaled to fit, plan 315: its scroll extent is in its own, unscaled pixels; its box in the frame's)
+          // plan 314: at its words, unless that runs it past the frame; plan 315: one still wider is scaled to fit (a full
+          // view's section always breaks anywhere and flattens)
+          if (!section) fitMailWrap(flow, d.documentElement.clientWidth - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight), true);
+          const content = Math.ceil(Math.max(Math.max(flow.getBoundingClientRect().height, flow.scrollHeight * (Number(flow.style.zoom) || 1)) + Number.parseFloat(padding.paddingTop) + Number.parseFloat(padding.paddingBottom), d.body.scrollHeight, positioned.reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)));
           if (section && heightRef.current?.(content + mediaAllowance) === false) { setHeight(120); return; }
           if (!section) d.body.style.height = `${Math.min(MAX_HEIGHT, content)}px`;
           const clipped = !section && (content > MAX_HEIGHT || cropped.some((element) => element.scrollHeight > element.clientHeight));
@@ -319,11 +371,13 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           // a document's first height lands in the paint that shows it, so the mail appears whole
           if (!section && !sized) { sized = true; flushSync(() => { setHeight(h); setShown(true); }); } else setHeight(h);
         };
+        for (const img of d.images) if (img.complete && !img.naturalWidth && img.getAttribute("src")) holdHeight(img);
         measure();
         measureRef.current = measure;
-        // (a picture that loaded can change what runs past the frame: its wrap is chosen again)
-        const loadedMedia = () => { forgetMailWrap(flow); measure(); };
+        // (a picture that loaded, or failed, can change what runs past the frame: its wrap is chosen again)
+        const loadedMedia = (event: Event) => { pictureSettled(event); forgetMailWrap(flow); measure(); };
         d.addEventListener("load", loadedMedia, true);
+        d.addEventListener("error", loadedMedia, true);
         observer = new ResizeObserver(measure);
         observer.observe(d.documentElement);
         // a link in mail opens outside Terno; an address is a new draft to it, as the menu's New message to (plan 311)
@@ -392,6 +446,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           for (const type of ["wheel", "keydown", "pointerdown"]) d.removeEventListener(type, interacted, true);
           d.removeEventListener("pointerdown", chooseOpenThread, true);
           d.removeEventListener("load", loadedMedia, true);
+          d.removeEventListener("error", loadedMedia, true);
           d.removeEventListener("error", plainAgain, true);
           d.removeEventListener("click", onClick);
           d.removeEventListener("auxclick", onAuxClick);
@@ -490,7 +545,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
       }}>{t("reader.full.show")}</button>}
       {view?.active === lease && view.target && createPortal(
         <FullMessageBoundary onClose={() => view.close(lease)} key={opening}>
-          <FullMessage source={source} html={visibleHtml} messageId={messageId} accountId={accountId} attachments={attachments} remoteImages={remoteImages} appearance={paper ? "paper" : appearance} onClose={() => view.close(lease)} controls={<>{inlineControl}{remoteControl}</>} copyText={() => { if (copiedText === null) throw new Error("Message selection is not ready"); return copiedText; }} />
+          <FullMessage source={source} html={visibleHtml} styles={styles} messageId={messageId} accountId={accountId} attachments={attachments} remoteImages={remoteImages} appearance={paper ? "paper" : appearance} onClose={() => view.close(lease)} controls={<>{inlineControl}{remoteControl}</>} copyText={() => { if (copiedText === null) throw new Error("Message selection is not ready"); return copiedText; }} />
         </FullMessageBoundary>, view.target)}
     </div>
   );

@@ -10,7 +10,8 @@ import { localeTag, t } from "@terno/i18n";
 import { PRINT_INK as INK } from "@terno/ui/themes/print";
 import DOMPurify from "dompurify";
 import { formatBytes, fullDate } from "~/lib/format";
-import { csp, fitMailWrap, WRAP_CSS } from "~/lib/mail";
+import { csp, cssUrls, fitMailWrap, WRAP_CSS } from "~/lib/mail";
+import { applyMailStyles, MAIL_BODY_ATTR } from "~/lib/mail-css";
 import { splitTextQuote } from "~/lib/quote";
 import { stripTrailingQuote } from "~/lib/quote-html";
 import { exposeForTests, renderProbe } from "~/lib/render-probe";
@@ -96,7 +97,6 @@ function textToHtml(text: string): string {
 const REMOTE_URL = /^\s*https?:\/\//i;
 /** Attributes whose value the browser may fetch (links, which only navigate, are kept apart). */
 const URL_ATTRS = new Set(["src", "href", "xlink:href", "background", "poster", "srcset", "data", "action", "formaction", "lowsrc", "dynsrc", "ping", "codebase", "archive", "longdesc", "manifest", "icon"]);
-const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi;
 
 /** An image that won't print, as its description (if it has one). */
 function replaceWithAlt(img: Element) {
@@ -114,14 +114,14 @@ function replaceWithAlt(img: Element) {
  * never survive DOMPurify), plus everything that fetches by nature and has no
  * place on paper.
  */
-const PURIFY = { FORBID_TAGS: ["style", "link", "meta", "base", "video", "audio", "source", "track", "object", "embed", "iframe", "frame", "frameset", "portal"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"] };
+const PURIFY = { FORBID_TAGS: ["link", "meta", "base", "video", "audio", "source", "track", "object", "embed", "iframe", "frame", "frameset", "portal"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"] };
 
 /** May this URL load in a message? data: always, the web only where the message may load remote content, nothing else (relative, protocol-relative, cid:, other schemes). */
 const loads = (url: string, allowRemote: boolean) => /^\s*data:/i.test(url) || (allowRemote && REMOTE_URL.test(url));
 
 /** CSS with every url() that may not load replaced by none (fragment references stay: they point inside the page); image-set() can name images without url(): it goes. */
 function cleanCss(css: string, allowRemote: boolean): string {
-  return css.replace(CSS_URL, (whole, _q: string, url: string) => (url.trim().startsWith("#") || loads(url, allowRemote) ? whole : "none")).replace(/(?:-webkit-)?image-set\([^)]*\)?/gi, "none");
+  return cssUrls(css, (url) => (url.startsWith("#") || loads(url, allowRemote) ? null : "none")).css.replace(/(?:-webkit-)?image-set\([^)]*\)?/gi, "none");
 }
 
 /**
@@ -131,7 +131,7 @@ function cleanCss(css: string, allowRemote: boolean): string {
  * its description. A CSS escape could spell url() in disguise: such a style
  * goes whole.
  */
-function stripResources(root: DocumentFragment, allowRemote: boolean) {
+function stripResources(root: ParentNode, allowRemote: boolean) {
   // querySelectorAll is static: replacing an image doesn't disturb the loop
   for (const el of root.querySelectorAll("*")) {
     const tag = el.tagName.toLowerCase();
@@ -159,14 +159,17 @@ function stripResources(root: DocumentFragment, allowRemote: boolean) {
   }
 }
 
-/** One HTML body, safe and print-ready: remote resources only where allowed, cid: images as their alt text, lazy loading off. */
-function htmlBody(html: string, allowRemote: boolean, hideQuoted: boolean): string {
-  const frag = DOMPurify.sanitize(html, { ...PURIFY, RETURN_DOM_FRAGMENT: true });
-  if (hideQuoted) stripTrailingQuote(frag);
-  stripResources(frag, allowRemote);
-  const box = frag.ownerDocument!.createElement("div");
-  box.append(frag);
-  return box.innerHTML;
+/**
+ * One HTML body, safe and print-ready: remote resources only where allowed, cid: images as their alt text, lazy loading
+ * off. Plan 315: its stylesheet as the reader applies it, its layout scoped to this message (`scope`) for the head.
+ */
+function htmlBody(html: string, allowRemote: boolean, hideQuoted: boolean, scope: string): { html: string; css: string } {
+  const body = DOMPurify.sanitize(html, { ...PURIFY, FORCE_BODY: true, RETURN_DOM: true }) as HTMLElement;
+  // (no width queries: the preview frame and the printed page aren't one width, and both must show the same layout)
+  const { css } = applyMailStyles(body, scope, { widths: false });
+  if (hideQuoted) stripTrailingQuote(body);
+  stripResources(body, allowRemote);
+  return { html: body.innerHTML, css };
 }
 
 function textBody(text: string, hideQuoted: boolean): string {
@@ -177,14 +180,16 @@ function textBody(text: string, hideQuoted: boolean): string {
 
 const person = (a: Address) => (a.name && a.name !== a.email ? `${esc(a.name)} <span class="addr">&lt;${esc(a.email)}&gt;</span>` : esc(a.email));
 
-function messageHtml(m: PrintMessage, o: PrintOptions): string {
+function messageHtml(m: PrintMessage, o: PrintOptions, scope: string): { html: string; css: string } {
   const hide = o.quoted === "hide";
-  const body = m.bodyHtml ? `<div class="body-html"${m.allowRemote ? " data-remote" : ""}>${htmlBody(m.bodyHtml, m.allowRemote, hide)}</div>` : m.bodyText !== null ? textBody(m.bodyText, hide) : `<p class="missing">${esc(t("print.doc.notDownloaded"))}</p>`;
-  if (o.content === "body") return `<article class="msg">${body}</article>`;
+  const rich = m.bodyHtml ? htmlBody(m.bodyHtml, m.allowRemote, hide, scope) : null;
+  const css = rich?.css ?? "";
+  const body = rich ? `<div class="body-html"${m.allowRemote ? " data-remote" : ""}>${rich.html}</div>` : m.bodyText !== null ? textBody(m.bodyText, hide) : `<p class="missing">${esc(t("print.doc.notDownloaded"))}</p>`;
+  if (o.content === "body") return { html: `<article class="msg">${body}</article>`, css };
   const line = (label: string, list: Address[]) => (list.length ? `<div class="line"><span class="k">${esc(label)}</span> ${list.map(person).join(", ")}</div>` : "");
   const head = `<header class="head"><div class="from"><span class="name">${esc(m.from.name || m.from.email)}</span>${m.from.name && m.from.name !== m.from.email ? `<span class="addr">${esc(m.from.email)}</span>` : ""}<span class="date">${esc(fullDate(m.date))}</span></div>${line(t("print.doc.to"), m.to)}${line(t("print.doc.cc"), m.cc)}</header>`;
   const atts = m.attachments.length ? `<div class="atts"><span class="k">${esc(t("print.doc.attachments"))}</span> ${m.attachments.map((a) => `<span class="att">${esc(a.filename)} <span class="size">${esc(formatBytes(a.size))}</span></span>`).join("")}</div>` : "";
-  return `<article class="msg">${head}${body}${atts}</article>`;
+  return { html: `<article class="msg">${head}${body}${atts}</article>`, css };
 }
 
 const FONT = `-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", Roboto, "Noto Sans", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK SC", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"`;
@@ -244,8 +249,11 @@ export function buildPrintDocument(input: { subject: string; messages: PrintMess
   const subject = input.subject.trim() || t("common.noSubject");
   const headers = options.content === "headers";
   const remote = input.messages.some((m) => m.allowRemote && m.bodyHtml);
-  const body = (headers ? `<h1 class="subject">${esc(subject)}</h1>` : "") + input.messages.map((m) => messageHtml(m, options)).join("");
-  return `<!doctype html><html lang="${localeTag()}" data-print-doc data-paper="${options.paper}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(remote)}"><title>${esc(subject)}</title><style>${css(options.paper)}</style></head><body class="${headers ? "with-headers" : "body-only"}"><main class="doc">${body}</main></body></html>`;
+  // (each message's sheet scoped to it: one sender's rules never reach another message)
+  const messages = input.messages.map((m, i) => messageHtml(m, options, `m${i}`));
+  const body = (headers ? `<h1 class="subject">${esc(subject)}</h1>` : "") + messages.map((m) => m.html).join("");
+  const sheets = messages.map((m) => m.css).filter(Boolean).join("\n");
+  return `<!doctype html><html lang="${localeTag()}" data-print-doc data-paper="${options.paper}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(remote)}"><title>${esc(subject)}</title><style>${css(options.paper)}</style>${sheets ? `<style>${sheets}</style>` : ""}</head><body class="${headers ? "with-headers" : "body-only"}"><main class="doc">${body}</main></body></html>`;
 }
 
 /**
@@ -273,7 +281,9 @@ export function fitPrintDocument(doc: Document): void {
     fitMailWrap(body, room);
     if (body.scrollWidth <= room + 0.5) continue;
     const left = body.getBoundingClientRect().left;
-    for (const child of body.children as HTMLCollectionOf<HTMLElement>) {
+    // (the mail's own blocks: plan 315 wraps them, with what its <body> said, in one element)
+    const blocks = body.querySelector<HTMLElement>(`:scope > [${MAIL_BODY_ATTR}]`) ?? body;
+    for (const child of blocks.children as HTMLCollectionOf<HTMLElement>) {
       const box = child.getBoundingClientRect();
       const need = box.left - left + Math.max(box.width, child.scrollWidth);
       if (need > room + 0.5) zoomTo(child, room, need);
@@ -329,7 +339,7 @@ export function remoteUrls(doc: Document): string[] {
     for (const { name, value } of el.attributes) {
       const n = name.toLowerCase();
       if (URL_ATTRS.has(n) && !(link && (n === "href" || n === "xlink:href"))) add(value);
-      for (const m of value.matchAll(CSS_URL)) add(m[2]!);
+      if (/url\(/i.test(value)) for (const url of cssUrls(value).urls) add(url);
     }
   }
   return [...urls];

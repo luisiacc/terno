@@ -13,7 +13,52 @@ export function csp(allowRemote: boolean): string {
 
 /** Attributes that fetch an image (an <a>/<area> href only navigates). */
 const IMAGE_ATTRS = ["src", "background", "poster", "lowsrc", "dynsrc", "href", "xlink:href"];
-const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi;
+
+/**
+ * Every `url(…)` in CSS text as the browser reads it: a quoted one runs to its closing quote (parentheses and all), an
+ * unquoted one to its `)`. `replace` gets each URL and says what stands in for the whole `url(…)` (null: it stays).
+ */
+export function cssUrls(css: string, replace?: (url: string) => string | null): { urls: string[]; css: string } {
+  const urls: string[] = [];
+  let out = "", from = 0;
+  for (let at = nextUrl(css, 0); at >= 0; at = nextUrl(css, from)) {
+    let i = at + 4;
+    while (/\s/.test(css[i] ?? "")) i++;
+    let url = "";
+    const q = css[i];
+    if (q === '"' || q === "'") {
+      for (i++; i < css.length && css[i] !== q; i++) {
+        if (css[i] === "\\") { const [ch, next] = unescapeAt(css, i); url += ch; i = next - 1; } else url += css[i];
+      }
+      i++;
+      while (i < css.length && css[i] !== ")") i++;
+    } else {
+      for (; i < css.length && css[i] !== ")"; i++) {
+        if (css[i] === "\\") { const [ch, next] = unescapeAt(css, i); url += ch; i = next - 1; } else url += css[i];
+      }
+    }
+    const end = Math.min(i + 1, css.length);
+    urls.push(url.trim());
+    const instead = replace?.(url.trim()) ?? null;
+    out += css.slice(from, at) + (instead ?? css.slice(at, end));
+    from = end;
+  }
+  return { urls, css: out + css.slice(from) };
+}
+/** A CSS escape at `at` (a backslash): its character, and where the text goes on ("\\68 " is "h", as the browser reads it). */
+function unescapeAt(css: string, at: number): [string, number] {
+  const hex = /^[0-9a-f]{1,6}/i.exec(css.slice(at + 1, at + 7));
+  if (!hex) return [css[at + 1] ?? "", at + 2];
+  const code = Number.parseInt(hex[0], 16);
+  let next = at + 1 + hex[0].length;
+  if (/\s/.test(css[next] ?? "")) next++;
+  return [code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd", next];
+}
+const URL_START = /url\(/gi;
+const nextUrl = (css: string, from: number) => {
+  URL_START.lastIndex = from;
+  return URL_START.exec(css)?.index ?? -1;
+};
 
 /**
  * Would the mail load something from the web once allowed (so the reader
@@ -33,7 +78,9 @@ export function hasRemoteContent(html: string, protocolRelative = false): boolea
     for (const { name, value } of el.attributes) {
       const n = name.toLowerCase();
       if (IMAGE_ATTRS.includes(n) && !(link && n.endsWith("href")) && remote.test(value)) return true;
-      if (value.includes("url(")) for (const m of value.matchAll(CSS_URL)) if (remote.test(m[2]!)) return true;
+      if (/url\(/i.test(value) && cssUrls(value).urls.some((url) => remote.test(url))) return true;
+      // (image-set() takes a picture's address as a plain string too: Codex review)
+      if (/image-set\(/i.test(value)) for (const set of value.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of set[1]!.matchAll(/(["'])(.*?)\1/g)) if (remote.test(q[2]!)) return true;
     }
   }
   return false;
@@ -125,22 +172,30 @@ export function mailDesign(cleanHtml: string): { designed: boolean; html: string
 export const WRAP_ANYWHERE_ATTR = "data-terno-wrap-anywhere";
 export const WRAP_CSS = `[${WRAP_ANYWHERE_ATTR}]{overflow-wrap:anywhere}`;
 
-const wrapped = new WeakMap<HTMLElement, { room: number; words: number; on: HTMLElement[] }>();
+/** Plan 315: the smallest a mail is scaled to fit its frame (print's floor too); past it, its right edge is cut. */
+export const MIN_FIT_ZOOM = 0.5;
+
+const wrapped = new WeakMap<HTMLElement, { room: number; words: number; on: HTMLElement[]; zoom: number }>();
 /** Forgets the choice for `root`, for content that changed at the same width (a picture that loaded). */
 export function forgetMailWrap(root: HTMLElement): void {
-  wrapped.delete(root);
+  // (stale, not gone: what it put on the mail is still taken off before the mail is measured again)
+  const state = wrapped.get(root);
+  if (state) state.room = -1;
 }
 /**
- * Chooses how the mail in `root` wraps in `room` px. A mail that fits costs one read of its width; one that runs over
- * costs a layout more, once per width when breaking inside words brought something in, else whenever its width changes.
+ * Chooses how the mail in `root` wraps in `room` px, and with `zoom`, scales one still wider down to it (plan 315: a
+ * frame never scrolls inside, and a cut-off edge hides what's there). A mail that fits costs one read of its width; one
+ * that runs over costs a layout or two more, once per width when something was done about it, else when its width changes.
  */
-export function fitMailWrap(root: HTMLElement, room: number): void {
+export function fitMailWrap(root: HTMLElement, room: number, zoom = false): void {
   const last = wrapped.get(root);
-  if (last?.room === room && last.on.length) return;
+  if (last?.room === room && (last.on.length || last.zoom !== 1)) return;
   for (const el of last?.on ?? []) el.removeAttribute(WRAP_ANYWHERE_ATTR);
+  if (last && last.zoom !== 1) root.style.removeProperty("zoom");
   const words = root.scrollWidth;
   const on: HTMLElement[] = [];
-  wrapped.set(root, { room, words, on });
+  const state = { room, words, on, zoom: 1 };
+  wrapped.set(root, state);
   // (in, or found no narrower by breaking inside words at this room before)
   if (words <= room + 0.5 || (last?.room === room && last.words === words)) return;
   const edge = root.getBoundingClientRect().left + room + 0.5;
@@ -153,6 +208,11 @@ export function fitMailWrap(root: HTMLElement, room: number): void {
   for (const el of tried) el.setAttribute(WRAP_ANYWHERE_ATTR, "");
   const after = tried.map(width);
   tried.forEach((el, i) => { if (after[i]! < before[i]! - 0.5) on.push(el); else el.removeAttribute(WRAP_ANYWHERE_ATTR); });
+  if (!zoom) return;
+  const still = root.scrollWidth;
+  if (still <= room + 0.5) return;
+  state.zoom = Math.max(MIN_FIT_ZOOM, Math.floor((room / still) * 1000) / 1000);
+  root.style.zoom = String(state.zoom);
 }
 
 exposeForTests({ mailDesign, hasRemoteContent });
