@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchExcerpt, matchFocus, matchParts, rowExplains, rowMatchOf } from "./match";
+import { matchExcerpt, matchFocus, matchParts, phraseFinder, rowExplains, rowMatchOf } from "./match";
 
 const hits = (text: string, needles: Parameters<typeof matchParts>[1]) => matchParts(text, needles)?.filter((p) => p.hit).map((p) => p.text) ?? [];
 
@@ -98,5 +98,41 @@ describe("matchFocus", () => {
   it("leaves alone a line whose match already shows, or that has none", () => {
     expect(matchFocus("Falta el pago", body("pago "), 12)).toBe("Falta el pago");
     expect(matchFocus("Una línea bastante larga sin nada", body("pago "), 12)).toBe("Una línea bastante larga sin nada");
+  });
+});
+
+describe("phraseFinder (plan 317)", () => {
+  const found = (phrase: string, text: string) => phraseFinder(phrase)?.(text)?.filter((p) => p.hit).map((p) => p.text) ?? [];
+
+  it("finds a phrase anywhere in a word, whatever its case or accents", () => {
+    expect(found("puncture", "Free Acupuncture CEUs")).toEqual(["puncture"]);
+    expect(found("ceu", "2 CA and 2 NCBAHM CEUs")).toEqual(["CEU"]);
+    expect(found("cafe", "Un Café, otro CAFÉ")).toEqual(["Café", "CAFÉ"]);
+    expect(found("CAFÉ", "un cafe")).toEqual(["cafe"]);
+  });
+
+  it("reads punctuation as written and a run of spaces as any whitespace", () => {
+    expect(found("$425", "a $425 value")).toEqual(["$425"]);
+    expect(found("12/3/26", "Expires 12/3/26 at 11:59 PM")).toEqual(["12/3/26"]);
+    expect(found("(a", "(a $425 value)")).toEqual(["(a"]);
+    expect(found("black  friday", "Black\u00a0Friday and black\nfriday")).toEqual(["Black\u00a0Friday", "black\nfriday"]);
+  });
+
+  it("keeps the text whole around its matches, offsets in the text's own characters", () => {
+    // İ folds to two characters: a match on its first takes the whole letter
+    expect(phraseFinder("i")!("İzmir")).toEqual([
+      { text: "İ", hit: true },
+      { text: "zm", hit: false },
+      { text: "i", hit: true },
+      { text: "r", hit: false },
+    ]);
+    expect(phraseFinder("é")!("cafe\u0301")!.map((p) => p.text).join("")).toBe("café");
+  });
+
+  it("has nothing to find for an empty phrase, and nothing in a text without it", () => {
+    expect(phraseFinder("   ")).toBeNull();
+    expect(phraseFinder("")).toBeNull();
+    expect(phraseFinder("longer than the text")!("short")).toBeNull();
+    expect(phraseFinder("x")!("")).toBeNull();
   });
 });

@@ -86,7 +86,36 @@ function ranges(text: string, needles: readonly MatchNeedle[]): [number, number]
 export function matchParts(text: string, needles: readonly MatchNeedle[]): MatchPart[] | null {
   if (!needles.length) return null;
   const nfc = text.normalize("NFC");
-  const found = ranges(nfc, needles);
+  return partsAt(nfc, ranges(nfc, needles));
+}
+
+const SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * Plan 317: a find bar's phrase, as Ctrl+F reads one: anywhere in a word, folded as search folds (case, accents), a run
+ * of spaces in it matching any run of whitespace. Compiled once per phrase; null for one with nothing to find.
+ */
+export function phraseFinder(phrase: string): ((text: string) => MatchPart[] | null) | null {
+  const wanted = foldedWithOffsets(phrase.normalize("NFC")).folded.trim();
+  if (!wanted) return null;
+  const pattern = new RegExp(wanted.replace(SPECIAL, "\\$&").replace(/\s+/g, "\\s+"), "gu");
+  return (text) => {
+    const nfc = text.normalize("NFC");
+    const { folded, at } = foldedWithOffsets(nfc);
+    const found: [number, number][] = [];
+    for (const m of folded.matchAll(pattern)) {
+      const start = at[m.index]!;
+      // the end of a match inside one character's expansion (ß is "ss") takes the whole character
+      let end = m.index + m[0].length;
+      while (end < folded.length && at[end] === at[end - 1]) end++;
+      if (at[end]! > start) found.push([start, at[end]!]);
+    }
+    return partsAt(nfc, found);
+  };
+}
+
+/** A text cut at the given ranges (in order, not overlapping); null when there are none. */
+function partsAt(nfc: string, found: readonly [number, number][]): MatchPart[] | null {
   if (!found.length) return null;
   const parts: MatchPart[] = [];
   let at = 0;
