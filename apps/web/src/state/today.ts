@@ -135,8 +135,12 @@ interface TodayState {
   /** the conversation opened from the digest page: its Back returns there, and only it shows one (plan 161) */
   fromDigest: number | null;
   pick: DigestPick | null;
-  /** owner's decisions (2): newsletters the reader sent to Trash or Spam on the way back, so their row says so, not "Archived" */
-  movedTo: ReadonlyMap<number, "trash" | "spam">;
+  /**
+   * Plan 312: newsletters the reader took away (Archive, Trash, Spam) on its way back to the digest: their rows leave the
+   * page, as its own Archive's do, while they're out of the Inbox (an Undo from anywhere, or an action that failed, and
+   * they're back)
+   */
+  takenAway: ReadonlySet<number>;
   /**
    * Plan 166: senders just said not to be newsletters (address keys), left out of every view of the digest at once, before
    * the backend's read agrees (and whatever an older read brings), until their Undo.
@@ -154,7 +158,7 @@ function storedComingUp(): boolean {
   }
 }
 
-export const useToday = create<TodayState>(() => ({ rows: [], counts: { missed: 0, today: 0, waiting: 0, overdue: 0 }, comingUp: 0, moments: [], answered: false, answeredDay: null, comingUpOpen: storedComingUp(), laterPick: null, laterMenu: null, menuRow: null, digest: null, fromDigest: null, pick: null, movedTo: new Map(), notNewsletters: new Set() }));
+export const useToday = create<TodayState>(() => ({ rows: [], counts: { missed: 0, today: 0, waiting: 0, overdue: 0 }, comingUp: 0, moments: [], answered: false, answeredDay: null, comingUpOpen: storedComingUp(), laterPick: null, laterMenu: null, menuRow: null, digest: null, fromDigest: null, pick: null, takenAway: new Set(), notNewsletters: new Set() }));
 
 /**
  * Plan 210 (iteration 2): which row the feed has open, and the one a conversation was put away from (Esc, the reader's
@@ -393,30 +397,24 @@ export function backToDigest(glide?: (update: () => void) => void): boolean {
 
 /**
  * Plan 145, owner's decisions (2): Archive, Trash or Spam on the newsletter the digest opened goes back to the page, not
- * on to Today's first conversation: its row is shown archived at once (the page's read and the list's refresh confirm
- * it), and the way back restores where the page was and focus on that row. False when the reader holds anything else.
+ * on to Today's first conversation, and the way back restores where the page was. Plan 312 (the owner): its row leaves
+ * the page at once, as the page's own Archive takes its rows (it was shown muted, "Archived", and could only be looked
+ * at), and the keys go to the row that took its place. False when the reader holds anything else.
  */
-export function leaveToDigest(targets: readonly number[], action: "archive" | "trash" | "spam"): boolean {
+export function leaveToDigest(targets: readonly number[]): boolean {
   const back = useToday.getState().fromDigest;
   const s = getApp();
   if (back === null || !s.today || s.selectedId !== back || !targets.includes(back)) return false;
-  useToday.setState(({ digest, movedTo }) => {
-    const moved = new Map(movedTo);
-    if (action === "archive") moved.delete(back);
-    else moved.set(back, action);
-    return { movedTo: moved, digest: digest && { ...digest, liveIds: digest.liveIds.filter((id) => id !== back), readIds: digest.readIds?.filter((id) => id !== back) } };
-  });
+  useToday.setState(({ digest, takenAway }) => ({
+    takenAway: new Set([...takenAway, back]),
+    digest: digest && { ...digest, liveIds: digest.liveIds.filter((id) => id !== back), readIds: digest.readIds?.filter((id) => id !== back) },
+  }));
   return backToDigest();
 }
 
-/** Its Undo, exact: the newsletter open again from the digest, with its way back, the row it came from, and what that row said before. */
-export function reopenFromDigest(threadId: number, was?: "trash" | "spam"): void {
-  useToday.setState(({ pick, movedTo }) => {
-    const moved = new Map(movedTo);
-    if (was) moved.set(threadId, was);
-    else moved.delete(threadId);
-    return { fromDigest: threadId, pick: pick && { ...pick, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]) }, movedTo: moved };
-  });
+/** Its Undo, exact: the newsletter open again from the digest (back in the Inbox, its row is back), with its way back and the row it came from. */
+export function reopenFromDigest(threadId: number): void {
+  useToday.setState(({ pick }) => ({ fromDigest: threadId, pick: pick && { ...pick, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]) } }));
   setApp({ selectedId: threadId });
 }
 
@@ -461,7 +459,7 @@ const inInbox = (digest: DigestRow): number => digest.liveIds.length + (digest.r
 
 /** What the digest's row says, and the header's way to it (plan 161). */
 export const digestLabel = (digest: DigestRow): string =>
-  digest.state === "pending" ? t("today.digest.preparing") : digest.state === "failed" ? t("today.digest.failedShort") : digest.automated ? t("today.digest.automatedRow", { count: digest.liveIds.length }) : inInbox(digest) ? t("today.digest.row", { count: inInbox(digest) }) : t("today.digest.archivedRow", { count: Math.max(0, digest.items.length - (digest.readIds?.length ?? 0)) });
+  digest.state === "pending" ? t("today.digest.preparing") : digest.state === "failed" ? t("today.digest.failedShort") : digest.automated ? t("today.digest.automatedRow", { count: inInbox(digest) }) : inInbox(digest) ? t("today.digest.row", { count: inInbox(digest) }) : t("today.digest.archivedRow", { count: Math.max(0, digest.items.length - (digest.readIds?.length ?? 0)) });
 
 /** A promise in Coming up or Missed names a day (only dated ones are placed there), whatever an older backend said of it. */
 const dayKnown = (why: TodayWhy, kind: TodayGroupKind): TodayWhy => (why.promise && why.promise.dated === undefined && (kind === "comingUp" || kind === "ahead" || why.missed) ? { ...why, promise: { ...why.promise, dated: true } } : why);

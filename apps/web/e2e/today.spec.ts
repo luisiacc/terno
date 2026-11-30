@@ -486,6 +486,38 @@ test.describe("What matters and its digest (plan 145)", () => {
     await expect(page.locator(BESIDE)).toHaveCount(0);
   });
 
+  test("plan 312: the last automated message archived from the reader leaves the page and What matters' row at once; Undo brings both back", async ({ app: page, server }) => {
+    const { db } = await withMail(server);
+    // the owner's case: one automated message left, and nothing else in the Inbox
+    const others = db.all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 AND subject <> 'Stratechery weekly'").map((r) => r.id);
+    await server.backend.store.threads.act({ threadIds: others, action: "archive", signal: null, now: E2E_NOW });
+    await settingUp(page, server, { ai: { provider: "fake", model: "demo" } });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("nav-today").click();
+    await expect(await digestRow(page)).toContainText("1 automated message");
+    await (await digestRow(page)).click();
+    await expect(page.getByTestId("digest-title")).toHaveText("Automated mail");
+    await page.getByTestId("digest-item").getByTestId("digest-open").click();
+    await expect(page.getByTestId("reader-subject")).toHaveText("Stratechery weekly");
+    // opened, so read: still counted, still listed
+    await expect(page.locator(BESIDE).getByTestId("digest-item")).toHaveCount(1);
+    await page.keyboard.press("e");
+    // nothing left: clear skies, the keys on its title; no row says "0 automated messages"
+    await expect(page.locator("[data-testid=digest-page][data-empty]")).toContainText("Clear skies.");
+    await expect(page.getByTestId("digest-clear-title")).toBeFocused();
+    await expect(page.getByTestId("digest-item")).toHaveCount(0);
+    await expect(page.locator(DIGEST)).toHaveCount(0);
+    await expect(page.locator(FEED)).not.toContainText("automated message");
+    // its Undo: the message open again from the list beside, and What matters' row back
+    await page.getByTestId("snack-action").click();
+    await expect(page.getByTestId("reader-subject")).toHaveText("Stratechery weekly");
+    await expect(page.locator(BESIDE).getByTestId("digest-item")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("digest-item")).toHaveAttribute("data-state", "opened");
+    await expect(page.getByTestId("digest-item").getByTestId("digest-open")).toBeFocused();
+    await expect(await digestRow(page)).toContainText("1 automated message");
+  });
+
   test("owner's decisions (2): Archive, e, Trash and Spam on a newsletter opened from the digest go back to it, where it was, with Undo", async ({ app: page, server }) => {
     const { db } = await withMail(server);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, today: { digest: true, prepareAt: "00:00" } });
@@ -500,10 +532,10 @@ test.describe("What matters and its digest (plan 145)", () => {
     const item = page.getByTestId("digest-item").filter({ hasText: "Stratechery" });
     const where = () => db.get<{ in_inbox: number; in_trash: number; in_spam: number }>("SELECT in_inbox, in_trash, in_spam FROM threads WHERE subject = ?", "Stratechery weekly")!;
     const ways = [
-      { how: "the toolbar's Archive", run: () => page.getByTestId("action-archive").click(), said: /^Archived/, row: "Archived", gone: { in_inbox: 0 } },
-      { how: "e", run: () => page.keyboard.press("e"), said: /^Archived/, row: "Archived", gone: { in_inbox: 0 } },
-      { how: "Trash", run: () => page.getByTestId("action-trash").click(), said: /^Moved to Trash/, row: "Moved to Trash", gone: { in_trash: 1 } },
-      { how: "Spam", run: () => page.getByTestId("action-spam").click(), said: /as spam/, row: "Marked as spam", gone: { in_spam: 1 } },
+      { how: "the toolbar's Archive", run: () => page.getByTestId("action-archive").click(), said: /^Archived/, gone: { in_inbox: 0 } },
+      { how: "e", run: () => page.keyboard.press("e"), said: /^Archived/, gone: { in_inbox: 0 } },
+      { how: "Trash", run: () => page.getByTestId("action-trash").click(), said: /^Moved to Trash/, gone: { in_trash: 1 } },
+      { how: "Spam", run: () => page.getByTestId("action-spam").click(), said: /as spam/, gone: { in_spam: 1 } },
     ];
     for (const way of ways) {
       await scenario(`${way.how}: back on the digest, scrolled where it was, on the row it came from, and Undo opens it again`, async () => {
@@ -519,13 +551,14 @@ test.describe("What matters and its digest (plan 145)", () => {
         // not on to Today's first conversation: the digest, as it was left
         await expect(page.getByTestId("digest-page")).toBeVisible();
         await expect(page.getByTestId("reader-subject")).toHaveCount(0);
-        await expect(item.getByTestId("digest-open")).toBeFocused();
+        // plan 312 (the owner): its row leaves the page, as the page's own Archive takes them; the keys on the row in its place
+        // (the one above, when it was the last)
+        await expect(item).toHaveCount(0);
+        await expect(page.locator("[data-digest-open]:focus")).toHaveCount(1);
         // plan 162 (after ai162-r02): the page keeps its place as the newsletter opens, once the row's focus has cleared the
-        // foot bar (scroll-padding-bottom), so where it was is held within that nudge
-        expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - top)).toBeLessThanOrEqual(12);
-        // the row says what happened to it, and the snack has the usual Undo
-        await expect(item).toHaveAttribute("data-state", "archived");
-        await expect(item.getByTestId("digest-state")).toHaveText(way.row);
+        // foot bar (scroll-padding-bottom), so where it was is held within that nudge (less the row that left)
+        expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - top)).toBeLessThanOrEqual(60);
+        // the snack has the usual Undo
         await expect(page.getByTestId("snack")).toContainText(way.said);
         await expect.poll(where).toMatchObject(way.gone);
         await page.getByTestId("snack-action").click();

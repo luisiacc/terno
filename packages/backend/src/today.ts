@@ -1048,7 +1048,11 @@ export class TodayService {
       // plan 211: filtered at read too (a list scanned before a switch moved shows none of that account for a moment)
       const items = await this.local(await allowed(this.automated?.candidates.items ?? []), (i) => i.threadId);
       if (!items.length) return null;
-      return { day, state: "ready", items: newestFirst(items), automated: true, ...(await this.states(items)) };
+      // plan 312: a list scanned before its last one left the Inbox (it's fresh for a while) has nothing left to review either:
+      // no row ("0 automated messages" stayed until the next scan) and clear skies on the page (plan 286)
+      const states = await this.states(items);
+      if (!states.liveIds.length && !states.readIds.length) return null;
+      return { day, state: "ready", items: newestFirst(items), automated: true, ...states };
     }
     const row = await store.today.digest.get(day);
     const shown = row && (row.state !== "pending" || row.items.length) ? row : await store.today.digest.latest(day);

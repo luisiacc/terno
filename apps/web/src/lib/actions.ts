@@ -260,8 +260,6 @@ interface SelectionBefore {
   byApp: boolean;
   /** the open row was the newsletter the digest opened (plan 145): an action that went back to the digest is undone by opening it from there again */
   fromDigest: boolean;
-  /** what the digest's row said it went to before (Trash, Spam): Undo says it again (Codex review) */
-  movedTo: "trash" | "spam" | undefined;
   /** the selection the action left, as written: any choice since (even back to the same row, or a check taken off again) is newer */
   revision: number;
   leftChecked: AppState["checked"];
@@ -274,7 +272,7 @@ interface SelectionBefore {
 
 const selectionBefore = (): SelectionBefore => {
   const s = getApp();
-  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, movedTo: s.selectedId === null ? undefined : useToday.getState().movedTo.get(s.selectedId), revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
+  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
 };
 
 /** What the action itself left selected: the line a newer choice is measured from. */
@@ -317,7 +315,7 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
     });
   checks();
   // only an action that went back to the digest: a star undone on the open newsletter leaves it as it is (Codex review)
-  if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId, before.movedTo);
+  if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId);
   else if (before.byApp) setAppOpened(before.selectedId);
   else setApp({ selectedId: before.selectedId });
   keysBack();
@@ -355,7 +353,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   const stays = reading ? s.selectedId : null;
   // plan 145 (owner's decisions 2): the newsletter the digest opened, taken away: back to the digest, on whatever page it is
   // (only while the reader shows it: List's Back keeps the selection with the reader closed, and an action there is the list's, Codex review)
-  const backToDigest = !options.quiet && toDigest(action) && readerShown() && leaveToDigest(targets, action);
+  const backToDigest = !options.quiet && toDigest(action) && readerShown() && leaveToDigest(targets);
   // plan 282: a row Put away kept after bringing it back says so only until something else moves it (Codex review)
   if (s.putAway && action !== "moveToInbox" && !staysInView(s, action)) forgetReturned(targets);
   // List's conversation page (plan 24): an action that takes the open thread away, or marks it unread, is done reading it

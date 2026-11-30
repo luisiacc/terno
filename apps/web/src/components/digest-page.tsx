@@ -171,6 +171,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   const batches = useToday((s) => (s.pick?.day === day ? (s.pick.done ?? null) : null));
   // plan 162 (after ai162-r02): what was opened from here, kept the moment it opened, whichever way the page is come back to
   const openedHere = useToday((s) => (s.pick?.day === day ? s.pick.opened : undefined));
+  // plan 312: what the reader took away (Archive, Trash, Spam) on its way back here
+  const takenAway = useToday((s) => s.takenAway);
   // plan 162: the snack on screen carries this page's last Undo: the page doesn't show a second one beside it
   const lastUndo = batches?.at(-1)?.undo ?? null;
   const undoInSnack = useSnack((s) => lastUndo !== null && s.current?.action?.undo === lastUndo);
@@ -221,9 +223,16 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   };
   const rowEl = (id: number) => scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${id}"]`)?.closest("li") ?? null;
   useLayoutEffect(() => {
-    if (restored.current === day || !scroller.current || !row?.items.length) return;
-    restored.current = day;
+    if (restored.current === day || !row?.items.length) return;
     const pick = digestPick(day);
+    // plan 312: back from the last row the reader took away: clear skies, the keys on its title (a program's focus: no ring)
+    if (!scroller.current) {
+      if (beside || pick.from == null) return;
+      restored.current = day;
+      focusQuietly(heading.current);
+      return keepDigestPick({ ...pick, from: null });
+    }
+    restored.current = day;
     if (beside) {
       // plan 251: the open row where the page had it, and the keys on it (a program's focus: no ring) unless they're
       // somewhere already (the reader, a field); the way back's row (`from`) is the page's to use
@@ -241,9 +250,13 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     if (land(pick.from)) scrollAt.current = scroller.current.scrollTop;
     // pass 2: back from a newsletter, the row it was opened from is the cursor again (a program's focus: no ring). Plan 162
     // (after ai162-r02): opened afresh, the first row is, so the page has the keys (j moved Today's list behind it)
-    const at = (pick.from != null && scroller.current.querySelector<HTMLElement>(`[data-digest-open="${pick.from}"]`)) || scroller.current.querySelector<HTMLElement>("[data-digest-open]");
+    // plan 312: one the reader took away left: the row that took its place, else the one above it, in view above the foot
+    const gone = pick.from != null && !shown.some((i) => i.threadId === pick.from);
+    const from = gone ? neighbour(pick.from!) : pick.from;
+    const at = (from != null && scroller.current.querySelector<HTMLElement>(`[data-digest-open="${from}"]`)) || scroller.current.querySelector<HTMLElement>("[data-digest-open]");
     const elsewhere = document.activeElement && document.activeElement !== document.body && !document.activeElement.closest("[data-testid=list-header], [data-testid=thread-list], [data-testid=wm-feed]");
     if (at && (pick.from != null || !elsewhere)) at.focus({ preventScroll: true });
+    if (at && gone) (at.closest("li") ?? at).scrollIntoView({ block: "nearest" });
     if (pick.from != null) keepDigestPick({ day, toggled: pick.toggled, readTicked: pick.readTicked, scroll: scrollAt.current, from: null });
   }, [row, day]);
   // plan 251: beside, the open row stays in view as j/k or a click move it
@@ -267,7 +280,6 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     if (row) setLive(new Set(row.liveIds));
   }, [row]);
   const readIds = useMemo(() => new Set(row?.readIds ?? []), [row]);
-  const movedTo = useToday((s) => s.movedTo);
   const live = (i: DigestItem) => liveIds === null || liveIds.has(i.threadId);
   const opened = (i: DigestItem) => openedHere?.has(i.threadId) === true;
   // pass 2: what this page archived leaves it; what was archived elsewhere stays, muted and said so (plan 145)
@@ -281,8 +293,15 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   // one keep state: unticked or opened stays (plan 145: opened is read), and Archive takes only what's ticked
   const stateOf = (i: DigestItem): DigestRowState => (read(i) ? (pickedRead(i) ? "archive" : "opened") : live(i) ? (ticked(i) ? "archive" : "keep") : "archived");
   const tickable = (i: DigestItem) => live(i) || read(i);
-  const shown = items.filter((i) => !(archivedHere.has(i.threadId) && stateOf(i) === "archived"));
-  const chosen = items.filter((i) => stateOf(i) === "archive");
+  // plan 312: and so does what the reader took away from a newsletter opened here (while it's out of the Inbox)
+  const shown = items.filter((i) => !((archivedHere.has(i.threadId) || takenAway.has(i.threadId)) && stateOf(i) === "archived"));
+  /** The row shown in this one's place, it gone: the next one, else the one above it. */
+  const neighbour = (id: number): number | undefined => {
+    const at = items.findIndex((i) => i.threadId === id);
+    const here = new Set(shown.map((i) => i.threadId));
+    return (items.slice(at + 1).find((i) => here.has(i.threadId)) ?? items.slice(0, Math.max(0, at)).findLast((i) => here.has(i.threadId)))?.threadId;
+  };
+  const chosen = shown.filter((i) => stateOf(i) === "archive");
   const staying = shown.filter((i) => stateOf(i) === "keep" || stateOf(i) === "opened").length;
   const readNow = new Set(shown.filter(read).map((i) => i.threadId));
   // the rows Tick all and a Shift range take: a digest's opened ones stay unless ticked one by one
@@ -557,10 +576,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     <ul>
       {shown.map((i) => {
         const state = stateOf(i);
-        // owner's decisions (2): one sent to Trash or Spam from the reader says where it went, as its snack did
-        const moved = state === "archived" ? movedTo.get(i.threadId) : undefined;
         // plan 251: beside, an opened row is the one open or one already read there (it's quiet): the page says it stays
-        const label = moved ? () => t(moved === "trash" ? "actions.done.trash" : "actions.done.spam") : (automated && state === "keep") || (beside && state === "opened") ? undefined : STATE_LABEL[state];
+        const label = (automated && state === "keep") || (beside && state === "opened") ? undefined : STATE_LABEL[state];
         const quiet = state === "opened" || state === "archived";
         // plan 235: Automated mail's menu acts on the ticked rows when it's opened on one of several ticked
         const targets = automated ? menuTargets(i) : [i];

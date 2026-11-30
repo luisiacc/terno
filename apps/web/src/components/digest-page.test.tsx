@@ -70,7 +70,7 @@ async function show(row: DigestRow | null, place: "page" | "column" = "page") {
 }
 const unmount = () => act(() => root.render(<></>));
 
-beforeEach(() => useToday.setState({ pick: null, digest: null, notNewsletters: new Set() }));
+beforeEach(() => useToday.setState({ pick: null, digest: null, notNewsletters: new Set(), takenAway: new Set() }));
 
 it("plan 161: what was unticked, and where it was scrolled, survive opening a source (the page unmounting)", async () => {
   await show(digestOf("2026-10-22"));
@@ -589,6 +589,47 @@ describe("plan 166: Not a newsletter", () => {
     calls.length = 0;
     await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-archive]")!.click());
     expect((calls.find((c) => c.method === "today.digestArchive")!.params as { items: { fromEmail?: string }[] }).items.map((i) => i.fromEmail)).toEqual(["news@sender1.test", "news@sender2.test", "news@sender3.test"]);
+  });
+});
+
+describe("plan 312: what the reader took away on the way back leaves the page", () => {
+  const day = "2026-10-25";
+  const rows = () => [...host.querySelectorAll("[data-testid=digest-item]")].map((e) => e.textContent!.match(/Issue \d/)![0]);
+  /** the reader took these away, back from `from` (`leaveToDigest`): out of the Inbox by the digest's account of it */
+  const takenAway = (ids: number[], from: number) => useToday.setState({ takenAway: new Set(ids), pick: { day: `${day}|automated`, toggled: new Set(), scroll: 0, from, opened: new Set([from]) } });
+  const without = (ids: number[]): DigestRow => ({ ...digestOf(day, true), liveIds: [1, 2, 3].filter((id) => !ids.includes(id)) });
+
+  it("gone, not muted; the keys on the row that took its place (the one above at the end); back in the Inbox, back on the page", async () => {
+    // the last test's page would take the way back first
+    await unmount();
+    takenAway([2], 2);
+    await show(without([2]));
+    expect(rows()).toEqual(["Issue 1", "Issue 3"]);
+    expect(document.activeElement).toBe(host.querySelector("[data-digest-open='3']"));
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("0 of 2 selected");
+    await unmount();
+    takenAway([3], 3);
+    await show(without([3]));
+    expect(document.activeElement).toBe(host.querySelector("[data-digest-open='2']"));
+    // its Undo, from wherever it was pressed: in the Inbox again, so on the page again
+    await act(async () => useToday.setState({ digest: digestOf(day, true) }));
+    expect(rows()).toEqual(["Issue 1", "Issue 2", "Issue 3"]);
+  });
+
+  it("Codex review: still in the Inbox (the action failed, or was undone before the page came back), still listed", async () => {
+    await unmount();
+    takenAway([2], 2);
+    await show(digestOf(day, true));
+    expect(rows()).toEqual(["Issue 1", "Issue 2", "Issue 3"]);
+    expect(document.activeElement).toBe(host.querySelector("[data-digest-open='2']"));
+  });
+
+  it("the last one taken away is clear skies, the keys on its title", async () => {
+    await unmount();
+    takenAway([1, 2, 3], 3);
+    await show(without([1, 2, 3]));
+    expect(host.querySelector("[data-testid=digest-page][data-empty]")).not.toBeNull();
+    expect(document.activeElement).toBe(host.querySelector("[data-testid=digest-clear-title]"));
   });
 });
 

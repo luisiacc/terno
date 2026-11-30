@@ -519,6 +519,18 @@ describe("the digest", () => {
     expect(t.model.reqs).toEqual([]);
   });
 
+  it("plan 312: with the digest off, the last automated one out of the Inbox ends the row at once, not at the next scan", async () => {
+    const t = await setup();
+    const id = await t.letter("Paddle");
+    await t.client.call("today.list", { held: [] });
+    await vi.waitFor(async () => expect((await t.client.call("today.digest", {}))?.automated).toBe(true));
+    // read and kept is still to review; archived, nothing is, though the scanned list is still fresh
+    await t.backend.store.threads.act({ threadIds: [id], action: "markRead", signal: null, now: NOW });
+    expect((await t.client.call("today.digest", {}))?.readIds).toEqual([id]);
+    await t.backend.store.threads.act({ threadIds: [id], action: "archive", signal: null, now: NOW });
+    expect(await t.client.call("today.digest", {})).toBeNull();
+  });
+
   it("after the fourth panel round: a sender named like a security desk is left out of what's automated and of the digest, before any model", async () => {
     const t = await setup();
     await t.letter("Stratechery");

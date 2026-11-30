@@ -192,6 +192,8 @@ describe("plan 162 (after ai162-r02): the digest's way in counts what the page l
     const digest = { day: "d", state: "ready" as const, automated: false, items: [], liveIds: [1], readIds: [2, 3, 4] };
     expect(digestLabel(digest as never)).toBe("4 newsletters · today's digest");
     expect(digestLabel({ ...digest, liveIds: [], readIds: [] } as never)).not.toMatch(/^\d+ newsletters? · today/);
+    // plan 312: Automated mail's too (an opened one counted 0)
+    expect(digestLabel({ ...digest, automated: true, liveIds: [], readIds: [2] } as never)).toBe("1 automated message");
   });
 });
 
