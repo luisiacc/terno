@@ -27,6 +27,7 @@ import { Marked } from "./match-mark";
 import { openLink } from "~/lib/open-link";
 import { linkAt, menuLink } from "~/lib/menu-link";
 import { replayMenu } from "~/lib/menu-origin";
+import { writeTo } from "~/lib/write-to";
 export { openLink };
 
 const MAX_HEIGHT = FRAME_MAX_HEIGHT;
@@ -118,6 +119,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   useLayoutEffect(() => { heightRef.current = onSectionHeight; }, [onSectionHeight]);
   const exitRef = useRef(onExit);
   useLayoutEffect(() => { exitRef.current = onExit; }, [onExit]);
+  const accountRef = useRef(accountId);
+  useLayoutEffect(() => { accountRef.current = accountId; }, [accountId]);
   const marksRef = useRef(marks);
   const view = useMailReaderView();
   const closeView = view?.close;
@@ -319,12 +322,21 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         d.addEventListener("load", measure, true);
         observer = new ResizeObserver(measure);
         observer.observe(d.documentElement);
+        // a link in mail opens outside Terno; an address is a new draft to it, as the menu's New message to (plan 311)
         const onClick = (e: MouseEvent) => {
           const a = (e.target as Element).closest("a");
-          if (a?.href) {
-            e.preventDefault();
-            openLink(a.href);
-          }
+          if (!a?.href) return;
+          e.preventDefault();
+          const link = linkAt(a);
+          if (link?.kind === "mail") void writeTo(link, accountRef.current);
+          else openLink(a.href);
+        };
+        // (a middle click on an address is no new tab: the same draft)
+        const onAuxClick = (e: MouseEvent) => {
+          const link = e.button === 1 ? linkAt(e.target as Element) : null;
+          if (link?.kind !== "mail") return;
+          e.preventDefault();
+          void writeTo(link, accountRef.current);
         };
         // a right-click inside the mail doesn't leave its frame: replayed on the frame, where the message's menu listens (with
         // what it was on: a link has its own items, plan 284)
@@ -340,6 +352,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           for (const img of d.images) if (img.complete && !img.naturalWidth && img.hasAttribute("crossorigin") && img.getAttribute("src")) img.removeAttribute("crossorigin");
         }
         d.addEventListener("click", onClick);
+        d.addEventListener("auxclick", onAuxClick);
         d.addEventListener("contextmenu", onMenu);
         d.addEventListener("keydown", forwardPrintKey);
         // plan 24: Back from List's page (Esc, ⌘[, the mouse's side buttons) works with focus in the mail too
@@ -377,6 +390,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           d.removeEventListener("load", measure, true);
           d.removeEventListener("error", plainAgain, true);
           d.removeEventListener("click", onClick);
+          d.removeEventListener("auxclick", onAuxClick);
           d.removeEventListener("contextmenu", onMenu);
           d.removeEventListener("keydown", forwardPrintKey);
           d.removeEventListener("keydown", onNavKey);

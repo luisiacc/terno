@@ -53,7 +53,7 @@ Nothing on a hot path: one `closest` and a string parse per right-click.
 
 ## Out of scope
 
-- Clicking a `mailto:` link still hands it to the system (plan 37's rule for links). Opening it as a Terno draft is its own change.
+- Clicking a `mailto:` link still hands it to the system (plan 37's rule for links). Opening it as a Terno draft is its own change (plan 311 did it).
 - Bare addresses in text, images (Save image, Copy image), and a link's destination shown in the menu.
 
 ## Revisions after the Codex review

@@ -6,7 +6,7 @@ import { Button } from "@terno/ui/components/button";
 import { cn } from "@terno/ui/lib/utils";
 import { t } from "@terno/i18n";
 import { Code, Copy, Download, Ellipsis, ExternalLink, FileDown, Forward, Printer, Reply, ReplyAll, Search, SquarePen } from "@terno/ui/icons";
-import { formatAddressList, messageParts } from "@terno/core";
+import { messageParts } from "@terno/core";
 import { useMemo, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import { identitiesIn, reachesSeveral } from "~/lib/compose-fields";
@@ -17,6 +17,7 @@ import { openLink } from "~/lib/open-link";
 import { searchConversationsWith } from "~/lib/people";
 import { openPrint, wantsNativeMenu, type PrintIntent } from "~/lib/print-open";
 import { snack } from "~/lib/snack";
+import { writeTo } from "~/lib/write-to";
 import { setApp, useApp } from "~/state/app";
 import { useThread } from "~/state/threads";
 import { messagePerson, type ThreadPerson } from "~/lib/thread-overview";
@@ -169,11 +170,10 @@ function LinkItems({ threadId, link, compose }: { threadId: number; link: MenuLi
       </>
     );
   }
-  // (from the conversation's account, as a person's New message is; with the subject the link gives)
-  const prefill = () => ({ toText: formatAddressList([{ name: "", email: link.to }]), ...(link.subject ? { subject: link.subject } : {}) });
   return (
     <>
-      <ContextMenuItem data-testid="link-menu-new-message" onClick={() => compose(() => composeLanding("new", null, 0, prefill, accountId))}>
+      {/* (from the conversation's account, as a person's New message is; as a click on the link, plan 311) */}
+      <ContextMenuItem data-testid="link-menu-new-message" onClick={() => compose(() => writeTo(link, accountId))}>
         <SquarePen />
         <span className="min-w-0 flex-1 truncate">{t("people.newMessage", { name: link.to })}</span>
       </ContextMenuItem>

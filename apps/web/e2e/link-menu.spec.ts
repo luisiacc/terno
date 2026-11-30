@@ -48,7 +48,8 @@ test("a right-click on a link in a mail offers the link's own items", async ({ a
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const html = `<p>Questions? Write to <a id="support" href="mailto:casasupport@support.test?subject=Assessment%2042"><span>casasupport@support.test</span></a>.</p>`
     + `<p>Or to <a id="plain" href="mailto:help@support.test">help</a>, read <a id="page" href="https://support.test/guide">the guide</a>.</p>`
-    + `<p><a id="icon" href="mailto:icon@support.test"><img alt="Write to us" width="24" height="24" style="display:inline-block;background:#888"></a></p>`;
+    + `<p><a id="icon" href="mailto:icon@support.test"><img alt="Write to us" width="24" height="24" style="display:inline-block;background:#888"></a>`
+    + ` <a id="pair" href="mailto:one@support.test,two@support.test">both of us</a></p>`;
   const { id, accountId } = await ingest(server, "link-menu", "Assessment steps", { html });
   await selectThread(page, id, 'subject:"Assessment steps"');
   const mail = page.getByTestId("reader").frameLocator("iframe[data-mail]");
@@ -119,6 +120,49 @@ test("a right-click on a link in a mail offers the link's own items", async ({ a
     await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "casasupport@support.test", subject: "Assessment 42", accountId });
     // the menu went: shortcuts aren't left waiting on it
     expect(await page.evaluate(() => (window as unknown as { __terno: { getApp(): { menuOpen: boolean } } }).__terno.getApp().menuOpen)).toBe(false);
+  });
+
+  // plan 311: a click on an address is the menu's New message to; anything else still leaves Terno (window.open on the web)
+  await page.evaluate(() => {
+    const w = window as unknown as { opened: string[] };
+    w.opened = [];
+    window.open = (url) => { w.opened.push(String(url)); return null; };
+  });
+  const opened = () => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+  const back = async () => {
+    await page.keyboard.press("Escape");
+    await expect.poll(() => draft(page)).toBeNull();
+    await selectThread(page, id, 'subject:"Assessment steps"');
+    await expect(mail.locator("#support")).toBeVisible();
+  };
+
+  await scenario("a click on an address: a new draft to it, from the message's account, with the link's subject; typing goes into it", async () => {
+    await back();
+    await mail.locator("#support span").click();
+    await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "casasupport@support.test", subject: "Assessment 42", accountId });
+    await expect(page.getByTestId("compose-body")).toBeFocused();
+    await page.keyboard.type("Hello");
+    await expect(page.getByTestId("compose-body")).toContainText("Hello");
+    expect(await opened()).toEqual([]);
+  });
+
+  await scenario("Enter on a focused address, and a middle click: the same draft, with no subject where the link gives none", async () => {
+    await back();
+    await mail.locator("#plain").focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "help@support.test", subject: "", accountId });
+    await back();
+    await mail.locator("#icon img").click({ button: "middle" });
+    await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "icon@support.test", accountId });
+    expect(await opened()).toEqual([]);
+  });
+
+  await scenario("an address Terno can't write to alone, and a page: outside Terno, as before", async () => {
+    await back();
+    await mail.locator("#pair").click();
+    await mail.locator("#page").click();
+    await expect.poll(opened).toEqual(["mailto:one@support.test,two@support.test", "https://support.test/guide"]);
+    expect(await draft(page)).toBeNull();
   });
 
   await scenario("on the web, a page's link in a plain-text mail keeps the browser's menu too", async () => {
