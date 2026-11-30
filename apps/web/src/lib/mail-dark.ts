@@ -255,6 +255,27 @@ const HAS_COLOR = /colou?r|background|border|fill/i;
 const NO_COLOR = new Set(["", "transparent", "inherit", "initial", "unset", "revert", "revert-layer", "currentcolor", "none"]);
 /** A color the mail sets that the parser can't read (a newer notation, a legacy oddity): the browser still paints it. */
 const unreadable = (v: string | null | undefined) => !!v && !NO_COLOR.has(v.trim().toLowerCase()) && !mailColor(v);
+/** A value written with a variable: `unknownVariable` judges it. */
+const VAR = /var\(/i;
+/**
+ * Does a color in the element's own style come from a variable the walk can't read? A declaration of a color property
+ * written with `var()` counts, unless it is one bare variable that nothing defines: that paints nothing (the property's
+ * initial value), as if it weren't written.
+ */
+function unknownVariable(el: HTMLElement): boolean {
+  const style = el.getAttribute("style") ?? "";
+  if (!/var\(/i.test(style)) return false;
+  let computed: CSSStyleDeclaration | null = null;
+  for (const decl of style.split(";")) {
+    const colon = decl.indexOf(":");
+    if (colon < 0 || !/var\(/i.test(decl) || !HAS_COLOR.test(decl.slice(0, colon))) continue;
+    const bare = /^\s*var\(\s*(--[\w-]+)\s*\)\s*(?:!\s*important\s*)?$/i.exec(decl.slice(colon + 1));
+    if (!bare) return true;
+    computed ??= el.ownerDocument.defaultView?.getComputedStyle(el) ?? null;
+    if (!computed || computed.getPropertyValue(bare[1]!).trim()) return true;
+  }
+  return false;
+}
 /** color notations the mail parser doesn't read */
 const OTHER_COLOR = /\b(?:oklch|oklab|lab|lch|hwb|color|color-mix|light-dark)\(/i;
 
@@ -378,8 +399,9 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
     if (styled) {
       bg = mailColor(s.backgroundColor);
       ink = mailColor(s.color);
-      // a color it can't know (a variable, `oklch()`): what's painted there can't be judged, so it stays as written
-      if (/var\(/i.test(el.getAttribute("style")!) || unreadable(s.backgroundColor) || unreadable(s.color)) picture = true;
+      // a color it can't know (a variable, `oklch()`): what's painted there can't be judged, so it stays as written. Plan 315:
+      // only a variable in a color counts, and one the mail never defines paints nothing (GitHub's inline code names one)
+      if (unknownVariable(el) || unreadable(VAR.test(s.backgroundColor) ? "" : s.backgroundColor) || unreadable(VAR.test(s.color) ? "" : s.color)) picture = true;
       const image = s.backgroundImage;
       if (image && !NO_IMAGE.has(image)) {
         if (image.includes("url(")) picture = !EMPTY_URL.test(image);

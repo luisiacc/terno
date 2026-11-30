@@ -132,6 +132,13 @@ describe("darkenMail (plan 295)", () => {
     expect(hexOf($("#cell").style.color)).toBe("#000000");
   });
 
+  it("plan 315: a variable that nothing defines paints nothing, so its element converts; a variable outside the colors doesn't count", () => {
+    darkenMail(mail(`<p style="color:#222">${"Plenty of ordinary text on the page. ".repeat(6)}</p>
+      <p>Run <code id="u" style="font-family:var(--fontStack-monospace, monospace);background-color:var(--bgColor-neutral-muted);color:rgb(31, 35, 40)">analyze()</code> again.</p>`), DRACULA);
+    // GitHub's inline code: dark ink on a background variable the mail never defines; on the dark page it must turn light
+    expect(contrast($("#u").style.color, DRACULA.background)).toBeGreaterThan(4.5);
+  });
+
   it("a gradient's see-through stops are judged over the element's own fill; drawn art keeps the page it was drawn on", () => {
     darkenMail(mail(`<p style="color:#222">${"Plenty of ordinary text on the page. ".repeat(6)}</p>
       <div id="g" style="background-color:#000000;background-image:linear-gradient(rgba(255,255,255,0.1), rgba(255,255,255,0.1));color:#ffffff">A label over a dark sheen</div>
