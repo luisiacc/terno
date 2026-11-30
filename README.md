@@ -54,7 +54,6 @@ pnpm dev:web            # the web build at http://127.0.0.1:5175
 | [Performance](docs/PERFORMANCE.md) | The measured budgets every release must hold |
 | [Development](docs/DEVELOPMENT.md) | Setup, tests, translations and styles |
 | [Diagnostics](docs/DIAGNOSTICS.md) | Logs, crash records and opt-in error reports |
-| [Upgrading from Única](docs/UPGRADING-FROM-UNICA.md) | What carries over from Terno's former name |
 | [Plans](docs/plans/) | The design record behind every feature |
 
 ## Contributing
