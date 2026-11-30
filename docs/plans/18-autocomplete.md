@@ -1,6 +1,6 @@
 # Plan 18: autocomplete while writing (recipients and body)
 
-- **Status:** in progress.
+- **Status:** in progress. **§4 (the body's ghost text and the phrase model) was removed by [plan 316](316-remove-ghost-text.md)**; recipients stay.
 - **Builds on:** `d3b6e78` (main after plans 15 and 16).
 - **Request (verbatim):** "implement autocompletion when writing emails, wether its the body of an email or on the sender, sendee, ccs, implement autocompletion. ensure always the performance of this needs to be extremely fast with low resource usage, consider extreme scenarios like hundreds of thousands of emails in your tests and autocompleting inside a body that is huge, have tests with those to make sure this feature is battle tested. as always have codex do code reviews."
 - **Plan 17** is reserved for People / waiting-for-reply; this is 18.
