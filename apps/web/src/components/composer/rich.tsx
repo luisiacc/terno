@@ -42,10 +42,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { flushSync } from "react-dom";
 import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
-import { suggestText } from "~/lib/autocomplete";
-import { setApp, useApp } from "~/state/app";
-import { parseAddressList, type AttachmentRef } from "@terno/core";
-import { dismissGhost, withoutGhost, type GhostHooks } from "./ghost";
+import type { AttachmentRef } from "@terno/core";
 import { exposeForTests } from "~/lib/render-probe";
 import { openLink } from "../mail-body";
 import { togglePalette } from "~/lib/palette-open";
@@ -62,7 +59,6 @@ import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
-import { aiDraftHooks } from "~/lib/ai-draft-state";
 import { applyLink, COMMANDS, createEditor, docOf, formatState, isEmpty, keepState, linkAt, newState, removeLink, sameFormat, serialize, setAlign, setMark } from "./editor";
 
 /**
@@ -137,11 +133,6 @@ exposeForTests({
     view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, inside)).scrollIntoView());
     return true;
   },
-  // the perf suite's paired measurement: suggestions on and off without a settings round trip
-  setComposeSuggestions: (on: boolean) => {
-    const settings = useApp.getState().settings;
-    if (settings) setApp({ settings: { ...settings, composeSuggestions: on } });
-  },
   parseMailHtml: (html: string) => parseHtml(html).toJSON(),
 });
 
@@ -175,7 +166,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   /** recomputes the toolbar's state (a send starting or ending changes what it may do) */
   const refreshRef = useRef<() => void>(() => {});
   /** the screen-reader announcement of a new suggestion (written directly: no re-render) */
-  const announceRef = useRef<HTMLSpanElement>(null);
   /** plan 76: where dropped images would go (moved directly while a file is dragged over the text) */
   const caretRef = useRef<HTMLDivElement>(null);
 
@@ -209,7 +199,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
         const state = view.state;
         const editable = !sendingRef.current && !draftEditsHeld();
         const undo = undoDepth(state), redo = redoDepth(state);
-        // Ghost metadata changes no toolbar input. Keep its repeated huge-selection scans off this path.
         if (!formatted || state.doc !== formatted.state.doc || !state.selection.eq(formatted.state.selection) || state.storedMarks !== formatted.state.storedMarks || editable !== formatted.editable || undo !== formatted.undo || redo !== formatted.redo) {
           const t0 = performance.now();
           const next = formatState(state, editable);
@@ -257,10 +246,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           onUpdate: schedule,
           onLink: () => openLinkRef.current(),
           openLink,
-          ghost: ghostHooks(draftKey, canMutate, (text) => {
-            const el = announceRef.current;
-            if (el) el.textContent = t("compose.suggest.announce", { text: text.trim() });
-          }),
           images: imageHooks(draftKey),
           files: (files, coords) => { if (viewRef.current) void placeFiles(draftKey, viewRef.current, files, coords, canMutate); },
         },
@@ -295,7 +280,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           dropCaret: (coords) => showDropCaret(view, caretRef.current, wrapRef.current, coords),
           insertSnippet: (html, text, values) => {
             if (!canMutate()) return null;
-            dismissGhost(view);
             view.dispatch(insertSnippetTr(view.state, snippetDoc(html, text), values));
             // and what's typed next is a step of its own
             view.dispatch(closeHistory(view.state.tr));
@@ -307,7 +291,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           snapshot: () => serialize(withoutImages(view.state.doc)),
           insertGenerated: (text, how, placeholder, gaps) => {
             if (!canMutate()) return null;
-            dismissGhost(view);
             const hadFocus = view.hasFocus();
             const before = view.state.doc;
             const tr = withGaps(generatedTr(view.state, text, how, placeholder), gaps ?? []);
@@ -320,7 +303,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           },
           restoreGenerated: (before) => {
             if (viewRef.current !== view || !canMutate() || !(before instanceof PMNode)) return null;
-            dismissGhost(view);
             const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, before.content);
             tr.setSelection(TextSelection.atEnd(tr.doc));
             view.dispatch(closeHistory(tr));
@@ -331,7 +313,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           bodyText: (limit) => bodyText(view.state.doc, limit),
           startFill: (run, gaps) => {
             if (viewRef.current !== view) return false;
-            dismissGhost(view);
             view.dispatch(withFillMeta(view.state.tr, { start: { run, gaps: [...gaps] } }));
             return true;
           },
@@ -350,7 +331,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           commitFill: (run, fills, o = {}) => {
             const st = fillsOf(view.state);
             if (viewRef.current !== view || st.run !== run || !canMutate()) return null;
-            dismissGhost(view);
             const before = view.state.doc;
             const live = st.gaps.filter((g) => !g.spoiled && g.to > g.from);
             const chosen = live.filter((g) => !!fills[g.n - 1] && (!o.onlyDone || g.done));
@@ -363,7 +343,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           },
           refill: (base, gaps, fills) => {
             if (viewRef.current !== view || !canMutate() || !(base instanceof PMNode)) return null;
-            dismissGhost(view);
             const before = view.state.doc;
             const chosen = gaps.flatMap((g, i) => (fills[i] ? [{ from: g.from, to: g.to, text: fills[i] }] : []));
             const t = new Transform(base);
@@ -399,7 +378,6 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
             return () => docListeners.delete(l);
           },
           empty: () => isEmpty(view.state.doc),
-          dismissGhost: () => dismissGhost(view),
           focus,
           dom: view.dom as HTMLElement,
           getState: () => format,
@@ -432,8 +410,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
         return () => {
           if (frame) cancelAnimationFrame(frame);
           replayFocusRef.current = view.dom.contains(document.activeElement) ? draftKey : null;
-          // a suggestion is never brought back by a remount
-          const state = withoutGhost(view.state);
+          const state = view.state;
           const entry = keepState(draftKey, state, versionRef.current);
           bodyRef.current?.dispose({ state, version: versionRef.current, editor: entry, read: () => ({ ...readBody(state.doc), editor: { state, doc: state.doc } }) });
           if (checkpoint) {
@@ -481,17 +458,8 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   // read-only while its send is in flight (edits would be dropped)
   useEffect(() => {
     viewRef.current?.setProps({ editable: canMutate });
-    if (sending && viewRef.current) dismissGhost(viewRef.current);
     refreshRef.current();
   }, [sending]);
-
-  // a suggestion made for other recipients, another account, or with suggestions turned off goes
-  const toText = useDrafts((s) => s.drafts[draftKey]?.toText ?? "");
-  const accountId = useDrafts((s) => s.drafts[draftKey]?.accountId ?? 0);
-  const suggestionsOn = useApp((s) => s.settings?.composeSuggestions !== false);
-  useEffect(() => {
-    if (viewRef.current) dismissGhost(viewRef.current);
-  }, [toText, accountId, suggestionsOn]);
 
   function updateBubble(view: EditorView) {
     const wrap = wrapRef.current;
@@ -553,11 +521,9 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   return (
     // a grid so plan 133's preview can share the editor's cell: its height is theirs together, and nothing jumps at commit
     <div ref={wrapRef} className="relative grid grid-cols-[minmax(0,1fr)]">
-      {/* the ghost layer's containing block (beside the editor's own element) */}
       <div ref={mountRef} className="relative [grid-area:1/1]" data-editor-mount />
       <AiPreviewSlot draftKey={draftKey} className={className} />
       <AiNoteSlot draftKey={draftKey} />
-      <span ref={announceRef} className="sr-only" aria-live="polite" data-testid="compose-ghost-announce" />
       <div ref={caretRef} className="rt-drop-caret" aria-hidden="true" data-testid="compose-drop-caret" hidden />
       {link && viewRef.current && <LinkPopover view={viewRef.current} draft={link} onClose={closeLink} canEdit={canMutate} />}
       {bubble && !link && viewRef.current && (
@@ -694,34 +660,6 @@ function showDropCaret(view: EditorView, caret: HTMLDivElement | null, wrap: HTM
   caret.style.transform = `translate(${Math.round(at.left - box.left)}px, ${Math.round(at.top - box.top)}px)`;
   caret.style.height = `${Math.max(12, at.bottom - at.top)}px`;
   caret.hidden = false;
-}
-
-/** The draft's recipients' first names and the sender's name, for a learned greeting or sign-off. */
-function ghostContext(draftKey: string): { names: string[]; me: string | undefined; key: string } | null {
-  const d = useDrafts.getState().drafts[draftKey];
-  if (!d) return null;
-  const names = parseAddressList(d.toText)
-    .map((a) => a.name.replace(/^["']|["']$/g, "").trim())
-    .filter(Boolean)
-    .slice(0, 10);
-  const account = useApp.getState().accounts.find((a) => a.id === d.accountId);
-  const me = account?.senderName || account?.displayName || undefined;
-  return { names, me, key: `${d.accountId}|${d.toText}` };
-}
-
-/** What the ghost plugin asks of the draft: whether suggestions are on, and one for the text before the caret. */
-function ghostHooks(draftKey: string, editable: () => boolean, announce: (text: string) => void): GhostHooks {
-  return {
-    enabled: () => editable() && useApp.getState().settings?.composeSuggestions !== false && !aiDraftHooks.busy(draftKey),
-    suggest: async (before) => {
-      const asked = ghostContext(draftKey);
-      if (!asked) return null;
-      const text = await suggestText({ before, names: asked.names, me: asked.me });
-      // the recipients or the account changed while it was asked: the answer was for another draft
-      return ghostContext(draftKey)?.key === asked.key ? text : null;
-    },
-    announce,
-  };
 }
 
 /** Past this many lines a draft is "huge": its lines off screen skip layout (a keystroke at 2 MB went from ~56 to ~7 ms). */

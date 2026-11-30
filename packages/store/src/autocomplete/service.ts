@@ -1,9 +1,8 @@
-import type { AutocompleteSource, ContactBatch, ContactMessage } from "../autocomplete-source";
+import type { AutocompleteSource, ContactBatch } from "../autocomplete-source";
 import type { Platform } from "../platform";
 import { RevisionError, sameRevision, type Revision } from "../search";
 import { SliceClock } from "../instant/slices";
 import { ContactIndex, DESKTOP_CONTACT_CAPS, type ContactCaps, type ContactHit, type OwnAddress, type SuggestOptions } from "./contacts";
-import { DESKTOP_PHRASE_CAPS, PhraseModel, type PhraseCaps, type PhraseSuggestInput } from "./phrases";
 import { namesSender } from "./senders";
 
 const MiB = 1024 * 1024;
@@ -12,7 +11,7 @@ export const SENDER_PHRASES = 4;
 /** plan 161: senders read for one phrase's token, at most (a common first name's range is cut here, not the event loop) */
 export const SENDER_SCAN = 2000;
 
-/** Both models together, transient copies included (a snapshot, a merge, a prune). */
+/** The contact index, transient copies included (a snapshot, a merge, a compaction). */
 export const DESKTOP_AUTOCOMPLETE_PEAK = 160 * MiB;
 export const WEB_AUTOCOMPLETE_PEAK = 96 * MiB;
 
@@ -22,7 +21,6 @@ export interface AutocompleteOptions {
   source: AutocompleteSource;
   platform: Pick<Platform, "yield" | "files">;
   contactCaps?: ContactCaps;
-  phraseCaps?: PhraseCaps;
   peakBytes?: number;
   /** budget of one background slice */
   sliceMs?: number;
@@ -32,36 +30,32 @@ export interface AutocompleteOptions {
   maxLagMs?: number;
   /** a snapshot after this many applied messages, or this long after the first unsaved one */
   snapshotEvery?: { changes: number; ms: number };
-  /** learn body suggestions (the setting); recipients are always on */
-  phrases?: boolean;
   now?: () => number;
   /** counts and durations only: never an address, a name or text */
-  onEvent?: (event: AutocompleteEvent, fields: { model: "contacts" | "phrases"; count?: number; durationMs?: number; bytes?: number; errorClass?: string }) => void;
+  onEvent?: (event: AutocompleteEvent, fields: { model: "contacts"; count?: number; durationMs?: number; bytes?: number; errorClass?: string }) => void;
 }
 
 export interface AutocompleteReport {
   state: "cold" | "restoring" | "building" | "catching-up" | "ready" | "disabled" | "closed";
   contacts: { size: number; bytes: number; revision: Revision | null; build?: { ms: number; messages: number }; restore?: { ms: number; bytes: number } };
-  phrases: { enabled: boolean; messages: number; bytes: number; revision: Revision | null; build?: { ms: number; messages: number }; restore?: { ms: number; bytes: number } };
   snapshots: number;
   rebuilds: number;
   /** the longest stretch between two yields, in the background work so far */
   longestSliceMs: number;
 }
 
+/** plan 316: "phrases" was plan 18's ghost text model; its snapshot from an earlier version is only ever deleted */
 type Model = "contacts" | "phrases";
 
 /**
- * Keeps the contact index and the phrase model current with the store's
- * change log, off the interactive path and only once warmed (a draft opened,
- * a recipient field focused): restores the snapshots or builds in time
- * slices, replays committed batches after commit (a gap or another epoch:
+ * Keeps the contact index current with the store's change log, off the
+ * interactive path and only once warmed (a draft opened, a recipient field
+ * focused): restores the snapshot or builds in time slices, replays committed batches after commit (a gap or another epoch:
  * rebuild), enforces the memory caps, writes snapshots and then rests with
  * nothing scheduled. Lookups are synchronous reads of whatever is current.
  */
 export class Autocomplete {
   private contacts: ContactIndex | null = null;
-  private phrases: PhraseModel | null = null;
   private loop: Promise<void> | null = null;
   private stopped = false;
   private wakeUp: (() => void) | null = null;
@@ -74,7 +68,6 @@ export class Autocomplete {
   private unsavedSince = 0;
   private retrySnapshotAt = 0;
   private failures = 0;
-  private phrasesOn: boolean;
   private own: OwnAddress[] = [];
   private resetWaiters: (() => void)[] | null = null;
   /** a snapshot turned out unreachable by the log: this session builds */
@@ -82,19 +75,16 @@ export class Autocomplete {
   private readyWaiters: (() => void)[] = [];
   private readonly clock: SliceClock;
   private readonly contactCaps: ContactCaps;
-  private readonly phraseCaps: PhraseCaps;
   private readonly peak: number;
   private readonly now: () => number;
   readonly report: AutocompleteReport;
 
   constructor(private readonly o: AutocompleteOptions) {
     this.contactCaps = o.contactCaps ?? DESKTOP_CONTACT_CAPS;
-    this.phraseCaps = o.phraseCaps ?? DESKTOP_PHRASE_CAPS;
     this.peak = o.peakBytes ?? DESKTOP_AUTOCOMPLETE_PEAK;
     this.now = o.now ?? (() => Date.now());
-    this.phrasesOn = o.phrases ?? true;
     this.clock = new SliceClock({ yield: () => o.platform.yield(), sliceMs: o.sliceMs ?? 4 });
-    this.report = { state: "cold", contacts: { size: 0, bytes: 0, revision: null }, phrases: { enabled: this.phrasesOn, messages: 0, bytes: 0, revision: null }, snapshots: 0, rebuilds: 0, longestSliceMs: 0 };
+    this.report = { state: "cold", contacts: { size: 0, bytes: 0, revision: null }, snapshots: 0, rebuilds: 0, longestSliceMs: 0 };
   }
 
   get warmed(): boolean {
@@ -185,31 +175,11 @@ export class Autocomplete {
     return out;
   }
 
-  suggestText(input: PhraseSuggestInput): string | null {
-    if (!this.phrasesOn) return null;
-    return this.phrases?.suggest(input) ?? null;
-  }
-
-  /** The body-suggestions setting: off drops the model and its snapshot (after the unit in flight). */
-  async setPhrases(on: boolean): Promise<void> {
-    this.phrasesOn = on;
-    this.report.phrases.enabled = on;
-    if (!this.loop || this.stopped) {
-      // not running: a snapshot from an earlier session may still be on disk
-      if (!on) {
-        this.phrases = null;
-        await this.removeFile("phrases");
-      }
-      return;
-    }
-    this.wake();
-    if (!on) await this.whenRested();
-  }
-
-  /** Drops both models and their snapshots (an account was removed); a warm session rebuilds. */
+  /** Drops the index and its snapshot (an account was removed); a warm session rebuilds. */
   async reset(): Promise<void> {
     if (!this.loop || this.stopped) {
       await this.removeFile("contacts");
+      // plan 316: an earlier version's ghost text model held what that account's mail taught it
       await this.removeFile("phrases");
       return;
     }
@@ -231,7 +201,6 @@ export class Autocomplete {
       // a cache: the next start rebuilds
     }
     this.contacts = null;
-    this.phrases = null;
     this.update("closed");
     this.settleReady();
     for (const w of this.resetWaiters ?? []) w();
@@ -245,20 +214,13 @@ export class Autocomplete {
       if (this.report.state === "disabled" || this.report.state === "closed") return;
       if (this.resting && !this.pending && this.contacts) {
         const head = await this.o.source.head();
-        if (sameRevision(this.contacts.revision, head) && (!this.phrasesOn || sameRevision(this.phrases?.revision, head))) return;
+        if (sameRevision(this.contacts.revision, head)) return;
         this.pending = true;
         this.wake();
       }
       if (this.now() > deadline) throw new Error(`autocomplete didn't come to rest (${this.report.state})`);
       await new Promise((r) => setTimeout(r, 5));
     }
-  }
-
-  private whenRested(): Promise<void> {
-    return new Promise((resolve) => {
-      const check = () => (this.resting || this.stopped || this.report.state === "disabled" ? resolve() : setTimeout(check, 2));
-      check();
-    });
   }
 
   private settleReady(): void {
@@ -271,9 +233,7 @@ export class Autocomplete {
     if (this.report.state === "disabled" && state !== "closed") return;
     this.report.state = state;
     const c = this.contacts;
-    const p = this.phrases;
     Object.assign(this.report.contacts, { size: c?.size ?? 0, bytes: c?.allocatedBytes() ?? 0, revision: c?.revision ?? null });
-    Object.assign(this.report.phrases, { messages: p?.messages ?? 0, bytes: p?.allocatedBytes() ?? 0, revision: p?.revision ?? null });
     this.report.longestSliceMs = this.clock.longestMs;
   }
 
@@ -299,7 +259,7 @@ export class Autocomplete {
   }
 
   private identity(model: Model): string {
-    return model === "contacts" ? `${this.o.source.identity}|contacts` : `${this.o.source.identity}|phrases|${this.phraseCaps.slots}|${this.phraseCaps.words}`;
+    return `${this.o.source.identity}|${model}`;
   }
 
   private async removeFile(model: Model): Promise<void> {
@@ -316,14 +276,14 @@ export class Autocomplete {
   }
 
   private async run(): Promise<void> {
+    // plan 316: an earlier version's ghost text model, never read again (best effort, beside the work: recipients don't wait)
+    void this.removeFile("phrases");
     while (!this.stopped) {
       try {
         if (this.resetWaiters) {
           const waiters = this.resetWaiters;
           this.contacts = null;
-          this.phrases = null;
           await this.removeFile("contacts");
-          await this.removeFile("phrases");
           this.resetWaiters = null;
           for (const w of waiters) w();
           continue;
@@ -337,20 +297,6 @@ export class Autocomplete {
           this.unsavedSince ||= this.now();
           this.update("ready");
           this.settleReady();
-          continue;
-        }
-        if (!this.phrasesOn && this.phrases) {
-          this.phrases = null;
-          await this.removeFile("phrases");
-          this.update("ready");
-          continue;
-        }
-        if (this.phrasesOn && !this.phrases) {
-          const p = (await this.restorePhrases()) ?? (await this.buildPhrases());
-          if (this.stopped || this.resetWaiters || !this.phrasesOn) continue;
-          if (!p) return;
-          this.phrases = p;
-          this.update("ready");
           continue;
         }
         // writes are still arriving (a sync): catch up once they settle
@@ -372,15 +318,11 @@ export class Autocomplete {
           await c.merge(this.clock);
           continue;
         }
-        if (this.phrases?.needsPrune()) {
-          await this.phrases.prune(this.clock);
-          continue;
-        }
         if (this.snapshotDue()) {
           try {
             await this.persist(false);
           } catch {
-            // a cache that can't be written (disk full) is retried later; the models stay
+            // a cache that can't be written (disk full) is retried later; the index stays
             this.retrySnapshotAt = this.now() + this.snapshotEvery().ms;
           }
           continue;
@@ -397,13 +339,11 @@ export class Autocomplete {
         if (this.stopped) return;
         this.resting = false;
         const errorClass = error instanceof Error ? error.name : "Error";
-        // the log no longer reaches a model (pruned, another database): both rebuild, never from those snapshots again
+        // the log no longer reaches the index (pruned, another database): it rebuilds, never from that snapshot again
         this.contacts = null;
-        this.phrases = null;
         if (error instanceof RevisionError) {
           this.noRestore = true;
           await this.removeFile("contacts");
-          await this.removeFile("phrases");
         }
         this.report.rebuilds++;
         this.event("rebuild", { model: "contacts", errorClass });
@@ -438,29 +378,22 @@ export class Autocomplete {
   private async catchUp(): Promise<boolean> {
     const head = await this.o.source.head();
     const c = this.contacts!;
-    const p = this.phrasesOn ? this.phrases : null;
-    const behind = !sameRevision(c.revision, head) || (p !== null && !sameRevision(p.revision, head));
-    if (!behind) return false;
+    if (sameRevision(c.revision, head)) return false;
     this.update("catching-up");
-    // one read serves both when they are at the same revision (the usual case)
-    if (p && !sameRevision(c.revision, p.revision)) {
-      if (!sameRevision(c.revision, head)) await this.catchUpModel(c, null, head);
-      if (!sameRevision(p.revision, head)) await this.catchUpModel(null, p, head);
-    } else await this.catchUpModel(c, p, head);
+    await this.catchUpModel(c, head);
     return true;
   }
 
-  private async catchUpModel(c: ContactIndex | null, p: PhraseModel | null, head: Revision): Promise<void> {
-    const at = (c ?? p)!.revision!;
+  private async catchUpModel(c: ContactIndex, head: Revision): Promise<void> {
+    const at = c.revision!;
     const batches = await this.o.source.changes(at, head, 16);
     if (batches.length === 0 && head.epoch === at.epoch && head.seq > at.seq) throw new RevisionError("gap", "the log served nothing");
     for (const b of batches) {
       if (this.stopped || this.resetWaiters) return;
-      if (c) await this.applyContacts(c, b);
-      if (p) await this.applyPhrases(p, b.messages, b.to);
-      if (c) c.revision = b.to;
+      await this.applyContacts(c, b);
+      c.revision = b.to;
       // a large catch-up (a sync while it was asleep) must not grow the sorted delta without bound
-      if (c?.needsMerge()) await c.merge(this.clock);
+      if (c.needsMerge()) await c.merge(this.clock);
       await this.clock.tick();
     }
   }
@@ -488,19 +421,6 @@ export class Autocomplete {
     }
   }
 
-  /** Learns the sent messages among `messages` that have a body and weren't learned, 32 bodies per read (≤ 64 KB each). */
-  private async applyPhrases(p: PhraseModel, messages: readonly ContactMessage[], to: Revision | null): Promise<void> {
-    const ids = messages.filter((m) => m.sent && m.hasBody && !m.spam && !m.draft && !p.hasLearned(m.id)).map((m) => m.id);
-    for (let i = 0; i < ids.length; i += 32) {
-      if (this.stopped || this.resetWaiters) return;
-      for (const t of await this.o.source.sentTexts(ids.slice(i, i + 32))) {
-        p.learn(t);
-        await this.clock.tick();
-      }
-    }
-    if (to) p.revision = to;
-  }
-
   private async restoreContacts(): Promise<ContactIndex | null> {
     if (this.noRestore) return null;
     const bytes = await this.read("contacts");
@@ -511,18 +431,6 @@ export class Autocomplete {
     this.report.contacts.restore = { ms: performance.now() - started, bytes: bytes.length };
     this.event("restored", { model: "contacts", count: c.size, bytes: bytes.length, durationMs: Math.round(performance.now() - started) });
     return c;
-  }
-
-  private async restorePhrases(): Promise<PhraseModel | null> {
-    if (this.noRestore) return null;
-    const bytes = await this.read("phrases");
-    if (!bytes) return null;
-    const started = performance.now();
-    const p = new PhraseModel(this.phraseCaps);
-    if (!(await p.restore(bytes, this.identity("phrases"), this.clock)) || !(await this.usable(p.revision!))) return null;
-    this.report.phrases.restore = { ms: performance.now() - started, bytes: bytes.length };
-    this.event("restored", { model: "phrases", count: p.messages, bytes: bytes.length, durationMs: Math.round(performance.now() - started) });
-    return p;
   }
 
   private async read(model: Model): Promise<Uint8Array | null> {
@@ -577,7 +485,7 @@ export class Autocomplete {
       // what was written during the scan comes through the log from the lease (seen messages are skipped)
       while (!sameRevision(c.revision, await this.o.source.head())) {
         if (this.stopped || this.resetWaiters) return null;
-        await this.catchUpModel(c, null, await this.o.source.head());
+        await this.catchUpModel(c, await this.o.source.head());
       }
       if (c.overCaps()) {
         await c.enforceCaps(this.clock);
@@ -596,43 +504,6 @@ export class Autocomplete {
     }
   }
 
-  private async buildPhrases(): Promise<PhraseModel | null> {
-    this.update("building");
-    const started = performance.now();
-    // the lease keeps the log from here: bodies stored during the scan are learned on the replay
-    const lease = await this.o.source.beginBuild();
-    try {
-      const p = new PhraseModel(this.phraseCaps);
-      p.revision = lease.from;
-      let after = 0;
-      for (;;) {
-        if (this.stopped || this.resetWaiters || !this.phrasesOn) return null;
-        const page = await this.o.source.sentAfter(after, 16);
-        // the end is the cursor's, not an empty page (a page of empty bodies isn't the end)
-        if (page.next === null) break;
-        await this.clock.pause();
-        for (const t of page.texts) {
-          p.learn(t);
-          await this.clock.tick();
-        }
-        after = page.next;
-        if (p.needsPrune()) await p.prune(this.clock);
-      }
-      while (!sameRevision(p.revision, await this.o.source.head())) {
-        if (this.stopped || this.resetWaiters) return null;
-        await this.catchUpModel(null, p, await this.o.source.head());
-      }
-      const ms = performance.now() - started;
-      this.report.phrases.build = { ms, messages: p.messages };
-      this.event("built", { model: "phrases", count: p.messages, durationMs: Math.round(ms) });
-      p.changes = Math.max(p.changes, 1);
-      this.unsavedSince = this.now() - this.snapshotEvery().ms;
-      return p;
-    } finally {
-      await lease.release();
-    }
-  }
-
   private snapshotEvery(): { changes: number; ms: number } {
     return this.o.snapshotEvery ?? { changes: 2000, ms: 5 * 60_000 };
   }
@@ -646,7 +517,7 @@ export class Autocomplete {
   }
 
   private unsaved(): number {
-    return (this.contacts?.changes ?? 0) + (this.phrasesOn ? (this.phrases?.changes ?? 0) : 0);
+    return this.contacts?.changes ?? 0;
   }
 
   private snapshotDue(): boolean {
@@ -655,32 +526,29 @@ export class Autocomplete {
     return this.unsaved() >= every.changes || this.now() - this.unsavedSince >= every.ms;
   }
 
-  /** Both models together, plus `transient` bytes of copies (a snapshot, a merge, a compaction), fit under the peak. */
+  /** The index, plus `transient` bytes of copies (a snapshot, a merge, a compaction), fits under the peak. */
   private peakAllows(transient: number): boolean {
-    return (this.contacts?.allocatedBytes() ?? 0) + (this.phrases?.allocatedBytes() ?? 0) + transient <= this.peak;
+    return (this.contacts?.allocatedBytes() ?? 0) + transient <= this.peak;
   }
 
   private async persist(all: boolean): Promise<void> {
     const files = this.o.platform.files;
     if (!files || !this.canSnapshot()) return;
-    for (const model of ["contacts", "phrases"] as const) {
-      const m = model === "contacts" ? this.contacts : this.phrasesOn ? this.phrases : null;
-      void all;
-      if (!m || !m.revision || m.changes === 0) continue;
-      // the sections and the packed file: about what the model holds, together
-      if (!this.peakAllows(m.allocatedBytes())) {
-        m.changes = 0;
-        continue;
+    void all;
+    const m = this.contacts;
+    if (m?.revision && m.changes !== 0) {
+      // the sections and the packed file: about what the index holds, together
+      if (!this.peakAllows(m.allocatedBytes())) m.changes = 0;
+      else {
+        const started = performance.now();
+        const bytes = await m.snapshot(this.identity("contacts"), this.clock);
+        if (bytes.length > this.snapshotCap()) await this.removeFile("contacts");
+        else {
+          await files.replace(this.path("contacts")!, bytes);
+          this.report.snapshots++;
+          this.event("snapshot", { model: "contacts", bytes: bytes.length, durationMs: Math.round(performance.now() - started) });
+        }
       }
-      const started = performance.now();
-      const bytes = await m.snapshot(this.identity(model), this.clock);
-      if (bytes.length > this.snapshotCap()) {
-        await this.removeFile(model);
-        continue;
-      }
-      await files.replace(this.path(model)!, bytes);
-      this.report.snapshots++;
-      this.event("snapshot", { model, bytes: bytes.length, durationMs: Math.round(performance.now() - started) });
     }
     this.unsavedSince = this.now();
   }

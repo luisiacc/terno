@@ -50,7 +50,6 @@ const SERVER: AppSettings = {
       today: { show: true, prepareAt: "08:00", notify: false, digest: false, finished: true },
   followups: { enabled: false, enabledAt: null, nudgeAfterDays: 5 },
   dated: { enabled: false, enabledAt: null },
-  composeSuggestions: true,
       undoSend: true,
       undoSendSeconds: 5,
       characterKeys: true,

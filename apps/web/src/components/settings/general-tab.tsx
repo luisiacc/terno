@@ -203,9 +203,6 @@ export function GeneralTab({ settings, update }: { settings: AppSettings; update
       <NotificationsGroup settings={settings} update={update} />
 
       <SettingsGroup title={t("settings.general.writing")}>
-        <SettingsRow find="general.suggestions" label={t("settings.general.suggestions")} hint={t("settings.general.suggestions.hint")} testId="suggestions-row">
-          {(a) => <Switch {...a} data-testid="suggestions-switch" checked={settings.composeSuggestions} onCheckedChange={(on) => void update({ composeSuggestions: on })} />}
-        </SettingsRow>
         <SettingsRow find="general.undoSend" label={t("settings.general.undoSend")} hint={t("settings.general.undoSend.hint", { seconds: settings.undoSendSeconds })} testId="undo-send-row">
           {(a) => <Switch {...a} data-testid="undo-send-switch" checked={settings.undoSend} onCheckedChange={(on) => void update({ undoSend: on })} />}
         </SettingsRow>

@@ -2,9 +2,8 @@ import "fake-indexeddb/auto";
 /**
  * Plan 18 end to end on IndexedDB (fake-indexeddb in Node: the adapter's own
  * CPU and stalls) at 300,000 messages among 110,000 people: the service
- * builds both models from the in-memory rows and lazily read bodies in
- * slices, a command answers meanwhile, a cold start restores from the
- * snapshots, new mail is followed at a bounded cost per message.
+ * builds the contact index from the in-memory rows in slices, a command
+ * answers meanwhile, a cold start restores from the snapshot, new mail is followed at a bounded cost per message.
  * Stalls are the event loop's (db's test/timing.ts: on a busy machine a rare
  * hold of the OS counts at its CPU time, and a wall time leaves out what such
  * holds took). What can be measured again is, up to three times in all, the
@@ -15,7 +14,7 @@ import "fake-indexeddb/auto";
  */
 import { contactsPages, CONTACTS_ACCOUNT, type ContactsDatasetOptions } from "@terno/mock-data";
 import type { Platform } from "@terno/store";
-import { Autocomplete, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, WEB_PHRASE_CAPS } from "@terno/store/autocomplete";
+import { Autocomplete, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS } from "@terno/store/autocomplete";
 import { cpuMs, memoryFiles, PERF_MULT as MULT, perfLog as log } from "@terno/store/conformance";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeGap, stallLessGc, watchGc, watchLoop } from "../../db/src/test/timing";
@@ -24,7 +23,7 @@ import { IdbMailStore } from "./store";
 
 const NOW = Date.UTC(2026, 9, 22, 15, 30);
 const N = 300_000;
-// a tenth sent, not a third: what a slice reads of a body doesn't grow with how many there are (the phrase model's own build at 100,000 is phrases.perf's)
+// a tenth sent, as before plan 316 (the bodies were the ghost text model's; kept so the numbers compare)
 const DATA: ContactsDatasetOptions = { messages: N, contacts: 110_000, now: NOW, bodyChars: 200, sentShare: 0.1 };
 // fake-indexeddb's own synchronous cloning shows in the stalls (Chromium does it off the main thread)
 const BUDGET = { stallMs: 48, commandMs: 100, buildMs: 300_000, coldStartMs: 3000, incrementalUs: 300 };
@@ -38,7 +37,7 @@ let accountId = 0;
 const SNAPSHOTS = { changes: 1_000_000, ms: 3_600_000 };
 
 const service = () =>
-  new Autocomplete({ source: store.autocomplete, platform, settleMs: 0, now: () => NOW, snapshotEvery: SNAPSHOTS, contactCaps: WEB_CONTACT_CAPS, phraseCaps: WEB_PHRASE_CAPS, peakBytes: WEB_AUTOCOMPLETE_PEAK, sliceMs: 6 });
+  new Autocomplete({ source: store.autocomplete, platform, settleMs: 0, now: () => NOW, snapshotEvery: SNAPSHOTS, contactCaps: WEB_CONTACT_CAPS, peakBytes: WEB_AUTOCOMPLETE_PEAK, sliceMs: 6 });
 const ATTEMPTS = 3;
 
 /**
@@ -97,7 +96,7 @@ afterAll(async () => {
 });
 
 describe(`autocomplete on IndexedDB at ${N.toLocaleString("en")} messages`, () => {
-  it("builds both models in slices; a command answers meanwhile", async () => {
+  it("builds the contact index in slices; a command answers meanwhile", async () => {
     const best = { stall: Infinity, commandMs: Infinity, ms: Infinity };
     const runs: string[] = [];
     for (let attempt = 1; attempt <= ATTEMPTS && !(best.stall <= BUDGET.stallMs * MULT && best.commandMs <= BUDGET.commandMs * MULT); attempt++) {
@@ -126,16 +125,15 @@ describe(`autocomplete on IndexedDB at ${N.toLocaleString("en")} messages`, () =
       // the wall time is the first build's (later ones run code already compiled)
       if (attempt === 1) best.ms = run.ms;
     }
-    log(`idb autocomplete build: ${(best.ms / 1000).toFixed(1)} s (contacts ${(ac.report.contacts.build!.ms / 1000).toFixed(1)} s, phrases ${(ac.report.phrases.build!.ms / 1000).toFixed(1)} s for ${ac.report.phrases.build!.messages} sent), max event-loop stall less GC ${best.stall.toFixed(1)} ms, a command during it ${best.commandMs.toFixed(1)} ms; ${ac.report.contacts.size} contacts [${runs.join("; ")}]`);
+    log(`idb autocomplete build: ${(best.ms / 1000).toFixed(1)} s (contacts ${(ac.report.contacts.build!.ms / 1000).toFixed(1)} s), max event-loop stall less GC ${best.stall.toFixed(1)} ms, a command during it ${best.commandMs.toFixed(1)} ms; ${ac.report.contacts.size} contacts [${runs.join("; ")}]`);
     expect(ac.report.contacts.size).toBeGreaterThanOrEqual(100_000);
     expect(best.stall, "max event-loop stall, less GC (ms)").toBeLessThanOrEqual(BUDGET.stallMs * MULT);
     expect(best.commandMs, "a command during the build (ms)").toBeLessThanOrEqual(BUDGET.commandMs * MULT);
     expect(best.ms, "build wall time (ms)").toBeLessThanOrEqual(BUDGET.buildMs * MULT);
     expect(ac.suggestRecipients("ana").items.length).toBeGreaterThan(0);
-    expect(ac.suggestText({ before: "Let me know if" })).toBe(" you have any questions.");
   }, 5_400_000);
 
-  it("a cold start restores from the snapshots instead of rebuilding", async () => {
+  it("a cold start restores from the snapshot instead of rebuilding", async () => {
     const best = { ms: Infinity, stall: Infinity };
     const runs: string[] = [];
     // a start is cold once: the time is the first one's (less rare holds of the OS on a busy machine), while a stall
@@ -148,9 +146,8 @@ describe(`autocomplete on IndexedDB at ${N.toLocaleString("en")} messages`, () =
       expect(ac.report.contacts.restore).toBeDefined();
       if (attempt === 1) best.ms = run.ms;
       best.stall = Math.min(best.stall, run.stall);
-      // the phrases restore after it; then a start again, if this one ran over
+      // at rest before a start again, if this one ran over
       await ac.idle(300_000);
-      expect(ac.report.phrases.restore).toBeDefined();
     }
     log(`idb autocomplete cold start: ${best.ms.toFixed(0)} ms to recipients, max stall ${best.stall.toFixed(1)} ms [${runs.join("; ")}]`);
     expect(best.ms, "cold start to recipients (ms)").toBeLessThanOrEqual(BUDGET.coldStartMs * MULT);

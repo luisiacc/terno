@@ -2,35 +2,29 @@
  * Plan 18: autocomplete while writing. Recipients: suggestions from the mailbox for names
  * (accents optional), initials and addresses, keyboard (↑ ↓ Enter Tab Esc ,)
  * and mouse, what's already in the draft and the user's own addresses left
- * out, pasted lists; Esc closes the list, not the draft. Body: ghost text
- * from the user's own sent mail, muted, Tab/→/Esc, typing through, a greeting
- * with the recipient's name, the setting. axe with each shown, in light and
- * dark; screenshots for the record.
+ * out, pasted lists; Esc closes the list, not the draft; screenshots for the
+ * record. (The body's ghost text was removed by plan 316.)
  */
 import { mkdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { Address } from "@terno/core";
 import { msg } from "@terno/store/conformance";
-import { axeBothModes, chipsOf, expect, focusList, openRow, recipientEmails, test, type CapturedMail, scenario, freshNoDrafts } from "./fixtures";
+import { chipsOf, expect, focusList, openRow, recipientEmails, test, type CapturedMail, scenario, freshNoDrafts } from "./fixtures";
 import type { DevServer } from "../../backend-dev/src/server";
 
 const SHOTS = "/tmp/terno-scratch/autocomplete-18";
 mkdirSync(SHOTS, { recursive: true });
-const ctx = { clientId: "setup", origin: "dev" as const };
 const body = (page: Page) => page.getByTestId("compose-body");
 // each field has its list; the one showing
 const list = (page: Page) => page.locator("[data-testid=recipient-suggestions]:not([hidden])");
 const options = (page: Page) => list(page).getByTestId("recipient-suggestion");
-// the ghost is a layer beside the editor (never in its text): the one showing
-const ghost = (page: Page) => page.locator("[data-testid=compose-ghost]:not([hidden])");
 
 // names and a company the demo mailbox doesn't have
 const arjun: Address = { name: "Arjun Patel", email: "arjun.patel@zentrix.dev" };
 const ana: Address = { name: "Zuleika Ñúñez", email: "zuleika.nunez@acme.studio" };
 const anabel: Address = { name: "Zuleima Ríos", email: "zuleima@rios.mx" };
-const beatriz: Address = { name: "Beatriz Quintana", email: "bea@quintana.cl" };
 
-/** People and sentences the tests rely on, in the first account: sent mail (with recurring phrases) and received mail. */
+/** People and sentences the tests rely on, in the first account: sent mail and received mail. */
 async function seed(server: DevServer & { smtp: CapturedMail[] }): Promise<Address> {
   const [account] = await server.backend.store.accounts.list();
   const me = { name: "Luis Cordero", email: account!.email };
@@ -49,12 +43,6 @@ async function newMessage(page: Page) {
   await focusList(page);
   await page.keyboard.press("c");
   await expect(page.getByTestId("compose-to")).toBeFocused();
-}
-
-/** Types into the body and waits for the ghost to settle (the request goes out 60 ms after the last key). */
-async function typeBody(page: Page, text: string) {
-  await body(page).click();
-  await page.keyboard.type(text);
 }
 
 test.describe("recipients", () => {
@@ -235,200 +223,4 @@ test.describe("recipients", () => {
     }
   });
 
-});
-
-test.describe("ghost text", () => {
-  test("ghost text: Tab, typing through, Esc, a greeting, the setting", async ({ app: page, server }) => {
-    await scenario("a phrase the user keeps writing shows muted after the caret; Tab accepts it as one undo step", async () => {
-      await seed(server);
-      await newMessage(page);
-      await page.keyboard.type("arjun pa");
-      await expect(options(page).first()).toContainText("Arjun Patel");
-      await page.keyboard.press("Enter");
-      await typeBody(page, "Let me know i");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", "f you have any questions.");
-      // not part of the text (nothing to copy, nothing a find or a save sees)
-      await expect(body(page)).toHaveText("Let me know i");
-      // muted: the theme's muted text color, not the text's
-      const [ghostColor, muted] = await ghost(page).evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.documentElement).getPropertyValue("--muted-foreground")]);
-      expect(muted.trim()).not.toBe("");
-      expect(ghostColor).not.toBe(await body(page).evaluate((el) => getComputedStyle(el).color));
-      // it continues the line exactly: its first glyph where the typed text's last one ends, on the same baseline
-      const geometry = await page.evaluate(() => {
-        const text = document.querySelector("[data-testid=compose-body] p")!.firstChild as Text;
-        const typed = document.createRange();
-        typed.setStart(text, text.length - 1);
-        typed.setEnd(text, text.length);
-        const layer = document.querySelector<HTMLElement>("[data-testid=compose-ghost]:not([hidden])")!;
-        const shown = document.createRange();
-        shown.setStart(layer.firstChild!, 0);
-        shown.setEnd(layer.firstChild!, 1);
-        const a = typed.getBoundingClientRect();
-        const b = shown.getBoundingClientRect();
-        return { dx: b.left - a.right, dy: b.top - a.top, dh: b.height - a.height };
-      });
-      expect(Math.abs(geometry.dx)).toBeLessThanOrEqual(1);
-      expect(Math.abs(geometry.dy)).toBeLessThanOrEqual(1);
-      expect(Math.abs(geometry.dh)).toBeLessThanOrEqual(1);
-      // announced once for screen readers
-      await expect(page.getByTestId("compose-ghost-announce")).toHaveText(/f you have any questions\./);
-      await page.keyboard.press("Tab");
-      await expect(ghost(page)).toHaveCount(0);
-      await expect(body(page)).toHaveText("Let me know if you have any questions.");
-      await expect(body(page)).toBeFocused();
-      await page.keyboard.press("ControlOrMeta+z");
-      await expect(body(page)).toHaveText("Let me know i");
-      await page.keyboard.press("ControlOrMeta+Shift+z");
-      await expect(body(page)).toHaveText("Let me know if you have any questions.");
-    });
-    await scenario("typing through consumes it, a different letter dismisses it, → takes a word", async () => {
-      await freshNoDrafts(page, server);
-      await seed(server);
-      await newMessage(page);
-      await typeBody(page, "Let me know if");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", " you have any questions.");
-      await page.keyboard.type(" yo");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", "u have any questions.");
-      await page.keyboard.press("ArrowRight");
-      await expect(body(page)).toHaveText("Let me know if you");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", " have any questions.");
-      await page.keyboard.type("x");
-      await expect(ghost(page)).toHaveCount(0);
-      await expect(body(page)).toHaveText("Let me know if youx");
-    });
-    await scenario("in a reply, Esc dismisses it and leaves the draft open; the next Esc collapses", async () => {
-      await freshNoDrafts(page, server);
-      await seed(server);
-      await openRow(page, 0);
-      await focusList(page);
-      await page.keyboard.press("r");
-      await expect(body(page)).toBeFocused();
-      await page.keyboard.type("Let me know if");
-      await expect(ghost(page)).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(ghost(page)).toHaveCount(0);
-      await expect(page.getByTestId("composer")).toBeVisible();
-      await expect(body(page)).toHaveText("Let me know if");
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("draft-collapsed")).toBeVisible();
-    });
-    await scenario("a greeting learns the recipient's name and fills in this draft's", async () => {
-      await freshNoDrafts(page, server);
-      await seed(server);
-      await newMessage(page);
-      await page.keyboard.type(`${beatriz.name} <${beatriz.email}>`);
-      await typeBody(page, "Hi ");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", "Beatriz,");
-      await page.keyboard.press("Tab");
-      await expect(body(page)).toHaveText("Hi Beatriz,");
-    });
-    await scenario("the setting turns it off (and back on)", async () => {
-      await freshNoDrafts(page, server);
-      await seed(server);
-      await server.backend.server.invoke("settings.update", { composeSuggestions: false }, ctx);
-      await page.reload();
-      await page.locator("[data-ready]").waitFor();
-      await newMessage(page);
-      await typeBody(page, "Let me know if");
-      await page.waitForTimeout(400);
-      await expect(ghost(page)).toHaveCount(0);
-      // on from Settings → General
-      await focusList(page);
-      await page.getByTestId("open-settings").click();
-      const toggle = page.getByTestId("suggestions-switch");
-      await expect(toggle).not.toBeChecked();
-      await toggle.click();
-      await expect(toggle).toBeChecked();
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
-      await body(page).click();
-      await page.keyboard.press("End");
-      await page.keyboard.type(" ");
-      await expect(ghost(page)).toHaveAttribute("data-ghost", "you have any questions.");
-    });
-  });
-
-  for (const blockedUp of [false, true]) test(`near the end of a line only the words that fit show, never wrapping over the text below (codex review)${blockedUp ? " with native Up blocked" : ""}`, async ({ app: page, server }) => {
-    await seed(server);
-    await newMessage(page);
-    await body(page).click();
-    // a line of text below the caret's line
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("Below.");
-    if (blockedUp) await body(page).evaluate((root) => root.addEventListener("keydown", (event) => {
-      if (event instanceof KeyboardEvent && event.key === "ArrowUp") event.preventDefault();
-    }));
-    // Native ArrowUp can stay in the second paragraph; measure the authored line, never an empty BR.
-    await body(page).evaluate((root) => {
-      const selection = document.getSelection()!;
-      selection.collapse(root.querySelector("p")!, 0);
-    });
-    await page.keyboard.type("Let me know if", { delay: 20 });
-    await expect(body(page).locator("p")).toHaveText(["Let me know if", "Below."]);
-    await expect(ghost(page)).toHaveAttribute("data-ghost", " you have any questions.");
-    await page.keyboard.press("Escape");
-    // the editor narrowed so " you have" fits after the caret but " you have any" doesn't (in this design's own type)
-    const geometry = await body(page).evaluate((root) => {
-      const p = root.querySelector("p")!;
-      const text = p.firstChild as Text;
-      const range = document.createRange();
-      range.setStart(text, text.length - 1);
-      range.setEnd(text, text.length);
-      const caret = range.getBoundingClientRect().right;
-      const probe = document.createElement("span");
-      probe.style.font = getComputedStyle(p).font;
-      probe.style.whiteSpace = "pre";
-      probe.style.position = "absolute";
-      document.body.append(probe);
-      const width = (s: string) => ((probe.textContent = s), probe.getBoundingClientRect().width);
-      const fits = width(" you have"), wraps = width(" you have any");
-      const room = (fits + wraps) / 2;
-      probe.remove();
-      const box = (root as HTMLElement).getBoundingClientRect();
-      const padRight = parseFloat(getComputedStyle(root).paddingRight);
-      (root as HTMLElement).style.width = `${caret - box.left + room + padRight}px`;
-      (root as HTMLElement).style.flex = "none";
-      return { room: p.getBoundingClientRect().right - range.getBoundingClientRect().right, fits, wraps };
-    });
-    expect(geometry.room).toBeGreaterThan(geometry.fits);
-    expect(geometry.room).toBeLessThan(geometry.wraps);
-    // ask again (a keystroke)
-    await page.keyboard.press("Backspace");
-    await page.keyboard.type("f");
-    await expect(ghost(page)).toHaveAttribute("data-ghost", " you have");
-    const shown = await page.evaluate(() => {
-      const layer = document.querySelector<HTMLElement>("[data-testid=compose-ghost]:not([hidden])")!;
-      const p = document.querySelector("[data-testid=compose-body] p")!;
-      return { h: layer.getBoundingClientRect().height, line: parseFloat(getComputedStyle(p).lineHeight) };
-    });
-    expect(shown.h).toBeLessThanOrEqual(shown.line * 1.5);
-    // Tab inserts what showed, nothing more
-    await page.keyboard.press("Tab");
-    await expect(body(page).locator("p")).toHaveText(["Let me know if you have", "Below."]);
-  });
-
-  test("an IME composition dismisses the ghost: cancelled, Tab inserts nothing unseen (codex review)", async ({ app: page, server }) => {
-    await seed(server);
-    await newMessage(page);
-    await typeBody(page, "Let me know if");
-    await expect(ghost(page)).toBeVisible();
-    await body(page).evaluate((el) => {
-      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-      el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
-    });
-    await expect(ghost(page)).toHaveCount(0);
-    await page.keyboard.press("Tab");
-    await expect(body(page)).toHaveText("Let me know if");
-  });
-
-  test("axe with a ghost shown, light and dark", async ({ app: page, server }) => {
-    await seed(server);
-    await openRow(page, 0);
-    await focusList(page);
-    await page.keyboard.press("r");
-    await expect(body(page)).toBeFocused();
-    await page.keyboard.type("Thanks for the update. Let me know i");
-    await expect(ghost(page)).toBeVisible();
-    await axeBothModes(page, "[data-testid=composer]");
-  });
 });

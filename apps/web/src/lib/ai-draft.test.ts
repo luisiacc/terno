@@ -242,14 +242,6 @@ describe("the stream", () => {
     await tick();
     expect(c.text).toBe("The answer.");
   });
-
-  it("ghost text is off while a preview is up", async () => {
-    const { key } = await writing();
-    expect(aiDraftHooks.busy(key)).toBe(true);
-    last("ai.compose").resolve(done("x"));
-    await tick();
-    expect(aiDraftHooks.busy(key)).toBe(false);
-  });
 });
 
 describe("§10.4: binding and races", () => {

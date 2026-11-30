@@ -13,7 +13,6 @@ import { keepEditorBody, keptEditorBody, forgetEditorBody, type KeptEditorBody }
 import { focusers } from "~/lib/compose-focus-move";
 import { gapsPlugin } from "./gaps";
 import { fillsPlugin } from "./fills";
-import { ghostPlugin, type GhostHooks } from "./ghost";
 import { draggingInPage } from "../composer-drop";
 import { imageView, knownImagesOnly, placeholderPlugin, type ImageHooks } from "./images";
 
@@ -344,8 +343,6 @@ export interface EditorHooks {
   onLink(): void;
   /** links in mail open outside the app */
   openLink(href: string): void;
-  /** plan 18: ghost text */
-  ghost?: GhostHooks;
   /** plan 76: the draft's images, and files dropped or pasted into the text (at these coordinates, or the caret) */
   images?: ImageHooks;
   files?(files: File[], coords: { x: number; y: number } | null): void;
@@ -364,8 +361,8 @@ function linksElsewhere(html: string, href: string): boolean {
 
 const { Escape: _escape, ...BASE_KEYS } = baseKeymap;
 
-/** Test builds: ghost timings (window.__composer), for the perf suite. */
-function ghostProbe(name: string, value: number) {
+/** Test builds: composer timings (window.__composer), for the perf suite. */
+function composerProbe(name: string, value: number) {
   const w = window as unknown as { __composer?: Record<string, number[]> };
   ((w.__composer ??= {})[name] ??= []).push(value);
 }
@@ -404,8 +401,6 @@ export function createPlugins(): Plugin[] {
     Backspace: undoInputRule,
   };
   return [
-    // first: its Tab, → and Esc win over the keymaps below while a suggestion shows
-    ghostPlugin((view) => viewHooks.get(view)?.ghost, ghostProbe),
     history(),
     inputRules({
       rules: [
@@ -415,7 +410,7 @@ export function createPlugins(): Plugin[] {
       ],
     }),
     // plan 39: an autolink's href follows its text
-    liveLinks(ghostProbe),
+    liveLinks(composerProbe),
     placeholderPlugin,
     // plan 161: the gaps a model left, marked while they're there
     gapsPlugin,

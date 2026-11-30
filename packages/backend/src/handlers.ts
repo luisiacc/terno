@@ -1328,10 +1328,6 @@ export function createHandlers(b: Backend): Handlers {
       // enough per letter that the next few letters can narrow them on the client
       return b.autocomplete.initials({ accountId, limit: 20 });
     },
-    "compose.suggestText": async ({ before, names, me }) => {
-      if (!b.autocomplete.warmed) void b.warmAutocomplete();
-      return { text: b.autocomplete.suggestText({ before, names, me }) };
-    },
     // plan 94: a scheduled draft isn't for editing (it shows as scheduled)
     "drafts.list": async () => {
       const scheduled = new Set((await store.scheduled.list()).map((x) => x.draftId));
@@ -1661,7 +1657,6 @@ export function createHandlers(b: Backend): Handlers {
             void b.words.settingsChanged(next);
           }
           if (next.localMode !== was.localMode || next.errorReports !== was.errorReports || next.language !== was.language) await b.publishPolicy();
-          if (next.composeSuggestions !== was.composeSuggestions) await b.autocomplete.setPhrases(next.composeSuggestions);
           // plan 22: website icons turned off: nothing in flight lands, windows forget them
           if (next.senderIcons !== was.senderIcons) b.icons.invalidate();
           // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number

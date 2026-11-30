@@ -63,7 +63,6 @@ it("keeps the existing bounded sent-text projection for segmented complete bodie
     const result = await store.sync.ingest([msg({ accountId: accountId!, providerMsgId: "sent", isSent: true, size: 200000, bodyText: text, bodyState: "full" })], { now: 1, classifier: null, applyFilters: false });
     const message = (await store.threads.get(result.touched[0]!))!.messages[0]!;
     expect((await store.autocomplete.sentTexts([message.id]))[0]?.text === text.slice(0, 65536)).toBe(true);
-    expect((await store.autocomplete.sentAfter(0, 10)).texts[0]?.text === text.slice(0, 65536)).toBe(true);
   } finally { await store.close(); }
 });
 

@@ -242,7 +242,7 @@ export function seedProfile(profile, seed) {
   const look = { design: app.design ?? "lumen", lightTheme: app.lightTheme ?? "design", darkTheme: app.darkTheme ?? "design" };
   if (look.design !== "lumen" || look.lightTheme !== "design" || look.darkTheme !== "design") throw new Error(`the seed's look isn't a fresh profile's (Lumen in its own colors): ${JSON.stringify(look)}`);
   mkdirSync(profile, { recursive: true });
-  for (const f of readdirSync(seed)) if (/^terno\.db(\.(search|contacts|phrases))?$/.test(f)) copyFileSync(join(seed, f), join(profile, f));
+  for (const f of readdirSync(seed)) if (/^terno\.db(\.(search|contacts))?$/.test(f)) copyFileSync(join(seed, f), join(profile, f));
 }
 
 export async function launch({ design = "lumen", dark = false, width = 1440, height = 900, layout, ai = false, seed = process.env.UI_RATING_SEED || null, clock = process.env.UI_RATING_CLOCK === "1" } = {}) {

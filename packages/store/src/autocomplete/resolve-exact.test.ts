@@ -9,8 +9,8 @@ const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 4);
 let nextId = 1;
 const me: Address = { name: "Me", email: "me@acme.test" };
-const received = (from: Address, o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: false, spam: false, draft: false, from, to: [me], cc: [], bcc: [], hasBody: true, ...o });
-const sent = (to: Address[], o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: true, spam: false, draft: false, from: me, to, cc: [], bcc: [], hasBody: true, ...o });
+const received = (from: Address, o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: false, spam: false, draft: false, from, to: [me], cc: [], bcc: [], ...o });
+const sent = (to: Address[], o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: true, spam: false, draft: false, from: me, to, cc: [], bcc: [], ...o });
 
 async function built(messages: ContactMessage[], later: ContactMessage[] = []): Promise<ContactIndex> {
   const c = new ContactIndex({ now: () => NOW });

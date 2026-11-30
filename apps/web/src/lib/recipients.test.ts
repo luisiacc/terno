@@ -1,23 +1,13 @@
 /**
  * Recipient fields (plan 18): the token at the caret, an accepted suggestion
  * in its place (written so it parses back as one recipient), pasted lists,
- * and the highlight of what was typed. Plus what the phrase model learns
- * from what Terno itself sends: only what the user wrote, in both languages.
+ * and the highlight of what was typed.
  */
-import type { Account, ThreadDetail } from "@terno/core";
-import { setLocale } from "@terno/i18n";
-import en from "@terno/i18n/locales/en";
-import es from "@terno/i18n/locales/es";
 import { fold } from "@terno/store/fold";
-import { ownText } from "@terno/store/autocomplete";
-import { afterEach, describe, expect, it } from "vitest";
-import { quoteFor } from "./compose-fields";
-import { sendBody } from "./drafts";
+import { describe, expect, it } from "vitest";
 import { validRecipients } from "./drafts";
 import { chipLabel, chipName, chipNoReply, commit, derive, edit, EMPTY, firstInvalid, insert, remove, restoreRemoved, serialize, type FieldState } from "./recipient-field";
 import { emailsIn, highlight, pastedAddresses, tokenAt } from "./recipients";
-
-afterEach(() => setLocale("en", en));
 
 describe("the token at the caret", () => {
   it("is the address being typed, between separators outside quotes and brackets", () => {
@@ -159,28 +149,4 @@ describe("highlight", () => {
     expect(highlight("ana.martinez@acme.studio", "acme", fold).find((r) => r.match)?.text).toBe("acme");
     expect(highlight("Banana", "ana", fold)).toEqual([{ text: "Banana", match: false }]);
   });
-});
-
-describe("what the phrase model learns from mail Terno sent", () => {
-  const when = new Date(2026, 9, 20, 10, 12).getTime();
-  const detail = {
-    thread: { id: 7, subject: "Propuesta" },
-    messages: [{ id: 3, isSent: false, from: { name: "Yuki", email: "yuki@acme.studio" }, to: [{ name: "Luis", email: "luis@acme.studio" }], cc: [], subject: "Propuesta", date: when, bodyText: "The received text that must never be learned.\nYuki", snippet: "" }],
-  } as unknown as ThreadDetail;
-  void ({ id: 1 } as Account);
-
-  for (const [lang, catalog] of [
-    ["en", en],
-    ["es", es],
-  ] as const) {
-    it(`keeps only what the user wrote in a reply and a forward (${lang})`, () => {
-      setLocale(lang, catalog);
-      for (const mode of ["reply", "forward"] as const) {
-        const body = sendBody({ bodyText: "Sounds good, thanks.", quotedText: quoteFor(mode, detail), includeQuote: true }, "Luis Cordero\nAcme");
-        expect(ownText(body).trim(), `${lang} ${mode}`).toBe("Sounds good, thanks.");
-      }
-      // without a signature too
-      expect(ownText(sendBody({ bodyText: "Ok.", quotedText: quoteFor("forward", detail), includeQuote: true })).trim()).toBe("Ok.");
-    });
-  }
 });

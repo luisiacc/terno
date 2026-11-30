@@ -22,7 +22,7 @@ import { snippetDoc, withoutImages } from "./snippets";
 
 /**
  * Plan 93: Settings → Snippets' editor. The composer's own editor and format
- * bar on a snippet (no draft behind it: no ghost text, no files), autosaved
+ * bar on a snippet (no draft behind it: no files), autosaved
  * like a draft through lib/snippets (one save in flight, the latest wins,
  * flushed when the editor goes).
  */
@@ -103,7 +103,6 @@ function Body({ editorKey, initial, onChange, viewRef }: { editorKey: string; in
       docToken: () => view.state.doc,
       subscribeDoc: () => () => {},
       empty: () => false,
-      dismissGhost: () => {},
       focus: () => view.focus(),
       dom: view.dom as HTMLElement,
       getState: () => format,

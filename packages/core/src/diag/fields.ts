@@ -88,7 +88,7 @@ export const FIELD_TYPES = {
   // an RPC method name (threads.list): an id, so main's bundle doesn't need the contract (and zod) to check it
   method: id,
   /** an autocomplete model (plan 18) */
-  model: enumOf("contacts", "phrases"),
+  model: enumOf("contacts"),
   /** plan 20: why the network was looked at again */
   netReason: enumOf("network", "wake", "online", "offline", "user", "focus", "other"),
   /** plan 229: how far a move to a folder got (a missing "Moved" told apart: no answer, another connection, an undo taken) */

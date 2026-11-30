@@ -137,19 +137,6 @@
   opacity: 0;
 }
 
-/* plan 18: ghost text, the rest of a sentence the user often writes. A layer beside the editor (never in its DOM),
-   wrapped like the caret's line and in its font (set inline); muted, still AA as text; never selectable or clickable */
-.rt-ghost-layer {
-  position: absolute;
-  z-index: 1;
-  margin: 0;
-  pointer-events: none;
-  user-select: none;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--muted-foreground);
-}
-
 /* plan 76: an image in the text, as mail shows it (its own width, never wider than the text); a placed one is
    selected as a whole; one being staged shows dimmed at its spot; one that can't be read is a quiet box */
 .rt-body .rt-image {

@@ -14,7 +14,7 @@ import { L } from "@terno/i18n";
 import { AWAITING_AUTH, FlagObservationError, isFolderOp, oneFolderPerMessage, operationFlagFields, type FlagObservation, type ClassifierInput, type IncomingMessage, type MailStore, type OpRow, type Platform, type ProviderStore } from "@terno/store";
 import type { ImapAccountConfig } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
-import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, DESKTOP_PHRASE_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, WEB_PHRASE_CAPS, type OwnAddress } from "@terno/store/autocomplete";
+import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
@@ -56,7 +56,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readComposeSuggestions, readPolicy, readSettings, readSiteIcons } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons } from "./settings";
 import { IconService } from "./icons/service";
 import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
@@ -359,7 +359,7 @@ export class BackendCore {
   readonly words: WhatMattersWords;
   /** plan 133: drafting: what goes into a draft, and the learner, asleep until the feature is used */
   readonly writing: WritingService;
-  /** plan 18: recipient and body suggestions, in memory, built on first use */
+  /** plan 18: recipient suggestions, in memory, built on first use (plan 316 removed the body's) */
   readonly autocomplete: Autocomplete;
   /** plan 17: the thread facts' backfill, woken at start and by changes */
   readonly facts: FactsBackfill;
@@ -569,7 +569,6 @@ export class BackendCore {
       source: this.store.autocomplete,
       platform: this.platform,
       contactCaps: web ? WEB_CONTACT_CAPS : DESKTOP_CONTACT_CAPS,
-      phraseCaps: web ? WEB_PHRASE_CAPS : DESKTOP_PHRASE_CAPS,
       peakBytes: web ? WEB_AUTOCOMPLETE_PEAK : DESKTOP_AUTOCOMPLETE_PEAK,
       sliceMs: web ? 6 : 4,
       onEvent: (event, f) => {
@@ -1745,20 +1744,19 @@ export class BackendCore {
     this.today.changed();
   }
 
-  /**
-   * Plan 18: the first draft or recipient field of the session: the models
-   * restore (or build, in slices) with the user's addresses and the
-   * body-suggestions setting. Once; returns when recipients can answer.
-   */
   /** Plan 211: an account's follow-ups are read and shown: its AI and What matters switches, and its own follow-ups switch (plan 281: People's rule too). */
   async followupsWanted(accountId: number): Promise<boolean> {
     return this.gate.reads(accountId) && (await this.store.accounts.config<AccountPrefs>(accountId))?.config.followups !== false;
   }
 
+  /**
+   * Plan 18: the first draft or recipient field of the session: the contact
+   * index restores (or builds, in slices) with the user's addresses. Once;
+   * returns when recipients can answer.
+   */
   warmAutocomplete(): Promise<void> {
     this.warming ??= (async () => {
       this.autocomplete.setOwn(ownAddresses(await this.store.accounts.list()));
-      await this.autocomplete.setPhrases(await readComposeSuggestions(this.store));
     })();
     return this.warming.then(() => this.autocomplete.warm());
   }

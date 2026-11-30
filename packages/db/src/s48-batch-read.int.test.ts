@@ -4,7 +4,7 @@ import { nodePlatform } from "./node-driver";
 import { SqlMailStore } from "./sql-store";
 import { msg, withAccounts } from "../../store/src/conformance/fixtures";
 
-for (const reader of ["thread", "snapshot", "sentTexts", "sentAfter"] as const) for (const captured of [true, false]) for (const replacement of captured ? ["captured", "inline"] : ["captured"]) it(`retains the selected ${captured ? "captured" : "inline"} batch through ${reader} ${replacement} replacement`, async () => {
+for (const reader of ["thread", "snapshot", "sentTexts"] as const) for (const captured of [true, false]) for (const replacement of captured ? ["captured", "inline"] : ["captured"]) it(`retains the selected ${captured ? "captured" : "inline"} batch through ${reader} ${replacement} replacement`, async () => {
   const db = openDatabase(":memory:");
   let hold = false, entered!: () => void, release!: () => void;
   const started = new Promise<void>((r) => { entered = r; }), resume = new Promise<void>((r) => { release = r; });
@@ -20,7 +20,7 @@ for (const reader of ["thread", "snapshot", "sentTexts", "sentAfter"] as const) 
     const read = async () => {
       if (reader === "thread") return (await store.threads.get(result.touched[0]!))!.messages.map((m) => ({ id: m.id, text: m.bodyText }));
       if (reader === "snapshot") return (await store.debug.snapshot()).messages.map((m) => ({ id: m.id, text: m.bodyText }));
-      const rows = reader === "sentTexts" ? await store.autocomplete.sentTexts(ids) : (await store.autocomplete.sentAfter(0, 10)).texts;
+      const rows = await store.autocomplete.sentTexts(ids);
       return rows.map((m) => ({ id: m.id, text: m.text }));
     };
     hold = true; reading = read(); await started; console.info("reader held");

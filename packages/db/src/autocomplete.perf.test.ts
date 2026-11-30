@@ -1,9 +1,9 @@
 /**
  * Plan 18 end to end on SQLite (node:sqlite) at 300,000 messages among
- * 110,000 people: the autocomplete service builds both models from the
+ * 110,000 people: the autocomplete service builds the contact index from the
  * store's source in slices (event-loop stalls measured with a 1 ms timer:
- * store reads, JSON parsing and the models together), a store command and a
- * lookup answer while it builds, a cold start restores from the snapshots,
+ * store reads, JSON parsing and the index together), a store command and a
+ * lookup answer while it builds, a cold start restores from the snapshot,
  * and newly ingested mail is followed at a bounded cost per message.
  * Stalls are the event loop's (test/timing.ts: on a busy machine a rare hold
  * of the OS counts at its CPU time, and a wall time leaves out what such
@@ -27,9 +27,9 @@ import { describeGap, stallLessGc, watchGc, watchLoop } from "./test/timing";
 
 const NOW = Date.UTC(2026, 9, 22, 15, 30);
 const N = 300_000;
-// a tenth sent, not a third: what a slice reads of a body doesn't grow with how many there are (the phrase model's own build at 100,000 is phrases.perf's)
+// a tenth sent, as before plan 316 (the bodies were the ghost text model's; kept so the numbers compare)
 const DATA: ContactsDatasetOptions = { messages: N, contacts: 110_000, now: NOW, bodyChars: 200, sentShare: 0.1 };
-// stalls: two frames (store reads, JSON parsing and the models' slices together)
+// stalls: two frames (store reads, JSON parsing and the index's slices together)
 const BUDGET = { stallMs: 32, commandMs: 50, buildMs: 120_000, coldStartMs: 1500, incrementalUs: 150 };
 const dir = mkdtempSync(join(tmpdir(), "terno-ac-perf-"));
 const path = join(dir, "perf.db");
@@ -109,7 +109,7 @@ afterAll(async () => {
 });
 
 describe(`autocomplete on SQLite at ${N.toLocaleString("en")} messages`, () => {
-  it("builds both models in slices; a command and a lookup answer meanwhile", async () => {
+  it("builds the contact index in slices; a command and a lookup answer meanwhile", async () => {
     const best = { stall: Infinity, commandMs: Infinity, lookupMs: Infinity, ms: Infinity };
     const runs: string[] = [];
     const within = () => best.stall <= BUDGET.stallMs * MULT && best.commandMs <= BUDGET.commandMs * MULT && best.lookupMs <= 5 * MULT;
@@ -146,18 +146,17 @@ describe(`autocomplete on SQLite at ${N.toLocaleString("en")} messages`, () => {
       // the wall time is the first build's (later ones run code already compiled)
       if (attempt === 1) best.ms = run.ms;
     }
-    log(`sqlite autocomplete build: ${(best.ms / 1000).toFixed(1)} s (contacts ${(ac.report.contacts.build!.ms / 1000).toFixed(1)} s, phrases ${(ac.report.phrases.build!.ms / 1000).toFixed(1)} s for ${ac.report.phrases.build!.messages} sent), max event-loop stall less GC ${best.stall.toFixed(1)} ms, a command during it ${best.commandMs.toFixed(1)} ms, a lookup ${best.lookupMs.toFixed(2)} ms; ${ac.report.contacts.size} contacts [${runs.join("; ")}]`);
+    log(`sqlite autocomplete build: ${(best.ms / 1000).toFixed(1)} s (contacts ${(ac.report.contacts.build!.ms / 1000).toFixed(1)} s), max event-loop stall less GC ${best.stall.toFixed(1)} ms, a command during it ${best.commandMs.toFixed(1)} ms, a lookup ${best.lookupMs.toFixed(2)} ms; ${ac.report.contacts.size} contacts [${runs.join("; ")}]`);
     expect(ac.report.contacts.size).toBeGreaterThanOrEqual(100_000);
     expect(best.stall, "max event-loop stall, less GC (ms)").toBeLessThanOrEqual(BUDGET.stallMs * MULT);
     expect(best.commandMs, "a command during the build (ms)").toBeLessThanOrEqual(BUDGET.commandMs * MULT);
     expect(best.lookupMs).toBeLessThanOrEqual(5 * MULT);
     expect(best.ms, "build wall time (ms)").toBeLessThanOrEqual(BUDGET.buildMs * MULT);
     expect(ac.suggestRecipients("ana").items.length).toBeGreaterThan(0);
-    expect(ac.suggestText({ before: "Let me know if" })).toBe(" you have any questions.");
   }, 2_400_000);
 
-  it("a cold start restores from the snapshots instead of rebuilding", async () => {
-    const sizes = { contacts: 0, phrases: 0 };
+  it("a cold start restores from the snapshot instead of rebuilding", async () => {
+    const sizes = { contacts: 0 };
     const best = { ms: Infinity, stall: Infinity };
     const runs: string[] = [];
     // a start is cold once: the time is the first one's (less rare holds of the OS on a busy machine), while a stall
@@ -165,7 +164,6 @@ describe(`autocomplete on SQLite at ${N.toLocaleString("en")} messages`, () => {
     for (let attempt = 1; attempt <= ATTEMPTS && !(best.stall <= BUDGET.stallMs * MULT); attempt++) {
       await ac.close();
       sizes.contacts = statSync(`${path}.contacts`).size;
-      sizes.phrases = statSync(`${path}.phrases`).size;
       ac = service();
       const run = await stalls(BUDGET.stallMs * MULT, () => ac.warm());
       runs.push(described(run));
@@ -173,11 +171,10 @@ describe(`autocomplete on SQLite at ${N.toLocaleString("en")} messages`, () => {
       expect(ac.report.contacts.build).toBeUndefined();
       if (attempt === 1) best.ms = run.ms;
       best.stall = Math.min(best.stall, run.stall);
-      // the phrases restore after it; then a start again, if this one ran over
+      // at rest before a start again, if this one ran over
       await ac.idle(120_000);
-      expect(ac.report.phrases.restore).toBeDefined();
     }
-    log(`sqlite autocomplete cold start: ${best.ms.toFixed(0)} ms to recipients, max stall ${best.stall.toFixed(1)} ms [${runs.join("; ")}]; snapshots ${(sizes.contacts / 1048576).toFixed(1)} + ${(sizes.phrases / 1048576).toFixed(1)} MiB`);
+    log(`sqlite autocomplete cold start: ${best.ms.toFixed(0)} ms to recipients, max stall ${best.stall.toFixed(1)} ms [${runs.join("; ")}]; snapshot ${(sizes.contacts / 1048576).toFixed(1)} MiB`);
     expect(best.ms, "cold start to recipients (ms)").toBeLessThanOrEqual(BUDGET.coldStartMs * MULT);
     expect(best.stall, "max stall while restoring (ms)").toBeLessThanOrEqual(BUDGET.stallMs * MULT);
     expect(ac.suggestRecipients("ana").items.length).toBeGreaterThan(0);
@@ -208,7 +205,7 @@ describe(`autocomplete on SQLite at ${N.toLocaleString("en")} messages`, () => {
       runs.push(us.toFixed(1));
       best = Math.min(best, us);
     }
-    log(`sqlite autocomplete catch-up: ${best.toFixed(1)} µs CPU per message (headers, sent bodies, both models) [${runs.join(", ")}]; the warm-up (300) ${warmup.toFixed(0)} ms`);
+    log(`sqlite autocomplete catch-up: ${best.toFixed(1)} µs CPU per message (headers, the contact index) [${runs.join(", ")}]; the warm-up (300) ${warmup.toFixed(0)} ms`);
     expect(best, "catch-up CPU per message (µs)").toBeLessThanOrEqual(BUDGET.incrementalUs * MULT);
   }, 900_000);
 });

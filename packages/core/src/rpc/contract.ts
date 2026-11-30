@@ -266,8 +266,6 @@ export interface AppSettings {
   errorReports: "ask" | "always" | "never";
   /** the UI language: follow the system, or a locale Terno ships (@terno/i18n LOCALES) */
   language: LanguageSetting;
-  /** plan 18: ghost text while writing, learned from the user's sent mail on this device (recipients are always suggested) */
-  composeSuggestions: boolean;
   /** plan 158: Send holds a message for a few seconds in the backend's own queue, with Undo */
   undoSend: boolean;
   /** plan 188 (WCAG 2.2.1): how long Undo send holds it */
@@ -578,7 +576,6 @@ const settingsPatch = z.object({
   dated: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   errorReports: z.enum(["ask", "always", "never"]).optional(),
   language: z.enum(LANGUAGE_SETTINGS).optional(),
-  composeSuggestions: z.boolean().optional(),
   undoSend: z.boolean().optional(),
   undoSendSeconds: undoSendSeconds.optional(),
   characterKeys: z.boolean().optional(),
@@ -1161,15 +1158,6 @@ export const contract = {
   ),
   /** the best few people per first letter and digit, so a first keystroke shows suggestions at once (a recipient field focused) */
   "compose.recipientInitials": m<Record<string, { name: string; email: string }[]>>()(z.object({ accountId: id.optional() }), { timeoutMs: 5000 }),
-  /** ghost text after `before` (only its last 1,000 characters are read) */
-  "compose.suggestText": m<{ text: string | null }>()(
-    z.object({
-      before: z.string().max(2000),
-      names: z.array(z.string().max(300)).max(10).default([]),
-      me: z.string().max(300).optional(),
-    }),
-    { timeoutMs: 2000 },
-  ),
   "drafts.list": m<Draft[]>()(empty),
   "drafts.sourceContext": m<{ threadId: number; accountId: number } | null>()(z.object({ messageId: id }).strict()),
   /** plan 299: `revision`, only while the draft is at it (an agent's delete) */

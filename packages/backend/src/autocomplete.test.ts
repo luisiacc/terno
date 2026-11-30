@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
@@ -8,7 +8,7 @@ import type { ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
-/** Plan 18 through the RPC surface: warm, suggestions, the setting, account removal, MCP and the lifecycle. */
+/** Plan 18 through the RPC surface: warm, recipient suggestions, account removal, MCP and the lifecycle. */
 const NOW = Date.UTC(2026, 9, 22, 12);
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -48,21 +48,21 @@ describe("autocomplete over RPC", () => {
     const { backend, client, accountId } = await setup();
     // someone's To names you after them
     await backend.ingestSliced([msg({ accountId, from: { name: "Bob Stone", email: "bob@stone.io" }, to: [{ name: "Dianela Mompie", email: me.email }] })]);
-    // the edit lands while warming waits for its settings, after it read the accounts (Codex review)
-    const setPhrases = backend.autocomplete.setPhrases.bind(backend.autocomplete);
+    // the edit lands while warming is under way, after it read the accounts and before the index warms (Codex review)
+    const warm = backend.autocomplete.warm.bind(backend.autocomplete);
     let edited = false;
-    vi.spyOn(backend.autocomplete, "setPhrases").mockImplementation(async (on) => {
+    vi.spyOn(backend.autocomplete, "warm").mockImplementation(async () => {
       if (!edited) {
         edited = true;
         await client.call("accounts.update", { id: accountId, senderName: "Luis Cordero" });
       }
-      return setPhrases(on);
+      return warm();
     });
     await client.call("compose.warm", {});
     expect((await client.call("compose.suggestRecipients", { query: me.email })).items).toEqual([{ name: "Luis Cordero", email: me.email }]);
   });
 
-  it("nothing is built until a composer warms it; then recipients and text answer from memory", async () => {
+  it("nothing is built until a composer warms it; then recipients answer from memory", async () => {
     const { backend, client, accountId } = await setup();
     await backend.ingestSliced([
       msg({ accountId, from: { name: "Bob Stone", email: "bob@stone.io" }, to: [me] }),
@@ -78,8 +78,6 @@ describe("autocomplete over RPC", () => {
     // what is already in the draft is skipped; own addresses only when typed in full
     expect((await client.call("compose.suggestRecipients", { query: "an", exclude: ["ANA@acme.studio"] })).items).toEqual([]);
     expect((await client.call("compose.suggestRecipients", { query: "me" })).items).toEqual([]);
-    await backend.autocomplete.idle();
-    expect(await client.call("compose.suggestText", { before: "Let me know if" })).toEqual({ text: " you have any questions." });
     // a new message after warm: followed through the change notification
     await backend.ingestSliced([msg({ accountId, from: { name: "Carla Ruiz", email: "carla@ruiz.mx" }, to: [me] })]);
     await backend.autocomplete.idle();
@@ -100,30 +98,27 @@ describe("autocomplete over RPC", () => {
     expect(await client.call("senders.named", { phrases: ["morning brew team", "uber"] })).toEqual({ named: ["morning brew", "uber"], ready: true });
   });
 
-  it("the setting turns body suggestions off (model and snapshot gone) and on again", async () => {
+  it("plan 316: warming deletes a phrase snapshot an earlier version left beside the database, and writes none", async () => {
     const { backend, client, accountId, dir } = await setup();
-    await backend.ingestSliced([1, 2, 3, 4].map(() => msg({ accountId, from: me, to: [ana], isSent: true, inInbox: false, bodyText: "Let me know if you have any questions." })));
+    await backend.ingestSliced([msg({ accountId, from: ana, to: [me] }), msg({ accountId, from: me, to: [ana], isSent: true, inInbox: false, bodyText: "Let me know if you have any questions." })]);
+    writeFileSync(join(dir, "terno.db.phrases"), "left by plan 18's ghost text");
     await client.call("compose.warm", {});
     await backend.autocomplete.idle();
+    expect(existsSync(join(dir, "terno.db.phrases"))).toBe(false);
     await backend.autocomplete.close();
-    // closing wrote the snapshots beside the database
-    expect(existsSync(join(dir, "terno.db.phrases"))).toBe(true);
+    // closing writes the contacts' snapshot only
     expect(existsSync(join(dir, "terno.db.contacts"))).toBe(true);
-    const s = await client.call("settings.update", { composeSuggestions: false });
-    expect(s.composeSuggestions).toBe(false);
     expect(existsSync(join(dir, "terno.db.phrases"))).toBe(false);
   });
 
-  it("turning it off while warm drops the model; on again relearns it", async () => {
-    const { backend, client, accountId } = await setup();
-    await backend.ingestSliced([1, 2, 3, 4].map(() => msg({ accountId, from: me, to: [ana], isSent: true, inInbox: false, bodyText: "Let me know if you have any questions." })));
-    await client.call("compose.warm", {});
-    await backend.autocomplete.idle();
-    await client.call("settings.update", { composeSuggestions: false });
-    expect(await client.call("compose.suggestText", { before: "Let me know if" })).toEqual({ text: null });
-    await client.call("settings.update", { composeSuggestions: true });
-    await backend.autocomplete.idle();
-    expect((await client.call("compose.suggestText", { before: "Let me know if" })).text).toBe(" you have any questions.");
+  it("plan 316: a stored ghost text switch is left in its row and never shown", async () => {
+    const { backend, client } = await setup();
+    await backend.store.settings.set("app", { ...(await backend.store.settings.get<object>("app", {})), composeSuggestions: false });
+    expect((await client.call("app.bootstrap", {})).settings).not.toHaveProperty("composeSuggestions");
+    // an update keeps it where it was (no rewrite of the user's settings)
+    await client.call("settings.update", { undoSend: false });
+    expect(await backend.store.settings.get<Record<string, unknown>>("app", {})).toHaveProperty("composeSuggestions", false);
+    expect((await client.call("app.bootstrap", {})).settings).not.toHaveProperty("composeSuggestions");
   });
 
   it("removing an account resets the models: none of its people linger", async () => {
@@ -141,14 +136,12 @@ describe("autocomplete over RPC", () => {
   it("agents (MCP) can't read suggestions", async () => {
     const { mcp } = await setup();
     await expect(mcp.call("compose.suggestRecipients", { query: "a" })).rejects.toThrow();
-    await expect(mcp.call("compose.suggestText", { before: "Hi" })).rejects.toThrow();
     await expect(mcp.call("compose.warm", {})).rejects.toThrow();
   });
 
   it("the request limits are enforced", async () => {
     const { client } = await setup();
     await expect(client.call("compose.suggestRecipients", { query: "a".repeat(321) })).rejects.toThrow();
-    await expect(client.call("compose.suggestText", { before: "a".repeat(2001) })).rejects.toThrow();
     await expect(client.call("compose.suggestRecipients", { query: "a", limit: 11 })).rejects.toThrow();
   });
 });

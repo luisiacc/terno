@@ -3,8 +3,8 @@ import { ATTRIBUTION, normalizeText, OUTLOOK_FROM, OUTLOOK_NEXT, QUOTED_BLOCK } 
 import type { SentMail, WrittenMail } from "./types";
 
 /**
- * Plan 133 §2: what the user wrote in a sent message. Unlike the phrase model's `ownText`, this doesn't stop at the
- * attribution line, because an answer written below a quoted question is the most useful text in the mail.
+ * Plan 133 §2: what the user wrote in a sent message. This doesn't stop at the attribution line (as plan 18's phrase
+ * model did, removed by plan 316), because an answer written below a quoted question is the most useful text in the mail.
  */
 
 const MAX_BODY = 64 * 1024;

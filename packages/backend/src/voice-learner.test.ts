@@ -289,7 +289,7 @@ describe("catching up", () => {
     expect(await rows(t)).toContain(`account:${t.account.id}||31`);
   });
 
-  it("runs beside the phrase model, on the same log, without disturbing it", async () => {
+  it("runs beside the contact index, on the same log, without disturbing it", async () => {
     const t = await setup();
     await t.sentMany(40);
     await Promise.all([t.backend.warmAutocomplete(), t.learned()]);

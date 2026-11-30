@@ -132,8 +132,6 @@ export interface ComposerController {
   subscribeDoc(listener: () => void): () => void;
   /** plan 133: the document has nothing in it */
   empty(): boolean;
-  /** plan 133: a suggestion made before a preview came up goes */
-  dismissGhost(): void;
   /** focus the editor, its caret where it was (or at the end the first time); "last": at the end, always (a click on the page under the text) */
   focus(where?: "end" | "keep" | "last"): void;
   /** the editable root */

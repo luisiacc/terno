@@ -1055,7 +1055,6 @@ function startRun(key: string, spec: RunSpec): void {
     live: t("aiDraft.live.writing"),
     run: { requestId, spec, binding, needsSubject, streaming: false, slow: false, typed: false, moved: false, ...(prior ? { prior } : {}) },
   });
-  controllerFor(key)?.dismissGhost();
   // plan 163: a fill's gaps, from now on mapped in the editor and showing their fills
   fillTexts.delete(key);
   if (spec.kind === "fill" && spec.fill && !spec.fill.base) controllerFor(key)?.startFill(spec.fill.run, spec.fill.docGaps);
@@ -1928,10 +1927,6 @@ export function takeFocusRequest(key: string, seq: number): boolean {
 }
 
 aiDraftHooks.working = (key) => session(key) !== undefined && !primed(session(key));
-aiDraftHooks.busy = (key) => {
-  const s = session(key);
-  return !!s && (s.phase === "writing" || s.phase === "waitingBody" || s.phase === "choice" || s.phase === "resolving" || s.phase === "reading");
-};
 
 aiDraftHooks.escape = (key) => {
   const s = session(key);

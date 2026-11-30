@@ -35,6 +35,8 @@ interface StoredSettings extends Partial<General> {
   /** plan 22's photos from Google, removed by plan 258 with the contacts scopes; dropped on read */
   googlePhotos?: unknown;
   googlePhotosPending?: unknown;
+  /** plan 18's ghost text switch, removed with the feature by plan 316; dropped on read */
+  composeSuggestions?: unknown;
   /** pre-v3 shape, mapped on read */
   aiProvider?: "anthropic" | "fake" | "none";
   aiModel?: string;
@@ -216,7 +218,6 @@ export const DEFAULT_SETTINGS: General = {
   errorReports: "ask",
   // new installs follow the system: English unless it's a language Terno ships
   language: "system",
-  composeSuggestions: true,
   // plan 158: on until turned off: a send is the action people regret most
   undoSend: true,
   undoSendSeconds: UNDO_SEND_DEFAULT,
@@ -328,11 +329,6 @@ function aiState(s: StoredSettings, hasLegacyKey: boolean) {
 /** Read on every ingestion slice: skips the AI and key lookups readSettings does. */
 export async function readAutoCategorize(store: SettingsStore): Promise<AppSettings["autoCategorize"]> {
   return (await stored(store)).autoCategorize ?? DEFAULT_SETTINGS.autoCategorize;
-}
-
-/** Body suggestions (plan 18), read when autocomplete warms and when the setting changes. */
-export async function readComposeSuggestions(store: SettingsStore): Promise<boolean> {
-  return (await stored(store)).composeSuggestions ?? DEFAULT_SETTINGS.composeSuggestions;
 }
 
 /** Plan 41: the Dock badge and notifications, read at start and when settings change; plan 207: which number the badge shows. */
@@ -558,7 +554,7 @@ export async function readSettings(store: SettingsStore): Promise<AppSettings> {
 /** The user's own settings, for what writes them down or works out what they were: an export never records the overlay. */
 export async function readStoredSettings(store: SettingsStore): Promise<AppSettings> {
   const s = withoutOffers(await stored(store));
-  const { aiProvider: _p, aiModel: _m, ai: _ai, appearanceVersion: _v, remoteImagesVersion: _r, errorReportsVersion: _e, localMailVersion: _l, smartCategorizeVersion: _c, gmailClientId: _g, googlePhotos: _gp, googlePhotosPending: _gpp, agentsVersion: _av, allowAgentSend: _as, ...general } = s;
+  const { aiProvider: _p, aiModel: _m, ai: _ai, appearanceVersion: _v, remoteImagesVersion: _r, errorReportsVersion: _e, localMailVersion: _l, smartCategorizeVersion: _c, gmailClientId: _g, googlePhotos: _gp, googlePhotosPending: _gpp, composeSuggestions: _cs, agentsVersion: _av, allowAgentSend: _as, ...general } = s;
   const { provider, profiles, capabilities } = aiState(s, s.aiProvider === undefined && !s.ai?.provider && (await store.secrets.has(keySecretName("anthropic"))));
   const profile = profiles[provider] ?? { model: "" };
   const secret = keySecretName(provider, profile.preset);

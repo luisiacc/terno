@@ -100,11 +100,11 @@ it("refuses every new public body consumer while an admitted native part keeps c
     const rule = { match: "all" as const, conditions: [{ field: "body" as const, op: "contains" as const, value: "exact lifecycle phrase" }], actions: [{ type: "star" as const }] };
     hold = true; reading = store.threads.bodyPart({ messageId: m.id, accountId: accountId!, version: m.bodyReference!.version, field: "text", ordinal: 0 }); await held;
     closing = store.close();
-    const calls = [() => store.threads.searchText({ query: '"exact lifecycle phrase"', now: 1, limit: 10 }), () => store.filters.preview(rule, 1, 10), () => store.filters.matchWindow(rule, 1, { from: m.id, to: m.id }), () => store.filters.matchMessages(rule, 1, [m.id]), () => store.categorize.countScope(category.id, { kind: "query", query: "exact" }, 1), () => store.categorize.resolveScope(category.id, { kind: "query", query: "exact" }, 1, 10), () => store.autocomplete.sentTexts([m.id]), () => store.autocomplete.sentAfter(0, 10), () => store.debug.snapshot(), () => store.folderExport.messages([m.id])];
+    const calls = [() => store.threads.searchText({ query: '"exact lifecycle phrase"', now: 1, limit: 10 }), () => store.filters.preview(rule, 1, 10), () => store.filters.matchWindow(rule, 1, { from: m.id, to: m.id }), () => store.filters.matchMessages(rule, 1, [m.id]), () => store.categorize.countScope(category.id, { kind: "query", query: "exact" }, 1), () => store.categorize.resolveScope(category.id, { kind: "query", query: "exact" }, 1, 10), () => store.autocomplete.sentTexts([m.id]), () => store.debug.snapshot(), () => store.folderExport.messages([m.id])];
     const refused: boolean[] = [];
     for (const [i, call] of calls.entries()) late.push(call().then(() => { refused[i] = false; }, (error: unknown) => { refused[i] = error instanceof Error && error.message.includes("closing"); }));
     await nodePlatform.yield(); await nodePlatform.yield();
-    expect(refused).toEqual([true, true, true, true, true, true, true, true, true, true]);
+    expect(refused).toEqual([true, true, true, true, true, true, true, true, true]);
     release(); await reading; await Promise.all(late); await closing;
   } finally { release(); await Promise.allSettled([reading, closing, ...late].filter((p) => p !== undefined)); await store.close(); }
 });

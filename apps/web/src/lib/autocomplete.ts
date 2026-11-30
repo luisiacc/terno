@@ -2,14 +2,14 @@ import type { Address } from "@terno/core";
 import { client } from "~/rpc/connection";
 
 /**
- * The renderer's side of autocomplete (plan 18): warming the backend's models
+ * The renderer's side of recipient autocomplete (plan 18): warming the backend's index
  * on real intent (a draft opened, a recipient field focused) and the calls a
  * keystroke makes. Failures are silent: a suggestion that doesn't come is
  * just no suggestion.
  */
 let warmed = false;
 
-/** Once per session: the backend restores (or builds) its models. */
+/** Once per session: the backend restores (or builds) its index. */
 export function warmAutocomplete(): void {
   if (warmed) return;
   warmed = true;
@@ -41,12 +41,4 @@ export function prefetchRecipientInitials(accountId: number): void {
     (byInitial) => initialsCache.set(accountId, { at: performance.now(), byInitial }),
     () => initialsCache.delete(accountId),
   );
-}
-
-export async function suggestText(p: { before: string; names: string[]; me?: string }): Promise<string | null> {
-  try {
-    return (await client.call("compose.suggestText", p)).text;
-  } catch {
-    return null;
-  }
 }

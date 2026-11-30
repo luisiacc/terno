@@ -7,7 +7,7 @@ import { Autocomplete } from "./service";
 const rev = (seq: number): Revision => ({ epoch: "e", seq });
 
 it("applies a commit of 12,000 new people with no stretch over 60 ms", async () => {
-  const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [], hasBody: false }));
+  const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
   let head = 0;
   const source: AutocompleteSource = {
     snapshotBase: null,
@@ -15,14 +15,12 @@ it("applies a commit of 12,000 new people with no stretch over 60 ms", async () 
     head: async () => rev(head),
     changes: async (after, through): Promise<ContactBatch[]> => (through.seq > after.seq ? [{ from: after, to: through, messages: people, removed: [], spamSenders: [] }] : []),
     beginBuild: async () => ({ from: rev(head), messages: async function* () {}, release: async () => {} }),
-    sentAfter: async () => ({ texts: [], next: null }),
     sentTexts: async () => [],
   };
   let resumed = performance.now();
   let longest = 0;
   const ac = new Autocomplete({
     source,
-    phrases: false,
     settleMs: 0,
     platform: {
       yield: async () => {

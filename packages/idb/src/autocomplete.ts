@@ -14,11 +14,10 @@ export function contactOf(m: R): ContactMessage {
     to: addressesOf(m.to_json as string),
     cc: addressesOf(m.cc_json as string),
     bcc: addressesOf(m.bcc_json as string),
-    hasBody: m.body_state !== "none",
   };
 }
 
-/** Sent mail eligible for the phrase model: written by the user, not spam or a draft. */
+/** Sent mail whose text can be read (the writing-style corpus): written by the user, not spam or a draft. */
 export const isLearnable = (m: R): boolean => m.is_sent === 1 && m.is_spam !== 1 && m.is_draft !== 1 && m.body_state !== "none" && ((m.size as number) ?? 0) <= SENT_SIZE_MAX;
 
 export function sentOf(m: R, body: string): SentText {

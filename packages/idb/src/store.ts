@@ -722,7 +722,6 @@ export class IdbMailStore implements MailStore {
   readonly autocomplete: AutocompleteSource;
 
   private autocompleteSource(): AutocompleteSource {
-    let sentIds: Int32Array | null = null;
     const source: AutocompleteSource = {
       snapshotBase: this.o.platform.files ? `/${this.o.name}.idb` : null,
       identity: `idb-${SEARCH_SCHEMA}`,
@@ -796,39 +795,6 @@ export class IdbMailStore implements MailStore {
           release,
         };
       },
-      sentAfter: async (afterId, limit) => {
-        // the learnable ids in order, collected once per build (a page per call would rescan the mailbox each time);
-        // mail sent after that comes through the log
-        if (afterId === 0 || !sentIds) {
-          // in slices of 20,000 rows: one pass over a 300,000-message mailbox would stall the worker
-          const keys = await this.read(() => Int32Array.from(this.db.table<R>("messages").rows.keys() as Iterable<number>));
-          const out: number[] = [];
-          for (let i = 0; i < keys.length; i += 20_000) {
-            await this.o.platform.yield();
-            await this.read(() => {
-              const rows = this.db.table<R>("messages");
-              const end = Math.min(keys.length, i + 20_000);
-              for (let k = i; k < end; k++) {
-                const m = rows.get(keys[k]!);
-                if (m && isLearnable(m)) out.push(keys[k]!);
-              }
-            });
-          }
-          await this.o.platform.yield();
-          sentIds = Int32Array.from(out).sort();
-        }
-        const all = sentIds;
-        let lo = 0;
-        let hi = all.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >>> 1;
-          if (all[mid]! <= afterId) lo = mid + 1;
-          else hi = mid;
-        }
-        const ids = Array.from(all.subarray(lo, lo + limit));
-        // the cursor is the last id looked at: a page whose bodies are all empty isn't the end
-        return { texts: await source.sentTexts(ids), next: ids.length ? ids[ids.length - 1]! : null };
-      },
       sentTexts: async (ids) => {
         const out: SentText[] = [];
         // 8 bodies per exclusive unit: commands interleave between units, and what stays is cut to 64 KB each
@@ -855,7 +821,7 @@ export class IdbMailStore implements MailStore {
         return out;
       },
     };
-    return { ...source, sentAfter: (...args) => this.bodyCommand(() => source.sentAfter(...args)), sentTexts: (...args) => this.bodyCommand(() => source.sentTexts(...args)) };
+    return { ...source, sentTexts: (...args) => this.bodyCommand(() => source.sentTexts(...args)) };
   }
 
   // ───────────────────────────── search ─────────────────────────────
