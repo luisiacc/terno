@@ -149,8 +149,14 @@ The owner: "take note of the things to do when we deploy". Nothing here is done 
 - [ ] `PUBLIC_ORIGIN` on an HTTPS domain (Creem refuses bare IPs), and its DNS.
 
 **Billing**
-- [ ] Register Creem's webhook (`/v1/billing/webhook`) for checkout, subscription, refund and dispute events, with its secret; watch the first real ones.
-- [ ] The live product (and the yearly price, once decided).
+- [x] **Creem's live mode set up (2026-11-30, the owner: "lets set up the creem data necessary for production deployment for having payments working"),** through Creem's API with the live key the owner gave (kept with production's private state, `~/.config/terno/production.json`, mode 600, beside staging's; never in the repo):
+  - `prod_RYdtNdC1qlwtcfhdF0LDO` "Terno Pro": 1500 cents USD, `every-month` (`external_id` `terno-pro-monthly`);
+  - `prod_38blXW8UkoCJuL8isFWs5w` "Terno Pro (yearly)": 14400 cents USD, `every-year` (`external_id` `terno-pro-yearly`);
+  - both as the test-mode ones: recurring, tax `exclusive`, `saas`, the same description;
+  - the webhook `wh_2pXeuCfHRqdt20e6qvYk2N` at `https://cloud.terno.app/v1/billing/webhook` (production's address, staging's shape), staging's events less the credits and marketplace ones Terno doesn't use; its signing secret is in the state file.
+- [ ] Watch the first real webhooks once production serves (until then Creem's deliveries fail and retry for 24 hours; there are none before a live purchase).
+- [ ] Creem's account review passed (Balance → Payout Account, live mode only): live checkouts need it. It asks for the site on terno.app with pricing, the terms, the privacy policy and a support address on the site and the receipts.
+- [ ] Creem's store branding (Settings → Branding) for the checkout and the portal, in live mode.
 - [ ] Exercise live what the local run couldn't: webhooks, a refund, a chargeback, a renewal, a cancellation, the portal.
 
 **Sign-in mail**
