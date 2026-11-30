@@ -180,6 +180,24 @@ const es = {
   // ── language (settings → general)
   "language.label": "Idioma",
   "language.hint": "El idioma de los menús, botones y mensajes de Terno.",
+  // plan 313: Terno como app de correo predeterminada
+  "settings.general.defaultMail": "App de correo predeterminada",
+  "settings.general.defaultMail.hint.default": "Los enlaces de correo en otras apps empiezan un mensaje nuevo en Terno.",
+  "settings.general.defaultMail.hint.other": "Los enlaces de correo en otras apps se abren en {app}.",
+  "settings.general.defaultMail.hint.unknown": "Los enlaces de correo en otras apps se abren en otra app.",
+  "settings.general.defaultMail.make": "Usar Terno",
+  "settings.general.defaultMail.value": "Terno",
+  "settings.find.words.defaultMail": "mailto, predeterminada, por omisión, enlaces de correo, app de correo, Mail",
+  "defaultMail.offer.title": "¿Abrir los enlaces de correo en Terno?",
+  "defaultMail.offer.body": "Las direcciones en las que hagas clic en Safari y otras apps empezarán un mensaje nuevo aquí.",
+  "defaultMail.offer.make": "Usar Terno",
+  "defaultMail.offer.later": "Ahora no",
+  "defaultMail.made": "Terno es ahora tu app de correo predeterminada",
+  "defaultMail.failed": "No se pudo hacer de Terno tu app de correo predeterminada",
+  "defaultMail.failedHint": "Puedes elegir Terno en Mail → Ajustes → General → Lector de correo por omisión.",
+  "defaultMail.heldHint": "El mensaje de ese enlace de correo se abre en cuanto haya una cuenta conectada.",
+  "defaultMail.badLink": "No se pudo leer ese enlace de correo",
+  "defaultMail.badLinkHint": "No está escrito como los enlaces de correo. Empieza un mensaje nuevo y pega la dirección.",
   "language.system": "Sistema ({language})",
 
   // ── app shell

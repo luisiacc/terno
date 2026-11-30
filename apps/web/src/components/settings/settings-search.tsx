@@ -1,4 +1,5 @@
 import { t } from "@terno/i18n";
+import { useDefaultMail } from "~/lib/default-mail";
 import { Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxPopup } from "@terno/ui/components/combobox";
 import { ChevronRight } from "@terno/ui/icons";
 import { Fragment } from "react";
@@ -89,6 +90,7 @@ export function SettingsSearch() {
   const agents = useApp((s) => s.host?.capabilities.agents ?? true);
   const summaries = useApp(summariesOffered);
   const updater = useHasUpdates();
+  const defaultMail = useDefaultMail((s) => s.state?.can === true);
   const updateState = useUpdates((s) => s.state);
   if (!settings) return null;
   const desktop = !!window.ternoDesktop;
@@ -103,6 +105,7 @@ export function SettingsSearch() {
     agents,
     updater: updater && updateState !== null,
     accounts: accounts.length,
+    defaultMail,
   };
   // nothing is built until something is typed
   const results = query.trim() ? findSettings(findEntries(ctx, accounts, categories), query) : [];

@@ -24,6 +24,8 @@ export interface FindContext {
   agents: boolean;
   /** the app updates itself (About's update preferences) */
   updater: boolean;
+  /** plan 313: Terno can be made the default email app here (a packaged Mac app) */
+  defaultMail: boolean;
   /** how many accounts there are (plan 238: the all-accounts Inbox's switch is offered with several) */
   accounts: number;
 }
@@ -62,6 +64,8 @@ const shows = (c: FindContext) => ai(c) && (!c.devMode || c.settings.devAi === t
 export const SETTINGS_INDEX = [
   // General (plan 294: remote images, the sync window and Diagnostics moved out)
   { id: "general.language", tab: "general", label: "language.label", hint: "language.hint", words: "settings.find.words.language" },
+  // plan 313: a packaged Mac app only
+  { id: "general.defaultMail", tab: "general", label: "settings.general.defaultMail", words: "settings.find.words.defaultMail", when: (c) => c.defaultMail },
   // plan 278
   { id: "general.people", tab: "general", label: "settings.general.people", hint: "settings.general.people.hint", words: "settings.find.words.people" },
   { id: "general.notify", tab: "general", group: "settings.general.notifications", label: "settings.general.notify", words: "settings.find.words.notify", when: (c) => c.notifications },

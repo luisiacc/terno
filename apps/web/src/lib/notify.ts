@@ -14,6 +14,7 @@ import { closePage, listCovered, openThread } from "~/lib/page";
 import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
 import { reloadList } from "~/state/list";
 import { openMailLink, supersedeMailLink } from "~/lib/mail-links";
+import { openMailto } from "~/lib/write-to";
 
 type BadgeNavigator = Navigator & { setAppBadge?(n?: number): Promise<void>; clearAppBadge?(): Promise<void> };
 
@@ -136,6 +137,8 @@ export function startAttention(): void {
     window.ternoDesktop?.onOpen?.((target) => {
       if (target.kind === "link") return void openMailLink(target.id);
       supersedeMailLink();
+      // plan 313: an email link from another app (Terno is the default email app)
+      if (target.kind === "mailto") return openMailto(target.draft);
       openFromNotice(target.threadId, target.accountId);
     });
     return;

@@ -112,7 +112,7 @@ describe("the entries a search runs on", async () => {
   const { findEntries } = await import("./search-index");
   const { findSettings } = await import("~/lib/settings-find");
   const settings = { ai: { provider: "none", fromEnv: false, keys: {}, profiles: {} }, devAi: null } as unknown as Parameters<typeof findEntries>[0]["settings"];
-  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2 };
+  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2, defaultMail: false };
   const accounts = [
     { id: 1, displayName: "Work", kind: "gmail" },
     { id: 2, displayName: "Home", kind: "imap" },
@@ -127,6 +127,19 @@ describe("the entries a search runs on", async () => {
     expect(entries.filter((e) => e.data.id === "account.separateTabs").map((e) => e.key)).toEqual(["account.separateTabs:1"]);
     expect(entries.filter((e) => e.data.id === "account.sentCopies").map((e) => e.key)).toEqual(["account.sentCopies:2"]);
     expect(findSettings(entries, "receipts color")[0]?.entry.key).toBe("category.color:7");
+  });
+
+  it("plan 313: the default email app only where Terno can be one, found by mailto and email links in both languages", () => {
+    const first = (c: typeof ctx, q: string) => findSettings(findEntries(c, accounts, []), q)[0]?.entry.data.id;
+    expect(findEntries(ctx, accounts, []).some((e) => e.data.id === "general.defaultMail")).toBe(false);
+    const mac = { ...ctx, defaultMail: true };
+    for (const q of ["mailto", "default email app", "email links"]) expect(first(mac, q), q).toBe("general.defaultMail");
+    setLocale("es", es);
+    try {
+      for (const q of ["mailto", "app de correo predeterminada"]) expect(first(mac, q), q).toBe("general.defaultMail");
+    } finally {
+      setLocale("en", en);
+    }
   });
 
   it("plan 259 (Codex review #6): Outlook, Hotmail or Microsoft finds Add account, in English and Spanish", () => {

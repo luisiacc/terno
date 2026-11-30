@@ -34,6 +34,7 @@ import { withPendingOrder } from "~/lib/reorder";
 import { acceptNextFavorites, applyFavoriteFolders, applyFolderRenames } from "~/lib/folders";
 import { installNativeReload } from "~/lib/native-reload";
 import { openFromNotice, startAttention } from "~/lib/notify";
+import { startDefaultMail } from "~/lib/default-mail";
 import { applyFollowups, loadFollowups } from "~/lib/followups";
 import { applyReminders, loadReminders } from "~/lib/reminders";
 import { applyPins, loadPins } from "~/lib/pins";
@@ -218,6 +219,8 @@ export async function boot(): Promise<void> {
     });
     // plan 41: the badge and notifications; a click main held for this window opens now, after the first list
     startAttention();
+    // plan 313: whether Terno is the default email app (Settings); once per install, after the first mail shows, it asks
+    startDefaultMail();
   } catch (error) {
     captureUi(error, { code: "boot.failed" });
     setApp({ fatal: error instanceof Error ? error.message : String(error) });

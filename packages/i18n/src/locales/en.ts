@@ -188,6 +188,24 @@ const en = {
   // ── language (settings → general)
   "language.label": "Language",
   "language.hint": "The language of Terno’s menus, buttons and messages.",
+  // plan 313: Terno as the default email app
+  "settings.general.defaultMail": "Default email app",
+  "settings.general.defaultMail.hint.default": "Email links in other apps start a new message in Terno.",
+  "settings.general.defaultMail.hint.other": "Email links in other apps open in {app}.",
+  "settings.general.defaultMail.hint.unknown": "Email links in other apps open in another app.",
+  "settings.general.defaultMail.make": "Make default",
+  "settings.general.defaultMail.value": "Terno",
+  "settings.find.words.defaultMail": "mailto, default, email links, mail app, Mail",
+  "defaultMail.offer.title": "Open email links in Terno?",
+  "defaultMail.offer.body": "Email addresses you click in Safari and other apps will start a new message here.",
+  "defaultMail.offer.make": "Make default",
+  "defaultMail.offer.later": "Not now",
+  "defaultMail.made": "Terno is now your default email app",
+  "defaultMail.failed": "Couldn’t make Terno your default email app",
+  "defaultMail.failedHint": "You can choose Terno in Mail → Settings → General → Default email reader.",
+  "defaultMail.heldHint": "The message from that email link opens once an account is connected.",
+  "defaultMail.badLink": "Couldn’t read that email link",
+  "defaultMail.badLinkHint": "It isn’t written the way email links are. Start a new message and paste the address in.",
   "language.system": "System ({language})",
 
   // ── app shell

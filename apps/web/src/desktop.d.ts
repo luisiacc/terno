@@ -34,6 +34,15 @@ export type DesktopPrintResult =
   | { status: "saved"; exportId: string; name: string }
   | { status: "failed"; reason: "no-printers" | "error" };
 
+/** Plan 313: Terno as the default email app, as main reads it (apps/desktop/src/default-mail.ts). */
+export interface DefaultMailState {
+  /** it can be made the default here (a packaged Mac app on the user's own profile) */
+  can: boolean;
+  isDefault: boolean;
+  /** the app that opens email links now ("Mail"), when the system says */
+  current: string | null;
+}
+
 export interface DesktopBridge {
   platform: string;
   version: string;
@@ -53,6 +62,11 @@ export interface DesktopBridge {
   onCommand?(listener: (command: "thread.print" | "thread.exportPdf" | "list.toggleUnread" | "updates.check" | "nav.back" | "nav.forward") => void): () => void;
   /** plan 41: a notification's click opens its conversation (null: the Inbox); plan 201: a link opens its message */
   onOpen?(listener: (target: OpenTarget) => void): () => void;
+  /** plan 313: whether Terno opens email links, and making it so (null: an untrusted caller); older shells don't have it */
+  defaultMail?: {
+    state(): Promise<DefaultMailState | null>;
+    make(): Promise<{ ok: boolean; state: DefaultMailState } | null>;
+  };
   /** older shells don't have it */
   diag?: DesktopDiag;
   /** in-app updates (main owns the state and the install); older shells don't have it */

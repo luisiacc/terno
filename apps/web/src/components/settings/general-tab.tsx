@@ -4,11 +4,12 @@ import { Button } from "@terno/ui/components/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { Keyboard } from "@terno/ui/icons";
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { isLanguageSetting, LOCALE_IDS, LOCALES, resolveLocale, t, type LanguageSetting } from "@terno/i18n";
 import { setApp, useApp } from "~/state/app";
 import { todayOffered } from "~/lib/ai";
 import { commitLanguage } from "~/lib/i18n";
+import { makeDefaultMail, readDefaultMail, useDefaultMail } from "~/lib/default-mail";
 import { snack } from "~/lib/snack";
 import { MacSection } from "~/lib/web-parts";
 import { PersonRulesList } from "./person-rules-list";
@@ -132,6 +133,54 @@ function LanguageRow({ settings, update }: { settings: AppSettings; update: Sett
   );
 }
 
+/**
+ * Plan 313: which app opens email links clicked in other apps, and making it Terno (a packaged Mac app only). Read when
+ * shown and whenever the window comes back to the front: the system's own Use / Keep, or Mail's setting, changes it
+ * while Terno is behind. No button once it is: macOS changes it back from the other app or Mail's setting.
+ */
+export function DefaultMailRow() {
+  const state = useDefaultMail((s) => s.state);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void readDefaultMail();
+    const back = () => void readDefaultMail();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+  if (!state?.can) return null;
+  const hint = state.isDefault
+    ? t("settings.general.defaultMail.hint.default")
+    : state.current
+      ? t("settings.general.defaultMail.hint.other", { app: state.current })
+      : t("settings.general.defaultMail.hint.unknown");
+  return (
+    <SettingsRow find="general.defaultMail" label={t("settings.general.defaultMail")} hint={hint} testId="default-mail-row">
+      {({ id, "aria-labelledby": _l, ...a }) =>
+        state.isDefault ? (
+          <span id={id} tabIndex={-1} className="text-sm text-muted-foreground outline-none" data-testid="default-mail-value">
+            {t("settings.general.defaultMail.value")}
+          </span>
+        ) : (
+          <Button
+            {...a}
+            id={id}
+            variant="outline"
+            size="sm"
+            data-testid="default-mail-make"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void makeDefaultMail().finally(() => setBusy(false));
+            }}
+          >
+            {t("settings.general.defaultMail.make")}
+          </Button>
+        )
+      }
+    </SettingsRow>
+  );
+}
+
 /** Plan 188: Undo send's windows, in seconds. */
 const undoSendChoices = (): { value: UndoSendSeconds; label: string }[] => UNDO_SEND_SECONDS.map((n) => ({ value: n, label: t("settings.general.undoSendTime.seconds", { count: n }) }));
 
@@ -141,6 +190,7 @@ export function GeneralTab({ settings, update }: { settings: AppSettings; update
       {/* plan 294: remote images went to Appearance → Messages, the sync window to Accounts, Diagnostics to About */}
       <SettingsGroup>
         <LanguageRow settings={settings} update={update} />
+        <DefaultMailRow />
       </SettingsGroup>
 
       {/* plan 278: your word on who is a person; the last one reset, the keys land on the language above */}
