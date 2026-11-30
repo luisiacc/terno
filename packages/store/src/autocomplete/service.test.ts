@@ -71,4 +71,30 @@ describe("the service", () => {
     expect(maxSize).toBeLessThanOrEqual(1000 + 64);
     await ac.close();
   });
+
+  it("plan 316: recipients don't wait for an earlier version's ghost text snapshot to go, but idle, reset and close do (codex review)", async () => {
+    let finish!: () => void;
+    const removing = new Promise<void>((r) => (finish = r));
+    const removed: string[] = [];
+    const files = {
+      read: async () => null,
+      replace: async () => {},
+      remove: async (path: string) => {
+        if (path.endsWith(".phrases")) await removing;
+        removed.push(path);
+      },
+    };
+    const ac = new Autocomplete({ source: { ...source(() => []), snapshotBase: "/mail" }, settleMs: 0, platform: { yield: async () => new Promise((r) => setTimeout(r, 0)), files } });
+    await ac.warm();
+    expect(ac.suggestRecipients("a").ready).toBe(true);
+    let settled = 0;
+    const idling = ac.idle().then(() => settled++);
+    const closing = ac.close().then(() => settled++);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled, "neither comes back before the old snapshot is gone").toBe(0);
+    finish();
+    await Promise.all([idling, closing]);
+    expect(removed).toContain("/mail.phrases");
+    expect(settled).toBe(2);
+  });
 });

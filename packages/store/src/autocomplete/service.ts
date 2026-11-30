@@ -73,6 +73,8 @@ export class Autocomplete {
   /** a snapshot turned out unreachable by the log: this session builds */
   private noRestore = false;
   private readyWaiters: (() => void)[] = [];
+  /** plan 316: deleting an earlier version's ghost text snapshot, started at the first warm; idle, reset and close wait for it */
+  private legacy: Promise<void> | null = null;
   private readonly clock: SliceClock;
   private readonly contactCaps: ContactCaps;
   private readonly peak: number;
@@ -177,6 +179,7 @@ export class Autocomplete {
 
   /** Drops the index and its snapshot (an account was removed); a warm session rebuilds. */
   async reset(): Promise<void> {
+    await this.legacy;
     if (!this.loop || this.stopped) {
       await this.removeFile("contacts");
       // plan 316: an earlier version's ghost text model held what that account's mail taught it
@@ -195,6 +198,7 @@ export class Autocomplete {
     this.stopped = true;
     this.wake();
     await this.loop?.catch(() => {});
+    await this.legacy;
     try {
       await this.persist(true);
     } catch {
@@ -210,6 +214,7 @@ export class Autocomplete {
   /** Tests and perf gates: resolves once everything is current and nothing is left to do. */
   async idle(timeoutMs = 300_000): Promise<void> {
     const deadline = this.now() + timeoutMs;
+    await this.legacy;
     for (;;) {
       if (this.report.state === "disabled" || this.report.state === "closed") return;
       if (this.resting && !this.pending && this.contacts) {
@@ -276,8 +281,8 @@ export class Autocomplete {
   }
 
   private async run(): Promise<void> {
-    // plan 316: an earlier version's ghost text model, never read again (best effort, beside the work: recipients don't wait)
-    void this.removeFile("phrases");
+    // plan 316: an earlier version's ghost text model, never read again (beside the work: recipients don't wait for it)
+    this.legacy = this.removeFile("phrases");
     while (!this.stopped) {
       try {
         if (this.resetWaiters) {

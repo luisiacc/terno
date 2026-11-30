@@ -233,10 +233,15 @@ export function defineAutocompleteConformance(name: string, harness: Autocomplet
       const me = { name: "Me", email: "me0@example.com" };
       await ingest(store, [
         ...[1, 2, 3, 4].map((i) => msg({ accountId: a!, providerMsgId: `s${i}`, from: me, to: [ana], isSent: true, inInbox: false, bodyText: "Let me know if you have any questions.", date: NOW - 4000 + i })),
-        // a forward with a big attachment: never served (nor its body read whole)
+        // a forward with a big attachment: never served
         msg({ accountId: a!, providerMsgId: "big", from: me, to: [bob], isSent: true, inInbox: false, bodyText: "Quarterly figures enclosed as promised.", size: SENT_SIZE_MAX + 1, date: NOW - 100 }),
       ]);
-      const ids = (await store.debug.snapshot()).messages.map((m) => m.id);
+      // the ids from headers only (a snapshot of the store reads bodies)
+      const lease = await store.autocomplete.beginBuild();
+      const ids: number[] = [];
+      for await (const page of lease.messages()) ids.push(...page.map((m) => m.id));
+      await lease.release();
+      expect(ids).toHaveLength(5);
       const texts = (await store.autocomplete.sentTexts(ids)).map((t) => t.text);
       expect(texts.filter((t) => t.startsWith("Let me know"))).toHaveLength(4);
       expect(texts.some((t) => t.startsWith("Quarterly"))).toBe(false);

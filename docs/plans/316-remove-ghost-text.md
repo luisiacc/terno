@@ -87,3 +87,17 @@ Codex read the plan against the code (12 points). What changed:
 10. **Typing cost at 5 and 10 MB.** The ghost's perf specs measured typing *with* suggestions against typing *without*, so they only measured the ghost's own cost. The editor's absolute typing cost in large drafts stays covered by `perf.spec.ts`. `autocomplete-runtime.spec.ts`'s IME and undo checks were the ghost's (a composition dismissing it, Tab after a cancelled one), so nothing in the editor that remains loses coverage. `autocomplete-perf.spec.ts` keeps the two recipient gates.
 11. **Docs scoped:** the "ghost" rows in `PERFORMANCE.md` are drag-and-drop's and "phrases" in `PLAN.md` is instant search's, so both stay. Plan 18 says §4 is removed. The `ui-rating` harness no longer copies `.phrases`. Stale comments in `core.ts` (including a doc comment that had drifted off `warmAutocomplete`), `autocomplete.ts`, `extract.ts` and `voice-learner.test.ts` are fixed.
 12. **Validation:** `pnpm test:all` runs, since the store port and conformance suite change. Rating (`ui:rate`) isn't run. No screen gains or moves anything: a Settings row goes, and the body no longer shows grey text after a pause, which no rated screenshot captures. The General tab is checked in light and dark.
+
+## Revisions after the Codex code review
+
+Six findings. Four are fixed, each with a test that fails without the fix:
+
+- **The leftover snapshot's deletion is joined.** It still starts at the first warm and recipients don't wait for it, but `idle()`, `reset()` and `close()` now wait for it (`Autocomplete.legacy`). A slow unlink can no longer outlive a reset or a worker shutdown. `service.test.ts` checks this with a delayed delete.
+- **The toolbar cache keeps its test.** `rich-ghost-work.test.tsx` is back as `rich-toolbar-work.test.tsx`, driven by a metadata-only transaction instead of the ghost's: it checks no format scan and no dirty draft, and that selection, stored marks, undo/redo and send-in-flight still refresh the toolbar. It fails when the cache is bypassed.
+- **Editor integrity outside the ghost** moves to `e2e/composer-integrity.spec.ts`: a line typed at the midpoint of a 10 MB draft, and a native Chromium IME composition. Both compare the document, the screen and the saved text and HTML through undo and redo.
+- **The oversized-mail conformance test** reads its ids from headers (`beginBuild`), not from `debug.snapshot()`, which reads bodies.
+
+Two findings are older than this change and left out of its scope. Both are reported to the owner as follow-ups:
+
+- A reset queued behind a `.contacts` write while the service closes resolves without deleting that snapshot, so a removed account's people can come back on the next start.
+- After autocomplete has disabled itself (three failures), `reset()` queues a waiter that nothing serves, so `accounts.remove` never returns.

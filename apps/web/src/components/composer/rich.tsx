@@ -199,6 +199,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
         const state = view.state;
         const editable = !sendingRef.current && !draftEditsHeld();
         const undo = undoDepth(state), redo = redoDepth(state);
+        // a transaction with only metadata (fills, gaps, a preview) changes no toolbar input: a huge selection isn't walked again
         if (!formatted || state.doc !== formatted.state.doc || !state.selection.eq(formatted.state.selection) || state.storedMarks !== formatted.state.storedMarks || editable !== formatted.editable || undo !== formatted.undo || redo !== formatted.redo) {
           const t0 = performance.now();
           const next = formatState(state, editable);
