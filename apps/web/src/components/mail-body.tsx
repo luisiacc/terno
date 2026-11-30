@@ -12,7 +12,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { READ_MAX_CSS, READ_MEASURE } from "~/lib/pane-lines";
 import { t } from "@terno/i18n";
 import { mailColors, useAppearance } from "~/lib/appearance";
-import { csp, hasRemoteContent, mailDesign, QUIET_ATTR } from "~/lib/mail";
+import { csp, fitMailWrap, forgetMailWrap, hasRemoteContent, mailDesign, QUIET_ATTR, WRAP_CSS } from "~/lib/mail";
 import { darkenMail, darkenPictures } from "~/lib/mail-dark";
 import { showOriginal, useMailOriginal } from "~/lib/mail-original";
 import { splitTextQuote } from "~/lib/quote";
@@ -203,7 +203,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const themedStyle = `html[data-mail=themed] [data-terno-flow] *:not(:where(mark[data-reader-match])){color:inherit!important;background-color:transparent!important;background-image:none!important}html[data-mail=themed] [data-terno-flow] a,html[data-mail=themed] [data-terno-flow] a *{color:var(--m-link)!important}html[data-mail=themed] [data-terno-flow] [${QUIET_ATTR}]{color:var(--m-quiet)!important}`;
   const doc = useMemo(
     () =>
-      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? themedStyle : markStyle + themedStyle}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:anywhere;color-scheme:var(--m-scheme)}body{padding:var(--m-pad);${section ? "" : "max-height:20000px;overflow:clip;box-sizing:border-box;position:relative;contain:paint"}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto}a{color:var(--m-link)}table{max-width:100%}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style></head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
+      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? themedStyle : markStyle + themedStyle}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:break-word;color-scheme:var(--m-scheme)}${WRAP_CSS}body{padding:var(--m-pad);${section ? "" : "max-height:20000px;overflow:clip;box-sizing:border-box;position:relative;contain:paint"}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto}a{color:var(--m-link)}table{max-width:100%}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style></head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
     [built, section, sourceId, measured],
   );
   const source = useCallback((signal: AbortSignal) => new Promise<{ root: HTMLElement; tabs: WeakMap<Node, string | null> }>((resolve, reject) => {
@@ -285,6 +285,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           if (!active || frame.contentDocument !== d || !flow.isConnected) return;
           if (!section) d.body.style.height = "auto";
           const padding = getComputedStyle(d.body);
+          // plan 314: at its words, unless that runs it past the frame (a full view's section always breaks anywhere)
+          if (!section) fitMailWrap(flow, d.documentElement.clientWidth - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight));
           const content = Math.ceil(Math.max(Math.max(flow.getBoundingClientRect().height, flow.scrollHeight) + Number.parseFloat(padding.paddingTop) + Number.parseFloat(padding.paddingBottom), d.body.scrollHeight, positioned.reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)));
           if (section && heightRef.current?.(content + mediaAllowance) === false) { setHeight(120); return; }
           if (!section) d.body.style.height = `${Math.min(MAX_HEIGHT, content)}px`;
@@ -319,7 +321,9 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         };
         measure();
         measureRef.current = measure;
-        d.addEventListener("load", measure, true);
+        // (a picture that loaded can change what runs past the frame: its wrap is chosen again)
+        const loadedMedia = () => { forgetMailWrap(flow); measure(); };
+        d.addEventListener("load", loadedMedia, true);
         observer = new ResizeObserver(measure);
         observer.observe(d.documentElement);
         // a link in mail opens outside Terno; an address is a new draft to it, as the menu's New message to (plan 311)
@@ -387,7 +391,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           if (measureRef.current === measure) measureRef.current = null;
           for (const type of ["wheel", "keydown", "pointerdown"]) d.removeEventListener(type, interacted, true);
           d.removeEventListener("pointerdown", chooseOpenThread, true);
-          d.removeEventListener("load", measure, true);
+          d.removeEventListener("load", loadedMedia, true);
           d.removeEventListener("error", plainAgain, true);
           d.removeEventListener("click", onClick);
           d.removeEventListener("auxclick", onAuxClick);

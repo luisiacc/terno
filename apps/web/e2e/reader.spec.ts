@@ -15,6 +15,20 @@ async function replyToMessage(page: Page, message: Locator): Promise<void> {
   await page.getByTestId("message-menu-reply").click();
 }
 
+/** Plan 314, in a mail's frame: the amount's lines of text, the link's table and the whole mail broken inside words, the mail inside its room. */
+function wrapOf(f: HTMLIFrameElement, rootSelector: string) {
+  const d = f.contentDocument!;
+  const root = d.querySelector<HTMLElement>(rootSelector)!;
+  const amount = d.getElementById("amount");
+  const range = d.createRange();
+  if (amount) range.selectNodeContents(amount);
+  const lines = amount ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0;
+  // the reader's room is the frame's (a simple mail's table may pass the reading measure); print's, the body's
+  const pad = getComputedStyle(d.body);
+  const room = rootSelector === "[data-terno-flow]" ? d.documentElement.clientWidth - Number.parseFloat(pad.paddingLeft) - Number.parseFloat(pad.paddingRight) : root.clientWidth;
+  return { lines, link: !!d.getElementById("link")?.closest("table")?.hasAttribute("data-terno-wrap-anywhere"), whole: root.hasAttribute("data-terno-wrap-anywhere"), inside: root.scrollWidth <= room + 0.5 };
+}
+
 test.describe("reader conversation", () => {
   test("messages are disclosure buttons that work with Enter and Space; collapsed bodies aren't mounted", { tag: "@variant" }, async ({ app: page, server }) => {
     const id = await ingestConversation(server, { subject: "Propuesta campaña de Navidad", count: 3, now: E2E_NOW });
@@ -747,6 +761,44 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
     };
     await expect.poll(card).toBe("rgb(255, 255, 255)");
     await page.keyboard.press("Escape");
+  });
+
+  test("plan 314: mail wraps at its words, as Apple Mail: a receipt's amount stays on one line, in the reader and in print; only a table that runs past the frame breaks inside words", async ({ app: page, server }) => {
+    const store = server.backend.store;
+    const account = (await store.accounts.list())[0]!;
+    const one = (key: string, subject: string, bodyHtml: string) => ({ accountId: account.id, providerMsgId: key, providerThreadId: null, rfcMessageId: `<${key}@e2e.test>`, inReplyTo: null, references: [], from: { name: "Grok xAI", email: "receipts@stripe.test" }, replyTo: [], to: [{ name: "", email: account.email }], cc: [], bcc: [], subject, date: E2E_NOW, snippet: subject, bodyText: null, bodyHtml, bodyState: "full" as const, listId: null, isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: bodyHtml.length });
+    // Stripe's summary row (the description takes width:100%, the amount's cell has no nowrap), and a link too long for any line in another table
+    const receipt = `<table width="600" style="width:600px;color:#525f7f"><tr><td style="width:100%;font-size:15px;line-height:24px">Payment to Grok xAI</td><td width="8"> </td><td id="amount" align="right" style="font-size:15px;line-height:24px">$80.00</td></tr></table>`;
+    const link = `<table><tr><td>Enlace:</td><td id="link">https://drive.example.test/${"a1b2c3".repeat(80)}</td></tr></table>`;
+    const wide = `<table style="min-width:3000px"><tr><td>Hola</td><td>Una tabla más ancha que cualquier ventana</td></tr></table>`;
+    const { touched } = await store.sync.ingest([one("wrap-receipt", "Recibo con enlace", receipt + link), one("wrap-wide", "Una tabla ancha", wide)], { applyFilters: false, now: E2E_NOW, classifier: null });
+    const frame = page.locator("[data-testid=reader] iframe").first();
+    const preview = page.getByTestId("print-preview");
+    const reader = () => frame.evaluate(wrapOf, "[data-terno-flow]");
+    const printed = () => preview.evaluate(wrapOf, ".body-html");
+
+    await scenario("a receipt's amount beside a width:100% cell keeps its line, while a long link in the same mail breaks; in a narrower frame, and in print", async () => {
+      await selectThread(page, touched[0]!, 'subject:"Recibo con enlace"');
+      await expect.poll(async () => (await reader()).lines).toBeGreaterThan(0);
+      expect(await reader()).toEqual({ lines: 1, link: true, whole: false, inside: true });
+      // a frame narrower than the receipt (its table shrinks to it), and back: the amount never stacks
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 900, height: size.height });
+      await expect.poll(() => frame.evaluate((f) => f.getBoundingClientRect().width)).toBeLessThan(600);
+      await expect.poll(reader).toEqual({ lines: 1, link: true, whole: false, inside: true });
+      await page.setViewportSize(size);
+      await expect.poll(reader).toEqual({ lines: 1, link: true, whole: false, inside: true });
+      await page.keyboard.press("ControlOrMeta+p");
+      await expect(preview).toHaveAttribute("data-ready", "true");
+      expect(await printed()).toEqual({ lines: 1, link: true, whole: false, inside: true });
+      await page.keyboard.press("Escape");
+    });
+    await scenario("a table wider than any frame: breaking inside words brings nothing in, so it keeps its words", async () => {
+      await selectThread(page, touched[1]!, 'subject:"Una tabla ancha"');
+      await expect.poll(async () => (await reader()).inside).toBe(false);
+      expect(await reader()).toEqual({ lines: 0, link: false, whole: false, inside: false });
+      expect(await frame.evaluate((f) => (f as HTMLIFrameElement).contentDocument!.querySelectorAll("[data-terno-wrap-anywhere]").length)).toBe(0);
+    });
   });
 
   test("the keyboard through a conversation: N and P go message by message, o and Enter open, ⇧E opens or folds them all", async ({ app: page, server }) => {

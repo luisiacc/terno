@@ -10,7 +10,7 @@ import { localeTag, t } from "@terno/i18n";
 import { PRINT_INK as INK } from "@terno/ui/themes/print";
 import DOMPurify from "dompurify";
 import { formatBytes, fullDate } from "~/lib/format";
-import { csp } from "~/lib/mail";
+import { csp, fitMailWrap, WRAP_CSS } from "~/lib/mail";
 import { splitTextQuote } from "~/lib/quote";
 import { stripTrailingQuote } from "~/lib/quote-html";
 import { exposeForTests, renderProbe } from "~/lib/render-probe";
@@ -214,6 +214,9 @@ function css(paper: Paper): string {
     `.addr{color:${INK.tertiary}}`,
     `.body-text{white-space:pre-wrap}`,
     `.quote{margin-top:9pt;padding-left:9pt;border-left:1.5pt solid ${INK.rule};color:${INK.secondary}}`,
+    // plan 314: a mail wraps at its words, as in the reader, unless that runs it past the page (the header's fields don't)
+    `.body-html{overflow-wrap:break-word}`,
+    WRAP_CSS,
     `.body-html img{max-width:100%;height:auto}`,
     `.body-html pre{white-space:pre-wrap}`,
     `.body-html blockquote[type=cite],.body-html .gmail_quote{margin:6pt 0 6pt 2pt;padding-left:9pt;border-left:1.5pt solid ${INK.rule};color:${INK.quote}}`,
@@ -266,7 +269,9 @@ export function fitPrintDocument(doc: Document): void {
   };
   for (const body of doc.querySelectorAll<HTMLElement>(".body-html")) {
     const room = body.clientWidth;
-    if (!room || body.scrollWidth <= room + 0.5) continue;
+    if (!room) continue;
+    fitMailWrap(body, room);
+    if (body.scrollWidth <= room + 0.5) continue;
     const left = body.getBoundingClientRect().left;
     for (const child of body.children as HTMLCollectionOf<HTMLElement>) {
       const box = child.getBoundingClientRect();

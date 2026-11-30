@@ -115,4 +115,44 @@ export function mailDesign(cleanHtml: string): { designed: boolean; html: string
   return { designed: false, html: quiet ? doc.body.innerHTML : cleanHtml };
 }
 
+/**
+ * Plan 314: how mail wraps. At its words, as Apple Mail does (`overflow-wrap: break-word`, the document's own rule): a word
+ * too long for its line still breaks, but a table cell never narrows below its longest word, so a column beside a
+ * `width:100%` one (a receipt's amounts) keeps "$80.00" on one line, where `anywhere` stacks it a letter a line. Where
+ * the mail still runs past its room, the innermost tables that do (a long link in a cell), or the whole mail when no table
+ * does, break inside words (this attribute), each only if that makes it narrower: the rest keep their words.
+ */
+export const WRAP_ANYWHERE_ATTR = "data-terno-wrap-anywhere";
+export const WRAP_CSS = `[${WRAP_ANYWHERE_ATTR}]{overflow-wrap:anywhere}`;
+
+const wrapped = new WeakMap<HTMLElement, { room: number; words: number; on: HTMLElement[] }>();
+/** Forgets the choice for `root`, for content that changed at the same width (a picture that loaded). */
+export function forgetMailWrap(root: HTMLElement): void {
+  wrapped.delete(root);
+}
+/**
+ * Chooses how the mail in `root` wraps in `room` px. A mail that fits costs one read of its width; one that runs over
+ * costs a layout more, once per width when breaking inside words brought something in, else whenever its width changes.
+ */
+export function fitMailWrap(root: HTMLElement, room: number): void {
+  const last = wrapped.get(root);
+  if (last?.room === room && last.on.length) return;
+  for (const el of last?.on ?? []) el.removeAttribute(WRAP_ANYWHERE_ATTR);
+  const words = root.scrollWidth;
+  const on: HTMLElement[] = [];
+  wrapped.set(root, { room, words, on });
+  // (in, or found no narrower by breaking inside words at this room before)
+  if (words <= room + 0.5 || (last?.room === room && last.words === words)) return;
+  const edge = root.getBoundingClientRect().left + room + 0.5;
+  const over = [...root.querySelectorAll("table")].filter((table) => table.getBoundingClientRect().right > edge);
+  const tried: HTMLElement[] = over.filter((table) => !over.some((other) => other !== table && table.contains(other)));
+  if (!tried.length) tried.push(root);
+  // (read together, written together, read together: one layout for the trial)
+  const width = (el: HTMLElement) => (el === root ? root.scrollWidth : el.getBoundingClientRect().width);
+  const before = tried.map(width);
+  for (const el of tried) el.setAttribute(WRAP_ANYWHERE_ATTR, "");
+  const after = tried.map(width);
+  tried.forEach((el, i) => { if (after[i]! < before[i]! - 0.5) on.push(el); else el.removeAttribute(WRAP_ANYWHERE_ATTR); });
+}
+
 exposeForTests({ mailDesign, hasRemoteContent });
