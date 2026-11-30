@@ -3,7 +3,8 @@
  * comes from the bundled terno-mcp, as an agent gets it; it reaches the running app through the real `open-url`
  * listener (what macOS calls on a click) and through a second launch's arguments, and a cold start with it opens it
  * once the mailbox is up. LaunchServices itself isn't driven: pointing it at a test copy would take the user's own
- * links away from their Terno; the bundle's declaration is checked instead.
+ * links away from their Terno; the bundle's declaration is checked instead. Plan 313: mailto links take the same three
+ * ways in and open a new message.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -86,9 +87,9 @@ test.afterAll(async () => {
   if (workdir) rmSync(workdir, { recursive: true, force: true });
 });
 
-test("the app claims terno:// links", () => {
+test("the app claims terno:// links, and mailto (plan 313: Mail's Default email reader can list it)", () => {
   const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(appPath, "Contents/Info.plist")], { encoding: "utf8" })) as { CFBundleURLTypes?: { CFBundleURLSchemes: string[] }[] };
-  expect(info.CFBundleURLTypes?.flatMap((t) => t.CFBundleURLSchemes)).toEqual(["terno"]);
+  expect(info.CFBundleURLTypes?.flatMap((t) => t.CFBundleURLSchemes)).toEqual(["terno", "mailto"]);
 });
 
 test("an agent's link opens its message in the running app: a click (open-url) and a second launch", async () => {
@@ -129,8 +130,41 @@ test("a link to an email Terno doesn't have says so, and nothing moves", async (
   await expect(page.getByTestId("reader-subject")).toHaveText(other.subject);
 });
 
+/** Plan 313: the new message an email link opened, as the composer shows it. */
+async function showsNewMessage(o: { to: string[]; cc?: string[]; subject: string; body: string }) {
+  for (const a of o.to) await expect(page.getByTestId("compose-to")).toContainText(a);
+  for (const a of o.cc ?? []) await expect(page.getByTestId("compose-cc")).toContainText(a);
+  await expect(page.getByTestId("compose-subject")).toHaveValue(o.subject);
+  await expect(page.getByTestId("compose-body")).toContainText(o.body);
+}
+
+test("plan 313: an email link from another app opens a new message with what it says: a click (open-url) and a second launch", async () => {
+  // the Default email app row isn't offered on a test's profile (a copy must never take the user's links), nor the question
+  await page.getByTestId("open-settings").click();
+  await expect(page.getByTestId("general-tab")).toBeVisible();
+  await expect(page.getByTestId("default-mail-row")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await app.evaluate(({ app: a }, url) => void a.emit("open-url", { preventDefault() {} }, url), "mailto:ana@smoke.test,bo@smoke.test?cc=cy@smoke.test&subject=Lunch%20on%20Friday&body=Are%20you%20free%3F%0D%0A%0D%0AAna");
+  await showsNewMessage({ to: ["ana@smoke.test", "bo@smoke.test"], cc: ["cy@smoke.test"], subject: "Lunch on Friday", body: "Are you free?" });
+  // nobody touched it: the next link replaces it rather than leave a draft behind
+  await secondLaunch(["mailto:dee@smoke.test?subject=Second"]);
+  await showsNewMessage({ to: ["dee@smoke.test"], subject: "Second", body: "" });
+  await expect(page.getByTestId("compose-to")).not.toContainText("ana@smoke.test");
+  // one Terno can't read says so
+  await app.evaluate(({ app: a }) => void a.emit("open-url", { preventDefault() {} }, "mailto:a@smoke.test?subject=%E0%A4%A"));
+  await expect(page.getByTestId("snack-message")).toContainText("Couldn’t read that email link");
+  await page.keyboard.press("Escape");
+});
+
 test("a link that launches Terno opens its message once the mailbox is up", async () => {
   await closePackaged(app);
   await launch([target.link]);
   await showsMessage(target.subject, target.messageId);
+});
+
+test("plan 313: an email link that launches Terno opens its new message once the mailbox is up", async () => {
+  await closePackaged(app);
+  await launch(["mailto:cold@smoke.test?subject=From%20a%20cold%20start"]);
+  await showsNewMessage({ to: ["cold@smoke.test"], subject: "From a cold start", body: "" });
 });

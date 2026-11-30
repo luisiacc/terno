@@ -63,6 +63,8 @@ import type { UpdateController } from "./updates/controller";
 import { startUpdates } from "./updates/main";
 import { offerInstall } from "./install-main";
 import { MailboxHost } from "./mailbox/host";
+import { DefaultMail } from "./default-mail";
+import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
 
@@ -579,7 +581,7 @@ function openInWindow(target: OpenTarget): void {
 }
 
 // plan 201: links to emails, listened for before the app is ready (macOS sends a launching link early), held until a window is
-const links = new LinkReceiver((id) => openInWindow({ kind: "link", id }));
+const links = new LinkReceiver(openInWindow);
 receiveLinks(app, process.argv, links);
 
 const attention = new DesktopAttention({
@@ -827,6 +829,12 @@ ipcMain.on("terno:version", (e) => {
 });
 ipcMain.on("terno:open-external", (_e, url: string) => {
   if (typeof url === "string" && /^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
+});
+// plan 313: Terno as the default email app; the page asks, main answers from LaunchServices
+const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA) });
+ipcMain.handle("terno:default-mail", (e, action: unknown) => {
+  if (!trusted(e)) return null;
+  return action === "make" ? defaultMail.make() : defaultMail.state();
 });
 ipcMain.handle("terno:agent-info", () => {
   const res = resourcesDir();

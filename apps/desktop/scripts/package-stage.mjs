@@ -74,13 +74,21 @@ export const commonResources = [
   { from: join(root, "../../LICENSE"), to: "LICENSE" },
 ];
 
+/**
+ * The URL schemes the app claims. Plan 201: links to emails (terno://message/…). Plan 313: `mailto` on macOS, so Terno can
+ * be chosen as the default email app (Mail → Settings, or Terno's own offer); other platforms aren't offered it yet. A
+ * test build claims none (above), so it never takes the user's links.
+ */
+export function protocolsFor(platform) {
+  return [{ name: "Terno email link", schemes: ["terno"] }, ...(platform === "darwin" ? [{ name: "Email address", schemes: ["mailto"] }] : [])];
+}
+
 /** electron-builder's options every platform shares (`platform`: the fuses differ, plan 283). */
 export function commonConfig(platform) {
   return {
     appId,
     productName,
-    // plan 201: links to emails (terno://message/…); a test build claims none, so it never takes the user's links
-    ...(testBuild ? {} : { protocols: [{ name: "Terno email link", schemes: ["terno"] }] }),
+    ...(testBuild ? {} : { protocols: protocolsFor(platform) }),
     copyright: `© 2026 ${publisher}`,
     electronVersion,
     files: ["dist/**/*", "!dist/mcp/**", "!dist/native/**", "package.json"],

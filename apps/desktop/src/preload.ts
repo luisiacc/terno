@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { MENU_COMMANDS, type MenuCommand } from "./print-commands";
 import { clockShiftOf, shiftClock } from "./window-clock";
-import { isMailLinkId, type OpenTarget } from "@terno/core/mail-link";
+import { isMailLinkId, isMailtoDraft, type OpenTarget } from "@terno/core/mail-link";
 
 // plan 167: the demo's fixed clock, before any of the page's scripts run (main passes it only then)
 const clockShift = clockShiftOf(process.argv);
@@ -41,6 +41,11 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
   version: ipcRenderer.sendSync("terno:version") as string,
   openExternal: (url: string) => ipcRenderer.send("terno:open-external", String(url)),
   agentInfo: () => ipcRenderer.invoke("terno:agent-info"),
+  // plan 313: whether Terno is the default email app, and making it so (main reads and asks LaunchServices)
+  defaultMail: {
+    state: () => ipcRenderer.invoke("terno:default-mail", "state"),
+    make: () => ipcRenderer.invoke("terno:default-mail", "make"),
+  },
   // validated in main; main also remembers it for the next window's first frame
   setAppearance: (a: { themeSource: string; background: string; vibrancy: boolean }) =>
     ipcRenderer.send("terno:appearance", { themeSource: String(a?.themeSource), background: String(a?.background), vibrancy: a?.vibrancy === true }),
@@ -130,11 +135,18 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     return () => ipcRenderer.removeListener("terno:reload-refused", relay);
   },
   // plan 41: a notification's click (a conversation id, or null for the Inbox); plan 201: a link's message (its
-  // canonical Message-ID). Main holds it until the page listens.
+  // canonical Message-ID); plan 313: a mailto. Main holds it until the page listens.
   onOpen: (listener: (target: OpenTarget) => void) => {
     const relay = (_e: unknown, target: unknown) => {
       const t = target as { kind?: unknown; threadId?: unknown; id?: unknown; accountId?: unknown } | null;
       if (t?.kind === "link") return isMailLinkId(t.id) ? listener({ kind: "link", id: t.id }) : undefined;
+      // plan 313: a new message from a mailto main read (null: one it couldn't), its shape checked again
+      if (t?.kind === "mailto") {
+        const draft = (t as { draft?: unknown }).draft;
+        return draft === null || isMailtoDraft(draft) ? listener({ kind: "mailto", draft }) : undefined;
+      }
+      // anything that isn't a notification's click opens nothing (never the Inbox)
+      if (t?.kind !== "thread") return;
       const threadId = t?.kind === "thread" ? t.threadId : null;
       // plan 238: the one account the notice's mail is in
       const accountId = t?.kind === "thread" && Number.isSafeInteger(t.accountId) && (t.accountId as number) > 0 ? (t.accountId as number) : undefined;

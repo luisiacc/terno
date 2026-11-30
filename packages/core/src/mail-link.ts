@@ -48,5 +48,43 @@ export function parseMailLink(url: unknown): string | null {
   return id && isMailLinkId(id) ? id : null;
 }
 
-/** What main asks a window to open (plan 41's notification: a conversation, null for the Inbox; plan 201: a link's message). */
-export type OpenTarget = { kind: "thread"; threadId: number | null; /** plan 238: the one account its mail is in */ accountId?: number } | { kind: "link"; id: string };
+/** Plan 313: the longest mailto URI taken from another app (a long body fits; anything past it is no link a person clicked). */
+export const MAILTO_URI_MAX = 1024 * 1024;
+/** Plan 313: the longest body a mailto may give a new message, and its subject's (RFC 5322's line) */
+export const MAILTO_BODY_MAX = 100_000;
+export const MAILTO_SUBJECT_MAX = 998;
+
+/**
+ * Plan 313: a mailto URI as another app hands it over: the scheme in any case, bounded, no raw control characters (an OS
+ * sends them percent-encoded). Main reads what it says (`mailtoDraft`) before anything opens.
+ */
+export function isMailtoUrl(url: unknown): url is string {
+  // eslint-disable-next-line no-control-regex
+  return typeof url === "string" && url.length <= MAILTO_URI_MAX && url.slice(0, 7).toLowerCase() === "mailto:" && !/[\u0000-\u001f\u007f]/.test(url);
+}
+
+/** Plan 313: a new message's fields from a mailto, recipients as the composer holds them typed. */
+export interface MailtoDraft {
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  body: string;
+}
+
+/** Plan 313: the shape main sends, checked again by the preload (main read and bounded it). */
+export function isMailtoDraft(d: unknown): d is MailtoDraft {
+  if (typeof d !== "object" || d === null) return false;
+  const v = d as Record<string, unknown>;
+  const text = (x: unknown, max: number) => typeof x === "string" && x.length <= max;
+  return text(v.to, MAILTO_URI_MAX) && text(v.cc, MAILTO_URI_MAX) && text(v.bcc, MAILTO_URI_MAX) && text(v.subject, MAILTO_SUBJECT_MAX) && text(v.body, MAILTO_BODY_MAX);
+}
+
+/**
+ * What main asks a window to open (plan 41's notification: a conversation, null for the Inbox; plan 201: a link's message;
+ * plan 313: a new message from a mailto another app handed over, null when Terno couldn't make one from it).
+ */
+export type OpenTarget =
+  | { kind: "thread"; threadId: number | null; /** plan 238: the one account its mail is in */ accountId?: number }
+  | { kind: "link"; id: string }
+  | { kind: "mailto"; draft: MailtoDraft | null };

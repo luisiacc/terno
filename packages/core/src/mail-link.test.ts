@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalMessageId, isMailLinkId, mailLink, MESSAGE_ID_MAX, parseMailLink } from "./mail-link";
+import { canonicalMessageId, isMailLinkId, isMailtoDraft, isMailtoUrl, mailLink, MAILTO_BODY_MAX, MAILTO_URI_MAX, MESSAGE_ID_MAX, parseMailLink } from "./mail-link";
 
 describe("the canonical Message-ID (plan 201)", () => {
   it("is the header without spaces and brackets, in lower case", () => {
@@ -61,5 +61,19 @@ describe("links", () => {
     expect(isMailLinkId("<a@b>")).toBe(false);
     expect(isMailLinkId("")).toBe(false);
     expect(isMailLinkId(7)).toBe(false);
+  });
+});
+
+describe("mailto from another app (plan 313)", () => {
+  it("a mailto URI is bounded and carries no raw control characters", () => {
+    expect(isMailtoUrl("mailto:")).toBe(true);
+    expect(isMailtoUrl("MAILTO:a@x.example")).toBe(true);
+    for (const url of ["https://x.example", "mailto", 42, `mailto:${"a".repeat(MAILTO_URI_MAX)}`, "mailto:a@x.example\r\nbcc:b@x.example"]) expect(isMailtoUrl(url), String(url).slice(0, 30)).toBe(false);
+  });
+
+  it("the preload takes only a draft's shape, within its bounds", () => {
+    const ok = { to: "a@x.example", cc: "", bcc: "", subject: "Hi", body: "" };
+    expect(isMailtoDraft(ok)).toBe(true);
+    for (const bad of [null, "x", { ...ok, cc: 1 }, { to: "a" }, { ...ok, subject: "s".repeat(999) }, { ...ok, body: "b".repeat(MAILTO_BODY_MAX + 1) }]) expect(isMailtoDraft(bad), JSON.stringify(bad).slice(0, 40)).toBe(false);
   });
 });

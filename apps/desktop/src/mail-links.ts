@@ -1,27 +1,42 @@
-import { parseMailLink } from "@terno/core/mail-link";
+import { mailtoDraft } from "@terno/core";
+import { isMailtoUrl, parseMailLink, type OpenTarget } from "@terno/core/mail-link";
+
+/** what a link opens: a message (plan 201) or a new message (plan 313) */
+export type LinkTarget = Extract<OpenTarget, { kind: "link" | "mailto" }>;
+
+/**
+ * A URL the OS handed over, read once here, before anything comes forward: a message, or a new message with what a
+ * mailto says (its draft null when Terno can't make one from it: the window still comes, and says so). Anything else: null.
+ */
+export function linkTarget(url: unknown): LinkTarget | null {
+  if (isMailtoUrl(url)) return { kind: "mailto", draft: mailtoDraft(url) };
+  const id = parseMailLink(url);
+  return id ? { kind: "link", id } : null;
+}
 
 /**
  * Plan 201: links to emails (terno://message/…) reach main three ways: macOS's `open-url`, a cold start's arguments
- * (Linux, a dev or test run) and a second launch's (`second-instance`). Each is parsed here (anything else is
- * ignored) and held until the app can show it: one at a time, the newest wins.
+ * (Linux, a dev or test run) and a second launch's (`second-instance`); plan 313: so do mailto links, once Terno is the
+ * default email app. Each is parsed here (anything else is ignored) and held until the app can show it: one at a time,
+ * the newest wins, whichever kind.
  */
 export class LinkReceiver {
-  private held: string | null = null;
+  private held: LinkTarget | null = null;
   private live = false;
 
-  constructor(private readonly open: (id: string) => void) {}
+  constructor(private readonly open: (target: LinkTarget) => void) {}
 
   /** a URL the OS handed over */
   url(url: unknown): void {
-    const id = parseMailLink(url);
-    if (id) this.take(id);
+    const target = linkTarget(url);
+    if (target) this.take(target);
   }
 
   /** a launch's arguments: the first that is a link */
   argv(argv: readonly unknown[]): void {
     for (const arg of argv) {
-      const id = parseMailLink(arg);
-      if (id) return this.take(id);
+      const target = linkTarget(arg);
+      if (target) return this.take(target);
     }
   }
 
@@ -33,14 +48,14 @@ export class LinkReceiver {
   /** a window exists: what came before goes now, and every later link at once */
   ready(): void {
     this.live = true;
-    const id = this.held;
+    const target = this.held;
     this.held = null;
-    if (id) this.open(id);
+    if (target) this.open(target);
   }
 
-  private take(id: string): void {
-    if (this.live) this.open(id);
-    else this.held = id;
+  private take(target: LinkTarget): void {
+    if (this.live) this.open(target);
+    else this.held = target;
   }
 }
 
