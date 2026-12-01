@@ -12,6 +12,12 @@ export const SOURCE_WEIGHT: Readonly<Record<ExampleSource, number>> = {
   reject: 1,
 };
 
+/**
+ * Bump when scoring changes but the stored features don't (plan 323): a snapshot of another version isn't adopted, so
+ * the model is rebuilt and the pending suggestions are checked again under the new scoring.
+ */
+export const SCORING_V = 1;
+
 /** Seen-but-uncategorized mail is a weak (positive-unlabeled) negative; tuned in the offline eval. */
 export const BACKGROUND_ALPHA = 0.1;
 /** A bulk add teaches identity, but only this many examples per (category, sender) teach content. */
@@ -528,7 +534,10 @@ export class CategorizerModel {
     }
     // the feature's unfiled positives are in its background count: take them out
     const b = negW + this.alpha * Math.max(0, e.bg - posN * (t.inv - 1));
-    return { llr: Math.log(a * t.inv + 0.1) - t.lnP - Math.log(b + 0.1) + t.lnN, support: n };
+    const llr = Math.log(a * t.inv + 0.1) - t.lnP - Math.log(b + 0.1) + t.lnN;
+    // never seen among the category's examples: the smoothing alone would make a feature rare in the background look
+    // like evidence for a small category, so it can only count against it
+    return { llr: posN > 0 ? llr : Math.min(0, llr), support: n };
   }
 
   /** Per-version scoring setup (totals depend only on the model's counts), reused across calls. */
@@ -582,8 +591,8 @@ export class CategorizerModel {
       if (tokens[j]!.bg < 2) continue;
       const L = tokenL[j]!;
       for (let i = 0; i < nc; i++) {
-        const v = K[i]! - L;
-        sums[i] = sums[i]! + (v > 3 ? 3 : v < -3 ? -3 : v);
+        const v = Math.min(0, K[i]! - L);
+        sums[i] = sums[i]! + (v < -3 ? -3 : v);
         ks[i] = ks[i]! + 1;
       }
     }
@@ -595,8 +604,8 @@ export class CategorizerModel {
         const i = index[c[o]!]!;
         if (i < 0) continue;
         if (e.bg >= 2) {
-          const v = K[i]! - tokenL[j]!;
-          sums[i] = sums[i]! - (v > 3 ? 3 : v < -3 ? -3 : v);
+          const v = Math.min(0, K[i]! - tokenL[j]!);
+          sums[i] = sums[i]! - (v < -3 ? -3 : v);
           ks[i] = ks[i]! - 1;
         }
         if (e.bg + c[o + 2]! + c[o + 4]! < 2) continue;
@@ -681,6 +690,7 @@ export class CategorizerModel {
   serialize(): Uint8Array {
     const header = JSON.stringify({
       v: FEATURES_V,
+      scoring: SCORING_V,
       alpha: this.alpha,
       decayRef: this.decayRef,
       nextSlot: this.nextSlot,
@@ -781,6 +791,7 @@ export class CategorizerModel {
     for (let k = 0; k < headerLen; k += 4096) json += String.fromCharCode(...chars.subarray(k, Math.min(headerLen, k + 4096)));
     const header = JSON.parse(json) as {
       v: number;
+      scoring?: number;
       alpha: number;
       decayRef: number;
       nextSlot: number;
@@ -789,7 +800,7 @@ export class CategorizerModel {
       names: [number, [number, number][]][];
       senderKeys: [number, [number, number]][];
     };
-    if (header.v !== FEATURES_V) return null;
+    if (header.v !== FEATURES_V || header.scoring !== SCORING_V) return null;
     const m = new CategorizerModel({ decayRef: header.decayRef, alpha: header.alpha });
     m.nextSlot = header.nextSlot;
     m.bgTotal = header.bgTotal;

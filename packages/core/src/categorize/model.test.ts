@@ -4,8 +4,9 @@ import es from "@terno/i18n/locales/es";
 import { describe, expect, it } from "vitest";
 import type { Reason } from "../types";
 import { explain, parseReasons } from "./explain";
-import { encodeFeatures, extractFeatures, type FeatureSource } from "./features";
-import { CategorizerModel, SOURCE_WEIGHT, type TrainExample } from "./model";
+import { encodeFeatures, extractFeatures, fnv1a, type FeatureSource } from "./features";
+import { CategorizerModel, SCORING_V, SOURCE_WEIGHT, type TrainExample } from "./model";
+import { decide, POLICY } from "./policy";
 
 const NOW = Date.UTC(2026, 9, 22);
 const DAY = 86_400_000;
@@ -263,5 +264,108 @@ describe("categorizer model", () => {
     expect(parseReasons("not json")).toEqual([]);
     expect(parseReasons(JSON.stringify({ k: "reason.newSender" }))).toEqual([]);
     expect(parseReasons(null)).toEqual([]);
+  });
+});
+
+describe("evidence the category has never seen (plan 323)", () => {
+  /** "Factura iuspro" in proportion: three vendors' invoices, 6,000 threads of everyday mail with their own rare words. */
+  const INVOICES: Partial<FeatureSource>[] = [
+    { fromEmail: "billing@posthog.com", fromName: "PostHog", subject: "Tu recibo de PostHog", bodyText: "Recibo total pagado factura cuenta" },
+    { fromEmail: "invoice@anthropic.com", fromName: "Anthropic", subject: "Your receipt from Anthropic", bodyText: "Receipt total paid invoice account" },
+    { fromEmail: "no_reply@apple.com", fromName: "Apple", subject: "Your Apple invoice", bodyText: "Invoice total paid receipt account" },
+  ];
+  const RARE = Array.from({ length: 60 }, (_, i) => `palabra${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`);
+  function mailbox(): CategorizerModel {
+    const m = new CategorizerModel({ decayRef: NOW });
+    for (let i = 0; i < 11; i++) for (const r of INVOICES) m.train(ex(FACTURAS, enc(r)));
+    // each rare word in two background threads: rare enough that the old smoothing made it evidence for any small category
+    for (let i = 0; i < 6000; i++) {
+      const words = i < 120 ? RARE.slice((i % 30) * 2, (i % 30) * 2 + 2).join(" ") + " " + RARE.slice(30 + (i % 30), 31 + (i % 30)).join(" ") : "hola amigo nos vemos";
+      m.addBackground(50_000 + i, enc({ ...FRIEND, fromEmail: `amigo${i % 40}@gmail.com`, bodyText: words }));
+    }
+    return m;
+  }
+  const newsletter = () => enc({ fromEmail: "carlo@newsletter.example", fromName: "Carlo Sala", subject: "como ganarle a tu competencia", bodyText: RARE.join(" ") });
+
+  it("a long mail of words the category never saw isn't evidence for it, and isn't suggested", () => {
+    const m = mailbox();
+    const [s] = m.score(newsletter(), [FACTURAS]);
+    expect(s!.C).toBeLessThanOrEqual(0);
+    expect(s!.p).toBeLessThan(POLICY.suggestP);
+    expect(decide({ mode: "suggest", autoEligible: false, scores: [s!], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0 })[0]!.decision).toBe("none");
+    // a known invoice word still counts for it
+    expect(m.featureStats(fnv1a("b:invoice"), FACTURAS).llr).toBeGreaterThan(1);
+    expect(m.featureStats(fnv1a(`b:${RARE[0]}`), FACTURAS).llr).toBeLessThanOrEqual(0);
+  });
+
+  it("a sender never filed in the category is no identity evidence for it", () => {
+    const m = mailbox();
+    for (let i = 0; i < 3; i++) m.addBackground(80_000 + i, enc({ ...FRIEND, fromEmail: "carlo@newsletter.example" }));
+    expect(m.score(newsletter(), [FACTURAS])[0]!.I).toBeLessThanOrEqual(0);
+  });
+
+  it("explanations never name a word the category never saw", () => {
+    const m = mailbox();
+    const f = extractFeatures({ fromEmail: "carlo@newsletter.example", fromName: "Carlo", listId: null, subject: "como ganarle", bodyText: RARE.join(" "), replied: false, attachmentNames: [] }, ctx);
+    expect(explain(m, f, FACTURAS, "Facturas", "Carlo").some((r) => typeof r === "object" && r.k === "reason.mentions")).toBe(false);
+  });
+
+  it("content evidence is the clipped llr of each supported word over √k, both scoring passes alike", () => {
+    const m = mailbox();
+    // a word with only negatives in the category (a rejected mail's), alongside invoice words and background-only words
+    m.train(ex(FACTURAS, enc({ fromEmail: "x@y.example", fromName: "X", subject: "palabrarechazada", bodyText: "palabrarechazada" }), { label: -1, weight: 1 }));
+    m.train(ex(FACTURAS, enc({ fromEmail: "x@y.example", fromName: "X", subject: "palabrarechazada", bodyText: "palabrarechazada otra" }), { label: -1, weight: 1 }));
+    const mixed = { fromEmail: "new@vendor.example", fromName: "Vendor", subject: "Your invoice", bodyText: `invoice total palabrarechazada ${RARE.slice(0, 10).join(" ")} unicaenelmundo` };
+    const f = extractFeatures({ listId: null, replied: false, attachmentNames: [], ...mixed }, ctx);
+    const oracle = () => {
+      let sum = 0;
+      let k = 0;
+      for (const t of f.tokens) {
+        const h = fnv1a(t);
+        if (m.support(h) < 2) continue;
+        const llr = m.featureStats(h, FACTURAS).llr;
+        sum += Math.max(-3, Math.min(3, llr));
+        k++;
+      }
+      return k ? Math.max(-4, Math.min(4, sum / Math.sqrt(k))) : 0;
+    };
+    const encoded = encodeFeatures(f);
+    expect(m.score(encoded)[0]!.C).toBeCloseTo(oracle(), 9);
+    // warm cache, a category subset, and after a train / untrain round trip
+    expect(m.score(encoded)[0]!.C).toBeCloseTo(oracle(), 9);
+    expect(m.score(encoded, [FACTURAS])[0]!.C).toBeCloseTo(oracle(), 9);
+    const extra = ex(FACTURAS, enc(INVOICES[0]));
+    m.train(extra);
+    expect(m.score(encoded, [FACTURAS])[0]!.C).toBeCloseTo(oracle(), 9);
+    m.untrain(extra);
+    expect(m.score(encoded)[0]!.C).toBeCloseTo(oracle(), 9);
+    // the word only this mail has (support 1) is in no sum and no k
+    expect(m.support(fnv1a("b:unicaenelmundo"))).toBe(0);
+  });
+
+  it("a snapshot from another scoring version isn't adopted (the model is rebuilt)", () => {
+    const m = mailbox();
+    const bytes = m.serialize();
+    const text = (b: Uint8Array) => {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      const len = dv.getUint32(4, true);
+      return { len, chars: new Uint16Array(b.buffer.slice(b.byteOffset + 16, b.byteOffset + 16 + len * 2)) };
+    };
+    const patched = (from: string, to: string) => {
+      expect(to.length).toBe(from.length);
+      const out = bytes.slice();
+      const { len, chars } = text(out);
+      const header = String.fromCharCode(...chars);
+      const at = header.indexOf(from);
+      expect(at).toBeGreaterThan(-1);
+      const view = new Uint16Array(out.buffer, 16, len);
+      for (let i = 0; i < to.length; i++) view[at + i] = to.charCodeAt(i);
+      return out;
+    };
+    const field = `"scoring":${SCORING_V},`;
+    expect(CategorizerModel.deserialize(bytes)).not.toBeNull();
+    // written before plan 323: no field at all
+    expect(CategorizerModel.deserialize(patched(field, " ".repeat(field.length)))).toBeNull();
+    expect(CategorizerModel.deserialize(patched(field, `"scoring":${SCORING_V + 1},`.slice(0, field.length)))).toBeNull();
   });
 });

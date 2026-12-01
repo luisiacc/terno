@@ -75,6 +75,7 @@ export type Gate =
   | "off"
   | "low"
   | "few-examples"
+  | "no-evidence"
   | "veto:hard"
   | "veto:sender"
   | "veto:look-alike"
@@ -152,6 +153,11 @@ export function decide(input: PolicyInput): Decision[] {
     }
     if (s.positives < POLICY.suggestMinPositives) {
       out.push(d("none", "few-examples"));
+      continue;
+    }
+    // plan 323: the prior alone (a big category, little background) says nothing about this mail
+    if (s.I <= 0 && s.C <= 0 && s.Nint <= 0) {
+      out.push(d("none", "no-evidence"));
       continue;
     }
     const v = input.vetoes.get(s.categoryId) ?? NO_VETOES;

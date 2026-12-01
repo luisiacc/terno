@@ -80,6 +80,12 @@ describe("categorization policy", () => {
     expect(one({ scores: [score({ identity: null, identitySupport: 0, identityShare: 0, identityFit: 0, I: 0, C: 1, Nint: 0 })], senderSupport: 0 })).toMatchObject({ decision: "suggest" });
   });
 
+  it("no suggestion or filing on the prior alone: some evidence must speak for the category (plan 323)", () => {
+    expect(one({ scores: [score({ p: 0.9, I: 0, C: 0, Nint: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
+    expect(one({ scores: [score({ p: 0.9, I: -1, C: -0.5, Nint: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
+    expect(one({ mode: "suggest", scores: [score({ p: 0.9, I: 0, C: 0.2, Nint: 0 })] })).toMatchObject({ decision: "suggest" });
+  });
+
   it("vetoes block suggestions too: hard, sender back-off, look-alike", () => {
     expect(one({ vetoes: veto({ hard: true }) })).toMatchObject({ decision: "none", gate: "veto:hard" });
     expect(one({ vetoes: veto({ senderRemovals: 2, senderPositives: 2 }) })).toMatchObject({ decision: "none", gate: "veto:sender" });
