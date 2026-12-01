@@ -106,9 +106,32 @@ Codex (read-only, 11 points) against the plan and code. What changed:
    URLs, "reschedule" links) are not in the text, as plan 36 decided for HTML-only mail; the reader has the links,
    and the AI's reading budget isn't spent on URLs.
 9. **Tokenizer** (9): `iterateBodyTokens` from `@terno/core`, the one search and filters fold with (accents, marks).
-10. **Memory** (10): HTML over `COMPARED_HTML_MAX` (1 Mi units) isn't parsed for the comparison; the plain part
+10. **Memory** (10): HTML over `COMPARED_HTML_MAX` (1 Mi units, 256 Ki after the code review) isn't parsed for the comparison; the plain part
     stands. Output is bounded by the input (one `> `).
 11. **Product-path tests** (11): the stored text is `parseRaw`'s output on every path (worker, inline, Gmail, IMAP,
     Graph); search, filters and AI reading of stored text are tested where they live. `incoming-exact-body.int`
     (worker, parts, SQLite, filter, search) runs with this change; its fixture's HTML now shows its plain part's
     words, so its exact-plain-text assertion still holds.
+
+## Revisions after the Codex code review
+
+Five findings; four fixed, each with a test.
+
+1. **A huge plain part could exhaust the worker's heap** (P1): the comparison held every distinct plain word. It now
+   holds the HTML's words only (bounded by `COMPARED_HTML_MAX`) and crosses them off while reading the plain part,
+   stopping as soon as fewer than 3 can remain. Not unit-tested (an 11-million-word part is the case); the bound is
+   structural.
+2. **Deep nesting is quadratic in the parser** (P2): 12,000 nested `div`s in 132 Ki units took 615 ms, and the old
+   1 Mi bound allowed ~95,000 levels (tens of seconds, past the worker's 30 s job deadline). The bound is now 256 Ki
+   units, and `message-text.perf.test.ts` holds the deepest HTML at the bound under 6 s (measured 2.5 s with the
+   machine at load 10).
+3. **Whitespace could unmark a quote** (P2): an em space outside the blockquote counted as the sender's text but was
+   trimmed away, so the quote lost its `> ` and `withoutQuotes` stopped at the attribution, dropping the reply under
+   it. Provenance now uses the whitespace `trim` drops. The test fails without the fix.
+4. **A literal `>` starting an authored line reads as a quote** (P2): declined. It is the plain-text convention every
+   plain part already lives by (a sender's `> 100 units` line in a plain part is read the same way); carrying quote
+   provenance to every reader of stored text is a separate refactor.
+5. **The worker-to-store fixture bypassed the choice** (P3): its HTML is over the bound, so the edit to it is
+   reverted, and `incoming-exact-body.int.test.ts` gains a booking through the Gmail provider and the incoming
+   worker: the stored text has the date in lines, the HTML is untouched, a body filter on the date stars it and a
+   search for it finds it.

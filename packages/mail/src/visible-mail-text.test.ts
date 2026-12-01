@@ -91,6 +91,12 @@ it("in lines: a line per block and cell, inline runs joined, quoted lines marked
   expect(await htmlToText(html)).toBe("Hello there, second line Qué Demo quoted deeper back after");
 });
 
+it("in lines, whitespace alone never makes a quoted line the sender's, so the reply under it survives (plan 322)", async () => {
+  const lines = await htmlToText('<div>On Friday, Ana wrote:</div><span>&emsp;</span><blockquote style="display:inline">What day?</blockquote><div>Meet Thursday 3 December</div>', { lines: true });
+  expect(lines).toBe("On Friday, Ana wrote:\n> What day?\nMeet Thursday 3 December");
+  expect(withoutQuotes(lines)).toBe("Meet Thursday 3 December");
+});
+
 it("in lines, a line holding any unquoted text is the sender's, so a quote inside an inline box can't swallow it (plan 322)", async () => {
   const lines = await htmlToText('<div>Before<span style="display:inline-block"><blockquote>Old</blockquote></span>After</div><blockquote>Earlier</blockquote>', { lines: true });
   expect(lines).toBe("BeforeOldAfter\n> Earlier");

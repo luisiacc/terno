@@ -275,7 +275,8 @@ export async function htmlToText(html: string, o: { lines?: boolean } = {}): Pro
     for (let fragment = output.first; fragment; fragment = fragment.next) {
       if (fragment.line) { end(); continue; }
       line.push(fragment.value);
-      if (fragment.kind === "text" && !fragment.quoted && /[^\t\n\f\r \u00a0]/.test(fragment.value)) quoted = false;
+      // the same whitespace `trim` drops: text that serializes to nothing can't make a line the sender's
+      if (fragment.kind === "text" && !fragment.quoted && /\S/.test(fragment.value)) quoted = false;
     }
     end();
     return lines.join("\n");
@@ -291,8 +292,11 @@ export async function htmlToText(html: string, o: { lines?: boolean } = {}): Pro
  * logo's or a button's label.
  */
 const MISSING_MIN = 3;
-/** HTML past this many units isn't compared (its parse is the cost): the plain part stands, as before plan 322. */
-export const COMPARED_HTML_MAX = 1 << 20;
+/**
+ * HTML past this many units isn't compared: the plain part stands, as before plan 322. The parse is the cost, and
+ * deep nesting makes it grow with the square of the size (the worst case at this bound is in the perf gate).
+ */
+export const COMPARED_HTML_MAX = 1 << 18;
 
 /**
  * A message's text, which everything but the reader uses (search, filters, AI, agents). The plain part, as sent, when
@@ -303,8 +307,16 @@ export async function messageText(plain: string | undefined, html: string | unde
   if (plain === undefined) return html ? htmlToText(html) : null;
   if (!html || html.length > COMPARED_HTML_MAX) return plain;
   const shown = await htmlToText(html, { lines: true });
-  const have = new Set(iterateBodyTokens(plain));
-  let missing = 0;
-  for (const word of iterateBodyTokens(shown)) if (!have.has(word) && ++missing >= MISSING_MIN) return shown;
-  return plain;
+  // what's held is the HTML's words (bounded above), never the plain part's: it is crossed off them as it's read
+  const missing = new Map<string, number>();
+  let left = 0;
+  for (const word of iterateBodyTokens(shown)) { missing.set(word, (missing.get(word) ?? 0) + 1); left++; }
+  if (left < MISSING_MIN) return plain;
+  for (const word of iterateBodyTokens(plain)) {
+    const count = missing.get(word);
+    if (count === undefined) continue;
+    missing.delete(word);
+    if ((left -= count) < MISSING_MIN) return plain;
+  }
+  return shown;
 }
