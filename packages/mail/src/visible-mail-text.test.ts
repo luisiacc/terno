@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import PostalMime from "postal-mime";
 import { parseRaw } from "./mime";
+import { withoutQuotes } from "@terno/core";
+import { htmlToText } from "./visible-mail-text";
 import { visiblePolicyCases, visibleReviewCases } from "./test/visible-review-cases";
 import { visibleSource } from "./test/visible-store";
 
@@ -81,4 +83,21 @@ for (const [name, html, expected] of [
   ["clipped block descendants cannot restore text", '<div style="max-height:0;overflow:hidden">secret<span style="visibility:visible">secret</span></div><p>Shown</p>', "Shown"],
 ] as const) it(`R3-F2 ${name}`, async () => {
   expect((await parseRaw(visibleSource(html))).text).toBe(expected);
+});
+
+it("in lines: a line per block and cell, inline runs joined, quoted lines marked, hidden still out (plan 322)", async () => {
+  const html = '<div hidden>secret</div><p>Hello <b>there</b>,<br>second&nbsp; line</p><table><tr><td>Qué</td><td>Demo</td></tr></table><blockquote><p>quoted</p><blockquote>deeper</blockquote>back</blockquote><p>after</p>';
+  expect(await htmlToText(html, { lines: true })).toBe("Hello there,\nsecond line\nQué\nDemo\n> quoted\n> deeper\n> back\nafter");
+  expect(await htmlToText(html)).toBe("Hello there, second line Qué Demo quoted deeper back after");
+});
+
+it("in lines, a line holding any unquoted text is the sender's, so a quote inside an inline box can't swallow it (plan 322)", async () => {
+  const lines = await htmlToText('<div>Before<span style="display:inline-block"><blockquote>Old</blockquote></span>After</div><blockquote>Earlier</blockquote>', { lines: true });
+  expect(lines).toBe("BeforeOldAfter\n> Earlier");
+  expect(withoutQuotes(lines)).toBe("BeforeOldAfter");
+});
+
+for (const fixture of [...visibleReviewCases, ...visiblePolicyCases]) it(`in lines, the same visible text: ${fixture.name}`, async () => {
+  const lines = await htmlToText(fixture.html, { lines: true });
+  expect(lines.split("\n").map((line) => line.replace(/^(> )+/, "")).join(" ")).toBe(fixture.text);
 });

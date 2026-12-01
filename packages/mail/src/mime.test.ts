@@ -1,7 +1,9 @@
 import { createRequire } from "node:module";
 import PostalMime from "postal-mime";
 import { describe, expect, it } from "vitest";
+import { withoutQuotes } from "@terno/core";
 import { parseRaw, parseRawHeaders } from "./mime";
+import { COMPARED_HTML_MAX } from "./visible-mail-text";
 
 const raw = (headers: string) => `From: Xataka <boletin@xataka.com>\r\nTo: me@mine.com\r\nSubject: Hola\r\nMessage-ID: <a@x>\r\n${headers}\r\n\r\nCuerpo\r\n`;
 
@@ -218,10 +220,11 @@ describe("parseRaw: nested alternative selection (W10 patch)", () => {
       expected.push(`Tail${i}`);
     }
     expect((await parseRaw(envelope(deep))).text).toBe(expected.join("\n"));
-    const wide = wireMultipart("mixed", "w", Array.from({ length: 64 }, (_, i) => wireMultipart("alternative", `a${i}`, [plain("Unused fallback"), wireMultipart("alternative", `b${i}`, [plain(`Plain${i}`), html(`<p>HTML${i}</p>`)])])));
+    const wide = wireMultipart("mixed", "w", Array.from({ length: 64 }, (_, i) => wireMultipart("alternative", `a${i}`, [plain("Unused fallback"), wireMultipart("alternative", `b${i}`, [plain(`Plain${i}`), html(`<p>Plain${i}</p>`)])])));
     const message = await parseRaw(envelope(wide));
     expect(message.text).toBe(Array.from({ length: 64 }, (_, i) => `Plain${i}`).join("\n"));
-    expect(message.html).toBe(Array.from({ length: 64 }, (_, i) => `<p>HTML${i}</p>`).join("\n"));
+    // the same words in both, so the plain parts stand (plan 322)
+    expect(message.html).toBe(Array.from({ length: 64 }, (_, i) => `<p>Plain${i}</p>`).join("\n"));
   });
 });
 
@@ -249,5 +252,42 @@ describe("parseRaw: optional header and charset compatibility (W10)", () => {
     expect(await parseRaw(new TextEncoder().encode(source))).toMatchObject({ ...identity, text: `${text}\n`, html: null, attachments: [] });
     const htmlSource = envelope(wirePart('text/html; charset="not-a-real-charset"', `<p>${encoded}</p>`, ["Content-Transfer-Encoding: quoted-printable"]));
     expect(await parseRaw(new TextEncoder().encode(htmlSource))).toMatchObject({ ...identity, text, html: `<p>${text}</p>\n`, attachments: [] });
+  });
+});
+
+describe("parseRaw: a message's text is what the reader shows when the plain part leaves it out (plan 322)", () => {
+  const alternative = (plain: string, html: string) => envelope(wireMultipart("alternative", "a", [wirePart("text/plain; charset=utf-8", plain), wirePart("text/html; charset=utf-8", html)]));
+
+  it("a booking whose plain part has no date: the text is the HTML's, in lines, and the HTML stays as sent", async () => {
+    const plain = "Se ha programado un nuevo evento\n\nQué:\nDemostración de IUS PRO\n\nQuién:\nAna Mora - Organizador\n\nDónde:\nhttps://meet.example/abc";
+    const html = '<span style="display:none">preheader</span><h1>Se ha programado un nuevo evento</h1><table><tr><td>Qué</td><td>Demostración de IUS PRO</td></tr><tr><td>Cuándo</td><td><p>jueves, 3 de diciembre de 2026</p><p>6:00p.m. - 6:40p.m. (America/Costa_Rica)</p></td></tr><tr><td>Quién</td><td>Ana Mora <span>Organizador</span></td></tr><tr><td>Dónde</td><td><a href="https://meet.example/abc">Google Meet</a></td></tr></table>';
+    const message = await parseRaw(alternative(plain, html));
+    expect(message.text).toBe("Se ha programado un nuevo evento\nQué\nDemostración de IUS PRO\nCuándo\njueves, 3 de diciembre de 2026\n6:00p.m. - 6:40p.m. (America/Costa_Rica)\nQuién\nAna Mora Organizador\nDónde\nGoogle Meet");
+    expect(message.html).toBe(html);
+  });
+
+  it("a plain part that carries what the HTML shows is kept as sent, quotes and all", async () => {
+    const plain = "Hi Ana,\n\nThe report is attached.\n\nOn Mon, Bob wrote:\n> Can you send the report?";
+    expect((await parseRaw(alternative(plain, "<div>Hi Ana,</div><div>The report is attached.</div><div>On Mon, Bob wrote:<blockquote>Can you send the report?</blockquote></div>"))).text).toBe(plain);
+  });
+
+  it("the plain part loses at 3 missing words, however long the mail; accents fold as search folds them", async () => {
+    expect((await parseRaw(alternative("Short note", "<p>Short note, see Friday</p>"))).text).toBe("Short note");
+    expect((await parseRaw(alternative("Short note", "<p>Short note, see you Friday</p>"))).text).toBe("Short note, see you Friday");
+    const template = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
+    expect((await parseRaw(alternative(template, `<p>${template}</p><p>Thursday 3 December</p>`))).text).toBe(`${template}\nThursday 3 December`);
+    expect((await parseRaw(alternative("Cafe creme a Sao Paulo", "<p>Café crème à São Paulo</p>"))).text).toBe("Cafe creme a Sao Paulo");
+  });
+
+  it("HTML past the compared size isn't parsed for it: the plain part stands", async () => {
+    const html = `<p>Thursday 3 December</p><!--${"x".repeat(COMPARED_HTML_MAX)}-->`;
+    expect((await parseRaw(alternative("Booked", html))).text).toBe("Booked");
+  });
+
+  it("a quoted HTML reply chosen over a lacking plain part still loses its quote to the summary's reading", async () => {
+    const html = "<p>See you at the dock on Friday at noon</p><div>On Mon, Bob wrote:</div><blockquote><p>Where do we meet?</p></blockquote>";
+    const { text } = await parseRaw(alternative("See you", html));
+    expect(text).toBe("See you at the dock on Friday at noon\nOn Mon, Bob wrote:\n> Where do we meet?");
+    expect(withoutQuotes(text!)).toBe("See you at the dock on Friday at noon");
   });
 });

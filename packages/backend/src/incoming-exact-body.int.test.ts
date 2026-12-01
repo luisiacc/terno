@@ -14,7 +14,8 @@ import { incomingGmailFixture } from "./incoming-gmail-fixture";
 it("preserves valid complete large bodies without a monolithic parent SQL body bind", async () => {
   const dir = mkdtempSync(join(tmpdir(), "terno-exact-body-"));
   const text = "alpha e\u0301 \ud83d\ude00\r\n".repeat(90000) + " boundaryneedle acrossboundary ";
-  const html = `<p>${"Exact &amp; complete. ".repeat(90000)}</p>`;
+  // the HTML shows the plain part's words, so the plain part is the text as sent (plan 322)
+  const html = `<p>${"alpha &amp; e\u0301 \ud83d\ude00. ".repeat(90000)}</p>`;
   const mime = ["From: sender@example.test", "Subject: Synthetic complete", "MIME-Version: 1.0", "Content-Type: multipart/mixed; boundary=m", "", "--m", "Content-Type: multipart/alternative; boundary=a", "", "--a", "Content-Type: text/plain; charset=utf-8", "", text, "--a", "Content-Type: text/html; charset=utf-8", "", html, "--a--", "--m", "Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=witness.bin", "Content-Transfer-Encoding: base64", "", "AP+A", "--m--", ""].join("\r\n");
   const wire = JSON.stringify({ id: "large", threadId: "thread", labelIds: ["INBOX"], raw: Buffer.from(mime).toString("base64url") });
   const fixture = incomingGmailFixture({ ids: ["large"], raw() {

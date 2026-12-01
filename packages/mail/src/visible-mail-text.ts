@@ -5,6 +5,7 @@ import { Lexer } from "css-tree/lexer";
 import { tokenize, tokenTypes } from "css-tree/tokenizer";
 import { ident } from "css-tree/utils";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
+import { iterateBodyTokens } from "@terno/core";
 
 // Public DOMPurify3.4.17 reader policy, audited in Chromium; unknown HTML tags unwrap.
 const RETAINED = new Set("a abbr acronym address area article aside audio b bdi bdo big blink blockquote br button canvas caption center cite code col colgroup content data datalist dd del details dfn dialog dir div dl dt em fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 header hgroup hr i image img input ins kbd label legend li main map mark marquee menu menuitem meter nav nobr ol optgroup option output p picture pre progress q rp rt ruby s samp search section select shadow slot small source spacer span strike strong sub summary sup table tbody td textarea tfoot th thead time title tr track tt u ul var video wbr".split(" "));
@@ -134,18 +135,20 @@ function relevantAttributes(attributes: Html.Element["attrs"]): Map<string, stri
   return retained;
 }
 
-type Fragment = { value: string; kind: "text" | "gap" | "space" | "break"; previous?: Fragment; next?: Fragment };
+// plan 322: `line`, a block boundary passed through this separator; `quoted`, text inside a blockquote
+type Fragment = { value: string; kind: "text" | "gap" | "space" | "break"; line?: boolean; quoted?: boolean; previous?: Fragment; next?: Fragment };
 type TextBuffer = { first?: Fragment; last?: Fragment };
 
-function appendText(buffer: TextBuffer, value: string, kind: Fragment["kind"]): void {
+function appendText(buffer: TextBuffer, value: string, kind: Fragment["kind"], quoted = false): void {
   if (!value) return;
   const last = buffer.last;
   if (kind !== "text" && last && last.kind !== "text") {
     if (kind === "gap" || last.kind === "gap") last.kind = "gap";
     else if (kind === "break") last.kind = "break";
+    if (kind === "break") last.line = true;
     return;
   }
-  const fragment: Fragment = { value, kind, previous: last };
+  const fragment: Fragment = { value, kind, previous: last, ...(kind === "break" && { line: true }), ...(quoted && { quoted }) };
   if (last) last.next = fragment;
   else buffer.first = fragment;
   buffer.last = fragment;
@@ -179,14 +182,17 @@ function spliceText(parent: TextBuffer, child: TextBuffer): void {
 
 let ready: Promise<void> | undefined;
 
-/** Local inline visibility, not computed layout. See plan36 for supported CSS and renderer limits. */
-export async function htmlToText(html: string): Promise<string> {
+/**
+ * Local inline visibility, not computed layout. See plan36 for supported CSS and renderer limits. One line by default;
+ * `lines` gives a line per block, `> ` before a line inside a blockquote: the shape of a plain part (plan 322).
+ */
+export async function htmlToText(html: string, o: { lines?: boolean } = {}): Promise<string> {
   // First-use parser initialization and the first parse/store must not share a backend slice.
   ready ??= new Promise<void>((resolve) => setTimeout(resolve, 0));
   await ready;
   const document = parse(html, { scriptingEnabled: false });
   const output: TextBuffer = {};
-  const stack: { children: Html.ChildNode[]; index: number; invisible: boolean; suppressed: boolean; block: boolean; capture: boolean; occupied: boolean; visible: boolean; atomic: boolean; zeroWidth: boolean; buffer: TextBuffer }[] = [{ children: document.childNodes, index: 0, invisible: false, suppressed: false, block: false, capture: false, occupied: false, visible: false, atomic: false, zeroWidth: false, buffer: output }];
+  const stack: { children: Html.ChildNode[]; index: number; quoted: boolean; invisible: boolean; suppressed: boolean; block: boolean; capture: boolean; occupied: boolean; visible: boolean; atomic: boolean; zeroWidth: boolean; buffer: TextBuffer }[] = [{ children: document.childNodes, index: 0, quoted: false, invisible: false, suppressed: false, block: false, capture: false, occupied: false, visible: false, atomic: false, zeroWidth: false, buffer: output }];
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
     const node = frame.children[frame.index++];
@@ -214,7 +220,7 @@ export async function htmlToText(html: string): Promise<string> {
       frame.occupied ||= occupied;
       if (!frame.capture) {
         if (!frame.invisible && !frame.suppressed) {
-          appendText(frame.buffer, value, "text");
+          appendText(frame.buffer, value, "text", frame.quoted);
           frame.visible ||= occupied;
         } else appendText(frame.buffer, " ", occupied ? "gap" : "space");
       }
@@ -252,11 +258,53 @@ export async function htmlToText(html: string): Promise<string> {
     }
     const buffer: TextBuffer = atomic && !capture ? {} : frame.buffer;
     const block = node.tagName === "br" || !INLINE_DISPLAYS.has(display);
+    const quoted = frame.quoted || node.tagName === "blockquote";
     if (block && !capture) appendText(buffer, " ", "break");
     // Only a local atomic owns its text buffer; ancestry never suppresses internal separators.
-    stack.push({ children: node.childNodes, index: 0, invisible, suppressed, block, capture, occupied: boxOccupied, visible: false, atomic, zeroWidth, buffer });
+    stack.push({ children: node.childNodes, index: 0, quoted, invisible, suppressed, block, capture, occupied: boxOccupied, visible: false, atomic, zeroWidth, buffer });
+  }
+  if (o.lines) {
+    // a line is quoted only when all its text is: one with any of the sender's own words is theirs
+    const lines: string[] = [];
+    let line: string[] = [], quoted = true;
+    const end = () => {
+      const text = line.join("").replace(/[\t\n\f\r \u00a0]+/g, " ").trim();
+      if (text) lines.push(quoted ? `> ${text}` : text);
+      line = []; quoted = true;
+    };
+    for (let fragment = output.first; fragment; fragment = fragment.next) {
+      if (fragment.line) { end(); continue; }
+      line.push(fragment.value);
+      if (fragment.kind === "text" && !fragment.quoted && /[^\t\n\f\r \u00a0]/.test(fragment.value)) quoted = false;
+    }
+    end();
+    return lines.join("\n");
   }
   const text: string[] = [];
   for (let fragment = output.first; fragment; fragment = fragment.next) text.push(fragment.value);
   return text.join("").replace(/[\t\n\f\r \u00a0]+/g, " ").trim();
+}
+
+/**
+ * Plan 322: the plain part loses when it leaves out this many of the words the HTML shows (tokens as search folds
+ * them). Measured on 5,000 real messages: no reply between people leaves out even one; fewer than 3 is mostly a
+ * logo's or a button's label.
+ */
+const MISSING_MIN = 3;
+/** HTML past this many units isn't compared (its parse is the cost): the plain part stands, as before plan 322. */
+export const COMPARED_HTML_MAX = 1 << 20;
+
+/**
+ * A message's text, which everything but the reader uses (search, filters, AI, agents). The plain part, as sent, when
+ * it carries what the HTML shows; when it leaves out part of it (Cal.com's plain part has no date), the HTML's visible
+ * text in lines (plan 322). No plain part: the HTML's text as plan 36 has it.
+ */
+export async function messageText(plain: string | undefined, html: string | undefined): Promise<string | null> {
+  if (plain === undefined) return html ? htmlToText(html) : null;
+  if (!html || html.length > COMPARED_HTML_MAX) return plain;
+  const shown = await htmlToText(html, { lines: true });
+  const have = new Set(iterateBodyTokens(plain));
+  let missing = 0;
+  for (const word of iterateBodyTokens(shown)) if (!have.has(word) && ++missing >= MISSING_MIN) return shown;
+  return plain;
 }
