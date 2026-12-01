@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
-import { Archive, Bot, CheckCheck, Copy, Focus, HardDrive, KeyRound, Mails, MessageSquareText, Newspaper, Palette, PenLine, Repeat, Search, Settings2, ShieldCheck, Tags, Users } from "./icons";
+import { Archive, Bot, CheckCheck, Command, Focus, HardDrive, KeyRound, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Settings2, ShieldCheck, Tags, Users } from "./icons";
 
 /**
  * The pricing section (the owner, 2026-11-30): what each plan lists, in what order and with which icon, shared by
@@ -17,8 +17,9 @@ export const FREE_POINTS = [
   ["local", HardDrive],
   ["archive", Archive],
   ["organize", Tags],
-  ["codes", Copy],
-  ["designs", Palette],
+  ["snippets", NotepadText],
+  ["palette", Command],
+  ["keyboard", Keyboard],
   ["agents", Bot],
   ["ownKey", KeyRound],
 ] as const satisfies readonly (readonly [FreePoint, Icon])[];
