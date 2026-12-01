@@ -5,6 +5,20 @@ const ctx: KeyContext = { editable: false, composing: false, dialogOpen: false }
 const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
 
 describe("resolveKey", () => {
+  it("plan 317: ⌘F, ⌘G and ⇧⌘G find in the conversation, also while typing (Ctrl off Mac), never under a dialog", () => {
+    const typing = { ...ctx, editable: true };
+    expect(resolveKey(key("f", { meta: true }), ctx, null).command).toBe("reader.find");
+    expect(resolveKey(key("f", { meta: true }), typing, null).command).toBe("reader.find");
+    expect(resolveKey(key("g", { meta: true }), typing, null).command).toBe("reader.findNext");
+    expect(resolveKey(key("G", { meta: true, shift: true }), typing, null).command).toBe("reader.findPrevious");
+    expect(resolveKey(key("f", { ctrl: true }), ctx, null, undefined, false).command).toBe("reader.find");
+    // ⌃F on a Mac is the caret's (forward a character), not find
+    expect(resolveKey(key("f", { ctrl: true }), typing, null).command).toBe(null);
+    for (const c of [{ ...ctx, dialogOpen: true }, { ...ctx, composing: true }]) expect(resolveKey(key("f", { meta: true }), c, null).command).toBe(null);
+    // and with single-key shortcuts off, still (a chord)
+    expect(resolveKey(key("f", { meta: true }), { ...ctx, characterKeys: false }, null).command).toBe("reader.find");
+  });
+
   it("plan 188: arrows, Delete and Backspace stay with a focused control; elsewhere they act", () => {
     const onControl = { ...ctx, onControl: true };
     for (const k of ["ArrowDown", "ArrowUp", "Delete", "Backspace"]) expect(resolveKey(key(k), onControl, null).command, k).toBe(null);

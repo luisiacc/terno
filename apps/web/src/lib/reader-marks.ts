@@ -6,19 +6,39 @@ import { topCover } from "./reader-scroll";
 /**
  * Plan 158: a search's words in the open conversation. Marked where the mail is drawn (React's marks in a plain-text body,
  * DOM marks in an HTML body's frame: never in its source), and stepped through by the reader. The frame never scrolls
- * inside: the reader scrolls to the mark.
+ * inside: the reader scrolls to the mark. Plan 317: the find bar's phrase is marked the same way, in a search's place.
  */
 
-const cached: { query: string; match: RowMatch | null } = { query: "", match: null };
+/** What the reader marks in a message's body: one object per query (compared by identity), its key naming the query. */
+export interface BodyMatch {
+  readonly key: string;
+  parts(text: string): MatchPart[] | null;
+}
+
+const cached: { query: string; match: RowMatch | null; body: BodyMatch | null } = { query: "", match: null, body: null };
+
+function searchOf(query: string): void {
+  if (query === cached.query) return;
+  cached.query = query;
+  cached.match = query ? rowMatchOf(query) : null;
+  cached.body = needlesMatch(cached.match?.body ?? []);
+}
+
+/** A search's body needles as a body's marks; null with none. */
+export function needlesMatch(needles: readonly MatchNeedle[]): BodyMatch | null {
+  return needles.length ? { key: `search:${JSON.stringify(needles)}`, parts: (text) => matchParts(text, needles) } : null;
+}
 
 /** What the list's rows answer to (not what's being typed by now): one object per search, null outside one. */
 export function useSearchMarks(): RowMatch | null {
-  const query = useList((s) => searchOfKey(s.itemsKey));
-  if (query !== cached.query) {
-    cached.query = query;
-    cached.match = query ? rowMatchOf(query) : null;
-  }
+  searchOf(useList((s) => searchOfKey(s.itemsKey)));
   return cached.match;
+}
+
+/** The search's words as a body's marks, one object per search. */
+export function useSearchBody(): BodyMatch | null {
+  searchOf(useList((s) => searchOfKey(s.itemsKey)));
+  return cached.body;
 }
 
 /** Bumped whenever marks change somewhere in the reader: the reader counts them again. */
@@ -29,15 +49,24 @@ export const marksChanged = (): void => useReaderMarks.setState((s) => ({ versio
 export const MAIL_INTERACTION = "terno:mail-interaction";
 
 const MARK_SELECTOR = "mark[data-reader-match]";
+/** Plan 317: a match across inline elements is a mark per piece; the first counts (MARK_SELECTOR), the rest follow its group. */
+const PIECES = "mark[data-reader-match], mark[data-reader-part]";
 /** A mail is marked once it's loaded, on the main thread: bounded, however long the mail is or however one text node runs. */
 const MAX_CHARS = 400_000;
 const MAX_MARKS = 300;
 /** The most an HTML mail's frame shows (it clips past it, and never scrolls inside). */
 export const FRAME_MAX_HEIGHT = 20_000;
 
+/** What ends a line of text, as a browser draws it: a match never runs from one block into the next. */
+const BLOCK = new Set(["ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BODY", "BR", "CAPTION", "CENTER", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HR", "HTML", "IMG", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL"]);
+/** Text that isn't read: a stylesheet's or a script's (a mark in one would break it), a title, a template. */
+const UNREAD = new Set(["STYLE", "SCRIPT", "NOSCRIPT", "TEMPLATE", "TITLE", "TEXTAREA"]);
+
+let groups = 0;
+
 function unmark(root: HTMLElement): void {
   const parents = new Set<Node>();
-  for (const mark of root.querySelectorAll(MARK_SELECTOR)) {
+  for (const mark of root.querySelectorAll(PIECES)) {
     const parent = mark.parentNode;
     if (!parent) continue;
     parent.replaceChild(root.ownerDocument.createTextNode(mark.textContent ?? ""), mark);
@@ -46,39 +75,97 @@ function unmark(root: HTMLElement): void {
   for (const parent of parents) parent.normalize();
 }
 
-/** Marks the needles in a loaded mail's text, the old marks gone first. Text split across elements isn't found. */
-export function markDocument(root: HTMLElement, needles: readonly MatchNeedle[] | undefined): void {
+function blockOf(node: Node): Element | null {
+  for (let el = node.parentElement; el; el = el.parentElement) if (BLOCK.has(el.tagName)) return el;
+  return null;
+}
+
+/** Wraps characters [from, to) of a text node in a mark; the node keeps what comes before them. */
+function wrap(node: Text, from: number, to: number, mark: HTMLElement): void {
+  const piece = from > 0 ? node.splitText(from) : node;
+  if (to - from < piece.data.length) piece.splitText(to - from);
+  piece.replaceWith(mark);
+  mark.append(piece);
+}
+
+/**
+ * Marks the match in a loaded mail's text, the old marks gone first. A line (the text of one block, a <br> ending it
+ * too) is read as one string, so a match split by styling ("code <u>BLACKFRIDAY</u>") is found: a mark per piece, one
+ * group, counted once.
+ */
+export function markDocument(root: HTMLElement, match: BodyMatch | null | undefined): void {
   unmark(root);
-  if (!needles?.length) return;
+  if (!match) return;
   const doc = root.ownerDocument;
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const hits: { node: Text; parts: NonNullable<ReturnType<typeof matchParts>>; rest: string }[] = [];
+  type Piece = { node: Text; from: number; to: number; group: number; first: boolean };
+  const pieces: Piece[] = [];
+  let line: { node: Text; start: number }[] = [];
+  let text = "";
+  let block: Element | null = null;
   let chars = 0;
   let marks = 0;
-  for (let n = walker.nextNode() as Text | null; n && chars < MAX_CHARS && marks < MAX_MARKS; n = walker.nextNode() as Text | null) {
-    const read = n.data.slice(0, MAX_CHARS - chars);
-    chars += read.length;
-    const parts = matchParts(read, needles);
-    if (parts) hits.push({ node: n, parts, rest: n.data.slice(read.length) });
-    if (parts) marks += parts.reduce((sum, p) => sum + (p.hit ? 1 : 0), 0);
-  }
-  let left = MAX_MARKS;
-  for (const { node, parts, rest } of hits) {
-    const out = doc.createDocumentFragment();
-    for (const p of parts) {
-      if (!p.hit || left <= 0) {
-        out.append(p.text);
-        continue;
+  const flush = () => {
+    const parts = line.length && marks < MAX_MARKS ? match.parts(text) : null;
+    // (text a normalization would change the length of can't be placed: left unmarked)
+    if (parts && parts.reduce((n, p) => n + p.text.length, 0) === text.length) {
+      let at = 0;
+      for (const p of parts) {
+        const [start, end] = [at, (at += p.text.length)];
+        if (!p.hit || marks >= MAX_MARKS) continue;
+        marks++;
+        const group = ++groups;
+        let first = true;
+        for (const seg of line) {
+          const segEnd = seg.start + seg.node.data.length;
+          if (segEnd <= start || seg.start >= end) continue;
+          pieces.push({ node: seg.node, from: Math.max(start, seg.start) - seg.start, to: Math.min(end, segEnd) - seg.start, group, first });
+          first = false;
+        }
       }
-      left--;
-      const mark = doc.createElement("mark");
-      mark.dataset.readerMatch = "";
-      mark.textContent = p.text;
-      out.append(mark);
     }
-    if (rest) out.append(rest);
-    node.replaceWith(out);
+    line = [];
+    text = "";
+  };
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.nodeType === Node.ELEMENT_NODE && UNREAD.has((n as Element).tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let n = walker.nextNode(); n && chars < MAX_CHARS && marks < MAX_MARKS; n = walker.nextNode()) {
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      if ((n as Element).tagName === "BR") flush();
+      continue;
+    }
+    const node = n as Text;
+    if (!node.data) continue;
+    // the matchers cut NFC text: a node in another form is set in NFC first (the same letters), so offsets are its own
+    const nfc = node.data.normalize("NFC");
+    if (nfc !== node.data) node.data = nfc;
+    const own = blockOf(node);
+    if (own !== block) {
+      flush();
+      block = own;
+    }
+    // only what fits in the budget is read: a long node keeps its tail as it is, unmarked
+    const read = Math.min(node.data.length, MAX_CHARS - chars);
+    chars += read;
+    line.push({ node, start: text.length });
+    text += read < node.data.length ? node.data.slice(0, read) : node.data;
   }
+  flush();
+  // last to first, so a node's earlier offsets still hold after a later piece of it is split off
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const { node, from, to, group, first } = pieces[i]!;
+    const mark = doc.createElement("mark");
+    if (first) mark.dataset.readerMatch = "";
+    else mark.dataset.readerPart = "";
+    mark.dataset.readerGroup = String(group);
+    wrap(node, from, to, mark);
+  }
+}
+
+/** A mark and the other pieces of its match (plan 317): what the current one's ring goes on. */
+export function piecesOf(mark: HTMLElement): HTMLElement[] {
+  const group = mark.dataset.readerGroup;
+  return group ? [...(mark.getRootNode() as ParentNode).querySelectorAll<HTMLElement>(`mark[data-reader-group="${group}"]`)] : [mark];
 }
 
 /**
@@ -86,13 +173,13 @@ export function markDocument(root: HTMLElement, needles: readonly MatchNeedle[] 
  * HTML mail's: one budget of characters read and marks made for the whole body, the rest left as it is, unmarked. Null
  * for a piece with nothing marked.
  */
-export function markTextParts(pieces: readonly string[], needles: readonly MatchNeedle[] | undefined): (MatchPart[] | null)[] {
+export function markTextParts(pieces: readonly string[], match: BodyMatch | null | undefined): (MatchPart[] | null)[] {
   let chars = MAX_CHARS, marks = MAX_MARKS;
   return pieces.map((piece) => {
-    if (!needles?.length || chars <= 0 || marks <= 0) return null;
+    if (!match || chars <= 0 || marks <= 0) return null;
     const read = piece.slice(0, chars);
     chars -= read.length;
-    const found = matchParts(read, needles);
+    const found = match.parts(read);
     if (!found) return null;
     const out: MatchPart[] = [];
     const plain = (text: string) => {
@@ -111,27 +198,50 @@ export function markTextParts(pieces: readonly string[], needles: readonly Match
 /** An HTML mail's text as it reads (&#233; is é), bounded. A parsed document runs nothing and loads nothing. */
 function textOfHtml(html: string): string {
   // a block ends a word, as it does when drawn: <div>Hola</div><div>pago</div> isn't "Holapago"
-  const spaced = html.slice(0, MAX_CHARS).replace(/<\/?(?:br|p|div|li|tr|td|th|h[1-6]|table|ul|ol|blockquote|section|article|hr)\b[^>]*>/gi, "$& ");
+  const spaced = html.slice(0, MAX_CHARS).replace(/<\/?(?:br|p|div|li|tr|td|th|h[1-6]|table|ul|ol|blockquote|section|article|hr)\b[^>]*>/gi, "$&\uFFFC");
   const doc = new DOMParser().parseFromString(spaced, "text/html");
   for (const el of doc.querySelectorAll("style, script, title")) el.remove();
   return doc.body?.textContent ?? "";
 }
 
 /** Does this HTML's text hold a match? (A look before anything's drawn.) */
-export const htmlHolds = (html: string, needles: readonly MatchNeedle[]): boolean => matchParts(textOfHtml(html), needles) !== null;
-export const textHolds = (text: string, needles: readonly MatchNeedle[]): boolean => matchParts(text.slice(0, MAX_CHARS), needles) !== null;
+export const htmlHolds = (html: string, match: BodyMatch): boolean => match.parts(textOfHtml(html)) !== null;
+export const textHolds = (text: string, match: BodyMatch): boolean => match.parts(text.slice(0, MAX_CHARS)) !== null;
 
 /** The first of these messages whose body holds a match (it opens if it was folded): read in order, and no more than the budget in all. */
-export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText">>(messages: readonly M[], needles: readonly MatchNeedle[]): M | undefined {
+export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText">>(messages: readonly M[], match: BodyMatch): M | undefined {
   let left = MAX_CHARS;
   for (const m of messages) {
     const body = m.bodyHtml ?? m.bodyText;
     if (body === null || left <= 0) continue;
     const read = body.slice(0, left);
     left -= read.length;
-    if (m.bodyHtml ? htmlHolds(read, needles) : textHolds(read, needles)) return m;
+    if (m.bodyHtml ? htmlHolds(read, match) : textHolds(read, match)) return m;
   }
   return undefined;
+}
+
+/**
+ * Can a mark be seen? Not under display:none, visibility:hidden or opacity 0, not without a box, and not inside an
+ * element that clips it to nothing (a newsletter's hidden preheader: max-height:0 and overflow:hidden). `clips` keeps
+ * what's been looked up for one count.
+ */
+function seen(mark: HTMLElement, clips: Map<Element, boolean>): boolean {
+  if (mark.checkVisibility && !mark.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  const rect = mark.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return false;
+  const view = mark.ownerDocument.defaultView;
+  for (let el = mark.parentElement; el && el.tagName !== "BODY"; el = el.parentElement) {
+    let clipped = clips.get(el);
+    if (clipped === undefined) {
+      // (an inline element has no client box at all: only a box of its own clips)
+      const style = (el.clientHeight === 0 || el.clientWidth === 0) && view ? view.getComputedStyle(el) : null;
+      clipped = style !== null && style.display !== "inline" && style.display !== "contents" && style.overflow !== "visible";
+      clips.set(el, clipped);
+    }
+    if (clipped) return false;
+  }
+  return true;
 }
 
 /** The reader's marks in reading order: plain text and frames as they come. What isn't drawn (hidden in the mail, past its clip) doesn't count. */
@@ -142,7 +252,25 @@ export function readerMarks(column: Element): HTMLElement[] {
     // past the frame's clip nothing can be shown: "Show full message" is the way there
     else found.push(...[...(el.contentDocument?.querySelectorAll<HTMLElement>(MARK_SELECTOR) ?? [])].filter((m) => m.getBoundingClientRect().top < FRAME_MAX_HEIGHT));
   }
-  return found.filter((m) => m.getClientRects().length > 0);
+  const clips = new Map<Element, boolean>();
+  return found.filter((m) => m.getClientRects().length > 0 && seen(m, clips));
+}
+
+/** The match in hand: its ring on it and its pieces, and off every other (a reused mark may still carry an old one). */
+export function setCurrentMark(column: Element, mark: HTMLElement | null): void {
+  const docs = [column, ...[...column.querySelectorAll("iframe")].flatMap((f) => f.contentDocument ?? [])];
+  for (const root of docs) for (const old of root.querySelectorAll<HTMLElement>("mark[data-reader-current]")) delete old.dataset.readerCurrent;
+  if (mark) for (const piece of piecesOf(mark)) piece.dataset.readerCurrent = "";
+}
+
+/** The top of what the reader shows of its content, under what covers its head (the context line). */
+export const visibleTop = (scroller: HTMLElement): number => scroller.scrollTop + topCover(scroller);
+
+/** Where a mark is in the reader's content (its scroll coordinates), a frame's included. */
+export function markTop(scroller: HTMLElement, mark: HTMLElement): number {
+  const frame = mark.ownerDocument.defaultView?.frameElement ?? null;
+  const offset = frame ? frame.getBoundingClientRect().top : 0;
+  return mark.getBoundingClientRect().top + offset - scroller.getBoundingClientRect().top + scroller.scrollTop;
 }
 
 /** The reader scrolled so the mark shows, a third of the way down; nothing moves if it's in view already. The frame itself never scrolls. */

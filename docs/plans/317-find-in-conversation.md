@@ -1,6 +1,6 @@
 # Plan 317: find in the conversation (⌘F)
 
-- **Status:** in progress.
+- **Status:** built; Codex code review next.
 - **Builds on:** plan 158 (a search's words marked in the reader, counted, stepped with ⌘G).
 - **Request (verbatim):** "if i press cmd+f (ctrl+f on windows or linux) inside a email details, i expect a search box to pop up to search things inside the email details, lets build this and make it intuitive and easy to use, as well as clear." (With a screenshot of a designed newsletter, AcuMicro's Cyber Monday mail, open in the reader.)
 
@@ -86,3 +86,39 @@ The field's group is named "Find in conversation"; the count is a polite status 
 - The conversation's headers (sender, subject, chips): find searches what the messages say.
 - Matches past a frame's 20,000 px clip (plan 158: "Show full message" is the way there).
 - Case-sensitive or whole-word options.
+
+## Revisions after the Codex review
+
+Codex (read-only, against the code) made 12 points. What changed:
+
+1. **Offsets across nodes.** `phraseFinder` and `matchParts` cut NFC text. `markDocument` now normalizes each text node to NFC first (invisible: the same letters), so a line's offsets are its nodes' own; a line whose NFC form still differs in length (a combining mark starting a node, composing with the one before) is left unmarked rather than misplaced. Tested: such a line keeps its text exactly.
+2. **Counting what can't be shown.** A match counts only when it can be seen: `checkVisibility` (display, `visibility`, opacity) and a box with size, and no ancestor up to the mail's flow that clips it to nothing (`overflow` other than visible with no height or width: a newsletter's hidden preheader). Ancestors are looked up once per count. A match's pieces are budgeted together (the cap counts matches, never pieces).
+3. **Timelines.** `TextBody` now tells the reader when its marks go (an emptied field). React may reuse a `<mark>` (keyed by index) with the old ring on it: setting the current match first clears every ring in the column and in each frame. The frame's load path already marks with the latest match (`marksRef`).
+4. **Anchor.** The current match is anchored by its position in the reader (not by its node or ordinal): a new phrase picks the first match at or after it; opening picks the first at or below the visible top (under the context line). Closing the bar brings a search's marks back with the one in view as current, without scrolling.
+5. **Folding.** Kept simple: the first folded message holding the phrase opens only when no open message's text holds it. A hit only in a clipped part of an open message doesn't open others (known limit).
+6. **Frame keys.** The old ⌘G branch cancelled unconditionally; the frame now forwards ⌘F / ⌘G / ⇧⌘G as a cancelable event (composition, repeat kept) and cancels its own only if the app took it. The bar's field handles Esc first (React's listener runs before the document's).
+7. **Menu echo.** Rather than a timer: on the desktop the menu is the one owner of ⌘F / ⌘G / ⇧⌘G (its accelerators fire wherever focus is, a frame included), and the renderer's key handler leaves those three to it; the web keeps the keys. The menu path runs the same `DECIDES` check. Both Edit menus (macOS and the others) get the items; the preload's allow-list and `desktop.d.ts` take the three commands.
+8. **Focus return.** With focus in a mail's frame, the element inside it is remembered too, and focus goes back to it (if the frame and the element are still there). Else the reader, programmatically focusable in either layout (`focusReader`). The palette's item is `takesFocus`.
+9. **Which reader.** The host is registered by the reader that shows a loaded conversation (one message or many), cleared only by that instance; the full-message view clears it while it covers the conversation. The dialog check is the keymap's own (`inDialog` unset).
+10. **Full-message view.** No find there: on the desktop ⌘F does nothing; on the web the browser's own find, which reaches that section's frame. Stated in Out of scope.
+11. **The row.** It's inside the toolbar's window-drag region: the bar is `no-drag`. It stays up with an empty field and with no matches; it's taller than the 28 px match line (a 28 px field, `h-9`); the field is labelled itself; the steps are disabled with nothing to step to; Enter and Esc wait out an input method's composition (`imeKey`). Narrow Split is checked in the screenshots.
+12. **Typing cost.** Measured first (a perf gate over a conversation of several long mails, dense matches): only if it's over budget does marking move off the keystroke. Counts at the cap are shown as they are (300 a body); a "+" is out of scope.
+
+## Built
+
+- **Core:** `phraseFinder` (`core/search/match.ts`; landed early in 9479d73ce, a commit of the shared checkout that took the files in progress).
+- **Marks:** `BodyMatch` replaces raw needles in the bodies; `markDocument` reads a block's text as one line (a match split by styling is a mark per piece, one group), skips stylesheets and scripts, puts nodes in NFC first; `readerMarks` counts only what can be seen (a hidden preheader isn't); `setCurrentMark` clears every old ring.
+- **Find:** `lib/reader-find.ts` (the bar's store, `openFind`, `closeFind`, `forgetFind`, `stepMatches`, `useBodyMatch`). The host is registered as soon as a conversation is selected (found in e2e: ⌘F right after opening one, still loading, found no host), so the bar opens over a loading conversation and its marks come with the messages.
+- **Reader:** `ReaderMatches` is one line for both forms; `FindBar` is the field, steps, count and Done. The subject's search marks step aside while the bar is open too.
+- **Keys:** `reader.find`, `reader.findNext`, `reader.findPrevious` in the keymap (`DECIDES`); a mail's frame forwards ⌘F/⌘G as a cancelable event; Edit → Find on the desktop, whose accelerators own the keys there (`menuOwnsFind`).
+- **Elsewhere:** the palette's "Find in conversation", the shortcuts dialog's three rows, `en`/`es`.
+
+Esc from the bar returns focus to where ⌘F was last pressed from (the mail, the list), not only where the bar was first opened from (found writing the e2e: ⌘F again from inside the mail, then Esc, went back to the list).
+
+## Results
+
+- Unit: `match.test.ts`, `reader-marks.test.ts`, `text-body-marks.test.tsx`, `resolve.test.ts`, `keyboard.test.ts`, `menu.test.ts`, the palette, the shortcut sections and i18n: 175 passed.
+- e2e: `reader-find.spec.ts` (7 scenarios), with `search.spec.ts` and `reader.spec.ts` (plan 158's marks and ⌘G, now through the keymap): 25 passed. `design-axe.spec.ts`: the find bar, with matches and with none, clean in light and dark. (Its "Today, the digest…" test fails on `data-state=archived`, which plan 312 changed: not this plan's.)
+- Perf (`reader-find.perf.spec.ts`, Chromium): a keystroke to its count over three open 120 KB mails dense with matches (900, capped at 300 a body): 21–43 ms on a loaded machine; gated at 120 ms. Marking stays on the keystroke.
+- Screenshots: macOS, Lumen and Graphite, light and dark, a narrow Split; the field's box on the column's line, Done's text on its right edge.
+- Not run: the packaged smoke (Edit → Find's accelerators in the real app, from a mail's frame). The menu's items and the renderer's handling of its commands are unit-tested.

@@ -156,6 +156,8 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     ipcRenderer.send("terno:open-ready");
     return () => ipcRenderer.removeListener("terno:open", relay);
   },
+  // plan 317: Edit → Find's accelerators are the menu's: the renderer's own key handler leaves ⌘F and ⌘G to it
+  menuOwnsFind: true,
   // the Archivo and Ver menus' commands, whitelisted
   onCommand: (listener: (command: MenuCommand) => void) => {
     const relay = (_e: unknown, command: unknown) => {

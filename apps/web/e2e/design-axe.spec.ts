@@ -231,6 +231,15 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await rows(page).first().click();
     await expect(page.getByTestId("reader-matches")).toBeVisible();
     await clean(page, "a result's matches", "[data-testid=reader]");
+    // plan 317: the find bar, with matches and with none
+    await page.keyboard.press("ControlOrMeta+f");
+    await page.keyboard.type("zzhallazgoaxe");
+    await expect(page.getByTestId("reader-find-count")).toHaveText(/ of /);
+    await clean(page, "the find bar", "[data-testid=reader]");
+    await page.getByTestId("reader-find-field").fill("zzqxjv");
+    await expect(page.getByTestId("reader-find-count")).toHaveText("No matches");
+    await clean(page, "the find bar, nothing found", "[data-testid=reader-find]");
+    await page.keyboard.press("Escape");
     await search(page, "zzz-nothing-here");
     await clean(page, "the reader with no results", "[data-testid=reader-search-empty]");
     await clean(page, "an empty list", "[data-testid=thread-list]");

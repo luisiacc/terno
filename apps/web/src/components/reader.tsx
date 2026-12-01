@@ -5,7 +5,7 @@ import "~/lib/replies";
 import { folderName } from "~/lib/account-folders";
 import { ReaderAttachments, ThreadAttachments } from "./attachments";
 import { ThreadPeople } from "./thread-people";
-import type { Account, Category, CategoryColor, MatchNeedle, MessageDetail, Reason, ThreadDetail } from "@terno/core";
+import type { Account, Category, CategoryColor, MessageDetail, Reason, ThreadDetail } from "@terno/core";
 import { Button } from "@terno/ui/components/button";
 import { ButtonGroup, ButtonGroupItem } from "@terno/ui/components/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
@@ -13,6 +13,7 @@ import { Separator } from "@terno/ui/components/separator";
 import { Chip } from "@terno/ui/components/chip";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { IconButton } from "@terno/ui/components/icon-button";
+import { SearchField } from "@terno/ui/components/search-field";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -59,7 +60,10 @@ import { copyThreadText } from "~/lib/copy-thread";
 import { openPrint } from "~/lib/print-open";
 import { HtmlBody, TextBody } from "./mail-body";
 import { Marked } from "./match-mark";
-import { firstHolding, MAIL_INTERACTION, readerMarks, revealMark, useReaderMarks, useSearchMarks } from "~/lib/reader-marks";
+import { firstHolding, MAIL_INTERACTION, markTop, readerMarks, revealMark, setCurrentMark, useReaderMarks, useSearchMarks, visibleTop, type BodyMatch } from "~/lib/reader-marks";
+import { closeFind, findHost, forgetFind, matchSteps, useBodyMatch, useFinding, useReaderFind } from "~/lib/reader-find";
+import { isMac } from "~/lib/select";
+import { imeKey } from "~/lib/ime-escape";
 import { MailReaderView, useMailReaderView } from "./mail-reader-view";
 import { backgroundMenu, MessageActions, MessageMenu } from "./message-menu";
 import { OriginalHost } from "./original-message";
@@ -451,7 +455,7 @@ const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(
  * A header is one family, open or folded: the same avatar column, the same name column, dates on the column's edge. The
  * open one's weight, recipients and body are what say it's open; its actions sit under the date, in a place kept for them.
  */
-function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: () => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: () => void; marks: readonly MatchNeedle[] | undefined }) {
+function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: () => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: () => void; marks: BodyMatch | null }) {
   const remoteImages = useApp((s) => s.settings?.remoteImages ?? "ask");
   const mailAppearance = useApp((s) => s.settings?.htmlMailAppearance ?? "auto");
   const name = m.from.name || m.from.email;
@@ -577,12 +581,15 @@ function useFold(messages: MessageDetail[]) {
   }, [summaryReveal, messages]);
   const isOpen = (m: MessageDetail) => own.toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
   const allOpen = messages.every(isOpen);
-  // plan 158: opened from a search, the first message holding its words opens, wherever it's folded
-  const marks = useSearchMarks()?.body;
+  // plan 158: opened from a search, the first message holding its words opens, wherever it's folded; plan 317: a find's
+  // phrase only when no open message holds it (typing "e" never unfolds the conversation)
+  const marks = useBodyMatch();
+  const finding = useFinding();
   useEffect(() => {
-    if (!marks?.length) return;
+    if (!marks) return;
     const first = firstHolding(messages, marks);
     if (!first || isOpen(first)) return;
+    if (finding && firstHolding(messages.filter(isOpen), marks)) return;
     setState((s) => ({ toggled: new Map(s.toggled).set(first.id, true), revealed: new Set([...s.revealed, first.id]) }));
   }, [marks, messages]);
   const toggle = (id: number, now: boolean) => setState({ ...own, toggled: new Map(own.toggled).set(id, !now) });
@@ -636,7 +643,7 @@ type Fold = ReturnType<typeof useFold>;
  * row says, so its avatars are theirs, as the row's is; `headless`: the card above shows the one message's header (plan 59)
  */
 function Conversation({ threadId, messages, fold, icons, people, headless }: { threadId: number; messages: MessageDetail[]; fold: Fold; icons: boolean; people: boolean; headless: boolean }) {
-  const marks = useSearchMarks()?.body;
+  const marks = useBodyMatch();
   renderProbe("Conversation");
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
   const days = new Map<string, number>();
@@ -692,41 +699,90 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
 /**
  * Plan 158: a search's words in the open conversation: how many, which one's in hand, the next and the previous (⌘G, ⇧⌘G,
  * as a Mac's find does), on a slim line under the toolbar, on the column, while there are any: the toolbar never changes
- * shape. Opening a result goes to the first; once the user has moved, it stays out of the way. Keyed by thread and search,
- * so each starts over.
+ * shape. Opening a result goes to the first; once the user has moved, it stays out of the way. Keyed by thread, so each
+ * starts over (and by search: a new one starts over too).
+ *
+ * Plan 317: the find bar (⌘F) on the same line, its phrase marked in the search's place. The current match is anchored
+ * by where it is in the reader: a new phrase goes to the first match from there, the first one opening the bar to the
+ * first from the top of what's on screen. Closing it brings a search's marks back as they lie, without a scroll.
  */
-function ReaderMatches({ scroller, bottomInset }: { scroller: React.RefObject<HTMLDivElement | null>; bottomInset: number }) {
+function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: React.RefObject<HTMLDivElement | null>; bottomInset: number; find: boolean; matchKey: string | null }) {
   const version = useReaderMarks((s) => s.version);
   const marks = useRef<HTMLElement[]>([]);
   const [shown, setShown] = useState({ at: 0, count: 0 });
+  const at = useRef(0);
   const moved = useRef(false);
-  const go = (at: number) => {
+  // where the match in hand is, in the reader's content; and what the next count does with it
+  const anchor = useRef<number | null>(null);
+  const pick = useRef<"anchor" | "quiet" | null>(find ? "anchor" : null);
+  const last = useRef({ find, matchKey });
+  const column = () => scroller.current?.querySelector("[data-reader-column]") ?? null;
+  const show = (to: number, count: number) => {
+    at.current = to;
+    setShown({ at: to, count });
+  };
+  const go = (to: number, reveal = true) => {
     const list = marks.current;
-    const mark = list[at];
-    if (!mark || !scroller.current) return;
-    for (const m of list) delete m.dataset.readerCurrent;
-    mark.dataset.readerCurrent = "";
-    revealMark(scroller.current, mark, bottomInset);
-    setShown({ at, count: list.length });
+    const mark = list[to];
+    const col = column();
+    if (!mark || !scroller.current || !col) return;
+    setCurrentMark(col, mark);
+    if (reveal) revealMark(scroller.current, mark, bottomInset);
+    anchor.current = markTop(scroller.current, mark);
+    show(to, list.length);
   };
-  const step = (by: number) => {
+  const step = (by: 1 | -1): boolean => {
     const n = marks.current.length;
-    if (!n) return;
+    if (!n) return false;
     moved.current = true;
-    go((shown.at + by + n) % n);
+    go((at.current + by + n) % n);
+    return true;
   };
-  // counted again when a frame loads or a message opens; until the user moves, the first in reading order is the one
   useEffect(() => {
-    const column = scroller.current?.querySelector("[data-reader-column]");
-    if (!column) return;
-    const list = readerMarks(column);
+    matchSteps.current = step;
+    return () => {
+      if (matchSteps.current === step) matchSteps.current = null;
+    };
+  });
+  // what the next count does: the bar opening starts from the top of what's on screen, a new phrase from the match in hand;
+  // the bar closing shows a search's marks as they lie; a new search starts over
+  useEffect(() => {
+    const was = last.current;
+    last.current = { find, matchKey };
+    if (find && !was.find) {
+      anchor.current = scroller.current ? visibleTop(scroller.current) : null;
+      pick.current = "anchor";
+    } else if (find && matchKey !== was.matchKey) pick.current = "anchor";
+    else if (!find && was.find) {
+      pick.current = "quiet";
+      moved.current = true;
+    } else if (!find && matchKey !== was.matchKey) {
+      pick.current = null;
+      moved.current = false;
+    }
+  }, [find, matchKey]);
+  // counted again when a frame loads or a message opens; until the user moves, a search's first in reading order is the one
+  useEffect(() => {
+    const col = column();
+    const el = scroller.current;
+    if (!col || !el) return;
+    const list = readerMarks(col);
     marks.current = list;
-    if (!moved.current && list.length) return go(0);
+    if (!list.length) return show(0, 0);
+    if (pick.current) {
+      const reveal = pick.current === "anchor";
+      pick.current = null;
+      const from = anchor.current ?? visibleTop(el);
+      const to = list.findIndex((m) => markTop(el, m) >= from - 2);
+      return go(to < 0 ? 0 : to, reveal);
+    }
+    if (!find && !moved.current) return go(0);
     // the one in hand stays the one in hand, wherever it now counts; gone with what was folded, its neighbour takes over, nothing scrolls
-    let at = list.findIndex((m) => m.dataset.readerCurrent !== undefined);
-    if (at < 0) at = Math.min(shown.at, Math.max(0, list.length - 1));
-    if (list[at]) list[at]!.dataset.readerCurrent = "";
-    setShown({ at, count: list.length });
+    let to = list.findIndex((m) => m.dataset.readerCurrent !== undefined);
+    if (to < 0) to = Math.min(at.current, list.length - 1);
+    setCurrentMark(col, list[to]!);
+    anchor.current = markTop(el, list[to]!);
+    show(to, list.length);
   }, [version]);
   useEffect(() => {
     const el = scroller.current;
@@ -739,16 +795,7 @@ function ReaderMatches({ scroller, bottomInset }: { scroller: React.RefObject<HT
       for (const type of types) el?.removeEventListener(type, stay);
     };
   }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "g") {
-        e.preventDefault();
-        step(e.shiftKey ? -1 : 1);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  });
+  if (find) return <FindBar at={shown.at} count={shown.count} onStep={step} />;
   if (shown.count === 0) return null;
   return (
     // the count on the column's content line, its steps after it; the toolbar's controls, a size down
@@ -760,6 +807,60 @@ function ReaderMatches({ scroller, bottomInset }: { scroller: React.RefObject<HT
       <IconButton className={cn(tool, "size-6 @max-[560px]:size-6")} label={t("reader.match.next")} shortcut="mod+g" onClick={() => step(1)} data-testid="reader-match-next">
         <ChevronDown />
       </IconButton>
+    </div>
+  );
+}
+
+/**
+ * Plan 317: the find bar. The field (focused when it opens, and again with ⌘F, its text selected), the steps, how many,
+ * and Done. Enter and ⇧Enter step; Esc or Done closes it. Inside the toolbar's window-drag region: none of it drags.
+ */
+function FindBar({ at, count, onStep }: { at: number; count: number; onStep: (by: 1 | -1) => boolean }) {
+  const phrase = useReaderFind((s) => s.phrase);
+  const focus = useReaderFind((s) => s.focus);
+  const input = useRef<HTMLInputElement | null>(null);
+  useLayoutEffect(() => {
+    input.current?.focus({ preventScroll: true });
+    input.current?.select();
+  }, [focus]);
+  const status = !phrase.trim() ? "" : count ? t("reader.find.count", { at: at + 1, count }) : t("reader.find.none");
+  return (
+    <div data-reader-find data-testid="reader-find" className={cn(COLUMN, "no-drag flex h-9 items-center gap-0.5 pb-2 text-[length:var(--ds-text-control)] text-muted-foreground")}>
+      <SearchField
+        ref={input}
+        value={phrase}
+        onValueChange={(value) => useReaderFind.setState({ phrase: value })}
+        clearOnEscape={false}
+        clearLabel={t("reader.find.clear")}
+        aria-label={t("reader.find.field")}
+        placeholder={t("reader.find.field")}
+        aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
+        autoComplete="off"
+        spellCheck={false}
+        data-testid="reader-find-field"
+        className="mr-1.5 max-w-72 min-w-0 flex-1"
+        fieldClassName="h-7"
+        onKeyDown={(e) => {
+          if (imeKey(e.nativeEvent)) return;
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closeFind();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            onStep(e.shiftKey ? -1 : 1);
+          }
+        }}
+      />
+      <IconButton className={cn(tool, "size-6 @max-[560px]:size-6")} label={t("reader.match.previous")} shortcut="mod+shift+g" disabled={!count} onClick={() => onStep(-1)} data-testid="reader-match-previous">
+        <ChevronUp />
+      </IconButton>
+      <IconButton className={cn(tool, "size-6 @max-[560px]:size-6")} label={t("reader.match.next")} shortcut="mod+g" disabled={!count} onClick={() => onStep(1)} data-testid="reader-match-next">
+        <ChevronDown />
+      </IconButton>
+      <span role="status" data-testid="reader-find-count" className="tabular ml-1 min-w-0 truncate">{status}</span>
+      <Button variant="ghost" size="sm" aria-keyshortcuts="Escape" onClick={closeFind} data-testid="reader-find-done" className="ml-auto -mr-2.5 shrink-0 text-foreground-soft hover:text-foreground">
+        {t("reader.find.done")}
+      </Button>
     </div>
   );
 }
@@ -1013,7 +1114,9 @@ const HEADER = PANE_TITLE_AFTER;
 function ReaderHeader({ detail, account, cats, fold, followups }: { detail: ThreadDetail; account: Account | undefined; cats: Category[]; fold: Fold; followups: Followups }) {
   const design = useDesign();
   const subject = detail.thread.subject || t("common.noSubject");
-  const marks = useSearchMarks()?.subject;
+  // (plan 317: while the find bar is open its marks are the only ones)
+  const searchMarks = useSearchMarks()?.subject;
+  const marks = useFinding() ? undefined : searchMarks;
   const myEmails = useApp((s) => s.accounts).map((a) => a.email);
   // its top edge marked: the context line watches that, not the whole heading (a wrapped subject taller than the view is never wholly in it)
   const heading = <h2 id="reader-subject" data-testid="reader-subject" data-reader-head className={cn("relative min-w-0", PANE_TITLE)}><span aria-hidden data-subject-top className="pointer-events-none absolute top-0 left-0 h-px w-px" /><Marked text={subject} needles={marks} testId="reader-subject-match" /></h2>;
@@ -1231,6 +1334,20 @@ function ReaderContent() {
   const design = useDesign();
   const detail = useThread(selectedId);
   const gone = useThreadGone(selectedId);
+  // plan 317: ⌘F finds in the conversation shown here (still loading too: its marks come with its messages), while the full
+  // message view doesn't cover it
+  const threadShown = selectedId !== null && !gone ? selectedId : null;
+  const covered = useMailReaderView()?.active != null;
+  useEffect(() => {
+    if (threadShown === null || covered) return;
+    const host = { threadId: threadShown };
+    findHost.current = host;
+    return () => {
+      if (findHost.current === host) findHost.current = null;
+    };
+  }, [threadShown, covered]);
+  // the find bar is the conversation's: another one closes it, its phrase forgotten
+  useEffect(() => forgetFind(selectedId), [selectedId]);
   // plan 188 (Codex review): while it loads, the section is named by the row's subject, so focus put on it says where it went
   const listedSubject = useList((l) => (selectedId === null ? undefined : l.items[l.index.get(selectedId) ?? -1]?.subject));
   const categories = useApp((s) => s.categories);
@@ -1278,7 +1395,8 @@ function ReaderContent() {
   const open = selectedId !== null;
   const searching = useApp((s) => s.query.trim() !== "" && s.reviewCategoryId === null);
   const previewing = useApp((s) => s.actionPreview !== null);
-  const bodyMarks = useSearchMarks()?.body;
+  const bodyMarks = useBodyMatch();
+  const finding = useFinding();
   useEffect(() => {
     const [root, sentinel, bar] = [scrollerRef.current, sentinelRef.current, toolbarRef.current];
     return open && root && sentinel && bar ? installScrollHairline(root, sentinel, bar) : undefined;
@@ -1396,8 +1514,8 @@ function ReaderContent() {
         {page && <ToolbarDivider />}
         {page && <StepButtons id={selectedId} />}
         </div>
-        {/* a search's matches on a slim line of their own, so the toolbar is the same with and without one */}
-        {bodyMarks?.length ? <ReaderMatches key={`${selectedId}:${JSON.stringify(bodyMarks)}`} scroller={scrollerRef} bottomInset={dock} /> : null}
+        {/* a search's matches on a slim line of their own, so the toolbar is the same with and without one; plan 317: the find bar there too */}
+        {bodyMarks || finding ? <ReaderMatches key={selectedId} scroller={scrollerRef} bottomInset={dock} find={finding} matchKey={bodyMarks?.key ?? null} /> : null}
       </div>
       <div ref={scrollerRef} data-reader-scroller data-keep-scroll="reader" className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" style={{ scrollPaddingTop: CONTEXT_H, ...(dock ? { paddingBottom: dock, scrollPaddingBottom: dock } : {}) }} onContextMenu={backgroundMenu}>
         <div ref={sentinelRef} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px" />

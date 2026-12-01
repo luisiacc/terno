@@ -38,6 +38,7 @@ import { toggleAsk, togglePalette, toggleSnippets } from "~/lib/palette-open";
 import { openAiDraft } from "~/lib/ai-draft";
 import { draftCommands, draftKeyOf } from "~/lib/draft-commands";
 import { stopSummary, useSummaries } from "~/lib/summaries";
+import { openFind, stepMatches } from "~/lib/reader-find";
 
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
 const TOGGLES = new Set<Command>(["nav.back", "nav.forward"]);
@@ -340,7 +341,15 @@ const DECIDES: Partial<Record<Command, () => boolean>> = {
   // plan 210 (iteration 5): Change… (⇧B) and Hand to… (⇧F) on that same item
   "today.change": () => !digestHasKeys() && changeOnSelected(),
   "today.handTo": () => !digestHasKeys() && handOnSelected(),
+  // plan 317: the open conversation's find bar, and the reader's next and previous match; with nothing to find in, ⌘F is
+  // the browser's (the web) and ⌘G nothing
+  "reader.find": () => getApp().dialog === null && !getApp().menuOpen && openFind(),
+  "reader.findNext": () => getApp().dialog === null && !getApp().menuOpen && stepMatches(1),
+  "reader.findPrevious": () => getApp().dialog === null && !getApp().menuOpen && stepMatches(-1),
 };
+
+/** Plan 317: keys the desktop's menu holds (Edit → Find): its accelerators fire wherever focus is, so the renderer leaves them. */
+const MENU_OWNED = new Set<Command>(["reader.find", "reader.findNext", "reader.findPrevious"]);
 
 const hasTargets = () => keyThread() !== null || getApp().checked.size > 0;
 
@@ -399,6 +408,7 @@ export function installKeyboard(): () => void {
     );
     if (result.pending !== s.pendingKeys) setApp({ pendingKeys: result.pending });
     if (!result.command) return;
+    if (MENU_OWNED.has(result.command) && window.ternoDesktop?.menuOwnsFind) return;
     const decides = DECIDES[result.command];
     if (decides) {
       if (decides()) e.preventDefault();
@@ -423,6 +433,8 @@ export function installKeyboard(): () => void {
     // Terno → Check for Updates…: not a key, answered with a snack
     if (command === "updates.check") return void checkForUpdates();
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
+    // (Edit → Find's: the same check as their keys)
+    if (DECIDES[command]) return void DECIDES[command]();
     HANDLERS[command]?.();
   });
   return () => {

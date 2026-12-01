@@ -105,7 +105,7 @@ export function phraseFinder(phrase: string): ((text: string) => MatchPart[] | n
     const found: [number, number][] = [];
     for (const m of folded.matchAll(pattern)) {
       const start = at[m.index]!;
-      // the end of a match inside one character's expansion (ß is "ss") takes the whole character
+      // the end of a match inside one character's expansion (İ folds to two) takes the whole character
       let end = m.index + m[0].length;
       while (end < folded.length && at[end] === at[end - 1]) end++;
       if (at[end]! > start) found.push([start, at[end]!]);

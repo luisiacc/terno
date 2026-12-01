@@ -53,6 +53,10 @@ export type Command =
   | "compose.cc"
   | "compose.bcc"
   | "search.focus"
+  /** plan 317: the find bar in the open conversation, and its next and previous match (a search's too) */
+  | "reader.find"
+  | "reader.findNext"
+  | "reader.findPrevious"
   | "palette.open"
   | "snippets.open"
   | "ask.open"
@@ -193,6 +197,10 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "mod+shift+b", command: "compose.bcc", inEditable: true, inDialog: true },
   { keys: "/", command: "search.focus" },
   { keys: "mod+k", command: "palette.open", inEditable: true, inDialog: true },
+  // plan 317: find in the conversation, also while typing (a chord types nothing); never under a dialog
+  { keys: "mod+f", command: "reader.find", inEditable: true },
+  { keys: "mod+g", command: "reader.findNext", inEditable: true },
+  { keys: "mod+shift+g", command: "reader.findPrevious", inEditable: true },
   // plan 93: Superhuman's snippets key, while writing above all (a chord types nothing)
   { keys: "mod+;", command: "snippets.open", inEditable: true, inDialog: true },
   // plan 141: a question, from anywhere, also while writing

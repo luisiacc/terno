@@ -1,4 +1,4 @@
-import { cidImageSources, type AttachmentInfo, type MatchNeedle } from "@terno/core";
+import { cidImageSources, type AttachmentInfo } from "@terno/core";
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { frameHeight, rememberHeight } from "~/lib/frame-heights";
@@ -23,7 +23,7 @@ import { forwardPrintKey, ownsLinkMenu, wantsNativeMenu } from "~/lib/print-open
 import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
 import { allowRemoteFor, remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";
-import { FRAME_MAX_HEIGHT, htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds } from "~/lib/reader-marks";
+import { FRAME_MAX_HEIGHT, htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch } from "~/lib/reader-marks";
 import { Marked } from "./match-mark";
 
 import { openLink } from "~/lib/open-link";
@@ -151,7 +151,7 @@ function paint(root: HTMLElement, look: MailLook): void {
   root.dataset.mail = look.mail;
 }
 
-export interface HtmlBodyProps { /** plan 158: a search's words, marked in the loaded mail */ marks?: readonly MatchNeedle[]; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles }
+export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles }
 
 export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given }: HtmlBodyProps) {
   const ref = useRef<HTMLIFrameElement>(null);
@@ -196,7 +196,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const folded = main !== null && !quoteShown;
   // plan 158: the only match is in the folded history: it opens, or the search would seem wrong
   useEffect(() => {
-    if (marks?.length && folded && !htmlHolds(main, marks) && htmlHolds(clean, marks)) setQuoteShown(true);
+    if (marks && folded && !htmlHolds(main, marks) && htmlHolds(clean, marks)) setQuoteShown(true);
   }, [marks, clean]);
   // read from what the frame gets (parsed once per message, not per render)
   const remote = useMemo(() => hasRemoteContent(folded ? main : clean, WEB), [clean, main, folded]);
@@ -243,11 +243,12 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const version = useRef(0);
   const sourceId = useMemo(() => String(++version.current), [built]);
   // a search's mark: the tint under the mail's own ink, weight as well as color; the one in hand outlined (no color of its own, so it holds on any mail)
-  const markStyle = "mark[data-reader-match]{background:color-mix(in srgb,var(--m-mark) 30%,transparent);color:inherit;font-weight:600;border-radius:2px}mark[data-reader-current]{outline:1.5px solid var(--m-mark)}";
+  // (plan 317: a match split by the mail's styling is a mark per piece, drawn alike)
+  const markStyle = "mark:is([data-reader-match],[data-reader-part]){background:color-mix(in srgb,var(--m-mark) 30%,transparent);color:inherit;font-weight:600;border-radius:2px}mark[data-reader-current]{outline:1.5px solid var(--m-mark)}";
   // a simple mail in the theme's colors: its greys and white page give way to the theme's ink, quiet ink and page, its links to the theme's link
   // (and no picture or gradient behind: a simple mail has none, and a darkened mail's full view would put the theme's ink on them)
   // (keyed on the root's data-mail, so "Always paper" shows it as written, without a rebuild)
-  const themedStyle = `html[data-mail=themed] [data-terno-flow] *:not(:where(mark[data-reader-match])){color:inherit!important;background-color:transparent!important;background-image:none!important}html[data-mail=themed] [data-terno-flow] a,html[data-mail=themed] [data-terno-flow] a *{color:var(--m-link)!important}html[data-mail=themed] [data-terno-flow] [${QUIET_ATTR}]{color:var(--m-quiet)!important}`;
+  const themedStyle = `html[data-mail=themed] [data-terno-flow] *:not(:where(mark[data-reader-match],mark[data-reader-part])){color:inherit!important;background-color:transparent!important;background-image:none!important}html[data-mail=themed] [data-terno-flow] a,html[data-mail=themed] [data-terno-flow] a *{color:var(--m-link)!important}html[data-mail=themed] [data-terno-flow] [${QUIET_ATTR}]{color:var(--m-quiet)!important}`;
   // plan 315: the mail's own layout in the head; a full view's section takes it without its !important, so the section's
   // reflow always wins over it (Codex review: a sender's scroller came back inside the view that opens it)
   const doc = useMemo(
@@ -309,7 +310,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         paint(d.documentElement, lookRef.current);
         flushSync(() => setDarkened(dark));
         // (counted, and scrolled to, once the height measured below is on the frame)
-        if (!section && marksRef.current?.length) {
+        if (!section && marksRef.current) {
           markDocument(flow, marksRef.current);
           requestAnimationFrame(marksChanged);
         }
@@ -428,10 +429,12 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
             const forwarded = new KeyboardEvent("keydown", { key: event.key, shiftKey: event.shiftKey, bubbles: true, cancelable: true });
             document.dispatchEvent(forwarded);
             if (forwarded.defaultPrevented) event.preventDefault();
-          } else if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "g") {
-            // plan 158: the next and previous match with focus in the mail too (the frame's keys stop at its document)
-            event.preventDefault();
-            document.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey }));
+          } else if ((event.metaKey || event.ctrlKey) && !event.altKey && ["f", "g"].includes(event.key.toLowerCase()) && !event.isComposing) {
+            // plan 158: the next and previous match with focus in the mail too (the frame's keys stop at its document); plan 317:
+            // and ⌘F, the find bar, never the browser's own find over the mail
+            const forwarded = new KeyboardEvent("keydown", { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, repeat: event.repeat, bubbles: true, cancelable: true });
+            document.dispatchEvent(forwarded);
+            if (forwarded.defaultPrevented) event.preventDefault();
           } else forwardNavKey(event);
         };
         d.addEventListener("keydown", onNavKey);
@@ -577,15 +580,18 @@ export function QuoteToggle({ open, onToggle, controls, testId = "quote-toggle",
 const URL_RE = /(https?:\/\/[^\s<>"')]+)/g;
 
 /** Plain-text body: trailing quoted history folded, links clickable. */
-export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words */ marks?: readonly MatchNeedle[] }) {
+export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null }) {
   const [showQuoted, setShowQuoted] = useState(false);
   const { main, quoted } = splitTextQuote(text);
   // the only match is in the folded history: it opens
   useEffect(() => {
-    if (marks?.length && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
+    if (marks && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
   }, [marks, text]);
+  // (and when they go: the find bar's phrase emptied takes them away)
+  const hadMarks = useRef(false);
   useLayoutEffect(() => {
-    if (marks) marksChanged();
+    if (marks || hadMarks.current) marksChanged();
+    hadMarks.current = !!marks;
   }, [marks, showQuoted, text]);
   // a message folded away takes its marks with it
   useEffect(() => () => marksChanged(), []);
@@ -601,10 +607,10 @@ export function TextBody({ text, marks }: { text: string; /** plan 158: a search
       i % 2 ? (
         // ⇧F10 on it opens the conversation's menu with the link's items, as a right-click does (plan 284)
         <a key={i} href={part} data-context-menu={ownsLinkMenu(menuLink(part)) || undefined} className="text-primary underline-offset-2 hover:underline" onClick={(e) => (e.preventDefault(), openLink(part))}>
-          <Marked text={part} needles={marks} parts={parts ?? null} testId="reader-match" body />
+          <Marked text={part} needles={undefined} parts={parts ?? null} testId="reader-match" body />
         </a>
       ) : (
-        <Marked key={i} text={part} needles={marks} parts={parts ?? null} testId="reader-match" body />
+        <Marked key={i} text={part} needles={undefined} parts={parts ?? null} testId="reader-match" body />
       ),
     );
   return (

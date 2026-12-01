@@ -1,5 +1,6 @@
 import { DIGEST_ROW_ID, shortcutsFor, type Command as KeyCommand, type ThreadSummary } from "@terno/core";
 import { conversationKeys } from "~/lib/conversation-keys";
+import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
 import { normalizeText, remindPresets, separatesTabs, snippetPreview, tabsOf, type CategoryColor, type ReminderKind, type Snippet } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
@@ -573,6 +574,8 @@ export function CommandPalette() {
       add({ id: "thread.print", group: "conversation", label: t("palette.print"), icon: <Printer />, shortcut: keysOf("thread.print"), testId: "palette-print", ...synonyms("palette.alias.print"), keywords: english("palette.print"), run: () => printCommand("print") });
       add({ id: "thread.exportPdf", group: "conversation", label: t("palette.exportPdf"), icon: <FileDown />, shortcut: keysOf("thread.exportPdf"), testId: "palette-pdf", keywords: english("palette.exportPdf"), run: () => printCommand("pdf") });
       // plan 149: the keyboard's way to the reader's menu; the digest's row isn't a conversation
+      // plan 317: the conversation's find bar (once the palette has gone: focus goes to its field)
+      if (findHost.current) add({ id: "reader.find", group: "conversation", label: t("palette.find"), icon: <Search />, shortcut: keysOf("reader.find"), testId: "palette-find", ...synonyms("palette.alias.find", english("palette.find")), takesFocus: true, run: () => requestAnimationFrame(() => void openFind()) });
       // plan 158: every message open, or folded again, in a conversation of several
       if (conversationKeys.current) add({ id: "message.toggleAll", group: "conversation", label: t(conversationKeys.current.allOpen() ? "reader.collapseAll" : "reader.expandAll"), icon: <Layers />, shortcut: keysOf("message.toggleAll"), testId: "palette-toggle-all", run: () => conversationKeys.current?.toggleAll() });
       if (!onDigest) add({ id: "thread.copyText", group: "conversation", label: t("threadMenu.copyText"), icon: <Copy />, testId: "palette-copy-text", ...synonyms("palette.alias.copyText", english("threadMenu.copyText")), run: copyOpenThread });

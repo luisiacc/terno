@@ -218,3 +218,76 @@ describe("j in What matters while its own answer is on its way (Codex code revie
     setApp({ today: false, view: "inbox" });
   });
 });
+
+describe("⌘F and ⌘G (plan 317)", () => {
+  // (node: what openFind reads of the page)
+  (globalThis as Record<string, unknown>).HTMLIFrameElement ??= class {};
+  (document as unknown as { getSelection: () => null }).getSelection = () => null;
+  it("open the bar in the conversation shown, step the reader's matches, and leave a key nothing takes to the browser", async () => {
+    const { findHost, matchSteps, useReaderFind } = await import("~/lib/reader-find");
+    const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    let onKey!: (e: unknown) => void;
+    doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
+    doc.removeEventListener = () => {};
+    const uninstall = installKeyboard();
+    const press = (key: string, shift = false) => {
+      const e = { key, metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: shift, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      onKey(e);
+      return e.defaultPrevented;
+    };
+    setApp({ compose: null, dialog: null, menuOpen: false, selectedId: 3 });
+    useReaderFind.setState({ threadId: null, open: false, phrase: "", focus: 0 });
+    // no conversation to find in: the browser's own find
+    findHost.current = null;
+    expect(press("f")).toBe(false);
+    expect(useReaderFind.getState().open).toBe(false);
+    findHost.current = { threadId: 3 };
+    expect(press("f")).toBe(true);
+    expect(useReaderFind.getState()).toMatchObject({ threadId: 3, open: true });
+    // under a dialog, nothing
+    useReaderFind.setState({ open: false });
+    setApp({ dialog: "shortcuts" });
+    expect(press("f")).toBe(false);
+    setApp({ dialog: null });
+    // ⌘G steps what the line shows; with nothing there, nothing
+    const steps: number[] = [];
+    expect(press("g")).toBe(false);
+    matchSteps.current = (by) => (steps.push(by), true);
+    expect(press("g")).toBe(true);
+    expect(press("G", true)).toBe(true);
+    expect(steps).toEqual([1, -1]);
+    matchSteps.current = null;
+    findHost.current = null;
+    uninstall();
+  });
+
+  it("on the desktop the menu holds them: the key is left to its accelerator, and its command does what the key would", async () => {
+    const { findHost, useReaderFind } = await import("~/lib/reader-find");
+    const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    let onKey!: (e: unknown) => void;
+    doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
+    doc.removeEventListener = () => {};
+    let command!: (c: string) => void;
+    const w = window as unknown as { ternoDesktop?: unknown };
+    w.ternoDesktop = { menuOwnsFind: true, onCommand: (f: (c: string) => void) => ((command = f), () => {}) };
+    const uninstall = installKeyboard();
+    setApp({ compose: null, dialog: null, menuOpen: false, selectedId: 3 });
+    useReaderFind.setState({ threadId: null, open: false, phrase: "", focus: 0 });
+    findHost.current = { threadId: 3 };
+    const e = { key: "f", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+    onKey(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(useReaderFind.getState().open).toBe(false);
+    command("reader.find");
+    expect(useReaderFind.getState().open).toBe(true);
+    // under a dialog the menu's Find does nothing either
+    useReaderFind.setState({ open: false });
+    setApp({ dialog: "shortcuts" });
+    command("reader.find");
+    expect(useReaderFind.getState().open).toBe(false);
+    setApp({ dialog: null });
+    findHost.current = null;
+    delete w.ternoDesktop;
+    uninstall();
+  });
+});

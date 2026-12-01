@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { rowMatchOf } from "@terno/core";
+import { phraseFinder, rowMatchOf } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -7,8 +7,9 @@ vi.hoisted(() => {
 });
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.resolve({}), on: () => () => {} } }));
 
-const { firstHolding, markDocument } = await import("./reader-marks");
-const needles = rowMatchOf("pago")!.body;
+const { firstHolding, markDocument, needlesMatch, piecesOf, readerMarks, setCurrentMark } = await import("./reader-marks");
+const needles = needlesMatch(rowMatchOf("pago")!.body)!;
+const phrase = (text: string) => ({ key: `find:${text}`, parts: phraseFinder(text)! });
 const root = (html: string) => {
   const el = document.createElement("div");
   el.innerHTML = html;
@@ -39,12 +40,91 @@ describe("plan 158: a search's marks in a loaded mail", () => {
   });
 
   it("the first message that reads as holding it: an entity is the letter it stands for, a tag splits nothing it shouldn't", () => {
-    const cafe = rowMatchOf("cafe")!.body;
+    const cafe = needlesMatch(rowMatchOf("cafe")!.body)!;
     const m = (bodyHtml: string | null, bodyText: string | null) => ({ bodyHtml, bodyText });
     const hit = m("<p>un caf&#233; luego</p>", null);
     expect(firstHolding([m(null, "nada"), m("<p>otra cosa</p>", null), hit], cafe)).toBe(hit);
     expect(firstHolding([m("<style>.cafe{}</style><p>nada</p>", null)], cafe)).toBeUndefined();
     const blocks = m("<div>Hola</div><div>cafe pendiente</div>", null);
     expect(firstHolding([blocks], cafe)).toBe(blocks);
+  });
+});
+
+describe("plan 317: a find's phrase in a loaded mail", () => {
+  it("finds a phrase split by the mail's styling: a mark per piece, one group, counted once", () => {
+    const el = root(`<p>Use the code <u>BLACK</u><b>FRIDAY</b> today, a <span>$</span><span>425</span> value</p>`);
+    const before = el.innerHTML;
+    markDocument(el, phrase("code blackfriday"));
+    expect(marks(el).map((m) => m.textContent)).toEqual(["code "]);
+    const pieces = piecesOf(marks(el)[0] as HTMLElement);
+    expect(pieces.map((m) => m.textContent)).toEqual(["code ", "BLACK", "FRIDAY"]);
+    expect(new Set(pieces.map((m) => m.dataset.readerGroup)).size).toBe(1);
+    markDocument(el, phrase("$425"));
+    expect(piecesOf(marks(el)[0] as HTMLElement).map((m) => m.textContent)).toEqual(["$", "425"]);
+    // and away again, to the same markup
+    markDocument(el, null);
+    expect(el.querySelectorAll("mark")).toHaveLength(0);
+    expect(el.innerHTML).toBe(before);
+  });
+
+  it("never runs from one block or line into the next, and never reads a stylesheet", () => {
+    const el = root(`<div>Hola</div><div>pago</div><p>uno<br>dos</p><style>.hola-pago{}</style><table><tr><td>tres</td><td>cuatro</td></tr></table>`);
+    for (const across of ["hola pago", "holapago", "uno dos", "tres cuatro", "hola-pago"]) {
+      markDocument(el, phrase(across));
+      expect(marks(el), across).toHaveLength(0);
+    }
+    markDocument(el, phrase("pago"));
+    expect(marks(el)).toHaveLength(1);
+    expect(el.querySelector("style")!.textContent).toBe(".hola-pago{}");
+  });
+
+  it("finds anywhere in a word, and many in one text node", () => {
+    const el = root(`<p>Acupuncture CEUs: acupuncture workshops</p>`);
+    markDocument(el, phrase("puncture"));
+    expect(marks(el).map((m) => m.textContent)).toEqual(["puncture", "puncture"]);
+    expect(el.textContent).toBe("Acupuncture CEUs: acupuncture workshops");
+  });
+
+  it("puts decomposed text in NFC first, and leaves a line it can't place as it was", () => {
+    const el = root(`<p>cafe\u0301 aqui\u0301</p>`);
+    markDocument(el, phrase("aquí"));
+    expect(marks(el).map((m) => m.textContent)).toEqual(["aquí"]);
+    // an accent starting a node composes with the letter before it: that line isn't marked, and its text stays whole
+    const split = root(`<p>cafe<span>\u0301 y m\u00e1s</span></p>`);
+    markDocument(split, phrase("mas"));
+    expect(marks(split)).toHaveLength(0);
+    expect(split.textContent).toBe("cafe\u0301 y m\u00e1s");
+  });
+
+  it("caps a dense phrase by matches, a match's pieces together", () => {
+    const el = root(`<p>${"<b>a</b>b ".repeat(400)}</p>`);
+    markDocument(el, phrase("ab"));
+    expect(marks(el)).toHaveLength(300);
+    for (const first of marks(el).slice(-3)) expect(piecesOf(first as HTMLElement)).toHaveLength(2);
+  });
+
+  it("one ring: setting the current match clears every other, a reused mark's too", () => {
+    const el = root(`<p><b>ab</b>c and abc</p><p><mark data-reader-match data-reader-current>stale</mark></p>`);
+    document.body.append(el);
+    markDocument(el, phrase("abc"));
+    const [first, second] = marks(el).filter((m) => m.textContent !== "stale") as HTMLElement[];
+    setCurrentMark(el, first!);
+    expect([...el.querySelectorAll("[data-reader-current]")].map((m) => m.textContent)).toEqual(["ab", "c"]);
+    setCurrentMark(el, second!);
+    expect([...el.querySelectorAll("[data-reader-current]")].map((m) => m.textContent)).toEqual(["abc"]);
+    el.remove();
+  });
+
+  it("readerMarks counts a match once, whatever its pieces", () => {
+    const el = root(`<p>x <i>y</i> z, x y z</p>`);
+    document.body.append(el);
+    markDocument(el, phrase("x y z"));
+    // (jsdom draws nothing: give every mark a box)
+    for (const m of el.querySelectorAll("mark")) {
+      m.getClientRects = () => [{}] as unknown as DOMRectList;
+      m.getBoundingClientRect = () => ({ width: 10, height: 10, top: 0 }) as DOMRect;
+    }
+    expect(readerMarks(el)).toHaveLength(2);
+    el.remove();
   });
 });

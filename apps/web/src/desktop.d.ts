@@ -59,7 +59,9 @@ export interface DesktopBridge {
   /** plan 107: a folder's .mbox, written by main (older shells don't have it) */
   mboxExport?: DesktopMboxExport;
   /** the menu's commands (Archivo, Ver) */
-  onCommand?(listener: (command: "thread.print" | "thread.exportPdf" | "list.toggleUnread" | "updates.check" | "nav.back" | "nav.forward") => void): () => void;
+  onCommand?(listener: (command: "thread.print" | "thread.exportPdf" | "list.toggleUnread" | "updates.check" | "nav.back" | "nav.forward" | "reader.find" | "reader.findNext" | "reader.findPrevious") => void): () => void;
+  /** plan 317: Edit → Find holds ⌘F, ⌘G and ⇧⌘G (older shells don't: the renderer takes the keys itself) */
+  menuOwnsFind?: boolean;
   /** plan 41: a notification's click opens its conversation (null: the Inbox); plan 201: a link opens its message */
   onOpen?(listener: (target: OpenTarget) => void): () => void;
   /** plan 313: whether Terno opens email links, and making it so (null: an untrusted caller); older shells don't have it */

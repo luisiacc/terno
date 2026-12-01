@@ -1,6 +1,6 @@
 import { t } from "@terno/i18n";
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
-import type { MenuCommand, PrintCommand } from "./print-commands";
+import type { FindCommand, MenuCommand, PrintCommand } from "./print-commands";
 
 /**
  * The menu bar, in the active locale, kept apart from Electron so it's
@@ -55,8 +55,23 @@ export function fileMenu(send: (command: PrintCommand) => void, quit?: { appName
   };
 }
 
+/**
+ * Plan 317: Edit → Find, where every Mac app keeps it: the conversation's find bar and its steps, sent to the renderer,
+ * which decides as it does for a key. The accelerators reach a mail's frame too, and the renderer leaves these keys to them.
+ */
+export function findMenu(send: (command: FindCommand) => void): MenuItemConstructorOptions {
+  return {
+    label: t("menu.find"),
+    submenu: [
+      { id: "find", label: t("menu.findEllipsis"), accelerator: "CmdOrCtrl+F", click: () => send("reader.find") },
+      { id: "find-next", label: t("menu.findNext"), accelerator: "CmdOrCtrl+G", click: () => send("reader.findNext") },
+      { id: "find-previous", label: t("menu.findPrevious"), accelerator: "CmdOrCtrl+Shift+G", click: () => send("reader.findPrevious") },
+    ],
+  };
+}
+
 /** Edit; macOS adds Paste and Match Style and its Speech submenu, which do nothing elsewhere. */
-export function editMenu(mac = true): MenuItemConstructorOptions {
+export function editMenu(send: (command: FindCommand) => void, mac = true): MenuItemConstructorOptions {
   if (!mac) {
     return {
       label: t("menu.edit"),
@@ -69,6 +84,8 @@ export function editMenu(mac = true): MenuItemConstructorOptions {
         { role: "paste", label: t("menu.paste") },
         { role: "delete", label: t("menu.delete") },
         { role: "selectAll", label: t("menu.selectAll") },
+        { type: "separator" },
+        findMenu(send),
       ],
     };
   }
@@ -85,6 +102,7 @@ export function editMenu(mac = true): MenuItemConstructorOptions {
       { role: "delete", label: t("menu.delete") },
       { role: "selectAll", label: t("menu.selectAll") },
       { type: "separator" },
+      findMenu(send),
       {
         label: t("menu.speech"),
         submenu: [
@@ -159,6 +177,6 @@ export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => voi
 }
 
 export function menuTemplate(a: MenuActions): MenuItemConstructorOptions[] {
-  if (a.platform !== "darwin") return [fileMenu(a.send, a), editMenu(false), viewMenu(a.send, a.dev, a.reload), helpMenu(a, a)];
-  return [appMenu(a.appName, a.checkForUpdates), fileMenu(a.send), editMenu(), viewMenu(a.send, a.dev, a.reload), windowMenu(), helpMenu(a)];
+  if (a.platform !== "darwin") return [fileMenu(a.send, a), editMenu(a.send, false), viewMenu(a.send, a.dev, a.reload), helpMenu(a, a)];
+  return [appMenu(a.appName, a.checkForUpdates), fileMenu(a.send), editMenu(a.send), viewMenu(a.send, a.dev, a.reload), windowMenu(), helpMenu(a)];
 }

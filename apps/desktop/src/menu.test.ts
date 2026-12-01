@@ -6,8 +6,8 @@ import en from "@terno/i18n/locales/en";
 import type { MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it } from "vitest";
 import { LOCALE_FILE, readLanguage, switchLanguage, writeLanguage } from "./locale";
-import { appMenu, fileMenu, menuTemplate, viewMenu } from "./menu";
-import { MENU_COMMANDS, PRINT_COMMANDS } from "./print-commands";
+import { appMenu, editMenu, fileMenu, menuTemplate, viewMenu } from "./menu";
+import { FIND_COMMANDS, MENU_COMMANDS, PRINT_COMMANDS } from "./print-commands";
 
 afterEach(() => setLocale("en", en));
 
@@ -64,6 +64,21 @@ describe("main: the menu bar", () => {
     for (const i of sub(menu)) (i.click as () => void)();
     expect(sent).toEqual(["thread.print", "thread.exportPdf"]);
     for (const c of sent) expect(PRINT_COMMANDS).toContain(c);
+  });
+
+  it("plan 317: Edit → Find holds Find…, Find Next and Find Previous, on macOS and off it, sent as whitelisted commands", () => {
+    for (const mac of [true, false]) {
+      const sent: string[] = [];
+      const find = sub(editMenu((c) => sent.push(c), mac)).find((i) => i.label === "Find")!;
+      expect(sub(find).map((i) => [i.label, i.accelerator])).toEqual([
+        ["Find…", "CmdOrCtrl+F"],
+        ["Find Next", "CmdOrCtrl+G"],
+        ["Find Previous", "CmdOrCtrl+Shift+G"],
+      ]);
+      for (const i of sub(find)) (i.click as () => void)();
+      expect(sent).toEqual([...FIND_COMMANDS]);
+      for (const c of sent) expect(MENU_COMMANDS).toContain(c);
+    }
   });
 
   it("ordinary and cache-bypass reload use guarded callbacks rather than native roles", () => {
