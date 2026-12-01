@@ -1077,7 +1077,7 @@ export function categoryEvidence(db: Db, o: { perCategory: number; limit: number
   const excluded = o.excludeAccounts?.length ? JSON.stringify(o.excludeAccounts) : null;
   const notExcluded = excluded ? " AND (SELECT t.account_id FROM threads t WHERE t.id = cls_examples.thread_id) NOT IN (SELECT value FROM json_each(?))" : "";
   const positives = new Map(db.all<{ category_id: number; n: number }>("SELECT category_id, count(*) AS n FROM cls_examples INDEXED BY cls_examples_cat WHERE label > 0 GROUP BY category_id").map((r) => [r.category_id, r.n]));
-  const categories = db.all<{ id: number; name: string }>("SELECT id, name FROM categories ORDER BY position, id").map((c) => {
+  const categories = db.all<{ id: number; name: string; ai_note: string | null }>("SELECT id, name, ai_note FROM categories ORDER BY position, id").map((c) => {
     const examples = db.all<{ thread_id: number; at: number }>(
       `SELECT thread_id, at FROM cls_examples INDEXED BY cls_examples_evidence
        WHERE category_id = ? AND label > 0 AND source IN ('user', 'suggestion', 'bulk')${notExcluded} ORDER BY at DESC, thread_id DESC LIMIT ?`,
@@ -1098,6 +1098,7 @@ export function categoryEvidence(db: Db, o: { perCategory: number; limit: number
   return chosen.map((c) => ({
     id: c.id,
     name: c.name,
+    ...(c.ai_note && { note: c.ai_note }),
     positives: positives.get(c.id) ?? 0,
     samples: c.examples
       .flatMap((e) => {

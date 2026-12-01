@@ -57,6 +57,7 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * Version 44 adds the follow-ups reader's marks of received mail (SQL v85, plan 280); SQL v85's rebuild of `followups` drops
  * the kind's CHECK (none here) and adds `firm`, `due_day`, `person_key`, `arrived_hint`, `moved_at` and `moved_by`: absent on older records reads as
  * a firm promise with none of the rest, and `owed` is an in-memory index.
+ * SQL v86 (plan 319) adds `categories.ai_note`: an absent one reads as none, so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */

@@ -252,6 +252,8 @@ export interface ClassifyResult {
 export interface CategoryEvidence {
   id: number;
   name: string;
+  /** plan 319: what the user wrote about what belongs there (absent: nothing) */
+  note?: string;
   positives: number;
   samples: { fromName: string; fromDomain: string; subject: string }[];
 }

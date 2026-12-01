@@ -308,6 +308,42 @@ describe("what it's told (plan 134 §2)", () => {
     await t.backend.aiAssist.drain();
     expect(read).toHaveBeenCalledTimes(3);
   });
+
+  it("plan 319: a category's note goes with its label, ahead of the samples, and an edit is read on the next mail", async () => {
+    const t = await mailbox();
+    t.on();
+    const ai = model(() => ({ label: null, confidence: 0 }));
+    t.backend.ai = async () => ai;
+    await t.client.call("categories.update", { id: t.travel, aiNote: "  Trips I booked myself. Not airline ads.  " });
+    await t.arrive();
+    await t.backend.aiAssist.drain();
+    const first = ai.classify.mock.calls[0]![0];
+    expect(first.evidence![`c${t.travel}`]!.note).toBe("Trips I booked myself. Not airline ads.");
+    expect(first.evidence![`c${t.invoices}`]).not.toHaveProperty("note");
+    expect(first.instructions).toContain("A label's note is what the user wrote");
+    await t.client.call("categories.update", { id: t.travel, aiNote: "" });
+    await t.arrive();
+    await t.backend.aiAssist.drain();
+    expect(ai.classify.mock.calls[1]![0].evidence![`c${t.travel}`]).not.toHaveProperty("note");
+  });
+
+  it("plan 319: a small window drops every sample before it shortens a note, and keeps the note's start", async () => {
+    const t = await mailbox();
+    t.on();
+    const ai = model(() => ({ label: null, confidence: 0 }), { contextTokens: 1020 });
+    t.backend.ai = async () => ai;
+    const note = `Invoices from suppliers. ${"x".repeat(450)}`;
+    await t.client.call("categories.update", { id: t.invoices, aiNote: note });
+    await t.arrive();
+    await t.backend.aiAssist.drain();
+    const evidence = ai.classify.mock.calls[0]![0].evidence!;
+    expect(evidence[`c${t.invoices}`]!.samples).toEqual([]);
+    expect(evidence[`c${t.travel}`]!.samples).toEqual([]);
+    const kept = evidence[`c${t.invoices}`]!.note!;
+    expect(kept.length).toBeLessThan(note.length);
+    expect(note.startsWith(kept)).toBe(true);
+    expect(kept).toContain("Invoices from suppliers.");
+  });
 });
 
 describe("its limits and its failures (plan 134 §3)", () => {

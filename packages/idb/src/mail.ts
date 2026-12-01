@@ -38,6 +38,7 @@ import {
   type AttachmentInfo,
   type Category,
   type CategoryColor,
+  type CategoryPatch,
   categoryColor,
   type Counts,
   filterState,
@@ -1648,7 +1649,7 @@ export function reorderAccounts(c: Ctx, ids: readonly number[]): Account[] {
 export function listCategories(c: Ctx): Category[] {
   return [...T(c, "categories").all()].sort(byPosition).map((r) => {
     const forward = readRuleState(r.forward_json);
-    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }) };
+    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(r.ai_note && { aiNote: r.ai_note as string }) };
   });
 }
 
@@ -1661,7 +1662,7 @@ export function createCategory(c: Ctx, name: string, color: CategoryColor, { sho
   return { id: row.id, name, color: categoryColor(color), position: position + 1, autoApply: true, showInInbox };
 }
 
-export function updateCategory(c: Ctx, id: number, patch: { name?: string; color?: CategoryColor; position?: number; autoApply?: boolean; showInInbox?: boolean }): Category | null {
+export function updateCategory(c: Ctx, id: number, patch: CategoryPatch): Category | null {
   const categories = T(c, "categories");
   const r = categories.get(id);
   if (r) {
@@ -1671,6 +1672,7 @@ export function updateCategory(c: Ctx, id: number, patch: { name?: string; color
       ...(patch.position !== undefined ? { position: patch.position } : {}),
       ...(patch.autoApply !== undefined ? { auto_apply: patch.autoApply ? 1 : 0 } : {}),
       ...(patch.showInInbox !== undefined ? { show_in_inbox: patch.showInInbox ? 1 : 0 } : {}),
+      ...(patch.aiNote !== undefined ? { ai_note: patch.aiNote?.trim() || null } : {}),
     });
   }
   return listCategories(c).find((x) => x.id === id) ?? null;

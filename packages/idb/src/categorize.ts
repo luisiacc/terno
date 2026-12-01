@@ -1086,7 +1086,7 @@ export function categoryEvidence(c: Ctx, o: { perCategory: number; limit: number
         if (EVIDENCE_SOURCES.has(e.source) && allowed(e.thread_id as number)) placed.push(e);
       }
       const newest = placed.sort((a, b) => b.at - a.at || b.thread_id - a.thread_id).slice(0, o.perCategory * 3);
-      return { id: row.id as number, name: row.name as string, positives, newest, usedAt: (newest[0]?.at as number | undefined) ?? 0 };
+      return { id: row.id as number, name: row.name as string, note: (row.ai_note as string | null | undefined) || undefined, positives, newest, usedAt: (newest[0]?.at as number | undefined) ?? 0 };
     });
   return categories
     .sort((a, b) => b.usedAt - a.usedAt)
@@ -1099,7 +1099,7 @@ export function categoryEvidence(c: Ctx, o: { perCategory: number; limit: number
         const m = messages.get(ref.messageId)!;
         return [{ fromName: m.from_name as string, fromDomain: String(m.from_email).slice(String(m.from_email).lastIndexOf("@") + 1), subject: m.subject as string }];
       });
-      return { id: cat.id, name: cat.name, positives: cat.positives, samples: samples.slice(0, o.perCategory) };
+      return { id: cat.id, name: cat.name, ...(cat.note && { note: cat.note }), positives: cat.positives, samples: samples.slice(0, o.perCategory) };
     });
 }
 

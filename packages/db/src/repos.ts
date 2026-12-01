@@ -19,6 +19,7 @@ import {
   type AccountSyncState,
   type Category,
   type CategoryColor,
+  type CategoryPatch,
   categoryColor,
   filterState,
   sameFilterState,
@@ -174,10 +175,10 @@ export function reorderAccounts(db: Db, ids: readonly number[]): Account[] {
 
 export function listCategories(db: Db): Category[] {
   return db
-    .all<Category & { auto_apply: number; show_in_inbox: number; forward_json: string | null }>("SELECT id, name, color, position, auto_apply, show_in_inbox, forward_json FROM categories ORDER BY position, id")
-    .map(({ auto_apply, show_in_inbox, forward_json, ...c }) => {
+    .all<Category & { auto_apply: number; show_in_inbox: number; forward_json: string | null; ai_note: string | null }>("SELECT id, name, color, position, auto_apply, show_in_inbox, forward_json, ai_note FROM categories ORDER BY position, id")
+    .map(({ auto_apply, show_in_inbox, forward_json, ai_note, ...c }) => {
       const forward = readRuleState(forward_json);
-      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }) };
+      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(ai_note && { aiNote: ai_note }) };
     });
 }
 
@@ -191,16 +192,13 @@ export function createCategory(db: Db, name: string, color: CategoryColor, { sho
   });
 }
 
-export function updateCategory(
-  db: Db,
-  id: number,
-  patch: { name?: string; color?: CategoryColor; position?: number; autoApply?: boolean; showInInbox?: boolean },
-): Category | null {
+export function updateCategory(db: Db, id: number, patch: CategoryPatch): Category | null {
   if (patch.name !== undefined) db.run("UPDATE categories SET name = ? WHERE id = ?", patch.name, id);
   if (patch.color !== undefined) db.run("UPDATE categories SET color = ? WHERE id = ?", patch.color, id);
   if (patch.position !== undefined) db.run("UPDATE categories SET position = ? WHERE id = ?", patch.position, id);
   if (patch.autoApply !== undefined) db.run("UPDATE categories SET auto_apply = ? WHERE id = ?", patch.autoApply ? 1 : 0, id);
   if (patch.showInInbox !== undefined) db.run("UPDATE categories SET show_in_inbox = ? WHERE id = ?", patch.showInInbox ? 1 : 0, id);
+  if (patch.aiNote !== undefined) db.run("UPDATE categories SET ai_note = ? WHERE id = ?", patch.aiNote?.trim() || null, id);
   return listCategories(db).find((c) => c.id === id) ?? null;
 }
 

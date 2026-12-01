@@ -51,6 +51,7 @@ import type { PersonRule } from "../people";
 import { snippetFieldsSchema, snippetIdSchema, type Snippet } from "../snippets";
 import { customThemesSchema, DESIGN_IDS, isStyleFont, type CustomTheme, type DesignFonts, type DesignId, type DesignPalettes, type MotionMs } from "../themes";
 import {
+  CATEGORY_AI_NOTE_MAX,
   CATEGORY_COLORS,
   RETIRED_COLORS,
   FOLDER_NAME_MAX,
@@ -968,6 +969,8 @@ export const contract = {
       position: z.number().int().min(0).optional(),
       autoApply: z.boolean().optional(),
       showInInbox: z.boolean().optional(),
+      /** plan 319: what the AI is told belongs here; empty or null clears it */
+      aiNote: z.string().trim().max(CATEGORY_AI_NOTE_MAX).nullable().transform((v) => v || null).optional(),
     }),
   ),
   /** The sidebar order: positions follow `ids` (one transaction); returns the new list. */

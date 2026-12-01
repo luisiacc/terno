@@ -135,6 +135,8 @@ export interface GeneratedFilter {
 /** What a choice means, shown beside its label as data (never as instructions): plan 134. */
 export interface LabelEvidence {
   name: string;
+  /** plan 319: what the user wrote about what belongs there, their own words */
+  note?: string;
   samples: { fromName: string; fromDomain: string; subject: string }[];
 }
 

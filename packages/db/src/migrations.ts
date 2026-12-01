@@ -2017,6 +2017,10 @@ CREATE TABLE ai_owed_mail (
 CREATE INDEX ai_owed_mail_order ON ai_owed_mail(arrived_at, message_id);
 CREATE INDEX ai_owed_mail_thread ON ai_owed_mail(thread_id);
 ` },
+  // plan 319: what the user tells the AI belongs in a category; free text, no CHECK (plan 267)
+  { version: 86, name: "A category's note for the AI (plan 319)", sql: `
+ALTER TABLE categories ADD COLUMN ai_note TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

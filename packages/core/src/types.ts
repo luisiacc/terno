@@ -346,6 +346,21 @@ export interface Category {
   showInInbox: boolean;
   /** plan 116: where its new mail is forwarded (absent: nowhere) */
   forward?: import("./forwarding").CategoryForward;
+  /** plan 319: what the user told the AI belongs here, trimmed (absent: nothing) */
+  aiNote?: string;
+}
+
+/** Plan 319: the longest note about a category the AI is given. */
+export const CATEGORY_AI_NOTE_MAX = 500;
+
+/** What a category's update may change; `aiNote: null` clears the note (plan 319). */
+export interface CategoryPatch {
+  name?: string;
+  color?: CategoryColor;
+  position?: number;
+  autoApply?: boolean;
+  showInInbox?: boolean;
+  aiNote?: string | null;
 }
 
 /**

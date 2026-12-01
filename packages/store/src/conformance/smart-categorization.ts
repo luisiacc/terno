@@ -91,6 +91,25 @@ export function defineSmartCategorizationConformance(fresh: () => Promise<MailSt
         expect(rows.find((r) => r.id === kept.id)!.samples).toEqual([]);
       });
 
+      it("plan 319: a category's note for the AI is saved trimmed, listed, offered as evidence, and cleared by null or blank", async () => {
+        const { store } = await setup();
+        const bills = await store.categories.create("Bills", "amber");
+        const other = await store.categories.create("Other", "cyan");
+        expect(await store.categories.update(bills.id, { aiNote: "  Bills from my suppliers. Not store receipts.  " })).toMatchObject({ id: bills.id, aiNote: "Bills from my suppliers. Not store receipts." });
+        const listed = await store.categories.list();
+        expect(listed.find((c) => c.id === bills.id)!.aiNote).toBe("Bills from my suppliers. Not store receipts.");
+        expect(listed.find((c) => c.id === other.id)).not.toHaveProperty("aiNote");
+        const rows = await store.categorize.categoryEvidence({ perCategory: 3, limit: 100 });
+        expect(rows.find((r) => r.id === bills.id)!.note).toBe("Bills from my suppliers. Not store receipts.");
+        expect(rows.find((r) => r.id === other.id)).not.toHaveProperty("note");
+        // another field's update leaves it alone
+        expect((await store.categories.update(bills.id, { name: "Invoices" }))!.aiNote).toBe("Bills from my suppliers. Not store receipts.");
+        expect(await store.categories.update(bills.id, { aiNote: "   " })).not.toHaveProperty("aiNote");
+        await store.categories.update(bills.id, { aiNote: "Again" });
+        expect(await store.categories.update(bills.id, { aiNote: null })).not.toHaveProperty("aiNote");
+        expect((await store.categorize.categoryEvidence({ perCategory: 3, limit: 100 })).find((r) => r.id === bills.id)).not.toHaveProperty("note");
+      });
+
       it("plan 211: an account the AI may not read gives no example, even when it holds the newest", async () => {
         const { store, thread } = await setup();
         const other = (await store.accounts.create({ kind: "imap", email: "other@example.com", displayName: "Other", color: "brown", now: 0 })).account.id;
