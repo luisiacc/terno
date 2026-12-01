@@ -1,6 +1,6 @@
 # Plan 320: AI work done once per Terno account, not once per device
 
-- **Status:** proposed (draft 6: after two rounds of Fable and Codex Astra reviews, a simulation of the design in extreme worlds, `scripts/share-sim/`, Codex Astra's audit of that simulator, and different mail accounts on different devices (§4.6); the last five sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
+- **Status:** proposed (draft 7: after two rounds of Fable and Codex Astra reviews, a simulation of the design in extreme worlds, `scripts/share-sim/`, Codex Astra's audit of that simulator, different mail accounts on different devices (§4.6), and the owner's yes to the privacy amendment and to syncing categories and filters (Part 3, §5b); the last six sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
 - **Builds on:** plan 298 (Pro end to end: `apps/cloud`, sessions, the relay, `CloudClient`), plan 50 (Terno Cloud: §3.5 encrypted sync, §11 revisions 3, 5, 7–10, §12), plan 131 (AI tasks base), plan 291 (prompt caching: per-job costs), plan 211 (per-account AI and the account checks), plan 300 (promoted background requests).
 - **Branch:** `t3/ai-result-sharing`, on top of `t3/pro-upgrade-onboarding` (893ab2444).
 
@@ -59,7 +59,8 @@ Facts from the code on this branch.
 6. **Devices get the key only through a password-authenticated pairing** (CPace, plan 50 revision 7): a code shown on a device that has the key, typed on the new one, is the password. No recovery code.
 7. **Off until there's a second device, with a switch.** One device: nothing created, nothing sent. Sharing can be turned off without signing out.
 8. **The user's acts on AI rows sync in Part 2, its own plan,** designed once Stage 0 and Part 1 show how often devices agree on the rows. Its requirements, learned from the reviews, are in §5.
-9. **It changes a privacy non-negotiable, so it needs the owner's yes** (§13, question 1): mail-derived answers would leave the device to a third place, Terno's server, end-to-end encrypted.
+9. **It changes a privacy non-negotiable, and the owner said yes** (2026-12-01: "yes we should be able to encrypt answers on terno servers, add that to the plan"): mail-derived answers, the person's choices, categories and filters leave the device to a third place, their own Terno account on Terno's server, end-to-end encrypted so Terno can't read them. The AGENTS.md wording is in §13.
+10. **Categories and filters sync too** (the owner, 2026-12-01): Part 3, §5b. Forwards and mailbox actions happen once per account, not once per device.
 
 ## Design
 
@@ -274,6 +275,63 @@ Written after Stage 0 and Part 1, because its identity scheme depends on how oft
 - **Atomic in both stores:** a local act, its undo and its outbox entry in one transaction; a pulled page, its pending acts (for rows not read yet), applied clocks and the cursor in one. WebCrypto runs before an IndexedDB transaction opens. Acknowledgements name the exact outbox version, so an in-flight ack can't delete a newer edit.
 - **Pulled on existing wake-ups** (start, the window coming to the front, Devices opening) and whenever a share response carries a newer `seq`. No timers.
 
+### 5b. Part 3: categories and filters on every device
+
+The owner (2026-12-01): "yes category and fitlers should also sync of course, add that to the plan." Built on the same substrate as Parts 1 and 2: the account's object, `R`, sealed records ordered by the server-corrected hybrid clock (§5), the account inventory (§4.6). It supersedes plan 50 §3.5 for categories and filters (plan 50's recovery code and its own pairing aren't needed: each device keeps its own full copy, and Export stays the backup).
+
+#### What exists
+
+- **Categories are Terno's own**, not provider labels or folders (plan 68; `gmail-api.ts`'s `CATEGORY_*` are Gmail's tabs), so no mail server syncs them. Rows: `categories (id, name, color, position, auto_apply, show_in_inbox, forward_json)` (`migrations.ts:275, 502, 1075, 1215`), plus the AI note of plan 319 (on main; this branch rebases before building). Ids are local integers (`category_counter`).
+- **Filters:** `filters` with an integer id and a rule (`packages/core/src/rules/schema.ts`): conditions (text, attachment, `account` by local account id, age), actions `archive | trash | spam | markRead | star`, `addCategory {categoryId}` (local), `forward {to}` (plan 116), `moveToFolder {accountId, folder}` (plan 128). Filters run at ingest on each device (`sql-store.ts:690-713`); `filters.apply` runs one over existing mail and never forwards.
+- **Membership and training:** `thread_categories (thread_id, category_id, added_by)` with `added_by` one of `user | filter | agent | suggestion | auto | bulk`; `cls_examples` (the local categorizer's training, from `user`, `suggestion`, `agent` and `bulk` only), `cls_decisions`, `cls_kept_senders (category_id, sender)`; all by local ids. Dragging is an exclusive move (plan 06 §5: removal examples for every category left); right-click toggles add or remove one.
+- **Forwarding** (plan 116, `packages/backend/src/forwarding.ts`): new mail a category trigger or a filter action matches waits 10 s with a Cancel notice, then each (message, address) is sent once **on that device**, through an ordinary `send` op.
+- **Export/import** (`import.ts:153-166, 377-428`) carries categories and filters; import matches categories by name and filters by name and rule, and brings forwarding in turned off ("an import never sends mail elsewhere", `import.ts:233`).
+
+#### What syncs
+
+Sealed records in the object's records table (shared with Part 2), each `{ kind, id token, account token (when it has one), hlc, ct }`, the newest hybrid clock winning per record:
+
+| Kind | Record | Identity |
+|---|---|---|
+| `category` | name, color, position, auto-apply, show in Inbox, the AI note (plan 319), its forward (addresses, on/off, home device) | the category's `sync_id`; a deletion is a tombstone |
+| `filter` | name, on/off, the rule with portable references: accounts by account token (and address, inside the seal), categories by `sync_id`, a folder by its account and folder key, a forward's addresses and home device | the filter's `sync_id`; tombstone |
+| `membership` | in or out, origin (`user`, `filter`, `agent`, `suggestion`, `auto`, `bulk`), weight | the thread's key (Gmail's thread id; else its root message's stable key) and the category's `sync_id`; tagged with the account token |
+| `kept` | "Don't file {sender} automatically" on or off | category `sync_id` and the sender's address key |
+| `catSettings` | Ask AI for help (`aiCategorize`), Auto-file (`autoCategorize`) | one per account |
+
+- **`sync_id`** (a UUID) on categories and filters, in both stores: a shape-only migration adds the column and a unique index; a background slice fills existing rows (plan 112). No `CHECK` lists (plan 267).
+- **A move is one batch:** the target's `in` and every left category's `out`, one push, one clock, so a move never arrives half done.
+- **Memberships are account-scoped** (§4.6): a device pulls only those for accounts it holds; one for a thread it hasn't received yet waits in `share_pending` and applies when the thread arrives (35 days).
+
+#### Applying what arrives
+
+- **Through the same store commands the UI uses** (create, rename, recolor, reorder, delete a category; filter create, edit, delete; `addToCategory`, `moveThreads`, `removeFromCategory`, `rejectSuggestion`, keep sender), in a remote mode that doesn't push back. The training those commands write happens on each device from its own copy of the mail, so every device's local categorizer learns from the same acts and converges.
+- **References that don't resolve stay visible, never silently wrong:** a filter for an account this device doesn't hold is inactive here ("This filter is for an account that isn't on this device"); an `addCategory` to a category deleted on another device is disabled ("This filter's category was deleted on another device"); a folder this device's account doesn't have (yet) is inactive until it appears.
+- **AI categorizing runs once per account in the common case:** any synced membership makes `aiCandidate` false, so the device that sees a thread first decides it and the others apply that. Two devices deciding at the same moment both call JEV (about $0.00004 each) and the newest clock settles it.
+- **First sync on a device** reconciles before uploading: categories matched by case-insensitive name, filters by name and rule (import's `sameRule`), adopting the remote `sync_id`; the rest uploads in pages of 1,000 records, in background slices.
+
+#### Outside effects happen once per account, not per device
+
+Filters run on every device, and two of their kinds of action reach outside the app. The simulation (`scripts/share-sim/config.ts`, §14) is what these rules were tuned against.
+
+- **Forwards** (a category trigger or a filter action): before a forward is queued, the device claims it in the object: `once = HMAC(K_index, frame("terno/once/v1", "forward", messageKey, rule sync_id, address))`. Granted: this device waits its 10 s with the notice and Cancel, sends, and marks it done (kept 35 days). Held or done: nothing here; the reader shows "Forwarded to ana@… from MacBook Air". The lease is 10 minutes, renewed while sending; a device that dies mid-send leaves it to the next claimer, who checks the Sent folder for the forward's `X-Terno-Forward` id before sending again.
+- **When the object can't be reached,** a forward waits (its notice says "Checking with your other devices") up to 15 minutes; past that **only the forward's home device** (the one it was turned on from, a field of the forward, changeable in its dialog) sends, and the others drop it. So a forward is never sent twice, and at worst waits for its home device.
+- **Mailbox actions** (archive, trash, spam, mark read, star, move to folder) are idempotent at the provider, so for **live mail** every device runs them, as today, and writes a done-record. **Catch-up mail** (ingested more than 10 minutes after it arrived, as after a sleep) checks the done-record first and skips what another device already did, so a laptop waking after three days doesn't re-archive the mail the person moved back to the Inbox. Unreachable: catch-up skips mailbox actions; the mailbox on the server already shows the other device's work.
+- **Done-records a device couldn't write while the object was unreachable wait in a local outbox** and go the moment it's back. Without that, a device that archived live mail during an outage left no trace, and another device catching up later archived it again after the person had moved it back (the simulation: 61 of 216 restores undone in the world where the object is down while the home device sleeps; with the outbox, none).
+- **`filters.apply` over existing mail** stays a deliberate act on one device and never forwards (plan 116); its results sync as memberships.
+
+#### Copy (en and es together)
+
+The Devices group gains "Categories and filters stay the same on all your devices." The forward dialog: "Forwarding happens once for all your devices. If your devices can't check with each other, {device} sends it." The inactive-filter reasons above; the reader's "Forwarded … from {device}".
+
+#### Tests
+
+- **Store commands, both stores:** each remote record applied through the same command as the UI, with no push back; `sync_id` backfill resumable and unique; a move arrives whole; pending memberships apply when the thread lands.
+- **Reconciliation:** two devices with "Bills" and "bills" become one category; same filter on both becomes one; different filters both kept.
+- **References:** an account not here, a deleted category, a missing folder: each inactive with its reason, active again when it resolves.
+- **Once:** a forward claimed on two devices sends once; a crash mid-send doesn't send twice (Sent checked); the object unreachable sends only from home after 15 min; a catch-up archive skipped after a restore on another device.
+- **The simulation's worlds** for these, kept as regression worlds.
+
 ### 6. Making requests match (what Stage 0 will likely fix)
 
 - **Selection before a cutoff by content, not local id:** ties at a `LIMIT` broken by the message's stable key (Gmail/Outlook id, else `rfc_message_id`, else the local id) in both stores, where Stage 0 shows ties matter.
@@ -355,19 +413,23 @@ Settings → My Account → **Devices**: "This Mac" and others by name and date 
 2. **Server:** `AccountShare`, routes, sign-out wiring, wrangler for dev and staging, the staging smoke round trip.
 3. **App:** the share client, keys, Devices with pairing and the switch, the task-layer hook on the jobs that cleared Stage 0, Clear AI data.
 4. Codex code review of the series; the perf gates; a two-profile run against staging, then two machines.
-5. **Part 2's plan**, from §5.
+5. **The records substrate** (the object's records table, sealed records by hybrid clock, server-corrected time, account tokens), built once for Parts 2 and 3.
+6. **Part 3** (§5b): `sync_id` migrations, reconciliation, the record kinds, the once-claims for forwards and catch-up mailbox actions, the inactive reasons, Devices copy.
+7. **Part 2's plan**, from §5, on the same substrate.
 
 ### 13. Open questions for the owner
 
-1. **The privacy rule.** AGENTS.md allows mail content to leave only to the mail servers and the chosen AI provider. This sends mail-derived answers to Terno's server, end-to-end encrypted (Terno can't read them, but sees when devices use them), behind its own switch. Is that an amendment you accept? Nothing past Stage 0 is built without it.
-2. **Categorizing:** under Pro it runs on JEV for cents a month (§Why), so sharing it saves nothing. What's left is devices filing the same way, which is category and filter sync (plan 50): plan that instead?
-3. **The web:** sharing comes with the web's cloud client, not before.
+1. **The web:** sharing comes with the web's cloud client, not before.
 
-Answered: **Pro only** (the owner, 2026-11-30).
+Answered:
+
+- **Pro only** (the owner, 2026-11-30).
+- **The privacy rule** (the owner, 2026-12-01: "yes we should be able to encrypt answers on terno servers"). AGENTS.md's Privacy non-negotiable changes in the series' first commit that sends anything to the object (Stage 1), from "Mail content, addresses, names, subjects, tokens and keys never leave the machine except to the user's own mail servers and the AI provider they chose (plan 97)" to: "…except to the user's own mail servers, the AI provider they chose (plan 97), and, end-to-end encrypted so Terno can't read them, the user's own Terno account, which carries AI results, their choices on them, categories and filters between their devices (plan 320). Terno's server holds only ciphertext and keys it can't relate to mail; it learns counts, sizes and timing, never content."
+- **Categories and filters sync** (the owner, 2026-12-01): Part 3, §5b. Categorizing itself stays per device (JEV, cents), but devices file the same way because the memberships, the training acts and the categories and filters sync.
 
 ### 14. The simulation
 
-`scripts/share-sim/` models this design and throws extreme worlds at it before anything is built: a seeded, deterministic discrete-event simulator (`core.ts`), the account's object as §2–§3 specify it (`server.ts`), devices with serial workers, the limiter, the 100 s deadline, crashes, sleep, travel, version skew, promotion while a task waits, and the share client of §1.3 and §2 (`device.ts`), and the worlds (`scenarios.ts`). Each world runs with and without sharing on the same seeds; the model's latency, failures and answers come from per-(device, mail, attempt, call) streams, so the two runs draw the same model behaviour and "saved" is paired per seed. Rule sets change one thing at a time: draft 3 as written, each fix alone, and draft 5's. `pairing.ts` runs §4.3 against a hostile relay with symbolic CPace in which a right guess really wins; `acts.ts` runs Part 2's clocks on the event loop. Run: `node scripts/share-sim/run.ts [world…] [--seeds N] [--variant …]`, `node scripts/share-sim/pairing.ts`, `node scripts/share-sim/acts.ts`; the last full output is `RESULTS.txt`.
+`scripts/share-sim/` models this design and throws extreme worlds at it before anything is built: a seeded, deterministic discrete-event simulator (`core.ts`), the account's object as §2–§3 specify it (`server.ts`), devices with serial workers, the limiter, the 100 s deadline, crashes, sleep, travel, version skew, promotion while a task waits, and the share client of §1.3 and §2 (`device.ts`), and the worlds (`scenarios.ts`). Each world runs with and without sharing on the same seeds; the model's latency, failures and answers come from per-(device, mail, attempt, call) streams, so the two runs draw the same model behaviour and "saved" is paired per seed. Rule sets change one thing at a time: draft 3 as written, each fix alone, and draft 5's. `pairing.ts` runs §4.3 against a hostile relay with symbolic CPace in which a right guess really wins; `acts.ts` runs Part 2's clocks on the event loop; `config.ts` runs Part 3's once-per-account rules. Run: `node scripts/share-sim/run.ts [world…] [--seeds N] [--variant …]`, `node scripts/share-sim/pairing.ts`, `node scripts/share-sim/acts.ts`, `node scripts/share-sim/config.ts`; the last full output is `RESULTS.txt`.
 
 **Invariants checked on every run** (none broke in 30 worlds × 6 rule sets × 5 seeds): a device never uses an answer made for another request (S1); no rejected, cut-off or downgraded answer is stored (S2); nothing claimed before a Clear AI data is stored after it (S3, by the server's grant time); sharing never takes longer than its cap (S7, exactly); a task stops sharing within a second of a person starting to watch it, whenever that happens (S9); waiter counts stay sane (S11); no stored or held row outlives its expiry, quiet accounts included (S12); every device that's up ends with its queues drained (liveness); every pair of results compared has both answers recorded (M1).
 
@@ -416,13 +478,25 @@ Answered: **Pro only** (the owner, 2026-11-30).
 
 **Part 2's clocks** (`acts.ts`, 20 seeds: one device a day ahead, a new one a day behind acting offline before it ever reaches the server, three offline at once, independent push and pull delays, judged by the winning act's id): raw device clocks put 16.5% of items on something other than the person's last decision; the server-corrected clock 14.5% (the new device); restamping acts made before calibration, 0%; server-side clamping split devices on 27% of items; a server serving stale records left 0.5% disagreeing until the next pull.
 
+**Part 3, once per account** (`config.ts`, 10 seeds a world, 14 days; a fifth of mail matches a filter that archives, files and forwards; a tenth of those the person moves back to the Inbox). "Today" is synced filters with each device acting on its own:
+
+| World | Forwards sent twice | Never sent | Forward delay p95 | Restores undone |
+|---|---|---|---|---|
+| two Macs, always on | 100% → 0 | 0 | 16 s | 0 |
+| a laptop sleeping nights and three whole days | 78% → 0 | 0 | 16 s | 43 → 0 of 216 |
+| the forward's home device sleeps nights | 100% → 0 | 0 | 16 s | 0 |
+| the desktop crashes every 90 min, sometimes mid-forward | 100% → 0 | 0 | 16 s | 0 |
+| the object unreachable 2 h a day | 100% → 0 | 0 | 15 min (the wait before the home device sends) | 0 |
+| the object down while the home device sleeps | 100% → 0 | 0 | 15 min | 117 → 61 → 0 of 216 (the outbox) |
+| three devices (one awake 2 h a day) | 100% → 0 | 0 | 16 s | 178 → 0 of 208 |
+
 **Server cost** at the rates of §9, from every request, the object's busy time (the union of held waits, not their sum) and rows written, over the days with mail: about 5 cents a month for two Macs, 7 with a daily burst, 8 for eight devices, 21 with a slow model, $4 for the firehose (against roughly $100 a month of model calls its second device saves).
 
 **What it doesn't prove:** the cryptography (symbolic: the outside review and the draft's test vectors do that); the real jobs' requests (two simplified jobs whose requests are built from per-device state: Stage 0 measures the real ones, and the real summary worker fits a bounded prompt and guards its write, which can move identity either way); real model and network distributions; the Durable Object runtime (Miniflare tests and the staging round trip). The simulator itself was audited by Codex Astra (below), and two of its own mistakes were found before that.
 
 ## Out of scope
 
-Syncing settings, filters or categories (plan 50); sharing what a person asks for and watches; Reply ready drafts and the voice refresh (until profiles sync); a phone app; batch pricing (its own plan); a recovery code; server-side AI or anything that puts readable mail on Terno's servers.
+Syncing settings beyond categorization's two (plan 50); sharing what a person asks for and watches; Reply ready drafts and the voice refresh (until profiles sync); a phone app; batch pricing (its own plan); a recovery code; server-side AI or anything that puts readable mail on Terno's servers.
 
 ## Revisions after the Fable and Codex Astra reviews
 
@@ -442,6 +516,15 @@ Both read draft 1 against the code, read-only (Fable 14 findings, Astra 12). Eve
 12. **Unframed concatenation** (Fable 12): every hashed or authenticated input is length-prefixed (§1.2, §4.2, §4.3).
 13. **A hit bypassed the limiter's last check and revocation** (Fable 13; Astra 3): `mayApply()` runs `beforeAhead` and honours revocation before a hit is used; a local daily guard (§8).
 14. **Cost corrections** (Fable 14; Astra 12): object time ~5,800 GB-s, Worker requests and D1 session reads counted, included amounts are per Cloudflare account; about 10 cents a heavy account (§9).
+
+## Revisions for the privacy amendment and categories and filters (draft 6 → draft 7)
+
+The owner (2026-12-01): "yes we should be able to encrypt answers on terno servers, add that to the plan , and yes category and fitlers should also sync of course, add that to the plan."
+
+1. **The privacy amendment is decided** (Decisions 9, §13): the exact AGENTS.md wording, landing in Stage 1's first commit that sends anything to the object.
+2. **Part 3, categories and filters on every device** (§5b): sealed records for categories, filters, memberships, kept senders and categorization's two settings; `sync_id`s; reconciliation by name; account-scoped memberships; remote changes through the same store commands so every device's categorizer trains on the same acts; unresolved references inactive with their reason. It supersedes plan 50 §3.5 for categories and filters.
+3. **Outside effects once per account:** forwards claimed once in the object (a home device sends when it can't be reached, after 15 minutes), live mailbox actions on every device, catch-up ones checked first, and an outbox for done-records written while the object was down. A new simulation (`config.ts`) found the outbox was needed.
+4. **Order of work:** the records substrate once, then Part 3, then Part 2.
 
 ## Revisions for different mail accounts on different devices (draft 5 → draft 6)
 

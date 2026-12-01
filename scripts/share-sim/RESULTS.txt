@@ -310,3 +310,42 @@ acts (Part 2): 60 acts a day for 10 days on 30 items, 4 devices (one a day ahead
   server-offset clock              final act isn't the person's last 14.5%   devices disagree at the end 0.0%
   server-offset, offline acts corrected final act isn't the person's last 0.0%   devices disagree at the end 0.0%
   the same + rollback server       final act isn't the person's last 0.0%   devices disagree at the end 0.5%
+
+Part 3, once per account: forwards and archives, 10 seeds per world (a fifth of mail matches a filter that archives, files and forwards; a tenth of those the person moves back to the Inbox)
+
+twins: two Macs, always on
+  today       forwards 2181  sent twice 2181 (100.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+
+sleeper: the laptop sleeps nights and three whole days, then catches up
+  today       forwards 2181  sent twice 1704 (78.1%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 43 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+
+home-asleep: the forward's home device is the one that sleeps nights
+  today       forwards 2181  sent twice 2181 (100.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+
+crashy: the desktop crashes every 90 minutes, sometimes mid-forward
+  today       forwards 2181  sent twice 2178 (99.9%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+
+object-down: the object is unreachable for 2 hours every day
+  today       forwards 2181  sent twice 2181 (100.0%)  never sent 0  delay p50 14s p95 16s  re-archived after a restore 0 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 15min  re-archived after a restore 0 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 14s p95 15min  re-archived after a restore 0 of 216
+
+down-home-asleep: the object is down while the home device sleeps
+  today       forwards 2181  sent twice 2179 (99.9%)  never sent 0  delay p50 14s p95 17s  re-archived after a restore 117 of 216
+  plan        forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 15s p95 15min  re-archived after a restore 61 of 216
+  plan+outbox forwards 2181  sent twice 0 (0.0%)  never sent 0  delay p50 15s p95 15min  re-archived after a restore 0 of 216
+
+three: three devices: desktop, sleeping laptop, a tablet awake 2 h a day
+  today       forwards 2249  sent twice 2249 (100.0%)  never sent 0  delay p50 13s p95 16s  re-archived after a restore 178 of 208
+  plan        forwards 2249  sent twice 0 (0.0%)  never sent 0  delay p50 13s p95 16s  re-archived after a restore 0 of 208
+  plan+outbox forwards 2249  sent twice 0 (0.0%)  never sent 0  delay p50 13s p95 16s  re-archived after a restore 0 of 208
+
+the plan's rules: no forward sent twice, none lost, no restore undone
