@@ -257,12 +257,14 @@ describe("Terno Pro (plan 97)", () => {
       expect(title.textContent).toBe(copy.pro.title);
       // the owner (2026-11-30): no label above the title ("they look very AI"): the title is the section's first text
       expect(pro.textContent!.startsWith(copy.pro.title), route.path).toBe(true);
-      // Midnight leaves the price to Pricing and links there under Pro's title, with the own-key note first
+      // Midnight leaves the price to Pricing: the own-key note closes the section with the way there, and only one
+      // paragraph sits under the title (the owner: two in a row "looks weird")
       if (route.design === "midnight") {
         expect(pro.textContent, route.path).not.toContain(copy.pro.price);
         const ownKey = pro.querySelector("[data-testid=pro-own-key]")!;
         expect(ownKey.textContent, route.path).toContain(copy.pro.ownKey);
         expect(ownKey.querySelector('a[href="#pricing"]')?.textContent, route.path).toBe(copy.pro.seePricing);
+        expect(page.getElementById("mn-pro")!.parentElement!.querySelectorAll("p"), route.path).toHaveLength(1);
       } else expect(pro.textContent).toContain(copy.pro.price);
       expect(pro.textContent).toContain(copy.pro.ownKey);
       for (const name of ["ai-reply", "ai-ask", "ai-followups", "ai-people", "ai-digest", "ai-summary"] as const) {
