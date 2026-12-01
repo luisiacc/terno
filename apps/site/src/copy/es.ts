@@ -121,8 +121,6 @@ export const es: SiteCopy = {
     },
   },
   pro: {
-    title: "Que nada se te escape.",
-    body: "Pro lleva la cuenta por ti: quién espera tu respuesta, qué prometiste y quién no te ha respondido. Tu respuesta llega redactada con tu forma de escribir, y ningún correo sale hasta que lo envías.",
     price: "US$15 al mes, o US$144 al año (US$12 al mes).",
     guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {

@@ -131,8 +131,6 @@ export const en = {
   },
   /** Terno Pro (plan 97): the AI features, bought in the app. Its own key so `features` keeps one shape. */
   pro: {
-    title: "Nothing slips.",
-    body: "Pro keeps track for you: who’s waiting on your answer, what you promised, and who hasn’t replied. Your reply is drafted in your voice, and no email goes out until you send it.",
     /** plan 307: monthly or yearly ($144, the owner's pick), and the terms' 14-day refund said where the price is */
     price: "US$15 a month, or US$144 a year (US$12 a month).",
     guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",

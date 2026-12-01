@@ -149,8 +149,8 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 }
 
 /**
- * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30): the title and one paragraph (no label above it:
- * "they look very AI"; the price is Pricing's), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
+ * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30), opens on “What matters” (plan 224): its title is
+ * the section's (no header of Pro's own: "it just says nothing", 2026-12-01; the price is Pricing's), then the same hairline grid as the features: the drafted reply
  * across it, its reading pane beside its words, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
@@ -185,14 +185,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
   );
   return (
     <section id="pro" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pro">
-      <div className="max-w-2xl">
-        <h2 id="mn-pro" className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
-          {p.title}
-        </h2>
-        <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
-      </div>
-
-      <WhatMatters copy={copy} />
+      <WhatMatters copy={copy} titleId="mn-pro" />
 
       <div className="mn-grid mt-16 grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) md:grid-cols-2">
         {reply}
@@ -203,7 +196,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
       <div className="mt-10 max-w-3xl">
         <p className="text-[1.05rem] leading-relaxed text-pretty text-(--mn-fg)">{p.privacy}</p>
-        {/* the owner (2026-11-30): one paragraph under Pro's title; the own-key note and the way to Pricing close the section */}
+        {/* the own-key note and the way to Pricing close the section (the owner, 2026-11-30) */}
         <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)" data-testid="pro-own-key">
           {p.ownKey}{" "}
           <a href="#pricing" className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
@@ -329,12 +322,14 @@ function Pricing({ copy }: { copy: SiteCopy }) {
  * “What matters” (plan 224), Pro's lead: what it is and why, the feed large in its window, the four benefits on the
  * features' hairline grid, then Done and the clear day. It runs on AI, so it lives in Pro, whose notes say how.
  */
-function WhatMatters({ copy }: { copy: SiteCopy }) {
+function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
   const w = copy.whatMatters;
   return (
-    <div id={WM_ANCHOR} className="mt-14 scroll-mt-20">
+    <div id={WM_ANCHOR} className="scroll-mt-20">
       <div className="max-w-3xl">
-        <h3 className="text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-4xl">{w.title}</h3>
+        <h2 id={titleId} className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+          {w.title}
+        </h2>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{w.body}</p>
       </div>
 
@@ -350,7 +345,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
       <ul className="mn-grid mt-10 grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) sm:grid-cols-2 lg:grid-cols-4">
         {WM_BENEFITS.map((id) => (
           <li key={id} className="bg-(--mn-bg) p-6 sm:p-7">
-            <h4 className="text-lg font-semibold tracking-tight text-balance text-(--mn-fg)">{w.benefits[id].title}</h4>
+            <h3 className="text-lg font-semibold tracking-tight text-balance text-(--mn-fg)">{w.benefits[id].title}</h3>
             <p className="mt-2.5 text-[0.95rem] leading-relaxed text-pretty text-(--mn-muted)">{w.benefits[id].body}</p>
           </li>
         ))}
