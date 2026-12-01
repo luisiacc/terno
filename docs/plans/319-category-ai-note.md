@@ -35,8 +35,7 @@ All strings go through `t()` in `en` and `es`.
 - `Category.aiNote?: string`: the user's words, trimmed; absent when none. Up to `CATEGORY_AI_NOTE_MAX` = 500 characters (core constant), enforced by the RPC schema and the textarea's `maxLength`.
 - **SQLite v86:** `ALTER TABLE categories ADD COLUMN ai_note TEXT;` Shape only, no rewrite, no CHECK (plan 267: a free text value). `listCategories` reads it; `categoryEvidence` returns it.
 - **IndexedDB:** rows are objects; an absent `ai_note` reads as none, so no version change (as SQL v80/v81 did). A schema.ts comment says so.
-- **Store port:** `categories.setAiNote(categoryId, note: string | null): Promise<Category | null>` (null: the category is gone). `CategoryEvidence.note?: string`. Conformance covers set, clear, list, evidence, and delete taking it along.
-- **RPC:** `categories.setAiNote({ categoryId, note: string | null })` → `Category`, emits `categories` (as `setForward`). An empty or whitespace note clears.
+- **Store port and RPC:** one more field on the existing update, not a new method: `categories.update(id, { aiNote })` (`CategoryPatch` in core). Absent leaves the note alone; a string is trimmed and saved; empty, whitespace or `null` clears it. The RPC emits `categories` as every update does. `CategoryEvidence.note?: string`.
 
 ### What the AI gets
 
@@ -70,3 +69,23 @@ No hot path: one more column read in `listCategories` and `categoryEvidence` (al
 - Showing or editing the note in Settings → Categories' expanded row (a follow-up if wanted).
 - A marker on the sidebar row for categories with a note.
 - Letting the note steer the local engine, or reclassifying old mail when a note changes.
+
+## Revisions after the Codex review (plan critique)
+
+Codex gave 12 points. Taken:
+
+1. **#7, who sees the item.** `aiFeaturesOffered` is the writing providers' gate: a JEV key alone categorizes but would hide the item. It's now `aiAllowed && aiCanRun("categorize")` (`categoryNoteOffered`, unit-tested with JEV only, nothing set up, and a local build's switch off). A category with a saved note keeps the item when the AI goes, so the note can still be read and removed.
+2. **#8, the off line.** The backend also stops when Smart categorization is Off. The dialog now names whichever stops it: no AI connected (link: "Connect one in Settings" → Settings → AI), Smart categorization off, or Ask AI for help off (link: "Turn it on in Settings" → Categories). The save snack no longer promises use: "Note saved for {category}".
+3. **#10, never lose what was typed.** The field is read-only and the dialog can't be dismissed while a save is in flight; a failed save keeps the dialog and the text. The Settings link saves a changed note on the way, so leaving for the switch never drops it.
+4. **#2, past the 100-category limit.** Evidence keeps 100 categories by last use; a new category with a note and no examples could be left out for good. Both stores now put noted categories first (conformance: a noted, unused category beats a used one at `limit: 1`).
+5. **#5, export and import.** Export already carried `aiNote` (it writes `categories.list()`); import dropped it. `exportCategorySchema` reads it (500 max; one that doesn't read is left out with `.catch`, never the category), and a newly created category gets it. A category you already have keeps your own note, as it keeps your other settings. Tested as a round trip.
+6. **#3, the instruction.** Now: "A label's note is what the user wrote about what belongs there and what doesn't: use it only to decide which label fits." The `tasks.ts` head still calls the whole block data; the note is the user's own text, so a note that tries to steer the answer steers only their own categorizing.
+7. **#12.** The plan names the patch, not a new RPC (above).
+
+Not taken:
+
+- **#1 (budget after clipping):** with no samples and notes at 80 characters, 100 noted categories take about 10,000 characters, inside `EVIDENCE_CHARS`. A small local window can still overflow, as category names alone already could before this plan (it never drops a category); unchanged.
+- **#4 (a disclosure in the dialog):** the dialog says "the AI reads this", and the setting that sends mail says it sends the notes too. A per-provider line in the dialog would make it heavier than the request ("it should be simple").
+- **#6 (MCP's raw bootstrap):** MCP tools project what they return (`list_accounts`), and the note is the user's own text, not mail.
+- **#9 (a note removed mid-call):** one in-flight call may finish with the old note; rare and harmless (the same as a rename mid-call today).
+- **#11 (upgrade tests):** `migrations.test.ts` runs v86 from v85 and the store conformance runs on rows written without `ai_note`; a separate fixture adds nothing.

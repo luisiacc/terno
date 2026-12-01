@@ -598,7 +598,8 @@ const categoryColorSchema = z.preprocess((v) => (typeof v === "string" && Object
 
 /** What an import reads of each item; items are validated one by one on the backend, in time slices (a bad one is skipped). */
 // plan 116: `forward` (its trigger) comes in turned off: an import never sends mail elsewhere until the user says so
-export const exportCategorySchema = z.object({ id, name: z.string().trim().min(1).max(60), color: categoryColorSchema, position: z.number().int().optional(), autoApply: z.boolean().optional(), showInInbox: z.boolean().optional(), forward: z.object({ addresses: z.array(address).min(1).refine((list) => JSON.stringify(list).length <= FORWARD_ADDRESSES_MAX_CHARS), enabled: z.boolean() }).optional() });
+export const exportCategorySchema = z.object({ id, name: z.string().trim().min(1).max(60), color: categoryColorSchema, position: z.number().int().optional(), autoApply: z.boolean().optional(), showInInbox: z.boolean().optional(), forward: z.object({ addresses: z.array(address).min(1).refine((list) => JSON.stringify(list).length <= FORWARD_ADDRESSES_MAX_CHARS), enabled: z.boolean() }).optional(), aiNote: z.string().trim().max(CATEGORY_AI_NOTE_MAX).optional().catch(undefined) });
+// plan 319: a note that doesn't read (too long, not text) is left out, never the category with it
 // plan 90: `auto` absent (an older export) means the user's
 export const exportFilterSchema = z.object({ name: z.string().trim().min(1).max(120), enabled: z.boolean(), source: z.enum(["manual", "ai", "learned"]), auto: z.boolean().optional(), rule: filterRuleSchema });
 export const exportedAttachmentSchema = z.object({

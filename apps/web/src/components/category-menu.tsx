@@ -52,7 +52,8 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
             <Forward />
             <span className="flex-1">{t("category.forward.menu")}</span>
           </ContextMenuItem>
-          {noteOffered && (
+          {/* a saved note stays reachable (to remove it) when the AI has gone */}
+          {(noteOffered || category.aiNote) && (
             <ContextMenuItem
               data-testid="category-menu-ai-note"
               onClick={() => {

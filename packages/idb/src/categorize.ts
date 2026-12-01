@@ -1088,8 +1088,9 @@ export function categoryEvidence(c: Ctx, o: { perCategory: number; limit: number
       const newest = placed.sort((a, b) => b.at - a.at || b.thread_id - a.thread_id).slice(0, o.perCategory * 3);
       return { id: row.id as number, name: row.name as string, note: (row.ai_note as string | null | undefined) || undefined, positives, newest, usedAt: (newest[0]?.at as number | undefined) ?? 0 };
     });
+  // plan 319: what the user wrote about goes ahead of what was used last, so a new noted category is never left out
   return categories
-    .sort((a, b) => b.usedAt - a.usedAt)
+    .sort((a, b) => Number(!!b.note) - Number(!!a.note) || b.usedAt - a.usedAt)
     .slice(0, o.limit)
     .map((cat) => {
       const refs = new Map(rootRefs(c, cat.newest.map((e) => e.thread_id as number), own).map((r) => [r.threadId, r]));

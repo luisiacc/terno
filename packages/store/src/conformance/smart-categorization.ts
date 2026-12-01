@@ -110,6 +110,16 @@ export function defineSmartCategorizationConformance(fresh: () => Promise<MailSt
         expect((await store.categorize.categoryEvidence({ perCategory: 3, limit: 100 })).find((r) => r.id === bills.id)).not.toHaveProperty("note");
       });
 
+      it("plan 319: past the limit a noted category goes ahead of one used more lately, so a new one with a note is never left out", async () => {
+        const { store, thread } = await setup();
+        const used = await store.categories.create("Used", "amber");
+        await store.categories.add({ categoryId: used.id, threadIds: [await thread()], addedBy: "user", now: NOW });
+        const noted = await store.categories.create("Noted", "cyan");
+        expect((await store.categorize.categoryEvidence({ perCategory: 1, limit: 1 })).map((r) => r.id)).toEqual([used.id]);
+        await store.categories.update(noted.id, { aiNote: "Letters from the school." });
+        expect((await store.categorize.categoryEvidence({ perCategory: 1, limit: 1 })).map((r) => r.id)).toEqual([noted.id]);
+      });
+
       it("plan 211: an account the AI may not read gives no example, even when it holds the newest", async () => {
         const { store, thread } = await setup();
         const other = (await store.accounts.create({ kind: "imap", email: "other@example.com", displayName: "Other", color: "brown", now: 0 })).account.id;

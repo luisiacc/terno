@@ -226,23 +226,32 @@ test.describe("smart categorization (plan 134)", () => {
     await text.fill("  Bills from my suppliers. Not receipts from stores.  ");
     await text.press("ControlOrMeta+Enter");
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId("snack").filter({ hasText: "The AI will use your note for Bills" })).toBeVisible();
+    await expect(page.getByTestId("snack").filter({ hasText: "Note saved for Bills" })).toBeVisible();
     const saved = async () => ((await server.backend.store.categories.list()).find((c) => c.id === bills))?.aiNote;
     expect(await saved()).toBe("Bills from my suppliers. Not receipts from stores.");
 
-    // opened again: the saved note, and Remove note
+    // the way to Settings keeps what was typed: a changed note is saved on the way
     await row.click({ button: "right" });
     await page.getByTestId("category-menu-ai-note").click();
     await expect(text).toHaveValue("Bills from my suppliers. Not receipts from stores.");
-    await dialog.getByTestId("category-ai-note-remove").click();
-    await expect(page.getByTestId("snack").filter({ hasText: "Note removed from Bills" })).toBeVisible();
-    expect(await saved()).toBeUndefined();
-
-    // the way to Settings → Categories
-    await row.click({ button: "right" });
-    await page.getByTestId("category-menu-ai-note").click();
+    await text.fill("Bills from my suppliers.");
     await dialog.getByTestId("category-ai-note-settings").click();
     await expect(page.getByTestId("categories-tab")).toBeVisible();
     await expect(page.getByTestId("ai-categorize-switch")).toBeVisible();
+    await expect.poll(saved).toBe("Bills from my suppliers.");
+
+    // no AI any more: a saved note can still be read and removed
+    await settingUp(page, server, { ai: { provider: "none" } });
+    await row.click({ button: "right" });
+    await page.getByTestId("category-menu-ai-note").click();
+    await expect(dialog.getByTestId("category-ai-note-off")).toContainText("No AI is connected");
+    await expect(text).toHaveValue("Bills from my suppliers.");
+    await dialog.getByTestId("category-ai-note-remove").click();
+    await expect(page.getByTestId("snack").filter({ hasText: "Note removed from Bills" })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(await saved()).toBeUndefined();
+    await row.click({ button: "right" });
+    await expect(page.getByTestId(`category-menu-${bills}`)).toBeVisible();
+    await expect(page.getByTestId("category-menu-ai-note")).toHaveCount(0);
   });
 });

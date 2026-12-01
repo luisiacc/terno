@@ -327,6 +327,19 @@ describe("what it's told (plan 134 §2)", () => {
     expect(ai.classify.mock.calls[1]![0].evidence![`c${t.travel}`]).not.toHaveProperty("note");
   });
 
+  it("plan 319: an export's note comes back with a new category; one that doesn't read leaves the category, without it", async () => {
+    const t = await mailbox();
+    await t.client.call("categories.update", { id: t.travel, aiNote: "Trips I booked myself." });
+    const data = await t.client.call("app.export", {});
+    expect(data.categories.find((c) => c.id === t.travel)?.aiNote).toBe("Trips I booked myself.");
+    const fresh = await mailbox();
+    const renamed = data.categories.map((c) => (c.id === t.travel ? { ...c, name: "Trips again" } : c.id === t.invoices ? { ...c, name: "Bills again", aiNote: "x".repeat(501) } : c));
+    await fresh.client.call("app.import", { data: { ...data, categories: renamed } });
+    const list = (await fresh.client.call("app.bootstrap", {})).categories;
+    expect(list.find((c) => c.name === "Trips again")?.aiNote).toBe("Trips I booked myself.");
+    expect(list.find((c) => c.name === "Bills again")).not.toHaveProperty("aiNote");
+  });
+
   it("plan 319: a small window drops every sample before it shortens a note, and keeps the note's start", async () => {
     const t = await mailbox();
     t.on();

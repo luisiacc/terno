@@ -4,7 +4,7 @@ import { setLocale, t } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
-import { accountAi, aiAllowed, aiReady, askOffered, choiceLabel, choiceOf, datedReaderLine, disclosureLine, draftingOffered, errorHelp, keepsLine, mailDestinations, followupsOffered, helperElsewhere, OUTPUT_LABEL, presetLabel, privacyLine, providerName, repliesOffered, routeOf, routingLine, summariesOffered, todayOffered, writingModel, writingTarget } from "./ai";
+import { accountAi, aiAllowed, aiReady, askOffered, categoryNoteOffered, choiceLabel, choiceOf, datedReaderLine, disclosureLine, draftingOffered, errorHelp, keepsLine, mailDestinations, followupsOffered, helperElsewhere, OUTPUT_LABEL, presetLabel, privacyLine, providerName, repliesOffered, routeOf, routingLine, summariesOffered, todayOffered, writingModel, writingTarget } from "./ai";
 
 const ai = (over: Partial<AiSettings>) => ({ provider: "none", preset: null, baseURL: null, local: false, ...over }) as AiSettings;
 
@@ -58,6 +58,15 @@ describe("what the AI features offer (plan 147)", () => {
     }
     expect(aiAllowed({ devAi: null, settings: settings(ownKey), accounts }, 1)).toBe(false);
     expect(accountAi({ accounts }, null)).toBe(true);
+  });
+
+  it("plan 319: a category's note is offered wherever categorizing can run: a JEV key alone will do, nothing set up won't", () => {
+    expect(categoryNoteOffered({ devAi: null, settings: settings(set()) })).toBe(false);
+    expect(categoryNoteOffered({ devAi: null, settings: null })).toBe(false);
+    expect(categoryNoteOffered({ devAi: null, settings: settings(ownKey) })).toBe(true);
+    expect(categoryNoteOffered({ devAi: null, settings: settings(set({ keys: { jev: { hasKey: true, keyHint: null } } })) })).toBe(true);
+    // a local build's switch off: no AI at all
+    expect(categoryNoteOffered({ devAi: { anthropic: true }, settings: settings(ownKey) })).toBe(false);
   });
 });
 

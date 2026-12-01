@@ -164,8 +164,8 @@ export const todayOffered = (s: AiOffer): boolean => todayAvailable(s) && s.sett
 export const whatMattersFor = (s: AiOffer, accountId: number | null | undefined): boolean => todayOffered(s) && (accountId == null || s.accounts?.find((a) => a.id === accountId)?.feed !== false);
 /** These two need a provider to turn on, and what they found stays readable when a key goes. */
 export const followupsOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.followups?.enabled === true;
-/** Plan 319: a category's note for the AI is offered where AI is and something would categorize with it. */
-export const categoryNoteOffered = (s: AiOffer): boolean => aiFeaturesOffered(s) && !!s.settings && routeOf("categorize", s.settings.ai).provider !== "none";
+/** Plan 319: a category's note for the AI is offered where AI may run and categorizing has somewhere to go (a JEV key alone will do). */
+export const categoryNoteOffered = (s: AiOffer): boolean => aiAllowed(s) && aiCanRun("categorize", s.settings?.ai);
 export const repliesOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.replies?.enabled === true;
 
 /** A provider by name, wherever it's named outside its own settings. */

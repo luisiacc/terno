@@ -1085,7 +1085,8 @@ export function categoryEvidence(db: Db, o: { perCategory: number; limit: number
     );
     return { ...c, examples, usedAt: examples[0]?.at ?? 0 };
   });
-  const chosen = [...categories].sort((a, b) => b.usedAt - a.usedAt).slice(0, o.limit);
+  // plan 319: what the user wrote about goes ahead of what was used last, so a new noted category is never left out
+  const chosen = [...categories].sort((a, b) => Number(!!b.ai_note) - Number(!!a.ai_note) || b.usedAt - a.usedAt).slice(0, o.limit);
   const refs = new Map(rootRefs(db, chosen.flatMap((c) => c.examples.map((e) => e.thread_id)), own).map((r) => [r.threadId, r]));
   const fields = new Map(
     db
