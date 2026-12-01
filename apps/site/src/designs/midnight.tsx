@@ -149,8 +149,8 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 }
 
 /**
- * Terno Pro (plan 97), its own section after the features: the header with an "Available in the app" chip and the
- * price, “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
+ * Terno Pro (plan 97), its own section after the features: the header with the price (no label above the title: the
+ * owner, 2026-11-30, "they look very AI"), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
  * across it, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
@@ -175,11 +175,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
   return (
     <section id="pro" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pro">
       <div className="max-w-2xl">
-        <p className="flex flex-wrap items-center gap-3">
-          <span className={`${mono} mn-pro-mark`}>{p.eyebrow}</span>
-          <span className={`${mono} mn-pro-chip rounded-full px-2.5 py-1 text-[0.66rem] leading-none`}>{p.status}</span>
-        </p>
-        <h2 id="mn-pro" className="mt-5 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+        <h2 id="mn-pro" className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
           {p.title}
         </h2>
         <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
@@ -226,8 +222,7 @@ function Pricing({ copy }: { copy: SiteCopy }) {
   return (
     <section id="pricing" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pricing">
       <div className="mx-auto max-w-2xl text-center">
-        <p className={`${mono} text-(--mn-accent)`}>{p.eyebrow}</p>
-        <h2 id="mn-pricing" className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+        <h2 id="mn-pricing" className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
           {p.title}
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
@@ -322,8 +317,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
   return (
     <div id={WM_ANCHOR} className="mt-14 scroll-mt-20">
       <div className="max-w-3xl">
-        <p className={`${mono} text-(--mn-accent)`}>{w.eyebrow}</p>
-        <h3 className="mt-4 text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-4xl">{w.title}</h3>
+        <h3 className="text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-4xl">{w.title}</h3>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{w.body}</p>
       </div>
 

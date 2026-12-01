@@ -123,11 +123,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
   );
   return (
     <section id="pro" aria-labelledby="pro-title" className="letter-sub mt-28 scroll-mt-20 sm:mt-36">
-      <p className="flex flex-wrap items-center gap-3 text-[15px]">
-        <span className="letter-pro font-semibold">{p.eyebrow}</span>
-        <span className="letter-pro-chip rounded-full px-2.5 py-1 text-[12.5px] leading-none font-medium">{p.status}</span>
-      </p>
-      <h2 id="pro-title" className="mt-4 text-[2.25rem] leading-[1.06] font-semibold tracking-[-0.03em] text-balance sm:text-[3rem]">
+      <h2 id="pro-title" className="text-[2.25rem] leading-[1.06] font-semibold tracking-[-0.03em] text-balance sm:text-[3rem]">
         {p.title}
       </h2>
       <p className="letter-prose letter-lead mt-6">{p.body}</p>
@@ -162,8 +158,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
   const w = copy.whatMatters;
   return (
     <div id={WM_ANCHOR} className="letter-sub mt-16 scroll-mt-20">
-      <p className="text-[15px] font-semibold text-(--l-link)">{w.eyebrow}</p>
-      <h3 className="mt-3 text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.022em] text-balance sm:text-[2.125rem]">{w.title}</h3>
+      <h3 className="text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.022em] text-balance sm:text-[2.125rem]">{w.title}</h3>
       <p className="letter-prose mt-5">{w.body}</p>
       <figure className="letter-wide mt-12">
         <Window className="letter-window site-wm-window">
