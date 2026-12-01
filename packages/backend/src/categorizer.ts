@@ -1,6 +1,6 @@
 import { CategorizerModel, FEATURES_V } from "@terno/core";
 import { captureError } from "@terno/core/diag";
-import type { ExampleKey, MailStore, ModelDelta, Platform } from "@terno/store";
+import type { ExampleKey, MailStore, ModelDelta, Platform, SuggestionKey } from "@terno/store";
 import { readAutoCategorize } from "./settings";
 
 export interface CategorizerHost {
@@ -20,6 +20,8 @@ const BACKFILL_MIN = 200;
 const SLICE_MS = 8;
 /** quiet time after the last backfill slice before the background is rebuilt */
 const BACKFILL_SETTLE_MS = 20_000;
+/** pending suggestions looked at again per store command (plan 323) */
+const RECHECK_SLICE = 50;
 
 function scanned(d: ModelDelta, readTo: ExampleKey | "all" | null): boolean {
   if (d.op !== "train" && d.op !== "untrain") return true;
@@ -63,6 +65,9 @@ export class Categorizer {
   /** old mail that arrived since the last build (its background counts are missing) */
   private backfilled = 0;
   private backfillTimer: ReturnType<typeof setTimeout> | null = null;
+  /** plan 323: the categories whose pending suggestions want a re-check ("all": every one), and the run doing it */
+  private recheckWanted: Set<number> | "all" | null = null;
+  private rechecking: Promise<void> | null = null;
 
   constructor(private readonly host: CategorizerHost) {}
 
@@ -98,6 +103,67 @@ export class Categorizer {
     if (!m) return;
     for (const d of deltas) applyDelta(m, d);
     this.dirty = true;
+    // plan 323: "not this category" (a rejection, a removal, a move) may leave other suggestions there unsupported
+    const told = deltas.flatMap((d) => (d.op === "train" && d.example.label < 0 ? [d.example.categoryId] : []));
+    if (told.length) void this.recheck(told);
+  }
+
+  /**
+   * Plan 323: the pending suggestions of these categories (null: all of them) looked at again with the model of now,
+   * in the background, a slice at a time. One run at a time: what's asked meanwhile joins the next round.
+   */
+  recheck(categoryIds: Iterable<number> | null): Promise<void> {
+    if (categoryIds === null) this.recheckWanted = "all";
+    else if (this.recheckWanted !== "all") {
+      const wanted: Set<number> = this.recheckWanted ?? new Set();
+      for (const id of categoryIds) wanted.add(id);
+      this.recheckWanted = wanted;
+    }
+    this.rechecking ??= this.runRechecks().finally(() => {
+      this.rechecking = null;
+      // asked for between the last round and here
+      if (this.recheckWanted) void this.recheck([]);
+    });
+    return this.rechecking;
+  }
+
+  private async runRechecks(): Promise<void> {
+    const store = this.host.store;
+    try {
+      while (this.recheckWanted) {
+        const wanted = this.recheckWanted;
+        this.recheckWanted = null;
+        const m = this.current;
+        // no model yet: its build ends with a re-check of everything
+        if (!m || !store.isOpen) return;
+        const mode = await readAutoCategorize(store);
+        if (mode === "off") continue;
+        for (const categoryId of wanted === "all" ? [undefined] : wanted) {
+          let after: SuggestionKey | null = null;
+          for (;;) {
+            if (!store.isOpen) return;
+            if (this.current !== m) {
+              // a rebuild swapped the model in: the whole round again on the new one
+              this.recheckWanted = "all";
+              break;
+            }
+            const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
+            if (keys.length === 0) break;
+            after = keys[keys.length - 1]!;
+            const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m });
+            if (r.withdrawn.length) this.host.notifyChanged(r.withdrawn, false);
+            if (keys.length < RECHECK_SLICE) break;
+            await this.host.platform.yield();
+          }
+          if (this.recheckWanted === "all") break;
+        }
+      }
+    } catch (error) {
+      if (store.isOpen) {
+        captureError(error, { code: "categorize.recheck_failed" });
+        this.host.log("warn", "categorizer recheck failed", error instanceof Error ? error.message : error);
+      }
+    }
   }
 
   /**
@@ -186,6 +252,8 @@ export class Categorizer {
         this.dirty = true;
         this.pending = null;
         await this.suggestBackfill(m);
+        // plan 323: what's waiting was decided by the old model (and an update's new scoring)
+        void this.recheck(null);
       } catch (error) {
         if (store.isOpen) {
           captureError(error, { code: "categorize.rebuild_failed" });

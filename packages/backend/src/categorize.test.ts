@@ -196,6 +196,35 @@ describe("categorizer: training hooks", () => {
     await expect(client.call("categories.addThreads", { categoryId: 999, threadIds: [t!] })).rejects.toThrow(/no longer exists/);
   });
 
+  it("plan 323: \"not this category\" twice for a sender withdraws its other waiting suggestions there, and says they changed", async () => {
+    const { backend, client } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(db, "Facturas", "amber").id;
+    const vercel = { name: "Vercel", email: "billing@vercel.com" };
+    const vendors = ["uber.receipts@uber.com", "recibos@rappi.com", "billing@posthog.com", "invoice@anthropic.com", "no_reply@apple.com"];
+    const filed = [...ingestMessages(db, Array.from({ length: 15 }, (_, i) => incoming(acct, { from: { name: "Vendor", email: vendors[i % 5]! } }))).touchedThreads];
+    // everyday mail: the background the receipts stand out from
+    ingestMessages(db, Array.from({ length: 40 }, (_, i) => incoming(acct, { from: { name: "Ana", email: `amigo${i % 8}@gmail.com` }, subject: "Comida el sabado", bodyText: "Hola, nos vemos el sabado", date: NOW - 10 * DAY })));
+    const waiting = [...ingestMessages(db, [incoming(acct, { from: vercel }), incoming(acct, { from: vercel }), incoming(acct, { from: vercel }), incoming(acct, { from: { name: "Uber", email: "uber.receipts@uber.com" } })]).touchedThreads];
+    for (const t of filed) addToCategory(db, { categoryId: cat, threadIds: [t], addedBy: "user", now: NOW });
+    await backend.categorizer.rebuildNow();
+    // suggestions as the engine wrote them this morning
+    for (const t of waiting) db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.95, '[]', ?)", t, cat, NOW - DAY);
+    const changed: number[] = [];
+    const notify = vi.spyOn(backend, "notifyChanged").mockImplementation((ids) => void changed.push(...ids));
+    const pending = () => db.all<{ thread_id: number }>("SELECT thread_id FROM cls_decisions WHERE kind = 'suggest' AND outcome IS NULL ORDER BY thread_id").map((r) => r.thread_id);
+    await client.call("categorize.feedback", { threadId: waiting[0]!, categoryId: cat, verdict: "reject" });
+    await backend.categorizer.recheck([]);
+    // one "no" isn't a pattern: the sender's other receipts still wait
+    expect(pending()).toEqual(waiting.slice(1));
+    await client.call("categorize.feedback", { threadId: waiting[1]!, categoryId: cat, verdict: "reject" });
+    await backend.categorizer.recheck([]);
+    expect(pending()).toEqual([waiting[3]!]);
+    expect(changed).toContain(waiting[2]!);
+    notify.mockRestore();
+  });
+
   it("plan 77: everything from a sender leaves a category (a user removal each); other senders and categories stay; undo is exact", async () => {
     const { backend, client } = await setup();
     const acct = createAccount(sqlDb(backend.store), { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;

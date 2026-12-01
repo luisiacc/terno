@@ -67,6 +67,7 @@ import type {
   Page,
   MessageState,
   PendingSuggestion,
+  SuggestionKey,
   ProviderFolder,
   ScheduledRow,
   ScheduledSend,
@@ -936,6 +937,14 @@ export interface MailStore {
     threadFeatures(threadIds: readonly number[]): Promise<Map<number, ThreadFeatureSet>>;
     backfillCandidates(now: number): Promise<number[]>;
     suggestBackfill(r: { threadIds: readonly number[]; now: number; mode: AutoCategorize; model: CategorizerModel }): Promise<{ touched: number[] }>;
+    /** plan 323: the pending suggestions after `after` (all categories, or one), in the re-check's order */
+    suggestionKeys(o: { categoryId?: number; after: SuggestionKey | null; limit: number }): Promise<SuggestionKey[]>;
+    /**
+     * Plan 323: each still-pending suggestion looked at again with the model and the vetoes of now. What they no longer
+     * support is withdrawn; the rest keep their row and `at` (Review's order), `p` and reasons refreshed. Never adds
+     * or files. The AI's suggestions are only checked against the vetoes. `withdrawn`: the threads that lost one.
+     */
+    recheckSuggestions(r: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel }): Promise<{ withdrawn: number[] }>;
     matureDecisions(now: number): Promise<number>;
     /** the AI assist may look at it: a new-mail-like thread nobody decided on */
     aiCandidate(threadId: number): Promise<boolean>;

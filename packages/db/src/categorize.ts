@@ -8,6 +8,9 @@ import {
   encodeFeatures,
   explain,
   extractFeatures,
+  parseReasons,
+  senderVetoed,
+  suggestedByAi,
   featuresFromBlob,
   featuresToBlob,
   POLICY,
@@ -20,7 +23,7 @@ import {
   type Vetoes,
   type TrainExample,
 } from "@terno/core";
-import type { AddedBy, CategoryEvidence, ClassifyResult, ExampleKey, ModelDelta, MovePhase, RootMessage, ThreadFeatureSet } from "@terno/store";
+import type { AddedBy, CategoryEvidence, ClassifyResult, ExampleKey, ModelDelta, MovePhase, RootMessage, SuggestionKey, ThreadFeatureSet } from "@terno/store";
 import type { Db } from "./sqlite";
 
 export type { AddedBy, ClassifyResult, ExampleKey, ModelDelta, MovePhase, RootMessage, ThreadFeatureSet } from "@terno/store";
@@ -906,12 +909,15 @@ function policyContext(db: Db): Map<number, CategoryPolicy & { name: string }> {
   );
 }
 
-/** The user's removals in the sender-veto window, per "category:sender" (a small set). */
-function recentRemovals(db: Db, now: number): Map<string, number> {
+/**
+ * The user's "not this category" in the sender-veto window, per "category:sender" (a small set): removals and rejected
+ * suggestions alike, the negatives `vetoesFor` counts too (plan 323).
+ */
+function recentNegatives(db: Db, now: number): Map<string, number> {
   return new Map(
     db
       .all<{ category_id: number; sender: string; n: number }>(
-        "SELECT category_id, sender, count(*) AS n FROM cls_examples INDEXED BY cls_examples_removals WHERE label < 0 AND at >= ? AND source = 'removal' GROUP BY category_id, sender",
+        "SELECT category_id, sender, count(*) AS n FROM cls_examples INDEXED BY cls_examples_removals WHERE label < 0 AND at >= ? GROUP BY category_id, sender",
         now - POLICY.senderVetoDays * 86_400_000,
       )
       .map((r) => [`${r.category_id}:${r.sender}`, r.n]),
@@ -1038,6 +1044,87 @@ export function suggestBackfill(db: Db, req: { threadIds: readonly number[]; now
   return out;
 }
 
+/** Plan 323: the pending suggestions in the re-check's order, a page after `after`. */
+export function suggestionKeys(db: Db, o: { categoryId?: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
+  const where = ["kind = 'suggest'", "outcome IS NULL"];
+  const params: (number | string)[] = [];
+  if (o.categoryId !== undefined) {
+    where.push("category_id = ?");
+    params.push(o.categoryId);
+  }
+  if (o.after) {
+    where.push("(category_id, at, thread_id) > (?, ?, ?)");
+    params.push(o.after.categoryId, o.after.at, o.after.threadId);
+  }
+  return db
+    .all<{ category_id: number; at: number; thread_id: number }>(
+      `SELECT category_id, at, thread_id FROM cls_decisions INDEXED BY cls_decisions_pending
+       WHERE ${where.join(" AND ")} ORDER BY category_id, at, thread_id LIMIT ?`,
+      ...params,
+      o.limit,
+    )
+    .map((r) => ({ categoryId: r.category_id, at: r.at, threadId: r.thread_id }));
+}
+
+/**
+ * Plan 323: pending suggestions looked at again, pair by pair, with the model and vetoes of now (a rebuild, the user's
+ * "not this category"). Withdraws what they no longer support; refreshes the rest in place (`at` kept: Review's order).
+ * Never adds a suggestion or files. The AI's suggestions aren't the engine's to re-score: only a veto withdraws them.
+ */
+export function recheckSuggestions(
+  db: Db,
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
+): { withdrawn: number[] } {
+  const withdrawn = new Set<number>();
+  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [] };
+  db.tx(() => {
+    const live = req.pairs.flatMap((pair) => {
+      const row = db.get<{ explain_json: string }>(
+        "SELECT explain_json FROM cls_decisions WHERE thread_id = ? AND category_id = ? AND kind = 'suggest' AND outcome IS NULL",
+        pair.threadId,
+        pair.categoryId,
+      );
+      return row ? [{ ...pair, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
+    });
+    if (live.length === 0) return;
+    const features = threadFeatures(db, live.map((p) => p.threadId));
+    const policies = policyContext(db);
+    const senders = new Map<string, { rem: number; pos: number }>();
+    for (const pair of live) {
+      const set = features.get(pair.threadId);
+      if (!set) continue;
+      const withdraw = () => {
+        db.run("DELETE FROM cls_decisions WHERE thread_id = ? AND category_id = ? AND kind = 'suggest' AND outcome IS NULL", pair.threadId, pair.categoryId);
+        withdrawn.add(pair.threadId);
+      };
+      const vetoes = vetoesFor(db, pair.threadId, set.features.sender, [pair.categoryId], req.now, senders);
+      if (pair.ai) {
+        const v = vetoes.get(pair.categoryId)!;
+        if (v.hard || senderVetoed(v)) withdraw();
+        continue;
+      }
+      const scores = req.model.score(set.encoded, [pair.categoryId]);
+      const d = decide({
+        mode: req.mode,
+        // a re-check never files: at most it keeps asking
+        autoEligible: false,
+        scores,
+        categories: policies,
+        vetoes,
+        lookAlike: req.model.lookAlike(set.encoded),
+        senderSupport: req.model.senderSupport(set.encoded),
+      }).find((x) => x.categoryId === pair.categoryId);
+      if (!d || d.decision === "none") {
+        withdraw();
+        continue;
+      }
+      const reasons = explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender);
+      db.run("UPDATE cls_decisions SET p = ?, explain_json = ? WHERE thread_id = ? AND category_id = ?", d.p, JSON.stringify(reasons), pair.threadId, pair.categoryId);
+    }
+  });
+  return { withdrawn: [...withdrawn] };
+}
+
 function withdrawSuggestions(db: Db, threadId: number, keep: readonly number[]): void {
   db.run(
     "DELETE FROM cls_decisions WHERE thread_id = ? AND kind = 'suggest' AND outcome IS NULL AND category_id NOT IN (SELECT value FROM json_each(?))",
@@ -1150,7 +1237,7 @@ function decideThreads(
       continue;
     }
     policies ??= policyContext(db);
-    removals ??= recentRemovals(db, req.now);
+    removals ??= recentNegatives(db, req.now);
     kept ??= keptSenderKeys(db);
     const vetoes = new Map<number, Vetoes>();
     for (const categoryId of likely) {

@@ -67,6 +67,8 @@ import { applyMessageAction, applyThreadAction, restoreMessages, untabThreads, t
 import {
   addToCategory,
   backfillCandidates,
+  recheckSuggestions,
+  suggestionKeys,
   backfillExamples,
   backgroundCandidates,
   batchThreads,
@@ -1708,6 +1710,8 @@ export class SqlMailStore implements MailStore {
     threadFeatures: async (threadIds) => threadFeatures(this.db, threadIds),
     backfillCandidates: async (now) => backfillCandidates(this.db, now),
     suggestBackfill: async (r) => ({ touched: [...suggestBackfill(this.db, r).touched] }),
+    suggestionKeys: async (o) => suggestionKeys(this.db, o),
+    recheckSuggestions: async (r) => recheckSuggestions(this.db, r),
     matureDecisions: async (now) => matureDecisions(this.db, now),
     aiCandidate: async (threadId) => this.aiCandidate(threadId),
     vetoes: async (threadId, sender, categoryIds, now) => vetoesFor(this.db, threadId, sender, categoryIds, now),

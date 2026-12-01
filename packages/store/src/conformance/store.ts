@@ -1,9 +1,9 @@
-import { CategorizerModel, categoryRule, evaluateRule, normalizeText, subjectGeneralizes, subjectPattern, termsQuery, tokenize, VIEWS, waitingCutoff, type FilterRule, type RuleMessage, type SimilarAction, type SimilarScope, type ThreadAction, type CategoryColor } from "@terno/core";
+import { CategorizerModel, categoryRule, encodeFeatures, extractFeatures, evaluateRule, normalizeText, subjectGeneralizes, subjectPattern, termsQuery, tokenize, VIEWS, waitingCutoff, type FilterRule, type RuleMessage, type SimilarAction, type SimilarScope, type ThreadAction, type CategoryColor } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { MailStore, SnapshotMessage, StoreSnapshot } from "../mail-store";
 import type { Revision, SearchMessageDoc } from "../search";
-import type { Cursor } from "../types";
+import type { Cursor, SuggestionKey } from "../types";
 import { DEFERRED_RETRY_MS } from "../types";
 import { backfillFacts, ingest, msg, seedThroughCommands, threadOf, withAccounts } from "./fixtures";
 import { byRecency, VIEW_TEST, type SearchCorpus } from "./oracle";
@@ -1600,6 +1600,97 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await store.categories.add({ categoryId: cat, threadIds: [a], addedBy: "bulk", now: NOW, batchId: again });
         await store.categories.undoBatchPart(again, [a], NOW);
         expect(await pending()).toEqual([]);
+      });
+
+      describe("suggestions answered and checked again (plan 323)", () => {
+        const RECEIPT = { subject: "Tu recibo de pago", bodyText: "Recibo total factura pagada importe cuenta" };
+        /** "Facturas" learned from five vendors' receipts; friends' mail as the background. */
+        async function engine() {
+          const s = await setup();
+          const model = new CategorizerModel({ decayRef: NOW });
+          const enc = (email: string, subject: string, bodyText: string) =>
+            encodeFeatures(extractFeatures({ fromEmail: email, fromName: email, listId: null, subject, bodyText, replied: false, attachmentNames: [] }, { ownDomains: new Set(["example.com"]) }));
+          for (let i = 0; i < 30; i++) model.train({ categoryId: s.cat, label: 1, weight: 1, at: NOW, content: true, features: enc(`billing@vendor${i % 5}.com`, RECEIPT.subject, RECEIPT.bodyText) });
+          for (let i = 0; i < 300; i++) model.addBackground(900_000 + i, enc(`amigo${i % 30}@gmail.com`, "Comida el sabado", "Hola amigo, nos vemos el sabado"));
+          const arrive = async (from: string, over: Partial<Parameters<typeof msg>[0]> = {}) => {
+            const m = msg({ accountId: s.acct, from: { name: from, email: from }, ...RECEIPT, date: NOW - 3_600_000, ...over });
+            await s.store.sync.ingest([m], { applyFilters: true, now: NOW, classifier: { model, mode: "suggest" } });
+            return threadOf(s.store, m.providerMsgId!);
+          };
+          const pending = async () => (await s.store.categorize.pendingSuggestions({ categoryId: s.cat, limit: 50 })).map((p) => p.threadId).sort((a, b) => a - b);
+          const reject = async (t: number) => {
+            for (const d of await s.store.categorize.reject(t, s.cat, NOW)) if (d.op === "train") model.train(d.example);
+          };
+          const recheck = async () => {
+            const keys = await s.store.categorize.suggestionKeys({ categoryId: s.cat, after: null, limit: 50 });
+            return (await s.store.categorize.recheckSuggestions({ pairs: keys, now: NOW, mode: "suggest", model })).withdrawn.sort((a, b) => a - b);
+          };
+          return { ...s, model, arrive, pending, reject, recheck };
+        }
+
+        it("two rejections stop a sender's suggestions on new mail, and the re-check withdraws the ones waiting", async () => {
+          const { arrive, pending, reject, recheck } = await engine();
+          const [a, b, c] = [await arrive("billing@vercel.com"), await arrive("billing@vercel.com"), await arrive("billing@vercel.com")];
+          const other = await arrive("billing@vendor1.com");
+          expect(await pending()).toEqual([a, b, c, other].sort((x, y) => x - y));
+          await reject(a);
+          await reject(b);
+          // rejections count toward the sender veto like removals (they didn't on arriving mail before)
+          expect(await pending()).toEqual([c, other].sort((x, y) => x - y));
+          const d = await arrive("billing@vercel.com");
+          expect(await pending()).not.toContain(d);
+          expect(await recheck()).toEqual([c]);
+          expect(await pending()).toEqual([other]);
+        });
+
+        it("the re-check keeps a supported suggestion's row and date, refreshes its score, and never adds one", async () => {
+          const { store, cat, model, arrive, pending, recheck } = await engine();
+          const kept = await arrive("billing@newvendor.com");
+          const row = async () => (await store.categorize.pendingSuggestions({ threadId: kept, limit: 5 }))[0];
+          const before = (await row())!;
+          // the model learns more about this vendor: the waiting suggestion's score moves, its place in Review doesn't
+          const features = (await store.categorize.threadFeatures([kept])).get(kept)!.encoded;
+          for (let i = 0; i < 3; i++) model.train({ categoryId: cat, label: 1, weight: 1, at: NOW, content: true, features });
+          const unrelated = await arrive("amigo1@gmail.com", { subject: "Comida el sabado", bodyText: "Hola amigo, nos vemos el sabado" });
+          expect(await recheck()).toEqual([]);
+          const after = (await row())!;
+          expect(after).toMatchObject({ categoryId: cat, at: before.at });
+          expect(after.p).toBeGreaterThan(before.p);
+          expect(await pending()).toEqual([kept]);
+          expect((await store.categorize.pendingSuggestions({ threadId: unrelated, limit: 5 })).length).toBe(0);
+        });
+
+        it("the re-check withdraws an engine suggestion the model no longer supports; the AI's only when vetoed; answers stay", async () => {
+          const { store, cat, model, thread, arrive, pending, reject, recheck } = await engine();
+          // a suggestion an older scoring wrote (no AI reason: the engine's): the mail shares nothing with the category
+          const stale = await thread({ from: { name: "Carlo", email: "carlo@newsletter.example" }, subject: "como ganarle a tu competencia", bodyText: "atardeceres playa amigo", date: NOW - 3_600_000 });
+          const ai = await thread({ from: { name: "Nueva", email: "hola@nueva.example" }, subject: "Gracias por tu compra", bodyText: "Nos vemos pronto", date: NOW - 3_600_000 });
+          expect(await store.categorize.recordAiSuggestion({ threadId: ai, categoryId: cat, p: 0.9, explain: [{ k: "reason.aiCloud", p: { provider: "OpenAI", category: "Facturas" } }], sender: "hola@nueva.example", encoded: new Uint32Array(), model, now: NOW })).toBe(true);
+          const answered = await arrive("billing@vendor3.com");
+          await reject(answered);
+          await store.categorize.recordAiSuggestion({ threadId: stale, categoryId: cat, p: 0.95, explain: [{ k: "reason.newSender" }], sender: "carlo@newsletter.example", encoded: new Uint32Array(), model, now: NOW });
+          expect(await pending()).toEqual([stale, ai].sort((x, y) => x - y));
+          expect(await recheck()).toEqual([stale]);
+          expect(await pending()).toEqual([ai]);
+          // the rejected answer is still an answer
+          expect((await store.debug.snapshot()).examples.find((e) => e.threadId === answered)).toMatchObject({ label: -1, source: "reject" });
+        });
+
+        it("suggestion keys page through every pending suggestion in (category, date, thread) order", async () => {
+          const { store, cat, arrive } = await engine();
+          const ids: number[] = [];
+          for (let i = 0; i < 5; i++) ids.push(await arrive(`billing@vendor${i}.com`));
+          const seen: number[] = [];
+          let after: SuggestionKey | null = null;
+          for (;;) {
+            const page = await store.categorize.suggestionKeys({ after, limit: 2 });
+            if (page.length === 0) break;
+            seen.push(...page.map((k) => k.threadId));
+            after = page[page.length - 1]!;
+          }
+          expect(seen).toEqual(ids);
+          expect(await store.categorize.suggestionKeys({ categoryId: cat + 1000, after: null, limit: 5 })).toEqual([]);
+        });
       });
 
       it("scopes are the root inbound message's sender and subject, without counting; none without received mail", async () => {

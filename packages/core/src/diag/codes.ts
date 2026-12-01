@@ -88,6 +88,7 @@ export const CODES = {
   "send.failed": c("errorClass", "retryable", "ambiguous", "expected"),
   "send.done": c("durationMs"),
   "categorize.rebuild_failed": c("errorClass"),
+  "categorize.recheck_failed": c("errorClass"),
   "categorize.persist_failed": c("errorClass"),
   "ai.assist_failed": c("aiKind", "errorClass"),
   "ai.unexpected": c("op", "errorClass"),

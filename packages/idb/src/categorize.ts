@@ -16,7 +16,9 @@ import {
   fnv1a,
   normalizeText,
   POLICY,
+  senderVetoed,
   SOURCE_WEIGHT,
+  suggestedByAi,
   valvePaused,
   type AutoCategorize,
   type CategorizerModel,
@@ -31,7 +33,7 @@ import {
   type Vetoes,
   subjectMatcher,
 } from "@terno/core";
-import type { AddedBy, CategoryEvidence, ClassifyResult, ExampleKey, ModelDelta, MovePhase, PendingSuggestion, RootMessage, ThreadFeatureSet } from "@terno/store";
+import type { AddedBy, CategoryEvidence, ClassifyResult, ExampleKey, ModelDelta, MovePhase, PendingSuggestion, RootMessage, SuggestionKey, ThreadFeatureSet } from "@terno/store";
 import { accountsOutOfInbox } from "./inbox-hidden";
 import { pendingSuggestionCounts, T, type Ctx, type R } from "./mail";
 
@@ -711,12 +713,16 @@ function policyContext(c: Ctx): Map<number, CategoryPolicy & { name: string }> {
   return new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name, autoApply: r.auto_apply === 1, kept: valve.get(r.id)?.kept ?? 0, reverted: valve.get(r.id)?.reverted ?? 0 }]));
 }
 
-function recentRemovals(c: Ctx, now: number): Map<string, number> {
+/** Removals and rejected suggestions in the sender-veto window, per "category:sender": what `vetoesFor` counts (plan 323). */
+function recentNegatives(c: Ctx, now: number): Map<string, number> {
   const out = new Map<string, number>();
-  for (const e of T(c, "cls_examples").by("source", "removal")) {
-    if (e.label < 0 && e.at >= now - POLICY.senderVetoDays * DAY) {
-      const k = `${e.category_id}:${e.sender}`;
-      out.set(k, (out.get(k) ?? 0) + 1);
+  const examples = T(c, "cls_examples");
+  for (const source of ["removal", "reject"] satisfies ExampleSource[]) {
+    for (const e of examples.by("source", source)) {
+      if (e.label < 0 && e.at >= now - POLICY.senderVetoDays * DAY) {
+        const k = `${e.category_id}:${e.sender}`;
+        out.set(k, (out.get(k) ?? 0) + 1);
+      }
     }
   }
   return out;
@@ -803,6 +809,73 @@ export function suggestBackfill(c: Ctx, req: { threadIds: readonly number[]; now
   return out;
 }
 
+const keyOrder = (x: SuggestionKey, y: SuggestionKey) => x.categoryId - y.categoryId || x.at - y.at || x.threadId - y.threadId;
+
+/** Plan 323: the pending suggestions in the re-check's order, a page after `after`. */
+export function suggestionKeys(c: Ctx, o: { categoryId?: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
+  const decisions = T(c, "cls_decisions");
+  const pool = o.categoryId !== undefined ? decisions.by("fk_category_id", o.categoryId) : decisions.by("kind", "suggest");
+  const after = o.after;
+  return pool
+    .filter((d) => d.kind === "suggest" && d.outcome === null)
+    .map((d): SuggestionKey => ({ categoryId: d.category_id, at: d.at, threadId: d.thread_id }))
+    .filter((k) => !after || keyOrder(k, after) > 0)
+    .sort(keyOrder)
+    .slice(0, o.limit);
+}
+
+/** Plan 323: as SQLite's (`recheckSuggestions` in packages/db). */
+export function recheckSuggestions(
+  c: Ctx,
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
+): { withdrawn: number[] } {
+  const withdrawn = new Set<number>();
+  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [] };
+  c.db.tx(() => {
+    const decisions = T(c, "cls_decisions");
+    const live = req.pairs.flatMap((pair) => {
+      const row = decisions.get(pair.threadId, pair.categoryId);
+      return row && row.kind === "suggest" && row.outcome === null ? [{ ...pair, row, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
+    });
+    if (live.length === 0) return;
+    const features = threadFeatures(c, live.map((p) => p.threadId));
+    const policies = policyContext(c);
+    const senders = new Map<string, { rem: number; pos: number }>();
+    for (const pair of live) {
+      const set = features.get(pair.threadId);
+      if (!set) continue;
+      const withdraw = () => {
+        decisions.deleteRow(pair.row);
+        withdrawn.add(pair.threadId);
+      };
+      const vetoes = vetoesFor(c, pair.threadId, set.features.sender, [pair.categoryId], req.now, senders);
+      if (pair.ai) {
+        const v = vetoes.get(pair.categoryId)!;
+        if (v.hard || senderVetoed(v)) withdraw();
+        continue;
+      }
+      const scores = req.model.score(set.encoded, [pair.categoryId]);
+      const d = decide({
+        mode: req.mode,
+        // a re-check never files: at most it keeps asking
+        autoEligible: false,
+        scores,
+        categories: policies,
+        vetoes,
+        lookAlike: req.model.lookAlike(set.encoded),
+        senderSupport: req.model.senderSupport(set.encoded),
+      }).find((x) => x.categoryId === pair.categoryId);
+      if (!d || d.decision === "none") {
+        withdraw();
+        continue;
+      }
+      const reasons = explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender);
+      decisions.update(pair.row, { p: d.p, explain_json: JSON.stringify(reasons) });
+    }
+  });
+  return { withdrawn: [...withdrawn] };
+}
+
 function withdrawSuggestions(c: Ctx, threadId: number, keep: readonly number[]): void {
   const decisions = T(c, "cls_decisions");
   for (const d of decisions.by("fk_thread_id", threadId)) if (d.kind === "suggest" && d.outcome === null && !keep.includes(d.category_id)) decisions.deleteRow(d);
@@ -841,7 +914,7 @@ function decideThreads(c: Ctx, roots: Map<number, RootMessage>, req: { now: numb
       continue;
     }
     policies ??= policyContext(c);
-    removals ??= recentRemovals(c, req.now);
+    removals ??= recentNegatives(c, req.now);
     kept ??= keptSenderKeys(c);
     const vetoes = new Map<number, Vetoes>();
     for (const categoryId of likely) {
