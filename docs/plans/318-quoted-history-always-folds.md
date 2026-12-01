@@ -72,3 +72,21 @@ Eight findings, all fixed, each with a regression test that fails without it:
 8. **The cheap pre-check missed `From&nbsp;:`**, which the DOM rule accepts (so print and copy would fold what the reader showed). It accepts `&nbsp;` before the colon.
 
 The mailbox comparison after these: the same 32 gained, none lost; 0.02 ms more per message on average (7.0 s against 6.6 s for 19,315 messages, jsdom).
+
+## Part 2: a search no longer opens the history
+
+- **Request (verbatim):** "the thread in the screenshot folded because i did it manually, it was open"
+
+So the newest message's history had started open. With the toggle there and nothing clicked, only one thing opened it: plan 158's rule that a search whose words are only in the folded history opens it. A conversation opened from a search, or from ⌘K's mail results (`openFound` sets the list's query), carries the search's words into the reader. A word that's in the quoted history but not in the reply (a name, the subject's words) opened the history of every message holding it, the newest included.
+
+**The owner's rule replaces plan 158's there:** quoted history starts folded whatever brought the reader to it. The list's search marks what's in view and leaves the history folded. The find bar (⌘F, plan 317) still opens history holding its only match: there the person is asking to find the phrase in this conversation, and a match left folded would read as "not found".
+
+`mail-body.tsx` tells them apart by the match's key (`find:` from `reader-find.ts`, `search:` from `reader-marks.ts`) in one predicate, `findsHistory`, used by both `HtmlBody` and `TextBody`. Test (`text-body-marks.test.tsx`): a search's history-only match leaves the toggle closed and nothing marked; the find bar's opens it and marks the word. It fails without the change.
+
+A conversation's collapsed message showing the search's words still expands (plan 158, `reader.tsx`).
+
+**After the Codex code review** (four points):
+
+1. **Taken.** A search expanded the first collapsed message *holding* its words. One holding them only in its history now opened with nothing marked, while a later message with the words in its reply stayed collapsed. For a search, `firstHolding` reads what the reader shows (`shown`: the body without its history, by the same `withoutTrailingQuote` / `splitTextQuote`). The find bar still reads it all, since it opens the history itself. Test in `reader-marks.test.ts`; it fails without the fix. `search.spec.ts` and `reader-find.spec.ts` pass.
+2. **Not taken** (plan 317's own, not changed here): the find bar's check of whether the reply already holds the phrase can join text the marker keeps apart (two `<address>` blocks, or prose and a link in plain text), which leaves the history folded. Noted for plan 317.
+3. **Not taken:** with every match of a search in folded history, ⌘G has no mark to step to and isn't consumed. That's unchanged from any search with no visible match.

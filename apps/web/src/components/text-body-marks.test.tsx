@@ -28,3 +28,17 @@ it("a 500,000-character body repeating the words, links among them: a few hundre
   expect(host.textContent).toBe(text);
   await act(async () => root.unmount());
 });
+
+it("history starts folded under a search whose words are only there; the find bar's match opens it (plan 318)", async () => {
+  const text = "Listo, firmado.\n\nOn Monday, Ana wrote:\n> ¿Firmas el zzcontrato hoy?";
+  const search = needlesMatch(rowMatchOf("zzcontrato")!.body)!;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<TextBody text={text} marks={search} />));
+  expect(host.querySelector('[data-testid="quote-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+  expect(host.textContent).not.toContain("zzcontrato");
+  await act(async () => root.render(<TextBody text={text} marks={{ key: "find:zzcontrato", parts: search.parts }} />));
+  expect(host.querySelector('[data-testid="quote-toggle"]')?.getAttribute("aria-expanded")).toBe("true");
+  expect(host.querySelector("mark[data-reader-match]")?.textContent).toBe("zzcontrato");
+  await act(async () => root.unmount());
+});

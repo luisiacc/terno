@@ -48,6 +48,18 @@ describe("plan 158: a search's marks in a loaded mail", () => {
     const blocks = m("<div>Hola</div><div>cafe pendiente</div>", null);
     expect(firstHolding([blocks], cafe)).toBe(blocks);
   });
+
+  it("plan 318: for a search, a message holding the words only in its quoted history is passed over", () => {
+    const cafe = needlesMatch(rowMatchOf("cafe")!.body)!;
+    const m = (bodyHtml: string | null, bodyText: string | null) => ({ bodyHtml, bodyText });
+    const quoted = m('<div>Listo.</div><div>On Monday, Ana wrote:</div><blockquote type="cite">¿Un cafe?</blockquote>', null);
+    const quotedText = m(null, "Listo.\n\nOn Monday, Ana wrote:\n> ¿Un cafe?");
+    const said = m("<p>El cafe, el lunes.</p>", null);
+    expect(firstHolding([quoted, quotedText, said], cafe, true)).toBe(said);
+    expect(firstHolding([quoted, quotedText], cafe, true)).toBeUndefined();
+    // the find bar reads it all: it opens the history itself
+    expect(firstHolding([quoted, said], cafe)).toBe(quoted);
+  });
 });
 
 describe("plan 317: a find's phrase in a loaded mail", () => {

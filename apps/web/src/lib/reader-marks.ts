@@ -2,6 +2,8 @@ import { matchParts, rowMatchOf, type MatchNeedle, type MatchPart, type MessageD
 import { create } from "zustand";
 import { searchOfKey, useList } from "~/state/list";
 import { topCover } from "./reader-scroll";
+import { splitTextQuote } from "./quote";
+import { withoutTrailingQuote } from "./quote-html";
 
 /**
  * Plan 158: a search's words in the open conversation. Marked where the mail is drawn (React's marks in a plain-text body,
@@ -208,12 +210,17 @@ function textOfHtml(html: string): string {
 export const htmlHolds = (html: string, match: BodyMatch): boolean => match.parts(textOfHtml(html)) !== null;
 export const textHolds = (text: string, match: BodyMatch): boolean => match.parts(text.slice(0, MAX_CHARS)) !== null;
 
-/** The first of these messages whose body holds a match (it opens if it was folded): read in order, and no more than the budget in all. */
-export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText">>(messages: readonly M[], match: BodyMatch): M | undefined {
+/**
+ * The first of these messages whose body holds a match (it opens if it was folded): read in order, and no more than the
+ * budget in all. `shown`: only what the reader shows of it, its quoted history left out (plan 318: a search never opens
+ * the history, so a message holding the words only there would open with nothing marked).
+ */
+export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText">>(messages: readonly M[], match: BodyMatch, shown = false): M | undefined {
   let left = MAX_CHARS;
   for (const m of messages) {
-    const body = m.bodyHtml ?? m.bodyText;
-    if (body === null || left <= 0) continue;
+    const whole = m.bodyHtml ?? m.bodyText;
+    if (whole === null || left <= 0) continue;
+    const body = !shown ? whole : m.bodyHtml ? (withoutTrailingQuote(m.bodyHtml) ?? m.bodyHtml) : splitTextQuote(whole).main;
     const read = body.slice(0, left);
     left -= read.length;
     if (m.bodyHtml ? htmlHolds(read, match) : textHolds(read, match)) return m;

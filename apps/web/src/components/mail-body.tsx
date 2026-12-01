@@ -194,9 +194,10 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const [quoteShown, setQuoteShown] = useState(false);
   const main = useMemo(() => (section ? null : withoutTrailingQuote(clean)), [clean, section]);
   const folded = main !== null && !quoteShown;
-  // plan 158: the only match is in the folded history: it opens, or the search would seem wrong
+  // plan 317: the find bar's only match is in the folded history: it opens, or the find would seem wrong (a search's never
+  // does, plan 318: history starts folded, whatever brought the reader here)
   useEffect(() => {
-    if (marks && folded && !htmlHolds(main, marks) && htmlHolds(clean, marks)) setQuoteShown(true);
+    if (findsHistory(marks) && folded && !htmlHolds(main, marks) && htmlHolds(clean, marks)) setQuoteShown(true);
   }, [marks, clean]);
   // read from what the frame gets (parsed once per message, not per render)
   const remote = useMemo(() => hasRemoteContent(folded ? main : clean, WEB), [clean, main, folded]);
@@ -579,13 +580,21 @@ export function QuoteToggle({ open, onToggle, controls, testId = "quote-toggle",
 
 const URL_RE = /(https?:\/\/[^\s<>"')]+)/g;
 
+/**
+ * Plan 318: only the find bar (⌘F, its match keyed `find:` in `reader-find.ts`) opens folded history to show its match;
+ * the list's search (plan 158, keyed `search:`) marks what's in view and leaves the history folded, as everything else does.
+ */
+function findsHistory(marks: BodyMatch | null | undefined): marks is BodyMatch {
+  return Boolean(marks?.key.startsWith("find:"));
+}
+
 /** Plain-text body: trailing quoted history folded, links clickable. */
 export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null }) {
   const [showQuoted, setShowQuoted] = useState(false);
   const { main, quoted } = splitTextQuote(text);
-  // the only match is in the folded history: it opens
+  // the find bar's only match is in the folded history: it opens (a search's never does, plan 318)
   useEffect(() => {
-    if (marks && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
+    if (findsHistory(marks) && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
   }, [marks, text]);
   // (and when they go: the find bar's phrase emptied takes them away)
   const hadMarks = useRef(false);

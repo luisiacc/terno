@@ -581,7 +581,7 @@ function useFold(messages: MessageDetail[]) {
   }, [summaryReveal, messages]);
   const isOpen = (m: MessageDetail) => own.toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
   const allOpen = messages.every(isOpen);
-  // plan 158: opened from a search, the first message holding its words opens, wherever it's folded; plan 317: a find's
+  // plan 158: opened from a search, the first message showing its words opens, wherever it's folded; plan 317: a find's
   // phrase only when no open message holds it (typing "e" never unfolds the conversation)
   const marks = useBodyMatch();
   const finding = useFinding();
@@ -590,7 +590,8 @@ function useFold(messages: MessageDetail[]) {
   useEffect(() => {
     if (!marks || (!finding && unfolded.current === marks.key)) return;
     if (!finding) unfolded.current = marks.key;
-    const first = firstHolding(messages, marks);
+    // (a search's words only in a message's quoted history don't open it: the history stays folded, plan 318)
+    const first = firstHolding(messages, marks, !finding);
     if (!first || isOpen(first)) return;
     if (finding && firstHolding(messages.filter(isOpen), marks)) return;
     setState((s) => ({ toggled: new Map(s.toggled).set(first.id, true), revealed: new Set([...s.revealed, first.id]) }));
