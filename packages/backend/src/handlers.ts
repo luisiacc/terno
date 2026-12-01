@@ -1026,7 +1026,8 @@ export function createHandlers(b: Backend): Handlers {
       return model ? store.categorize.predict(threadId, model, await readAutoCategorize(store), b.now()) : [];
     },
     "categorize.suggestions": async ({ categoryId, limit }) => {
-      const pending = await store.categorize.pendingSuggestions({ categoryId, limit });
+      // plan 323: To sort is an all-accounts list: an account out of that Inbox stays out of it
+      const pending = await store.categorize.pendingSuggestions({ categoryId, limit, inAllInbox: true });
       const summaries = new Map((await store.threads.summaries([...new Set(pending.map((s) => s.threadId))])).map((t) => [t.id, t]));
       return {
         items: pending.flatMap((s) => {

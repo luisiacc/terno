@@ -922,7 +922,8 @@ export interface MailStore {
     /** the scope's threads, fixed once (filing changes the scope's own "not yet filed" predicate) */
     resolveScope(categoryId: number, scope: CategorizeScope, now: number, limit?: number): Promise<number[]>;
     predict(threadId: number, model: CategorizerModel, mode: AutoCategorize, now: number): Promise<Prediction[]>;
-    pendingSuggestions(o: { categoryId?: number; threadId?: number; limit: number }): Promise<PendingSuggestion[]>;
+    /** inAllInbox (plan 323): only threads of accounts in the all-accounts Inbox (To sort's list); its counts always are */
+    pendingSuggestions(o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean }): Promise<PendingSuggestion[]>;
     reject(threadId: number, categoryId: number, now: number): Promise<ModelDelta[]>;
     stats(): Promise<CategoryModelStats[]>;
     // model upkeep

@@ -1,3 +1,4 @@
+import { CategorizerModel } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import type { MailStore } from "../mail-store";
 import { ingest, msg, threadOf, withAccounts } from "./fixtures";
@@ -115,6 +116,28 @@ export function defineAccountOutOfInboxConformance(fresh: () => Promise<MailStor
       expect(counts.inboxWaiting).toBe(1);
       expect(counts.inboxWaitingByAccount?.[b!]).toBe(1);
       expect(await ids(store, { view: "inbox", accountId: b!, filter: "waiting", now: NOW, limit: 10 })).toHaveLength(1);
+    });
+
+    it("plan 323: To sort's list and its numbers leave its suggestions out; the thread's own still offers them", async () => {
+      const { store, b, a1, b1, b3 } = await setup();
+      const cat = (await store.categories.create("Receipts", "emerald")).id;
+      const model = new CategorizerModel({ decayRef: NOW });
+      for (const threadId of [a1, b1, b3]) await store.categorize.recordAiSuggestion({ threadId, categoryId: cat, p: 0.9, explain: [], sender: "x@corp.io", encoded: new Uint32Array(), model, now: NOW });
+      const listed = async () => (await store.categorize.pendingSuggestions({ categoryId: cat, limit: 10, inAllInbox: true })).map((p) => p.threadId);
+      const numbers = async () => [(await store.threads.counts(NOW)).categorySuggestions[cat], (await store.categorize.stats()).find((s) => s.categoryId === cat)?.pendingSuggestions];
+      expect(await listed()).toEqual([b3, b1, a1]);
+      expect(await numbers()).toEqual([3, 3]);
+
+      await store.accounts.update(b, { unified: false });
+      expect(await listed()).toEqual([a1]);
+      expect(await numbers()).toEqual([1, 1]);
+      // not asked for the all-accounts Inbox, and the thread's own (the reader's chip): still there
+      expect((await store.categorize.pendingSuggestions({ categoryId: cat, limit: 10 })).map((p) => p.threadId)).toEqual([b3, b1, a1]);
+      expect((await store.categorize.pendingSuggestions({ threadId: b1, limit: 5 })).map((p) => p.categoryId)).toEqual([cat]);
+
+      await store.accounts.update(b, { unified: true });
+      expect(await listed()).toEqual([b3, b1, a1]);
+      expect(await numbers()).toEqual([3, 3]);
     });
 
     it("its arrivals are still Inbox mail (its own Inbox has them: notifications go on)", async () => {

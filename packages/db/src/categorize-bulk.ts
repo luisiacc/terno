@@ -21,7 +21,8 @@ import { ownAddresses, threadFeatures, vetoesFor } from "./categorize";
 import { pendingSuggestionCounts } from "./queries";
 import { searchThreadIds } from "./search";
 import type { PendingSuggestion } from "@terno/store";
-import type { Db, Param } from "./sqlite";
+import { placeholders, type Db, type Param } from "./sqlite";
+import { inboxHiding } from "./inbox-hiding";
 
 export type { PendingSuggestion } from "@terno/store";
 export { COUNT_CAP } from "@terno/core";
@@ -202,10 +203,18 @@ function valveStats(db: Db): Map<number, { kept: number; reverted: number }> {
 }
 
 
-/** Suggestions waiting for an answer (threads still outside the category, not in trash or spam). */
-export function pendingSuggestions(db: Db, options: { categoryId?: number; threadId?: number; limit: number }): PendingSuggestion[] {
+/**
+ * Suggestions waiting for an answer (threads still outside the category, not in trash or spam). `inAllInbox` (plan 323):
+ * only threads of accounts in the all-accounts Inbox, as To sort lists them.
+ */
+export function pendingSuggestions(db: Db, options: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean }): PendingSuggestion[] {
   const where = ["d.kind = 'suggest'", "d.outcome IS NULL", "t.in_trash = 0", "t.in_spam = 0"];
   const params: Param[] = [];
+  const off = options.inAllInbox ? inboxHiding(db).accountsOff : [];
+  if (off.length) {
+    where.push(`t.account_id NOT IN (${placeholders(off.length)})`);
+    params.push(...off);
+  }
   if (options.categoryId !== undefined) {
     where.push("d.category_id = ?");
     params.push(options.categoryId);

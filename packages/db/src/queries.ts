@@ -440,7 +440,7 @@ export function getCounts(db: Db, now: number): Counts {
     categoryTotal[r.category_id] = r.total;
     categoryUnread[r.category_id] = r.unread;
   }
-  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db), ...waitingCounts(db, now, hiding), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
+  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db, hiding.accountsOff), ...waitingCounts(db, now, hiding), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
 }
 
 /**
@@ -508,14 +508,19 @@ export function waitingCounts(db: Db, now: number, hiding = inboxHiding(db)): Pi
   return { inboxWaiting: total, inboxWaitingByAccount: byAccount };
 }
 
-/** Suggestions waiting for an answer, per category ("Revisar (N)"). */
-export function pendingSuggestionCounts(db: Db): Record<number, number> {
+/**
+ * Suggestions waiting for an answer, per category (To sort's number). Plan 323: To sort is an all-accounts list, so the
+ * accounts out of the all-accounts Inbox (`accountsOff`, plan 238) aren't counted.
+ */
+export function pendingSuggestionCounts(db: Db, accountsOff: readonly number[] = inboxHiding(db).accountsOff): Record<number, number> {
   const out: Record<number, number> = {};
+  const off = accountsOff.length ? ` AND t.account_id NOT IN (${placeholders(accountsOff.length)})` : "";
   for (const r of db.all<{ category_id: number; n: number }>(
     `SELECT d.category_id, count(*) AS n FROM cls_decisions d INDEXED BY cls_decisions_pending JOIN threads t ON t.id = d.thread_id
-     WHERE d.kind = 'suggest' AND d.outcome IS NULL AND t.in_trash = 0 AND t.in_spam = 0
+     WHERE d.kind = 'suggest' AND d.outcome IS NULL AND t.in_trash = 0 AND t.in_spam = 0${off}
        AND NOT EXISTS (SELECT 1 FROM thread_categories tc WHERE tc.thread_id = d.thread_id AND tc.category_id = d.category_id)
      GROUP BY d.category_id`,
+    ...accountsOff,
   )) {
     out[r.category_id] = r.n;
   }

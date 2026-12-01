@@ -1512,17 +1512,18 @@ export function getThread(c: Ctx, threadId: number): ThreadDetail | null {
   };
 }
 
-export function pendingSuggestionCounts(c: Ctx): Record<number, number> {
-  const out: Record<number, number> = {};
+/** To sort's number per category; plan 323: not the threads of accounts out of the all-accounts Inbox (plan 238). */
+export function pendingSuggestionCounts(c: Ctx, out = accountsOutOfInbox(c.db)): Record<number, number> {
+  const counts: Record<number, number> = {};
   const threads = T(c, "threads");
   const memberships = T(c, "thread_categories");
   for (const d of T(c, "cls_decisions").by("kind", "suggest")) {
     if (d.outcome !== null) continue;
     const t = threads.get(d.thread_id);
-    if (!t || t.in_trash || t.in_spam || memberships.has(d.thread_id, d.category_id)) continue;
-    out[d.category_id] = (out[d.category_id] ?? 0) + 1;
+    if (!t || t.in_trash || t.in_spam || out?.has(t.account_id) || memberships.has(d.thread_id, d.category_id)) continue;
+    counts[d.category_id] = (counts[d.category_id] ?? 0) + 1;
   }
-  return out;
+  return counts;
 }
 
 export function getCounts(c: Ctx, now: number): Counts {
@@ -1559,7 +1560,7 @@ export function getCounts(c: Ctx, now: number): Counts {
     categoryTotal[tc.category_id] = (categoryTotal[tc.category_id] ?? 0) + 1;
     categoryUnread[tc.category_id] = (categoryUnread[tc.category_id] ?? 0) + (t.unread_count > 0 ? 1 : 0);
   }
-  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c), ...waitingCounts(c, now), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
+  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out), ...waitingCounts(c, now), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
 }
 
 /** Inbox threads waiting for your reply (plan 17): the waiting order from the top to the cutoff; unknown while facts are pending. */

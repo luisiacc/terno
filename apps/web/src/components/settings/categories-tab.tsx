@@ -47,13 +47,14 @@ async function move(id: number, by: -1 | 1) {
   await reorderCategories(ids);
 }
 
-function statsLine(s: CategoryModelStats | undefined): React.ReactNode {
+/** `toSort`: the sidebar's live number (plan 323: the stats call is a snapshot, an account's switch moves the number) */
+function statsLine(s: CategoryModelStats | undefined, toSort: number): React.ReactNode {
   if (!s) return "…";
   return (
     <>
       {t("settings.categories.examples", { count: s.examples })}
       {s.autoPrecision !== null && ` · ${t("settings.categories.precision", { percent: Math.round(s.autoPrecision * 100), total: s.kept + s.reverted })}`}
-      {s.pendingSuggestions ? ` · ${t("settings.categories.toReview", { n: s.pendingSuggestions })}` : ""}
+      {toSort ? ` · ${t("settings.categories.toReview", { n: toSort })}` : ""}
       {s.paused && <span className="font-medium text-destructive-ink"> · {t("settings.categories.paused")}</span>}
     </>
   );
@@ -61,6 +62,7 @@ function statsLine(s: CategoryModelStats | undefined): React.ReactNode {
 
 function CategoryItem({ category, stats, index, count, autoMode, defaultOpen }: { category: Category; stats: CategoryModelStats | undefined; index: number; count: number; autoMode: boolean; /** plan 246: open when Settings was left */ defaultOpen: boolean }) {
   const [deleting, setDeleting] = useState(false);
+  const toSort = useApp((s) => s.counts.categorySuggestions[category.id] ?? 0);
   const name = category.name;
   return (
     <Collapsible defaultOpen={defaultOpen} data-testid={`category-stats-${category.id}`} data-category-id={category.id} data-setting-scope={`category:${category.id}`}>
@@ -72,7 +74,7 @@ function CategoryItem({ category, stats, index, count, autoMode, defaultOpen }: 
               {category.name}
             </span>
             <span className="block truncate text-xs text-muted-foreground">
-              {statsLine(stats)}
+              {statsLine(stats, toSort)}
               {!category.showInInbox && ` · ${t("category.hiddenFromInboxBadge")}`}
             </span>
           </span>
