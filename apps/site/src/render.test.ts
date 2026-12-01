@@ -254,9 +254,10 @@ describe("Terno Pro (plan 97)", () => {
       expect(page.querySelector('header a[href="#pro"]')?.textContent, route.path).toBe(copy.nav.pro);
       const title = page.getElementById(pro.getAttribute("aria-labelledby")!)!;
       expect(title.tagName).toBe("H2");
-      expect(title.textContent).toBe(copy.pro.title);
-      // the owner (2026-11-30): no label above the title ("they look very AI"): the title is the section's first text
-      expect(pro.textContent!.startsWith(copy.pro.title), route.path).toBe(true);
+      // the owner: no label above the title ("they look very AI", 2026-11-30) and no header of Pro's own ("it just
+      // says nothing", 2026-12-01): “What matters” opens the section, its title the section's first text
+      expect(title.textContent).toBe(copy.whatMatters.title);
+      expect(pro.textContent!.startsWith(copy.whatMatters.title), route.path).toBe(true);
       // Midnight leaves the price to Pricing: the own-key note closes the section with the way there, and only one
       // paragraph sits under the title (the owner: two in a row "looks weird")
       if (route.design === "midnight") {
@@ -288,8 +289,8 @@ describe("Terno Pro (plan 97)", () => {
 
   it("is in Spanish on /es/, and the honesty fixes are in both languages", () => {
     const es = doc("/es/");
-    expect(es.querySelector("#pro h2")?.textContent).toBe("Que nada se te escape.");
-    expect(es.querySelector("#pro")!.textContent).not.toContain(COPY.en.pro.body);
+    expect(es.querySelector("#pro h2")?.textContent).toBe(COPY.es.whatMatters.title);
+    expect(es.querySelector("#pro")!.textContent).not.toContain(COPY.en.whatMatters.body);
     expect(COPY.en.stats[1]!.label).toBe("Terno servers storing your mail");
     expect(COPY.en.features.local.body).toContain("syncs between your computer and your mail servers");
     expect(COPY.es.stats[1]!.label).toBe("servidores de Terno que guardan tu correo");
@@ -345,24 +346,24 @@ describe("“What matters” (plan 224)", () => {
       const pro = page.querySelector("section#pro")!;
       const wm = pro.querySelector("#what-matters")!;
       expect(wm, route.path).not.toBeNull();
-      // under Pro's own title (h2), its title an h3 and its benefits h4s, so the outline reads Pro › What matters › each
+      // it opens Pro: its title is the section's (h2) and its benefits h3s, so the outline reads What matters › each
       const proTitle = page.getElementById(pro.getAttribute("aria-labelledby")!)!;
       expect(proTitle.tagName).toBe("H2");
-      expect(proTitle.compareDocumentPosition(wm) & 4, route.path).toBe(4);
+      expect(wm.contains(proTitle), route.path).toBe(true);
       // before the drafted reply's title and picture
       const reply = [...pro.querySelectorAll("h3")].find((h) => h.textContent === copy.pro.reply.title)!;
       expect(wm.compareDocumentPosition(reply) & 4, route.path).toBe(4);
       expect(wm.compareDocumentPosition(pro.querySelector('img[src^="/shots/ai-reply-"]')!) & 4, route.path).toBe(4);
-      expect(wm.querySelector("h3")?.textContent, route.path).toBe(copy.whatMatters.title);
+      expect(proTitle.textContent, route.path).toBe(copy.whatMatters.title);
       expect(wm.textContent, route.path).toContain(copy.whatMatters.name);
       const imgs = [...wm.querySelectorAll('img[src^="/shots/ai-what-matters-"]')];
       expect(imgs.map((i) => i.getAttribute("data-mode")), route.path).toEqual(["light", "dark"]);
       for (const img of imgs) expect(img.getAttribute("alt")).toBe(copy.alt["ai-what-matters"]);
       // each benefit, its line right under its title
       const benefits = Object.values(copy.whatMatters.benefits);
-      const h4s = [...wm.querySelectorAll("h4")];
-      expect(h4s.map((h) => h.textContent), route.path).toEqual(benefits.map((b) => b.title));
-      for (const [i, h4] of h4s.entries()) expect(h4.nextElementSibling?.textContent, `${route.path} ${i}`).toBe(benefits[i]!.body);
+      const h3s = [...wm.querySelectorAll("h3")];
+      expect(h3s.map((h) => h.textContent), route.path).toEqual(benefits.map((b) => b.title));
+      for (const [i, h3] of h3s.entries()) expect(h3.nextElementSibling?.textContent, `${route.path} ${i}`).toBe(benefits[i]!.body);
       for (const text of [copy.whatMatters.body, copy.whatMatters.done, copy.whatMatters.foot]) expect(wm.textContent, route.path).toContain(text);
       // its section lives in Pro only; the hero names it in one link, above the title (the owner, 2026-11-23), and the header doesn't
       expect(page.querySelectorAll('img[src^="/shots/ai-what-matters-"]'), route.path).toHaveLength(2);

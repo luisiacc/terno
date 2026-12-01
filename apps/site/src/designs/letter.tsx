@@ -96,9 +96,9 @@ function ProFeature({ f, children }: { f: SiteCopy["pro"]["reply"] | SiteCopy["p
 }
 
 /**
- * Terno Pro (plan 97), after the features: a new part of the letter with a "Coming soon" chip and the planned
- * price, “What matters” (plan 224), the drafted reply as a wide figure, Ask and Follow-ups in the column, People as
- * a wide figure (plan 288), the digest and summaries, each smaller picture peeking up into a quiet stage, then what AI sends and the own-key note. Violet marks the name, nothing louder.
+ * Terno Pro (plan 97), after the features: a new part of the letter that opens on “What matters” (plan 224), whose
+ * title is the section's (the owner, 2026-12-01: no header of Pro's own), the drafted reply as a wide figure, Ask and Follow-ups in the column, People as
+ * a wide figure (plan 288), the digest and summaries, each smaller picture peeking up into a quiet stage, then what AI sends, the price and the own-key note. Violet marks the name, nothing louder.
  */
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
@@ -134,16 +134,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
   );
   return (
     <section id="pro" aria-labelledby="pro-title" className="letter-sub mt-28 scroll-mt-20 sm:mt-36">
-      <h2 id="pro-title" className="text-[2.25rem] leading-[1.06] font-semibold tracking-[-0.03em] text-balance sm:text-[3rem]">
-        {p.title}
-      </h2>
-      <p className="letter-prose letter-lead mt-6">{p.body}</p>
-      <p className="mt-4 text-[14px] text-(--l-muted)">{p.price}</p>
-      <p className="mt-1 text-[14px] text-(--l-muted)" data-testid="pro-guarantee">
-        <Rich text={p.guarantee} />
-      </p>
-
-      <WhatMatters copy={copy} />
+      <WhatMatters copy={copy} titleId="pro-title" />
 
       {reply}
       {PRO_PAIRS[0].map(small)}
@@ -151,6 +142,10 @@ function Pro({ copy }: { copy: SiteCopy }) {
       {PRO_PAIRS[1].map(small)}
 
       <p className="letter-prose mt-20 sm:mt-24">{p.privacy}</p>
+      <p className="mt-4 text-[14px] text-(--l-muted)">{p.price}</p>
+      <p className="mt-1 text-[14px] text-(--l-muted)" data-testid="pro-guarantee">
+        <Rich text={p.guarantee} />
+      </p>
       <p className="mt-4 text-[14px] leading-relaxed text-(--l-muted)">
         {p.ownKey}{" "}
         <a href={privacyAi.href} className={`whitespace-nowrap ${link}`}>
@@ -165,11 +160,13 @@ function Pro({ copy }: { copy: SiteCopy }) {
  * “What matters” (plan 224), Pro's lead: written out in the column, the feed as a wide figure, the four benefits as
  * short paragraphs, then Done and the clear day. It runs on AI, so it lives in Pro, whose notes say how.
  */
-function WhatMatters({ copy }: { copy: SiteCopy }) {
+function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
   const w = copy.whatMatters;
   return (
-    <div id={WM_ANCHOR} className="letter-sub mt-16 scroll-mt-20">
-      <h3 className="text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.022em] text-balance sm:text-[2.125rem]">{w.title}</h3>
+    <div id={WM_ANCHOR} className="letter-sub scroll-mt-20">
+      <h2 id={titleId} className="text-[2.25rem] leading-[1.06] font-semibold tracking-[-0.03em] text-balance sm:text-[3rem]">
+        {w.title}
+      </h2>
       <p className="letter-prose mt-5">{w.body}</p>
       <figure className="letter-wide mt-12">
         <Window className="letter-window site-wm-window">
@@ -181,7 +178,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
       </figure>
       {WM_BENEFITS.map((id) => (
         <div key={id} className="mt-10">
-          <h4 className="text-[1.2rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h4>
+          <h3 className="text-[1.2rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h3>
           <p className="letter-prose mt-3">{w.benefits[id].body}</p>
         </div>
       ))}

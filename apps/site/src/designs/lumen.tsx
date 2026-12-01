@@ -132,11 +132,10 @@ function Tiles({ pair, copy }: { pair: (typeof PRO_PAIRS)[number]; copy: SiteCop
 }
 
 /**
- * Terno Pro (plan 97), right after the privacy band so the promise comes first: the header with its "Coming soon"
- * chip and the planned price, “What matters” (plan 224), the drafted reply large, Ask and Follow-ups as tiles with
+ * Terno Pro (plan 97), right after the privacy band so the promise comes first: it opens on “What matters” (plan 224),
+ * whose title is the section's (the owner, 2026-12-01: no header of Pro's own), the drafted reply large, Ask and Follow-ups as tiles with
  * their pictures peeking up from the bottom, People large (plan 288), the digest and summaries as tiles, then what AI
- * sends and the own-key note. A quiet violet marks it as Pro; no
- * button, it isn't for sale yet.
+ * sends, the price and the own-key note. A quiet violet marks it as Pro.
  */
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
@@ -144,18 +143,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
   return (
     <section id="pro" aria-labelledby="pro-title" className="py-24 sm:py-32">
       <div className={wrap}>
-        <div className="mx-auto max-w-3xl text-center">
-          <h2 id="pro-title" className={h2}>
-            {p.title}
-          </h2>
-          <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>{p.body}</p>
-          <p className="mt-5 text-sm text-(--l-muted)">{p.price}</p>
-          <p className="mt-1 text-sm text-(--l-muted)" data-testid="pro-guarantee">
-            <Rich text={p.guarantee} />
-          </p>
-        </div>
-
-        <WhatMatters copy={copy} />
+        <WhatMatters copy={copy} titleId="pro-title" />
 
         <Reply copy={copy} />
         <Tiles pair={PRO_PAIRS[0]} copy={copy} />
@@ -164,6 +152,10 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
         <div className="mx-auto mt-16 max-w-2xl text-center">
           <p className="text-[1.05rem] leading-relaxed text-pretty">{p.privacy}</p>
+          <p className="mt-4 text-sm text-(--l-muted)">{p.price}</p>
+          <p className="mt-1 text-sm text-(--l-muted)" data-testid="pro-guarantee">
+            <Rich text={p.guarantee} />
+          </p>
           <p className="mt-4 text-sm leading-relaxed text-pretty text-(--l-muted)">
             {p.ownKey}{" "}
             <a href={privacyAi.href} className="lumen-link inline-flex items-center gap-0.5 whitespace-nowrap">
@@ -178,15 +170,17 @@ function Pro({ copy }: { copy: SiteCopy }) {
 }
 
 /**
- * “What matters” (plan 224), Pro's lead: centered like Pro's header, the feed large in its window, the four benefits as
+ * “What matters” (plan 224), Pro's lead and its title, the feed large in its window, the four benefits as
  * a row of tiles, then Done and the clear day. It runs on AI, so it lives in Pro, whose notes say how.
  */
-function WhatMatters({ copy }: { copy: SiteCopy }) {
+function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
   const w = copy.whatMatters;
   return (
-    <div id={WM_ANCHOR} className="mx-auto mt-16 max-w-5xl scroll-mt-6">
+    <div id={WM_ANCHOR} className="mx-auto max-w-5xl scroll-mt-6">
       <div className="mx-auto max-w-3xl text-center">
-        <h3 className={`${h3} sm:text-[1.9rem]`}>{w.title}</h3>
+        <h2 id={titleId} className={h2}>
+          {w.title}
+        </h2>
         <p className={`mx-auto mt-4 max-w-2xl ${lead}`}>{w.body}</p>
       </div>
       <Window className="lumen-window site-wm-window mt-12 rounded-xl">
@@ -197,7 +191,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
       <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {WM_BENEFITS.map((id) => (
           <li key={id} className="lumen-tile lumen-pro-tile rounded-2xl p-6">
-            <h4 className="text-[1.1rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h4>
+            <h3 className="text-[1.1rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h3>
             <p className="mt-2.5 text-[0.95rem] leading-relaxed text-pretty text-(--l-muted)">{w.benefits[id].body}</p>
           </li>
         ))}
