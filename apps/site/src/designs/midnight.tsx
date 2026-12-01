@@ -7,7 +7,7 @@ import { FREE_POINTS, PRO_POINTS } from "../parts/pricing";
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
-import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProWideShot, proPrivacyLink } from "../parts/pro";
+import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProReplyShot, ProWideShot, proPrivacyLink } from "../parts/pro";
 import { DESIGN_SHOTS, Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR, WM_BENEFITS, WM_SHOT, WhatMattersNews } from "../parts/what-matters";
 import { Waitlist } from "../parts/waitlist";
@@ -151,13 +151,24 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 /**
  * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30): the title and one paragraph (no label above it:
  * "they look very AI"; the price is Pricing's), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
- * across it, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
+ * across it, its reading pane beside its words, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
   const privacyAi = proPrivacyLink(copy);
-  const wide = ({ id, shot }: typeof PRO_LEAD | typeof PRO_PEOPLE) => (
+  // the owner (2026-11-30): the drafted reply's picture is its reading pane, beside its words, so the draft reads at once
+  const reply = (
+    <Card key={PRO_LEAD.id} f={p[PRO_LEAD.id]} className="md:col-span-2 md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:items-center md:gap-12">
+      <div className="relative">
+        <div className="mn-glow mn-pro-glow" aria-hidden="true" />
+        <div className="relative overflow-hidden rounded-xl border border-(--mn-line) bg-(--mn-shot)">
+          <ProReplyShot copy={copy} sizes="(min-width: 1200px) 560px, (min-width: 768px) 50vw, 90vw" />
+        </div>
+      </div>
+    </Card>
+  );
+  const wide = ({ id, shot }: typeof PRO_PEOPLE) => (
     <Card key={id} f={p[id]} className="md:col-span-2">
       <div className="relative mt-2">
         <div className="mn-glow mn-pro-glow" aria-hidden="true" />
@@ -184,7 +195,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
       <WhatMatters copy={copy} />
 
       <div className="mn-grid mt-16 grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) md:grid-cols-2">
-        {wide(PRO_LEAD)}
+        {reply}
         {PRO_PAIRS[0].map(small)}
         {wide(PRO_PEOPLE)}
         {PRO_PAIRS[1].map(small)}
