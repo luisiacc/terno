@@ -308,6 +308,26 @@ function leaveComingUp(): void {
   if (shown) setApp({ selectedId: null });
 }
 
+/**
+ * Plan 324 (Codex's critique, 3): closing Earlier. The history's rows leave at once; the feed's place on one of them moves to
+ * the last row above the history, and a conversation open from one is put away, as closing Coming up does. A history line
+ * whose conversation also has a row still in the feed leaves that row as it is.
+ */
+export function leaveHistory(): void {
+  const { rows } = useToday.getState();
+  const { opened, cursor } = useFeedRow.getState();
+  const app = getApp();
+  const open = feedRow(opened);
+  const shown = open !== undefined && app.selectedId === open.threadId;
+  const place = shown ? open : feedRow(cursor);
+  const left = rows.filter((r) => r.group !== "history");
+  if (left.length !== rows.length) useToday.setState({ rows: left });
+  if (!place || place.group !== "history") return;
+  const above = left.filter((r) => r.threadId !== DIGEST_ROW_ID).at(-1);
+  useFeedRow.setState(({ moves }) => ({ opened: shown ? null : opened, cursor: above?.id ?? null, moves: moves + 1 }));
+  if (shown && !left.some((r) => r.threadId === open.threadId)) setApp({ selectedId: null });
+}
+
 /** Plan 166: an item's sender, as the list of senders that aren't newsletters keys it. */
 export const senderKey = (item: Pick<DigestItem, "fromEmail">): string => addressKey(item.fromEmail ?? "");
 

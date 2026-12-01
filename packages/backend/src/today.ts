@@ -4,6 +4,7 @@ import {
   aiFeaturesAvailable,
   BRIEF_NOTICE_THREAD,
   DEFAULT_TODAY,
+  showsFinished,
   DIGEST_CANDIDATES_MAX,
   DIGEST_KEEP_DAYS,
   DIGEST_WINDOW_MS,
@@ -923,7 +924,7 @@ export class TodayService {
     const now = this.b.now();
     const settings = await readSettings(store);
     // plan 210 (the owner): finished items hidden, no history is read at all
-    if (!(await this.available(settings)) || settings.today?.finished === false) return { items: [], next: null };
+    if (!(await this.available(settings)) || !showsFinished(settings.today)) return { items: [], next: null };
     // plan 211: every history line is an item the AI made: an account with AI or What matters off has none; plan 215, but a
     // waiting conversation's Done, What matters' own, which follows its switch alone (as its row did)
     const { gate } = this.b;
@@ -964,7 +965,7 @@ export class TodayService {
         sections.push(section);
       }
     }
-    const history = ask.history && settings.today?.finished !== false ? await this.history({ after: null, through: ask.history.through, held }) : undefined;
+    const history = ask.history && showsFinished(settings.today) ? await this.history({ after: null, through: ask.history.through, held }) : undefined;
     // plan 249 (the Codex review's revision 5): held rows the user's words now hide, so the feed lets them go
     // and a held row the words brought that isn't shown any more (its last show rule went: it's never projected to be hidden)
     const shownIds = new Set(shown.map((r) => r.id));

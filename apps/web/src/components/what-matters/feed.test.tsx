@@ -46,10 +46,10 @@ describe("plan 222: an empty, clear What matters", () => {
     // the feed's column, as the header's; one title, the horizon's words (no second, empty paragraph)
     expect(empty.className).toContain("max-w-[44rem]");
     expect(empty.querySelectorAll("p").length).toBe(2);
-    // plan 274: under the horizon, Coming up stays a quiet line (no section title, no badge)
-    const coming = empty.querySelector("[data-testid=wm-coming-up]")!;
-    expect(coming.textContent).toBe("Coming up · 1");
-    expect(coming.querySelector("[data-testid=wm-heading-count], [data-slot=badge]")).toBeNull();
+    // plan 324: under the horizon, the pills as under any feed (Codex's critique, 4: the empty branch draws them too)
+    const pills = empty.querySelector("[data-testid=wm-pills]")!;
+    expect(pills.querySelector("[data-testid=wm-earlier]")!.getAttribute("aria-expanded")).toBe("false");
+    expect(pills.querySelector("[data-testid=wm-coming-up]")!.textContent).toBe("1 coming up");
     act(() => root.unmount());
   });
 
@@ -75,15 +75,25 @@ describe("plan 222: an empty, clear What matters", () => {
   });
 });
 
-describe("the feed's headings", () => {
-  const row = (id: number, group: "today" | "waiting") => ({ id: `${group}:${id}`, threadId: id, group }) as never;
-  const headings = (rows: never[]) => drawn(rows, 0, false).flatMap((d) => (d.type === "heading" ? [`${d.kind}${d.part ? " (part)" : ""}`] : []));
+describe("plan 324: one list, no headings, the pills after the open part", () => {
+  const row = (id: number, group: string, threadId = id) => ({ id: `${group}:${id}`, threadId, group }) as never;
+  const digest = { id: "digest", threadId: 0 } as never;
+  const shape = (rows: never[], clear = false) => drawn(rows, clear).map((d) => (d.type === "item" || d.type === "digest" ? d.key : d.type));
 
-  it("no empty Today above Waiting on you: with none of Today's own, Waiting on you is a group of its own (the owner)", () => {
-    expect(headings([row(1, "waiting"), row(2, "waiting")])).toEqual(["waiting"]);
+  it("the groups' rows in their order, then the digest, then the pills, then Coming up's rows and the history", () => {
+    expect(shape([row(1, "missed"), row(2, "today"), row(3, "waiting"), row(4, "day:2026-12-03"), digest, row(5, "coming:2026-12-20"), row(6, "history")])).toEqual(["missed:1", "today:2", "waiting:3", "day:2026-12-03:4", "digest", "pills", "coming:2026-12-20:5", "history:6"]);
   });
 
-  it("under Today's own rows, Waiting on you is a part of Today", () => {
-    expect(headings([row(1, "today"), row(2, "waiting")])).toEqual(["today", "waiting (part)"]);
+  it("always one pills entry: after the rows when nothing opens below them, before the history alone, under the horizon", () => {
+    expect(shape([row(1, "today")])).toEqual(["today:1", "pills"]);
+    expect(shape([row(1, "history")])).toEqual(["pills", "history:1"]);
+    expect(shape([], true)).toEqual(["clear", "pills"]);
+    expect(drawn([row(1, "today"), row(2, "coming:2026-12-20"), row(3, "history")], false).filter((d) => d.type === "pills")).toHaveLength(1);
+  });
+
+  it("Codex's critique, 8: a held row keeps its place by the final order (a held Coming up row after the pills, a held open row before)", () => {
+    const held = (id: number, group: string) => ({ id: `${group}:${id}`, threadId: id, group, held: true }) as never;
+    expect(shape([row(1, "today"), held(2, "coming:2026-12-20"), row(3, "history")])).toEqual(["today:1", "pills", "coming:2026-12-20:2", "history:3"]);
+    expect(shape([row(1, "today"), held(2, "waiting"), row(3, "history")])).toEqual(["today:1", "waiting:2", "pills", "history:3"]);
   });
 });

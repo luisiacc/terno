@@ -4,7 +4,8 @@ import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { CalendarClock, ChevronDown } from "@terno/ui/icons";
+import { CalendarClock, Circle, CircleCheck, Clock } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
 import { useEffect } from "react";
 import { laterChoices, type TodayTask } from "~/lib/dated";
 import { presetLabel, presetWhen } from "~/lib/reminders";
@@ -13,7 +14,7 @@ import { useToday } from "~/state/today";
 
 /**
  * Plan 204, the UI experiment: a feed item's Done and Later, the row menu's own (thread-menu's `TaskItems`): the same
- * acts, the same Undo, the same presets in Later's window. Here as a dropdown on the item, so they're a Tab away.
+ * acts, the same Undo, the same presets in Later's window. Here on the item, so they're a Tab away (plan 324: icons).
  */
 
 /** Later's presets that apply now, then a moment of your own, for the task as it was when the menu opened. */
@@ -44,12 +45,41 @@ const DONE_KEY = shortcutFor("today.done") ?? "d";
 const LATER_KEY = shortcutFor("today.later") ?? "b";
 
 /**
- * The briefing item's Done (D) and Later (B), in words (after the UI panel: "I wouldn't press a button I can't read"), as
- * the reader's line has them: Done the secondary button, Later the quiet one with its presets; each tooltip says its key
- * (plan 210, iteration 1). Each is described by the item's sentence, so a screen reader hears which Done it is. Later's
- * menu is the app's (`laterMenu`): its button and b open the same one, for the task as it was then.
+ * Plan 324: a task's Done (D), its row's tile while the row is hovered, focused within or its Later menu is open: a ring
+ * that fills with its check under the pointer. Described by the item's sentence, so a screen reader hears which Done it is.
  */
-export function BriefTaskControls({ rowId, task, describedBy }: { rowId: FeedRowId; task: TodayTask; describedBy: string }) {
+export function DoneRing({ rowId, task, describedBy, className }: { rowId: FeedRowId; task: TodayTask; describedBy: string; className?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            data-testid="wm-done"
+            aria-label={t("dated.done")}
+            aria-describedby={describedBy}
+            aria-keyshortcuts={DONE_KEY}
+            className={cn("group/done rounded-full text-muted-foreground hover:bg-transparent hover:text-foreground", className)}
+            onClick={() => void actOnTodayRow(rowId, task, "done")}
+          />
+        }
+      >
+        <Circle aria-hidden className="size-5 group-hover/done:hidden" />
+        <CircleCheck aria-hidden className="hidden size-5 group-hover/done:block" />
+      </TooltipTrigger>
+      <TooltipContent>
+        {t("dated.done")} <Shortcut keys={DONE_KEY} />
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Plan 324: a task's Later (B), an icon at its row's end, with its presets: the app's Later menu (`laterMenu`), which its
+ * button and b open alike, for the task as it was then. Plan 210 (iteration 1): its tooltip says its key.
+ */
+export function LaterControl({ rowId, task, describedBy, className }: { rowId: FeedRowId; task: TodayTask; describedBy: string; className?: string }) {
   const menu = useToday((s) => (s.laterMenu?.rowId === rowId ? s.laterMenu : null));
   // an item that goes (a reload, the feed scrolled) takes its open menu with it, and the app's keys come back
   useEffect(
@@ -59,36 +89,25 @@ export function BriefTaskControls({ rowId, task, describedBy }: { rowId: FeedRow
     [rowId],
   );
   return (
-    <>
+    <DropdownMenu open={menu !== null} onOpenChange={(open) => (open ? openLater(rowId, task) : closeLater())}>
       <Tooltip>
-        <TooltipTrigger render={<Button variant="outline" size="xs" data-testid="wm-done" aria-describedby={describedBy} aria-keyshortcuts={DONE_KEY} onClick={() => void actOnTodayRow(rowId, task, "done")} />}>
-          {t("dated.done")}
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" data-testid="wm-later" aria-label={t("dated.later")} aria-describedby={describedBy} aria-keyshortcuts={LATER_KEY} className={cn("text-muted-foreground hover:text-foreground aria-expanded:text-foreground", className)} />}
+            />
+          }
+        >
+          <Clock aria-hidden />
         </TooltipTrigger>
         <TooltipContent>
-          {t("dated.done")} <Shortcut keys={DONE_KEY} />
+          {t("dated.later")} <Shortcut keys={LATER_KEY} />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenu open={menu !== null} onOpenChange={(open) => (open ? openLater(rowId, task) : closeLater())}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={<Button variant="ghost" size="xs" data-testid="wm-later" aria-describedby={describedBy} aria-keyshortcuts={LATER_KEY} className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground" />}
-              />
-            }
-          >
-            {t("dated.later")}
-            <ChevronDown data-icon="inline-end" />
-          </TooltipTrigger>
-          <TooltipContent>
-            {t("dated.later")} <Shortcut keys={LATER_KEY} />
-          </TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent align="end" sideOffset={4} className="w-max min-w-60" data-testid="wm-later-menu">
-          {/* (closing, it fades with what it showed) */}
-          <LaterItems rowId={rowId} task={menu?.task ?? task} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+      <DropdownMenuContent align="end" sideOffset={4} className="w-max min-w-60" data-testid="wm-later-menu">
+        {/* (closing, it fades with what it showed) */}
+        <LaterItems rowId={rowId} task={menu?.task ?? task} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

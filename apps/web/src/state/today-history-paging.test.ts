@@ -24,11 +24,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 const ids = () => useList.getState().items.map((t) => t.id);
+const open = { today: { finished: true } } as never;
+const closed = { today: { finished: false } } as never;
 
 beforeEach(async () => {
   rpc.call.mockReset();
   rpc.call.mockImplementation(async (method: string) => (method === "today.list" ? answer([10, 11], 11) : { items: [], next: null }));
-  setApp({ today: true, view: "all", accountId: null, query: "", selectedId: null, checked: new Set(), scope: null, dialog: null });
+  // plan 324: Earlier open (it starts closed)
+  setApp({ today: true, view: "all", accountId: null, query: "", selectedId: null, checked: new Set(), scope: null, dialog: null, settings: open });
   await reloadList();
 });
 
@@ -85,4 +88,38 @@ it("Codex code review, round 2: a page still on its way when a reload lands is d
   rpc.call.mockImplementation(async (method: string, params: { after?: unknown }) => (method === "today.history" ? { items: params.after ? [line(12)] : [], next: null } : answer([10], 10)));
   await loadMore();
   expect(ids()).toEqual([1, 10, 12]);
+});
+
+it("plan 324: open, the list asks for the history; closed, it asks for none and pages none", async () => {
+  expect(rpc.call).toHaveBeenCalledWith("today.list", expect.objectContaining({ history: expect.anything() }));
+  rpc.call.mockClear();
+  setApp({ settings: closed });
+  await vi.waitFor(() => expect(rpc.call).toHaveBeenCalledWith("today.list", expect.not.objectContaining({ history: expect.anything() })));
+  rpc.call.mockClear();
+  await loadMore();
+  expect(rpc.call).not.toHaveBeenCalledWith("today.history", expect.anything());
+});
+
+it("plan 324 (Codex's critique, 2 and 3): closing Earlier takes the history's rows away at once, drops a page on its way, and puts away a conversation open from one", async () => {
+  const { useFeedRow } = await import("~/state/today");
+  const { getApp } = await import("~/state/app");
+  // the conversation of line 11 open from its history row
+  useFeedRow.setState({ opened: "dated:11" });
+  setApp({ selectedId: 11 });
+  const late = deferred<{ items: TodayHistoryItem[]; next: null }>();
+  const noHistory = { ...answer([], null), history: undefined };
+  rpc.call.mockImplementation((method: string) => (method === "today.history" ? late.promise : Promise.resolve(noHistory)));
+  const more = loadMore();
+  setApp({ settings: closed });
+  // at once, before any answer
+  expect(ids()).toEqual([1]);
+  expect(useToday.getState().rows.map((r) => r.id)).toEqual(["waiting:1"]);
+  expect(getApp().selectedId).toBeNull();
+  expect(useFeedRow.getState()).toMatchObject({ opened: null, cursor: "waiting:1" });
+  late.resolve({ items: [line(12)], next: null });
+  await more;
+  await vi.waitFor(() => expect(useList.getState().loading).toBe(false));
+  expect(ids()).toEqual([1]);
+  expect(line12()).toBeUndefined();
+  expect(useList.getState().loadingMore).toBe(false);
 });

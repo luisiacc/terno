@@ -27,7 +27,11 @@ export interface TodaySetting {
   finished: boolean;
 }
 
-export const DEFAULT_TODAY: TodaySetting = { show: true, prepareAt: "08:00", notify: false, digest: false, finished: true };
+// (plan 324: the history starts folded under What matters' Earlier pill, so finished items are off until it's opened)
+export const DEFAULT_TODAY: TodaySetting = { show: true, prepareAt: "08:00", notify: false, digest: false, finished: false };
+
+/** Plan 324: whether What matters shows its history ("Earlier"): the one reading of the switch, its default the setting's. */
+export const showsFinished = (today: Partial<TodaySetting> | null | undefined): boolean => today?.finished ?? DEFAULT_TODAY.finished;
 
 /**
  * Who sees Today: a provider set up, or (once plan 85's Pro exists) an active entitlement. One helper, so Pro joins in one

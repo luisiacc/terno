@@ -1,4 +1,4 @@
-import { inAllInbox, separatesTabs, type ThreadSummary } from "@terno/core";
+import { inAllInbox, separatesTabs, showsFinished, type ThreadSummary } from "@terno/core";
 import { RpcError, type ThreadScope } from "@terno/core/rpc";
 import { keepInPage } from "@terno/store/list";
 import { followupsOffered } from "~/lib/ai";
@@ -12,7 +12,7 @@ import { getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, se
 import { noteRows, useActionRows } from "./action-preview";
 import { forgetReturned, publishPlacements, usePutAway } from "./put-away";
 import { foldReview, keptInFold, memberRow, patchMembers, publishReviewGroups, unfoldedIn } from "./review-groups";
-import { cursorKey, heldRows, historyCursor, historyThrough, publishHistory, todayAnswer, todayRowsLeft } from "./today";
+import { cursorKey, heldRows, historyCursor, historyThrough, leaveHistory, publishHistory, todayAnswer, todayRowsLeft, useToday } from "./today";
 import type { HistoryKey, TodayHistoryItem } from "@terno/core";
 /** plan 210: the most history lines one page asks for (the backend's bound) */
 const HISTORY_PAGE_MAX = 100;
@@ -299,7 +299,7 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
   if (s.today) {
     // plan 210: What matters has its history below, in pages by key, while finished items are shown (the owner: off, an
     // inbox-zero feeling, and no history asked for at all)
-    const finished = s.settings?.today?.finished !== false;
+    const finished = showsFinished(s.settings?.today);
     if (cursor && !finished) return { items: [], nextCursor: null };
     // plan 210 (iteration 2): the rows the feed holds where they are (the open one, the checked conversations'), by their
     // ids: holding keeps a row you're on, never adds one; the digest's isn't an item, and a history line stays the history's
@@ -895,9 +895,21 @@ const historyDepth = { moved: 0 };
 /** plan 107: a rename being followed (an object property: memory note react-compiler-module-let) */
 export const followedRename: { from: string | null; to: string | null } = { from: null, to: null };
 
-// plan 210: finished items shown or hidden: the history comes or goes where the open part stays
+// plan 210: finished items shown or hidden: the history comes or goes where the open part stays. Plan 324 (Codex's
+// critique, 2): by what's shown (`showsFinished`, its default the setting's), and closing it retires a history page still on
+// its way (it would bring the rows back) and takes the history's rows away at once, the feed's place on one of them first
 useApp.subscribe((s, prev) => {
-  if (s.today && prev.settings && s.settings && s.settings.today?.finished !== prev.settings.today?.finished) void reloadList({ keepSelection: true });
+  if (!s.today || !prev.settings || !s.settings) return;
+  const shown = showsFinished(s.settings.today);
+  if (shown === showsFinished(prev.settings.today)) return;
+  if (!shown) {
+    pageSeq++;
+    pendingMore = null;
+    leaveHistory();
+    const items = useList.getState().items.filter((t) => useToday.getState().rows.some((r) => r.threadId === t.id));
+    useList.setState({ items, index: indexOf(items), nextCursor: null, loadingMore: false });
+  }
+  void reloadList({ keepSelection: true });
 });
 
 // plan 282: the rows Put away held after its fixes go once you leave it

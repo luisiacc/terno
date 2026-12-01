@@ -26,6 +26,7 @@ export { ChevronDown } from "./iconset/generated/ChevronDown";
 export { ChevronLeft } from "./iconset/generated/ChevronLeft";
 export { ChevronRight } from "./iconset/generated/ChevronRight";
 export { ChevronUp } from "./iconset/generated/ChevronUp";
+export { Circle } from "./iconset/generated/Circle";
 export { CircleAlert } from "./iconset/generated/CircleAlert";
 export { CircleCheck } from "./iconset/generated/CircleCheck";
 export { Clock } from "./iconset/generated/Clock";

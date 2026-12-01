@@ -1,4 +1,4 @@
-import { aiCanRun, type AiErrorKind, type FirstScreen, type NotNewsletter } from "@terno/core";
+import { aiCanRun, showsFinished, type AiErrorKind, type FirstScreen, type NotNewsletter } from "@terno/core";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { getLocale, localeTag, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -96,7 +96,7 @@ function ViewGroup({ settings, update }: { settings: AppSettings; update: Settin
         </SettingsRow>
       )}
       <SettingsRow find="whatMatters.finished" label={t("today.settings.finished")} hint={t("today.settings.finishedHint")}>
-        {(a) => <Switch {...a} checked={today?.finished !== false} data-testid="today-finished" onCheckedChange={(finished) => void update({ today: { finished } })} />}
+        {(a) => <Switch {...a} checked={showsFinished(today)} data-testid="today-finished" onCheckedChange={(finished) => void update({ today: { finished } })} />}
       </SettingsRow>
     </SettingsGroup>
   );

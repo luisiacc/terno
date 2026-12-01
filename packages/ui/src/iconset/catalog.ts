@@ -37,6 +37,8 @@ export const ICONS = {
   ChevronLeft: "ArrowLeft01Icon",
   ChevronRight: "ArrowRight01Icon",
   ChevronUp: "ArrowUp01Icon",
+  // plan 324: a What matters task's Done ring, its CircleCheck under the pointer
+  Circle: "CircleIcon",
   CircleAlert: "AlertCircleIcon",
   CircleCheck: "CheckmarkCircle01Icon",
   Clock: "Clock01Icon",

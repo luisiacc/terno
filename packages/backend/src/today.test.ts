@@ -856,6 +856,8 @@ describe("plan 211: an account's switches in What matters", () => {
   /** in one account: a conversation waiting on you and your reminder (local), a bill and a promise (the AI's), and a closed bill's history line */
   async function feed() {
     const t = await setup();
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await t.client.call("settings.update", { today: { finished: true } });
     const { backend, client, account, put, clock } = t;
     await client.call("settings.update", { followups: { enabled: true } });
     const waiting = await put();
@@ -957,6 +959,8 @@ describe("plan 215: Done and Later on a conversation waiting on you", () => {
 
   it("Done: the row leaves with the Inbox's Waiting count and the badge, Earlier says it; its Undo brings it back; a second is stale", async () => {
     const t = await setup();
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await t.client.call("settings.update", { today: { finished: true } });
     const { client } = t;
     const ana = await waitingOn(t, "Ana");
     const bo = await waitingOn(t, "Bo", 120_000);
@@ -1028,6 +1032,8 @@ describe("plan 215: Done and Later on a conversation waiting on you", () => {
 
   it("plan 216: Remove takes the row off What matters only: the list and the badge drop it, the Inbox's Waiting keeps it, no thread announced; Undo", async () => {
     const t = await setup();
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await t.client.call("settings.update", { today: { finished: true } });
     const { client } = t;
     const ana = await waitingOn(t, "Ana");
     await waitingOn(t, "Bo", 120_000);
@@ -1048,5 +1054,18 @@ describe("plan 215: Done and Later on a conversation waiting on you", () => {
     await client.call("today.waitingUndo", { undoId });
     expect(rowOf(await client.call("today.list", { held: [] }), `waiting:${ana}`)?.why.reply).toEqual(reply);
     expect((await client.call("counts.get", {})).today).toBe(2);
+  });
+});
+
+describe("plan 324: Earlier starts closed", () => {
+  it("with the switch unset the history is neither read nor paged; opened, it is; closed again, it isn't", async () => {
+    const { client } = await setup();
+    const key = { at: NOW, src: 0 as const, id: 1 };
+    expect((await client.call("today.list", { held: [], history: { through: null } })).history).toBeUndefined();
+    expect(await client.call("today.history", { after: key, held: [] })).toEqual({ items: [], next: null });
+    await client.call("settings.update", { today: { finished: true } });
+    expect((await client.call("today.list", { held: [], history: { through: null } })).history).toMatchObject({ items: [] });
+    await client.call("settings.update", { today: { finished: false } });
+    expect((await client.call("today.list", { held: [], history: { through: null } })).history).toBeUndefined();
   });
 });

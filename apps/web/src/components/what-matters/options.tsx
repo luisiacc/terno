@@ -1,3 +1,4 @@
+import { showsFinished } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
@@ -16,7 +17,7 @@ import { openFound } from "../settings/find-open";
 import { MutedList } from "./muted-list";
 
 /** The finished items' switch, saved at once wherever it's changed (Settings has the same row: `whatMatters.finished`). */
-async function saveFinished(finished: boolean): Promise<void> {
+export async function saveFinished(finished: boolean): Promise<void> {
   try {
     setApp({ settings: reconcileSettings(await client.call("settings.update", { today: { finished } })) });
   } catch (error) {
@@ -48,7 +49,7 @@ function MutedSection({ fallback }: { fallback: () => HTMLElement | null }) {
  */
 export function WhatMattersOptions() {
   const [open, setOpen] = useState(false);
-  const finished = useApp((s) => s.settings?.today?.finished !== false);
+  const finished = useApp((s) => showsFinished(s.settings?.today));
   // plan 210 (iteration 1): who reads the mail for it, where its options are
   const reader = useApp((s) => datedReaderLine(s.settings?.ai));
   const labelId = useId();

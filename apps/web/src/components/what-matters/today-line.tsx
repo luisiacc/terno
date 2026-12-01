@@ -3,31 +3,37 @@ import type { TodayCounts } from "@terno/core";
 import { useToday } from "~/state/today";
 
 /**
- * Plan 210 (iteration 3, revision 8, the owner's "'Waiting on you' in Today"): the header's numbers, "1 missed · 3 to do
- * today · 5 waiting" (iteration 4: what Today counts is what's to do, your reminders with it, never its plans), disjoint,
- * so the sidebar's badge reads as the sum of what's said; a part that's nothing isn't said. Null: nothing to say.
- * Iteration 5 (revision 6, the owner): of those waiting, your broken promises needed on a day ahead, beside it ("5 waiting,
- * 1 overdue"), a part of it and never added again.
+ * Plan 324: What matters' numbers said as its lead, two sentences at most. What's due ("1 missed and 3 to do today."), in the
+ * ink; who is waiting ("5 waiting on you, 1 overdue."), quieter under it, or in the ink on its own. The same disjoint parts
+ * as plan 210's line (iteration 3: missed, to do today, waiting; iteration 5: the broken promises needed ahead beside
+ * waiting, never added again), so the sidebar's badge still reads as their sum; a part that's nothing isn't said.
  */
-export function todayCountsLine(c: TodayCounts): string | null {
-  const waiting = c.waiting > 0 ? t("today.line.waiting", { count: c.waiting }) : null;
-  const parts = [c.missed > 0 && t("today.line.missed", { count: c.missed }), c.today > 0 && t("today.line.today", { count: c.today }), waiting !== null && (c.overdue > 0 ? t("today.line.overdue", { count: c.overdue, waiting }) : waiting)].filter((p): p is string => typeof p === "string");
-  return parts.length ? parts.reduce((a, b) => t("today.line.joined", { a, b })) : null;
+export function todayLead(c: TodayCounts): { due: string | null; waiting: string | null } {
+  const missed = c.missed > 0 ? t("today.line.missed", { count: c.missed }) : null;
+  const today = c.today > 0 ? t("today.line.today", { count: c.today }) : null;
+  const due = missed && today ? t("today.lead.and", { a: missed, b: today }) : (missed ?? today);
+  const waiting = c.waiting > 0 ? t("today.lead.waiting", { count: c.waiting }) : null;
+  const said = waiting !== null && c.overdue > 0 ? t("today.line.overdue", { count: c.overdue, waiting }) : waiting;
+  return { due: due && t("today.lead.sentence", { text: due }), waiting: said && t("today.lead.sentence", { text: said }) };
 }
 
-/**
- * Plan 161: What matters' numbers in words, under its title. Pass 3: one sentence, never a second total to read against
- * the Inbox's. Plan 204: the feed holds all of it (no cap), so the sentence is the count. Plan 210: the feed's own, since
- * the feed is the only view; iteration 3: its numbers by when and who ("1 missed · 3 to do today · 5 waiting"), the
- * backend's projection's. Iteration 4 (the Codex review's revision 9): Coming up isn't said here: it's the feed's last
- * heading, its own disclosure ("Coming up · 3").
- */
+/** The lead under What matters' title (plan 324), in place of plan 210's "1 missed · 3 to do today · 5 waiting". */
 export function TodayLine() {
   const counts = useToday((s) => s.counts);
-  const said = todayCountsLine(counts);
+  const { due, waiting } = todayLead(counts);
+  if (!due && !waiting) return null;
   return (
-    <p data-testid="today-line" className="type-list-subtitle flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground tabular">
-      {said && <span data-testid="today-needs" className="text-foreground">{said}</span>}
+    <p data-testid="today-line" className="text-lg leading-snug tracking-tight text-pretty tabular">
+      {due && (
+        <span data-testid="today-due" className="block text-foreground">
+          {due}
+        </span>
+      )}
+      {waiting && (
+        <span data-testid="today-waiting" className={due ? "block text-muted-foreground" : "block text-foreground"}>
+          {waiting}
+        </span>
+      )}
     </p>
   );
 }

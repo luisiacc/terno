@@ -1,18 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { DIGEST_ROW_ID, localDay, todayBadge, type FeedRowId, type ThreadSummary, type TodayItem } from "@terno/core";
-import { formatNumber, getLocale, t } from "@terno/i18n";
-import { Badge } from "@terno/ui/components/badge";
-import { Collapsible, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { DIGEST_ROW_ID, showsFinished, todayBadge, type FeedRowId, type ThreadSummary, type TodayItem } from "@terno/core";
+import { t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
 import { Skeleton } from "@terno/ui/components/skeleton";
-import { designById, type DesignDefinition } from "@terno/ui/designs/index";
-import { Newspaper, Sun } from "@terno/ui/icons";
+import { CalendarClock, Check, ChevronDown, Newspaper, Sun } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import type { TodayTask } from "~/lib/dated";
-import { useAppearance } from "~/lib/appearance";
-import { useDesign, variant } from "~/lib/design";
+import { useDesign } from "~/lib/design";
 import { listDate } from "~/lib/format";
-import { dayHeading, weekHeading } from "~/lib/when";
 import { LIST_TITLE } from "~/lib/list-title";
 import { installScrollHairline } from "~/lib/scroll-hairline";
 import { pressRow, releaseRow } from "~/lib/select";
@@ -20,17 +16,16 @@ import { arrive, leaveCopy, reflowing } from "~/lib/flash";
 import { installFeedMoves, slotComes, slotGoes } from "~/lib/feed-moves";
 import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "~/lib/today-sentence";
 import { feedScroller, placeFeedKeys } from "~/lib/feed-focus";
-import { measureControls } from "~/lib/feed-controls";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { listLayout } from "~/lib/page";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
-import { comingBucket, digestLabel, feedRow, groupDay, groupWeek, openFeedRow, setComingUpOpen, useFeedRow, useToday, type FeedGroupKind, type FeedRow } from "~/state/today";
+import { comingBucket, digestLabel, feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday, type FeedRow } from "~/state/today";
 import { EmptyState } from "../empty-state";
 import { listScroller } from "~/lib/list-scroller";
 import { ThreadMenu } from "../thread-menu";
-import { WhatMattersOptions } from "./options";
-import { BriefTaskControls } from "./task-menus";
+import { saveFinished, WhatMattersOptions } from "./options";
+import { DoneRing, LaterControl } from "./task-menus";
 import { SenderAvatar } from "../sender-avatar";
 import { TodayLine } from "./today-line";
 import { ClearSky } from "./clear-sky";
@@ -39,83 +34,54 @@ import { ClearSky } from "./clear-sky";
 export const FEED_ROWS_ID = "wm-feed-rows";
 
 /**
- * Plan 204's briefing, which the owner made What matters' only view (plan 210): a feed drawn from Today's rows (plan 210,
- * iteration 2: a row per item, each by its own id, held rows and the digest's in their places), their conversations the
- * list's (`useList`: once each, for what acts on conversations and pages the history), so j/k, D, the right-click menu,
- * Done's Undo and a reload work on rows. The headings, one plain sentence an
- * item, when in a column of its own, the whole item opening its conversation in the reader beside it (app.tsx). Under the
- * open part and the automated section, the history ("Earlier"), newest first, paged in as the feed nears its end.
+ * Plan 204's briefing, which the owner made What matters' only view (plan 210), as plan 324's calm list: a feed drawn from
+ * Today's rows (plan 210, iteration 2: a row per item, each by its own id, held rows and the digest's in their places),
+ * their conversations the list's (`useList`: once each, for what acts on conversations and pages the history), so j/k, D,
+ * the right-click menu, Done's Undo and a reload work on rows. No headings: one list in the groups' order (Missed, Today,
+ * Waiting on you, the days ahead), one plain sentence an item led by its tile, when at its end, the whole item opening its
+ * conversation in the reader beside it (app.tsx). Under the open part and the automated row, the pills: Coming up and
+ * Earlier (the history, newest first, paged in as the feed nears its end), each opening its rows below them.
  */
 
 type Drawn =
-  | {
-      type: "heading";
-      key: string;
-      kind: FeedGroupKind;
-      /** the items under it, till the next heading */
-      count: number;
-      /** a part of the group above it: Today's Waiting on you, Coming up's buckets */
-      part?: boolean;
-    }
   | { type: "item"; key: string; row: FeedRow }
   | { type: "digest"; key: string; row: FeedRow }
-  | { type: "comingUp"; key: string }
+  /** plan 324: Coming up's and Earlier's pills, after the open part and the digest, before what they open */
+  | { type: "pills"; key: string }
   /** plan 222: nothing needs you, above what's ahead and Earlier; not an item (no keys land on it) */
   | { type: "clear"; key: string };
 
-/** Plan 210 (iteration 4): Coming up's disclosure, one per feed, its key stable whatever's under it. */
-const COMING_UP_KEY = "coming-up";
+/** Plan 324: the pills' entry, one per feed, its key stable whatever's under it. */
+const PILLS_KEY = "pills";
 
-/** A group's heading: Missed, Today, its Waiting on you, a day ahead in the when column's day words (plan 210), Ahead (iteration 5), Earlier. */
-function headingName(kind: FeedGroupKind): string {
-  const day = groupDay(kind);
-  if (day !== null) return dayHeading(localDay(day)?.getTime() ?? Date.now());
-  const week = groupWeek(kind);
-  if (week !== null) return weekHeading(localDay(week)?.getTime() ?? Date.now());
-  return t(kind === "missed" ? "today.missed" : kind === "today" ? "today.today" : kind === "waiting" ? "whatMatters.waitingOnYou" : kind === "ahead" ? "whatMatters.ahead" : "today.history");
-}
+/** Plan 324: a pill was just pressed open: once what it opens is drawn under it, a few of those rows come into view. */
+const opening = { pending: false };
 
 /**
- * The rows with a heading where each group begins (a held row keeps its group's), and the digest's. Plan 210 (iteration 4,
- * revision 9): Coming up's disclosure after the open part and the automated section, before the history, when anything is
- * coming up (`comingUp`), its buckets under it while it's open, each heading keyed by its bucket. Plan 222: a clear
- * What matters (`clear`) heads it with its horizon.
+ * The rows in order and the digest's, no headings (plan 324). The pills after the open part and the automated row, before
+ * Coming up's rows (while it's open, plan 210, iteration 4) and the history: what they open draws below them, so opening
+ * one never moves them. Always drawn (Earlier is always offered). Plan 222: a clear What matters (`clear`) heads it with
+ * its horizon.
  */
-export function drawn(rows: readonly FeedRow[], comingUp: number, clear: boolean): Drawn[] {
+export function drawn(rows: readonly FeedRow[], clear: boolean): Drawn[] {
   const out: Drawn[] = clear ? [{ type: "clear", key: "clear" }] : [];
-  let prev: FeedGroupKind | undefined;
-  let disclosed = comingUp === 0;
+  let prev: FeedRow["group"];
+  let placed = false;
   for (const row of rows) {
     if (row.threadId === DIGEST_ROW_ID) {
       out.push({ type: "digest", key: row.id, row });
       continue;
     }
+    // (a held row keeps its group, else the one above it)
     const kind = row.group ?? prev;
-    if (!disclosed && (comingBucket(kind) !== null || kind === "history")) {
-      out.push({ type: "comingUp", key: COMING_UP_KEY });
-      disclosed = true;
-    }
-    if (comingBucket(kind) !== null && kind !== prev) {
-      out.push({ type: "heading", key: `h-${kind}`, kind: kind!, count: 0, part: true });
-      prev = kind;
-      out.push({ type: "item", key: row.id, row });
-      continue;
-    }
-    // keyed by the row it stands above: a group can begin twice while the rows and their groups are on their way. Waiting
-    // on you is a part of Today (plan 210, iteration 3) under Today's own rows; with none, no empty Today heading above
-    // it (the owner, 2026-11-19), and it's a group of its own
-    if (kind && kind !== prev) out.push({ type: "heading", key: `h-${kind}-${row.id}`, kind, count: 0, part: kind === "waiting" && prev === "today" });
     prev = kind;
+    if (!placed && (comingBucket(kind) !== null || kind === "history")) {
+      out.push({ type: "pills", key: PILLS_KEY });
+      placed = true;
+    }
     out.push({ type: "item", key: row.id, row });
   }
-  if (!disclosed) out.push({ type: "comingUp", key: COMING_UP_KEY });
-  // each heading's count, said beside it (plan 214): the items under it, till the next heading or the disclosure
-  let heading: Extract<Drawn, { type: "heading" }> | null = null;
-  for (const d of out) {
-    if (d.type === "heading") heading = d;
-    else if (d.type === "item" && heading) heading.count++;
-    else if (d.type !== "item") heading = null;
-  }
+  if (!placed) out.push({ type: "pills", key: PILLS_KEY });
   return out;
 }
 
@@ -156,11 +122,14 @@ const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: Today
 /** The right-click menu is a conversation's: the digest's item has none (its row on the list has none either). */
 const menuId = (id: number): number | undefined => (id === DIGEST_ROW_ID ? undefined : id);
 
-/**
- * The column every line of the feed sits on: the same at any width, centred where the feed is wide. The rows' words start
- * 1rem into it (plan 214: room for the mark inside a row's fill), and the headings and the header's title with them.
- */
+/** The column every line of the feed sits on: the same at any width, centred where the feed is wide. */
 export const COLUMN = "mx-auto w-full max-w-[44rem] px-5";
+
+/**
+ * Plan 324: where a row's words start in the column (its padding, the tile, the gap): the title, the lead and the pills
+ * start there too, the tiles in the gutter before it.
+ */
+const TEXT_LINE = "pl-17";
 
 /** Plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one). */
 const clearOf = (s: Pick<ReturnType<typeof useToday.getState>, "answered" | "counts">): boolean => s.answered && todayBadge(s.counts) === 0;
@@ -170,11 +139,10 @@ export function WhatMattersFeed() {
   const index = useList((s) => s.index);
   const loading = useList((s) => s.loading);
   const feed = useToday((s) => s.rows);
-  const comingUp = useToday((s) => s.comingUp);
   // plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one)
   const answered = useToday((s) => s.answered);
   const clear = useToday(clearOf);
-  const rows = useMemo(() => drawn(feed, comingUp, clear), [feed, comingUp, clear]);
+  const rows = useMemo(() => drawn(feed, clear), [feed, clear]);
   /** each row's place among what's drawn, by its id */
   const placeOf = useMemo(() => new Map(rows.flatMap((r, i) => (r.type === "item" || r.type === "digest" ? [[r.key, i] as const] : []))), [rows]);
   const design = useDesign();
@@ -184,10 +152,9 @@ export function WhatMattersFeed() {
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    // (plan 274: a section title stands taller than a part's quiet subheading)
     estimateSize: (i) => {
       const r = rows[i]!;
-      return r.type === "clear" ? 210 : r.type === "comingUp" ? 58 : r.type === "heading" ? (r.part ? 42 : 60) : 68;
+      return r.type === "clear" ? 210 : r.type === "pills" ? 60 : 46;
     },
     getItemKey: (i) => rows[i]!.key,
     overscan: 6,
@@ -257,12 +224,6 @@ export function WhatMattersFeed() {
     };
   }, [virtualizer]);
 
-  // plan 210 (iteration 1, Codex's critique point 10): Done and Later's width, the language's and the design's, so the
-  // second line ends before them (`measureControls`: by the first drawn, and again when either changes)
-  const sectionRef = useRef<HTMLElement>(null);
-  const controlsKey = `${getLocale()}|${design.id}`;
-  useLayoutEffect(() => measureControls(sectionRef.current?.querySelector<HTMLElement>("[data-testid=wm-controls-buttons]") ?? null, true), [controlsKey]);
-
   // leaving What matters, the place it was left at goes with it
   useEffect(
     () => () => {
@@ -272,8 +233,18 @@ export function WhatMattersFeed() {
     [],
   );
 
+  // plan 324: what a pill opened comes up into view (the least scroll that shows its third row), never moved past by more
+  useEffect(() => {
+    if (!opening.pending) return;
+    const p = rows.findIndex((r) => r.type === "pills");
+    if (p < 0 || p === rows.length - 1) return;
+    opening.pending = false;
+    virtualizer.scrollToIndex(Math.min(p + 3, rows.length - 1), { align: "auto" });
+  }, [rows, virtualizer]);
+  useEffect(() => () => void (opening.pending = false), []);
+
   // plan 271: a change that moves the feed arms its slots before it's drawn, by the keys of what it draws
-  useEffect(() => installFeedMoves((s) => drawn(s.rows, s.comingUp, clearOf(s)).map((d) => (d.type === "heading" ? { key: d.key, same: `h-${d.kind}` } : { key: d.key }))), []);
+  useEffect(() => installFeedMoves((s) => drawn(s.rows, clearOf(s)).map((d) => ({ key: d.key }))), []);
 
   // the header's hairline once the feed is scrolled, as the list's
   useEffect(() => {
@@ -298,15 +269,18 @@ export function WhatMattersFeed() {
   const last = virtualItems.at(-1)?.index;
   const nearEnd = last !== undefined && last >= rows.length - 15;
   const historyLines = useMemo(() => feed.reduce((n, r) => n + (r.line ? 1 : 0), 0), [feed]);
+  // plan 324 (Codex's critique, 5): and when Earlier opens or a reload brings a new continuation, the window unmoved
+  const next = useList((s) => s.nextCursor);
   useEffect(() => {
     if (nearEnd) void loadMore();
-  }, [nearEnd, historyLines]);
+  }, [nearEnd, historyLines, next]);
   return (
-    <section ref={sectionRef} className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="wm-feed" data-controls-key={controlsKey}>
+    <section className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="wm-feed">
       {/* the header keeps the list's scrollbar gutter, so a wide feed's centered column is the same column above and below
           (plan 214: the list's alone was half a scrollbar to the left), as the reader's toolbar and body do */}
       <header ref={headerRef} className="drag-region scroll-hairline shrink-0 overflow-y-hidden pb-2 [scrollbar-gutter:stable]">
-        <div className={cn(COLUMN, "pl-9")}>
+        {/* (the title and the lead on the rows' text line, the tiles in the gutter before it: plan 324) */}
+        <div className={cn(COLUMN, TEXT_LINE)}>
           <div className="flex h-(--pane-bar) items-center">
             <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])} data-testid="list-title">
               {t("today.title")}
@@ -314,7 +288,8 @@ export function WhatMattersFeed() {
             {/* plan 210 (the owner): its options where it is, on the title's row */}
             <WhatMattersOptions />
           </div>
-          <div className="-mt-1.5">
+          {/* plan 324: the lead, the counts said in sentences, on the rows' text line */}
+          <div className="pt-1 pb-3">
             <TodayLine />
           </div>
         </div>
@@ -337,7 +312,7 @@ export function WhatMattersFeed() {
             // Codex code review, 1)
             <EmptyState className={COLUMN} {...(answered ? {} : { icon: <Sun className="mb-2 size-7 text-muted-foreground" aria-hidden />, title: t("today.empty") })}>
               {answered && <ClearSky />}
-              {comingUp > 0 && <ComingUpHeading empty />}
+              {answered && <FeedPills centred />}
             </EmptyState>
           ) : (
             <div aria-label={t("whatMatters.feed.label")} role="group" data-feed-rows className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -347,7 +322,7 @@ export function WhatMattersFeed() {
                   <FeedSlot key={v.key} slot={String(v.key)} index={v.index} start={v.start} measure={virtualizer.measureElement}>
                     {/* (a query container: a row lays its when column out by the feed's own width, plan 210, iteration 4) */}
                     <div className={cn(COLUMN, "@container py-px")}>
-                      {row.type === "clear" ? <div className="pt-6 pb-4"><ClearSky /></div> : row.type === "heading" ? <Heading kind={row.kind} count={row.count} part={row.part} /> : row.type === "comingUp" ? <ComingUpHeading /> : row.type === "item" ? <FeedItem row={row.row} thread={items[index.get(row.row.threadId) ?? -1]} /> : <DigestItem />}
+                      {row.type === "clear" ? <div className="pt-6 pb-4"><ClearSky /></div> : row.type === "pills" ? <FeedPills /> : row.type === "item" ? <FeedItem row={row.row} thread={items[index.get(row.row.threadId) ?? -1]} /> : <DigestItem />}
                     </div>
                   </FeedSlot>
                 );
@@ -357,57 +332,6 @@ export function WhatMattersFeed() {
         </div>
       </ThreadMenu>
     </section>
-  );
-}
-
-/**
- * A group's heading (plan 214, Ledger; plan 274: two levels, two looks). A group's own is a section title in the ink with
- * its count in a badge; a part of a group (Today's "Waiting on you", plan 210, iteration 3; Coming up's buckets, iteration
- * 4) is a quiet subheading under it, closer to what's above. Both start on the rows' text line. The count sits outside the
- * heading's own words, so its name is what a screen reader's heading list and the tests read.
- */
-function Heading({ kind, count, part }: { kind: FeedGroupKind; count: number; part?: boolean }) {
-  // a part of a group is a level under it, for a screen reader's headings too
-  const Tag = part ? "h3" : "h2";
-  const dataKind = comingBucket(kind) !== null ? "coming" : groupDay(kind) !== null ? "day" : groupWeek(kind) !== null ? "week" : kind;
-  const title = useSectionTitle();
-  return (
-    <div className={cn("ms-4 me-3 flex", part ? "items-baseline gap-1.5 pt-4 pb-1" : "items-center gap-2 pt-7 pb-1.5")}>
-      <Tag data-testid="wm-heading" data-kind={dataKind} data-day={groupDay(kind) ?? groupWeek(kind) ?? undefined} className={part ? SUBHEADING : title}>
-        {headingName(kind)}
-      </Tag>
-      {count > 0 && <HeadingCount count={count} part={part} />}
-    </div>
-  );
-}
-
-/**
- * Plan 274: a group's heading, the section's title: semibold, in the ink, a step under the page's own title (the Codex
- * code review: never above it). Where the design's header is the large display title (Lumen, Atelier) it's the scale's
- * large size; where the header is the small title (macOS, Luma, Relief, Graphite), the base size, apart by weight and ink.
- */
-const SECTION_TITLE: Record<DesignDefinition["variants"]["listHeader"], string> = {
-  display: "text-lg font-semibold tracking-tight text-foreground",
-  greeting: "text-lg font-semibold tracking-tight text-foreground",
-  title: "text-base font-semibold text-foreground",
-};
-
-/** The section title's words in the design in effect (its header's kind). */
-const useSectionTitle = (): string => variant(useAppearance((s) => designById(s.design).variants.listHeader), SECTION_TITLE);
-
-/** Plan 274: a part of a group, under its title: small, medium, the quiet ink (AA on the pane), sentence case. */
-const SUBHEADING = "text-sm font-medium text-muted-foreground";
-
-/** A heading's count (plan 214): a section title's in BoardUI's neutral badge, a part's in its own quiet words. */
-function HeadingCount({ count, part }: { count: number; part?: boolean }) {
-  return part ? (
-    <span data-testid="wm-heading-count" className="tabular text-sm text-muted-foreground">
-      {formatNumber(count)}
-    </span>
-  ) : (
-    <Badge data-testid="wm-heading-count" variant="neutral" className="tabular">
-      {formatNumber(count)}
-    </Badge>
   );
 }
 
@@ -442,36 +366,28 @@ function FeedSlot({ slot, index, start, measure, children }: { slot: string; ind
 }
 
 /**
- * Plan 210 (iteration 4, the Codex review's revision 9; the owner: "Coming up as the feed's last heading, closed, with its
- * count"): a heading among the feed's, its words the catalog's disclosure ("Coming up · 3", its chevron turning, the same
- * words open or shut), closed until opened and remembered as left on this machine. Opening it draws its buckets in place
- * under it; the header keeps missed · to do today · waiting.
+ * Plan 324: the pills under the open part, the screenshot's "Show all" and "1 later" as ours. Earlier is the history, and
+ * the same switch as the gear's and Settings' "Show finished items" (`saveFinished`), so they never disagree; N coming up is
+ * plan 210's Coming up disclosure (`setComingUpOpen`), only while something is coming up. Each says whether it's open and
+ * controls the rows; what it opens draws below them. On the rows' text line; centred under the empty feed's horizon.
  */
-function ComingUpHeading({ empty = false }: { /** under the empty feed's words, quietly, rather than among headings */ empty?: boolean }) {
+function FeedPills({ centred = false }: { centred?: boolean }) {
   const count = useToday((s) => s.comingUp);
-  const open = useToday((s) => s.comingUpOpen);
-  const title = useSectionTitle();
-  // plan 274: among the headings, a section title that is the button (its title, its count's badge, the chevron after
-  // them), so it reads apart from the quiet days it opens; its title on the rows' text line, the trigger unpadded
+  const comingOpen = useToday((s) => s.comingUpOpen);
+  const earlierOpen = useApp((s) => showsFinished(s.settings?.today));
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setComingUpOpen}
-      render={<h2 data-testid="wm-heading" data-kind="comingUp" className={empty ? "mt-2 text-sm font-normal text-muted-foreground" : "ms-4 me-3 pt-7 pb-1"} />}
-    >
-      {empty ? (
-        <CollapsibleTrigger data-testid="wm-coming-up" aria-controls={FEED_ROWS_ID} className="w-auto gap-1 text-[length:inherit] leading-[inherit] font-normal text-muted-foreground hover:text-foreground [&>[data-slot=collapsible-chevron]]:ms-0 [&>[data-slot=collapsible-chevron]]:size-3.5">
-          {t("whatMatters.comingUp", { count })}
-        </CollapsibleTrigger>
-      ) : (
-        <CollapsibleTrigger data-testid="wm-coming-up" aria-controls={FEED_ROWS_ID} className={cn("w-auto gap-2 [&>[data-slot=collapsible-chevron]]:ms-0", title)}>
-          <span data-testid="wm-coming-up-title">{t("whatMatters.comingUpTitle")}</span>
-          <Badge data-testid="wm-heading-count" variant="neutral" className="tabular">
-            {formatNumber(count)}
-          </Badge>
-        </CollapsibleTrigger>
+    <div data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-12 pt-4 pb-3")}>
+      <Button variant="outline" size="xs" data-testid="wm-earlier" aria-expanded={earlierOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={() => ((opening.pending = !earlierOpen), void saveFinished(!earlierOpen))}>
+        <ChevronDown data-icon="inline-start" aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
+        {t("today.history")}
+      </Button>
+      {count > 0 && (
+        <Button variant="outline" size="xs" data-testid="wm-coming-up" aria-expanded={comingOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={() => ((opening.pending = !comingOpen), setComingUpOpen(!comingOpen))}>
+          <CalendarClock data-icon="inline-start" aria-hidden />
+          {t("whatMatters.comingUpPill", { count })}
+        </Button>
       )}
-    </Collapsible>
+    </div>
   );
 }
 
@@ -482,10 +398,11 @@ const FeedItem = memo(function FeedItem({ row, thread }: { row: FeedRow; thread:
   const open = mine && shown;
   const cursor = useFeedRow((s) => s.cursor === row.id);
   if (!thread) return null;
-  // plan 210: a history line: its words quiet, what happened and when in the column, nothing to act on
+  // plan 210: a history line: its words quiet, what happened and when at its end, nothing to act on; plan 324: a done one
+  // checked and struck through
   if (row.line) {
     const from = thread.fromName || thread.fromEmail;
-    return <Item row={row} sentence={historySentence(row.line)} meta={from} when={historyWhen(row.line)} tone="none" task={undefined} open={open} cursor={cursor} later past face={faceOf(thread, undefined, undefined)} />;
+    return <Item row={row} sentence={historySentence(row.line)} meta={from} when={historyWhen(row.line)} tone="none" task={undefined} open={open} cursor={cursor} later past={row.line.outcome === "done" ? "done" : "closed"} face={faceOf(thread, undefined, undefined)} />;
   }
   return <OpenItem row={row} thread={thread} open={open} cursor={cursor} />;
 });
@@ -493,44 +410,34 @@ const FeedItem = memo(function FeedItem({ row, thread }: { row: FeedRow; thread:
 /** An open line: its sentence made from what the backend said of it. */
 function OpenItem({ row, thread, open, cursor }: { row: FeedRow; thread: ThreadSummary; open: boolean; cursor: boolean }) {
   const { entry, task, group } = row;
-  // plan 210: one of Coming up's, under its day while Coming up is open: quiet
+  // plan 210: one of Coming up's, while Coming up is open: quiet
   const ahead = row.ahead === true;
   const sentence = useMemo(() => (entry ? todaySentence(entry) : thread.subject || t("common.noSubject")), [entry, thread.subject]);
-  // its weight by its group (plan 210: Missed and Today's dated items strong, a day ahead quiet), its column in the list's words
+  // its weight by its group (plan 210: Missed and Today's dated items strong, a day ahead quiet), in the list's words
   const when = useMemo(() => (entry ? todayWhen(entry, Date.now(), group, ahead) : { text: listDate(thread.lastDate), tone: "none" as const }), [entry, group, ahead, thread.lastDate]);
   const sender = senderOf(thread, task, entry);
-  // the briefing's second line: who (whom a promise of yours was made to), and its related detail (a return leg); never
-  // the email's date, which read as the due day (after the UI panel): the right column says when
+  // who (whom a promise of yours was made to), said to a screen reader and in the title: the tile shows their face
   const who = task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : sender;
-  return <Item row={row} sentence={sentence} meta={task?.also ? `${who} · ${task.also}` : who} when={when.text} tone={when.tone} task={task} open={open} cursor={cursor} later={ahead} face={faceOf(thread, task, entry)} />;
+  return <Item row={row} sentence={sentence} also={task?.also} meta={who} when={when.text} tone={when.tone} task={task} open={open} cursor={cursor} later={ahead} face={faceOf(thread, task, entry)} />;
 }
-
-/**
- * While Done and Later show (hover, focus, their Later menu open), they sit at the second line's end, and
- * the line (who, then when) ends before them: `--wm-controls` wide, measured (plan 210, iteration 1: never under them).
- * When stays in sight beside them (plan 214, after the first rating: every rater wanted the date kept as you act on it);
- * they stay at the row's end, away from its middle, where a click opens it. The second line is one line either way (who
- * truncates, when doesn't wrap), so the row's height, which the virtualizer measured, never changes under the pointer or
- * the focus. The open item at rest shows none (plan 214, after the second rating: beside the reader they cut who to
- * "To Em…"): the reader beside it carries its Done, Later and the rest on its own line, and D and B act on it. So the room
- * is kept for Later's open menu only, never for the open row's own button (its `aria-expanded` is the open item's).
- */
-const ROOM = "group-hover/item:pe-(--wm-controls,7.5rem) group-has-focus-reveal/item:pe-(--wm-controls,7.5rem) group-has-[[data-testid=wm-later][aria-expanded=true]]/item:pe-(--wm-controls,7.5rem)";
 
 interface ItemProps {
   row: FeedRow;
   sentence: string;
+  /** its related detail (a return leg, what you said you'd bring), after the sentence, quieter */
+  also?: string;
+  /** who: the face's name, or whom a promise was made to; read with the sentence, never drawn */
   meta: string;
   task: TodayTask | undefined;
   /** its conversation is the one open beside the feed */
   open: boolean;
   /** Coming up's: its when quieter (its words the row's ink: plan 210, iteration 3) */
   later: boolean;
-  /** plan 210: a history line (done, removed, settled, over) */
-  past?: boolean;
+  /** plan 210: a history line, done (plan 324: checked, struck through) or closed otherwise (removed, settled, over) */
+  past?: "done" | "closed";
   /** the item a conversation was just put away from: marked quietly (the hover's fill), where j/k go on from */
   cursor?: boolean;
-  /** the second line's end: a short day, a time, "Was due Wed", or nothing */
+  /** its end: a short day, a time, "Was due Wed", or nothing */
   when: string | null;
   tone: TodayTone;
   /** the digest's way in (no conversation of its own) */
@@ -548,81 +455,84 @@ interface Face {
 }
 
 /**
- * Plan 214 (Ledger, the owner's pick of five): what's pressing reads first. Missed and today's items: the sentence in a
- * medium weight, a mark in the gutter (Mail's unread dot: red for Missed, the design's unread color for today), Missed's when
- * in the destructive ink (CONTRAST_PAIRS: on the pane and a row's hover). Everything else: the sentence in the ink, its
- * when quiet; Coming up's too (plan 210, iteration 3: no fade), the history faded (plan 244). Plan 210 (iteration 1, Codex's critique point 10): who and a quiet when are the row's preview
- * ink, held to AA on every fill a row has (CONTRAST_PAIRS' row-preview); on the open item, every word is the selection's.
+ * Plan 324: every sentence in the ink at one weight; what's pressing is said at the end. Missed's when in the destructive
+ * ink, medium (CONTRAST_PAIRS: on the pane and a row's hover); today's in the ink; the rest in the row's preview ink, held
+ * to AA on every fill a row has. On the open item, every word is the selection's (red on the selection fails AA in every
+ * palette).
  */
-const SENTENCE_INK: Record<TodayTone, string> = { missed: "font-medium text-foreground", today: "font-medium text-foreground", later: "text-foreground", none: "text-foreground" };
-const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "font-medium text-foreground", later: "text-row-preview", none: "text-row-preview" };
-const MARK: Partial<Record<TodayTone, string>> = { missed: "bg-destructive", today: "bg-unread" };
-/** when's ink on the open item: the selection's (red on the selection fails AA in every palette; Missed's mark stays red there) */
+const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "text-foreground", later: "text-row-preview", none: "text-row-preview" };
 const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
 
+/** A task's controls show on the row's hover, while one is focused (Tab, plan 54) and while Later's menu is open. */
+const SHOWN = "group-hover/item:opacity-100 group-has-focus-reveal/item:opacity-100 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-100";
+/** ...and the tile they replace goes then */
+const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
+
 /**
- * An item: one plain sentence (three lines at most, the open one whole, the rest in its title), and under it who, with
- * when at the line's end, in the list's words. The whole item opens its conversation, the list staying where it is. A
- * hairline under each (Mail's list), gone under the hovered and the open one; never two fills touching (the rows' pixel
- * apart). Done and Later, in words, on hover, on focus and on the open item, in place of when (they take no room while
- * hidden); D and the right-click menu as on the list.
+ * Plan 324: an item. A 24 px tile on its first line (the face where the design's rows have avatars; a done line's check),
+ * one plain sentence (two lines at most, the open one whole, the rest in its title), when at its end. No hairline: the fill
+ * is the shape (the hover's, the open item's, the cursor's), rounded and wider than the words, and the slots stand a pixel
+ * apart so two fills never touch (the owner). The whole item opens its conversation. A task's Done is its tile on hover
+ * or focus (a ring), Later an icon in the row's end padding, kept at rest too, so nothing moves under the pointer; D, B and
+ * the right-click menu as on the list.
  */
-function Item({ row, sentence, meta, when, tone, task, open, cursor = false, later, past = false, digest = false, face }: ItemProps) {
+function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face }: ItemProps) {
   const textId = useId();
   // the design's lists have avatars, so the feed has them too (Graphite, Relief and macOS have none: their rows are Mail's classic)
   const faces = useDesign().variants.row !== "classic";
-  const quiet = past ? "text-muted-foreground" : null;
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,
   // nothing else. The open one, as every open row, in the selection's ink and in full
-  const faded = past && !open;
-  const mark = past || later ? undefined : MARK[tone];
-  const whenTone = past ? null : later ? "later" : tone;
-  const whenInk = whenTone === null ? "text-muted-foreground group-data-open/item:text-row-selected-foreground" : cn(WHEN_INK[whenTone], WHEN_OPEN);
+  const faded = past !== undefined && !open;
+  const whenInk = past ? "text-muted-foreground group-data-open/item:text-row-selected-foreground" : cn(WHEN_INK[later ? "later" : tone], WHEN_OPEN);
+  const tile = past === "done" ? (
+    <span data-testid="wm-done-mark" className="flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      <Check className="size-3" />
+    </span>
+  ) : digest ? (
+    <span className="flex size-6 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <Newspaper className="size-3.5" />
+    </span>
+  ) : faces && face ? (
+    <SenderAvatar name={face.name} email={face.email} icon={face.icon} person={face.person} drawn className={cn("size-6 text-[length:calc(var(--spacing)*6*0.42)]", faded && "grayscale")} />
+  ) : null;
   return (
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
-    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past || undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-lg not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
-      <button type="button" data-testid="wm-item-open" title={`${sentence}\n${meta}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative flex w-full min-w-0 flex-col rounded-lg ps-4 pe-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-55">
-        {/* what's pressing, marked in the row's leading padding, inside its fill, in every state (plan 214, after the first
-            rating: it hung over the fill's edge and went on the open row); the text line stays the headings' */}
-        {mark && <span aria-hidden data-testid="wm-mark" className={cn("absolute top-[calc(0.5rem+0.75em-3px)] start-1 size-1.5 rounded-full", mark)} />}
-        {/* the claims ledger's second batch: three lines at most, the open item's whole; the whole sentence is the button's
-            title and, unclamped in the DOM, what a screen reader reads */}
-        <span id={textId} data-testid="wm-sentence" className={cn("line-clamp-3 text-base text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", quiet ?? SENTENCE_INK[later ? "later" : tone])}>
-          {sentence}
+    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
+      {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-55 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
+        {/* the tile, centred on the first line; a task's goes while its Done ring is over it */}
+        <span aria-hidden data-testid="wm-tile" className={cn("flex h-[1lh] w-6 items-center justify-center transition-opacity duration-fast", task && HIDDEN)}>
+          {tile}
         </span>
-        <span className={cn("mt-0.5 flex min-w-0 items-baseline gap-3 text-sm", task && ROOM)}>
-          <span data-testid="wm-meta" className={cn("min-w-0 flex-1 truncate group-data-open/item:text-row-selected-foreground", quiet ?? "text-row-preview")}>
-            {/* the owner (2026-11-18): who, with their face first, about the line's own height and centred on it, on the
-                headings' edge. Initials drawn, not text: the line reads, matches and copies as it did */}
-            {faces && (digest || face) && (
-              <span aria-hidden data-testid="wm-face" className={cn("me-1.5 inline-flex h-[1lh] items-center align-top", faded && "grayscale")}>
-                {digest ? (
-                  <span className="flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                    <Newspaper className="size-3" />
-                  </span>
-                ) : (
-                  face && <SenderAvatar name={face.name} email={face.email} icon={face.icon} person={face.person} drawn className="size-5 text-[length:calc(var(--spacing)*5*0.42)]" />
-                )}
-              </span>
-            )}
-            {meta}
-          </span>
-          {when && (
-            <span data-testid="wm-when" className={cn("max-w-full shrink-0 truncate tabular", whenInk)}>
+        <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-foreground", past === "done" && "line-through decoration-muted-foreground/60")}>
+          {sentence}
+          {also && <span className="text-row-preview group-data-open/item:text-row-selected-foreground"> {also}</span>}
+        </span>
+        {/* who, for a screen reader (after the sentence, before when); the tile shows them */}
+        <span className="sr-only">
+          {", "}
+          <span data-testid="wm-meta">{meta}</span>
+        </span>
+        {when && (
+          <span className="flex h-[1lh] items-center @max-md:col-start-2 @max-md:h-auto">
+            <span data-testid="wm-when" className={cn("max-w-[12rem] truncate text-sm tabular", whenInk)}>
               {when}
             </span>
-          )}
-        </span>
+          </span>
+        )}
       </button>
-      <span aria-hidden className="hairline-b pointer-events-none absolute start-4 end-3 -bottom-px group-hover/item:invisible group-data-open/item:invisible group-data-cursor/item:invisible" />
       {task && (
-        <div data-testid="wm-controls" className="pointer-events-none absolute end-2 bottom-1.5 flex items-center opacity-0 transition-opacity duration-fast group-hover/item:opacity-100 group-has-focus-reveal/item:opacity-100 has-focus-reveal:opacity-100 has-[[aria-expanded=true]]:opacity-100">
-          {/* (measured with its leading gap: what the line leaves room for) */}
-          <div data-testid="wm-controls-buttons" ref={(el) => measureControls(el)} className="flex items-center gap-1 ps-3 group-hover/item:pointer-events-auto group-has-focus-reveal/item:pointer-events-auto has-focus-reveal:pointer-events-auto has-[[aria-expanded=true]]:pointer-events-auto">
-            <BriefTaskControls rowId={row.id} task={task} describedBy={textId} />
-          </div>
-        </div>
+        <>
+          {/* plan 324: Done over the tile, Later in the row's end padding: siblings of the open button in the row, so D and B
+              find their row from the focus (Codex's critique, 7) */}
+          <span data-testid="wm-done-place" className={cn("absolute start-3 top-2.5 flex h-[1lh] w-6 items-center justify-center text-base opacity-0 transition-opacity duration-fast", SHOWN)}>
+            <DoneRing rowId={row.id} task={task} describedBy={textId} />
+          </span>
+          <span data-testid="wm-later-place" className={cn("absolute end-2 top-2.5 flex h-[1lh] items-center text-base opacity-0 transition-opacity duration-fast", SHOWN)}>
+            <LaterControl rowId={row.id} task={task} describedBy={textId} />
+          </span>
+        </>
       )}
     </div>
   );

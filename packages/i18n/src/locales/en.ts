@@ -2917,7 +2917,6 @@ It contains none of your mail, contacts, settings or keys.
   "settings.general.notify.hintWhatMattersWeb": "New mail that needs you in “What matters”, while this tab is open in the background.",
   "today.title": "What matters",
   "today.empty": "Nothing needs you today.",
-  "today.missed": "Missed",
   "today.today": "Today",
   "today.history": "Earlier",
   "today.newsletters": "Newsletters",
@@ -2990,9 +2989,7 @@ It contains none of your mail, contacts, settings or keys.
   "whatMatters.waiting.removed": "Removed from “What matters”: {name}",
   "whatMatters.waiting.line": "{name} is waiting on your reply\u00a0·\u00a0{when}",
   // plan 210 (iteration 3, the owner): people's asks and requests shown early, a quiet part of Today
-  "whatMatters.waitingOnYou": "Waiting on you",
   // plan 210 (iteration 5, revision 5; the owner): what shows past the seven days, one heading with no date in it
-  "whatMatters.ahead": "Ahead",
   "whatMatters.clear.untilTime": "You're free until {time}.",
   "whatMatters.clear.untilTomorrow": "Nothing needs you until tomorrow.",
   "whatMatters.clear.untilDay": "Nothing needs you until {day}.",
@@ -3000,7 +2997,6 @@ It contains none of your mail, contacts, settings or keys.
   "whatMatters.clear.nothingAhead": "Nothing on the horizon.",
   "whatMatters.clear.day": "Clear day No. {n}",
   // plan 210 (iteration 3): Coming up past its first two weeks, by week
-  "whatMatters.weekOf": "Week of {day}",
   "whatMatters.by": "by {day}",
   // plan 210 (iteration 5): a part of the day, never a clock
   "whatMatters.byNear": "by {when}",
@@ -3048,12 +3044,15 @@ It contains none of your mail, contacts, settings or keys.
   // plan 210 (iteration 4, revision 8): what it counts is what's to do (your reminders too), not Today's plans
   "today.line.today": { one: "# to do today", other: "# to do today" },
   "today.line.waiting": { one: "# waiting", other: "# waiting" },
-  "today.line.joined": "{a} · {b}",
+  // plan 324: What matters' lead, its numbers in sentences ("1 missed and 3 to do today." / "5 waiting on you, 1 overdue.")
+  "today.lead.and": "{a} and {b}",
+  "today.lead.waiting": { one: "# waiting on you", other: "# waiting on you" },
+  "today.lead.sentence": "{text}.",
   // plan 210 (iteration 5, revision 6; the owner): of those waiting, your promises broken and needed on a day ahead
   "today.line.overdue": { one: "{waiting}, # overdue", other: "{waiting}, # overdue" },
   // plan 210 (iteration 4, revision 9): the feed's last heading, a disclosure
-  "whatMatters.comingUp": { one: "Coming up · #", other: "Coming up · #" },
-  "whatMatters.comingUpTitle": "Coming up",
+  // plan 324: Coming up's pill under the rows
+  "whatMatters.comingUpPill": { one: "# coming up", other: "# coming up" },
   "today.countHelp": { one: "# needs you: something due today or soon, something you missed, or someone waiting for your answer", other: "# need you: what's due today or soon, what you missed, and people waiting for your answer" },
   "today.settings.pro": "Today is a Pro feature",
   "today.settings.proHint": "It shows in the sidebar while Pro AI is on in Dev mode.",
