@@ -1,0 +1,120 @@
+
+dense: the worst case for state: 70% of mail answers one of 40 busy conversations, a third of reads add an item
+  draft3    saved  48%  same-request  99%  diverged   3%  fail 1%/2%  p95 13.4s/13.4s  shareP95 8.2s  server 5.0¢/mo  dated 47% summary 48%  fails provider:93,invalid_output:38  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 1%/2%  p95 13.1s/13.5s  shareP95 8.3s  server 5.6¢/mo  dated 49% summary 50%  fails invalid_output:37,provider:87  waiters≤3
+
+twins: two Macs, always on, an ordinary 10 days
+  draft3    saved  48%  same-request 100%  diverged   2%  fail 1%/1%  p95 13.4s/13.1s  shareP95 8.4s  server 5.0¢/mo  summary 48% dated 48%  fails provider:90,invalid_output:55  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 1%/1%  p95 13.3s/13.4s  shareP95 8.3s  server 5.5¢/mo  dated 49% summary 49%  fails provider:98,invalid_output:38  waiters≤2
+
+burst: a 500-mail list blast at 9:00 and a 200-mail import with one timestamp
+  draft3    saved  48%  same-request  98%  diverged   3%  fail 1%/2%  p95 12.9s/14.3s  shareP95 6.3s  server 6.9¢/mo  dated 47% summary 48%  fails provider:164,invalid_output:68  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 1%/2%  p95 14.4s/14.2s  shareP95 9.6s  server 10.9¢/mo  dated 50% summary 49%  fails invalid_output:61,provider:145  waiters≤3
+
+sleeper: the laptop sleeps every night and for three whole days, then catches up
+  draft3    saved  42%  same-request  90%  diverged   1%  fail 1%/1%  p95 12.4s/13.8s  shareP95 6.6s  server 4.2¢/mo  summary 35% dated 48%  fails provider:103,invalid_output:52,timeout:1  waiters≤2
+  proposed  saved  43%  same-request  90%  diverged   0%  fail 1%/1%  p95 13.2s/13.4s  shareP95 7.1s  server 4.9¢/mo  dated 49% summary 36%  fails provider:102,invalid_output:48  waiters≤2
+
+newcomer: a third device added on day 20: its 14-day account check, after 200 tied imports on day 10
+  draft3    saved  53%  same-request  95%  diverged   3%  fail 1%/2%  p95 12.7s/13.5s  shareP95 7.6s  backfill hits 88%  server 3.7¢/mo  dated 54% summary 50%  fails invalid_output:73,provider:167  waiters≤4
+  proposed  saved  55%  same-request  97%  diverged   0%  fail 1%/2%  p95 12.3s/13.6s  shareP95 8.3s  backfill hits 99%  server 4.4¢/mo  dated 57% summary 52%  fails invalid_output:67,provider:152  waiters≤4
+
+flaky: 10% packet loss, slow links, five 20-minute outages and a deploy every 30 minutes
+  draft3    saved  18%  same-request  96%  diverged  33%  fail 1%/1%  p95 33.8s/13.1s  shareP95 28.4s  server 5.4¢/mo  summary 18% dated 17%  fails provider:153,invalid_output:62  waiters≤3
+  proposed  saved  33%  same-request  98%  diverged  17%  fail 1%/1%  p95 41.3s/13.4s  shareP95 34.3s  server 9.5¢/mo  dated 32% summary 34%  fails provider:116,invalid_output:51  waiters≤4
+
+slow-model: the provider is slow: 20 s median, 10% of calls take 90 s
+  draft3    saved  34%  same-request  98%  diverged  16%  fail 3%/5%  p95 93.0s/95.3s  shareP95 30.0s  server 18.6¢/mo  summary 34% dated 33%  fails timeout:404,invalid_output:48,provider:100  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 2%/5%  p95 93.6s/94.5s  shareP95 75.7s  server 26.6¢/mo  dated 49% summary 49%  fails timeout:277,provider:84,invalid_output:28  waiters≤3
+
+crashy-holder: the desktop crashes every 2 hours, mid-call, holding leases
+  draft3    saved  48%  same-request 100%  diverged   2%  fail 1%/1%  p95 13.0s/13.1s  shareP95 8.2s  server 4.9¢/mo  summary 48% dated 48%  fails provider:84,invalid_output:54  waiters≤2
+  proposed  saved  49%  same-request 100%  diverged   0%  fail 1%/2%  p95 13.3s/13.2s  shareP95 8.4s  server 5.6¢/mo  dated 49% summary 49%  fails provider:97,invalid_output:54  waiters≤2
+
+clear-storm: Clear AI data on the desktop during bursts, while the laptop is mid-call
+  draft3    saved  47%  same-request  99%  diverged   4%  fail 1%/2%  p95 12.4s/14.3s  shareP95 6.9s  server 6.9¢/mo  summary 47% dated 46%  fails provider:126,invalid_output:49  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 1%/2%  p95 13.8s/13.9s  shareP95 9.3s  server 9.5¢/mo  dated 49% summary 49%  fails provider:112,invalid_output:56  waiters≤3
+
+pro-lapse: Pro lapses for three days mid-run, then comes back
+  draft3    saved  34%  same-request  98%  diverged  17%  fail 1%/1%  p95 13.6s/13.1s  shareP95 6.6s  server 3.6¢/mo  summary 33% dated 33%  fails provider:101,invalid_output:62  waiters≤2
+  proposed  saved  34%  same-request  98%  diverged  15%  fail 1%/1%  p95 13.7s/13.4s  shareP95 6.8s  server 4.1¢/mo  dated 34% summary 35%  fails provider:138,invalid_output:54  waiters≤2
+
+lost-laptop: the laptop is lost on day 4 and removed from the desktop; the tablet pairs again an hour later; the lost laptop keeps running
+  draft3    saved  46%  same-request  97%  diverged  29%  fail 1%/2%  p95 13.0s/13.5s  shareP95 8.1s  server 6.5¢/mo  dated 46% summary 46%  fails provider:135,invalid_output:56  waiters≤4
+  proposed  saved  48%  same-request  97%  diverged  28%  fail 1%/2%  p95 12.9s/13.4s  shareP95 8.0s  server 7.4¢/mo  dated 47% summary 47%  fails provider:145,invalid_output:57,timeout:1  waiters≤4
+
+evil-server: the server swaps answers between keys, serves garbage and replays an old epoch (5% each)
+  draft3    saved  32%  same-request  95%  diverged  40%  fail 1%/2%  p95 13.0s/13.5s  shareP95 6.6s  server 5.2¢/mo  dated 32% summary 33%  fails provider:172,invalid_output:82  waiters≤4
+  proposed  saved  34%  same-request  95%  diverged  40%  fail 1%/2%  p95 13.2s/13.4s  shareP95 6.4s  server 5.9¢/mo  dated 33% summary 34%  fails invalid_output:72,provider:181  waiters≤4
+
+dos-server: the server (or a bug) answers "held" to everything
+  draft3    saved   0%  same-request  93%  diverged  50%  fail 1%/1%  p95 43.6s/13.7s  shareP95 30.0s  server 46.9¢/mo  dated 0% summary 0%  fails invalid_output:34,provider:62,timeout:1  waiters≤0
+  proposed  saved   0%  same-request  94%  diverged  50%  fail 2%/2%  p95 38.1s/12.9s  shareP95 0.3s  server 6.4¢/mo  dated 0% summary 0%  fails provider:76,invalid_output:29  waiters≤0
+
+clock-chaos: the laptop flies to Tokyo for 5 days, its clock is a day ahead, and the two update their prompts two days apart
+  draft3    saved  12%  same-request  25%  diverged  26%  fail 1%/1%  p95 13.1s/13.1s  shareP95 2.8s  server 4.2¢/mo  summary 0% dated 24%  fails invalid_output:68,provider:139,timeout:2  waiters≤1
+  proposed  saved  12%  same-request  25%  diverged  25%  fail 1%/1%  p95 13.7s/13.4s  shareP95 2.9s  server 4.6¢/mo  dated 24% summary 0%  fails provider:145,invalid_output:71,timeout:1  waiters≤2
+
+many-devices: eight devices on one account, three of them sleeping web tabs
+  draft3    saved  83%  same-request  88%  diverged   4%  fail 0%/2%  p95 12.4s/13.7s  shareP95 11.0s  server 21.0¢/mo  summary 82% dated 85%  fails provider:95,invalid_output:41  waiters≤14
+  proposed  saved  86%  same-request  89%  diverged   0%  fail 0%/2%  p95 11.7s/13.5s  shareP95 10.3s  server 24.3¢/mo  dated 87% summary 84%  fails invalid_output:51,provider:78,offline:1,timeout:1  waiters≤14
+
+promoted: half the laptop's summaries have a person waiting; 5% of hits refused at the last moment
+  draft3    saved  38%  same-request  99%  diverged   2%  fail 1%/1%  p95 13.2s/13.1s  shareP95 7.0s  server 4.3¢/mo  summary 27% dated 46%  fails provider:116,invalid_output:42  waiters≤2
+  proposed  saved  39%  same-request 100%  diverged   0%  fail 1%/1%  p95 12.9s/13.4s  shareP95 7.1s  server 4.8¢/mo  dated 48% summary 28%  fails provider:87,invalid_output:46  waiters≤2
+
+share-off: sharing switched off on the laptop
+  draft3    saved  -0%  same-request  95%  diverged  50%  fail 2%/1%  p95 13.1s/13.1s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails invalid_output:80,provider:173  waiters≤0
+  proposed  saved  -0%  same-request  95%  diverged  50%  fail 2%/1%  p95 13.3s/13.4s  shareP95 0.2s  server 2.1¢/mo  dated 0% summary 0%  fails provider:168,invalid_output:80  waiters≤1
+
+lockstep-defer: twins, but a held claim defers the task instead of waiting
+  draft3    saved  46%  same-request  98%  diverged   5%  fail 1%/1%  p95 11.0s/14.3s  shareP95 0.3s  server 8.4¢/mo  dated 45% summary 45%  fails invalid_output:69,provider:127  waiters≤0
+  proposed  saved  36%  same-request  98%  diverged  18%  fail 1%/2%  p95 11.9s/14.4s  shareP95 0.3s  server 10.7¢/mo  dated 33% summary 39%  fails provider:161,invalid_output:83  waiters≤0
+
+dense-newcomer: a new device joins an account whose conversations are busy with open items (backfill's worst case)
+  draft3    saved  51%  same-request  90%  diverged   9%  fail 1%/2%  p95 12.9s/13.6s  shareP95 8.1s  backfill hits 53%  server 3.6¢/mo  dated 50% summary 50%  fails invalid_output:71,provider:156  waiters≤4
+  proposed  saved  55%  same-request  96%  diverged   1%  fail 1%/2%  p95 13.0s/13.6s  shareP95 8.3s  backfill hits 95%  server 4.1¢/mo  dated 58% summary 52%  fails provider:143,invalid_output:60  waiters≤4
+
+out-of-order: a fifth of mail reaches each device up to 10 minutes late, so the two see a conversation in different orders
+  draft3    saved  48%  same-request  98%  diverged   2%  fail 1%/2%  p95 11.9s/13.5s  shareP95 6.1s  server 4.0¢/mo  summary 48% dated 47%  fails invalid_output:35,provider:90  waiters≤2
+  proposed  saved  49%  same-request  99%  diverged   1%  fail 1%/1%  p95 11.9s/13.3s  shareP95 6.2s  server 4.4¢/mo  dated 49% summary 49%  fails provider:87,invalid_output:47  waiters≤2
+
+firehose: a support inbox: 12,000 mails a day for two days, past the object's 20,000 puts a day
+  draft3    saved  45%  same-request  99%  diverged   9%  fail 1%/2%  p95 13.5s/15.7s  shareP95 7.9s  server 404.8¢/mo  summary 48% dated 42%  fails provider:2490,invalid_output:1146,timeout:6  waiters≤3
+  proposed  saved  48%  same-request 100%  diverged   2%  fail 1%/2%  p95 15.2s/15.7s  shareP95 11.0s  server 643.6¢/mo  dated 48% summary 47%  fails provider:2434,invalid_output:1146,timeout:7  waiters≤4
+
+cloudflare-down: the server is unreachable for a whole day
+  draft3    saved  43%  same-request  99%  diverged   7%  fail 1%/1%  p95 12.9s/13.1s  shareP95 7.6s  server 4.4¢/mo  summary 43% dated 43%  fails provider:104,invalid_output:50  waiters≤2
+  proposed  saved  44%  same-request  99%  diverged   5%  fail 1%/1%  p95 13.4s/13.4s  shareP95 8.0s  server 5.2¢/mo  dated 44% summary 44%  fails provider:107,invalid_output:42  waiters≤2
+
+chaos: everything at once: flaky links, deploys, crashes, sleeps, a burst, a clear, a removal, a slow tail, Pro lapsing a day
+  draft3    saved  36%  same-request  12%  diverged  51%  fail 1%/2%  p95 32.0s/65.5s  shareP95 7.7s  server 11.2¢/mo  summary 34% dated 36%  fails provider:292,invalid_output:137,timeout:14  waiters≤6
+  proposed  saved  44%  same-request  13%  diverged  48%  fail 1%/2%  p95 49.2s/58.0s  shareP95 14.3s  server 18.8¢/mo  dated 45% summary 40%  fails provider:265,invalid_output:130,timeout:6,offline:1  waiters≤6
+
+idle-expiry: 10 days of mail, then the account goes quiet for 50 days
+  draft3    saved  48%  same-request 100%  diverged   2%  fail 1%/1%  p95 13.4s/13.1s  shareP95 8.4s  server 0.9¢/mo  summary 48% dated 48%  fails provider:90,invalid_output:55  waiters≤2
+  proposed  saved  50%  same-request 100%  diverged   0%  fail 1%/1%  p95 13.3s/13.4s  shareP95 8.3s  server 1.0¢/mo  dated 49% summary 49%  fails provider:98,invalid_output:38  waiters≤2
+
+24 worlds × 2 variants × 5 seeds; no invariant broken
+
+pairing: 20000 runs per attack
+✓ honest          succeeded 20000  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   an honest relay, the right code
+✓ typo            succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   an honest relay, the user mistypes the code
+✓ mitm-guess      succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay replaces both shares with its own under a guessed code
+✓ swap-install    succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay tells O a different install joined (so the object adds the attacker's install)
+✓ change-nonce    succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay changes the pairing id or nonces in flight (sid differs between the two)
+✓ replay-confirm  succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay replays a confirmation from an earlier pairing
+✓ plant-key       succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay drops O's commit and sends N a commit sealed under a key it chose
+✓ skip-confirm    succeeded     0  N took a wrong key 0  attacker got R 0  O said "Added" but N has no key 0  object added someone else 0   the relay drops N's confirmation and forges O's acceptance (O must not commit)
+  a 10-code space: the attacker sat in the middle in 486 of 5000 pairings (≈ 1/10 each, as CPace promises; 10⁶ codes make it 1 in a million per pairing)
+  a 100-code space: the attacker sat in the middle in 35 of 5000 pairings (≈ 1/100 each, as CPace promises; 10⁶ codes make it 1 in a million per pairing)
+  join race, 1 joiner(s) per pairing, a determined attacker: the real device was locked out of 2000 of 2000 pairings until "Sign out all other devices" (a fresh code) ends the stolen session
+  join race, 4 joiner(s) per pairing, a determined attacker: the real device was locked out of 2000 of 2000 pairings until "Sign out all other devices" (a fresh code) ends the stolen session
+
+no attack got anywhere
+
+acts (Part 2): 30 acts a day for 10 days on 40 items, 4 devices (one a day ahead, one a day behind, two offline some days), 20 seeds
+  device clock                     items not on the person's last decision 1.8%   devices disagreeing at the end 0.0%
+  device clock + server clamp      items not on the person's last decision 1.6%   devices disagreeing at the end 5.8%
+  server-offset clock              items not on the person's last decision 0.0%   devices disagreeing at the end 0.0%
+  server-offset + rollback server  items not on the person's last decision 0.0%   devices disagreeing at the end 0.0%
