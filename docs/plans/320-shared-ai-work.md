@@ -1,6 +1,6 @@
 # Plan 320: AI work done once per Terno account, not once per device
 
-- **Status:** proposed (draft 2, after the Fable and Codex Astra reviews; the last section lists what they changed). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
+- **Status:** proposed (draft 3, after two rounds of Fable and Codex Astra reviews; the last two sections list what they changed). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
 - **Builds on:** plan 298 (Pro end to end: `apps/cloud`, sessions, the relay, `CloudClient`), plan 50 (Terno Cloud: §3.5 encrypted sync, §11 revisions 3, 5, 7–10, §12), plan 131 (AI tasks base), plan 291 (prompt caching: per-job costs), plan 211 (per-account AI and the account checks), plan 300 (promoted background requests).
 - **Branch:** `t3/ai-result-sharing`, on top of `t3/pro-upgrade-onboarding` (893ab2444).
 
@@ -67,18 +67,18 @@ Facts from the code on this branch.
 
 Before any server work:
 
-- A dev-only request log in the AI layer (`TERNO_SHARE_PROBE=1`): per task call, the job, the canonical first request's SHA-256 and its length. Nothing else, written to a temp file.
-- **Two temp profiles of one mailbox** (a copy, never a real profile; the demo corpus of plan 292 and a copied real mailbox in a temp dir), run through the same days of mail in these orders: both live as mail arrives; one asleep for a day then catching up; one added after a week (its account checks); different ingest orders (SQLite and IndexedDB, different id sequences); a different time zone on one.
-- **Per job, the share of requests the second device builds identically.** Fix the cheap causes it finds (§6) and measure again.
-- **The gate:** a job is shareable if ≥ 60% of its live requests match after the fixes. If no job clears it, Part 1 stops here, and the plan says so with the numbers.
+- **A fixture harness, not app profiles:** the synthetic corpus of plan 292 (and, only if one exists already, an exported and sanitized fixture) is ingested independently into fresh stores for two simulated devices, one SQLite and one IndexedDB, with different id sequences and ingest orders. A fake clock drives the days; a scripted model answers every request (no real AI calls) and the harness records, per task call, the job, the call policy (shared or not), the canonical first request's SHA-256, simulated time and whether the answer was accepted.
+- **Scenarios:** both devices live as mail arrives; one asleep for a day then catching up; one added after a week (its account checks); a different time zone on one.
+- **What it reports, per job:** request identity (the share of the second device's requests the first device also built) and **avoidable model calls** (a second-device request whose identical twin the first device had already answered, or was answering, when it was made, with an accepted answer). Only the second counts toward savings. Fix the cheap causes it finds (§6) and measure again.
+- **The gate:** a job is shareable if ≥ 60% of its live calls are avoidable after the fixes. If no job clears it, Part 1 stops here, and the plan says so with the numbers.
 
 ### 1. What's shared, and the call key
 
 #### 1.1 Candidate jobs
 
-Background structured tasks only, each pending Stage 0: the dated reader (live), promise reads of sent and owed mail (live), new-mail summaries (live), `replyCheck` (look up only, §2.3), the digest, the words matcher. Expected from the code: the single-message reads (dated, sent, owed, `replyCheck`) match best; the digest and summaries less; **Reply ready's drafts and the voice refresh are out** (device-learned profiles and local writing settings in every prompt, and `compose` streams; revisit when those sync).
+Background structured tasks only, each pending Stage 0: the dated reader (live), promise reads of sent and owed mail (live), new-mail summaries (live), the digest, the words matcher. Expected from the code: the single-message reads (dated, sent, owed) match best; the digest and summaries less. **Out:** Reply ready's drafts and the voice refresh (device-learned profiles and local writing settings in every prompt, and `compose` streams; revisit when those sync), and `replyCheck` (it runs only when someone opens a conversation, so it could only look up, and nothing would publish its answers).
 
-**Shareability is declared where the call is made, not by job name.** `forTask(job, { foreground, share })`: the automatic workers pass `share: true`; Study my style, `compilePreferences`, a summary by hand, Ask, drafting, `intent`, `readDraft` and filter generation never do. `categorize` never does in this plan (§1.4).
+**Shareability is declared where the call is made, not by job name.** `forTask(job, { foreground, share })`: the automatic workers pass `share: true`; Study my style, `compilePreferences`, a summary by hand, Ask, drafting, `intent`, `readDraft` and filter generation never do. `categorize` never does in this plan (§1.4). The managed client cache (`ai-service.ts:424`) keys on `share` too, so a shared and an unshared caller of one job never get the same client.
 
 #### 1.2 The key
 
@@ -93,22 +93,25 @@ Everything that changes the answer is in the request, so a device whose state di
 
 #### 1.3 What's stored, and where
 
-In `createAi`'s `run` (`tasks.ts:81-92`), around `runStructured`, behind a `share` hook in `AiOptions` (absent: today's behaviour, byte for byte):
+In `createAi`'s `run` (`tasks.ts:81-92`), behind a `share` hook in `AiOptions` (absent: today's behaviour, byte for byte). Sharing runs **before** `withDeadline`, under the caller's signal and its own budget, so the task's 100 s starts only when `runStructured` does:
 
 ```
 run(task, signal, priority):
-  if no share hook for this call → runStructured(…) as today
-  key = callKey(firstRequest(task, output))
-  hit = lookup(key)                       // §2
-  if hit and check(task, hit.text).ok and mayApply() → return its value
-  value, acceptedText = runStructured(…)  // with repairs and downgrades, as today
-  publish(key, acceptedText)              // in the background, after the job has its value
+  if no share hook for this call → withDeadline(runStructured(…)) as today
+  first = firstRequest(task, capabilities.output)   // built once: the snapshot that's hashed is the one sent
+  key = callKey(first)                              // a schema JSON Schema can't express → unshared
+  outcome = share.obtain(key, signal, priority)     // §2: hit | granted(lease) | unshared, ≤ SHARE_BUDGET_MS
+  if hit and check(task, hit.text, final).ok and await share.mayApply() → return its value
+  { value, acceptedText, downgraded } = withDeadline(runStructured(…, first))
+  granted and not downgraded → publish(key, lease, acceptedText) in the background; else release
 ```
 
+- **Small refactors in `packages/ai`:** `systemFor` and `check` exported; `runStructured` takes the prepared first request and returns the accepted text and whether it downgraded (`ladder.ts:78, 108`).
 - **Only the accepted text is stored:** the completion `check` passed, after any repairs. A rejected answer never reaches the cache; a hit skips the repairs too.
-- **A hit is checked again** (`check` with `final: true`) before use: a stored answer the current code rejects is a miss, never an error.
-- **`mayApply()`** is the limiter's `beforeAhead` recheck (Spam, the account switched off) plus the revocation signal, run before a hit is used: a hit can't do what a fresh call couldn't. A hit takes no limiter permit, spend reservation or relay credential.
-- **A downgrade** (`unsupported` → a weaker output mode) changes the first request, so the key: under Terno AI's fixed routes it doesn't happen in practice, and if it does it only misses.
+- **A hit is checked again** (`check` with `final: true`) before use: a stored answer the current code rejects is a miss. The one stateful validator (`summarize.ts:462`) never rejects on the last try and is untouched by a failed hit.
+- **A downgrade** (`unsupported` → a weaker output mode) changes the system prompt mid-ladder, so a downgraded answer is never published under the stronger mode's key: the lease is released.
+- **`mayApply()`** is a closure the backend builds in `managedTask` and passes in `AiOptions`, so `packages/ai` only sees a callback: `await host.beforeAhead(limiterTask(task))` (it aborts the job's own controller rather than throwing, `dated.ts:1246`, `replies.ts:55-57`), then refuse if the call's signal or the managed client's `revoked` signal is aborted. It runs after `check`, since `check` can await. Summaries have no last look today; a summary hit has the same checks a summary call has. A hit takes no limiter permit, spend reservation or relay credential; permits and spend stay around real transport calls.
+- **Promotion (plan 300) and revocation** abort the sharing step only: the task then runs with its own signal and priority, unchanged.
 - Usage isn't stored; a hit costs nothing and isn't spend.
 
 #### 1.4 Why not categorizing
@@ -120,28 +123,28 @@ Its request carries local thread and category ids, each device's own categories 
 #### 2.1 Calls
 
 - `POST /v1/share/calls/lookup { key }` → `{ hit, ct } | { miss } | { held, until }`. Read-only, answers at once.
-- `POST /v1/share/calls/claim { key }` → `{ hit, ct } | { granted, lease } | { held, until }`. Answers at once. A grant holds the key for `LEASE_MS` (30 s).
-- `POST /v1/share/calls/renew { key, lease }` → extends by `LEASE_MS`.
-- `POST /v1/share/calls/wait { key }` → holds the request up to `WAIT_MS` (10 s) and returns `hit` the moment the answer is stored, else `held` or `free`.
-- `POST /v1/share/calls/put { key, lease, ct }` → stores it if the key has none (write-once; `exists` otherwise).
-- `POST /v1/share/calls/release { key, lease }` on any failure, which wakes waiters as `free`.
+- `POST /v1/share/calls/claim { key }` → `{ hit, ct } | { granted, lease, gen } | { held, until }`. Answers at once. A grant holds the key for `LEASE_MS` (30 s). A held row past its `until` is simply taken: no timer frees it.
+- `POST /v1/share/calls/renew { key, lease }` → extends by `LEASE_MS`, only if `lease` is the current one.
+- `POST /v1/share/calls/wait { key }` → holds the request up to `min(WAIT_MS, until − now)` (`WAIT_MS` 10 s, on the object's own timer) and returns `hit` the moment the answer is stored, else `held` or `free`.
+- `POST /v1/share/calls/put { key, lease, gen, ct }` → stores it if the key has none, the lease is the current one and `gen` is the account's current cache generation (`exists`, `stale` otherwise). A late holder whose lease lapsed, or one that claimed before a Clear AI data, can't write.
+- `POST /v1/share/calls/release { key, lease }` on any failure, only for the current lease; it wakes waiters as `free`.
 
 Every response carries the account's decision `seq` for Part 2.
 
 #### 2.2 A background task
 
-1. `claim` (2 s budget; no answer in time, or any error: run normally, unshared).
-2. `hit` → use it (§1.3). `granted` → run; **renew every 10 s while the task is queued in the limiter or calling**, so the lease never runs out under a live holder and lapses within 30 s of a dead one; `put` when accepted, `release` on failure or abort.
-3. `held` → `wait`, again on `held`, for at most `MAX_WAIT_MS` (45 s, well inside the 100 s task deadline) in all; `free` → `claim` again; past 45 s → run normally. Waiting isn't a failure and doesn't spend one of a job's attempts.
-4. The caller's abort, a revocation or a plan 300 promotion (`onPromote`) ends a wait at once; a promoted task then runs itself.
+1. `claim`. All of sharing (claims, waits, re-claims) runs under one absolute `SHARE_BUDGET_MS` (30 s), passed to `CloudClient` as the caller's signal; past it, or on any error, the task runs normally, unshared. Each request also has its own 2 s budget except `wait`.
+2. `hit` → use it (§1.3). `granted` → run; **renew every 10 s from a timer in `run` around `runStructured`**, which covers the limiter's queue and the call without knowing either, so the lease never runs out under a live holder and lapses within 30 s of a dead one; `put` when accepted, `release` on failure, abort or downgrade.
+3. `held` → `wait`; `free` → `claim` again; until the budget ends. Waiting isn't a failure and doesn't spend one of a job's attempts: the task's 100 s deadline starts after it (§1.3).
+4. The caller's abort, a revocation or a plan 300 promotion (`onPromote`) ends the sharing step at once; the task then runs itself with its own signal and priority.
 
 #### 2.3 A task with a person waiting
 
-`ahead` requests (`reply`, `replyCheck`) and promoted ones `lookup` only (1 s budget): a hit is used, anything else runs at once. They never claim and never wait.
+Promoted requests `lookup` only (1 s budget): a hit is used, anything else runs at once. They never claim and never wait. (`reply` and `replyCheck`, the `ahead` jobs, aren't shared at all, §1.1.)
 
-#### 2.4 Why there's no fencing
+#### 2.4 Why there's no fencing token
 
-Answers are write-once and any accepted answer to a request is as good as another, so a holder whose lease lapsed and who puts late does no harm (`exists`). Duplicate work is the only cost of a lease going wrong.
+Answers are write-once and any accepted answer to a request is as good as another; the lease and generation checks on `put` keep a lapsed holder or a pre-clear holder from writing, and duplicate work is the only cost of a lease going wrong.
 
 ### 3. The server: one Durable Object per account
 
@@ -154,34 +157,35 @@ Answers are write-once and any accepted answer to a request is as good as anothe
 ```sql
 CREATE TABLE calls (key BLOB PRIMARY KEY, state INTEGER NOT NULL CHECK (state IN (0, 1)), lease TEXT, holder TEXT,
   until INTEGER, at INTEGER NOT NULL, epoch INTEGER NOT NULL, ct BLOB) WITHOUT ROWID;   -- 0 held, 1 stored
-CREATE TABLE devices (install_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL, added_at INTEGER NOT NULL, seen_at INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE pairings (id TEXT PRIMARY KEY, json TEXT NOT NULL, tries INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;   -- schema, epoch, bytes, enabled
+CREATE TABLE devices (install_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL, added_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE pairings (id TEXT PRIMARY KEY, json TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;   -- schema, epoch, gen, bytes, alarmAt
 ```
 
 - **No index on `calls.at`:** each index doubles rows written. Sweeps scan; rows read cost $0.001 a million.
 - **Schema in code, versioned** (`meta.schema`), run in `blockConcurrencyWhile` on first wake; the constructor does nothing else (it reruns on every wake).
-- **The claim transition is synchronous SQL** in one turn; a waiter is registered in memory before the turn yields, outside `blockConcurrencyWhile`, so a put in a later turn wakes it. On eviction or a deploy, held requests fail and devices re-read the durable lease (`claim` again): nothing is lost but a wait.
-- `devices.seen_at` is updated at most once an hour per device (a rows-written budget).
+- **The claim transition is synchronous SQL** in one turn; a waiter is registered in memory before the turn yields, outside `blockConcurrencyWhile`, so a put in a later turn wakes it, and the put's output gate holds the waiter's `hit` until the write is durable. On eviction or a deploy, held requests fail and devices re-read the durable lease (`claim` again): nothing is lost but a wait.
+- **Rows written per shared task:** about three (the claim, the put, the `bytes` counter), not counting the daily sweep's deletes.
 
 #### 3.3 Bounds, expiry and the alarm
 
 - A sealed answer ≤ 128 KB; one key per request.
-- Per account: answers ≤ 64 MB; ≤ 20,000 puts a day; ≤ 5,000 claims and lookups an hour; ≤ 200 waiters held at once; one open pairing, 5 minutes, one try per code; ≤ 10 pairings a day. Over a limit: `429 share_busy` with `until`; the device runs unshared.
-- **Expiry:** answers 35 days (the longest account check is 30), held rows at `until`. **One alarm,** set to the oldest row's expiry and moved as rows go; none when the object is empty. So an account that stops (Pro ends, the last device leaves) is emptied on time with no device to trigger it. Sweeps delete in pages of 1,000.
+- Per account: answers ≤ 64 MB; ≤ 20,000 puts a day; ≤ 5,000 claims and lookups an hour; ≤ 200 waiters held at once; one open pairing, 5 minutes, one try per code; ≤ 10 failed pairings a day (one O cancels doesn't count). Over a limit: `429 share_busy` with `until`; the device runs unshared.
+- **Expiry:** answers 35 days (the longest account check is 30). Held rows need no timer (a lapsed one is taken by the next claim, §2.1) and abandoned ones go in the sweep. **One alarm for stored answers,** armed when the first answer is stored and none is set, for a day later; each run sweeps what's expired (pages of 1,000 deletes, abandoned held rows included) and re-arms a day later while anything is left, none when the object is empty. No `MIN()` scan per write, and an account that stops (Pro ends, the last device leaves) is emptied on time with no device to trigger it.
 
 #### 3.4 Routes and auth
 
-- All `/v1/share/*` routes take the **session** (one D1 read, as the relay's credential check is). No new credential type.
-- **Members only** (the install is in `devices` for the current epoch): calls, `devices/list`, `devices/remove`, `devices/rename`, `share/off`, `pair/open`.
-- **Any signed-in install of the account:** `pair/join` (the new device's half) and `share/reset` under §4.4's rule.
+- All `/v1/share/*` routes take the **session** (one D1 read, as the relay's credential check is). No new credential type. `claim`, `put` and `wait` also check the account is Pro **in the same D1 batch**, as the relay does (`apps/cloud/src/relay/index.ts:52-58`); `lookup`, `release`, the device routes and clearing stay open so a lapsed account drains.
+- **Members only** (the install is in `devices` for the current epoch): calls, `devices/list`, `devices/rename`, `share/clear`, `pair/open`, `pair/commit`.
+- **Members with a fresh sign-in code** (a code verified in the last 10 minutes, the step-up a bearer token alone can't give): `devices/remove` and Start over. A stolen member session can waste leases but can't remove devices or force a new epoch.
+- **Any signed-in install of the account:** `pair/join` (the new device's half) and, under §4.4's rule, Start over by a non-member.
 - Sign-out and the admin's revoke also remove the install from `devices` (one RPC).
 - Logs as today: route pattern, status, duration, fixed notes. Never a key, a size, a count, an install id, a pairing id or a code.
 
 #### 3.5 Turning it off, Clear AI data, deletion
 
 - **Settings → My Account → Devices → "Share AI work between devices"** (on once a second device is added). Off on one device: that device stops asking and publishing; its key stays, so turning it back on needs no pairing. Off on every device: nothing is sent.
-- **Clear AI data** (Settings → Storage) also clears the account's shared answers (`share/clear`, member only), so nothing cleared on one device comes back from the cache.
+- **Clear AI data** (Settings → Storage) also clears the account's shared answers (`share/clear`, member only): the object deletes them and advances the cache generation in one transaction, so a put from a claim made before the clear is refused (`stale`) and nothing cleared comes back from another device's late answer.
 - Deleting a Terno account calls the object's `deleteAll()`.
 
 #### 3.6 Wrangler and deploy pitfalls
@@ -209,19 +213,20 @@ CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;   -- sche
 
 Both devices are signed in to the same Terno account. The existing device (O) has `R`, or creates epoch 1 when the user starts.
 
-1. **On O:** Settings → My Account → Devices → **Add a device**. O picks a random 6-digit code and a pairing id, posts `pair/open { pairingId }` (never the code), and shows: "On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes."
-2. **On N:** **Add this device**, then the user types the code. N posts `pair/join` and learns the pairing id.
-3. **CPace** (draft-irtf-cfrg-cpace, the ristretto255-SHA-512 suite, through `@noble/curves`, audited, test vectors from the draft): the code is the password, the session id and channel identifier are `frame(pairingId, accountId, installO, installN)`; each side sends its share through the object (`pair/msg`, waiting with `pair/wait`), both derive `ISK`. Each local state machine moves one step per message and fixes the transcript before sending, so nothing the relay changes afterwards is accepted.
-4. **Key confirmation both ways:** each sends `HMAC(HKDF(ISK, "confirm-O"/"confirm-N"), transcript)`. A mismatch ends the pairing on both sides ("That code didn't match. Try again on your other device." O shows a new code).
-5. **Only after N's confirmation checks out,** O seals `{ epoch, R, names }` under `HKDF(ISK, "terno/pair/v1/key")` with the transcript as associated data; N opens it only under its own `ISK`. The object adds N to `devices`.
+1. **On O:** Settings → My Account → Devices → **Add a device**. O picks a random 6-digit code, a pairing id and a 16-byte nonce `nO`, posts `pair/open { pairingId, nO }` (never the code), and shows: "On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes."
+2. **On N:** **Add this device**, then the user types the code. N picks `nN` and posts `pair/join { nN }`, learning `pairingId` and `nO`. O shows "A device is entering the code…" with Cancel, so a stranger's join is visible and can be stopped without spending the day's tries.
+3. **CPace** (draft-irtf-cfrg-cpace, the ristretto255-SHA-512 suite): the code is the password, `CI = frame(accountId, installO, installN)`, `sid = frame(pairingId, nO, nN)` (N's nonce matters: O alone picks the pairing id and the server relays it). The messages, in order, through the object (`pair/msg`, waiting with `pair/wait`): N's share `Ya`; O's share `Yb`; O's confirmation; N's confirmation; O's commit. Each side's state machine takes exactly one step per message, with the transcript fixed before it sends; anything out of order or changed ends the pairing. Either side aborts if the shared point is the identity.
+4. **Key confirmation both ways:** each sends `HMAC(HKDF(ISK, "confirm-O"/"confirm-N"), transcript)`. A mismatch ends the pairing on both sides ("That code didn't match. Try again on your other device." O shows a new code). **Each device consumes the code after one attempt locally:** a relay that resets the server's counter gets nothing.
+5. **Only after N's confirmation checks out,** O, a member, posts `pair/commit { pairingId, installN, epoch, sealed }`, where `sealed` is `{ epoch, R, names }` under `HKDF(ISK, "terno/pair/v1/key")` with the transcript as associated data. The object adds N to `devices` on that message alone, from a member, for the pairing that member opened. N opens the seal only under its own `ISK`.
+6. **The library:** `@noble/curves` (audited; only `@noble/hashes` is in the lockfile today, so it's a new direct dependency). CPace's generator is the 64-byte element derivation of ristretto255 applied to SHA-512 of the generator string, **not** RFC 9380's `hash_to_curve` (expand_message_xmd), which noble also offers: both sides would agree on either, so only the draft's test vectors catch the wrong one.
 
 The server, or a man in the middle, without the code gets one guess per code, a code only lives 5 minutes, one try, and each new code needs the user on O. **Both sides are authenticated:** N can't be handed a key the server chose. The device names travel only inside the sealed payload and as sealed `device` records. **The protocol and its implementation get an outside cryptography review before release** (§12).
 
 #### 4.4 Removing a device, starting over
 
 - **Sign out on a device:** it deletes its `R`; the object removes it. No new epoch.
-- **Remove another device** (lost, sold), member only: the object stops serving it at once **and starts a new epoch**. The remaining devices pair again with a code each (with two devices, none). The old epoch's answers can't be opened and are swept. A removed device holding a server copy can't read anything new, with no signed rotation scheme to get wrong.
-- **Start over** (a new epoch with this device alone): members any time, after a confirm. A non-member only when no member has been seen for 14 days (`devices.seen_at`), the "all my devices are gone" case; otherwise it's told "Open Terno on one of your devices to add this one." A stolen session can't wipe a working account's sharing.
+- **Remove another device** (lost, sold), a member with a fresh sign-in code: the object stops serving it at once **and starts a new epoch**. The remaining devices pair again with a code each (with two devices, none). The old epoch's answers can't be opened and are swept. A removed device holding a server copy can't read anything new, with no signed rotation scheme to get wrong.
+- **Start over** (a new epoch with this device alone), always with a fresh sign-in code: members any time, after a confirm. A non-member only when no member install's session has been used for 14 days (`MAX(sessions.used_at)` from D1, which `requireSession` already keeps, `apps/cloud/src/auth.ts:34-40`; any cloud request counts, so a device with sharing switched off still counts as present), the "all my devices are gone" case; otherwise it's told "Open Terno on one of your devices to add this one." A stolen session, member or not, can't get the code, so can't wipe a working account's sharing.
 - An epoch change never adopts a key automatically. Devices of the old epoch say "Sharing was set up again on another device" and offer Add this device, which needs the code from a member's screen.
 
 #### 4.5 Why HTTPS and no WebSocket
@@ -257,7 +262,8 @@ Written after Stage 0 and Part 1, because its identity scheme depends on how oft
 | The server moves or replays an answer | Associated data binds key, epoch and kind; an answer replayed at its own key is that request's answer. |
 | Garbage at a key | It fails to open or fails `check`: a miss, aged out. |
 | The server joins as a device | CPace with key confirmation both ways: without the code shown on a member's screen it gets one 10⁻⁶ guess per code, and each code needs the user. |
-| A stolen session | Not a member: no calls, no device list, no removal. It can join a pairing but can't finish it without the code. It can Start over only when no member has been seen for 14 days. |
+| A stolen non-member session | No calls, no device list, no removal. It can join a pairing (O sees it and cancels) but can't finish it without the code. Start over needs a fresh sign-in code it can't get. |
+| A stolen member session | It can look up, claim and hold leases (wasting other devices' time until the budget, then they run unshared) and see the device list. It can't open anything (it has no `R`), and removal and Start over need a fresh sign-in code. Signing that device out ends it. |
 | A removed device | Refused at once; a new epoch, so nothing new opens with its key. |
 | Mail that steers the AI | Unchanged: the same mail reaches the same model either way, and an answer is used only for the request it was made for, after the job's own check. |
 | A key leaking from a device | That device's secret store is the boundary, as for its mail credentials; removing it starts a new epoch. |
@@ -267,7 +273,7 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 ### 8. When it runs
 
 - Under Pro, with Terno AI as the provider, on a build with the cloud configured, signed in and linked (plan 298's `refreshable`), on a device in the current epoch, with the switch on.
-- `fetchFor("cloud")` through `CloudClient`. Budgets: claim 2 s, look up 1 s, waits ≤ 10 s each and ≤ 45 s in all, puts in the background.
+- `fetchFor("cloud")` through `CloudClient`. Budgets: claim 2 s, look up 1 s, waits ≤ 10 s each, all of sharing ≤ 30 s per task before the task's own deadline starts, puts in the background.
 - The AI gates stay (plans 147, 150, 211): a task that may not run doesn't look up. Spam reaches no job, so nothing in Spam is shared.
 - **A local guard:** ≤ 5,000 lookups and claims a day per device; past it, unshared (a loop asking the same mail can't hammer the server).
 
@@ -280,12 +286,14 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 | Worker requests and D1 session reads | ~5 per task (claim, renew, the other's claim, wait, put) ≈ 45k | under a cent ($0.30 a million Worker requests; D1 reads $0.001 a million rows) |
 | Object requests | the same ≈ 45k | under a cent ($0.15 a million) |
 | Object time | waits ≤ 10 s at 128 MB, ~150 a day ≈ 5,800 GB-s | about 7 cents ($12.50 a million GB-s) |
-| Rows written | ~2 per task ≈ 18k | about 2 cents ($1 a million) |
+| Rows written | ~3 per task plus the daily sweep ≈ 30k | about 3 cents ($1 a million) |
+| Rows read | the daily sweep's scan of ≤ 20k rows, 30 times | nothing ($0.001 a million) |
+| Alarms | one a day per non-empty account | nothing (one request each) |
 | Storage | ≤ 16 MB typical, 64 MB cap | under a cent ($0.20 a GB-month) |
 
 **About 10 cents a month for a heavy two-device account, a few for a typical one,** against what the hit rate saves (above). One-device accounts cost nothing: no object exists.
 
-**What keeps it cheap:** write-once answers and no secondary index; no socket per running app; one alarm per non-empty account; nothing for one device; a hit skips the relay, the ledger's reservation and settle, and the model.
+**What keeps it cheap:** write-once answers and no secondary index; no timer for held rows and a once-a-day alarm instead of one that moves with every write; no socket per running app; nothing for one device; a hit skips the relay, the ledger's reservation and settle, and the model.
 
 **Outside this plan, noted:** batch pricing for account checks (Anthropic's Message Batches and OpenAI's Batch API bill half, Anthropic's stacking with prompt caching; the 14- and 30-day checks don't need answers in seconds; its own plan: a batch route on the relay and a batch settle), and sharing categorizing once categories sync.
 
@@ -293,9 +301,9 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 
 - **Stage 0's probe** is itself a test fixture: the two-profile runs become a conformance test that every shareable job's first request is byte-identical across SQLite and IndexedDB with different id orders, and across tied timestamps at a cutoff.
 - **Protocol (pure):** `frame` and canonical JSON; `callKey` stable, changed by each included field and by nothing excluded (cache marks, signal, priority); sealing round trips; tampering (key, epoch, kind, ciphertext) fails; padding.
-- **CPace:** the draft's test vectors; a wrong code fails both confirmations; a relay substituting a share after the transcript is fixed is caught; a replayed message; two concurrent pairings; an expired code; N refuses a sealed key without its confirmation step.
-- **The task layer:** a hit returns without calling the transport and without a limiter permit (counted); `check` failing on a hit falls back; only accepted text is published (a repaired answer publishes the repair's text, a rejected one nothing); `mayApply` refusing drops a hit; non-shared calls (each never-shared entry point) never look up; abort, revocation and promotion end a wait; renewals run while queued in the limiter; a dead holder's key is free within 30 s; total wait ≤ 45 s; a failed lookup falls back within its budget (fake clock).
-- **The object (Miniflare):** claim, held, wait woken by a put, `free` on release, write-once, renew, lease lapse; members only; Start over's 14-day rule; epoch change; bounds (`share_busy`, 128 KB, waiters); the alarm set to the oldest expiry, moved, cleared when empty; Clear AI data; deletion; a fresh object answers from SQLite alone.
+- **CPace:** the draft's test vectors (they catch the wrong generator map); a wrong code fails both confirmations and is consumed on both devices; a relay substituting a share after the transcript is fixed is caught; messages out of order; a replayed message; the identity point refused; two concurrent pairings; an expired code; N refuses a sealed key without its confirmation step; the object adds N only on a member's `pair/commit` for the pairing it opened.
+- **The task layer:** a hit returns without calling the transport and without a limiter permit (counted); `check` failing on a hit falls back; only accepted text is published (a repaired answer publishes the repair's text, a rejected one nothing, a downgraded one nothing); `mayApply` refusing drops a hit, including after `check` awaited; non-shared calls (each never-shared entry point) never look up; a shared and an unshared caller of one job get different clients; abort, revocation and promotion end the sharing step and the task still runs with its own signal and priority; renewals run while queued; a dead holder's key is free within 30 s; a full 30 s of sharing followed by a slow, successful call doesn't time out; a schema JSON Schema can't express runs unshared; a failed lookup falls back within its budget (fake clock).
+- **The object (Miniflare):** claim, held, wait woken by a put, `free` on release, write-once; renew, release and put refused for a lease that isn't current; a lapsed held row taken by the next claim; a put with an old generation after a clear refused; members only; the step-up code for removal and Start over; Start over's 14-day rule read from sessions; the Pro check on claim, put and wait (a lapsed account can still look up and clear); epoch change; bounds (`share_busy`, 128 KB, waiters, failed pairings with O's cancel not counted); the daily alarm armed once, re-armed while rows remain, none when empty; deletion; a fresh object answers from SQLite alone.
 - **Worker:** the session's account only; sign-out removes the device; a canary key never in logs.
 - **Two backends, one fake server:** new mail on both; one model call per shareable task; the second device's rows match the first's.
 - **E2E (`apps/web/e2e`, desktop design):** Devices: Add a device (code on one, typed on the other), the list, the switch, Remove and its confirm, Start over. axe-clean in light and dark.
@@ -343,3 +351,18 @@ Both read draft 1 against the code, read-only (Fable 14 findings, Astra 12). Eve
 12. **Unframed concatenation** (Fable 12): every hashed or authenticated input is length-prefixed (§1.2, §4.2, §4.3).
 13. **A hit bypassed the limiter's last check and revocation** (Fable 13; Astra 3): `mayApply()` runs `beforeAhead` and honours revocation before a hit is used; a local daily guard (§8).
 14. **Cost corrections** (Fable 14; Astra 12): object time ~5,800 GB-s, Worker requests and D1 session reads counted, included amounts are per Cloudflare account; about 10 cents a heavy account (§9).
+
+## Revisions after the second round (draft 2)
+
+Both re-read draft 2 against the code, read-only (Fable 6 findings, Astra 8). Neither found a reason to stop Stage 0; every finding is accepted.
+
+1. **The single moving alarm cost more than everything else** (Fable 1): held rows expired every 30 s, so the alarm moved on every write and each move scanned the table (about $0.50 an account a month). Held rows get no timer (a lapsed one is taken by the next claim; `wait` has its own timer); the alarm covers stored answers only, once a day (§2.1, §3.3). Rows written restated at about three per task (§9).
+2. **Waiting spent the task's own deadline** (Fable 2; Astra 5): sharing runs before `withDeadline` under one absolute 30 s budget passed to `CloudClient`; the task's 100 s starts with `runStructured`; promotion and revocation abort only the sharing step (§1.3, §2.2).
+3. **A stolen member session could wipe sharing, and Start over read the wrong clock** (Fable 3; Astra 1): removal and Start over need a fresh sign-in code; `seen_at` is gone, and a non-member's Start over reads the member installs' last session use from D1; the threat table has a row for a stolen member session (§3.4, §4.4, §7).
+4. **`mayApply()` as worded didn't fit the code** (Fable 4; Astra 4): it's a closure `managedTask` builds (`beforeAhead`, which aborts rather than throws, then the call's and the client's revocation signals), run after `check`; the managed client cache keys on `share` (§1.1, §1.3).
+5. **Pairing had no authenticated commit and a weak session id** (Fable 5; Astra 3): `sid = frame(pairingId, nO, nN)` and `CI = frame(accountId, installO, installN)`; the message order is fixed; each device consumes the code locally after one try; the object adds N only on O's `pair/commit`; the identity point is refused; noble's element derivation, not RFC 9380 hashing, checked by the draft's vectors; O sees a join and can cancel without spending the day's tries (§4.3).
+6. **Clear AI data could be undone by a late put, and old leases could disturb new holders** (Astra 2): a cache generation advanced on clear and checked on put; renew, release and put only for the current lease (§2.1, §3.5).
+7. **A downgraded answer would publish under the stronger mode's key** (Astra 6): the first request is built once, hashed and sent as that snapshot; `runStructured` reports a downgrade and the lease is released (§1.3).
+8. **`replyCheck` had no publisher** (Astra 7): out of the candidates and the savings (§1.1).
+9. **Stage 0 as written could measure hash overlap but not avoidable calls** (Astra 8): a fixture harness on the synthetic corpus with fresh SQLite and IndexedDB stores, a fake clock and a scripted model, reporting avoidable model calls, with no app profile copies (§0).
+10. **The server didn't enforce Pro** (Fable 6): `claim`, `put` and `wait` check it in the session's D1 batch; lookups and clearing stay open so a lapsed account drains (§3.4).
