@@ -432,6 +432,8 @@ describe("the privacy policy", () => {
       for (const provider of ["Anthropic", "OpenAI", "TypeSafe AI", "Creem", "Sentry", "Cloudflare"]) expect(pro, `${path} ${provider}`).toContain(provider);
       expect(pro).toContain("cloud.terno.app");
     }
+    // the owner (2026-11-30): Pro is on sale once this ships, so nothing says it isn't
+    for (const lang of ["en", "es"] as const) expect(JSON.stringify([COPY[lang].pro, COPY[lang].pages])).not.toMatch(/on sale|coming soon|Planned:|a la venta|próximamente|Previsto:/i);
   });
 
   it("every in-page link lands on a section, and both languages use the same anchors", () => {

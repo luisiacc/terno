@@ -122,10 +122,10 @@ export const es: SiteCopy = {
   },
   pro: {
     eyebrow: "Terno Pro",
-    status: "IA disponible hoy · Plan próximamente",
+    status: "Disponible en la app",
     title: "Que nada se te escape.",
     body: "Pro lleva la cuenta por ti: quién espera tu respuesta, qué prometiste y quién no te ha respondido. Tu respuesta llega redactada con tu forma de escribir, y ningún correo sale hasta que lo envías.",
-    price: "Previsto: US$15 al mes, o US$144 al año (US$12 al mes).",
+    price: "US$15 al mes, o US$144 al año (US$12 al mes).",
     guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {
       title: "Respuestas que suenan como tú.",
@@ -332,7 +332,7 @@ export const es: SiteCopy = {
           title: "Terno Pro",
           body: [
             "Terno Pro es una suscripción que añade IA ofrecida por Terno, sin nada que configurar. Todas las demás funciones de Terno siguen siendo gratis, y las funciones de IA también funcionan sin Pro con la clave de tu propio proveedor o con un modelo en tu ordenador.",
-            "Pro aún no está a la venta. Esta sección y la de Reembolsos se aplican cuando lo esté. Nuestra [política de privacidad](/es/privacy/#pro) explica qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
+            "Nuestra [política de privacidad](/es/privacy/#pro) explica qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
           ],
           points: [
             "**Precio.** Pro cuesta 15 US$ al mes, o 144 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
@@ -476,7 +476,7 @@ export const es: SiteCopy = {
           id: "pro",
           title: "Terno Pro",
           body: [
-            "Terno Pro es la suscripción que añade Terno AI (consulta los [Términos](/es/terms/#pro)). Pro aún no está a la venta: esta sección explica cómo funcionará, y se aplica cuando lo esté. Pro es la única parte de Terno que usa un servidor nuestro, en cloud.terno.app, que funciona en Cloudflare, y que, como cualquier alojamiento, ve la dirección IP desde la que te conectas. Ese servidor nunca guarda tu correo.",
+            "Terno Pro es la suscripción que añade Terno AI (consulta los [Términos](/es/terms/#pro)). Pro es la única parte de Terno que usa un servidor nuestro, en cloud.terno.app, que funciona en Cloudflare, y que, como cualquier alojamiento, ve la dirección IP desde la que te conectas. Ese servidor nunca guarda tu correo.",
           ],
           points: [
             "**Comprar.** Cuando empiezas un pago, nuestro servidor envía a Creem el plan que elegiste, una referencia de compra y la dirección a la que volver, y guarda un registro de la compra (esta instalación, el enlace de pago de Creem y su estado), aunque no la termines. Pagas en la página de Creem, en tu navegador. Creem (Armitage Labs OÜ), nuestro comerciante registrado, recoge tu nombre, tu dirección de correo, tu dirección de facturación y tus datos de pago según su propia política de privacidad; nunca vemos tu tarjeta. Después, Creem informa a nuestro servidor sobre tu suscripción: su identificador, tu identificador de cliente en Creem, su estado, su plan y su periodo de facturación. Guardamos el identificador, el tipo y la hora de cada uno de esos avisos, para no aplicar ninguno dos veces. Abrir el portal de facturación o cambiar de plan envía a Creem solo lo que eso necesita.",

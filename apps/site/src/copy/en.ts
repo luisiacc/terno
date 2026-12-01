@@ -129,15 +129,15 @@ export const en = {
       cta: "Read the source on GitHub",
     },
   },
-  /** Terno Pro (plan 97): the AI features, coming soon. Its own key so `features` keeps one shape. */
+  /** Terno Pro (plan 97): the AI features, bought in the app. Its own key so `features` keeps one shape. */
   pro: {
     eyebrow: "Terno Pro",
-    /** the AI works today, on the user's own key or a model on their Mac; the plan isn't sold yet (Codex review: not "Use it today", which read as Pro on your own key) */
-    status: "AI available today · Plan coming soon",
+    /** the owner (2026-11-30): Pro is on sale once this ships; it's bought in the app, not on the site */
+    status: "Available in the app",
     title: "Nothing slips.",
     body: "Pro keeps track for you: who’s waiting on your answer, what you promised, and who hasn’t replied. Your reply is drafted in your voice, and no email goes out until you send it.",
     /** plan 307: monthly or yearly ($144, the owner's pick), and the terms' 14-day refund said where the price is */
-    price: "Planned: US$15 a month, or US$144 a year (US$12 a month).",
+    price: "US$15 a month, or US$144 a year (US$12 a month).",
     guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
     reply: {
       title: "Replies that sound like you.",
@@ -349,7 +349,7 @@ export const en = {
           title: "Terno Pro",
           body: [
             "Terno Pro is a subscription that adds AI provided by Terno, with nothing to set up. Every other feature of Terno stays free, and the AI features also work without Pro on your own provider’s key or a model on your computer.",
-            "Pro isn’t on sale yet. This section and Refunds apply once it is. Our [Privacy policy](/privacy/#pro) says what Pro’s AI sends through Terno’s service and what that service keeps.",
+            "Our [Privacy policy](/privacy/#pro) says what Pro’s AI sends through Terno’s service and what that service keeps.",
           ],
           points: [
             "**Price.** Pro is US$15 a month, or US$144 a year. The price, and any tax added for where you live, is shown at checkout before you pay.",
@@ -493,7 +493,7 @@ export const en = {
           id: "pro",
           title: "Terno Pro",
           body: [
-            "Terno Pro is the subscription that adds Terno AI (see the [Terms](/terms/#pro)). Pro isn’t on sale yet: this section says how it will work, and applies once it is. Pro is the one part of Terno that uses a server of ours, at cloud.terno.app, run on Cloudflare, which, like any host, sees the IP address you connect from. That server never stores your mail.",
+            "Terno Pro is the subscription that adds Terno AI (see the [Terms](/terms/#pro)). Pro is the one part of Terno that uses a server of ours, at cloud.terno.app, run on Cloudflare, which, like any host, sees the IP address you connect from. That server never stores your mail.",
           ],
           points: [
             "**Buying.** When you start a checkout, our server sends Creem the plan you chose, a purchase reference and the address to come back to, and keeps a record of the purchase (this installation, Creem’s checkout link and its status), even if you don’t finish. You pay on Creem’s page in your browser. Creem (Armitage Labs OÜ), our merchant of record, collects your name, email address, billing address and payment details under its own privacy policy; we never see your card. Creem then tells our server about your subscription: its ID, your customer ID at Creem, its status, its plan and its billing period. We keep each of those updates’ ID, type and time, so none is applied twice. Opening the billing portal or changing plan sends Creem only what that needs.",
