@@ -1,6 +1,6 @@
 # Plan 323: To sort leaves out hidden accounts and folds look-alike mail
 
-- **Status:** in progress.
+- **Status:** built.
 - **Request (verbatim):** "here look these are from an account that i don't use a lot, its an account from work and its actually hidden from the inbox, if the account is hidden from the inbox, lets not show those suggestions inside the 'to sort' list. also these emails have similar titles, when they are from the same account [screenshot] i think we can group them, that way they don't see 6 things with just number changes in the subject, we need to do some performant prefix detection in that list so match those things, it needs to be fast and performant, use logic and performant algorithms for that."
 - Screenshots: To sort for "Factura iuspro", 118 rows, most "Your receipt from Vercel Inc. #NNNN-NNNN" from one work account that is out of the all-accounts Inbox (plan 238).
 
@@ -71,3 +71,18 @@ To sort is an all-accounts list, so it follows the all-accounts Inbox: a suggest
 10. **Forwarding:** accepting a group is answering each of its suggestions, so a category that forwards new mail forwards each, as answering them one by one would (`source: "suggestion"`). Stated, kept.
 11. **Overlay measuring:** the "N more" pill has its own measured slot, and the layer measures again when a group's size changes (it is part of `tick`). Unfolding from the keyboard gives focus back to the list.
 12. **Settings' "N to review"** reads the live `counts.categorySuggestions`, the sidebar's number, not the stats call's snapshot.
+
+## What the Codex code review changed
+
+1. **Unfolding a checked group** checks its threads only once they are rows, and only if the group is still checked then (`unfoldGroup` awaits the reload): no selection of threads no row shows.
+2. **A drop** (Trash, Archive, Spam, Starred, a folder, a category) reads every thread of a folded row: `listRow(id)` (`state/list.ts`) is a row the list holds or a folded row's thread, and the drag facts, `targetRows`, `addToCategory`, `moveToCategory`, `isExclusivelyIn` and the category picker all read through it.
+3. **Edits reach the folded threads:** `patchRows` also patches the groups' rows (`patchMembers`), so a star, a read or a filing on a folded row is what the next action reads (Star then Unstar works).
+4. **An account taken out meanwhile** (another window; a List reader deferring the refresh): `groupOf` gives no group for it, and `answerReview` answers the open thread alone and moves no count.
+5. **`categorize.reject`** runs in the backend's time-budgeted slices past a handful (`sliced`), as filing does.
+6. **The selection bar** counts what an action takes in Review (a folded row's every thread); the thread menu's Add / Not say the number as the pills do.
+7. **The category picker** reads memberships from every target thread (2).
+8. **Coming back to Review** keeps the thread it reopens (the remembered place's) as its group's row.
+9. **Overlay measuring** finds the "N more" pills in one pass, and a press is placed by direct child access for the other parts.
+10. **Tests:** the folded row is axe-scanned, Tab reaches "1 more", Enter unfolds it and gives the list focus back. Regression tests for 1, 3, 4 (unit), 5 (backend) and 2/7 (`listRow`).
+
+Other specs that seeded look-alike suggestions (`categorize.spec.ts`) now give them subjects in other words, so they still test one row at a time.

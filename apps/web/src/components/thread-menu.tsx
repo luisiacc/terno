@@ -73,7 +73,7 @@ import { renderProbe } from "~/lib/render-probe";
 import { isMac, scopeRows, selectAll } from "~/lib/select";
 import { openThread } from "~/lib/page";
 import { menuTargets } from "~/lib/selection";
-import { groupsOf } from "~/state/review-groups";
+import { groupsOf, useReviewGroups } from "~/state/review-groups";
 import { ROW_OUTLINE } from "./thread-row";
 import { openPrint, ownsLinkMenu } from "~/lib/print-open";
 import { useFolderRows } from "~/lib/account-folders";
@@ -91,7 +91,7 @@ import { client } from "~/rpc/connection";
 import { copyCode, threadCode } from "~/lib/codes";
 import { copyThreadText } from "~/lib/copy-thread";
 import { listScroller } from "./thread-list";
-import { useAlwaysOffers } from "./review-actions";
+import { acceptLabel, rejectLabel, useAlwaysOffers } from "./review-actions";
 import { clearReminder, openRemind, presetLabel, presetWhen, reminderWhen, setReminder, useReminders } from "~/lib/reminders";
 import { reachesSeveral } from "~/lib/compose-fields";
 import { loadThread, useThreads } from "~/state/threads";
@@ -713,12 +713,14 @@ function MoveToFolderItems({ accountId, ids, separated }: { accountId: number; i
 function ReviewItems({ thread }: { thread: ThreadSummary }) {
   const category = useApp((s) => s.categories.find((c) => c.id === s.reviewCategoryId));
   const offers = useAlwaysOffers(category ? thread.id : null, category?.id ?? null);
+  // plan 323: a folded row's answers are for all its threads, and say how many (as its pills do)
+  const count = useReviewGroups((s) => (category ? (s.groups.get(thread.id)?.rows.length ?? 0) : 0));
   if (!category) return null;
   return (
     <>
-      <Item icon={<Check />} label={t("review.accept", { category: category.name })} testId="menu-review-accept" onClick={() => void answerReview(thread.id, category.id, true)} />
+      <Item icon={<Check />} label={acceptLabel(category.name, count)} testId="menu-review-accept" onClick={() => void answerReview(thread.id, category.id, true)} />
       {/* plan 200: and no, as the row's × and n say it */}
-      <Item icon={<X />} label={t("review.reject", { category: category.name })} testId="menu-review-reject" onClick={() => void answerReview(thread.id, category.id, false)} />
+      <Item icon={<X />} label={rejectLabel(category.name, count)} testId="menu-review-reject" onClick={() => void answerReview(thread.id, category.id, false)} />
       <ContextMenuSub>
         <ContextMenuSubTrigger data-testid="menu-review-always">
           <Repeat />

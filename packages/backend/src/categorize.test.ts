@@ -112,6 +112,22 @@ describe("categorizer: training hooks", () => {
     expect(sqlDb(backend.store).get("SELECT label, weight FROM cls_examples WHERE thread_id = ?", threads[0]!)).toEqual({ label: -1, weight: 3 });
   });
 
+  it("plan 323: categorize.reject says no for every thread, in slices past a handful, each a negative example", async () => {
+    const { backend, client } = await setup();
+    const acct = createAccount(sqlDb(backend.store), { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(sqlDb(backend.store), "Facturas", "amber").id;
+    const threads = [...ingestMessages(sqlDb(backend.store), Array.from({ length: 25 }, () => incoming(acct))).touchedThreads];
+    await backend.categorizer.rebuildNow();
+    const budgeted = vi.spyOn(backend, "runBudgeted");
+    expect(await client.call("categorize.reject", { categoryId: cat, threadIds: threads })).toEqual({ ok: true });
+    // more than a handful: through the time-budgeted slices, so other requests keep flowing (Codex code review #5)
+    expect(budgeted).toHaveBeenCalledTimes(1);
+    const rows = sqlDb(backend.store).all<{ label: number; source: string }>(`SELECT label, source FROM cls_examples WHERE category_id = ? AND thread_id IN (${threads.join()})`, cat);
+    expect(rows).toHaveLength(25);
+    expect(rows.every((r) => r.label === -1 && r.source === "reject")).toBe(true);
+    await expect(client.call("categorize.reject", { categoryId: 987_654, threadIds: [threads[0]!] })).rejects.toThrow();
+  });
+
   it("snackbar adds are bulk (half weight) and the whole batch undoes exactly", async () => {
     const { backend, client } = await setup();
     const acct = createAccount(sqlDb(backend.store), { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;

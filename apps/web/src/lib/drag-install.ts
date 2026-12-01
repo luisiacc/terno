@@ -20,7 +20,7 @@ import { factsOf, listingFolder, parseFolderRef, refusalText, refusesFolder, typ
 import { snack } from "~/lib/snack";
 import { getApp } from "~/state/app";
 import { useDrag } from "~/state/drag";
-import { inboxTop, useList } from "~/state/list";
+import { inboxTop, listRow, useList } from "~/state/list";
 import { groupsOf } from "~/state/review-groups";
 
 const folderName = (accountId: number, key: string) => getApp().folders.find((f) => f.accountId === accountId && f.key === key)?.path.at(-1) ?? key;
@@ -36,10 +36,8 @@ export function registerGhost(el: HTMLElement | null): void {
 }
 
 const html = () => document.documentElement;
-const row = (id: number) => {
-  const { items, index } = useList.getState();
-  return items[index.get(id) ?? -1];
-};
+// (plan 323: a folded To sort row's threads too, what a drop on Trash or a folder acts on)
+const row = listRow;
 const scroller = () => document.querySelector<HTMLElement>("[data-drop-scroll]");
 /** every container targets scroll in (the sidebar's nav) */
 const scrollers = () => document.querySelectorAll<HTMLElement>("[data-drop-scroll]");

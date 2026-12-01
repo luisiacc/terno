@@ -9,8 +9,7 @@ import { activeFilter } from "~/lib/unread-filter";
 import { forgetReturned } from "~/state/put-away";
 import type { ListFilter } from "@terno/core";
 import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, openedByApp, setApp, setAppOpened, type AppState, type ScopeSelection, ownList } from "~/state/app";
-import { listKey, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
-import { memberRow } from "~/state/review-groups";
+import { listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
 import { invalidateThreads, useThreads } from "~/state/threads";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
@@ -569,13 +568,12 @@ export async function undoActions(undoIds: readonly number[], n: number, restore
 
 /** The rows an action would apply to now, loaded (a scope's are its loaded rows). */
 export function targetRows(ids?: readonly number[]): ThreadSummary[] {
-  const { items, index } = useList.getState();
   const target = ids ? { ids } : currentTargets();
-  if ("scope" in target) return scopeRows(items, target.scope.scope);
+  if ("scope" in target) return scopeRows(useList.getState().items, target.scope.scope);
   return target.ids.flatMap((id) => {
     // a conversation the list doesn't hold (List's reload on one, a draft's): what the reader shows of it
     // (plan 323: or a thread a folded To sort row stands for, as its page brought it)
-    const row = items[index.get(id) ?? -1] ?? memberRow(id) ?? useThreads.getState().details.get(id)?.thread;
+    const row = listRow(id) ?? useThreads.getState().details.get(id)?.thread;
     return row ? [row] : [];
   });
 }

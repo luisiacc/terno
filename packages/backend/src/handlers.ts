@@ -1048,14 +1048,17 @@ export function createHandlers(b: Backend): Handlers {
     },
     "categorize.reject": async ({ categoryId, threadIds }) => {
       await requireCategory(categoryId);
-      // one thread at a time, as `feedback` answers it; the ones done are told even when a later one fails (the client
-      // reloads, and what's still pending comes back)
+      // one thread at a time, as `feedback` answers it, in the time-budgeted slices (each trains on its features: interactive
+      // RPCs keep flowing, Codex code review #5); the ones done are told even when a later one fails (the client reloads,
+      // and what's still pending comes back)
       const done: number[] = [];
       try {
-        for (const threadId of new Set(threadIds)) {
-          b.categorizer.apply(await store.categorize.reject(threadId, categoryId, b.now()));
-          done.push(threadId);
-        }
+        await sliced([...new Set(threadIds)], async (chunk) => {
+          for (const threadId of chunk) {
+            b.categorizer.apply(await store.categorize.reject(threadId, categoryId, b.now()));
+            done.push(threadId);
+          }
+        });
       } finally {
         if (done.length) b.notifyChanged(done);
       }

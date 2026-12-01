@@ -344,12 +344,23 @@ test.describe("To sort folds look-alike mail and leaves out hidden accounts (pla
     for (const t of threads.slice(0, 2)) await expect.poll(() => filed(t)).toBeNull();
     await expect(page.getByTestId("thread-row")).toHaveCount(2);
 
-    // the open row is never folded away: open, unfolded, it stays open, and each row answers alone
+    // folded, axe-clean; open, Tab walks its answers to “1 more”, Enter unfolds it and gives the list focus back; the open
+    // row is never folded away, and each row answers alone
     const folded = Number(await more.getAttribute("data-thread-id"));
+    const violations = (await new AxeBuilder({ page }).include("[data-testid=thread-list]").analyze()).violations.map((v) => v.id);
+    expect(violations).toEqual([]);
     await row(page, folded).click({ position: { x: 24, y: 8 } });
-    await more.click();
+    await focusList(page);
+    for (const which of ["accept", "always", "reject"] as const) {
+      await page.keyboard.press("Tab");
+      await expect(answer(page, folded, which)).toBeFocused();
+    }
+    await page.keyboard.press("Tab");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("thread-row")).toHaveCount(3);
     await expect(more).toHaveCount(0);
+    await expect(page.getByRole("listbox", { name: "Conversations", exact: true })).toBeFocused();
     expect(await cursor(page)).toBe(folded);
     await expect(page.getByRole("button", { name: "Add to Facturas", exact: true })).toHaveCount(3);
   });

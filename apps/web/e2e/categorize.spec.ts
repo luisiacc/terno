@@ -390,7 +390,11 @@ test.describe("the engine's suggestions and auto adds in the UI", () => {
       )
       .map((r) => r.id);
     expect(threads).toHaveLength(2);
-    for (const t of threads) {
+    for (const [i, t] of threads.entries()) {
+      // subjects in other words, so To sort shows each as its own row (look-alikes fold into one, plan 323)
+      const subject = ["Tu recibo de Rappi: farmacia", "Tu recibo de Rappi: supermercado"][i]!;
+      db.run("UPDATE threads SET subject = ? WHERE id = ?", subject, t);
+      db.run("UPDATE messages SET subject = ?, subject_norm = lower(?) WHERE thread_id = ?", subject, subject, t);
       db.run(
         "INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.91, ?, ?)",
         t,

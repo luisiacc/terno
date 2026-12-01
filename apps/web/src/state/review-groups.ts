@@ -1,4 +1,4 @@
-import { normalizeText, subjectIdentity, type ThreadSummary } from "@terno/core";
+import { inAllInbox, normalizeText, subjectIdentity, type ThreadSummary } from "@terno/core";
 import { create } from "zustand";
 import { useApp } from "./app";
 
@@ -76,9 +76,33 @@ export function publishReviewGroups(groups: ReadonlyMap<number, ReviewGroup>): v
   useReviewGroups.setState({ groups });
 }
 
-/** A Review row's group (none for an ordinary row, or outside Review) */
+/**
+ * A Review row's group (none for an ordinary row, or outside Review). None either once its account left the
+ * all-accounts Inbox (another window, a refresh the covered list deferred): its threads are no longer To sort's.
+ */
 export function groupOf(id: number): ReviewGroup | undefined {
-  return useApp.getState().reviewCategoryId === null ? undefined : useReviewGroups.getState().groups.get(id);
+  const s = useApp.getState();
+  const group = s.reviewCategoryId === null ? undefined : useReviewGroups.getState().groups.get(id);
+  if (!group) return undefined;
+  const account = s.accounts.find((a) => a.id === group.rows[0]!.accountId);
+  return account && !inAllInbox(account) ? undefined : group;
+}
+
+/**
+ * Plan 323: an edit of rows (a star, a read, a filing, a row leaving) reaches the threads folded rows stand for too, so
+ * what an action reads of them next is what it did (Codex code review #3). One walk of the groups, only when some
+ * thread of one is edited.
+ */
+export function patchMembers(ids: ReadonlySet<number>, patch: (t: ThreadSummary) => ThreadSummary | null): void {
+  const { groups } = useReviewGroups.getState();
+  if (groups.size === 0) return;
+  let next: Map<number, ReviewGroup> | null = null;
+  for (const [id, group] of groups) {
+    if (!group.rows.some((t) => ids.has(t.id))) continue;
+    next ??= new Map(groups);
+    next.set(id, { ...group, rows: group.rows.flatMap((t) => (ids.has(t.id) ? (patch(t) ?? []) : [t])) });
+  }
+  if (next) useReviewGroups.setState({ groups: next });
 }
 
 /** The threads a Review row stands for: its group's, or itself */

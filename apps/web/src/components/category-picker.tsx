@@ -13,7 +13,7 @@ import { act } from "~/lib/actions";
 import { backToInbox, placedItems } from "~/lib/put-away";
 import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp } from "~/state/app";
-import { useList } from "~/state/list";
+import { listRow } from "~/state/list";
 
 /** Creates a category (the backend picks the next color, plan 237) and adds it to the sidebar right away. */
 export async function createCategory(name: string): Promise<number> {
@@ -36,8 +36,8 @@ export function CategoryPicker() {
   const [search, setSearch] = useState("");
   const target = currentTargets();
   const targets = "ids" in target ? target.ids : [];
-  const rows = useList.getState();
-  const current = new Set(targets.flatMap((id) => rows.items[rows.index.get(id) ?? -1]?.categoryIds ?? []));
+  // (plan 323: listRow, so a folded To sort row's threads count too)
+  const current = new Set(targets.flatMap((id) => listRow(id)?.categoryIds ?? []));
   const close = () => {
     setSearch("");
     // a move is asked for each time (v, "Move to…"): whatever opens the picker next toggles unless it says otherwise

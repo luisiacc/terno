@@ -91,15 +91,20 @@ export function switchReview(categoryId: number): void {
 
 /**
  * Plan 323: a folded row's threads, each a row of its own for the rest of this visit ("N more"). The list asks again (one
- * bounded page), the open row stays open, and a checked group's threads come back checked.
+ * bounded page) and the open row stays open. A checked group's threads come back checked, once they're rows and only if
+ * it's still checked then: never a selection of threads no row shows (Codex code review #1).
  */
-export function unfoldGroup(rowId: number): void {
+export async function unfoldGroup(rowId: number): Promise<void> {
   const s = getApp();
   const group = groupOf(rowId);
   if (s.reviewCategoryId === null || !group) return;
   markUnfolded(s.reviewCategoryId, group.key);
-  if (s.checked.has(rowId)) setApp({ checked: new Set([...s.checked, ...group.rows.map((t) => t.id)]) });
-  void reloadList({ keepSelection: true });
+  await reloadList({ keepSelection: true });
+  const { checked } = getApp();
+  if (!checked.has(rowId)) return;
+  const { index } = useList.getState();
+  const shown = group.rows.map((t) => t.id).filter((id) => index.has(id) && !checked.has(id));
+  if (shown.length) setApp({ checked: new Set([...checked, ...shown]) });
 }
 
 /** Plan 192: out of an emptied Review with nothing left anywhere, to the Inbox (Esc still goes back where it was entered from). */

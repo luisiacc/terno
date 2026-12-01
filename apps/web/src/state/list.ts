@@ -11,7 +11,7 @@ import { client } from "~/rpc/connection";
 import { getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, setListAutoSelection, useApp, ownList } from "./app";
 import { noteRows, useActionRows } from "./action-preview";
 import { forgetReturned, publishPlacements, usePutAway } from "./put-away";
-import { foldReview, keptInFold, publishReviewGroups, unfoldedIn } from "./review-groups";
+import { foldReview, keptInFold, memberRow, patchMembers, publishReviewGroups, unfoldedIn } from "./review-groups";
 import { cursorKey, heldRows, historyCursor, historyThrough, publishHistory, todayAnswer, todayRowsLeft } from "./today";
 import type { HistoryKey, TodayHistoryItem } from "@terno/core";
 /** plan 210: the most history lines one page asks for (the backend's bound) */
@@ -329,11 +329,15 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     // one bounded page of suggestions (each row carries its prediction)
     if (cursor) return { items: [], nextCursor: null };
     const { items } = await client.call("categorize.suggestions", { categoryId: s.reviewCategoryId, limit: 200 });
-    // plan 323: look-alike mail as one row, its threads published with the rows
+    // plan 323: look-alike mail as one row, its threads published with the rows. Kept as rows: the open and checked ones
+    // as they are now (read once the answer is here), and the one a return to this Review opens (where it was left: never
+    // folded away before it's restored, Codex code review #8)
+    const keep = keptInFold(getApp());
+    const left = places.get(placeKey(listKey()) ?? "")?.selectedId;
+    if (left != null) keep.add(left);
     const folded = foldReview(
       items.map(({ prediction: _p, ...t }) => t),
-      // (read once the answer is here: the open and checked rows as they are now)
-      { unfolded: unfoldedIn(s.reviewCategoryId), keep: keptInFold(getApp()) },
+      { unfolded: unfoldedIn(s.reviewCategoryId), keep },
     );
     return { items: folded.rows, nextCursor: null, publish: () => publishReviewGroups(folded.groups) };
   }
@@ -819,6 +823,15 @@ export function noteEdit(): void {
   edits++;
 }
 
+/**
+ * A row the list holds, or (plan 323) a thread a folded To sort row stands for, as its page brought it (and as edits
+ * since left it): what an action on that row reads of each of its threads.
+ */
+export function listRow(id: number): ThreadSummary | undefined {
+  const { items, index } = useList.getState();
+  return items[index.get(id) ?? -1] ?? memberRow(id);
+}
+
 /** Optimistic local edit of rows (actions apply instantly, then the backend confirms). */
 export function patchRows(ids: readonly number[], patch: (t: ThreadSummary) => ThreadSummary | null): void {
   edits++;
@@ -850,6 +863,8 @@ export function patchRows(ids: readonly number[], patch: (t: ThreadSummary) => T
   }
   const index = indexOf(items);
   useList.setState({ items, index });
+  // plan 323: and the threads a folded To sort row stands for
+  patchMembers(set, patch);
   if (removed) {
     // Today's headings and its digest follow the rows that are left (Codex code review)
     todayRowsLeft(items);

@@ -61,8 +61,8 @@ export function ReviewControls({ threadId, category, count = 0 }: { threadId: nu
 }
 
 /** Plan 323: what accepting says, with the number of threads a folded row stands for (the number first: it never truncates away) */
-const acceptLabel = (category: string, count: number) => (count > 1 ? t("review.acceptGroup", { count, category }) : t("review.accept", { category }));
-const rejectLabel = (category: string, count: number) => (count > 1 ? t("review.rejectGroup", { count, category }) : t("review.reject", { category }));
+export const acceptLabel = (category: string, count: number) => (count > 1 ? t("review.acceptGroup", { count, category }) : t("review.accept", { category }));
+export const rejectLabel = (category: string, count: number) => (count > 1 ? t("review.rejectGroup", { count, category }) : t("review.reject", { category }));
 
 /** A button over its pill: clear, focused too (the pill under it shows, ringed: a button shown here would trail it). */
 const CLEAR = "pointer-events-auto absolute opacity-0 outline-none";
@@ -133,10 +133,12 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     const base = host.getBoundingClientRect();
     const clip = boxOf(list, base);
     const at = list.getBoundingClientRect();
+    // the folded rows' "N more", found in one pass (none on most pages)
+    const mores = new Map([...list.querySelectorAll<HTMLElement>("[data-review-more]")].map((el) => [Number(el.dataset.reviewMore), el]));
     const spots = [...list.querySelectorAll<HTMLElement>("[data-review-slot]")].flatMap((slot) => {
       const [accept, always, reject] = slot.children;
       const id = Number(slot.dataset.reviewSlot);
-      const more = list.querySelector(`[data-review-more="${id}"]`);
+      const more = mores.get(id);
       return accept && always && reject ? [{ id, accept: boxOf(accept, at), always: boxOf(always, at), reject: boxOf(reject, at), more: more ? boxOf(more, at) : null }] : [];
     });
     const next = { clip, spots };
@@ -152,11 +154,15 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
   const pressed = (e: React.MouseEvent, id: number, part: number): number | null => {
     if (e.detail === 0) return live(id) ? id : null;
     const list = scroller.current;
-    for (const slot of list?.querySelectorAll<HTMLElement>("[data-review-slot]") ?? []) {
-      const id = Number(slot.dataset.reviewSlot);
-      const r = pillOf(list!, id, part)?.getBoundingClientRect();
-      if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return id;
+    const under = (el: Element | null | undefined) => {
+      const r = el?.getBoundingClientRect();
+      return !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    };
+    if (part === PART.more) {
+      for (const pill of list?.querySelectorAll<HTMLElement>("[data-review-more]") ?? []) if (under(pill)) return Number(pill.dataset.reviewMore);
+      return null;
     }
+    for (const slot of list?.querySelectorAll<HTMLElement>("[data-review-slot]") ?? []) if (under(slot.children[part])) return Number(slot.dataset.reviewSlot);
     return null;
   };
   const answered = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -246,7 +252,7 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
                   if (id === null) return;
                   // its button goes with the fold: from the keyboard, the list takes focus back
                   answered(e);
-                  unfoldGroup(id);
+                  void unfoldGroup(id);
                 }}
                 className={`${PILL} ${CLEAR}`}
                 style={at(spot.more)}

@@ -11,6 +11,7 @@ import { openRemind } from "~/lib/reminders";
 import { actionView, placeActions } from "~/lib/places";
 import { clearSelection, isMac, selectAll } from "~/lib/select";
 import { getApp, setApp, useApp } from "~/state/app";
+import { groupsOf, useReviewGroups } from "~/state/review-groups";
 import { useList } from "~/state/list";
 import { PANE_TITLE, PANE_TITLE_TOP, READING_COLUMN } from "~/lib/pane-lines";
 import { LIST_TITLE } from "~/lib/list-title";
@@ -72,7 +73,9 @@ function BarButton({ label, command, onClick, children, testId, disabled, bar, t
  * header's line, so no row moves under the pointer. The same actions, names, test ids and shortcuts in both.
  */
 export function SelectionBar({ variant = "pane" }: { variant?: Variant }) {
-  const count = useApp((s) => s.scope?.count ?? s.checked.size);
+  // plan 323: what an action takes, a folded To sort row's every thread with it (Codex code review #6)
+  useReviewGroups((s) => s.groups);
+  const count = useApp((s) => s.scope?.count ?? (s.reviewCategoryId === null ? s.checked.size : groupsOf([...s.checked]).length));
   const scope = useApp((s) => s.scope);
   // plan 64: in a search (it looks everywhere) the selected rows' places decide, not the sidebar
   const view = useApp((s) => actionView(s.view, s.query, s.scope ? [] : targetRows()));

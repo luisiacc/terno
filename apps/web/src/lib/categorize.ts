@@ -1,12 +1,12 @@
-import { capFilterName, FILTER_NAME_MAX, subjectTemplate, type FilterableScope } from "@terno/core";
+import { capFilterName, FILTER_NAME_MAX, inAllInbox, subjectTemplate, type FilterableScope } from "@terno/core";
 import type { CategorizeSource } from "@terno/core/rpc";
 import { formatList, t } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { exclusivelyIn } from "~/lib/drag";
 import { reflowRemoval } from "~/lib/flash";
-import { patchRows, reloadList, useList } from "~/state/list";
-import { groupIds, memberRow } from "~/state/review-groups";
+import { listRow, patchRows, reloadList, useList } from "~/state/list";
+import { groupIds } from "~/state/review-groups";
 import { invalidateThreads, loadThread } from "~/state/threads";
 import { getApp, inPlainInbox, publishCounts, setApp, setCategories, type ScopeSelection } from "~/state/app";
 import { deferred, trackJob, undoAction } from "~/lib/actions";
@@ -67,9 +67,8 @@ function refreshReader(threadIds: readonly number[]): void {
 export async function addToCategory(categoryId: number, threadIds: readonly number[], options: { source?: CategorizeSource } = {}): Promise<Filed | null> {
   const ids = [...new Set(threadIds)];
   if (ids.length === 0) return null;
-  const { items, index } = useList.getState();
   // (plan 323: a thread a folded To sort row stands for is no row of its own: as its page brought it)
-  const rowOf = (id: number) => items[index.get(id) ?? -1] ?? memberRow(id);
+  const rowOf = listRow;
   const fresh = ids.filter((id) => !rowOf(id)?.categoryIds.includes(categoryId));
   // into a category hidden from the Inbox on screen: the rows leave once it's done (a refusal keeps your place, Codex review)
   const leaves = leavesInbox(categoryId);
@@ -94,8 +93,7 @@ export async function addToCategory(categoryId: number, threadIds: readonly numb
 
 /** Would moving these threads to the category change nothing (each is in it, and only in it)? */
 export function isExclusivelyIn(categoryId: number, threadIds: readonly number[]): boolean {
-  const { items, index } = useList.getState();
-  return exclusivelyIn(threadIds, categoryId, (id) => items[index.get(id) ?? -1]?.categoryIds);
+  return exclusivelyIn(threadIds, categoryId, (id) => listRow(id)?.categoryIds);
 }
 
 /**
@@ -108,12 +106,11 @@ export function isExclusivelyIn(categoryId: number, threadIds: readonly number[]
 export async function moveToCategory(categoryId: number, threadIds: readonly number[], options: { source?: CategorizeSource } = {}): Promise<Filed | null> {
   const ids = [...new Set(threadIds)];
   if (ids.length === 0) return null;
-  const { items, index } = useList.getState();
   const delta: Record<number, number> = {};
   const left = new Set<number>();
-  for (const id of ids) for (const c of items[index.get(id) ?? -1]?.categoryIds ?? []) if (c !== categoryId) left.add(c);
+  for (const id of ids) for (const c of listRow(id)?.categoryIds ?? []) if (c !== categoryId) left.add(c);
   for (const id of ids) {
-    const t = items[index.get(id) ?? -1];
+    const t = listRow(id);
     if (!t?.unread) continue;
     for (const c of t.categoryIds) if (c !== categoryId) delta[c] = (delta[c] ?? 0) - 1;
     if (!t.categoryIds.includes(categoryId)) delta[categoryId] = (delta[categoryId] ?? 0) + 1;
@@ -121,7 +118,7 @@ export async function moveToCategory(categoryId: number, threadIds: readonly num
   const s = getApp();
   const viewing = s.reviewCategoryId === null ? s.categoryId : null;
   const leaves = leavesInbox(categoryId);
-  if (viewing !== null && viewing !== categoryId) leaveView(ids.filter((id) => index.has(id)));
+  if (viewing !== null && viewing !== categoryId) leaveView(ids.filter((id) => useList.getState().index.has(id)));
   else patchRows(ids, (t) => ({ ...t, categoryIds: [categoryId] }));
   const bumped = Object.keys(delta).length ? bumpUnread(delta) : null;
   const source = options.source ?? "dnd";
@@ -378,7 +375,10 @@ async function recover(): Promise<void> {
  * moves no count, as it was never counted here (Codex critique #7).
  */
 export function answerReview(threadId: number, categoryId: number, yes: boolean): Promise<void> {
-  const row = useList.getState().index.has(threadId);
+  // a row To sort still counts: listed, its account still in the all-accounts Inbox (a refresh the covered list deferred
+  // may not have taken it out yet: Codex code review #4)
+  const account = getApp().accounts.find((a) => a.id === listRow(threadId)?.accountId);
+  const row = useList.getState().index.has(threadId) && (!account || inAllInbox(account));
   const ids = row ? groupIds(threadId) : [threadId];
   return reviewWork(async () => {
     // the add reads the rows (their unread counts move) before they leave

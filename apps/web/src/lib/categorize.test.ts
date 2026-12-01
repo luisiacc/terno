@@ -30,7 +30,9 @@ vi.mock("~/rpc/connection", () => ({
 const { addToCategory, answerReview, fileAlways, filterNameOf, removeSenderFromCategory, setShowInInbox, undoFiled, useReviewWork } = await import("./categorize");
 const { getApp, setApp, EMPTY_COUNTS } = await import("~/state/app");
 const { useList } = await import("~/state/list");
-const { publishReviewGroups } = await import("~/state/review-groups");
+const { groupKey, publishReviewGroups, unfoldedGroups } = await import("~/state/review-groups");
+const { listRow, patchRows, reloadList } = await import("~/state/list");
+const { unfoldGroup } = await import("~/lib/review");
 const { registerUndo, undoLast, undoNow, useSnack } = await import("~/lib/snack");
 
 const CAT = 7;
@@ -224,6 +226,48 @@ describe("plan 323: a folded To sort row answers for every thread it stands for"
     expect(asked).toEqual({ categoryId: CAT, threadIds: [1, 2, 4] });
     expect(fake.calls).not.toContain("categorize.feedback");
     expect(getApp().counts.categorySuggestions[CAT]).toBe(2);
+  });
+
+  it("an edit of the rows reaches the folded threads: what's read of them next is what it did (Codex code review #3)", () => {
+    expect(listRow(2)?.starred).toBeFalsy();
+    patchRows([1, 2, 4], (t) => ({ ...t, starred: true }));
+    expect([1, 2, 4].map((id) => listRow(id)?.starred)).toEqual([true, true, true]);
+    // a drop or the picker reads every thread of the row (Codex code review #2, #7)
+    expect(listRow(4)?.id).toBe(4);
+  });
+
+  it("its account out of the all-accounts Inbox meanwhile: it answers for the open thread alone, no count moves (Codex code review #4)", async () => {
+    setApp({ accounts: [{ id: 1, unified: false }] as never });
+    useList.setState({ items: [{ ...row(1, false), accountId: 1 }, row(3, false)] });
+    let asked: unknown;
+    fake.handlers["categorize.feedback"] = async (p) => ((asked = p), { ok: true });
+    await answerReview(1, CAT, false);
+    expect(asked).toEqual({ threadId: 1, categoryId: CAT, verdict: "reject" });
+    expect(getApp().counts.categorySuggestions[CAT]).toBe(5);
+    setApp({ accounts: [] });
+  });
+
+  it("“N more” checks a checked group's threads once they're rows, and only if it's still checked (Codex code review #1)", async () => {
+    const page = [row(1, false), row(2, true), row(3, false), row(4, true)];
+    const look = { subject: "Receipt #1", fromEmail: "a@b.c", accountId: 1 };
+    fake.handlers["categorize.suggestions"] = async () => ({ items: page.map((t) => ({ ...t, ...look, prediction: {} })) });
+    const key = groupKey({ id: 1, ...look })!;
+    publishReviewGroups(new Map([[1, { key, rows: [row(1, false), row(2, true), row(4, true)] }]]));
+    setApp({ checked: new Set([1]) });
+    const done = unfoldGroup(1);
+    // nothing no row shows is selected meanwhile
+    expect([...getApp().checked]).toEqual([1]);
+    await done;
+    expect([...getApp().checked].sort()).toEqual([1, 2, 4]);
+
+    unfoldedGroups.byCategory = new Map();
+    await reloadList();
+    publishReviewGroups(new Map([[1, { key, rows: [row(1, false), row(2, true)] }]]));
+    setApp({ checked: new Set([1]) });
+    const later = unfoldGroup(1);
+    setApp({ checked: new Set() });
+    await later;
+    expect([...getApp().checked]).toEqual([]);
   });
 
   it("the reader's chip on a thread no row holds answers it alone and moves no count (Codex critique #7)", async () => {
