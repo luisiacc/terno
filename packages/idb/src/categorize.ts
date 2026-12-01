@@ -708,8 +708,8 @@ function valveStats(c: Ctx): Map<number, { kept: number; reverted: number }> {
   return out;
 }
 
-function policyContext(c: Ctx): Map<number, CategoryPolicy & { name: string }> {
-  const valve = valveStats(c);
+function policyContext(c: Ctx, withValve = true): Map<number, CategoryPolicy & { name: string }> {
+  const valve = withValve ? valveStats(c) : new Map<number, { kept: number; reverted: number }>();
   return new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name, autoApply: r.auto_apply === 1, kept: valve.get(r.id)?.kept ?? 0, reverted: valve.get(r.id)?.reverted ?? 0 }]));
 }
 
@@ -811,12 +811,11 @@ export function suggestBackfill(c: Ctx, req: { threadIds: readonly number[]; now
 
 const keyOrder = (x: SuggestionKey, y: SuggestionKey) => x.categoryId - y.categoryId || x.at - y.at || x.threadId - y.threadId;
 
-/** Plan 323: the pending suggestions in the re-check's order, a page after `after`. */
-export function suggestionKeys(c: Ctx, o: { categoryId?: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
-  const decisions = T(c, "cls_decisions");
-  const pool = o.categoryId !== undefined ? decisions.by("fk_category_id", o.categoryId) : decisions.by("kind", "suggest");
+/** Plan 323: a category's pending suggestions after `after`, oldest first. */
+export function suggestionKeys(c: Ctx, o: { categoryId: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
   const after = o.after;
-  return pool
+  return T(c, "cls_decisions")
+    .by("fk_category_id", o.categoryId)
     .filter((d) => d.kind === "suggest" && d.outcome === null)
     .map((d): SuggestionKey => ({ categoryId: d.category_id, at: d.at, threadId: d.thread_id }))
     .filter((k) => !after || keyOrder(k, after) > 0)
@@ -828,9 +827,10 @@ export function suggestionKeys(c: Ctx, o: { categoryId?: number; after: Suggesti
 export function recheckSuggestions(
   c: Ctx,
   req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
-): { withdrawn: number[] } {
+): { withdrawn: number[]; refreshed: number[] } {
   const withdrawn = new Set<number>();
-  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [] };
+  const refreshed = new Set<number>();
+  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [], refreshed: [] };
   c.db.tx(() => {
     const decisions = T(c, "cls_decisions");
     const live = req.pairs.flatMap((pair) => {
@@ -839,7 +839,8 @@ export function recheckSuggestions(
     });
     if (live.length === 0) return;
     const features = threadFeatures(c, live.map((p) => p.threadId));
-    const policies = policyContext(c);
+    // nothing is filed here: the safety valve's history needn't be read
+    const policies = policyContext(c, false);
     const senders = new Map<string, { rem: number; pos: number }>();
     for (const pair of live) {
       const set = features.get(pair.threadId);
@@ -869,11 +870,13 @@ export function recheckSuggestions(
         withdraw();
         continue;
       }
-      const reasons = explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender);
-      decisions.update(pair.row, { p: d.p, explain_json: JSON.stringify(reasons) });
+      const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
+      const was = pair.row.explain_json;
+      decisions.update(pair.row, { p: d.p, explain_json: reasons });
+      if (reasons !== was) refreshed.add(pair.threadId);
     }
   });
-  return { withdrawn: [...withdrawn] };
+  return { withdrawn: [...withdrawn], refreshed: [...refreshed] };
 }
 
 function withdrawSuggestions(c: Ctx, threadId: number, keep: readonly number[]): void {

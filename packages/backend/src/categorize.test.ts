@@ -225,6 +225,26 @@ describe("categorizer: training hooks", () => {
     notify.mockRestore();
   });
 
+  it("plan 323: a rebuild's snapshot is saved only once every waiting suggestion was checked against it", async () => {
+    const { backend } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(db, "Facturas", "amber").id;
+    const threads = [...ingestMessages(db, [incoming(acct), incoming(acct), incoming(acct), incoming(acct)]).touchedThreads];
+    for (const t of threads.slice(0, 3)) addToCategory(db, { categoryId: cat, threadIds: [t], addedBy: "user", now: NOW });
+    db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.9, '[]', ?)", threads[3]!, cat, NOW);
+    const failing = vi.spyOn(backend.store.categorize, "recheckSuggestions").mockRejectedValue(new Error("quit mid-pass"));
+    await backend.categorizer.rebuild();
+    await backend.categorizer.recheck([]);
+    await backend.categorizer.persist();
+    // cut short: the next start finds no snapshot of this scoring and does it all again
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).toBeNull();
+    failing.mockRestore();
+    await backend.categorizer.recheck(null);
+    await backend.categorizer.persist();
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
+  });
+
   it("plan 77: everything from a sender leaves a category (a user removal each); other senders and categories stay; undo is exact", async () => {
     const { backend, client } = await setup();
     const acct = createAccount(sqlDb(backend.store), { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;

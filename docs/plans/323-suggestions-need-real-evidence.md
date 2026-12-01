@@ -160,3 +160,40 @@ Codex read the plan and the uncommitted clamp against the code (11 points). What
 
 Not taken: making a Yes/No on an already-withdrawn row a no-op (point 3). The user's answer is still an answer, and
 a duplicate rejection only refreshes its date.
+
+## What the code review changed
+
+Codex reviewed the three commits (9 findings; no defect in the clamp arithmetic, the gate or the veto counts). Each fix
+has a test that fails without it.
+
+1. **An update's re-check cut short no longer sticks.** The rebuild's snapshot was saved while its re-check was still
+   running, so a quit or an error midway left stale suggestions until the next weekly rebuild. The categorizer now
+   saves no snapshot until a full pass over the rebuilt model has ended (`checkedAll`), so the next start rebuilds
+   and checks again. Turning categorization off ends the pass as done (nothing to show).
+2. **The model that decides is the current one.** The re-check compares the model after reading each page, so a
+   rebuild swapped in during the read never lets the old model withdraw a row; the round starts over.
+3. **Pages seek the index.** The walk goes one category at a time (`suggestionKeys` takes a category) with
+   `category_id = ? AND (at, thread_id) > (?, ?)`: `SEARCH … USING INDEX cls_decisions_pending (category_id=? AND
+   (at,thread_id)>(?,?))`, no rescan of earlier rows.
+4. **No safety-valve scan per page.** The re-check never files, so `policyContext` skips the matured auto decisions.
+5. **The mode is read per page**, so turning categorization off stops a pass at the next slice.
+6. **The reader hears about refreshed reasons.** `recheckSuggestions` returns `refreshed` (reasons changed) beside
+   `withdrawn`, and both are notified.
+7. **Tests:** the scoring oracle now has a category word that's also in the background (the correction pass's
+   baseline) and a word below support; the conformance test vetoes an AI suggestion, leaves another byte-for-byte
+   alone, re-checks a page read before one of its rows was answered, and runs a day later than the rows were written.
+
+Not changed here: backfill can overwrite an AI suggestion that lands between its candidate read and its slice
+(finding 3). It predates this plan and the re-check doesn't make it likelier; it's worth its own fix.
+
+## Results
+
+- **The owner's mailbox** (a read-only copy, rebuilt and re-checked with this code): "Factura iuspro" goes from 118
+  waiting suggestions to 30. Carlo Sala, every Vercel receipt (6 rejections), the newsletters, promotions and Amazon
+  shipping notices are withdrawn; what stays is receipts and invoices (Stripe-billed SaaS, Durable, Resend, Replicate,
+  ngrok).
+- **The offline eval** (`categorize.eval.test.ts`): auto unchanged in all four scenarios (precision 1.000); suggestion
+  precision unchanged in three, few-shot 0.987 → 1.000 (69 of 77 correct suggestions kept).
+- **Perf gate** (`categorize.perf.test.ts`): run with the machine at load ≈ 7 (other sessions). Medians match `main`
+  (classify ≈ 31 µs, featurize + classify ≈ 100 µs); the p95s swung run to run on both (110–204 µs), and
+  "bulk filing" fails on `main` too under that load. Not yet confirmed on a quiet machine.

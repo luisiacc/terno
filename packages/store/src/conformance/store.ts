@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { MailStore, SnapshotMessage, StoreSnapshot } from "../mail-store";
 import type { Revision, SearchMessageDoc } from "../search";
 import type { Cursor, SuggestionKey } from "../types";
+import type { Reason } from "@terno/core";
 import { DEFERRED_RETRY_MS } from "../types";
 import { backfillFacts, ingest, msg, seedThroughCommands, threadOf, withAccounts } from "./fixtures";
 import { byRecency, VIEW_TEST, type SearchCorpus } from "./oracle";
@@ -1621,9 +1622,9 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           const reject = async (t: number) => {
             for (const d of await s.store.categorize.reject(t, s.cat, NOW)) if (d.op === "train") model.train(d.example);
           };
-          const recheck = async () => {
-            const keys = await s.store.categorize.suggestionKeys({ categoryId: s.cat, after: null, limit: 50 });
-            return (await s.store.categorize.recheckSuggestions({ pairs: keys, now: NOW, mode: "suggest", model })).withdrawn.sort((a, b) => a - b);
+          const recheck = async (now = NOW, keys?: SuggestionKey[]) => {
+            const pairs = keys ?? (await s.store.categorize.suggestionKeys({ categoryId: s.cat, after: null, limit: 50 }));
+            return (await s.store.categorize.recheckSuggestions({ pairs, now, mode: "suggest", model })).withdrawn.sort((a, b) => a - b);
           };
           return { ...s, model, arrive, pending, reject, recheck };
         }
@@ -1652,7 +1653,8 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           const features = (await store.categorize.threadFeatures([kept])).get(kept)!.encoded;
           for (let i = 0; i < 3; i++) model.train({ categoryId: cat, label: 1, weight: 1, at: NOW, content: true, features });
           const unrelated = await arrive("amigo1@gmail.com", { subject: "Comida el sabado", bodyText: "Hola amigo, nos vemos el sabado" });
-          expect(await recheck()).toEqual([]);
+          // a day later (a re-check writing its own time would move the row in Review)
+          expect(await recheck(NOW + DAY)).toEqual([]);
           const after = (await row())!;
           expect(after).toMatchObject({ categoryId: cat, at: before.at });
           expect(after.p).toBeGreaterThan(before.p);
@@ -1662,28 +1664,39 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
 
         it("the re-check withdraws an engine suggestion the model no longer supports; the AI's only when vetoed; answers stay", async () => {
           const { store, cat, model, thread, arrive, pending, reject, recheck } = await engine();
+          const write = (threadId: number, sender: string, explain: Reason[]) =>
+            store.categorize.recordAiSuggestion({ threadId, categoryId: cat, p: 0.9, explain, sender, encoded: new Uint32Array(), model, now: NOW });
+          const cloud: Reason[] = [{ k: "reason.aiCloud", p: { provider: "OpenAI", category: "Facturas" } }];
+          const newMail = { subject: "Gracias por tu compra", bodyText: "Nos vemos pronto", date: NOW - 3_600_000 };
           // a suggestion an older scoring wrote (no AI reason: the engine's): the mail shares nothing with the category
           const stale = await thread({ from: { name: "Carlo", email: "carlo@newsletter.example" }, subject: "como ganarle a tu competencia", bodyText: "atardeceres playa amigo", date: NOW - 3_600_000 });
-          const ai = await thread({ from: { name: "Nueva", email: "hola@nueva.example" }, subject: "Gracias por tu compra", bodyText: "Nos vemos pronto", date: NOW - 3_600_000 });
-          expect(await store.categorize.recordAiSuggestion({ threadId: ai, categoryId: cat, p: 0.9, explain: [{ k: "reason.aiCloud", p: { provider: "OpenAI", category: "Facturas" } }], sender: "hola@nueva.example", encoded: new Uint32Array(), model, now: NOW })).toBe(true);
+          const ai = await thread({ from: { name: "Nueva", email: "hola@nueva.example" }, ...newMail });
+          const aiVetoed = await thread({ from: { name: "Vercel", email: "billing@vercel.com" }, ...newMail });
+          expect(await write(stale, "carlo@newsletter.example", [{ k: "reason.newSender" }])).toBe(true);
+          expect(await write(ai, "hola@nueva.example", cloud)).toBe(true);
+          expect(await write(aiVetoed, "billing@vercel.com", cloud)).toBe(true);
+          const aiBefore = (await store.categorize.pendingSuggestions({ threadId: ai, limit: 5 }))[0];
+          // two "no" to Vercel's receipts: its AI suggestion goes too
+          await reject(await arrive("billing@vercel.com"));
+          await reject(await arrive("billing@vercel.com"));
+          // a page read before the user answered one of its rows: the answer stands
           const answered = await arrive("billing@vendor3.com");
+          const page = await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 });
           await reject(answered);
-          await store.categorize.recordAiSuggestion({ threadId: stale, categoryId: cat, p: 0.95, explain: [{ k: "reason.newSender" }], sender: "carlo@newsletter.example", encoded: new Uint32Array(), model, now: NOW });
-          expect(await pending()).toEqual([stale, ai].sort((x, y) => x - y));
-          expect(await recheck()).toEqual([stale]);
+          expect(await recheck(NOW + DAY, page)).toEqual([stale, aiVetoed].sort((x, y) => x - y));
           expect(await pending()).toEqual([ai]);
-          // the rejected answer is still an answer
+          expect((await store.categorize.pendingSuggestions({ threadId: ai, limit: 5 }))[0]).toEqual(aiBefore);
           expect((await store.debug.snapshot()).examples.find((e) => e.threadId === answered)).toMatchObject({ label: -1, source: "reject" });
         });
 
-        it("suggestion keys page through every pending suggestion in (category, date, thread) order", async () => {
+        it("suggestion keys page through a category's pending suggestions, oldest first", async () => {
           const { store, cat, arrive } = await engine();
           const ids: number[] = [];
           for (let i = 0; i < 5; i++) ids.push(await arrive(`billing@vendor${i}.com`));
           const seen: number[] = [];
           let after: SuggestionKey | null = null;
           for (;;) {
-            const page = await store.categorize.suggestionKeys({ after, limit: 2 });
+            const page = await store.categorize.suggestionKeys({ categoryId: cat, after, limit: 2 });
             if (page.length === 0) break;
             seen.push(...page.map((k) => k.threadId));
             after = page[page.length - 1]!;

@@ -892,14 +892,16 @@ export interface ClassifyRequest {
 
 
 /** What the policy needs from the database: one batch of reads per store command. */
-function policyContext(db: Db): Map<number, CategoryPolicy & { name: string }> {
+function policyContext(db: Db, withValve = true): Map<number, CategoryPolicy & { name: string }> {
   const valve = new Map(
-    db
-      .all<{ category_id: number; kept: number; reverted: number }>(
-        `SELECT category_id, coalesce(sum(outcome = 'kept'), 0) AS kept, coalesce(sum(outcome = 'reverted'), 0) AS reverted
-         FROM cls_decisions INDEXED BY cls_decisions_outcomes WHERE kind = 'auto' AND outcome IS NOT NULL GROUP BY category_id`,
-      )
-      .map((r) => [r.category_id, r]),
+    withValve
+      ? db
+          .all<{ category_id: number; kept: number; reverted: number }>(
+            `SELECT category_id, coalesce(sum(outcome = 'kept'), 0) AS kept, coalesce(sum(outcome = 'reverted'), 0) AS reverted
+             FROM cls_decisions INDEXED BY cls_decisions_outcomes WHERE kind = 'auto' AND outcome IS NOT NULL GROUP BY category_id`,
+          )
+          .map((r) => [r.category_id, r] as const)
+      : [],
   );
   return new Map(
     db.all<{ id: number; name: string; auto_apply: number }>("SELECT id, name, auto_apply FROM categories").map((c) => [
@@ -1044,26 +1046,18 @@ export function suggestBackfill(db: Db, req: { threadIds: readonly number[]; now
   return out;
 }
 
-/** Plan 323: the pending suggestions in the re-check's order, a page after `after`. */
-export function suggestionKeys(db: Db, o: { categoryId?: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
-  const where = ["kind = 'suggest'", "outcome IS NULL"];
-  const params: (number | string)[] = [];
-  if (o.categoryId !== undefined) {
-    where.push("category_id = ?");
-    params.push(o.categoryId);
-  }
-  if (o.after) {
-    where.push("(category_id, at, thread_id) > (?, ?, ?)");
-    params.push(o.after.categoryId, o.after.at, o.after.threadId);
-  }
+/** Plan 323: a category's pending suggestions after `after`, oldest first: each page seeks the index past the last. */
+export function suggestionKeys(db: Db, o: { categoryId: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
+  const after = o.after ? "AND (at, thread_id) > (?, ?)" : "";
   return db
-    .all<{ category_id: number; at: number; thread_id: number }>(
-      `SELECT category_id, at, thread_id FROM cls_decisions INDEXED BY cls_decisions_pending
-       WHERE ${where.join(" AND ")} ORDER BY category_id, at, thread_id LIMIT ?`,
-      ...params,
+    .all<{ at: number; thread_id: number }>(
+      `SELECT at, thread_id FROM cls_decisions INDEXED BY cls_decisions_pending
+       WHERE kind = 'suggest' AND outcome IS NULL AND category_id = ? ${after} ORDER BY at, thread_id LIMIT ?`,
+      o.categoryId,
+      ...(o.after ? [o.after.at, o.after.threadId] : []),
       o.limit,
     )
-    .map((r) => ({ categoryId: r.category_id, at: r.at, threadId: r.thread_id }));
+    .map((r) => ({ categoryId: o.categoryId, at: r.at, threadId: r.thread_id }));
 }
 
 /**
@@ -1074,9 +1068,10 @@ export function suggestionKeys(db: Db, o: { categoryId?: number; after: Suggesti
 export function recheckSuggestions(
   db: Db,
   req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
-): { withdrawn: number[] } {
+): { withdrawn: number[]; refreshed: number[] } {
   const withdrawn = new Set<number>();
-  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [] };
+  const refreshed = new Set<number>();
+  if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [], refreshed: [] };
   db.tx(() => {
     const live = req.pairs.flatMap((pair) => {
       const row = db.get<{ explain_json: string }>(
@@ -1084,11 +1079,12 @@ export function recheckSuggestions(
         pair.threadId,
         pair.categoryId,
       );
-      return row ? [{ ...pair, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
+      return row ? [{ ...pair, explain: row.explain_json, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
     });
     if (live.length === 0) return;
     const features = threadFeatures(db, live.map((p) => p.threadId));
-    const policies = policyContext(db);
+    // nothing is filed here: the safety valve's history needn't be read
+    const policies = policyContext(db, false);
     const senders = new Map<string, { rem: number; pos: number }>();
     for (const pair of live) {
       const set = features.get(pair.threadId);
@@ -1118,11 +1114,12 @@ export function recheckSuggestions(
         withdraw();
         continue;
       }
-      const reasons = explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender);
-      db.run("UPDATE cls_decisions SET p = ?, explain_json = ? WHERE thread_id = ? AND category_id = ?", d.p, JSON.stringify(reasons), pair.threadId, pair.categoryId);
+      const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
+      db.run("UPDATE cls_decisions SET p = ?, explain_json = ? WHERE thread_id = ? AND category_id = ?", d.p, reasons, pair.threadId, pair.categoryId);
+      if (reasons !== pair.explain) refreshed.add(pair.threadId);
     }
   });
-  return { withdrawn: [...withdrawn] };
+  return { withdrawn: [...withdrawn], refreshed: [...refreshed] };
 }
 
 function withdrawSuggestions(db: Db, threadId: number, keep: readonly number[]): void {

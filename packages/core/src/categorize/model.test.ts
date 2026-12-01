@@ -315,7 +315,11 @@ describe("evidence the category has never seen (plan 323)", () => {
     // a word with only negatives in the category (a rejected mail's), alongside invoice words and background-only words
     m.train(ex(FACTURAS, enc({ fromEmail: "x@y.example", fromName: "X", subject: "palabrarechazada", bodyText: "palabrarechazada" }), { label: -1, weight: 1 }));
     m.train(ex(FACTURAS, enc({ fromEmail: "x@y.example", fromName: "X", subject: "palabrarechazada", bodyText: "palabrarechazada otra" }), { label: -1, weight: 1 }));
-    const mixed = { fromEmail: "new@vendor.example", fromName: "Vendor", subject: "Your invoice", bodyText: `invoice total palabrarechazada ${RARE.slice(0, 10).join(" ")} unicaenelmundo` };
+    // the category's own words in two background threads too: the correction pass takes out a baseline the clamp changed
+    for (let i = 0; i < 2; i++) m.addBackground(70_000 + i, enc({ ...FRIEND, fromEmail: `otro${i}@gmail.com`, bodyText: "invoice total recibido" }));
+    // a word in exactly one training example: below support, in no sum and no k
+    m.train(ex(FACTURAS, enc({ fromEmail: "z@w.example", fromName: "Z", subject: "unicaenelmundo", bodyText: "" }), { label: -1, weight: 1 }));
+    const mixed = { fromEmail: "new@vendor.example", fromName: "Vendor", subject: "Your invoice unicaenelmundo", bodyText: `invoice total palabrarechazada ${RARE.slice(0, 10).join(" ")}` };
     const f = extractFeatures({ listId: null, replied: false, attachmentNames: [], ...mixed }, ctx);
     const oracle = () => {
       let sum = 0;
@@ -339,8 +343,7 @@ describe("evidence the category has never seen (plan 323)", () => {
     expect(m.score(encoded, [FACTURAS])[0]!.C).toBeCloseTo(oracle(), 9);
     m.untrain(extra);
     expect(m.score(encoded)[0]!.C).toBeCloseTo(oracle(), 9);
-    // the word only this mail has (support 1) is in no sum and no k
-    expect(m.support(fnv1a("b:unicaenelmundo"))).toBe(0);
+    expect(m.support(fnv1a("s:unicaenelmundo"))).toBe(1);
   });
 
   it("a snapshot from another scoring version isn't adopted (the model is rebuilt)", () => {

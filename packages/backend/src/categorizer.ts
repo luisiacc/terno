@@ -68,6 +68,11 @@ export class Categorizer {
   /** plan 323: the categories whose pending suggestions want a re-check ("all": every one), and the run doing it */
   private recheckWanted: Set<number> | "all" | null = null;
   private rechecking: Promise<void> | null = null;
+  /**
+   * The model in RAM has had every pending suggestion checked against it. False from a rebuild until that pass ends:
+   * its snapshot isn't saved meanwhile, so an update's pass cut short (quit, an error) runs again on the next start.
+   */
+  private checkedAll = true;
 
   constructor(private readonly host: CategorizerHost) {}
 
@@ -136,27 +141,36 @@ export class Categorizer {
         const m = this.current;
         // no model yet: its build ends with a re-check of everything
         if (!m || !store.isOpen) return;
-        const mode = await readAutoCategorize(store);
-        if (mode === "off") continue;
-        for (const categoryId of wanted === "all" ? [undefined] : wanted) {
+        const categories = wanted === "all" ? (await store.categories.list()).map((c) => c.id) : [...wanted];
+        let done = true;
+        for (const categoryId of categories) {
           let after: SuggestionKey | null = null;
           for (;;) {
+            const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
             if (!store.isOpen) return;
+            // the model a rebuild swapped in (even during that read) decides, from the start: never the one it replaced
             if (this.current !== m) {
-              // a rebuild swapped the model in: the whole round again on the new one
               this.recheckWanted = "all";
+              done = false;
               break;
             }
-            const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
             if (keys.length === 0) break;
             after = keys[keys.length - 1]!;
+            // turned off meanwhile: what's waiting stays as it is (and nothing is left to check under this model)
+            const mode = await readAutoCategorize(store);
+            if (mode === "off") {
+              if (this.current === m) this.checkedAll = true;
+              return;
+            }
             const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m });
-            if (r.withdrawn.length) this.host.notifyChanged(r.withdrawn, false);
+            const changed = [...r.withdrawn, ...r.refreshed];
+            if (changed.length) this.host.notifyChanged(changed, false);
             if (keys.length < RECHECK_SLICE) break;
             await this.host.platform.yield();
           }
-          if (this.recheckWanted === "all") break;
+          if (!done) break;
         }
+        if (done && wanted === "all" && this.current === m) this.checkedAll = true;
       }
     } catch (error) {
       if (store.isOpen) {
@@ -251,6 +265,7 @@ export class Categorizer {
         this.current = m;
         this.dirty = true;
         this.pending = null;
+        this.checkedAll = false;
         await this.suggestBackfill(m);
         // plan 323: what's waiting was decided by the old model (and an update's new scoring)
         void this.recheck(null);
@@ -282,7 +297,7 @@ export class Categorizer {
 
   async persist(): Promise<void> {
     const m = this.current;
-    if (!m || !this.dirty || this.rebuilding) return;
+    if (!m || !this.dirty || this.rebuilding || !this.checkedAll) return;
     this.dirty = false;
     try {
       await this.host.store.categorize.saveSnapshot({ featuresV: FEATURES_V, builtAt: m.decayRef, blob: m.serialize() });
