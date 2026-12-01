@@ -1,23 +1,27 @@
 import type { Category } from "@terno/core";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { t } from "@terno/i18n";
-import { Forward, Inbox, Sparkles, Trash2 } from "@terno/ui/icons";
+import { Forward, Inbox, NotepadText, Sparkles, Trash2 } from "@terno/ui/icons";
 import { useState, type ReactElement } from "react";
+import { categoryNoteOffered } from "~/lib/ai";
 import { setShowInInbox } from "~/lib/categorize";
 import { enterReview } from "~/lib/review";
-import { setApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
+import { CategoryAiNoteDialog } from "./category-ai-note-dialog";
 import { CategoryDeleteDialog } from "./category-delete-dialog";
 import { CategoryForwardDialog } from "./category-forward-dialog";
 
 
 /**
  * A category's right-click menu (plan 83): its suggestions to review (plan 158), whether its mail shows in the Inbox,
- * where its new mail is forwarded (plan 116), and Delete….
+ * where its new mail is forwarded (plan 116), what the AI is told belongs there (plan 319), and Delete….
  */
 export function CategoryMenu({ category, suggested = 0, children }: { category: Category; suggested?: number; children: ReactElement }) {
   // mounted from the first Delete… on, so the dialog can animate out after
   const [deleting, setDeleting] = useState<boolean | null>(null);
   const [forwarding, setForwarding] = useState<boolean | null>(null);
+  const [noting, setNoting] = useState<boolean | null>(null);
+  const noteOffered = useApp(categoryNoteOffered);
   // each opening starts from the saved addresses (a key per opening, so closing still animates)
   const [opened, setOpened] = useState(0);
   return (
@@ -48,6 +52,18 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
             <Forward />
             <span className="flex-1">{t("category.forward.menu")}</span>
           </ContextMenuItem>
+          {noteOffered && (
+            <ContextMenuItem
+              data-testid="category-menu-ai-note"
+              onClick={() => {
+                setOpened((n) => n + 1);
+                setNoting(true);
+              }}
+            >
+              <NotepadText />
+              <span className="flex-1">{t("category.aiNote.menu")}</span>
+            </ContextMenuItem>
+          )}
           <ContextMenuSeparator />
           {/* a plain item, as in macOS menus: the confirmation is where it reads as destructive */}
           <ContextMenuItem data-testid="category-menu-delete" onClick={() => setDeleting(true)}>
@@ -62,6 +78,7 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
       {forwarding !== null && (
         <CategoryForwardDialog key={opened} category={category} open={forwarding} onOpenChange={setForwarding} />
       )}
+      {noting !== null && <CategoryAiNoteDialog key={opened} category={category} open={noting} onOpenChange={setNoting} />}
     </>
   );
 }

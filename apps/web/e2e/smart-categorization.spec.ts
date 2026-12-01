@@ -201,4 +201,48 @@ test.describe("smart categorization (plan 134)", () => {
     await expect(page.getByTestId("jev-key-row")).toContainText("TypeSafe AI");
     expect(await englishLeaks(page)).toEqual([]);
   });
+  test("plan 319: a category's note for the AI, from its menu: written, saved, shown again, removed; offered only with an AI", async ({ app: page, server }) => {
+    const bills = await category(server, "Bills");
+    await settingUp(page, server, { ai: { provider: "none" } });
+    const row = page.getByTestId(`nav-category-${bills}`);
+    await row.click({ button: "right" });
+    await expect(page.getByTestId(`category-menu-${bills}`)).toBeVisible();
+    await expect(page.getByTestId("category-menu-ai-note")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await settingUp(page, server, { ai: { provider: "fake" }, aiCategorize: false });
+    await row.click({ button: "right" });
+    await expect(page.getByTestId("category-menu-ai-note")).toHaveText("Tell AI what goes here…");
+    await page.getByTestId("category-menu-ai-note").click();
+    const dialog = page.getByTestId("category-ai-note-dialog");
+    await expect(dialog).toContainText("What goes in Bills?");
+    await expect(dialog).toContainText("When new email comes in and Terno can't tell where it goes, the AI reads this to help pick.");
+    // Ask AI for help is off: said, with the way to turn it on
+    await expect(dialog.getByTestId("category-ai-note-off")).toContainText("Ask AI for help is off");
+    await expect(dialog.getByTestId("category-ai-note-remove")).toHaveCount(0);
+    await expect(dialog.getByTestId("category-ai-note-save")).toBeDisabled();
+    expect((await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=category-ai-note-dialog]").analyze()).violations).toEqual([]);
+    const text = dialog.getByTestId("category-ai-note-text");
+    await text.fill("  Bills from my suppliers. Not receipts from stores.  ");
+    await text.press("ControlOrMeta+Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("snack").filter({ hasText: "The AI will use your note for Bills" })).toBeVisible();
+    const saved = async () => ((await server.backend.store.categories.list()).find((c) => c.id === bills))?.aiNote;
+    expect(await saved()).toBe("Bills from my suppliers. Not receipts from stores.");
+
+    // opened again: the saved note, and Remove note
+    await row.click({ button: "right" });
+    await page.getByTestId("category-menu-ai-note").click();
+    await expect(text).toHaveValue("Bills from my suppliers. Not receipts from stores.");
+    await dialog.getByTestId("category-ai-note-remove").click();
+    await expect(page.getByTestId("snack").filter({ hasText: "Note removed from Bills" })).toBeVisible();
+    expect(await saved()).toBeUndefined();
+
+    // the way to Settings → Categories
+    await row.click({ button: "right" });
+    await page.getByTestId("category-menu-ai-note").click();
+    await dialog.getByTestId("category-ai-note-settings").click();
+    await expect(page.getByTestId("categories-tab")).toBeVisible();
+    await expect(page.getByTestId("ai-categorize-switch")).toBeVisible();
+  });
 });
