@@ -50,7 +50,7 @@ import { usePins } from "~/state/pins";
 import { acceptSuggestion, answerReview, rejectSuggestion, removeFromCategory } from "~/lib/categorize";
 import { PutAwayBox } from "./put-away-box";
 import { backToInbox, keepFocusThrough, stillPutAway } from "~/lib/put-away";
-import { t } from "@terno/i18n";
+import { formatNumber, t } from "@terno/i18n";
 import { fullDate, listDate, messageDate, messageTime } from "~/lib/format";
 import { SenderAvatar } from "./sender-avatar";
 import { chooseOpenThread, inSeparateTab, setApp, useApp } from "~/state/app";
@@ -76,6 +76,8 @@ import { goBack } from "~/lib/page";
 import { move } from "~/lib/keyboard";
 import { viewLabel } from "~/lib/format";
 import { listKey, useList } from "~/state/list";
+import { useReviewGroups } from "~/state/review-groups";
+import { Badge } from "@terno/ui/components/badge";
 import { useSnack } from "~/lib/snack";
 import { aiAllowed, repliesOffered, summariesOffered } from "~/lib/ai";
 import { noteShown, summarizable, summarize, useSummaries } from "~/lib/summaries";
@@ -1028,6 +1030,9 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
   const answer = (categoryId: number, yes: boolean) =>
     categoryId === reviewing ? answerReview(detail.thread.id, categoryId, yes) : yes ? acceptSuggestion(detail.thread.id, categoryId) : rejectSuggestion(detail.thread.id, categoryId);
   const keyed = (i: number, categoryId: number) => (reviewing !== null && detail.categorization?.suggestions.some((x) => x.categoryId === reviewing) ? categoryId === reviewing : i === 0);
+  // plan 323: on a folded To sort row, Review's chip answers (as y / n do) for every thread the row stands for: it says how many
+  const group = useReviewGroups((s) => (reviewing !== null ? (s.groups.get(detail.thread.id)?.rows.length ?? 0) : 0));
+  const many = (categoryId: number) => (categoryId === reviewing && group > 1 ? group : 0);
   const thread = detail.thread;
   const chipped = cats.length > 0 || !!detail.categorization?.suggestions.length;
   return (
@@ -1080,14 +1085,21 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
             data-testid="suggestion-chip"
             className="border border-dashed border-primary/40 bg-transparent ps-0"
             onRemove={() => void answer(c.id, false)}
-            removeLabel={t("reader.category.notIt", { category: c.name })}
+            removeLabel={many(c.id) ? t("review.rejectGroup", { count: many(c.id), category: c.name }) : t("reader.category.notIt", { category: c.name })}
             removeProps={{ "data-testid": "suggestion-reject" }}
           >
             <Tooltip>
               <TooltipTrigger
                 render={
                   <button type="button" data-testid="suggestion-accept" onClick={() => void answer(c.id, true)} className="inline-flex h-full min-w-0 items-center gap-1.5 rounded-s-[inherit] ps-2 pe-0.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-                    <CategoryDot color={c.color as CategoryColor} />{t("reader.suggestion", { category: c.name })}{keyed(i, c.id) && <Shortcut keys="y" className="ml-0.5 [&_kbd]:h-3.5 [&_kbd]:min-w-3.5 [&_kbd]:text-[10px]" />}
+                    <CategoryDot color={c.color as CategoryColor} />{t("reader.suggestion", { category: c.name })}
+                    {many(c.id) > 0 && (
+                      <Badge data-testid="suggestion-count" variant="neutral" className="font-medium tabular">
+                        {formatNumber(many(c.id))}
+                        <span className="sr-only"> {t("reader.suggestion.groupWord", { count: many(c.id) })}</span>
+                      </Badge>
+                    )}
+                    {keyed(i, c.id) && <Shortcut keys="y" className="ml-0.5 [&_kbd]:h-3.5 [&_kbd]:min-w-3.5 [&_kbd]:text-[10px]" />}
                   </button>
                 }
               />

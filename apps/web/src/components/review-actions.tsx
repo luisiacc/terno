@@ -11,6 +11,8 @@ import { client } from "~/rpc/connection";
 import { formatCount } from "./category-snackbar";
 import { getApp, setApp, useApp } from "~/state/app";
 import { useList } from "~/state/list";
+import { useReviewGroups } from "~/state/review-groups";
+import { unfoldGroup } from "~/lib/review";
 import { forwardWheel } from "~/lib/wheel";
 
 /** The one "Always" menu of the Review list: which row's button opened it (rows hold no Base UI primitives). */
@@ -40,12 +42,12 @@ const RING = "[:root[data-focus-ring]_&[data-focus]]:ring-2 [:root[data-focus-ri
  * layer outside the scroller is placed again only after the scroll, so what it drew trailed the rows. y / n and the
  * thread menu answer too.
  */
-export function ReviewControls({ threadId, category }: { threadId: number; category: string }) {
+export function ReviewControls({ threadId, category, count = 0 }: { threadId: number; category: string; /** plan 323: a folded row's threads */ count?: number }) {
   return (
     <span aria-hidden data-review-slot={threadId} className="flex min-w-0 items-center gap-1.5">
       <span className={`${PILL} ${ACCEPT} ${ACCEPT_HOT} ${RING}`}>
         <Check className="size-3.5 shrink-0" />
-        <span className="truncate">{t("review.accept", { category })}</span>
+        <span className="truncate">{acceptLabel(category, count)}</span>
       </span>
       <span className={`${PILL} ${ALWAYS} ${ALWAYS_HOT} ${RING}`}>
         {t("review.similar")}
@@ -58,14 +60,22 @@ export function ReviewControls({ threadId, category }: { threadId: number; categ
   );
 }
 
+/** Plan 323: what accepting says, with the number of threads a folded row stands for (the number first: it never truncates away) */
+const acceptLabel = (category: string, count: number) => (count > 1 ? t("review.acceptGroup", { count, category }) : t("review.accept", { category }));
+const rejectLabel = (category: string, count: number) => (count > 1 ? t("review.rejectGroup", { count, category }) : t("review.reject", { category }));
+
 /** A button over its pill: clear, focused too (the pill under it shows, ringed: a button shown here would trail it). */
 const CLEAR = "pointer-events-auto absolute opacity-0 outline-none";
 
 type Mark = { id: number; part: number };
 type Box = { left: number; top: number; width: number; height: number };
-type Spot = { id: number; accept: Box; always: Box; reject: Box };
-/** The slot's children, by position: what a mark lights and a press is placed by */
-const PART = { accept: 0, always: 1, reject: 2 } as const;
+type Spot = { id: number; accept: Box; always: Box; reject: Box; /** plan 323: a folded row's "N more" */ more: Box | null };
+/** The slot's children, by position: what a mark lights and a press is placed by (`more` is the subject line's pill) */
+const PART = { accept: 0, always: 1, reject: 2, more: 3 } as const;
+
+/** The pill a part of a row's answers is drawn by */
+const pillOf = (list: ParentNode, id: number, part: number): Element | null | undefined =>
+  part === PART.more ? list.querySelector(`[data-review-more="${id}"]`) : list.querySelector(`[data-review-slot="${id}"]`)?.children[part];
 
 const boxOf = (el: Element, base: DOMRect): Box => {
   const r = el.getBoundingClientRect();
@@ -90,10 +100,10 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     const list = scroller.current;
     if (!list) return;
     for (const kind of ["hover", "focus"] as const) {
-      for (const pill of list.querySelectorAll(`[data-review-slot] > [data-${kind}]`)) pill.removeAttribute(`data-${kind}`);
+      for (const pill of list.querySelectorAll(`[data-review-slot] > [data-${kind}], [data-review-more][data-${kind}]`)) pill.removeAttribute(`data-${kind}`);
       const m = marks.current[kind];
       // a row scrolled away or answered takes its mark with it; a row drawn again (scrolled back) gets it back
-      if (m) list.querySelector(`[data-review-slot="${m.id}"]`)?.children[m.part]?.setAttribute(`data-${kind}`, "");
+      if (m) pillOf(list, m.id, m.part)?.setAttribute(`data-${kind}`, "");
     }
   };
   const mark = (kind: "hover" | "focus", m: Mark | null) => {
@@ -114,6 +124,9 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     },
     onBlur: () => unmark("focus", id, part),
   });
+  // plan 323: the folded rows' sizes, so a group's pills measured again when only its number changes (Codex critique #11)
+  const groups = useReviewGroups((s) => s.groups);
+  const sizes = [...groups].map(([id, g]) => `${id}:${g.rows.length}`).join();
   useLayoutEffect(() => {
     const list = scroller.current, host = layer.current?.parentElement;
     if (!list || !host) return;
@@ -122,13 +135,15 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     const at = list.getBoundingClientRect();
     const spots = [...list.querySelectorAll<HTMLElement>("[data-review-slot]")].flatMap((slot) => {
       const [accept, always, reject] = slot.children;
-      return accept && always && reject ? [{ id: Number(slot.dataset.reviewSlot), accept: boxOf(accept, at), always: boxOf(always, at), reject: boxOf(reject, at) }] : [];
+      const id = Number(slot.dataset.reviewSlot);
+      const more = list.querySelector(`[data-review-more="${id}"]`);
+      return accept && always && reject ? [{ id, accept: boxOf(accept, at), always: boxOf(always, at), reject: boxOf(reject, at), more: more ? boxOf(more, at) : null }] : [];
     });
     const next = { clip, spots };
     setLaid((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     for (const kind of ["hover", "focus"] as const) if (!spots.some((s) => s.id === marks.current[kind]?.id)) marks.current[kind] = null;
     light();
-  }, [tick, scroller]);
+  }, [tick, scroller, sizes]);
   const name = category?.name ?? "";
   // only a row of the list on screen now: never one a layer not yet measured again kept from another list
   const live = (id: number) => scroller.current?.querySelector(`[data-review-slot="${id}"]`) != null;
@@ -136,9 +151,11 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
   // only once measured again); from the keyboard (no pointer), the focused button's own
   const pressed = (e: React.MouseEvent, id: number, part: number): number | null => {
     if (e.detail === 0) return live(id) ? id : null;
-    for (const slot of scroller.current?.querySelectorAll<HTMLElement>("[data-review-slot]") ?? []) {
-      const r = slot.children[part]?.getBoundingClientRect();
-      if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return Number(slot.dataset.reviewSlot);
+    const list = scroller.current;
+    for (const slot of list?.querySelectorAll<HTMLElement>("[data-review-slot]") ?? []) {
+      const id = Number(slot.dataset.reviewSlot);
+      const r = pillOf(list!, id, part)?.getBoundingClientRect();
+      if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return id;
     }
     return null;
   };
@@ -151,14 +168,16 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     // outside the list's scroller: a wheel over a button still moves the list, as it would over the row it lies on
     <div ref={layer} className="pointer-events-none absolute overflow-hidden" style={laid ? at(laid.clip) : { display: "none" }} onWheel={(e) => forwardWheel(e, scroller.current)}>
       {category &&
-        laid?.spots.map((spot) => (
+        laid?.spots.map((spot) => {
+          const count = groups.get(spot.id)?.rows.length ?? 0;
+          return (
           <div key={spot.id} role="group" aria-label={name} aria-describedby={`thread-${spot.id}`}>
             <button
               type="button"
               data-testid="row-review-accept"
               data-thread-id={spot.id}
               tabIndex={spot.id === open ? 0 : -1}
-              title={t("review.accept", { category: name })}
+              title={acceptLabel(name, count)}
               // a press doesn't take focus from the list (j / k go on from there)
               onMouseDown={(e) => e.preventDefault()}
               {...states(spot.id, PART.accept)}
@@ -172,7 +191,7 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
               style={at(spot.accept)}
             >
               <Check aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate">{t("review.accept", { category: name })}</span>
+              <span className="truncate">{acceptLabel(name, count)}</span>
             </button>
             <button
               type="button"
@@ -199,8 +218,8 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
               data-testid="row-review-reject"
               data-thread-id={spot.id}
               tabIndex={spot.id === open ? 0 : -1}
-              label={t("review.reject", { category: name })}
-              title={t("review.reject", { category: name })}
+              label={rejectLabel(name, count)}
+              title={rejectLabel(name, count)}
               onMouseDown={(e) => e.preventDefault()}
               {...states(spot.id, PART.reject)}
               onClick={(e) => {
@@ -212,8 +231,30 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
               className={CLEAR}
               style={at(spot.reject)}
             />
+            {spot.more && count > 1 && (
+              <button
+                type="button"
+                data-testid="row-review-more"
+                data-thread-id={spot.id}
+                tabIndex={spot.id === open ? 0 : -1}
+                aria-label={t("review.group.unfold", { count: count - 1 })}
+                title={t("review.group.unfold", { count: count - 1 })}
+                onMouseDown={(e) => e.preventDefault()}
+                {...states(spot.id, PART.more)}
+                onClick={(e) => {
+                  const id = pressed(e, spot.id, PART.more);
+                  if (id === null) return;
+                  // its button goes with the fold: from the keyboard, the list takes focus back
+                  answered(e);
+                  unfoldGroup(id);
+                }}
+                className={`${PILL} ${CLEAR}`}
+                style={at(spot.more)}
+              />
+            )}
           </div>
-        ))}
+          );
+        })}
     </div>
   );
 }

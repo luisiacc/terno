@@ -11,6 +11,7 @@ import type { ThreadScope } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { getApp, markSelectionIntent, setApp, type AppState } from "~/state/app";
 import { currentScope, listKey, onlyOnTop, useList } from "~/state/list";
+import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
 import { viewLabel } from "~/lib/format";
 import { addRange, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
@@ -174,7 +175,8 @@ export function scopeRows<T extends { id: number; unread: boolean; starred: bool
 export function currentTargets(): { scope: NonNullable<AppState["scope"]> } | { ids: number[] } {
   const s = getApp();
   if (s.scope && s.scope.key === listKey()) return { scope: s.scope };
-  return { ids: targetsOf(s.checked, keyThread(), s.checked.size ? listOrder() : undefined) };
+  // plan 323: a folded To sort row is its threads
+  return { ids: groupsOf(targetsOf(s.checked, keyThread(), s.checked.size ? listOrder() : undefined)) };
 }
 
 /** The one conversation the keys act on with nothing checked: the open one, or in What matters the row the keys are on. */

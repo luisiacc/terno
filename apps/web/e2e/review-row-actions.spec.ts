@@ -15,9 +15,10 @@ const toast = (page: Page, text: string | RegExp) => page.locator("[data-testid=
 
 /**
  * Three uncategorized Rappi receipts with a pending Facturas suggestion; two of them (and only those) share one
- * subject. A fresh page (counts at boot) on the Review list.
+ * subject. A fresh page (counts at boot) on the Review list. The two fold into one row (plan 323); unless asked not to,
+ * "1 more" unfolds them, so each answers itself.
  */
-async function reviewing(page: Page, server: DevServer) {
+async function reviewing(page: Page, server: DevServer, { unfold = true }: { unfold?: boolean } = {}) {
   const db = sqlDb(server.backend.store);
   const facturas = db.get<{ id: number }>("SELECT id FROM categories WHERE name = 'Facturas'")!.id;
   const threads = db
@@ -28,7 +29,11 @@ async function reviewing(page: Page, server: DevServer) {
     .map((r) => r.id);
   expect(threads).toHaveLength(3);
   for (const [i, t] of threads.entries()) {
-    if (i < 2) db.run("UPDATE messages SET subject = ?, subject_norm = lower(?) WHERE thread_id = ?", SUBJECT, SUBJECT, t);
+    if (i < 2) {
+      db.run("UPDATE messages SET subject = ?, subject_norm = lower(?) WHERE thread_id = ?", SUBJECT, SUBJECT, t);
+      // the row's own subject too (what To sort folds by, plan 323)
+      db.run("UPDATE threads SET subject = ? WHERE id = ?", SUBJECT, t);
+    }
     db.run("INSERT OR REPLACE INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.91, '[]', ?)", t, facturas, Date.now());
   }
   const sameSubject = db.get<{ c: number }>(
@@ -54,7 +59,11 @@ async function reviewing(page: Page, server: DevServer) {
   await openReview(page, facturas);
   await expect(page.getByTestId("list-title")).toHaveText("Sort into categories");
   await expect(page.getByTestId("review-category")).toContainText("Facturas");
-  await expect(page.getByTestId("thread-row")).toHaveCount(3);
+  await expect(page.getByTestId("thread-row")).toHaveCount(2);
+  if (unfold) {
+    await page.getByTestId("row-review-more").click();
+    await expect(page.getByTestId("thread-row")).toHaveCount(3);
+  }
   return { db, facturas, threads, sameSubject, fromRappi, filed, filters };
 }
 
@@ -150,7 +159,8 @@ test.describe("Review list: answering from the rows (plan 80)", () => {
   test("× says it isn't this category (plan 200): on its pill, from the pointer, from Tab, and in the thread menu; nothing filed, the row leaves", async ({ app: page, server }) => {
     const { db, threads, filed } = await reviewing(page, server);
     const rejected = (t: number) => db.get("SELECT label, source FROM cls_examples WHERE thread_id = ?", t);
-    await expect(page.getByRole("button", { name: "Not Facturas", exact: true })).toHaveCount(3);
+    // (the rows' own: the reader's chip on the open row says it too)
+    await expect(page.getByTestId("row-review-reject").and(page.getByRole("button", { name: "Not Facturas", exact: true }))).toHaveCount(3);
     // laid exactly over the row's drawn ×, the pills' height, inside the list's column
     const drawn = (await row(page, threads[0]!).locator("[data-review-slot] > span").nth(2).boundingBox())!;
     const button = (await answer(page, threads[0]!, "reject").boundingBox())!;
@@ -312,4 +322,57 @@ test("the controls and the open menu are axe-clean and read well in light and da
     expect(r.violations.map((v) => `${theme} ${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(", ")}`)).toEqual([]);
     await page.keyboard.press("Escape");
   }
+});
+
+test.describe("To sort folds look-alike mail and leaves out hidden accounts (plan 323)", () => {
+  test("one sender's same subject is one row: it says how many, ✓ files them all, Undo brings it back, “1 more” unfolds it", async ({ app: page, server }) => {
+    const { facturas, threads, filed } = await reviewing(page, server, { unfold: false });
+    const more = page.getByTestId("row-review-more");
+    const head = Number(await more.getAttribute("data-thread-id"));
+    expect(threads.slice(0, 2)).toContain(head);
+    await expect(row(page, head).locator("[data-review-more]")).toHaveText("1 more");
+    await expect(more).toHaveAccessibleName("Show the other one on its own");
+    await expect(answer(page, head, "accept")).toHaveAccessibleName("Add 2 to Facturas");
+    await expect(page.getByRole("button", { name: "None of these 2 are Facturas", exact: true })).toHaveCount(1);
+
+    await answer(page, head, "accept").click();
+    await expect(page.getByTestId("thread-row")).toHaveCount(1);
+    for (const t of threads.slice(0, 2)) await expect.poll(() => filed(t)).toBe("suggestion");
+    await expect.poll(() => suggestedIn(page, facturas)).toBe(1);
+    await expect(page.getByTestId("category-snackbar")).toContainText("2 conversations added to Facturas");
+    await page.getByTestId("snackbar-undo").click();
+    for (const t of threads.slice(0, 2)) await expect.poll(() => filed(t)).toBeNull();
+    await expect(page.getByTestId("thread-row")).toHaveCount(2);
+
+    // the open row is never folded away: open, unfolded, it stays open, and each row answers alone
+    const folded = Number(await more.getAttribute("data-thread-id"));
+    await row(page, folded).click({ position: { x: 24, y: 8 } });
+    await more.click();
+    await expect(page.getByTestId("thread-row")).toHaveCount(3);
+    await expect(more).toHaveCount(0);
+    expect(await cursor(page)).toBe(folded);
+    await expect(page.getByRole("button", { name: "Add to Facturas", exact: true })).toHaveCount(3);
+  });
+
+  test("× on a folded row says no for both; an account out of the all-accounts Inbox has nothing to sort", async ({ app: page, server }) => {
+    const { db, facturas, threads, filed } = await reviewing(page, server, { unfold: false });
+    const head = Number(await page.getByTestId("row-review-more").getAttribute("data-thread-id"));
+    await answer(page, head, "reject").click();
+    await expect(page.getByTestId("thread-row")).toHaveCount(1);
+    for (const t of threads.slice(0, 2)) await expect.poll(() => db.get("SELECT label, source FROM cls_examples WHERE thread_id = ?", t)).toEqual({ label: -1, source: "reject" });
+    expect(filed(threads[0]!)).toBeNull();
+
+    // the receipt left is in an account taken out of the all-accounts Inbox: gone from To sort and its number, back with it
+    const account = db.get<{ a: number }>("SELECT account_id AS a FROM threads WHERE id = ?", threads[2]!)!.a;
+    await expect.poll(() => suggestedIn(page, facturas)).toBe(1);
+    const dev = { clientId: "setup", origin: "dev" as const };
+    try {
+      await server.backend.server.invoke("accounts.update", { id: account, unified: false }, dev);
+      await expect.poll(() => suggestedIn(page, facturas)).toBe(0);
+      await expect(page.getByTestId("thread-row")).toHaveCount(0);
+    } finally {
+      await server.backend.server.invoke("accounts.update", { id: account, unified: true }, dev);
+    }
+    await expect.poll(() => suggestedIn(page, facturas)).toBe(1);
+  });
 });

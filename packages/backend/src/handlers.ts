@@ -1046,6 +1046,21 @@ export function createHandlers(b: Backend): Handlers {
       b.notifyChanged([threadId]);
       return { ok: true as const };
     },
+    "categorize.reject": async ({ categoryId, threadIds }) => {
+      await requireCategory(categoryId);
+      // one thread at a time, as `feedback` answers it; the ones done are told even when a later one fails (the client
+      // reloads, and what's still pending comes back)
+      const done: number[] = [];
+      try {
+        for (const threadId of new Set(threadIds)) {
+          b.categorizer.apply(await store.categorize.reject(threadId, categoryId, b.now()));
+          done.push(threadId);
+        }
+      } finally {
+        if (done.length) b.notifyChanged(done);
+      }
+      return { ok: true as const };
+    },
     "categorize.stats": () => store.categorize.stats(),
     "categorize.undo": ({ batchId }) =>
       undoFiled(batchId, async (): Promise<{ removed: number; restored?: number }> => {

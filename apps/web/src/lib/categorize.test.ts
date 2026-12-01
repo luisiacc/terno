@@ -30,6 +30,7 @@ vi.mock("~/rpc/connection", () => ({
 const { addToCategory, answerReview, fileAlways, filterNameOf, removeSenderFromCategory, setShowInInbox, undoFiled, useReviewWork } = await import("./categorize");
 const { getApp, setApp, EMPTY_COUNTS } = await import("~/state/app");
 const { useList } = await import("~/state/list");
+const { publishReviewGroups } = await import("~/state/review-groups");
 const { registerUndo, undoLast, undoNow, useSnack } = await import("~/lib/snack");
 
 const CAT = 7;
@@ -188,6 +189,50 @@ describe("plan 80: answering from the Review list", () => {
     expect(fake.calls).toEqual(expect.arrayContaining(["categorize.feedback", "counts.get", "categorize.suggestions"]));
     expect(getApp().counts.categorySuggestions[CAT]).toBe(3);
     expect(useSnack.getState().current?.message).toBe("Couldn’t save: refused");
+  });
+});
+
+describe("plan 323: a folded To sort row answers for every thread it stands for", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const ids = () => useList.getState().items.map((t) => t.id);
+  beforeEach(async () => {
+    setApp({ categories: [{ id: CAT, name: "Facturas" }] as never, reviewCategoryId: CAT, selectedId: 1, checked: new Set(), counts: { ...EMPTY_COUNTS, categoryUnread: { [CAT]: 4 }, categorySuggestions: { [CAT]: 5 } } });
+    fake.handlers["categorize.suggestions"] = async () => ({ items: [] });
+    // the list's own ask for Review lands first: then the rows on screen, row 1 folding 2 and 4
+    await settle();
+    const items = [row(1, false), row(3, false)];
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
+    publishReviewGroups(new Map([[1, { key: "k", rows: [row(1, false), row(2, true), row(4, true)] }]]));
+  });
+
+  it("✓ files all of them in one request; the row leaves, the counts move by all of them (the unread members too)", async () => {
+    let asked: unknown;
+    fake.handlers["categories.addThreads"] = async (p) => ((asked = p), { added: 3, addedIds: [1, 2, 4], batchId: 4 });
+    const done = answerReview(1, CAT, true);
+    expect(ids()).toEqual([3]);
+    expect(getApp().selectedId).toBe(3);
+    expect(getApp().counts.categorySuggestions[CAT]).toBe(2);
+    expect(getApp().counts.categoryUnread[CAT]).toBe(6);
+    await done;
+    expect(asked).toMatchObject({ categoryId: CAT, threadIds: [1, 2, 4], source: "suggestion" });
+  });
+
+  it("× says no for all of them in one request", async () => {
+    let asked: unknown;
+    fake.handlers["categorize.reject"] = async (p) => ((asked = p), { ok: true });
+    await answerReview(1, CAT, false);
+    expect(asked).toEqual({ categoryId: CAT, threadIds: [1, 2, 4] });
+    expect(fake.calls).not.toContain("categorize.feedback");
+    expect(getApp().counts.categorySuggestions[CAT]).toBe(2);
+  });
+
+  it("the reader's chip on a thread no row holds answers it alone and moves no count (Codex critique #7)", async () => {
+    let asked: unknown;
+    fake.handlers["categorize.feedback"] = async (p) => ((asked = p), { ok: true });
+    await answerReview(9, CAT, false);
+    expect(asked).toEqual({ threadId: 9, categoryId: CAT, verdict: "reject" });
+    expect(getApp().counts.categorySuggestions[CAT]).toBe(5);
+    expect(ids()).toEqual([1, 3]);
   });
 });
 

@@ -6,7 +6,7 @@ import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
 import { cn } from "@terno/ui/lib/utils";
 import type { Returned } from "~/state/put-away";
-import { AlarmClock, Check, FolderInput, Inbox, Paperclip, Star } from "@terno/ui/icons";
+import { AlarmClock, Check, ChevronDown, FolderInput, Inbox, Paperclip, Star } from "@terno/ui/icons";
 import { memo } from "react";
 import { formatList, formatNumber, t } from "@terno/i18n";
 import { listDate } from "~/lib/format";
@@ -15,6 +15,7 @@ import { useHasDraft } from "~/lib/drafts";
 import { pickRow, pressRow, releaseRow } from "~/lib/select";
 import { activeFilter } from "~/lib/unread-filter";
 import { useApp, type AppState } from "~/state/app";
+import { useReviewGroups } from "~/state/review-groups";
 import { accountLabels, type AccountLabel } from "~/lib/account-labels";
 import type { ReminderInfo } from "@terno/core/rpc";
 import type { DesignVariants } from "@terno/ui/designs/index";
@@ -126,6 +127,8 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
   /** plan 310: a filing's pill (one Map read: only the filed rows render); a wide row names its category already, and a
    * Review row's marks share the date's group with its answers */
   const filed = useFiledPills((s) => (wide || review !== null ? undefined : s.byThread.get(thread.id)));
+  /** plan 323: how many threads a folded To sort row stands for (one Map read) */
+  const group = useReviewGroups((s) => (review !== null ? (s.groups.get(thread.id)?.rows.length ?? 0) : 0));
   return (
     <ThreadRowView
       thread={thread}
@@ -159,6 +162,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
       placedView={placedView}
       late={late}
       filed={filed}
+      group={group}
       interactive
     />
   );
@@ -185,6 +189,8 @@ type ViewProps = Omit<ThreadRowProps, "showAccount" | "wide" | "review" | "remin
   late?: boolean;
   /** Plan 310: just filed, its category's dot says the name for a moment */
   filed?: FiledPill;
+  /** Plan 323: a folded To sort row, the number of threads it stands for (more than one) */
+  group?: number;
   inCategory?: number | null;
   kept?: boolean;
   hasDraft: boolean;
@@ -360,7 +366,7 @@ function RowDate({ thread, reminderTop, fallback, className, title }: { thread: 
   return <span data-testid="row-date" data-due-at={dueAt ?? undefined} title={said ?? title} className={className}>{dueAt !== null ? (dayOnly ? dayDate(dueAt) : reminderShort(dueAt)) : noDay ? "" : fallback}</span>;
 }
 
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed }: ViewProps) {
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group }: ViewProps) {
   const cats = thread.categoryIds.length ? categories.filter((c) => c.id !== inCategory && thread.categoryIds.includes(c.id)) : [];
   const classic = layout === "classic";
   const big = layout === "large-avatar";
@@ -524,7 +530,16 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   const snippet = <RowSnippet thread={thread} reminderTop={reminderTop} ink={owedInk} quiet={quiet} match={match} excerpt={excerpt} lead={LEAD.own} two={previewLines === 2} placed={placed} />;
   const chip = code && <CodeChip threadId={thread.id} code={code} />;
   const reviewed = review !== null ? categories.find((c) => c.id === review) : undefined;
-  const answer = reviewed && <ReviewControls threadId={thread.id} category={reviewed.name} />;
+  const folded = (group ?? 0) > 1 ? group! : 0;
+  const answer = reviewed && <ReviewControls threadId={thread.id} category={reviewed.name} count={folded} />;
+  // plan 323: what else a folded row stands for, after its subject; a button over it unfolds them (ReviewButtons), so the
+  // row says it in its own sentence instead
+  const more = answer && folded > 0 && (
+    <Badge aria-hidden variant="neutral" data-review-more={thread.id} className="cursor-pointer gap-0.5 font-medium tabular transition-colors duration-fast data-hover:bg-foreground/12 data-hover:text-foreground [:root[data-focus-ring]_&[data-focus]]:ring-2 [:root[data-focus-ring]_&[data-focus]]:ring-ring">
+      {t("review.group.more", { count: folded - 1 })}
+      <ChevronDown className="size-3" />
+    </Badge>
+  );
   // plan 24: List gives the pointer a checkbox. It takes the avatar's place while the avatar is under the pointer, and on
   // every row once one is checked (the list's data-many: CSS, so starting a selection re-renders only the row checked);
   // with no avatar, a slot of the avatar's size under a hovered row. Nothing moves: the two trade places where they stand,
@@ -637,6 +652,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       {/* (with no preview, NO_PREVIEW_GAP above it: two lines read as one block otherwise, the owner) */}
       <div className={cn("flex min-w-0 items-baseline gap-1.5", noPreview && !answer && "mt-1")}>
         {subject}
+        {more}
         {draft}
         {noPreview && !answer && accountShown}
       </div>
@@ -650,7 +666,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   );
 
   // plan 188: the rest, said once at the end in one sentence (categories, Spam or Trash, attachments, account, code, reminder)
-  const tail = [cats.length ? formatList(cats.map((c) => c.name)) : null, place && t(place === "spam" ? "list.row.inSpam" : "list.row.inTrash"), thread.hasAttachments ? t("list.row.attachments") : null, account ? t("list.row.account", { account: account.text }) : null, code ? t("codes.sr", { code }) : null, reminder ? (reminder.due ? t("remind.due") : t("remind.pending")) : null].filter(Boolean).join(", ");
+  const tail = [folded > 0 ? t("review.group.sr", { count: folded - 1 }) : null, cats.length ? formatList(cats.map((c) => c.name)) : null, place && t(place === "spam" ? "list.row.inSpam" : "list.row.inTrash"), thread.hasAttachments ? t("list.row.attachments") : null, account ? t("list.row.account", { account: account.text }) : null, code ? t("codes.sr", { code }) : null, reminder ? (reminder.due ? t("remind.due") : t("remind.pending")) : null].filter(Boolean).join(", ");
   return (
     <div
       role="option"

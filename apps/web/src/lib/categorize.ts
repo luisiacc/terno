@@ -6,6 +6,7 @@ import { client } from "~/rpc/connection";
 import { exclusivelyIn } from "~/lib/drag";
 import { reflowRemoval } from "~/lib/flash";
 import { patchRows, reloadList, useList } from "~/state/list";
+import { groupIds, memberRow } from "~/state/review-groups";
 import { invalidateThreads, loadThread } from "~/state/threads";
 import { getApp, inPlainInbox, publishCounts, setApp, setCategories, type ScopeSelection } from "~/state/app";
 import { deferred, trackJob, undoAction } from "~/lib/actions";
@@ -67,12 +68,14 @@ export async function addToCategory(categoryId: number, threadIds: readonly numb
   const ids = [...new Set(threadIds)];
   if (ids.length === 0) return null;
   const { items, index } = useList.getState();
-  const fresh = ids.filter((id) => !items[index.get(id) ?? -1]?.categoryIds.includes(categoryId));
+  // (plan 323: a thread a folded To sort row stands for is no row of its own: as its page brought it)
+  const rowOf = (id: number) => items[index.get(id) ?? -1] ?? memberRow(id);
+  const fresh = ids.filter((id) => !rowOf(id)?.categoryIds.includes(categoryId));
   // into a category hidden from the Inbox on screen: the rows leave once it's done (a refusal keeps your place, Codex review)
   const leaves = leavesInbox(categoryId);
   patch(fresh, categoryId, true);
   // the sidebar count moves in the same frame; the backend's counts event confirms it
-  const unread = fresh.filter((id) => items[index.get(id) ?? -1]?.unread).length;
+  const unread = fresh.filter((id) => rowOf(id)?.unread).length;
   const bumped = unread ? bumpUnread({ [categoryId]: unread }) : null;
   try {
     const res = await client.call("categories.addThreads", { categoryId, threadIds: ids, source: options.source ?? "picker" });
@@ -330,11 +333,16 @@ export function acceptSuggestion(threadId: number, categoryId: number): Promise<
   return addToCategory(categoryId, [threadId], { source: "suggestion" });
 }
 
-/** "No": a negative example of weight 1 for that category. False when it failed (the user was told). */
-export async function rejectSuggestion(threadId: number, categoryId: number): Promise<boolean> {
+/**
+ * "No": a negative example of weight 1 for that category, for each thread (plan 323: a folded To sort row's, in one
+ * request). False when it failed (the user was told).
+ */
+export async function rejectSuggestion(threadId: number | readonly number[], categoryId: number): Promise<boolean> {
+  const ids = typeof threadId === "number" ? [threadId] : [...threadId];
   try {
-    await client.call("categorize.feedback", { threadId, categoryId, verdict: "reject" });
-    refreshReader([threadId]);
+    if (ids.length === 1) await client.call("categorize.feedback", { threadId: ids[0]!, categoryId, verdict: "reject" });
+    else await client.call("categorize.reject", { categoryId, threadIds: ids });
+    refreshReader(ids);
     return true;
   } catch (error) {
     snack.error(t("category.saveFailed", { error: errorText(error) }));
@@ -365,13 +373,20 @@ async function recover(): Promise<void> {
  * Plan 80: an answer in the Review list (its row's ✓, the thread menu, y/n).
  * The row leaves in this frame, as archive's does (the selection moves on);
  * a failure brings it back. Accepting shows the category snackbar as anywhere.
+ * Plan 323: a folded row answers for every thread it stands for. The reader's
+ * chip on a thread no row holds (a refresh took it out) answers for it alone and
+ * moves no count, as it was never counted here (Codex critique #7).
  */
 export function answerReview(threadId: number, categoryId: number, yes: boolean): Promise<void> {
+  const row = useList.getState().index.has(threadId);
+  const ids = row ? groupIds(threadId) : [threadId];
   return reviewWork(async () => {
-    // the add reads the row (its unread count moves) before it leaves
-    const answered = yes ? acceptSuggestion(threadId, categoryId).then((f) => f !== null) : rejectSuggestion(threadId, categoryId);
-    bumpSuggestions(categoryId, -1);
-    if (useList.getState().index.has(threadId)) leaveView([threadId]);
+    // the add reads the rows (their unread counts move) before they leave
+    const answered = yes ? addToCategory(categoryId, ids, { source: "suggestion" }).then((f) => f !== null) : rejectSuggestion(ids, categoryId);
+    if (row) {
+      bumpSuggestions(categoryId, -ids.length);
+      leaveView(ids);
+    }
     if (!(await answered)) await recover();
   });
 }

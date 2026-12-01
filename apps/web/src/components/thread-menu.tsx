@@ -73,6 +73,7 @@ import { renderProbe } from "~/lib/render-probe";
 import { isMac, scopeRows, selectAll } from "~/lib/select";
 import { openThread } from "~/lib/page";
 import { menuTargets } from "~/lib/selection";
+import { groupsOf } from "~/state/review-groups";
 import { ROW_OUTLINE } from "./thread-row";
 import { openPrint, ownsLinkMenu } from "~/lib/print-open";
 import { useFolderRows } from "~/lib/account-folders";
@@ -107,8 +108,12 @@ import { replayMenu } from "~/lib/menu-origin";
 interface MenuTarget {
   ids: number[];
   scope: ScopeSelection | null;
+  /** plan 323: the one row it's on, when its ids are that row's (a folded To sort row's are its threads) */
+  row: number | null;
 }
-const useMenuTarget = create<MenuTarget>(() => ({ ids: [], scope: null }));
+const useMenuTarget = create<MenuTarget>(() => ({ ids: [], scope: null, row: null }));
+/** The one conversation the menu is about: a single target, or the folded row standing for its threads */
+const singleOf = (m: MenuTarget): number | null => (m.scope ? null : (m.row ?? (m.ids.length === 1 ? m.ids[0]! : null)));
 
 /** Which row a menu on one conversation is about: for a screen reader always, on screen when it isn't the open one (plan 158). */
 function targetName(t: Pick<ThreadSummary, "fromName" | "fromEmail" | "subject">): string {
@@ -124,9 +129,11 @@ const hint = (command: Command) => {
 /** Where the right-click landed: the selection when the row is part of it, else that row alone (the selection stays). */
 function targetFor(row: number): MenuTarget {
   const s = getApp();
-  if (s.scope && s.scope.key === listKey()) return { ids: [], scope: s.scope };
+  if (s.scope && s.scope.key === listKey()) return { ids: [], scope: s.scope, row: null };
   const { items, index } = useList.getState();
-  return { ids: menuTargets(row, s.checked, { ids: items.map((t) => t.id), index }), scope: null };
+  const picked = menuTargets(row, s.checked, { ids: items.map((t) => t.id), index });
+  // plan 323: a folded To sort row is its threads; what's about one conversation (reply, print, its answers) is the row's
+  return { ids: groupsOf(picked), scope: null, row: picked.length === 1 ? picked[0]! : null };
 }
 
 /** Where ⇧F10 opens: on the selection when there is one (the open thread if it is part of it, else its first row), else the open thread. */
@@ -247,7 +254,7 @@ export function ThreadMenu({ children }: { children: ReactElement }) {
     },
     [pointerX],
   );
-  const name = useMenuTarget((m) => (!m.scope && m.ids.length === 1 ? targetRows(m.ids)[0] : undefined));
+  const name = useMenuTarget((m) => { const one = singleOf(m); return one === null ? undefined : targetRows([one])[0]; });
   const change = (next: boolean) => {
     setOpen(next);
     setApp({ menuOpen: next });
@@ -769,6 +776,7 @@ function useReplyAllOffered(id: number | undefined): boolean {
 function MenuItems() {
   renderProbe("ThreadMenu");
   const { ids, scope } = useMenuTarget();
+  const one = useMenuTarget(singleOf);
   const categories = useApp((s) => s.categories);
   const rows = scope ? scopeRows(useList.getState().items, scope.scope) : targetRows(ids);
   // plan 64: in a search (it looks everywhere) the rows' places decide, not the sidebar ("select all N": every action)
@@ -788,7 +796,7 @@ function MenuItems() {
   const intoTab = (tab: Tab) => (scope
     ? gmailTab !== null && gmailTab !== tab && hasTab(kindOf(scopeAccount), tab)
     : tabbable && rows.every((r) => hasTab(kindOf(r.accountId), tab)) && rows.some((r) => r.tab !== TAB_CODE[tab] && !r.onlyYours));
-  const single = !scope && ids.length === 1 ? rows[0] : undefined;
+  const single = one === null ? undefined : rows.find((r) => r.id === one);
   // plan 158: a row that isn't the one open says itself: the reader beside the menu shows another conversation
   const openId = useApp((s) => s.selectedId);
   const elsewhere = single !== undefined && single.id !== openId ? single : null;
@@ -837,7 +845,7 @@ function MenuItems() {
   };
   const newCategory = () => {
     // the picker acts on the checked rows or the open thread: make the menu's target that selection
-    if (!scope && ids.length === 1) setApp({ selectedId: ids[0]!, checked: getApp().checked.has(ids[0]!) ? getApp().checked : new Set() });
+    if (one !== null) setApp({ selectedId: one, checked: getApp().checked.has(one) ? getApp().checked : new Set() });
     setApp({ dialog: "categoryPicker", pickerMode: "toggle" });
   };
   const count = scope ? scope.count : ids.length;

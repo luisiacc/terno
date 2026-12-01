@@ -1,6 +1,7 @@
 import type { Category } from "@terno/core";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { reloadList, useList } from "~/state/list";
+import { groupOf, markUnfolded } from "~/state/review-groups";
 
 /**
  * Plan 159: sorting the categories' suggestions. One category's Review at a time (no All: its suggestions come one
@@ -86,6 +87,19 @@ export function switchReview(categoryId: number): void {
   if (getApp().reviewCategoryId === categoryId) return;
   reviewArrival.categoryId = categoryId;
   setApp({ reviewCategoryId: categoryId, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
+}
+
+/**
+ * Plan 323: a folded row's threads, each a row of its own for the rest of this visit ("N more"). The list asks again (one
+ * bounded page), the open row stays open, and a checked group's threads come back checked.
+ */
+export function unfoldGroup(rowId: number): void {
+  const s = getApp();
+  const group = groupOf(rowId);
+  if (s.reviewCategoryId === null || !group) return;
+  markUnfolded(s.reviewCategoryId, group.key);
+  if (s.checked.has(rowId)) setApp({ checked: new Set([...s.checked, ...group.rows.map((t) => t.id)]) });
+  void reloadList({ keepSelection: true });
 }
 
 /** Plan 192: out of an emptied Review with nothing left anywhere, to the Inbox (Esc still goes back where it was entered from). */

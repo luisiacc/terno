@@ -1041,6 +1041,8 @@ export const contract = {
   ),
   /** Answer to a suggestion: accept files it (as a suggestion), reject is a negative example. */
   "categorize.feedback": m<{ ok: true }>()(z.object({ threadId: id, categoryId: id, verdict: z.enum(["accept", "reject"]) })),
+  /** plan 323: "not this category" for each thread a folded To sort row stands for (one page of suggestions at most) */
+  "categorize.reject": m<{ ok: true }>()(z.object({ categoryId: id, threadIds: z.array(id).min(1).max(200) })),
   "categorize.stats": m<CategoryModelStats[]>()(empty),
 
   "counts.get": m<Counts>()(empty),

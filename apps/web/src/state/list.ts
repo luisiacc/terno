@@ -11,6 +11,7 @@ import { client } from "~/rpc/connection";
 import { getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, setListAutoSelection, useApp, ownList } from "./app";
 import { noteRows, useActionRows } from "./action-preview";
 import { forgetReturned, publishPlacements, usePutAway } from "./put-away";
+import { foldReview, keptInFold, publishReviewGroups, unfoldedIn } from "./review-groups";
 import { cursorKey, heldRows, historyCursor, historyThrough, publishHistory, todayAnswer, todayRowsLeft } from "./today";
 import type { HistoryKey, TodayHistoryItem } from "@terno/core";
 /** plan 210: the most history lines one page asks for (the backend's bound) */
@@ -328,7 +329,13 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     // one bounded page of suggestions (each row carries its prediction)
     if (cursor) return { items: [], nextCursor: null };
     const { items } = await client.call("categorize.suggestions", { categoryId: s.reviewCategoryId, limit: 200 });
-    return { items: items.map(({ prediction: _p, ...t }) => t), nextCursor: null };
+    // plan 323: look-alike mail as one row, its threads published with the rows
+    const folded = foldReview(
+      items.map(({ prediction: _p, ...t }) => t),
+      // (read once the answer is here: the open and checked rows as they are now)
+      { unfolded: unfoldedIn(s.reviewCategoryId), keep: keptInFold(getApp()) },
+    );
+    return { items: folded.rows, nextCursor: null, publish: () => publishReviewGroups(folded.groups) };
   }
   const scope = currentScope()!;
   if (scope.kind === "search") return client.call("threads.search", { query: scope.query, cursor, limit, accountId: scope.accountId, categoryId: scope.categoryId, filter: scope.filter });

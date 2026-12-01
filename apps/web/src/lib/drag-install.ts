@@ -21,6 +21,7 @@ import { snack } from "~/lib/snack";
 import { getApp } from "~/state/app";
 import { useDrag } from "~/state/drag";
 import { inboxTop, useList } from "~/state/list";
+import { groupsOf } from "~/state/review-groups";
 
 const folderName = (accountId: number, key: string) => getApp().folders.find((f) => f.accountId === accountId && f.key === key)?.path.at(-1) ?? key;
 
@@ -179,7 +180,8 @@ export function installDragController(list: HTMLElement): () => void {
   const ctl = new DragController({
     payload: (id) => {
       const checked = getApp().checked;
-      return checked.has(id) ? payloadFor(id, checked, useList.getState().items.map((t) => t.id)) : [id];
+      // plan 323: a folded To sort row carries its threads
+      return groupsOf(checked.has(id) ? payloadFor(id, checked, useList.getState().items.map((t) => t.id)) : [id]);
     },
     targets: measureTargets,
     // a drop moves exclusively: it changes nothing only when every thread is in that category alone; a folder: its own list
