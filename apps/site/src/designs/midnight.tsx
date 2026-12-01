@@ -149,8 +149,8 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 }
 
 /**
- * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30): the header says it also runs on your own key and
- * links to Pricing, which has the price (no label above the title: "they look very AI"), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
+ * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30): the title and one paragraph (no label above it:
+ * "they look very AI"; the price is Pricing's), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
  * across it, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
@@ -179,14 +179,6 @@ function Pro({ copy }: { copy: SiteCopy }) {
           {p.title}
         </h2>
         <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
-        {/* the owner (2026-11-30): Pro leads the page, so it says at once that it's an option, and leaves the price to Pricing */}
-        <p className="mt-4 max-w-xl text-sm leading-relaxed text-pretty text-(--mn-dim)" data-testid="pro-own-key">
-          {p.ownKey}{" "}
-          <a href="#pricing" className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
-            {p.seePricing}
-            <ChevronRight size="1.15em" />
-          </a>
-        </p>
       </div>
 
       <WhatMatters copy={copy} />
@@ -200,7 +192,13 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
       <div className="mt-10 max-w-3xl">
         <p className="text-[1.05rem] leading-relaxed text-pretty text-(--mn-fg)">{p.privacy}</p>
-        <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)">
+        {/* the owner (2026-11-30): one paragraph under Pro's title; the own-key note and the way to Pricing close the section */}
+        <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)" data-testid="pro-own-key">
+          {p.ownKey}{" "}
+          <a href="#pricing" className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
+            {p.seePricing}
+            <ChevronRight size="1.15em" />
+          </a>{" "}
           <a href={privacyAi.href} className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
             {privacyAi.label}
             <ChevronRight size="1.15em" />
