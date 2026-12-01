@@ -156,6 +156,7 @@ export const es: SiteCopy = {
       points: [],
     },
     privacy: "La IA está desactivada hasta que la activas. Con Pro, cada función envía a Claude, OpenAI o TypeSafe AI solo los datos del correo que necesita, a través del servidor intermediario de Terno, que no guarda nada. La IA de Terno nunca envía un correo por ti.",
+    seePricing: "Ver precios",
     ownKey: "Pro es IA sin claves que configurar. También puedes usar estas funciones sin Pro, con tu propia clave de Claude u OpenAI o con un modelo en tu ordenador. Tu proveedor puede cobrarte por el uso.",
   },
   pricing: {

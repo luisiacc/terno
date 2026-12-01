@@ -168,6 +168,8 @@ export const en = {
       points: [],
     },
     privacy: "AI is off until you turn it on. With Pro, each feature sends only the mail details it needs to Claude, OpenAI or TypeSafe AI, through Terno’s relay, which stores none of it. Terno’s AI never sends an email for you.",
+    /** Midnight: under Pro's title, beside the link to Pricing */
+    seePricing: "See pricing",
     ownKey: "Pro is AI with no keys to set up. These features also work without Pro, on your own Claude or OpenAI key or a model on your computer. Your provider may charge for use.",
   },
   /**
