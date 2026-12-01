@@ -423,6 +423,17 @@ describe("the privacy policy", () => {
     }
   });
 
+  it("the owner (2026-11-30): Terno Pro's server is in the policy: the Google section no longer says nothing reaches us, and Pro's section names every provider the relay sends to, in either language", () => {
+    for (const path of ["/privacy/", "/es/privacy/"]) {
+      const doc = page(path);
+      expect(doc.querySelector("section#google")!.textContent).not.toMatch(/never sent to us|nunca se nos envían/);
+      expect(doc.querySelector("section#on-your-computer")!.textContent).not.toMatch(/We have no server|No tenemos ningún servidor/);
+      const pro = doc.querySelector("section#pro")!.textContent!;
+      for (const provider of ["Anthropic", "OpenAI", "TypeSafe AI", "Creem", "Sentry", "Cloudflare"]) expect(pro, `${path} ${provider}`).toContain(provider);
+      expect(pro).toContain("cloud.terno.app");
+    }
+  });
+
   it("every in-page link lands on a section, and both languages use the same anchors", () => {
     for (const path of ["/privacy/", "/es/privacy/"]) {
       const doc = page(path);
