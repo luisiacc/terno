@@ -6,7 +6,7 @@ import { Check, ChevronRight, ExternalLink, Github, ShieldCheck } from "../parts
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
-import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProWideShot, proPrivacyLink } from "../parts/pro";
+import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProReplyShot, ProWideShot, proPrivacyLink } from "../parts/pro";
 import { DESIGN_SHOTS, Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR, WM_BENEFITS, WM_SHOT, WhatMattersNews } from "../parts/what-matters";
 import { Waitlist } from "../parts/waitlist";
@@ -77,8 +77,25 @@ function Section({ name, copy, wide = "" }: { name: ShotName; copy: SiteCopy; wi
   );
 }
 
-/** A wide Pro feature (the drafted reply, People): its picture large in a window, its words and points under it. */
-function Wide({ f, copy }: { f: typeof PRO_LEAD | typeof PRO_PEOPLE; copy: SiteCopy }) {
+/** The drafted reply: its words and points beside its picture, the reading pane (the owner, 2026-11-30). */
+function Reply({ copy }: { copy: SiteCopy }) {
+  const words = copy.pro[PRO_LEAD.id];
+  return (
+    <div className="mx-auto mt-24 grid max-w-5xl items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div>
+        <h3 className={`${h3} sm:text-[1.75rem]`}>{words.title}</h3>
+        <p className={`mt-4 ${lead}`}>{words.body}</p>
+        <Points points={words.points} className="mt-6" />
+      </div>
+      <div className="lumen-window overflow-hidden rounded-xl">
+        <ProReplyShot copy={copy} sizes="(min-width: 1024px) 560px, 92vw" />
+      </div>
+    </div>
+  );
+}
+
+/** People: its picture large in a window, its words and points under it. */
+function Wide({ f, copy }: { f: typeof PRO_PEOPLE; copy: SiteCopy }) {
   const words = copy.pro[f.id];
   return (
     <div className="mx-auto mt-24 max-w-5xl">
@@ -140,7 +157,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
         <WhatMatters copy={copy} />
 
-        <Wide f={PRO_LEAD} copy={copy} />
+        <Reply copy={copy} />
         <Tiles pair={PRO_PAIRS[0]} copy={copy} />
         <Wide f={PRO_PEOPLE} copy={copy} />
         <Tiles pair={PRO_PAIRS[1]} copy={copy} />

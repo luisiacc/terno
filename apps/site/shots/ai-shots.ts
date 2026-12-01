@@ -227,8 +227,18 @@ async function shoot(page: Page) {
   if (await page.getByTestId("reply-ready-all").isVisible().catch(() => false)) await page.getByTestId("reply-ready-all").click();
   // the card's foot (Use as draft, Dismiss, Written with AI) in the picture: the window grows to it when the draft is long
   const foot = (await page.getByTestId("reply-ready").boundingBox())!;
-  await page.setViewportSize({ width: VIEWPORT.width, height: Math.max(VIEWPORT.height, Math.min(1000, Math.ceil(foot.y + foot.height + 28))) });
-  await both("ai-reply", undefined, replyGood);
+  const tall = { width: VIEWPORT.width, height: Math.max(VIEWPORT.height, Math.min(1000, Math.ceil(foot.y + foot.height + 28))) };
+  await page.setViewportSize(tall);
+  // the owner (2026-11-30): the reading pane alone, title to the card's foot, so the draft isn't hunted for in the window
+  await both(
+    "ai-reply",
+    async () => {
+      const box = await around([page.getByTestId("reader-subject"), page.getByTestId("reply-ready")], { pad: 28, window: tall });
+      // closer above the title: the toolbar's buttons end just over it (as the summary's)
+      return { ...box, y: box.y + 12, height: box.height - 12 };
+    },
+    replyGood,
+  );
   await page.setViewportSize(VIEWPORT);
 
   // --- ⌘J: the reply opened for AI with a rough instruction, then the draft written in its place ---

@@ -32,10 +32,22 @@ export function proPrivacyLink(copy: SiteCopy) {
 }
 
 /**
- * A wide picture (the lead's or People's), whole; on a phone, cropped to its right-hand pane (the reading pane, the
- * person's page) so it stays legible.
+ * The drafted reply (the owner, 2026-11-30: it was hunted for in a whole window): the reading pane alone, from the
+ * conversation's title to the drafted reply's foot, taken so by shots:ai. Portrait, so each design shows it beside its
+ * words, never across the page.
  */
-export function ProWideShot({ name, copy, sizes }: { name: typeof PRO_LEAD.shot | typeof PRO_PEOPLE.shot; copy: SiteCopy; sizes: string }) {
+export function ProReplyShot({ copy, sizes }: { copy: SiteCopy; sizes: string }) {
+  return (
+    <div className="site-pro-reply">
+      <Shot name={PRO_LEAD.shot} copy={copy} sizes={sizes} />
+    </div>
+  );
+}
+
+/**
+ * People's wide picture, whole; on a phone, cropped to its right-hand pane (the person's page) so it stays legible.
+ */
+export function ProWideShot({ name, copy, sizes }: { name: typeof PRO_PEOPLE.shot; copy: SiteCopy; sizes: string }) {
   return (
     <div className={`site-pro-lead site-pro-${name}`}>
       <Shot name={name} copy={copy} sizes={sizes} />

@@ -6,7 +6,7 @@ import { Github } from "../parts/icons";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
-import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProWideShot, proPrivacyLink } from "../parts/pro";
+import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProReplyShot, ProWideShot, proPrivacyLink } from "../parts/pro";
 import { DESIGN_SHOTS, Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR, WM_BENEFITS, WM_SHOT, WhatMattersNews } from "../parts/what-matters";
 import { Waitlist } from "../parts/waitlist";
@@ -103,7 +103,18 @@ function ProFeature({ f, children }: { f: SiteCopy["pro"]["reply"] | SiteCopy["p
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
   const privacyAi = proPrivacyLink(copy);
-  const wide = ({ id, shot }: typeof PRO_LEAD | typeof PRO_PEOPLE) => (
+  // the drafted reply: its reading pane, in the column (the owner, 2026-11-30)
+  const reply = (
+    <ProFeature key={PRO_LEAD.id} f={p[PRO_LEAD.id]}>
+      <figure className="mt-12 max-w-[560px]">
+        <div className="letter-window overflow-hidden">
+          <ProReplyShot copy={copy} sizes="(min-width: 640px) 560px, 92vw" />
+        </div>
+        <figcaption className="letter-caption">{copy.alt[PRO_LEAD.shot]}</figcaption>
+      </figure>
+    </ProFeature>
+  );
+  const wide = ({ id, shot }: typeof PRO_PEOPLE) => (
     <ProFeature key={id} f={p[id]}>
       <figure className="letter-wide mt-14">
         <Window className="letter-window site-pro-lead-window">
@@ -134,7 +145,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
       <WhatMatters copy={copy} />
 
-      {wide(PRO_LEAD)}
+      {reply}
       {PRO_PAIRS[0].map(small)}
       {wide(PRO_PEOPLE)}
       {PRO_PAIRS[1].map(small)}
