@@ -1,183 +1,287 @@
 // node scripts/share-sim/config.ts [--seeds N]
-// Part 3 (plan 320 §5b): synced filters and category forwards run on every device, but their effects outside the app
-// must happen once per account. Compares "today" (each device acts on its own) with the plan's rules (forwards claimed
-// once in the object, a home device when the object can't be reached, catch-up mailbox actions checked first), across
-// sleeping, crashing and unreachable worlds. Counts forwards sent twice, forwards never sent, forward delays, and
-// archives re-applied after the person moved a message back to the Inbox.
+// Plan 321 (categories and filters on every device): synced filters and category forwards run on every device, but
+// their effects outside the app must happen once per account. Compares three rule sets:
+//   today    synced filters, each device acting on its own
+//   draft7   plan 320 draft 7: forwards claimed once (rule-scoped), the home device sends after 15 min unreachable
+//            (checking a global Sent, as draft 7's simulator did), live mailbox actions everywhere, catch-up checked,
+//            an outbox for done-records
+//   plan321  one forward identity per (message, address) across rules; a forward record held → sending(op) → done |
+//            cancelled | unknown, never taken over once sending; no automatic send while Terno is unreachable (the
+//            home device offers Send now after 15 min, which this world presses after an hour); a done-record check
+//            before every mailbox action, deferred (not skipped) while Terno is unreachable
+// Worlds have reachability per device (a laptop on a captive network reaches the mail server but not Terno), restores
+// from 30 s after arrival, a device whose mail lands minutes late, crashes after the provider accepted a send but
+// before Sent shows it, people pressing Cancel, and a category and a filter forwarding the same mail to one address.
 import { DAY, HOUR, MIN, Rng, SEC, Sim, type Window, within } from "./core.ts";
 
-type Strategy = "today" | "plan" | "plan+outbox";
+type Strategy = "today" | "draft7" | "plan321";
 interface Dev {
   name: string;
   sleeps: Window[];
   crashes: number[];
-  home: boolean; // the forward's home device
+  home: boolean;
+  /** this device can't reach Terno (the mail server still works) */
+  cut: Window[];
+  /** its mail lands this much later */
+  lagMs: number;
 }
 interface World {
   name: string;
   about: string;
   devices: Dev[];
-  /** the object unreachable */
+  /** Terno unreachable for everyone */
   outages: Window[];
   days: number;
   perDay: number;
-  /** share of mail the filter matches (archive + file + forward) */
   matchRate: number;
-  /** of archived matches, the share the person moves back to the Inbox, and when (after arrival) */
   restoreRate: number;
+  /** restores can come this early after arrival */
+  restoreFromMs: number;
+  /** share of forwards the person cancels in the 10 s */
+  cancelRate: number;
+  /** a category trigger and a filter both forward matching mail to the same address */
+  twoTriggers: boolean;
+  /** a crash after the provider accepted a send, before Sent shows it (per send) */
+  crashAfterAccept: number;
 }
 
 const LEASE = 10 * MIN;
+/** plan321: a held forward lapses after an hour, so a holder that lost Terno in its 10 s can send its Cancel first */
+const HELD_LEASE = HOUR;
 const NOTICE = 10 * SEC;
 const UNREACHABLE_WAIT = 15 * MIN;
 const CATCH_UP = 10 * MIN;
+const SENT_LAG = 2 * MIN; // a sent copy shows in Sent this long after the provider accepts it
 
 function run(w: World, strategy: Strategy, seed: number) {
   const sim = new Sim(seed);
   const rng = new Rng(seed * 13 + 5);
   const up = (d: Dev) => !within(d.sleeps, sim.now) && !d.crashes.some((c) => sim.now >= c && sim.now < c + MIN);
-  const objectUp = () => !within(w.outages, sim.now);
-  // the object's once-records
-  const once = new Map<string, { state: "held" | "done"; holder: string; until: number }>();
-  // the world: what's been sent, what the mailbox looks like
-  const sends = new Map<string, number[]>(); // message → send times
-  const inInbox = new Map<string, boolean>();
+  const reach = (d: Dev) => up(d) && !within(w.outages, sim.now) && !within(d.cut, sim.now);
+  type Rec = { state: "held" | "sending" | "done" | "cancelled" | "unknown"; holder: string; until: number };
+  const once = new Map<string, Rec>();
+  const accepted = new Map<string, number[]>(); // msg|trigger → times the provider accepted a send
+  const sentVisible = (key: string) => (accepted.get(key) ?? []).some((t) => sim.now - t >= SENT_LAG);
   const restoredAt = new Map<string, number>();
+  const archivedAfterRestore = new Set<string>();
   let reArchived = 0;
+  let skippedOnly = 0; // a mailbox action that never ran on any device
+  let lateArchives = 0; // first run more than 30 min after the mail arrived (held back, or every device asleep)
+  const archivedEver = new Set<string>();
+  const cancelled = new Set<string>();
   const eligible: { id: string; at: number }[] = [];
   const ingested = new Map<string, Set<string>>();
-  // plan+outbox: done-records a device couldn't write while the object was down, sent when it's back
   const outbox = new Map<string, string[]>();
-  const record = (d: Dev, key: string) => {
-    if (objectUp()) once.set(key, { state: "done", holder: d.name, until: Infinity });
-    else if (strategy === "plan+outbox") (outbox.get(d.name) ?? outbox.set(d.name, []).get(d.name)!).push(key);
+  const delays: number[] = [];
+
+  const acceptSend = (key: string) => {
+    const xs = accepted.get(key) ?? [];
+    xs.push(sim.now);
+    accepted.set(key, xs);
   };
-  const flushOutbox = (d: Dev) => {
-    if (!objectUp() || !up(d)) return;
-    for (const key of outbox.get(d.name) ?? []) if (!once.has(key) || once.get(key)!.state !== "done") once.set(key, { state: "done", holder: d.name, until: Infinity });
+  const archive = (msg: string, arrivedAt?: number) => {
+    if (!archivedEver.has(msg) && arrivedAt !== undefined && sim.now - arrivedAt > 30 * MIN) lateArchives++;
+    archivedEver.add(msg);
+    const r = restoredAt.get(msg);
+    if (r !== undefined && sim.now > r && !archivedAfterRestore.has(msg)) {
+      archivedAfterRestore.add(msg);
+      reArchived++;
+    }
+  };
+  const record = (d: Dev, key: string, state: Rec["state"]) => {
+    if (reach(d)) once.set(key, { state, holder: d.name, until: Infinity });
+    else (outbox.get(d.name) ?? outbox.set(d.name, []).get(d.name)!).push(`${key}|${state}`);
+  };
+  const flush = (d: Dev) => {
+    if (!reach(d)) return;
+    for (const e of outbox.get(d.name) ?? []) {
+      const i = e.lastIndexOf("|");
+      const key = e.slice(0, i);
+      const cur = once.get(key);
+      if (!cur || cur.state === "held") once.set(key, { state: e.slice(i + 1) as Rec["state"], holder: d.name, until: Infinity });
+    }
     outbox.set(d.name, []);
   };
 
-  const send = (msg: string) => {
-    const xs = sends.get(msg) ?? [];
-    xs.push(sim.now);
-    sends.set(msg, xs);
-  };
-  const archive = (msg: string) => {
-    if (restoredAt.has(msg) && sim.now > restoredAt.get(msg)! && !inInbox.get(msg)) return; // already out
-    if (restoredAt.has(msg) && sim.now > restoredAt.get(msg)!) reArchived++;
-    inInbox.set(msg, false);
+  // ---------------------------------------------------------------- mailbox action (archive)
+  const mailboxAction = async (d: Dev, msg: string, arrivedAt: number): Promise<void> => {
+    const key = `arch:${msg}`;
+    if (strategy === "today") return archive(msg, arrivedAt);
+    if (strategy === "draft7") {
+      const catchUp = sim.now - arrivedAt > CATCH_UP;
+      if (!catchUp) {
+        archive(msg, arrivedAt);
+        record(d, key, "done");
+      } else if (reach(d) && !once.has(key)) {
+        archive(msg, arrivedAt);
+        record(d, key, "done");
+      }
+      return;
+    }
+    // plan321: reachable, check first (catches a restore made seconds ago on another device); unreachable, live mail
+    // runs now with its record in the outbox, and catch-up mail waits for Terno
+    for (;;) {
+      if (!up(d)) return void pendingAct(d, msg, arrivedAt);
+      if (reach(d)) {
+        if (once.has(key)) return;
+        once.set(key, { state: "done", holder: d.name, until: Infinity });
+        archive(msg, arrivedAt);
+        return;
+      }
+      if (sim.now - arrivedAt <= CATCH_UP) {
+        archive(msg, arrivedAt);
+        return record(d, key, "done");
+      }
+      await sim.sleep(MIN);
+    }
   };
 
-  /** a device sees a message: runs the filter's mailbox action and its forward */
+  // ---------------------------------------------------------------- forward
+  const trigKey = (msg: string, trigger: string) => (strategy === "plan321" ? `fwd:${msg}` : `fwd:${msg}:${trigger}`);
+  const forward = async (d: Dev, msg: string, arrivedAt: number, trigger: string): Promise<void> => {
+    const key = trigKey(msg, trigger);
+    const sendKey = `${msg}|${strategy === "plan321" ? "*" : trigger}`;
+    if (strategy === "today") {
+      await sim.sleep(NOTICE);
+      if (!up(d)) return;
+      if (rng.chance(w.cancelRate)) return void cancelled.add(sendKey);
+      acceptSend(sendKey);
+      delays.push(sim.now - arrivedAt);
+      return;
+    }
+    const deadline = sim.now + UNREACHABLE_WAIT;
+    for (;;) {
+      if (!up(d)) return;
+      if (reach(d)) {
+        const cur = once.get(key);
+        if (cur && cur.state !== "held") return; // sending, done, cancelled or unknown: never another send
+        // anyone holding it (this device's other trigger too: the app's forward queue already keeps one per message and address)
+        if (cur?.state === "held" && cur.until > sim.now) return;
+        once.set(key, { state: "held", holder: d.name, until: sim.now + (strategy === "plan321" ? HELD_LEASE : LEASE) });
+        await sim.sleep(NOTICE);
+        if (!up(d)) return; // crashed in the 10 s: the lease lapses; another device may take it (held only)
+        if (rng.chance(w.cancelRate)) {
+          cancelled.add(sendKey);
+          return record(d, key, "cancelled");
+        }
+        if (strategy === "draft7") {
+          if (!accepted.has(sendKey)) acceptSend(sendKey); // draft 7's simulator: a global, instant Sent check
+          delays.push(sim.now - arrivedAt);
+          return record(d, key, "done");
+        }
+        // plan321: the op id is written into the record before the send is queued
+        once.set(key, { state: "sending", holder: d.name, until: Infinity });
+        acceptSend(sendKey);
+        delays.push(sim.now - arrivedAt);
+        if (rng.chance(w.crashAfterAccept)) {
+          // crash after the provider took it, before the op is marked done: the op worker finishes it on restart
+          sim.after(MIN + SEC, () => record(d, key, "done"));
+          return;
+        }
+        return record(d, key, "done");
+      }
+      if (sim.now >= deadline) {
+        if (strategy === "draft7") {
+          if (d.home && !accepted.has(sendKey)) {
+            acceptSend(sendKey);
+            delays.push(sim.now - arrivedAt);
+          }
+          return;
+        }
+        // plan321: no automatic send; the home device offers Send now (this world's person presses it after an hour)
+        if (!d.home) return;
+        await sim.sleep(45 * MIN);
+        if (reach(d)) continue; // Terno came back: the normal path, which checks first
+        if (!up(d)) return;
+        // Send now is the person's choice: they don't press it for a forward they cancelled on another device
+        if (!sentVisible(sendKey) && !cancelled.has(sendKey)) {
+          acceptSend(sendKey);
+          delays.push(sim.now - arrivedAt);
+          record(d, key, "done");
+        }
+        return;
+      }
+      await sim.sleep(MIN);
+    }
+  };
+
   const ingest = (d: Dev, msg: string, arrivedAt: number) => {
     const seen = ingested.get(msg) ?? new Set();
     if (seen.has(d.name)) return;
     seen.add(d.name);
     ingested.set(msg, seen);
-    const catchUp = sim.now - arrivedAt > CATCH_UP;
-    // --- the mailbox action (archive)
-    if (strategy === "today") archive(msg);
-    else if (!catchUp) {
-      archive(msg);
-      record(d, `arch:${msg}`);
-    } else if (objectUp() && !once.has(`arch:${msg}`)) {
-      archive(msg);
-      record(d, `arch:${msg}`);
-    }
-    // --- the forward (only new mail: plan 116 never forwards mail older than 3 days)
+    void mailboxAction(d, msg, arrivedAt);
     if (sim.now - arrivedAt > 3 * DAY) return;
-    if (strategy === "today") {
-      sim.after(NOTICE, () => up(d) && send(msg));
-      return;
-    }
-    void forwardOnce(d, msg, arrivedAt);
+    void forward(d, msg, arrivedAt, "category");
+    if (w.twoTriggers) void forward(d, msg, arrivedAt, "filter");
   };
 
-  const forwardOnce = async (d: Dev, msg: string, arrivedAt: number): Promise<void> => {
-    const key = `fwd:${msg}`;
-    const deadline = sim.now + UNREACHABLE_WAIT;
-    for (;;) {
-      if (!up(d)) return; // asleep or crashed: the next device (or this one on wake) takes it
-      if (objectUp()) {
-        const cur = once.get(key);
-        if (cur?.state === "done") return;
-        if (cur?.state === "held" && cur.until > sim.now && cur.holder !== d.name) return; // another device has it
-        once.set(key, { state: "held", holder: d.name, until: sim.now + LEASE });
-        await sim.sleep(NOTICE);
-        if (!up(d)) return; // crashed in the 10 s: the lease lapses, another device takes it
-        // a device taking over checks the Sent folder for the forward's id before sending
-        if (!sends.has(msg)) send(msg);
-        // crash between send and done: the record stays held, the next claimer finds it in Sent
-        if (!up(d)) return;
-        record(d, key);
-        return;
-      }
-      if (sim.now >= deadline) {
-        if (d.home && !sends.has(msg)) send(msg); // only the home device sends without a check
-        return;
-      }
-      await sim.sleep(MIN);
-    }
-    void arrivedAt;
+  const pending = new Map<string, { id: string; at: number }[]>();
+  const pendingFor = (d: Dev) => pending.get(d.name) ?? (pending.set(d.name, []), pending.get(d.name)!);
+  const pendingAct = (d: Dev, id: string, at: number) => {
+    const s = ingested.get(id);
+    s?.delete(d.name);
+    pendingFor(d).push({ id, at });
   };
 
-  for (const o of w.outages) sim.at(o.to + 1, () => w.devices.forEach(flushOutbox));
-  // mail
   const n = w.days * w.perDay;
   for (let i = 0; i < n; i++) {
     const at = Math.floor(i / w.perDay) * DAY + 7 * HOUR + rng.int(14 * HOUR);
     if (!rng.chance(w.matchRate)) continue;
     const id = `m${i}`;
-    inInbox.set(id, true);
     eligible.push({ id, at });
-    // the person restores some archived bills to the Inbox, on whichever device, 10 min to 6 h later
     if (rng.chance(w.restoreRate)) {
-      const t = at + 10 * MIN + rng.int(6 * HOUR);
-      sim.at(t, () => {
-        restoredAt.set(id, t);
-        inInbox.set(id, true);
-      });
+      const t = at + w.restoreFromMs + rng.int(6 * HOUR);
+      // the person can only move back what's been archived; mail still in the Inbox has nothing to restore
+      sim.at(t, () => archivedEver.has(id) && restoredAt.set(id, t));
     }
     for (const d of w.devices) {
-      const delay = 2 * SEC + rng.int(5 * SEC);
+      const delay = 2 * SEC + rng.int(5 * SEC) + (d.lagMs ? rng.int(d.lagMs) : 0);
       sim.at(at + delay, () => {
         if (up(d)) ingest(d, id, at);
         else pendingFor(d).push({ id, at });
       });
     }
   }
-  const pending = new Map<string, { id: string; at: number }[]>();
-  const pendingFor = (d: Dev) => pending.get(d.name) ?? (pending.set(d.name, []), pending.get(d.name)!);
-  // catch-up on wake: everything that arrived meanwhile, and forwards a crashed holder left behind
-  for (const d of w.devices) {
-    for (const s of d.sleeps) sim.at(s.to + 1, () => flushAndRetry(d));
-    for (const c of d.crashes) sim.at(c + MIN + 1, () => flushAndRetry(d));
-  }
-  const flushAndRetry = (d: Dev) => {
+  const wake = (d: Dev) => {
+    flush(d);
+    // plan 321: a restarted or woken device resumes the forwards it holds (plan 116's queue survives a restart)
+    if (strategy === "plan321") {
+      for (const e of eligible) {
+        if (sim.now - e.at > 3 * DAY) continue;
+        for (const trig of w.twoTriggers ? ["category", "filter"] : ["category"]) {
+          const cur = once.get(trigKey(e.id, trig));
+          if (cur?.state === "held" && cur.holder === d.name) {
+            once.delete(trigKey(e.id, trig));
+            void forward(d, e.id, e.at, trig);
+          }
+        }
+      }
+    }
     const list = pendingFor(d);
     pending.set(d.name, []);
     for (const m of list) ingest(d, m.id, m.at);
-    flushOutbox(d);
-    if (strategy !== "today") {
-      // a lease a dead holder left: whoever claims next sends (Sent is checked first)
-      for (const e of eligible) {
-        const cur = once.get(`fwd:${e.id}`);
-        if (cur?.state === "held" && cur.until <= sim.now && sim.now - e.at < 3 * DAY) void forwardOnce(d, e.id, e.at);
-      }
-    }
   };
-  // a sweep every 10 min on each awake device for leases left behind (in the app: on the forward queue's timer)
+  for (const d of w.devices) {
+    for (const s of d.sleeps) sim.at(s.to + 1, () => wake(d));
+    for (const c of d.crashes) sim.at(c + MIN + 1, () => wake(d));
+    for (const c of d.cut) sim.at(c.to + 1, () => flush(d));
+  }
+  for (const o of w.outages) sim.at(o.to + 1, () => w.devices.forEach(flush));
+  // leases a crashed holder left in "held": the next device that has the mail takes them (never one in "sending")
   for (let t = 0; t < (w.days + 1) * DAY; t += 10 * MIN) {
     sim.at(t, () => {
-      for (const d of w.devices) flushOutbox(d);
       if (strategy === "today") return;
       for (const d of w.devices) {
-        if (!up(d)) continue;
+        flush(d);
+        if (!reach(d)) continue;
         for (const e of eligible) {
           if (sim.now - e.at > 3 * DAY || !ingested.get(e.id)?.has(d.name)) continue;
-          const cur = once.get(`fwd:${e.id}`);
-          if (cur?.state === "held" && cur.until <= sim.now) void forwardOnce(d, e.id, e.at);
+          for (const trig of w.twoTriggers ? ["category", "filter"] : ["category"]) {
+            const cur = once.get(trigKey(e.id, trig));
+            // draft 7 takes over a lapsed lease; plan 321 never does: the holder's own queue resumes it
+            if (strategy === "draft7" && cur?.state === "held" && cur.until <= sim.now) void forward(d, e.id, e.at, trig);
+          }
         }
       }
     });
@@ -186,63 +290,67 @@ function run(w: World, strategy: Strategy, seed: number) {
   return sim.run((w.days + 4) * DAY).then(() => {
     let dup = 0;
     let missed = 0;
-    const delays: number[] = [];
+    let cancelledButSent = 0;
     for (const e of eligible) {
-      const xs = sends.get(e.id) ?? [];
-      if (xs.length > 1) dup++;
-      if (xs.length === 0) missed++;
-      else delays.push(Math.min(...xs) - e.at);
+      // one forward per (message, address): a category and a filter to one address are one forward
+      const keys = [...accepted.keys()].filter((k) => k.startsWith(`${e.id}|`));
+      const total = keys.reduce((a, k) => a + accepted.get(k)!.length, 0);
+      const wasCancelled = [...cancelled].some((k) => k.startsWith(`${e.id}|`));
+      if (total > 1) dup++;
+      if (total === 0 && !wasCancelled) missed++;
+      if (wasCancelled && total > 0) cancelledButSent++;
+      if (!archivedEver.has(e.id)) skippedOnly++;
     }
     delays.sort((a, b) => a - b);
     const p = (q: number) => (delays.length ? delays[Math.min(delays.length - 1, Math.floor(q * delays.length))]! : 0);
-    const restored = restoredAt.size;
-    return { eligible: eligible.length, dup, missed, p50: p(0.5), p95: p(0.95), reArchived, restored };
+    return { eligible: eligible.length, dup, missed, cancelledButSent, p50: p(0.5), p95: p(0.95), reArchived, restored: restoredAt.size, skippedOnly, lateArchives };
   });
 }
 
-const mac = (name: string, extra: Partial<Dev> = {}): Dev => ({ name, sleeps: [], crashes: [], home: false, ...extra });
+const mac = (name: string, extra: Partial<Dev> = {}): Dev => ({ name, sleeps: [], crashes: [], home: false, cut: [], lagMs: 0, ...extra });
 const nights = (days: number, from = 23, to = 31) => Array.from({ length: days }, (_, d) => ({ from: d * DAY + from * HOUR, to: d * DAY + to * HOUR }));
-const base = { days: 14, perDay: 80, matchRate: 0.2, restoreRate: 0.1, outages: [] as Window[] };
+const daily = (days: number, from: number, to: number) => Array.from({ length: days }, (_, d) => ({ from: d * DAY + from * HOUR, to: d * DAY + to * HOUR }));
+const base = { days: 14, perDay: 80, matchRate: 0.2, restoreRate: 0.1, restoreFromMs: 30 * SEC, cancelRate: 0.02, twoTriggers: false, crashAfterAccept: 0, outages: [] as Window[] };
 const WORLDS: World[] = [
   { name: "twins", about: "two Macs, always on", ...base, devices: [mac("desktop", { home: true }), mac("laptop")] },
-  { name: "sleeper", about: "the laptop sleeps nights and three whole days, then catches up", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: [...nights(14), { from: 3 * DAY, to: 6 * DAY }] })] },
-  { name: "home-asleep", about: "the forward's home device is the one that sleeps nights", ...base, devices: [mac("desktop"), mac("laptop", { home: true, sleeps: nights(14) })] },
-  { name: "crashy", about: "the desktop crashes every 90 minutes, sometimes mid-forward", ...base, devices: [mac("desktop", { home: true, crashes: Array.from({ length: 14 * 16 }, (_, i) => i * 90 * MIN + 7 * MIN) }), mac("laptop")] },
-  { name: "object-down", about: "the object is unreachable for 2 hours every day", ...base, devices: [mac("desktop", { home: true }), mac("laptop")], outages: Array.from({ length: 14 }, (_, d) => ({ from: d * DAY + 10 * HOUR, to: d * DAY + 12 * HOUR })) },
-  { name: "down-home-asleep", about: "the object is down while the home device sleeps", ...base, devices: [mac("desktop", { sleeps: nights(14, 9, 18) }), mac("laptop", { home: true, sleeps: nights(14, 20, 32) })], outages: Array.from({ length: 14 }, (_, d) => ({ from: d * DAY + 9 * HOUR, to: d * DAY + 13 * HOUR })) },
-  { name: "three", about: "three devices: desktop, sleeping laptop, a tablet awake 2 h a day", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: nights(14) }), mac("tablet", { sleeps: nights(14, 9, 31) })] },
+  { name: "late-laptop", about: "the laptop's mail lands up to 5 minutes late (restores from 30 s)", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { lagMs: 5 * MIN })] },
+  { name: "sleeper", about: "the laptop sleeps nights and three whole days", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: [...nights(14), { from: 3 * DAY, to: 6 * DAY }] })] },
+  { name: "captive-home", about: "the home desktop can't reach Terno 2 h a day (it still reaches mail); the laptop can", ...base, devices: [mac("desktop", { home: true, cut: daily(14, 10, 12) }), mac("laptop")] },
+  { name: "captive-laptop", about: "the laptop can't reach Terno 3 h a day", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { cut: daily(14, 13, 16) })] },
+  { name: "terno-down", about: "Terno unreachable for everyone 2 h a day", ...base, devices: [mac("desktop", { home: true }), mac("laptop")], outages: daily(14, 10, 12) },
+  { name: "down-home-asleep", about: "Terno down while the home device sleeps", ...base, devices: [mac("desktop", { sleeps: daily(14, 9, 18) }), mac("laptop", { home: true, sleeps: nights(14, 20, 32) })], outages: daily(14, 9, 13) },
+  { name: "crash-after-accept", about: "a send's device crashes after the provider took it, 5% of sends, Sent shows it 2 min later", ...base, crashAfterAccept: 0.05, devices: [mac("desktop", { home: true, crashes: Array.from({ length: 14 * 16 }, (_, i) => i * 90 * MIN + 7 * MIN) }), mac("laptop")] },
+  { name: "two-triggers", about: "a category and a filter forward the same mail to the same address", ...base, twoTriggers: true, devices: [mac("desktop", { home: true }), mac("laptop")] },
+  { name: "three", about: "desktop, sleeping laptop, a tablet awake 2 h a day with late mail", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: nights(14) }), mac("tablet", { sleeps: daily(14, 9, 31), lagMs: 3 * MIN })] },
 ];
 
 const args = process.argv.slice(2);
 const seeds = Number(args[args.indexOf("--seeds") + 1] || 10);
-const s = (ms: number) => (ms < 120_000 ? `${(ms / 1000).toFixed(0)}s` : `${(ms / 60_000).toFixed(0)}min`);
-console.log(`Part 3, once per account: forwards and archives, ${seeds} seeds per world (a fifth of mail matches a filter that archives, files and forwards; a tenth of those the person moves back to the Inbox)`);
+const fmt = (ms: number) => (ms < 120_000 ? `${(ms / 1000).toFixed(0)}s` : `${(ms / 60_000).toFixed(0)}min`);
+console.log(`Plan 321, once per account: forwards and archives, ${seeds} seeds a world, 14 days (a fifth of mail matches a filter that archives, files and forwards; a tenth of those restored from 30 s on; 2% of forwards cancelled)`);
 let problems = 0;
 for (const w of WORLDS) {
   console.log(`\n${w.name}: ${w.about}`);
-  for (const strategy of ["today", "plan", "plan+outbox"] as const) {
-    let e = 0;
-    let dup = 0;
-    let missed = 0;
-    let re = 0;
-    let restored = 0;
-    const p50: number[] = [];
-    const p95: number[] = [];
+  for (const strategy of ["today", "draft7", "plan321"] as const) {
+    const t = { e: 0, dup: 0, missed: 0, cs: 0, re: 0, restored: 0, skipped: 0, late: 0, p50: [] as number[], p95: [] as number[] };
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(w, strategy, seed * 101);
-      e += r.eligible;
-      dup += r.dup;
-      missed += r.missed;
-      re += r.reArchived;
-      restored += r.restored;
-      p50.push(r.p50);
-      p95.push(r.p95);
+      t.e += r.eligible;
+      t.dup += r.dup;
+      t.missed += r.missed;
+      t.cs += r.cancelledButSent;
+      t.re += r.reArchived;
+      t.restored += r.restored;
+      t.skipped += r.skippedOnly;
+      t.late += r.lateArchives;
+      t.p50.push(r.p50);
+      t.p95.push(r.p95);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (strategy === "plan+outbox" && (dup > 0 || missed > 0 || re > 0)) problems++;
+    if (strategy === "plan321" && (t.dup || t.missed || t.cs || t.re || t.skipped)) problems++;
     console.log(
-      `  ${strategy.padEnd(11)} forwards ${e}  sent twice ${dup} (${((100 * dup) / e).toFixed(1)}%)  never sent ${missed}  delay p50 ${s(avg(p50))} p95 ${s(avg(p95))}  re-archived after a restore ${re} of ${restored}`,
+      `  ${strategy.padEnd(8)} forwards ${t.e}  sent twice ${t.dup}  never sent ${t.missed}  cancelled but sent ${t.cs}  delay p50 ${fmt(avg(t.p50))} p95 ${fmt(avg(t.p95))}  restores undone ${t.re} of ${t.restored}  archives never run ${t.skipped}  archived late ${t.late}`,
     );
   }
 }
-console.log(problems ? `\n${problems} world(s) where the plan's rules still sent twice, lost a forward or re-archived` : "\nthe plan's rules: no forward sent twice, none lost, no restore undone");
+console.log(problems ? `\n${problems} world(s) where plan 321's rules still sent twice, lost or undid something` : "\nplan 321's rules: nothing sent twice, nothing lost, no cancel ignored, no restore undone, every archive ran");

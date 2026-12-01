@@ -39,7 +39,8 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   adaptive: { ...WAIT, ...RETRY, ...ORDER, adaptiveWait: true },
   deferIfBusy: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
   draft5: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
-  final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
+  draft7: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
+  final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true },
   // mail accounts on different devices (§4.6), each on top of final
   gate: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlap" },
   gateSolo: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo" },

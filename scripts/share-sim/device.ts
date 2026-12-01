@@ -93,6 +93,8 @@ export interface WorldKnobs {
   adaptiveWait?: boolean;
   /** look up first; claim only once the limiter lets the call go, so "held" means a call is under way, not queued */
   claimAfterLimiter?: boolean;
+  /** a claim carries an attempt id, so a resend whose first answer was lost gets its own grant back */
+  claimAttemptIds?: boolean;
   /** the breaker's longest pause */
   breakerMaxMs?: number;
   /** how late, at most, this world's delivery can be (out-of-order arrival) */
@@ -553,8 +555,9 @@ export class Device {
     const mayWait = this.sim.now >= this.breakerUntil;
     let waitedAny = false;
     let claimTries = 1 + (this.knobs.claimRetries ?? 0);
+    const attempt = `${this.name}:${key}:${this.sim.now}:${this.sim.stream("attempt", this.name, key, this.sim.now).int(1e9)}`;
     while (left() > 0) {
-      const r = (await call<ClaimRes>(() => this.server.claim(this.name, key), REQUEST_MS)) as ClaimRes | "timeout" | "error" | "promoted";
+      const r = (await call<ClaimRes>(() => this.server.claim(this.name, key, this.knobs.claimAttemptIds ? attempt : undefined), REQUEST_MS)) as ClaimRes | "timeout" | "error" | "promoted";
       if (r === "promoted") return { kind: "unshared" };
       if (r === "timeout" && --claimTries > 0) continue;
       if (typeof r !== "object" || r.kind === "refused") return { kind: "unshared" };

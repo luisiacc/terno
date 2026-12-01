@@ -28,6 +28,8 @@ interface Row {
   claimGen: number;
   claimAt: number;
   ct?: Sealed;
+  /** the claim attempt that holds it, so a resend gets its grant back */
+  attempt?: string;
 }
 
 export type ClaimRes = { kind: "hit"; ct: Sealed } | { kind: "granted"; lease: string; gen: number; at: number } | { kind: "held"; until: number } | Refused;
@@ -125,7 +127,7 @@ export class AccountShare {
     return { kind: "miss" };
   }
 
-  claim(install: string, key: string): ClaimRes {
+  claim(install: string, key: string, attempt?: string): ClaimRes {
     this.count("claim");
     if (!this.isPro()) return { kind: "refused", why: "not_pro" };
     if (!this.member(install)) return { kind: "refused", why: "not_member" };
@@ -136,10 +138,12 @@ export class AccountShare {
     if (evil) return { kind: "hit", ct: evil };
     const row = this.rows.get(key);
     if (row?.state === "stored") return this.served(key, { kind: "hit", ct: row.ct! });
+    // a resent claim whose first answer was lost gets its own grant back, never "held" on itself (review 2026-12-01)
+    if (row?.state === "held" && row.until! > this.sim.now && attempt && row.attempt === attempt) return { kind: "granted", lease: row.lease!, gen: row.claimGen, at: row.claimAt };
     if (row?.state === "held" && row.until! > this.sim.now) return { kind: "held", until: row.until! };
     // none, or a lapsed lease: take it (no timer frees held rows, §2.1)
     const lease = `L${++this.leaseSeq}`;
-    this.rows.set(key, { state: "held", lease, holder: install, until: this.sim.now + LEASE_MS, at: this.sim.now, epoch: this.epoch, claimGen: this.gen, claimAt: this.sim.now });
+    this.rows.set(key, { state: "held", lease, holder: install, until: this.sim.now + LEASE_MS, at: this.sim.now, epoch: this.epoch, claimGen: this.gen, claimAt: this.sim.now, ...(attempt ? { attempt } : {}) });
     this.stats.rowsWritten++;
     // any row arms the sweep, so an account that only ever claims is emptied too (audit, finding 7)
     if (this.alarmAt === null) this.armAlarm(this.sim.now + DAY);
