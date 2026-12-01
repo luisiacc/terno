@@ -128,11 +128,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
     <section id="pro" aria-labelledby="pro-title" className="py-24 sm:py-32">
       <div className={wrap}>
         <div className="mx-auto max-w-3xl text-center">
-          <p className="flex items-center justify-center gap-3 text-[0.95rem] font-semibold">
-            <span className="lumen-pro-mark">{p.eyebrow}</span>
-            <span className="lumen-pro-chip rounded-full px-2.5 py-1 text-[0.78rem] leading-none font-medium">{p.status}</span>
-          </p>
-          <h2 id="pro-title" className={`mt-5 ${h2}`}>
+          <h2 id="pro-title" className={h2}>
             {p.title}
           </h2>
           <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>{p.body}</p>
@@ -173,8 +169,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
   return (
     <div id={WM_ANCHOR} className="mx-auto mt-16 max-w-5xl scroll-mt-6">
       <div className="mx-auto max-w-3xl text-center">
-        <p className="text-[0.95rem] font-semibold text-(--l-accent)">{w.eyebrow}</p>
-        <h3 className={`mt-3 ${h3} sm:text-[1.9rem]`}>{w.title}</h3>
+        <h3 className={`${h3} sm:text-[1.9rem]`}>{w.title}</h3>
         <p className={`mx-auto mt-4 max-w-2xl ${lead}`}>{w.body}</p>
       </div>
       <Window className="lumen-window site-wm-window mt-12 rounded-xl">

@@ -252,7 +252,8 @@ describe("Terno Pro (plan 97)", () => {
       const title = page.getElementById(pro.getAttribute("aria-labelledby")!)!;
       expect(title.tagName).toBe("H2");
       expect(title.textContent).toBe(copy.pro.title);
-      expect(pro.textContent).toContain(copy.pro.status);
+      // the owner (2026-11-30): no label above the title ("they look very AI"): the title is the section's first text
+      expect(pro.textContent!.startsWith(copy.pro.title), route.path).toBe(true);
       expect(pro.textContent).toContain(copy.pro.price);
       expect(pro.textContent).toContain(copy.pro.ownKey);
       for (const name of ["ai-reply", "ai-ask", "ai-followups", "ai-people", "ai-digest", "ai-summary"] as const) {
@@ -342,7 +343,7 @@ describe("“What matters” (plan 224)", () => {
       expect(wm.compareDocumentPosition(reply) & 4, route.path).toBe(4);
       expect(wm.compareDocumentPosition(pro.querySelector('img[src^="/shots/ai-reply-"]')!) & 4, route.path).toBe(4);
       expect(wm.querySelector("h3")?.textContent, route.path).toBe(copy.whatMatters.title);
-      expect(wm.textContent, route.path).toContain(copy.whatMatters.eyebrow);
+      expect(wm.textContent, route.path).toContain(copy.whatMatters.name);
       const imgs = [...wm.querySelectorAll('img[src^="/shots/ai-what-matters-"]')];
       expect(imgs.map((i) => i.getAttribute("data-mode")), route.path).toEqual(["light", "dark"]);
       for (const img of imgs) expect(img.getAttribute("alt")).toBe(copy.alt["ai-what-matters"]);
@@ -358,7 +359,7 @@ describe("“What matters” (plan 224)", () => {
       const news = [...page.querySelectorAll('a[href="#what-matters"]')];
       expect(news, route.path).toHaveLength(1);
       expect(news[0]!.textContent, route.path).toBe(copy.hero.news.tag + copy.hero.news.text);
-      expect(copy.hero.news.text, route.path).toContain(copy.whatMatters.eyebrow);
+      expect(copy.hero.news.text, route.path).toContain(copy.whatMatters.name);
       const h1 = page.querySelector("h1")!;
       expect(news[0]!.compareDocumentPosition(h1) & 4, route.path).toBe(4);
       expect(h1.compareDocumentPosition(pro) & 4, route.path).toBe(4);
@@ -378,7 +379,7 @@ describe("“What matters” (plan 224)", () => {
   it("names the view as the app does, and nothing promises the old Today", () => {
     for (const lang of ["en", "es"] as const) {
       const c = COPY[lang];
-      expect(c.whatMatters.eyebrow).toBe(lang === "en" ? "What matters" : "Lo importante");
+      expect(c.whatMatters.name).toBe(lang === "en" ? "What matters" : "Lo importante");
       expect(c.meta.description).toContain(lang === "en" ? "“What matters”" : "«Lo importante»");
       expect(JSON.stringify(c)).not.toMatch(/Twelve at most|Doce como máximo|ai-today/);
     }

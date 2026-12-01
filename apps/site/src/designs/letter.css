@@ -164,7 +164,6 @@ html[data-design="letter"] {
     --l-pro-soft: rgb(185 163 255 / 0.12);
   }
 }
-html[data-design="letter"] .letter-pro { color: var(--l-pro); }
 html[data-design="letter"] .letter-pro-chip { color: var(--l-soft); background: var(--l-pro-soft); }
 html[data-design="letter"] .letter-pro-stage { border-radius: 12px; background: var(--l-key); box-shadow: inset 0 0 0 1px var(--l-line); }
 html[data-design="letter"] .letter-pro-frame { box-shadow: var(--l-shadow); }

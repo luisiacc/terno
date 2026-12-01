@@ -24,7 +24,7 @@ export const es: SiteCopy = {
     otherSub: "Únete a la lista",
   },
   whatMatters: {
-    eyebrow: "Lo importante",
+    name: "Lo importante",
     title: "Cientos de correos. Solo unos pocos te necesitan.",
     body: "«Lo importante» es una vista que lee tu correo a medida que llega y te muestra solo lo que te necesita: la factura que vence el viernes, el cliente que espera tu respuesta, la llamada que dijiste que harías. Una frase clara para cada cosa, con su fecha. Entrada sigue guardándolo todo.",
     benefits: {
@@ -121,8 +121,6 @@ export const es: SiteCopy = {
     },
   },
   pro: {
-    eyebrow: "Terno Pro",
-    status: "Disponible en la app",
     title: "Que nada se te escape.",
     body: "Pro lleva la cuenta por ti: quién espera tu respuesta, qué prometiste y quién no te ha respondido. Tu respuesta llega redactada con tu forma de escribir, y ningún correo sale hasta que lo envías.",
     price: "US$15 al mes, o US$144 al año (US$12 al mes).",
@@ -161,7 +159,6 @@ export const es: SiteCopy = {
     ownKey: "Pro es IA sin claves que configurar. También puedes usar estas funciones sin Pro, con tu propia clave de Claude u OpenAI o con un modelo en tu ordenador. Tu proveedor puede cobrarte por el uso.",
   },
   pricing: {
-    eyebrow: "Precios",
     title: "Gratis. Pro cuando quieras IA.",
     body: "La app de correo es gratis, sin cuenta y sin registro. Pro añade Terno AI, sin claves que configurar.",
     free: {

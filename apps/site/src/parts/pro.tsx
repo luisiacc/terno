@@ -6,7 +6,7 @@ import { Shot, type ShotName } from "./shot";
  * the two picture frames. Each design lays them out and colors them its own way; the geometry is in styles.css.
  */
 
-type ProFeature = Exclude<keyof SiteCopy["pro"], "eyebrow" | "status" | "title" | "body" | "price" | "privacy" | "ownKey">;
+type ProFeature = Exclude<keyof SiteCopy["pro"], "title" | "body" | "price" | "privacy" | "ownKey">;
 
 /** the lead, shown large */
 export const PRO_LEAD = { id: "reply", shot: "ai-reply" } as const satisfies { id: ProFeature; shot: ShotName };
