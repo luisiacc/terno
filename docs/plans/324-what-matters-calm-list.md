@@ -1,0 +1,165 @@
+# Plan 324: What matters as a calm list
+
+## The request
+
+> i'd like to view a 'what matters' view inspired by this, is super clean
+
+(The screenshot: an assistant's check-in. Two lines of quiet text at the top ("I checked your connected apps. Seven things
+are ready for your review."), then one sentence per item, each led by a small rounded tile with the source's mark; finished
+items checked in a grey circle, struck through and greyed; the hovered or open item a soft rounded fill, wider than the
+text; no headings, no dates column, no hairlines; under the list two pills, "⌄ Show all 9" and "🔔 1 later".)
+
+A mockup on our own data was shown (two lines of counts in words, a face or mark tile, one sentence, its when at the end,
+the hovered tile a Done ring and a Later clock at the row's end, pills under the list). The owner's answers:
+
+- **Replace** the briefing feed (one What matters, every design), not a second look.
+- **Done leaves at once**, into Earlier, as now (not struck through in place).
+- **No headings**: one list, Missed → Today → Waiting on you → the days ahead, in that order.
+- **Drop the second line** (who): the face says who, the full name in the tooltip and to a screen reader.
+
+And, looking at the mockup:
+
+> we do need at least a 1px divider between items, you see it when they over a sibling itme
+
+(The hovered row's fill touched the open row's fill under it, so they read as one block.)
+
+Because the owner kept plan 204's "no cap" (every open item is shown), the screenshot's "Show all N" became an **Earlier**
+pill (the history, which is where Done goes), beside **N coming up** (plan 210's Coming up disclosure).
+
+## What exists
+
+`apps/web/src/components/what-matters/feed.tsx` (plans 204, 210, 214, 222, 244, 271, 274): a virtualized feed of `drawn()`
+rows: headings (Missed, Today, Waiting on you, a heading per day ahead, Ahead, Coming up's buckets, Earlier) with count
+badges, plan 274's two heading levels, Coming up's `Collapsible` heading, items in two lines (the sentence, then a face, who
+and a when column), a hairline under each item, a mark in the gutter for Missed and Today, Done and Later as worded
+buttons on hover (`BriefTaskControls`, `measureControls` reserving their width on the second line), the digest's row, the
+history ("Earlier", faded, paged as the feed nears its end), and the clear sky (plan 222). The header is the list's title,
+the gear (`WhatMattersOptions`) and `TodayLine` ("1 missed · 3 to do today · 5 waiting").
+
+The history is already a switch: `settings.today.finished` (the gear's and Settings' "Show finished items"), unset meaning
+shown. Off, the list asks `today.list` for no history and pages none (`state/list.ts`), and `today.history` answers nothing.
+
+## Design
+
+### The header
+
+The title row stays (title, gear, drag region): every pane has its title, and the tests and the palette name it. The title,
+the lead and the pills start on the rows' text line (`TEXT_LINE`), the tiles hanging in the gutter before it, so the
+classic designs (no faces, an empty tile slot) line up as the others do. Under the title, `TodayLine` becomes **the counts
+in sentences**, at `text-lg`, two lines at most:
+
+- the first, in the ink: what's due. "1 missed and 3 to do today." / "3 to do today." / "1 missed."
+- the second, in the quiet ink: who is waiting. "5 waiting on you." / "5 waiting on you, 1 overdue."; when nothing is due,
+  it's the first line, in the ink.
+
+The same numbers as today (`todayCountsLine`'s parts), the same rule (a part that's nothing isn't said), as new catalog
+keys in `en` and `es` (`today.lead.*`). `todayCountsLine` stays for what else reads it (the tests, the sidebar's name).
+
+### The rows
+
+One list, no headings. `drawn()` keeps the order the groups already give (`feedGroups`' `rankOf`), drops every `heading`
+entry and Coming up's disclosure entry, and gains one `pills` entry after the open part and the digest, before Coming up's
+rows and the history. Each item (`Item`):
+
+- **Leading tile, 24 px**, on the text's first line: the face (`SenderAvatar`, as now, `size-6`) where the design's rows have
+  avatars; in the classic designs (Graphite, Relief, macOS) no face, only the slot. The digest's tile is its newspaper mark.
+  A history line's tile: a grey check in a circle for a done item, the face greyed for the rest (plan 244's fade stays).
+- **One sentence**, `text-base`, the ink, at most two lines (`line-clamp-2`; the open item whole), its full words and who in
+  the button's title and accessible name ("…, from Javier Ortiz").
+- **When at the line's end**, the list's words, as `todayWhen` says it now: Missed's in the destructive ink, medium; a timed
+  item today in the ink; the rest quiet. The gutter marks go (red says Missed, the time says today). In a narrow feed
+  (beside the reader, the column's container under `md`) when goes under the sentence, so the words keep the room.
+- **No hairline.** The fill is the only shape: `rounded-xl`, `row-hover` on hover, `row-selected` on the open item, the
+  cursor's as now. **Rows stand 1 px apart** (the slot's `py-px`, kept and asserted): two fills never touch, so a hovered row
+  over the open one reads as two (the owner's note).
+- **Done is the tile.** On hover, focus within or Later's menu open, a task's tile becomes a ring button (BoardUI's
+  checkbox shape, `CheckboxMark`'s ring at 20 px, inside a 24 px target): "Done" with its D tooltip, described by the
+  sentence. **Later is an icon button** (ghost, `icon-sm`, `Clock`) at the row's end, in the row's own end padding (the fill
+  is wider than the text; plan 214's rule that when stays in sight holds, and nothing reflows under the pointer: the padding
+  is there at rest too). Its menu is `BriefTaskControls`' Later menu, unchanged. Rows with no task (waiting, a reminder, a
+  held row, history, the digest) show neither. Both are `focus-reveal:` controls, Tab-reachable. `measureControls` and the
+  `--wm-controls` room go.
+- The right-click menu, D, B, j/k, Enter, the cursor row, held rows, plan 271's moves: unchanged (they key on rows, not
+  headings).
+
+### The pills
+
+A row of two pills under the open part, on the rows' text line (`ms-` the tile's start): `Button variant="outline" size="xs"`
+with `rounded-full`, icon first (the catalog's icons, `1.15em`, muted):
+
+- **Earlier** (`ChevronDown`, turned when open): the history. It *is* `settings.today.finished`: pressing it saves the switch
+  (`saveFinished`, the gear's own call), so the gear, Settings and the pill can never disagree. `aria-expanded`,
+  `aria-controls` the feed's rows. **The default becomes closed** (`finished` unset = hidden; `finished === true` shows),
+  in one helper in `@terno/core` read by the backend, the list, the gear and Settings (five readers of `!== false` today).
+  There are no users yet, so nobody's stored choice flips.
+- **N coming up** (`CalendarClock`): Coming up's disclosure, `setComingUpOpen` as now, only when there is something coming
+  up. Its rows open under the pills, before the history.
+
+Opening a pill never moves the pills: what it opens draws below them. Once its rows are drawn, the feed scrolls the least it
+takes to show the third of them (pressed at the window's foot, nothing would seem to happen otherwise).
+
+### The clear sky and the empty feed
+
+Unchanged in what they say: the clear sky heads the list when nothing is missed, due or waiting; with no rows at all, the
+empty state with the pills under it (Coming up's quiet line becomes the same pills).
+
+### What goes
+
+`Heading`, `HeadingCount`, `SECTION_TITLE`/`SUBHEADING`, `ComingUpHeading`'s collapsible, `ROOM`, `MARK`, the hairline, the
+second line, `headingName` (and `dayHeading`/`weekHeading` if nothing else uses them), `feed-controls.ts` if nothing else
+uses it, and the catalog keys only they used (`whatMatters.comingUpTitle`, `whatMatters.ahead`, …), in `en` and `es`.
+
+## Tests
+
+- `feed.test.tsx`: `drawn()` gives no headings, one `pills` entry after the open part and the digest and before Coming up's
+  rows and the history; with Coming up closed and no history, still the pills (Earlier is always offered).
+- `today-line.test.tsx`: the lead's sentences for every mix of missed / today / waiting / overdue, in en and es.
+- A unit test for the core helper (unset → closed) and the backend's history gate reading it.
+- e2e `what-matters-feed.spec.ts` and `today.spec.ts` (and `helpers/today.ts`): rewritten from headings to order and the
+  pills: Done leaves the row and Earlier holds it once opened; Earlier's press survives a reload and the gear's switch shows
+  the same; Coming up opens under the pills; hovering a row shows the ring and Later, the ring marks Done with Undo; rows
+  1 px apart (two adjacent rows' boxes don't overlap, measured); axe clean, light and dark.
+- `motion.spec.ts`: the feed's moves still play (Done, Undo, Coming up).
+- Render counts: the feed's virtualizer test keeps its bound.
+
+## Performance
+
+Fewer DOM nodes per row (one line, no heading rows); no new work per row; the history isn't asked or paged at all by
+default (closed), which is less backend work on every What matters load.
+
+## Out of scope
+
+Struck-through done items in place (declined: Done leaves at once). A cap with "Show all" (declined by plan 204's no cap).
+Source-app marks other than the sender's face (we have only mail). The reader and the digest page.
+
+## UI rating
+
+`a07-today` is the screen this changes; re-rate the AI set's `today` screen in the four styles (plan 158), ≥ 9 from both.
+
+## Revisions after the Codex review
+
+Codex read the plan against the code (12 points). What changed:
+
+1. The default and its one reader were already in the checkout (the work had started): kept, and the history tests now open
+   Earlier on purpose (`today.test.ts`, `today-history-paging.test.ts`), with the request's shape asserted and a backend test
+   that unset, Earlier is neither read nor paged.
+2. Closing Earlier raced a history page on its way: the switch now retires it at once (`pageSeq`, `pendingMore`), takes the
+   history's rows and conversations out of the list before the reload answers, and compares what's shown through
+   `showsFinished`, not the raw value. Tested with a page answering after the close.
+3. Closing Earlier on a history row: `leaveHistory()` (as `leaveComingUp`) moves the feed's place to the last row above the
+   history and puts away a conversation opened from one, unless the conversation has a row still in the feed.
+4. The empty feed draws the pills too (under the horizon), not only `drawn()`; unit-tested in the rendered empty state.
+5. Paging also follows the list's continuation (`nextCursor`), so opening Earlier with the window already at the end pages.
+6. Done and Later follow `row.task`, never a group: a waiting conversation with a task keeps them.
+7. Done and Later stay sibling buttons in the row's wrapper (D and B find their row from the focus; B's menu finds
+   `wm-later`), with their descriptions, shortcuts and menu cleanup. The ring is an icon button (`Circle`, `CircleCheck`
+   under the pointer): Done is an action, not a checkbox's state, so `CheckboxMark` doesn't fit it.
+8. The pills' place is found on the final row order, held rows included (a held Coming up row after them, a held open
+   row before); unit-tested.
+9. Plan 271's moves: one projection for drawing and the moves (`drawn()` keys), the pills' key stable.
+10. Rows are two pixels apart (each slot's `py-px`): "at least 1 px" holds. One text line for the title, lead, rows, pills;
+    the narrow rule above for when; Later's room is the row's end padding, there at rest too.
+11. Who isn't an `aria-label` (it would hide when and the history's outcome): it's read after the sentence from a visually
+    hidden span, "To Tom Reed" for a promise, as the second line said it. The pills control the feed's rows (`FEED_ROWS_ID`);
+    a target per pill isn't possible in one virtualized list.
+12. The e2e rewrites assert positively: the lead's words, row order across the pills, every history row once.
