@@ -217,12 +217,23 @@ html[data-design="midnight"] .mn-plan {
 }
 html[data-design="midnight"] .mn-plan-panel { background: color-mix(in srgb, var(--mn-fg) 3.5%, var(--mn-bg)); }
 html[data-design="midnight"] .mn-plan .mn-btn { border-radius: 9999px; }
-html[data-design="midnight"] .mn-plan-chip { color: var(--mn-pro); background: var(--mn-pro-soft); box-shadow: inset 0 0 0 1px rgb(182 164 255 / 0.22); }
+/* the owner (2026-11-30): one accent on Pro's plan, the button's blue (violet beside it read oddly); each plan's mark in a
+   tile, Free's quiet, Pro's the blue of an app icon */
+html[data-design="midnight"] .mn-plan-chip { color: var(--mn-accent); background: rgb(47 91 255 / 0.14); box-shadow: inset 0 0 0 1px rgb(47 91 255 / 0.32); }
+html[data-design="midnight"] .mn-plan-mark {
+  display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 0.75rem;
+  color: var(--mn-muted); background: color-mix(in srgb, var(--mn-fg) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mn-fg) 10%, transparent);
+}
+html[data-design="midnight"] .mn-plan-mark-pro {
+  color: #fff; background: linear-gradient(180deg, #4d74ff, #2f5bff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 8px 24px -10px rgb(47 91 255 / 0.8);
+}
 html[data-design="midnight"] .mn-plan .mn-btn-ghost { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mn-fg) 18%, transparent); }
 html[data-design="midnight"] .mn-plan .mn-btn-ghost:hover { background: color-mix(in srgb, var(--mn-fg) 5%, transparent); }
 html[data-design="midnight"] .mn-plan-pro {
-  background: radial-gradient(90% 45% at 50% 0%, rgb(160 130 255 / 0.16), transparent 75%), color-mix(in srgb, var(--mn-fg) 10%, var(--mn-bg));
-  border-color: rgb(182 164 255 / 0.28);
+  background: radial-gradient(90% 45% at 50% 0%, rgb(47 91 255 / 0.16), transparent 75%), color-mix(in srgb, var(--mn-fg) 10%, var(--mn-bg));
+  border-color: rgb(47 91 255 / 0.34);
 }
 html[data-design="midnight"] .mn-pro-stage {
   background: radial-gradient(90% 70% at 50% 0%, var(--mn-pro-soft), transparent 70%), var(--mn-raised);

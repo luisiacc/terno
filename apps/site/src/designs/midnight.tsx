@@ -2,7 +2,7 @@ import { Rich } from "../parts/rich";
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
-import { Check, ChevronRight, Download, Github, Inbox, Languages, Mails, Search, Sparkles, Users, X } from "../parts/icons";
+import { Check, ChevronRight, Download, Github, Inbox, Languages, Mails, Search, Sun, Users, X } from "../parts/icons";
 import { FREE_POINTS, PRO_POINTS } from "../parts/pricing";
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
@@ -223,8 +223,8 @@ function Pro({ copy }: { copy: SiteCopy }) {
 /**
  * Pricing (the owner, 2026-11-30), laid out like BoardUI's pricing in Midnight's own dark: each plan an outer card on
  * the raised surface holding two inner cards on the page's color, who it's for on top and what's in it below, with
- * the price and one full-width button between them. Pro carries Pro's violet (a wash over its card, its mark and the
- * saving chip) and the one primary button. The lists' order and icons are parts/pricing.tsx's.
+ * the price and one full-width button between them. Pro's plan has one accent, the primary button's blue (its wash,
+ * hairline, chip and the tile of its mark: the app's Sun of “What matters”). The lists' order and icons are parts/pricing.tsx's.
  */
 function Pricing({ copy }: { copy: SiteCopy }) {
   const p = copy.pricing;
@@ -243,7 +243,9 @@ function Pricing({ copy }: { copy: SiteCopy }) {
       <div className="mx-auto mt-14 grid max-w-4xl gap-5 md:grid-cols-2">
         <article className="mn-plan flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-free" data-testid="plan-free">
           <div className={`${inner} p-6`}>
-            <Inbox size={20} className="text-(--mn-muted)" />
+            <span className="mn-plan-mark" aria-hidden="true">
+              <Inbox size={18} />
+            </span>
             <h3 id="mn-plan-free" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
               {p.free.name}
             </h3>
@@ -276,8 +278,11 @@ function Pricing({ copy }: { copy: SiteCopy }) {
 
         <article className="mn-plan mn-plan-pro flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-pro" data-testid="plan-pro">
           <div className={`${inner} relative p-6`}>
-            <Sparkles size={20} className="mn-pro-mark" />
-            <span className="mn-plan-chip absolute top-5 right-5 rounded-lg px-2.5 py-1 text-[0.8rem] font-medium" data-testid="plan-save">
+            {/* the app's own mark for “What matters”, what Pro is for (not the sparkles every AI product wears) */}
+            <span className="mn-plan-mark mn-plan-mark-pro" aria-hidden="true">
+              <Sun size={18} />
+            </span>
+            <span className="mn-plan-chip absolute top-6 right-6 rounded-full px-3 py-1 text-[0.78rem] font-medium" data-testid="plan-save">
               {p.pro.save}
             </span>
             <h3 id="mn-plan-pro" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
@@ -306,7 +311,7 @@ function Pricing({ copy }: { copy: SiteCopy }) {
             <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
               {PRO_POINTS.map(([id, Icon]) => (
                 <li key={id} className={row} data-testid={id === "guarantee" ? "pro-guarantee" : undefined}>
-                  <Icon size="1.15em" className={id === "everything" ? "mt-0.5 shrink-0 mn-pro-mark" : icon} />
+                  <Icon size="1.15em" className={id === "everything" ? "mt-0.5 shrink-0 text-(--mn-accent)" : icon} />
                   <span className={id === "everything" ? "text-(--mn-fg)" : undefined}>
                     <Rich text={p.pro.points[id]} />
                   </span>
