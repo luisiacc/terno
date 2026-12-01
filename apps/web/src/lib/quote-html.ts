@@ -7,13 +7,36 @@ import { ATTRIBUTION } from "~/lib/quote";
 /** The line above a forward in Apple Mail, outside the quote it introduces. */
 const FORWARDED = /^(begin forwarded message|inicio del mensaje reenviado|mensaje reenviado)\b.*:?$/i;
 const says = (n: Node) => (n.nodeType === 3 ? Boolean(n.nodeValue!.trim()) : (n as Element).tagName === "IMG");
+/** Where history is quoted; the containers hold their own attribution, a plain blockquote needs one above it. */
+const QUOTES = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], blockquote";
+const CONTAINERS = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], [type=cite]";
+/** A signature the sender's mail program marks as one (Gmail's may sit under the quote). */
+const SIGNATURE = ".gmail_signature, .gmail_signature_prefix, .moz-signature, #Signature, #signature";
+/** Outlook's header over the earlier mail (classic Outlook has no marker but its divider's style): From, then Sent and Subject. */
+const FROM_LABEL = /^(from|de|von)\s*:/i;
+const DATE_LABEL = /^(sent|date|enviado(?: el)?|fecha|gesendet|datum|envoyé)\s*:/i;
+const SUBJECT_LABEL = /^(subject|asunto|betreff|objet)\s*:/i;
+/** A rule line above that header, which goes with it. */
+const HEADER_RULE = /^(-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|forwarded message|mensaje reenviado)\s*-{2,}|_{8,})$/i;
+const ATTRIBUTION_WORD = /(escribió|wrote|a écrit|schrieb):/i;
+const textOf = (n: Node) => n.textContent!.replace(/\s+/g, " ").trim();
+const blockOf = (n: Node) => n.parentElement?.closest("div, p, li, td, blockquote, body");
+/** Whether `after` starts a line: another block than `before`'s, or a `<br>` between them. */
+function newLine(before: Node | undefined, after: Node): boolean {
+  const block = blockOf(after);
+  if (!before || !block || blockOf(before) !== block) return true;
+  // back from `after` to `before` only: the nodes between two pieces, never the block's every <br> (linear on long mail)
+  const walker = block.ownerDocument.createTreeWalker(block, 0x5 /* elements and text */);
+  walker.currentNode = after;
+  for (let n = walker.previousNode(); n && n !== before; n = walker.previousNode()) if (n.nodeName === "BR") return true;
+  return false;
+}
 
 /**
  * How far back the line ending at `leaves[end]` goes: "On Monday, Ana <ana@x> wrote:" is three pieces when the address
  * is a link. Back to its block's start or a `<br>`, and never so far that it must be the reply talking (an attribution is short).
  */
 function lineStart(leaves: { node: Node }[], end: number): number {
-  const blockOf = (n: Node) => n.parentElement?.closest("div, p, li, td, blockquote, body");
   const block = blockOf(leaves[end]!.node);
   if (!block) return end;
   const breaks = [...block.querySelectorAll("br")];
@@ -38,13 +61,14 @@ function removeFrom(node: Node, root: Node) {
 }
 
 /**
- * Trailing only: Outlook's marker and everything after it, or the last
- * Gmail/Apple Mail quote with its "… wrote:" line when nothing of the reply
- * comes after it. Quotes above the reply's last words make it an inline reply,
- * kept whole; so is a mail with nothing else to say, a bare forward: its
- * history is all of it. A plain `<blockquote>` (what Terno itself sends, its
- * own composer's too) counts only under an attribution line: alone it's a quote
- * the sender chose to write. Says whether it removed anything.
+ * Trailing only: Outlook's marker or header and everything after it, or the last
+ * Gmail/Apple Mail/Yahoo quote with its "… wrote:" line when nothing of the reply
+ * comes after it (boilerplate may: it stays). Quotes above the reply's last words
+ * make it an inline reply, kept whole; so is a mail with nothing else to say, a
+ * bare forward: its history is all of it. A plain `<blockquote>` (what Terno
+ * itself sends, its own composer's too) counts only under an attribution line:
+ * alone it's a quote the sender chose to write. Says whether it removed anything.
+ * The reader folds by it, printing and copying as text leave out by it (plan 318).
  */
 export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
   const outlook = root.querySelector("#appendonsend, #divRplyFwdMsg");
@@ -58,21 +82,37 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
     removeFrom(outlook, root);
     return true;
   }
-  const all = [...root.querySelectorAll(".gmail_quote_container, .gmail_quote, blockquote")].filter((el) => el.matches(".gmail_quote_container, .gmail_quote, [type=cite]") || ATTRIBUTION.test(el.previousElementSibling?.textContent?.trim() ?? ""));
+  const all = [...root.querySelectorAll(QUOTES)].filter((el) => el.matches(CONTAINERS) || ATTRIBUTION.test(el.previousElementSibling?.textContent?.trim() ?? ""));
   const quotes = all.filter((el) => !all.some((o) => o !== el && o.contains(el)));
-  if (!quotes.length) return false;
   // what the mail says, in order, and the quote each piece is in
   const leaves: { node: Node; quote: Element | null }[] = [];
   const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (says(n)) leaves.push({ node: n, quote: quotes.find((q) => q.contains(n)) ?? null });
   }
-  let i = leaves.length - 1;
+  if (stripOutlookHeader(root, leaves)) return true;
+  if (!quotes.length) return false;
+  // boilerplate under the last quote (the disclaimer every message of the chain carries, a signature placed below the
+  // quote) stays where it is; the quote above it still folds. Anything else there may be the reply: kept whole.
+  // A short piece found in the history is no footer ("Yes" under "Yes or no?"): the repeated text is 40 characters or more.
+  let end = leaves.length - 1;
+  const lastQuoted = leaves.findLastIndex((l) => l.quote);
+  const after = leaves.slice(lastQuoted + 1);
+  if (lastQuoted >= 0 && after.length && after.length <= 200) {
+    // compared without spaces, as one run: how the HTML splits or spaces its lines doesn't matter, and "OK" under "Is it
+    // OK?" doesn't pass because the disclaimer after both does
+    const rest = after.filter((l) => !(l.node.nodeType === 3 ? l.node.parentElement : (l.node as Element))?.closest(SIGNATURE));
+    const run = rest.every((l) => l.node.nodeType === 3) ? rest.map((l) => l.node.nodeValue!.replace(/\s+/g, "")).join("") : null;
+    if (!rest.length || (run !== null && run.length >= 40 && leaves[lastQuoted]!.quote!.textContent!.replace(/\s+/g, "").includes(run))) end = lastQuoted;
+  }
+  let i = end;
   while (i >= 0 && leaves[i]!.quote) i--;
-  const trailing = new Set(leaves.slice(i + 1).map((l) => l.quote!));
+  const trailing = new Set(leaves.slice(i + 1, end + 1).map((l) => l.quote!));
   if (!trailing.size || leaves.slice(0, i + 1).some((l) => l.quote)) return false;
   const last = leaves[i]?.node;
-  const attributed = last?.nodeType === 3 && ATTRIBUTION.test(last.nodeValue!.trim());
+  // a container brings its own "… wrote:" inside it: a line above it ending so is the sender's
+  const owned = leaves[i + 1]?.quote?.matches(".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted]") && ATTRIBUTION_WORD.test(textOf(leaves[i + 1]!.quote!).slice(0, 400));
+  const attributed = !owned && last?.nodeType === 3 && ATTRIBUTION.test(last.nodeValue!.trim());
   const lead = attributed || (last?.nodeType === 3 && FORWARDED.test(last.nodeValue!.trim()));
   const start = attributed ? lineStart(leaves, i) : i;
   // nothing but its introduction: the history is all this mail has
@@ -82,16 +122,54 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
     const words = line.map((n) => n.textContent).join("").trim();
     const block = last!.parentElement?.closest("div, p, li, td, blockquote");
     // the attribution's own line goes, never the reply sharing its block
-    if (block && root.contains(block) && block.textContent!.trim() === words) block.remove();
+    if (block && root.contains(block) && block.textContent!.trim() === words && !block.querySelector("img")) block.remove();
     else for (const n of line) n.parentNode!.removeChild(n);
   }
   for (const q of trailing) q.remove();
   return true;
 }
 
+/**
+ * Classic Outlook (Windows, Mac) marks its history with no id, only a divider's style: what's under its From / Sent /
+ * Subject header goes, from the highest element that starts with the header and holds nothing of the reply. The first
+ * such header outside any quote; one in a quote is that quote's history. Nothing said above it: a bare forward, kept.
+ */
+function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: Node; quote: Element | null }[]): boolean {
+  // each label starts a line ("the <b>From:</b> field" is the reply talking); the header ends at a quote or at prose
+  const at = leaves.findIndex((l, k) => {
+    if (l.node.nodeType !== 3 || !FROM_LABEL.test(textOf(l.node)) || l.node.parentElement?.closest(QUOTES) || !newLine(leaves[k - 1]?.node, l.node)) return false;
+    // a label, its value and each address are a piece each (a long Cc runs long)
+    let length = 0, date = false, subject = false;
+    for (let j = k + 1; j < Math.min(leaves.length, k + 81) && !(date && subject); j++) {
+      const next = leaves[j]!.node;
+      const text = textOf(next);
+      if ((length += text.length) > 3000 || text.length > 300 || next.parentElement?.closest(QUOTES)) break;
+      const line = (label: RegExp) => label.test(text) && newLine(leaves[j - 1]!.node, next);
+      // another header starts: this From was a line of the reply's, the next one is judged on its own
+      if (line(FROM_LABEL)) break;
+      date ||= line(DATE_LABEL);
+      subject ||= line(SUBJECT_LABEL);
+    }
+    return date && subject;
+  });
+  if (at < 0) return false;
+  const rule = leaves[at - 1]?.node;
+  const start = rule?.nodeType === 3 && HEADER_RULE.test(textOf(rule)) && newLine(leaves[at - 2]?.node, rule) ? at - 1 : at;
+  if (start === 0) return false;
+  const reply = leaves[start - 1]!.node;
+  let cut = leaves[start]!.node;
+  while (cut.parentNode && cut.parentNode !== root && !cut.parentNode.contains(reply)) cut = cut.parentNode;
+  // a header in a cell beside the reply: the rest of the table may be the reply's (another column), kept whole
+  if (cut.parentElement?.closest("td, th")?.contains(reply)) return false;
+  // the divider and the blank lines that only separated it from the reply
+  for (let prev = cut.previousSibling; prev && (prev.nodeName === "HR" || prev.nodeName === "BR" || (prev.nodeType === 3 && !prev.nodeValue!.trim())); prev = cut.previousSibling) prev.remove();
+  removeFrom(cut, root);
+  return true;
+}
+
 /** Sanitized mail HTML without its trailing history, or null when it has none to fold (most mail: answered without parsing). */
 export function withoutTrailingQuote(html: string): string | null {
-  if (!/gmail_quote|blockquote|appendonsend|divRplyFwdMsg/i.test(html)) return null;
+  if (!/gmail_quote|blockquote|yahoo_quoted|appendonsend|divRplyFwdMsg/i.test(html) && !(/\b(from|de|von)(\s|&nbsp;)*:/i.test(html) && /\b(subject|asunto|betreff|objet)(\s|&nbsp;)*:/i.test(html))) return null;
   const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
   return stripTrailingQuote(body) ? body.innerHTML : null;
 }
