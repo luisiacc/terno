@@ -174,6 +174,43 @@ export const WORLDS: WorldConfig[] = [
     removals: [{ at: 6 * DAY, by: "laptop", removed: "old-mac", repairAfter: 2 * HOUR }],
     knobs: { reorderMs: 3 * MIN },
   },
+  // ---- mail accounts on different devices (§4.6)
+  {
+    name: "acct-disjoint",
+    about: "account X only on the desktop, account Y only on the laptop: nothing to share",
+    mail: { ...base, accounts: ["X", "Y"] },
+    devices: [mac("desktop", { accounts: [{ id: "X" }] }), mac("laptop", { accounts: [{ id: "Y" }] })],
+  },
+  {
+    name: "acct-partial",
+    about: "desktop has X and Y, laptop has Y and Z: only Y is on both",
+    mail: { ...base, accounts: ["X", "Y", "Z"] },
+    devices: [mac("desktop", { accounts: [{ id: "X" }, { id: "Y" }] }), mac("laptop", { accounts: [{ id: "Y" }, { id: "Z" }] })],
+  },
+  {
+    name: "acct-cross-own",
+    about: "desktop has X and Y, laptop only Y, and 15% of mail is between the person's own accounts",
+    mail: { ...base, accounts: ["X", "Y"], crossOwnRate: 0.15 },
+    devices: [mac("desktop", { accounts: [{ id: "X" }, { id: "Y" }] }), mac("laptop", { accounts: [{ id: "Y" }] })],
+  },
+  {
+    name: "acct-added-later",
+    about: "the laptop adds account X on day 6 (its 14-day check), which the desktop has had all along alone",
+    mail: { ...base, accounts: ["X", "Y"] },
+    devices: [mac("desktop", { accounts: [{ id: "X" }, { id: "Y" }] }), mac("laptop", { accounts: [{ id: "Y" }, { id: "X", from: 6 * DAY }] })],
+  },
+  {
+    name: "acct-removed",
+    about: "both have X and Y; the laptop removes Y on day 5",
+    mail: { ...base, accounts: ["X", "Y"] },
+    devices: [mac("desktop", { accounts: [{ id: "X" }, { id: "Y" }] }), mac("laptop", { accounts: [{ id: "X" }, { id: "Y", to: 5 * DAY }] })],
+  },
+  {
+    name: "acct-three-mixed",
+    about: "desktop X+Y+Z, laptop X, tablet Y+Z (sleeping nights): every account on two devices, none on all three",
+    mail: { ...base, accounts: ["X", "Y", "Z"], crossOwnRate: 0.05 },
+    devices: [mac("desktop", { accounts: [{ id: "X" }, { id: "Y" }, { id: "Z" }] }), mac("laptop", { accounts: [{ id: "X" }] }), mac("tablet", { accounts: [{ id: "Y" }, { id: "Z" }], sleeps: nights(10) })],
+  },
   {
     name: "idle-expiry",
     about: "10 days of mail, then the account goes quiet for 50 days",

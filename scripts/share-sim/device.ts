@@ -16,6 +16,10 @@ export interface Mail {
   at: number;
   /** what the model would read */
   body: string;
+  /** the mail account it's in */
+  account: string;
+  /** sent from another of the person's own accounts (to themselves, a cc), else null */
+  fromOwn: string | null;
 }
 
 export interface ModelConfig {
@@ -58,6 +62,8 @@ export interface DeviceConfig {
   shareOff?: boolean;
   /** this device isn't paired into the current epoch until then */
   pairedAt?: number;
+  /** the mail accounts it holds, and when (default: every account, always) */
+  accounts?: { id: string; from?: number; to?: number }[];
 }
 
 export interface WorldKnobs {
@@ -70,6 +76,11 @@ export interface WorldKnobs {
   /** what a held claim does: wait (the plan), defer the task to the back of the queue, or defer only while other
    *  conversations' mail is due (and wait otherwise), at most 3 times a task */
   onHeld: "wait" | "defer" | "deferIfBusy";
+  /** which accounts a device claims and publishes for: all ("none" gate), only those another member device also
+   *  holds ("overlap"), or those plus a put-only publish for the rest ("overlapSolo") */
+  accountGate?: "none" | "overlap" | "overlapSolo";
+  /** the person's own addresses in prompts: this device's accounts (today) or every account across their devices */
+  syncedIdentity?: boolean;
   /** draft 3: give up after SHARE_BUDGET_MS. Proposed: keep waiting while the holder's lease is alive, up to this cap */
   waitWhileAliveMs?: number;
   /** a circuit breaker: after this many fruitless waits in a row, stop waiting (10 min, doubling to 4 h) */
@@ -196,6 +207,17 @@ export class Device {
   private today(): number {
     return Math.floor((this.sim.now + (this.cfg.skewMs ?? 0) + this.zone() * 3600_000) / DAY);
   }
+  /** does this device hold the account at time t */
+  has(account: string, t = this.sim.now): boolean {
+    const list = this.cfg.accounts;
+    if (!list) return true;
+    return list.some((a) => a.id === account && t >= (a.from ?? 0) && t < (a.to ?? Infinity));
+  }
+  /** set by the world: does another member device hold this account now (the account inventory, §4.6) */
+  peersHave: (account: string) => boolean = () => true;
+  /** set by the world: every account across the person's devices (the synced identity, §4.6) */
+  allAccounts: () => readonly string[] = () => [];
+
   sharing(): boolean {
     return !!this.epochKey && !this.removed && !this.cfg.shareOff && this.epochKey.epoch === this.server.epoch && this.sim.now >= (this.cfg.pairedAt ?? 0);
   }
@@ -342,17 +364,23 @@ export class Device {
       if (this.knobs.contentOrder) items.sort((a, b) => (a.text < b.text ? -1 : 1));
       else items.sort((a, b) => a.lid - b.lid);
       // positional labels o1, o2… over the items in this order; the mail's own day in the reader's zone
-      return h("dated", v, this.mailDay(mail.at), this.zone(), mail.body, ...items.map((it, i) => `o${i + 1}:${it.text}`));
+      return h("dated", v, this.mailDay(mail.at), this.zone(), mail.body, `fromYou:${this.fromYou(mail)}`, ...items.map((it, i) => `o${i + 1}:${it.text}`));
     }
     // the thread as this device has it now, oldest first, through the newest mail; the previous summary's floor; today
     const ids = (this.threads.get(mail.thread) ?? []).map((id) => this.mailById.get(id)!).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
     const floor = this.floor.get(mail.thread) ?? "";
-    return h("summary", v, this.today(), mail.thread, ...ids.map((m) => m.id), `since:${floor}`);
+    return h("summary", v, this.today(), mail.thread, ...ids.map((m) => `${m.id}:${this.fromYou(m)}`), `since:${floor}`);
   }
 
   /** the one key a (job, mail) is recorded under, for the answer and the task record alike (audit, finding 1) */
   private recKey(job: Job, mail: Mail): string {
     return job === "summary" ? `${mail.thread}@${mail.id}` : mail.id;
+  }
+
+  /** the prompt's "from you": the mail's sender is one of the person's own addresses, as this device knows them */
+  private fromYou(m: Mail): boolean {
+    if (!m.fromOwn) return false;
+    return this.knobs.syncedIdentity ? this.allAccounts().includes(m.fromOwn) : this.has(m.fromOwn);
   }
 
   private apply(job: Job, mail: Mail, answer: string): void {
@@ -383,7 +411,11 @@ export class Device {
     const life = this.lifetime;
 
     let granted: { key: string; lease: string; gen: number; at: number } | null = null;
-    if (this.sharing()) {
+    // the account gate (§4.6): share in full only an account another device also holds
+    const gate = this.knobs.accountGate ?? "none";
+    const peer = gate === "none" || this.peersHave(mail.account);
+    const solo = this.sharing() && !peer && gate === "overlapSolo";
+    if (this.sharing() && peer) {
       const key = h("call", this.epochKey!.id, req); // HMAC(K_index, request)
       let got: Awaited<ReturnType<Device["obtain"]>>;
       if (this.knobs.claimAfterLimiter && mark.promotedAt === undefined) {
@@ -450,6 +482,13 @@ export class Device {
       return "retry";
     }
     this.apply(job, mail, ran.text);
+    if (solo && !ran.downgraded) {
+      // put-only, so a device that adds this account later finds the last 35 days (§4.6)
+      const key = h("call", this.epochKey!.id, req);
+      const ct: Sealed = { aad: { key, epoch: this.epochKey!.epoch, kind: "call" }, keyId: this.epochKey!.id, plain: { req, text: ran.text, accepted: true, claimGen: this.server.gen, claimAt: this.sim.now, by: this.name }, size: 1024 + this.sim.stream("size", req).int(3) * 512 };
+      const gen = this.server.gen;
+      void this.net.call(() => this.online(), () => this.server.putSolo(this.name, key, gen, ct), REQUEST_MS);
+    }
     if (granted) {
       if (ran.downgraded) this.release(granted);
       else {

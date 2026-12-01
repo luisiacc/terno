@@ -1,6 +1,6 @@
 # Plan 320: AI work done once per Terno account, not once per device
 
-- **Status:** proposed (draft 5: after two rounds of Fable and Codex Astra reviews, a simulation of the design in extreme worlds, `scripts/share-sim/`, and Codex Astra's audit of that simulator; the last four sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
+- **Status:** proposed (draft 6: after two rounds of Fable and Codex Astra reviews, a simulation of the design in extreme worlds, `scripts/share-sim/`, Codex Astra's audit of that simulator, and different mail accounts on different devices (§4.6); the last five sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
 - **Builds on:** plan 298 (Pro end to end: `apps/cloud`, sessions, the relay, `CloudClient`), plan 50 (Terno Cloud: §3.5 encrypted sync, §11 revisions 3, 5, 7–10, §12), plan 131 (AI tasks base), plan 291 (prompt caching: per-job costs), plan 211 (per-account AI and the account checks), plan 300 (promoted background requests).
 - **Branch:** `t3/ai-result-sharing`, on top of `t3/pro-upgrade-onboarding` (893ab2444).
 
@@ -128,6 +128,8 @@ Under Pro it runs on JEV at about $0.00004 a mail (§Why), so there's nothing to
 - `POST /v1/share/calls/wait { key }` → holds the request up to `min(WAIT_MS, until − now)` (`WAIT_MS` 10 s, on the object's own timer) and returns `hit` the moment the answer is stored, else `held` or `free`.
 - `POST /v1/share/calls/put { key, lease, gen, ct }` → stores it if the key has none, the lease is the current one and hasn't lapsed, and `gen` is the account's current cache generation (`exists`, `stale` otherwise). A late holder whose lease lapsed (even if nobody took the key since), or one that claimed before a Clear AI data, can't write.
 - `POST /v1/share/calls/release { key, lease }` on any failure, from a member, only for the current lease; it wakes waiters as `free`.
+- `POST /v1/share/calls/put-solo { key, gen, ct }`: for an account no other device holds (§4.6): stored if the key is free and `gen` current, no lease.
+- `POST /v1/share/inventory/{set,get}` and `POST /v1/share/identity/{push,pull}`: the account inventory and the sealed identity records (§4.6); members only, bounded (≤ 50 accounts a device, ≤ 16 KB an identity record).
 
 Every response carries the account's decision `seq` for Part 2.
 
@@ -237,6 +239,30 @@ The server, or a man in the middle, without the code gets one guess per code, a 
 
 The only live need is "the answer another device is computing right now", and only while this device has the same task pending. A request the object holds ≤ 10 s delivers it the moment it exists (the response is the event, not a poll), for cents (§9). A WebSocket would add tickets, reconnects, an allow-listed `new WebSocket` in the backend (`architecture.test.ts`), hibernation's pitfalls (constructor reruns, 16 KB attachments, close handshakes, deploys dropping sockets) and a socket per running app. If plan 50's settings sync later needs push, the object can grow one.
 
+#### 4.6 Different mail accounts on different devices
+
+A person's devices rarely hold the same set of mail accounts: the work Mac has the work account, the laptop has both, a new Mac has only the personal one for now, or "Use AI" is off for an account on one device. Every combination must stay correct, cost nothing it can't earn back, and share what can be shared.
+
+**What goes wrong without this** (the simulation, §14):
+
+- Account X only on the desktop, Y only on the laptop: today's rules claim and upload every answer and nothing is ever read (2.1¢ a month of pure waste per account).
+- **Own addresses differ:** prompts mark mail "from you" and how you were addressed from `ownAddresses(db)`: every account on *this* device plus the addresses it learned are yours (`packages/db/src/facts.ts:64-69`; read at `ai-summaries.ts:181`, `dated.ts:141`, `followups.ts:25, 153`). A desktop with X and Y and a laptop with only Y build different requests for Y's mail that involves X: with 15% of mail between the person's own accounts, 22% of results diverged.
+- An account added to a device later: if only accounts already on two devices were published, the newcomer's account check finds nothing (0% backfill hits).
+
+**The rules:**
+
+1. **An account inventory.** Each device keeps, in the object, the list of accounts it runs shareable jobs for, as opaque tokens: `HMAC(K_index, frame("terno/acct/v1", providerKind, normalizedAddress, jobGroup))`, one per job group (`summary`, which needs the account's "Use AI"; `reads`, which needs "Show in What matters" too, plan 211). Provider kind is in the token, so one address connected two ways (Outlook through Graph on one device, IMAP on another) counts as two accounts: their captured bodies differ anyway. A device updates its list when an account or one of its switches changes, and every share response carries the inventory's version, so peers refetch it (one small read) only when it changed.
+2. **The gate, per task:**
+   - **The account is in another member device's inventory for this job group:** the full protocol (§2: look up, claim, wait or step aside, put).
+   - **It isn't:** the task runs at once, unshared, with **no claim and no wait**, then a **put-only** publish (`POST /v1/share/calls/put-solo { key, gen, ct }`: stored if nobody holds or has the key, no lease), so a device that adds this account within 35 days finds its answers (the simulation: 0% → 99% backfill hits). It costs about a cent a month for an account no other device ever adds; nothing else runs for it.
+   - **The very first pairing is the exception:** before it there's no key, so nothing was published, and the second device's first account checks (up to about 900 reads, roughly $0.45 once) run unshared. Live mail is shared from the moment it's paired.
+3. **A synced identity.** A sealed `identity` record per account: its address and aliases, the addresses that device learned are the person's (`correspondents.own`), and the account's display name, written by each device that holds it, newest by hybrid clock (§5). **The "own" set in every prompt is the union of all identity records and the device's own**, so every device knows all of the person's addresses whatever accounts it holds (the simulation: 22% → 0% divergence, 79% → 100% identical requests). This is also simply more correct: mail between your own accounts is from you on every device. When a device adds an account, the others' prompts change once and miss for a while; that's expected.
+4. **Removing an account from a device** updates its inventory; its in-flight leases are released; peers fall back to put-only for that account if no other device holds it. An account removed everywhere: its answers expire in 35 days, its acts (Part 2) after 120.
+5. **Part 2's acts carry the account's token in clear beside the ciphertext:** a device pulls only acts for accounts it holds, and a device that adds an account later pulls that account's retained acts. Per-sender choices (mutes, Always/Never, Not a newsletter) aren't about an account and always sync.
+6. **One person, one Terno account.** Every paired device holds `R`, so with the server's help it could open any shared answer, whichever device's account it came from. Devices of different people never pair; the Add a device screen says: "A device you add can read AI results for the mail accounts on all your devices."
+
+**What the server learns:** how many accounts and job groups each device lists and which tokens two devices share (not which accounts they are), plus when an inventory changes. The disclosure (§11) says the server sees when devices use sharing; this adds "and how many mail accounts they share".
+
 ### 5. Part 2 (its own plan): the user's acts
 
 Written after Stage 0 and Part 1, because its identity scheme depends on how often devices produce the same rows. What the reviews established it must do:
@@ -273,6 +299,7 @@ Written after Stage 0 and Part 1, because its identity scheme depends on how oft
 | A stolen member session | It sees the device list. Without `R` it can't name a real key, so it can't hold a lease on real work, read an answer or plant one; removal and Start over need a fresh sign-in code. Signing that device out ends it. |
 | A removed device | Refused at once; a new epoch, so nothing new opens with its key. |
 | Mail that steers the AI | Unchanged: the same mail reaches the same model either way, and an answer is used only for the request it was made for, after the job's own check. |
+| What accounts devices hold | Opaque tokens: the server sees how many accounts each device lists and which tokens two devices share, never which accounts they are. |
 | A key leaking from a device | That device's secret store is the boundary, as for its mail credentials; removing it starts a new epoch. |
 
 Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
@@ -313,12 +340,13 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 - **The object (Miniflare):** claim, held, wait woken by a put, `free` on release, write-once; renew, release and put refused for a lease that isn't current; a lapsed held row taken by the next claim; a put with an old generation after a clear refused; members only; the step-up code for removal and Start over; Start over's 14-day rule read from sessions; the Pro check on claim, put and wait (a lapsed account can still look up and clear); epoch change; bounds (`share_busy`, 128 KB, waiters, failed pairings with O's cancel not counted); the daily alarm armed once, re-armed while rows remain, none when empty; deletion; a fresh object answers from SQLite alone.
 - **Worker:** the session's account only; sign-out removes the device; a canary key never in logs.
 - **Two backends, one fake server:** new mail on both; one model call per shareable task; the second device's rows match the first's.
+- **Accounts on different devices (§4.6):** disjoint accounts make no claim and no wait (counted requests: only put-only publishes); a partial overlap shares only the common account; an account added later finds the put-only answers in its account check; an account removed releases its leases; "Use AI" off for an account on one device takes it out of that device's inventory; the same address through two providers is two accounts; the prompt's own set is the union of identity records (a mail between the person's own accounts builds the same request on a device holding only one of them); acts are pulled only for held accounts, and an added account pulls its retained ones.
 - **E2E (`apps/web/e2e`, desktop design):** Devices: Add a device (code on one, typed on the other), the list, the switch, Remove and its confirm, Start over. axe-clean in light and dark.
 - **Perf:** the task layer adds ≤ 1 ms of local work per task (frame, HMAC, seal) at a 20k-character prompt; nothing on the backend event loop beyond the slicer's budget.
 
 ### 11. Copy (en and es together)
 
-Settings → My Account → **Devices**: "This Mac" and others by name and date added; **Add a device** ("On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes."); **Add this device** and its code field; the wrong-code and expired errors; the switch "Share AI work between devices"; Remove and its confirm ("Your other devices will ask to be added again. AI results already on them stay."); Start over and its confirm; "Sharing was set up again on another device". Under the group: "Your devices share AI work so it's done once. It's end-to-end encrypted: Terno can't read it, but it does see when your devices use it." The Pro disclosure (plan 85 revision 5) gains a sentence to the same effect.
+Settings → My Account → **Devices**: "This Mac" and others by name and date added; **Add a device** ("On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes."); **Add this device** and its code field; the wrong-code and expired errors; the switch "Share AI work between devices"; Remove and its confirm ("Your other devices will ask to be added again. AI results already on them stay."); Start over and its confirm; "Sharing was set up again on another device". Under the group: "Your devices share AI work so it's done once. It's end-to-end encrypted: Terno can't read it, but it does see when your devices use it and how many mail accounts they share." On Add a device: "A device you add can read AI results for the mail accounts on all your devices." The Pro disclosure (plan 85 revision 5) gains a sentence to the same effect.
 
 ### 12. Order of work
 
@@ -341,7 +369,7 @@ Answered: **Pro only** (the owner, 2026-11-30).
 
 `scripts/share-sim/` models this design and throws extreme worlds at it before anything is built: a seeded, deterministic discrete-event simulator (`core.ts`), the account's object as §2–§3 specify it (`server.ts`), devices with serial workers, the limiter, the 100 s deadline, crashes, sleep, travel, version skew, promotion while a task waits, and the share client of §1.3 and §2 (`device.ts`), and the worlds (`scenarios.ts`). Each world runs with and without sharing on the same seeds; the model's latency, failures and answers come from per-(device, mail, attempt, call) streams, so the two runs draw the same model behaviour and "saved" is paired per seed. Rule sets change one thing at a time: draft 3 as written, each fix alone, and draft 5's. `pairing.ts` runs §4.3 against a hostile relay with symbolic CPace in which a right guess really wins; `acts.ts` runs Part 2's clocks on the event loop. Run: `node scripts/share-sim/run.ts [world…] [--seeds N] [--variant …]`, `node scripts/share-sim/pairing.ts`, `node scripts/share-sim/acts.ts`; the last full output is `RESULTS.txt`.
 
-**Invariants checked on every run** (none broke in 24 worlds × 5 rule sets × 5 seeds): a device never uses an answer made for another request (S1); no rejected, cut-off or downgraded answer is stored (S2); nothing claimed before a Clear AI data is stored after it (S3, by the server's grant time); sharing never takes longer than its cap (S7, exactly); a task stops sharing within a second of a person starting to watch it, whenever that happens (S9); waiter counts stay sane (S11); no stored or held row outlives its expiry, quiet accounts included (S12); every device that's up ends with its queues drained (liveness); every pair of results compared has both answers recorded (M1).
+**Invariants checked on every run** (none broke in 30 worlds × 6 rule sets × 5 seeds): a device never uses an answer made for another request (S1); no rejected, cut-off or downgraded answer is stored (S2); nothing claimed before a Clear AI data is stored after it (S3, by the server's grant time); sharing never takes longer than its cap (S7, exactly); a task stops sharing within a second of a person starting to watch it, whenever that happens (S9); waiter counts stay sane (S11); no stored or held row outlives its expiry, quiet accounts included (S12); every device that's up ends with its queues drained (liveness); every pair of results compared has both answers recorded (M1).
 
 **Model calls saved (paired, ± across seeds), divergence (pairs of devices that applied different answers), and the time from a mail arriving to its result (p50 / p95, shared vs. unshared)**, draft 3 → draft 5, 5 seeds:
 
@@ -370,6 +398,17 @@ Answered: **Pro only** (the owner, 2026-11-30).
 | firehose (12,000 mails a day, limiter saturated) | 45% → 37% | 10% → 17% | p50 27 min → 1 min, p95 3.4 h → 57 min (unshared 4 h, 10 h) | stepping aside: the devices split the backlog |
 | chaos (all of it at once) | 36% → 45% | 64% → 53% | | |
 | idle 50 days after | 48% → 50% | | | the alarm empties it |
+
+**Mail accounts on different devices** (§4.6; draft 5 → draft 6, 5 seeds; "unread" is the share of stored answers no device ever read). Draft 6 changes nothing in the single-account worlds above.
+
+| World | Saved | Diverged | Server | Note |
+|---|---|---|---|---|
+| X only on the desktop, Y only on the laptop | 0% | 0% | 2.1¢ → 1.2¢ a month | no claims or waits any more; what's left is put-only, kept for a later device |
+| X+Y on one, Y+Z on the other | 25% | 0% | 3.0¢ → 2.4¢ | only Y is shared |
+| 15% of mail between the person's own accounts | 26% → 33% | 20% → 0% | 3.5¢ → 3.1¢ | the synced identity |
+| the laptop adds X on day 6 | 45% | 4% | 4.2¢ → 4.0¢ | backfill 99% thanks to put-only (the gate alone: 0%) |
+| the laptop removes Y on day 5 | 43% | 0% | 4.2¢ → 4.0¢ | |
+| three devices, each account on two | 47% → 50% | 5% → 0% | 5.1¢ | |
 
 **Each fix alone** (`--variant wait,retry,order`): waiting while the holder lives is the slow-model and consistency fix (34% → 49% there; divergence to about 0% in ordinary worlds); resending lost claims and puts is the flaky-network fix (18% → 31%); mail order within a conversation is the backfill fix (52% → 94% hits in the dense world). **Tried and rejected** (still runnable): summaries settled 60 s after a conversation's last arrival (a minute later every time, no gain, and 48% → 41% when people watch), mail order across the whole queue (new mail waits behind a backlog), claiming only after the limiter admits (no gain), an adaptive wait at the job's p90 latency (fixes the firehose but loses 2–14 points of savings elsewhere), and deferring every held task without mail order (46% → 36%).
 
@@ -403,6 +442,16 @@ Both read draft 1 against the code, read-only (Fable 14 findings, Astra 12). Eve
 12. **Unframed concatenation** (Fable 12): every hashed or authenticated input is length-prefixed (§1.2, §4.2, §4.3).
 13. **A hit bypassed the limiter's last check and revocation** (Fable 13; Astra 3): `mayApply()` runs `beforeAhead` and honours revocation before a hit is used; a local daily guard (§8).
 14. **Cost corrections** (Fable 14; Astra 12): object time ~5,800 GB-s, Worker requests and D1 session reads counted, included amounts are per Cloudflare account; about 10 cents a heavy account (§9).
+
+## Revisions for different mail accounts on different devices (draft 5 → draft 6)
+
+The owner: "we need deal also with different accounst on different devices, what if they have account X in device 1 and account Y in device 2 but not both, we must have that into account as well and other variations of differente accounts in different devices". The simulator gained mail accounts per device (held from and until a time), mail between the person's own accounts, and six worlds (§14).
+
+1. **An account inventory and a gate** (§4.6): full sharing only for an account another device holds; nothing claimed or waited for otherwise, which takes disjoint accounts from pure waste to no traffic.
+2. **Put-only publishing for accounts no other device holds**, because the gate alone broke backfill for an account added later (0% hits, 22% divergence); with it, 99%.
+3. **A synced identity**: the person's own addresses from every device in every prompt, which `ownAddresses` made per device (22% → 0% divergence when mail crosses the person's own accounts).
+4. **Part 2's acts by account token**, pulled only for held accounts; per-sender choices sync regardless.
+5. **The trust line made explicit:** one Terno account is one person; a paired device can read AI results for the accounts on all of them, and the Add a device screen says so.
 
 ## Revisions after the simulator audit (draft 4 → draft 5)
 

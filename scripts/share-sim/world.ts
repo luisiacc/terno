@@ -9,6 +9,10 @@ export interface MailConfig {
   perDay: number;
   /** share of mail that starts a new conversation; the rest answer one of the 40 most recent */
   newThreadRate: number;
+  /** the person's mail accounts, each mail in one of them (default one account) */
+  accounts?: string[];
+  /** share of mail sent from another of their own accounts */
+  crossOwnRate?: number;
   /** bursts: at, count, all with the same timestamp when `tied` (an import, a list blast) */
   bursts?: { at: number; count: number; tied?: boolean }[];
 }
@@ -54,6 +58,8 @@ export interface RunResult {
   serverRows: number;
   violations: string[];
   liveness: string[];
+  /** stored answers no device ever read */
+  unread: number;
   simDays: number;
   perJob: Record<string, { tasks: number; hits: number; model: number; identity: number }>;
   backfill?: { tasks: number; hits: number };
@@ -76,7 +82,12 @@ export function buildMail(cfg: MailConfig, sim: Sim): Mail[] {
       recent.push(thread);
       if (recent.length > 40) recent.shift();
     } else thread = sim.rng.pick(recent);
-    mail.push({ id: `m${String(++n).padStart(6, "0")}`, thread, at, body: h("body", n) });
+    // a conversation lives in one account
+    const accounts = cfg.accounts ?? ["A"];
+    const account = accounts[parseInt(h("acct", thread).slice(0, 6), 36) % accounts.length]!;
+    const others = accounts.filter((a) => a !== account);
+    const fromOwn = others.length && sim.rng.chance(cfg.crossOwnRate ?? 0) ? sim.rng.pick(others) : null;
+    mail.push({ id: `m${String(++n).padStart(6, "0")}`, thread, at, body: h("body", n), account, fromOwn });
   }
   return mail.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }
@@ -113,6 +124,7 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
       const delay = Math.max(200, sim.rng.lognormal(3 * SEC, 0.8)) + late;
       sim.at(m.at + delay, () => {
         if (sim.now < d.cfg.joinAt) return; // its account check will find it
+        if (!d.has(m.account)) return; // not on this device (an account added later gets its history then)
         if (d.online()) d.ingest(m, true);
         else pending.get(d.name)!.push(m);
       });
@@ -129,11 +141,27 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
     for (const t of d.cfg.crashes ?? []) sim.at(t + MIN + 1, () => flush(d));
   }
 
+  // the account inventory and the synced identity (§4.6)
+  for (const d of devices) {
+    d.peersHave = (account) => devices.some((o) => o !== d && !o.removed && o.sharing() && o.has(account));
+    d.allAccounts = () => [...new Set((cfg.mail.accounts ?? ["A"]).filter((a) => devices.some((o) => o.has(a))))];
+  }
+  // an account added to a device later: its history arrives, then that account's checks run
+  for (const d of devices) {
+    for (const a of d.cfg.accounts ?? []) {
+      if (!a.from || a.from <= d.cfg.joinAt) continue;
+      sim.at(a.from, () => {
+        const history = sim.stream("history", d.name, a.id).shuffle(mail.filter((m) => m.at < a.from! && m.account === a.id));
+        for (const m of history) d.ingest(m, false);
+        d.accountCheck(history.filter((m) => m.at >= a.from! - 14 * DAY), 300, history.filter((m) => m.at >= a.from! - 3 * DAY));
+      });
+    }
+  }
   // a device added later: its history arrives (in its own order), then its account checks run
   for (const d of devices) {
     if (d.cfg.joinAt <= 0) continue;
     sim.at(d.cfg.joinAt, () => {
-      const history = sim.stream("history", d.name).shuffle(mail.filter((m) => m.at < d.cfg.joinAt));
+      const history = sim.stream("history", d.name).shuffle(mail.filter((m) => m.at < d.cfg.joinAt && d.has(m.account, d.cfg.joinAt)));
       for (const m of history) d.ingest(m, false);
       const window = history.filter((m) => m.at >= d.cfg.joinAt - 14 * DAY);
       const summaryWindow = history.filter((m) => m.at >= d.cfg.joinAt - 3 * DAY);
@@ -236,6 +264,7 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
     server: server.stats,
     serverRows: server.size,
     violations: [...server.violations, ...ledger.violations],
+    unread: server.stats.stored ? 1 - server.stats.served.size / server.stats.stored : 0,
     liveness,
     // the monthly extrapolation covers the days with mail, not the drain or idle tail (audit, finding 10)
     simDays: Math.max(1, cfg.mail.days),

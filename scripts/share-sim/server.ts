@@ -57,6 +57,9 @@ export interface ServerStats {
   maxWaiters: number;
   maxBytes: number;
   busy: number;
+  /** answers stored, and the keys ever served as a hit (the rest helped nobody) */
+  stored: number;
+  served: Set<string>;
 }
 
 export class AccountShare {
@@ -77,7 +80,7 @@ export class AccountShare {
   evil: EvilConfig = {};
   /** stored rows of earlier epochs, for the old-epoch replay attack */
   private oldStored: Sealed[] = [];
-  stats: ServerStats = { requests: {}, waitMs: 0, rowsWritten: 0, rowsRead: 0, alarms: 0, maxWaiters: 0, maxBytes: 0, busy: 0 };
+  stats: ServerStats = { requests: {}, waitMs: 0, rowsWritten: 0, rowsRead: 0, alarms: 0, maxWaiters: 0, maxBytes: 0, busy: 0, stored: 0, served: new Set() };
   violations: string[] = [];
   /** god view: when each Clear AI data happened */
   clears: number[] = [];
@@ -117,7 +120,7 @@ export class AccountShare {
     const evil = this.evilHit(key);
     if (evil) return { kind: "hit", ct: evil };
     const row = this.rows.get(key);
-    if (row?.state === "stored") return { kind: "hit", ct: row.ct! };
+    if (row?.state === "stored") return this.served(key, { kind: "hit", ct: row.ct! });
     if (row?.state === "held" && row.until! > this.sim.now) return { kind: "held", until: row.until! };
     return { kind: "miss" };
   }
@@ -132,7 +135,7 @@ export class AccountShare {
     const evil = this.evilHit(key);
     if (evil) return { kind: "hit", ct: evil };
     const row = this.rows.get(key);
-    if (row?.state === "stored") return { kind: "hit", ct: row.ct! };
+    if (row?.state === "stored") return this.served(key, { kind: "hit", ct: row.ct! });
     if (row?.state === "held" && row.until! > this.sim.now) return { kind: "held", until: row.until! };
     // none, or a lapsed lease: take it (no timer frees held rows, §2.1)
     const lease = `L${++this.leaseSeq}`;
@@ -167,7 +170,7 @@ export class AccountShare {
       return l.promise;
     }
     const row = this.rows.get(key);
-    if (row?.state === "stored") return { kind: "hit", ct: row.ct! };
+    if (row?.state === "stored") return this.served(key, { kind: "hit", ct: row.ct! });
     if (!row || row.until! <= this.sim.now) return { kind: "free" };
     if (this.waiterCount >= MAX_WAITERS) {
       this.stats.busy++;
@@ -203,9 +206,15 @@ export class AccountShare {
     if (set && set.size === 0) this.waiters.delete(key);
   }
 
+  private served<T>(key: string, res: T): T {
+    this.stats.served.add(key);
+    return res;
+  }
+
   private wake(key: string, res: WaitRes): void {
     const set = this.waiters.get(key);
     if (!set) return;
+    if (res.kind === "hit") this.stats.served.add(key);
     for (const l of set) {
       l.resolve(res);
       this.waiterCount--;
@@ -234,11 +243,30 @@ export class AccountShare {
     for (const c of this.clears) if (ct.plain.claimAt < c && this.sim.now >= c) this.violations.push(`S3 a claim from before Clear AI data (${c}) stored at ${this.sim.now}`);
     while (this.bytes + ct.size > BYTES_CAP) this.evictOldest();
     this.rows.set(key, { ...row, state: "stored", ct, at: this.sim.now, lease: undefined, holder: undefined, until: undefined });
+    this.stats.stored++;
     this.bytes += ct.size;
     this.stats.maxBytes = Math.max(this.stats.maxBytes, this.bytes);
     this.stats.rowsWritten += 2; // the row and the bytes counter
     if (this.alarmAt === null) this.armAlarm(this.sim.now + DAY);
     this.wake(key, { kind: "hit", ct });
+    return { kind: "stored" };
+  }
+
+  /** put-only for an account no other device holds yet (§4.6): stored if nobody has the key, no lease involved */
+  putSolo(install: string, key: string, gen: number, ct: Sealed): PutRes {
+    this.count("putSolo");
+    if (!this.isPro()) return { kind: "refused", why: "not_pro" };
+    if (!this.member(install)) return { kind: "refused", why: "not_member" };
+    if (ct.size > 128 * 1024) return { kind: "refused", why: "busy" };
+    if (this.rows.has(key)) return { kind: "exists" };
+    if (gen !== this.gen) return { kind: "stale" };
+    while (this.bytes + ct.size > BYTES_CAP) this.evictOldest();
+    this.rows.set(key, { state: "stored", ct, at: this.sim.now, epoch: this.epoch, claimGen: gen, claimAt: this.sim.now });
+    this.bytes += ct.size;
+    this.stats.maxBytes = Math.max(this.stats.maxBytes, this.bytes);
+    this.stats.rowsWritten += 2;
+    this.stats.stored++;
+    if (this.alarmAt === null) this.armAlarm(this.sim.now + DAY);
     return { kind: "stored" };
   }
 

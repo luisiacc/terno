@@ -11,7 +11,9 @@
 //   proposed+ proposed, and a claim only once the limiter lets the call go (tried: no gain)
 //   adaptive  proposed, but a live holder is waited for only about as long as this job's calls usually take (tried: loses savings)
 //   deferIfBusy proposed, and a held task steps aside while other conversations' mail is due
-//   final     = deferIfBusy: plan 320 draft 5
+//   draft5    = deferIfBusy: plan 320 draft 5
+//   gate, gateSolo, identity, accounts: mail accounts on different devices, on top of draft5
+//   final     draft 6: draft5 + the account gate with put-only for the rest + the synced identity
 // Deterministic: a seed replays exactly, and the model's latency, failures and answers come from per-(device, mail,
 // attempt, call) streams, so sharing on and off draw the same model behaviour.
 import { MIN, SEC } from "./core.ts";
@@ -36,10 +38,16 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   "proposed+": { ...WAIT, ...RETRY, ...ORDER, ...AFTER_LIMITER },
   adaptive: { ...WAIT, ...RETRY, ...ORDER, adaptiveWait: true },
   deferIfBusy: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
-  final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
+  draft5: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
+  final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
+  // mail accounts on different devices (§4.6), each on top of final
+  gate: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlap" },
+  gateSolo: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo" },
+  identity: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", syncedIdentity: true },
+  accounts: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
 };
 /** what a plain run compares; the others ran once, are recorded in the plan, and stay runnable with --variant */
-const DEFAULT = ["draft3", "wait", "retry", "order", "final"];
+const DEFAULT = ["draft3", "wait", "retry", "order", "draft5", "final"];
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -102,7 +110,7 @@ for (const w of worlds) {
         `${bf.length ? `  backfill hits ${pc(avg(bf.map((b) => b.hits / Math.max(1, b.tasks))))}` : ""}  server ${avg(on.map(month)).toFixed(1)}¢/mo  ` +
         Object.entries(jobs).map(([j, v]) => `${j} ${pc(avg(v))}`).join(" ") +
         (failMix.size ? `  fails ${[...failMix].map(([k, v]) => `${k}:${v}`).join(",")}` : "") +
-        `  waiters≤${Math.max(...on.map((r) => r.server.maxWaiters))}`,
+        `  waiters≤${Math.max(...on.map((r) => r.server.maxWaiters))}  unread answers ${pc(avg(on.map((r) => r.unread)))}`,
     );
     const violations = new Set(on.flatMap((r) => r.violations.map((v) => v.split(" ").slice(0, 7).join(" "))));
     const liveness = new Set(on.flatMap((r) => r.liveness));
