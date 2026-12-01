@@ -2,9 +2,10 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { COPY } from "./copy";
 import { render, routes } from "./entry-server";
-import { DESIGN_IDS } from "@terno/core";
+import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
 import { DESIGNS } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
+import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import shots from "./shots.json";
 import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
@@ -132,6 +133,41 @@ describe("screenshots", () => {
       expect(terms.getElementById("refunds")?.textContent, path).toMatch(/14/);
       // Codex review #9: the AI guard is a month's, on a yearly plan too
       expect(terms.body.textContent, path).toContain(path.startsWith("/es/") ? "en el plan anual, cada mes del año" : "on a yearly plan, each month of the year");
+    }
+  });
+
+  it("the owner (2026-11-30): the home page's pricing shows Free and Pro side by side, linked from the header, at the app's own prices, each leading to the download, in either language", () => {
+    for (const lang of ["en", "es"] as const) {
+      const copy = COPY[lang];
+      const page = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!).body).window.document;
+      expect(page.querySelector('header a[href="#pricing"]')?.textContent, lang).toBe(copy.nav.pricing);
+      const pricing = page.getElementById("pricing")!;
+      const free = pricing.querySelector("[data-testid=plan-free]")!;
+      const pro = pricing.querySelector("[data-testid=plan-pro]")!;
+      expect(free.querySelector("[data-testid=plan-price]")?.textContent, lang).toBe("US$0");
+      // Pro's prices are the app's: what checkout charges for the built-in Pro, each with its period
+      expect([PRO_MONTHLY.currency, PRO_YEARLY.currency]).toEqual(["USD", "USD"]);
+      expect(pro.querySelector("[data-testid=plan-price]")?.textContent, lang).toBe(`US$${PRO_MONTHLY.amount}`);
+      expect(pro.querySelector("[data-testid=plan-per]")?.textContent, lang).toBe(lang === "es" ? "al mes" : "a month");
+      expect(pro.querySelector("[data-testid=plan-yearly]")?.textContent, lang).toBe(lang === "es" ? `o US$${PRO_YEARLY.amount} al año` : `or US$${PRO_YEARLY.amount} a year`);
+      // the yearly saving follows the two prices (20% at US$15 and US$144)
+      const saving = Math.round((1 - PRO_YEARLY.amount / (12 * PRO_MONTHLY.amount)) * 100);
+      expect(pro.querySelector("[data-testid=plan-save]")?.textContent, lang).toContain(`${saving}%`);
+      // every item each plan lists is on the page, in parts/pricing's order, each with its icon, as a list
+      const items = (plan: Element) => [...plan.querySelectorAll("ul[role=list] > li")];
+      expect(items(free).map((li) => li.textContent), lang).toEqual(FREE_POINTS.map(([id]) => copy.pricing.free.points[id]));
+      expect(items(pro).map((li) => li.textContent), lang).toEqual(PRO_POINTS.map(([id]) => copy.pricing.pro.points[id].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")));
+      for (const li of [...items(free), ...items(pro)]) expect(li.querySelector("svg"), li.textContent!).not.toBeNull();
+      expect(items(pro)[0]?.textContent, lang).toBe(lang === "es" ? "Todo lo de Gratis" : "Everything in Free");
+      // both lead to the download (Pro is bought in the app), and Pro says where, and links this language's refunds
+      for (const plan of [free, pro]) expect(plan.querySelector('a[href="#download"]'), lang).not.toBeNull();
+      expect(pro.textContent, lang).toContain(lang === "es" ? "Ajustes → Mi cuenta" : "Settings → My Account");
+      expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), lang).toContain(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
+    }
+    // Codex review: the counts the site gives are the app's (it said twenty-two palettes when there were 24)
+    const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["Twenty-four", "Veinticuatro"] };
+    for (const [lang, i] of [["en", 0], ["es", 1]] as const) {
+      expect(COPY[lang].features.themes.title, lang).toBe(lang === "es" ? `${words[DESIGN_IDS.length]![i]} diseños. ${words[BUILTIN_THEMES.length]![i]} paletas.` : `${words[DESIGN_IDS.length]![i]} designs. ${words[BUILTIN_THEMES.length]![i]} palettes.`);
     }
   });
 
