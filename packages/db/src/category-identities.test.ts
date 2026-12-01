@@ -99,8 +99,8 @@ it.each(["filter", "pending", "moveSource", "moveRow"] as const)("migrates retai
   // unchanged but for v35's auto column (plan 90: a manual filter without a learned key is the user's) and v44's forward state (plan 116: none)
   expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), auto: 0, forward_json: null })));
   expect(db.get("SELECT rule_json FROM filters WHERE id=?", f.id)).toEqual({ rule_json: JSON.stringify(rule(ids.filter)) });
-  // v44 adds the categories' forward state (plan 116); nothing else about them changes
-  const later = (row: Record<string, unknown>) => (row.type === "table" && row.name === "categories" ? { ...row, sql: String(row.sql).replace(/\)$/, ", forward_json TEXT)") } : row);
+  // v44 adds the categories' forward state (plan 116) and v86 their note for the AI (plan 319); nothing else about them changes
+  const later = (row: Record<string, unknown>) => (row.type === "table" && row.name === "categories" ? { ...row, sql: String(row.sql).replace(/\)$/, ", forward_json TEXT, ai_note TEXT)") } : row);
   for (const row of schema) expect(db.all("SELECT type,name,sql FROM sqlite_master WHERE name=?", row.name as string)).toContainEqual(later(row as Record<string, unknown>));
   expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
   expect(createCategory(db, "After upgrade", "amber").id).toBeGreaterThan(200);
@@ -160,8 +160,8 @@ it("upgrades the installed alias guard atomically without changing categories or
   expect(db.all("SELECT * FROM filters")).toEqual(filters);
   migrate(db);
   expect(() => db.run("UPDATE categories SET rowid=1 WHERE id=2")).toThrow("Category identity cannot change");
-  // unchanged but for v44's forward state (plan 116: none)
-  expect(db.all("SELECT * FROM categories")).toEqual(categories.map((x) => ({ ...(x as object), forward_json: null })));
+  // unchanged but for v44's forward state (plan 116: none) and v86's note for the AI (plan 319: none)
+  expect(db.all("SELECT * FROM categories")).toEqual(categories.map((x) => ({ ...(x as object), forward_json: null, ai_note: null })));
   expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), forward_json: null })));
   expect(db.get("SELECT rule_json FROM filters WHERE id=?", filter.id)).toEqual({ rule_json: JSON.stringify(rule(1)) });
   close(db); const reopened = open(file);

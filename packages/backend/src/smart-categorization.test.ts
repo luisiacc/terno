@@ -11,6 +11,7 @@ import { addToCategory, createAccount, createCategory, ingestMessages, setSettin
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DailyLimitError } from "./ai-limiter";
+import { choices } from "./ai-assist";
 import { Backend, plaintextCipher, type BackendOptions } from "./backend";
 import { readSettings } from "./settings";
 
@@ -340,10 +341,19 @@ describe("what it's told (plan 134 §2)", () => {
     expect(list.find((c) => c.name === "Bills again")).not.toHaveProperty("aiNote");
   });
 
+  it("plan 319, Codex code review #3: a hundred long notes with quotes and line breaks still fit the evidence's room, every label kept", () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `Category ${i + 1}`, note: `"Quoted"\n${"n".repeat(480)}`, positives: 0, samples: [] }));
+    const { labels, evidence } = choices(rows, null);
+    expect(labels).toHaveLength(100);
+    expect(JSON.stringify(evidence).length).toBeLessThanOrEqual(12_000);
+    expect(evidence.c1!.note).toMatch(/^"Quoted"/);
+  });
+
   it("plan 319: a small window drops every sample before it shortens a note, and keeps the note's start", async () => {
     const t = await mailbox();
     t.on();
-    const ai = model(() => ({ label: null, confidence: 0 }), { contextTokens: 1020 });
+    // room for the labels and a short note (300 characters), not for the samples or the whole note
+    const ai = model(() => ({ label: null, confidence: 0 }), { contextTokens: 1075 });
     t.backend.ai = async () => ai;
     const note = `Invoices from suppliers. ${"x".repeat(450)}`;
     await t.client.call("categories.update", { id: t.invoices, aiNote: note });

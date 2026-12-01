@@ -61,7 +61,7 @@ export function choices(rows: readonly CategoryEvidence[], contextTokens: number
         `c${row.id}`,
         {
           name: clip(row.name, NAME_CHARS),
-          ...(row.note && { note: clip(row.note, noteChars) }),
+          ...(row.note && noteChars > 0 && { note: clip(row.note, noteChars) }),
           samples: row.samples.slice(0, samples).map((s) => ({ fromName: clip(s.fromName, NAME_CHARS), fromDomain: clip(s.fromDomain, NAME_CHARS), subject: clip(s.subject, SUBJECT_CHARS) })),
         },
       ]),
@@ -70,6 +70,13 @@ export function choices(rows: readonly CategoryEvidence[], contextTokens: number
   let evidence = build(SAMPLES_PER_CATEGORY, CATEGORY_AI_NOTE_MAX);
   for (let samples = SAMPLES_PER_CATEGORY - 1; samples >= 0 && !fits(evidence); samples--) evidence = build(samples, CATEGORY_AI_NOTE_MAX);
   for (const chars of NOTE_SHORTER) if (!fits(evidence)) evidence = build(0, chars);
+  if (!fits(evidence)) {
+    // still too long: the notes share what the labels leave, evenly (none, when the labels alone don't fit)
+    const noted = rows.filter((row) => row.note).length;
+    // each note costs its text and `,"note":""` around it; a quote or line break in it escapes to two characters
+    const share = Math.floor((room - JSON.stringify(build(0, 0)).length) / Math.max(1, noted) / 2) - 12;
+    evidence = build(0, Math.min(NOTE_SHORTER[NOTE_SHORTER.length - 1]!, share));
+  }
   return { labels, evidence, byLabel };
 }
 

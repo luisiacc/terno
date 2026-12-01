@@ -28,18 +28,23 @@ const OFF_ASK_AI: Off = { text: "category.aiNote.off.askAi", tab: "categories" }
  */
 export function CategoryAiNoteDialog({ category, open, onOpenChange }: { category: Category; open: boolean; onOpenChange: (open: boolean) => void }) {
   const off = useOff();
-  const [value, setValue] = useState(category.aiNote ?? "");
+  // what it opened with: a note saved elsewhere meanwhile never makes the untouched text look like an edit
+  const [initial] = useState(category.aiNote ?? "");
+  const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const id = useId();
-  const changed = value.trim() !== (category.aiNote ?? "");
+  const changed = value.trim() !== initial;
 
   /** true once it's saved; the dialog stays, with what was typed, when it isn't */
   const save = async (note: string | null): Promise<boolean> => {
     setBusy(true);
+    setFailed(null);
     try {
       await client.call("categories.update", { id: category.id, aiNote: note });
     } catch (error) {
-      snack.error(t("category.aiNote.failed", { category: category.name }), { description: error instanceof Error ? error.message : String(error) });
+      // said here, in the dialog that holds the text, not behind it
+      setFailed(error instanceof Error ? error.message : String(error));
       return false;
     } finally {
       setBusy(false);
@@ -74,7 +79,7 @@ export function CategoryAiNoteDialog({ category, open, onOpenChange }: { categor
             readOnly={busy}
             maxLength={CATEGORY_AI_NOTE_MAX}
             placeholder={t("category.aiNote.placeholder")}
-            className="min-h-24"
+            className="max-h-48 min-h-24 overflow-y-auto"
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -84,6 +89,11 @@ export function CategoryAiNoteDialog({ category, open, onOpenChange }: { categor
             }}
           />
           <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t("category.aiNote.hint")}</p>
+          {failed !== null && (
+            <p role="alert" className="text-xs text-destructive-ink" data-testid="category-ai-note-error">
+              {t("category.aiNote.failed", { category: category.name })} {failed}
+            </p>
+          )}
           {off && (
             <p className="text-xs text-muted-foreground" data-testid="category-ai-note-off">
               {t(off.text)}{" "}

@@ -89,3 +89,16 @@ Not taken:
 - **#6 (MCP's raw bootstrap):** MCP tools project what they return (`list_accounts`), and the note is the user's own text, not mail.
 - **#9 (a note removed mid-call):** one in-flight call may finish with the old note; rare and harmless (the same as a rename mid-call today).
 - **#11 (upgrade tests):** `migrations.test.ts` runs v86 from v85 and the store conformance runs on rows written without `ai_note`; a separate fixture adds nothing.
+
+## Revisions after the Codex code review
+
+Round 1 gave 9 findings. Fixed, each with a test that fails without it:
+
+1. **#5, stale upgrade expectations.** `category-identities.test.ts` compared the upgraded `categories` table and rows without v86's `ai_note`; both expectations now include it (`ai_note TEXT`, `ai_note: null`), keeping their checks on existing data.
+2. **#3, the budget after clipping.** With 100 noted categories, 80-character notes could still pass `EVIDENCE_CHARS`. A last step now shares what the labels leave evenly among the notes, allowing for escaping; when the labels alone don't fit, no note goes (labels are never dropped, as before). Test: a hundred long notes with quotes and line breaks fit 12,000 characters with every label.
+3. **#2, untouched text taken for an edit.** "Changed" was measured against the live category, so a note saved elsewhere while the dialog was open made the old text look edited, and the Settings link could save it back. It's measured against what the dialog opened with (component test).
+4. **#8, a failed save behind the modal.** The failure is said inside the dialog (`role="alert"`, the error's words), and the dialog stays with the text (component test).
+5. **#4, a tall note.** The field grows with its text up to `max-h-48`, then scrolls, so the buttons stay on screen.
+6. **#7, one key for two dialogs.** The note dialog counts its own openings.
+
+Not taken (rare, per the review cap): #1 an import interrupted between creating a category and writing its note (the same gap Forward has); #6 a vetoed noted category displacing the 100th when there are over 100 categories; #9 the off line naming "No AI is connected" on a local dev build whose Dev mode switch is off.

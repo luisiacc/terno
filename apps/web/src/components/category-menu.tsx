@@ -21,6 +21,8 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
   const [deleting, setDeleting] = useState<boolean | null>(null);
   const [forwarding, setForwarding] = useState<boolean | null>(null);
   const [noting, setNoting] = useState<boolean | null>(null);
+  // its own count of openings: the two dialogs never share a key
+  const [noted, setNoted] = useState(0);
   const noteOffered = useApp(categoryNoteOffered);
   // each opening starts from the saved addresses (a key per opening, so closing still animates)
   const [opened, setOpened] = useState(0);
@@ -57,7 +59,7 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
             <ContextMenuItem
               data-testid="category-menu-ai-note"
               onClick={() => {
-                setOpened((n) => n + 1);
+                setNoted((n) => n + 1);
                 setNoting(true);
               }}
             >
@@ -79,7 +81,7 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
       {forwarding !== null && (
         <CategoryForwardDialog key={opened} category={category} open={forwarding} onOpenChange={setForwarding} />
       )}
-      {noting !== null && <CategoryAiNoteDialog key={opened} category={category} open={noting} onOpenChange={setNoting} />}
+      {noting !== null && <CategoryAiNoteDialog key={noted} category={category} open={noting} onOpenChange={setNoting} />}
     </>
   );
 }
