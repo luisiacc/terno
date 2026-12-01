@@ -90,6 +90,8 @@ export function matchParts(text: string, needles: readonly MatchNeedle[]): Match
 }
 
 const SPECIAL = /[.*+?^${}()|[\]\\]/g;
+/** The most matches one text is cut at (the reader marks a few hundred at most): one letter in a huge text stays cheap. */
+const MOST_FOUND = 1000;
 
 /**
  * Plan 317: a find bar's phrase, as Ctrl+F reads one: anywhere in a word, folded as search folds (case, accents), a run
@@ -109,6 +111,7 @@ export function phraseFinder(phrase: string): ((text: string) => MatchPart[] | n
       let end = m.index + m[0].length;
       while (end < folded.length && at[end] === at[end - 1]) end++;
       if (at[end]! > start) found.push([start, at[end]!]);
+      if (found.length >= MOST_FOUND) break;
     }
     return partsAt(nfc, found);
   };

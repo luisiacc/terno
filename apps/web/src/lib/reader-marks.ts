@@ -266,12 +266,16 @@ export function setCurrentMark(column: Element, mark: HTMLElement | null): void 
 /** The top of what the reader shows of its content, under what covers its head (the context line). */
 export const visibleTop = (scroller: HTMLElement): number => scroller.scrollTop + topCover(scroller);
 
-/** Where a mark is in the reader's content (its scroll coordinates), a frame's included. */
-export function markTop(scroller: HTMLElement, mark: HTMLElement): number {
-  const frame = mark.ownerDocument.defaultView?.frameElement ?? null;
-  const offset = frame ? frame.getBoundingClientRect().top : 0;
-  return mark.getBoundingClientRect().top + offset - scroller.getBoundingClientRect().top + scroller.scrollTop;
+/** Where a mark is in the reader's content (its scroll coordinates), a frame's included: its line, and where on it. */
+export function markAt(scroller: HTMLElement, mark: HTMLElement): { top: number; left: number } {
+  const frame = mark.ownerDocument.defaultView?.frameElement?.getBoundingClientRect();
+  const rect = mark.getBoundingClientRect();
+  return { top: rect.top + (frame?.top ?? 0) - scroller.getBoundingClientRect().top + scroller.scrollTop, left: rect.left + (frame?.left ?? 0) };
 }
+
+/** Is a mark at or after a place in the reader, in reading order (a later line, or further along the same one)? */
+export const atOrAfter = (at: { top: number; left: number }, from: { top: number; left: number }): boolean =>
+  at.top > from.top + 2 || (at.top >= from.top - 2 && at.left >= from.left - 1);
 
 /** The reader scrolled so the mark shows, a third of the way down; nothing moves if it's in view already. The frame itself never scrolls. */
 export function revealMark(scroller: HTMLElement, mark: HTMLElement, bottomInset: number): void {

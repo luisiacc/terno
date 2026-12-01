@@ -39,7 +39,7 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
     mail(0, "plain", { bodyText: "Hola, el zzviejo está en el primero." }),
     mail(1, "plain", { bodyText: "Segundo, sin nada." }),
     mail(2, "plain", { bodyText: "Tercero, sin nada." }),
-    mail(3, "plain", { bodyText: "Cuarto: el zzpedido llega el lunes. Zzpedido 4471, el zzpedido sale hoy." }),
+    mail(3, "plain", { bodyText: "Cuarto: el zzpedido llega el lunes. Zzpedido 4471, el zzpedido sale hoy.\nZzcat zzcat." }),
   ], { applyFilters: false, now: E2E_NOW, classifier: null });
   await fresh(page);
   // (a subject's word: nothing in the body is marked by the search itself)
@@ -47,6 +47,7 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
   await rows(page).first().click();
   const frame = page.getByTestId("reader").locator("iframe");
   await expect(frame).toBeVisible();
+  const opened = (text: string) => page.locator("[data-testid=message][data-expanded]").filter({ hasText: text });
 
   await scenario("⌘F opens the bar with focus in its field; what's typed is marked, counted, the first from the top shown", async () => {
     await expect(page.getByTestId("reader-find")).toHaveCount(0);
@@ -126,7 +127,6 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
     await search(page, "subject:zzpf plain");
     await rows(page).first().click();
     await expect(page.getByTestId("reader-find")).toHaveCount(0);
-    const opened = (text: string) => page.locator("[data-testid=message][data-expanded]").filter({ hasText: text });
     await expect(opened("zzpedido")).toHaveCount(1);
     await page.keyboard.press("ControlOrMeta+f");
     await expect(field(page)).toHaveValue("");
@@ -141,13 +141,63 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
     await page.keyboard.press("Escape");
   });
 
+  await scenario("refining the phrase keeps the match in hand, a later one on the same line too (Codex code review)", async () => {
+    await page.keyboard.press("ControlOrMeta+f");
+    await field(page).fill("zzc");
+    await expect(count(page)).toHaveText("1 of 2");
+    await page.keyboard.press("Enter");
+    await expect(count(page)).toHaveText("2 of 2");
+    await page.keyboard.type("a");
+    await expect(count(page)).toHaveText("2 of 2");
+  });
+
+  await scenario("an input method's candidates find nothing until it commits (Codex code review)", async () => {
+    await field(page).fill("");
+    await expect(count(page)).toHaveText("");
+    await field(page).evaluate((el: HTMLInputElement) => {
+      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "zzcat");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    });
+    await page.waitForTimeout(150);
+    await expect(count(page)).toHaveText("");
+    await expect(field(page)).toHaveValue("zzcat");
+    await field(page).evaluate((el: HTMLInputElement) => el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "zzcat" })));
+    // (from the match last in hand)
+    await expect(count(page)).toHaveText("2 of 2");
+  });
+
+  await scenario("Esc from the bar's buttons closes the bar, nothing more; with nothing found ⌘G is still the bar's (Codex code review)", async () => {
+    await field(page).fill("zzqxjv");
+    await expect(count(page)).toHaveText("No matches");
+    expect(await page.evaluate(() => {
+      const e = new KeyboardEvent("keydown", { key: "g", metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), bubbles: true, cancelable: true });
+      document.querySelector("[data-testid=reader-find-field]")!.dispatchEvent(e);
+      return e.defaultPrevented;
+    })).toBe(true);
+    await page.getByTestId("reader-find-done").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("reader-find")).toHaveCount(0);
+    await expect(opened("zzpedido")).toHaveCount(1);
+    // what a search unfolded and the user folded again stays folded when its marks come back
+    await search(page, "zzviejo");
+    await rows(page).first().click();
+    await expect(opened("zzviejo")).toHaveCount(1);
+    await page.getByTestId("message").filter({ hasText: "zzviejo" }).getByTestId("message-toggle").click();
+    await expect(opened("zzviejo")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+f");
+    await field(page).fill("lunes");
+    await page.keyboard.press("Escape");
+    await expect(opened("zzviejo")).toHaveCount(0);
+  });
+
   await scenario("a search's marks step aside while the bar is open and come back when it closes, without a scroll", async () => {
     await search(page, "zzpedido");
     await rows(page).first().click();
     await expect(page.getByTestId("reader-matches-count")).toHaveText("1 of 3 in this conversation");
     // (the same conversation: the bar keeps its last phrase, selected, and only its marks show)
     await page.keyboard.press("ControlOrMeta+f");
-    await expect(field(page)).toHaveValue("zzviejo");
+    await expect(field(page)).toHaveValue("lunes");
     await expect(page.getByTestId("reader-match").filter({ hasText: "zzpedido" })).toHaveCount(0);
     await page.keyboard.type("lunes");
     await expect(count(page)).toHaveText("1 of 1");
@@ -156,5 +206,27 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
     await expect(page.getByTestId("reader-matches-count")).toHaveText(/ of 3 in this conversation/);
     await expect(page.getByTestId("reader-match")).toHaveCount(3);
     expect(await scrollTop(page)).toBe(at);
+  });
+});
+
+test.describe("in List (plan 317, Codex code review)", () => {
+  test.use({ layout: "list" });
+  test("Back puts the bar away: the conversation opened again shows none until ⌘F, which keeps its phrase", async ({ app: page }) => {
+    await rows(page).first().click();
+    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+f");
+    await field(page).fill("e");
+    await page.getByTestId("reader-back").click();
+    await expect(page.getByTestId("reader-back")).toHaveCount(0);
+    await rows(page).first().click();
+    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await expect(page.getByTestId("reader-find")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(field(page)).toHaveValue("e");
+    // Esc from Done closes the bar, never the page
+    await page.getByTestId("reader-find-done").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("reader-find")).toHaveCount(0);
+    await expect(page.getByTestId("reader-back")).toBeVisible();
   });
 });

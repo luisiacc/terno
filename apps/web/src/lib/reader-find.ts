@@ -73,6 +73,8 @@ export function closeFind(): void {
   const outer = back?.outer;
   if (outer instanceof HTMLElement && outer.isConnected && outer !== document.body && !outer.closest("[data-reader-find]")) {
     outer.focus({ preventScroll: true });
+    // (a reader that was focusable only while it held focus, after F6, can't take it back: then the reader as F6 focuses it)
+    if (document.activeElement !== outer) return void focusReader(document.querySelector<HTMLElement>("[data-testid=reader]"));
     // the link or field it was on in the mail, if that document is still the frame's
     const inner = back?.inner as HTMLElement | null | undefined;
     if (outer instanceof HTMLIFrameElement && inner?.isConnected && inner.ownerDocument === outer.contentDocument && inner !== inner.ownerDocument.body) inner.focus({ preventScroll: true });
@@ -87,8 +89,20 @@ export function forgetFind(selectedId: number | null): void {
   useReaderFind.setState({ threadId: null, open: false, phrase: "" });
 }
 
-/** ⌘G / ⇧⌘G: the next or previous match on the reader's line; false when there's none to go to. */
-export const stepMatches = (by: 1 | -1): boolean => matchSteps.current?.(by) ?? false;
+/** The reader's conversation was put away (List's Back, a layout change): an open bar closes, keeping its phrase for ⌘F there again. */
+export function leaveFind(): void {
+  returnTo = null;
+  if (useReaderFind.getState().open) useReaderFind.setState({ open: false });
+}
+
+/**
+ * ⌘G / ⇧⌘G: the next or previous match on the reader's line, only while the reader is what's on screen (not under the full
+ * message view). With the find bar open they're its own even with nothing found (never the browser's find next).
+ */
+export function stepMatches(by: 1 | -1): boolean {
+  if (findHost.current?.threadId !== getApp().selectedId) return false;
+  return (matchSteps.current?.(by) ?? false) || finding();
+}
 
 const found: { phrase: string; match: BodyMatch | null } = { phrase: "", match: null };
 

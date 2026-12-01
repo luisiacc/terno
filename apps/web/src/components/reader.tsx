@@ -60,8 +60,8 @@ import { copyThreadText } from "~/lib/copy-thread";
 import { openPrint } from "~/lib/print-open";
 import { HtmlBody, TextBody } from "./mail-body";
 import { Marked } from "./match-mark";
-import { firstHolding, MAIL_INTERACTION, markTop, readerMarks, revealMark, setCurrentMark, useReaderMarks, useSearchMarks, visibleTop, type BodyMatch } from "~/lib/reader-marks";
-import { closeFind, findHost, forgetFind, matchSteps, useBodyMatch, useFinding, useReaderFind } from "~/lib/reader-find";
+import { atOrAfter, firstHolding, MAIL_INTERACTION, markAt, readerMarks, revealMark, setCurrentMark, useReaderMarks, useSearchMarks, visibleTop, type BodyMatch } from "~/lib/reader-marks";
+import { closeFind, findHost, forgetFind, leaveFind, matchSteps, useBodyMatch, useFinding, useReaderFind } from "~/lib/reader-find";
 import { isMac } from "~/lib/select";
 import { imeKey } from "~/lib/ime-escape";
 import { MailReaderView, useMailReaderView } from "./mail-reader-view";
@@ -585,8 +585,11 @@ function useFold(messages: MessageDetail[]) {
   // phrase only when no open message holds it (typing "e" never unfolds the conversation)
   const marks = useBodyMatch();
   const finding = useFinding();
+  // (a search's words come back when the find bar closes: what was folded by hand since stays folded)
+  const unfolded = useRef<string | null>(null);
   useEffect(() => {
-    if (!marks) return;
+    if (!marks || (!finding && unfolded.current === marks.key)) return;
+    if (!finding) unfolded.current = marks.key;
     const first = firstHolding(messages, marks);
     if (!first || isOpen(first)) return;
     if (finding && firstHolding(messages.filter(isOpen), marks)) return;
@@ -713,7 +716,7 @@ function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: Re
   const at = useRef(0);
   const moved = useRef(false);
   // where the match in hand is, in the reader's content; and what the next count does with it
-  const anchor = useRef<number | null>(null);
+  const anchor = useRef<{ top: number; left: number } | null>(null);
   const pick = useRef<"anchor" | "quiet" | null>(find ? "anchor" : null);
   const last = useRef({ find, matchKey });
   const column = () => scroller.current?.querySelector("[data-reader-column]") ?? null;
@@ -728,7 +731,7 @@ function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: Re
     if (!mark || !scroller.current || !col) return;
     setCurrentMark(col, mark);
     if (reveal) revealMark(scroller.current, mark, bottomInset);
-    anchor.current = markTop(scroller.current, mark);
+    anchor.current = markAt(scroller.current, mark);
     show(to, list.length);
   };
   const step = (by: 1 | -1): boolean => {
@@ -750,10 +753,12 @@ function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: Re
     const was = last.current;
     last.current = { find, matchKey };
     if (find && !was.find) {
-      anchor.current = scroller.current ? visibleTop(scroller.current) : null;
+      anchor.current = null;
       pick.current = "anchor";
     } else if (find && matchKey !== was.matchKey) pick.current = "anchor";
     else if (!find && was.find) {
+      // (from what's on screen now, not where the find was)
+      anchor.current = null;
       pick.current = "quiet";
       moved.current = true;
     } else if (!find && matchKey !== was.matchKey) {
@@ -772,8 +777,8 @@ function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: Re
     if (pick.current) {
       const reveal = pick.current === "anchor";
       pick.current = null;
-      const from = anchor.current ?? visibleTop(el);
-      const to = list.findIndex((m) => markTop(el, m) >= from - 2);
+      const from = anchor.current ?? { top: visibleTop(el), left: -Infinity };
+      const to = list.findIndex((m) => atOrAfter(markAt(el, m), from));
       return go(to < 0 ? 0 : to, reveal);
     }
     if (!find && !moved.current) return go(0);
@@ -781,7 +786,7 @@ function ReaderMatches({ scroller, bottomInset, find, matchKey }: { scroller: Re
     let to = list.findIndex((m) => m.dataset.readerCurrent !== undefined);
     if (to < 0) to = Math.min(at.current, list.length - 1);
     setCurrentMark(col, list[to]!);
-    anchor.current = markTop(el, list[to]!);
+    anchor.current = markAt(el, list[to]!);
     show(to, list.length);
   }, [version]);
   useEffect(() => {
@@ -819,17 +824,40 @@ function FindBar({ at, count, onStep }: { at: number; count: number; onStep: (by
   const phrase = useReaderFind((s) => s.phrase);
   const focus = useReaderFind((s) => s.focus);
   const input = useRef<HTMLInputElement | null>(null);
+  // what the field shows; the phrase marked is what an input method has committed (its candidates find nothing)
+  const [text, setText] = useState(phrase);
+  const composing = useRef(false);
   useLayoutEffect(() => {
+    setText(useReaderFind.getState().phrase);
     input.current?.focus({ preventScroll: true });
     input.current?.select();
   }, [focus]);
+  const publish = (value: string) => useReaderFind.setState({ phrase: value });
   const status = !phrase.trim() ? "" : count ? t("reader.find.count", { at: at + 1, count }) : t("reader.find.none");
   return (
-    <div data-reader-find data-testid="reader-find" className={cn(COLUMN, "no-drag flex h-9 items-center gap-0.5 pb-2 text-[length:var(--ds-text-control)] text-muted-foreground")}>
+    // Esc from anywhere in the bar (the field, a step, Done) closes it, never going Back past it
+    <div
+      data-reader-find
+      data-testid="reader-find"
+      className={cn(COLUMN, "no-drag flex h-9 items-center gap-0.5 pb-2 text-[length:var(--ds-text-control)] text-muted-foreground")}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || imeKey(e.nativeEvent)) return;
+        e.preventDefault();
+        closeFind();
+      }}
+    >
       <SearchField
         ref={input}
-        value={phrase}
-        onValueChange={(value) => useReaderFind.setState({ phrase: value })}
+        value={text}
+        onValueChange={(value) => {
+          setText(value);
+          if (!composing.current) publish(value);
+        }}
+        onCompositionStart={() => (composing.current = true)}
+        onCompositionEnd={(e) => {
+          composing.current = false;
+          publish(e.currentTarget.value);
+        }}
         clearOnEscape={false}
         clearLabel={t("reader.find.clear")}
         aria-label={t("reader.find.field")}
@@ -842,10 +870,7 @@ function FindBar({ at, count, onStep }: { at: number; count: number; onStep: (by
         fieldClassName="h-7"
         onKeyDown={(e) => {
           if (imeKey(e.nativeEvent)) return;
-          if (e.key === "Escape") {
-            e.preventDefault();
-            closeFind();
-          } else if (e.key === "Enter") {
+          if (e.key === "Enter") {
             e.preventDefault();
             onStep(e.shiftKey ? -1 : 1);
           }
@@ -1346,8 +1371,9 @@ function ReaderContent() {
       if (findHost.current === host) findHost.current = null;
     };
   }, [threadShown, covered]);
-  // the find bar is the conversation's: another one closes it, its phrase forgotten
+  // the find bar is the conversation's: another one closes it, its phrase forgotten; the reader going away closes it too
   useEffect(() => forgetFind(selectedId), [selectedId]);
+  useEffect(() => leaveFind, []);
   // plan 188 (Codex review): while it loads, the section is named by the row's subject, so focus put on it says where it went
   const listedSubject = useList((l) => (selectedId === null ? undefined : l.items[l.index.get(selectedId) ?? -1]?.subject));
   const categories = useApp((s) => s.categories);

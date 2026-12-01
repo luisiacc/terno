@@ -129,6 +129,12 @@ describe("phraseFinder (plan 317)", () => {
     expect(phraseFinder("é")!("cafe\u0301")!.map((p) => p.text).join("")).toBe("café");
   });
 
+  it("cuts a huge text at a thousand matches, the rest kept as it is", () => {
+    const parts = phraseFinder("a")!("a".repeat(400_000))!;
+    expect(parts.filter((p) => p.hit)).toHaveLength(1000);
+    expect(parts.map((p) => p.text).join("")).toHaveLength(400_000);
+  });
+
   it("has nothing to find for an empty phrase, and nothing in a text without it", () => {
     expect(phraseFinder("   ")).toBeNull();
     expect(phraseFinder("")).toBeNull();

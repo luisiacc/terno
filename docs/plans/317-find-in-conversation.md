@@ -1,6 +1,6 @@
 # Plan 317: find in the conversation (⌘F)
 
-- **Status:** built; Codex code review next.
+- **Status:** built, Codex code review folded in.
 - **Builds on:** plan 158 (a search's words marked in the reader, counted, stepped with ⌘G).
 - **Request (verbatim):** "if i press cmd+f (ctrl+f on windows or linux) inside a email details, i expect a search box to pop up to search things inside the email details, lets build this and make it intuitive and easy to use, as well as clear." (With a screenshot of a designed newsletter, AcuMicro's Cyber Monday mail, open in the reader.)
 
@@ -122,3 +122,25 @@ Esc from the bar returns focus to where ⌘F was last pressed from (the mail, th
 - Perf (`reader-find.perf.spec.ts`, Chromium): a keystroke to its count over three open 120 KB mails dense with matches (900, capped at 300 a body): 21–43 ms on a loaded machine; gated at 120 ms. Marking stays on the keystroke.
 - Screenshots: macOS, Lumen and Graphite, light and dark, a narrow Split; the field's box on the column's line, Done's text on its right edge.
 - Not run: the packaged smoke (Edit → Find's accelerators in the real app, from a mail's frame). The menu's items and the renderer's handling of its commands are unit-tested.
+
+## Codex code review
+
+Twelve findings. Fixed, each with a test that fails without it:
+
+1. **Esc from the bar's buttons went Back** (List: Tab to Done, Esc left the page). Esc anywhere in the bar closes it, after an input method's own Esc. e2e (List and Split).
+2. **The bar came back by itself** after List's Back and the same conversation opened again. The reader going away closes the bar, its phrase kept for ⌘F there. e2e (List).
+3. **Focus lost on close after F6**: the reader is focusable only while it holds focus, so focusing it back silently failed. Close checks focus landed, else focuses the reader as F6 does. Unit (`reader-find.test.ts`).
+4. **Refining a phrase jumped to an earlier match on the same line** ("Cat cat", the second in hand, "c" → "ca"). The anchor is a place in reading order (line, then how far along it), not a height. e2e.
+5. **Closing the bar restored a search's match from where the find was, and re-unfolded a message folded by hand.** The search's marks come back from what's on screen; a search's unfolding runs once per search, not again when its marks come back. e2e.
+6. **⌘G under the full message view stepped the covered reader; with nothing found ⌘G reached the browser.** Steps only while the reader is the host; with the bar open, ⌘G is the bar's even with no matches. Unit and e2e.
+9. **An input method's candidates were marked before commit** (and could unfold a message). The field shows them; the phrase is published on commit. e2e (composition events).
+10. **One letter in a huge text built every match before the cap.** `phraseFinder` stops at 1,000 per text. Unit.
+
+Not fixed, known limits:
+
+7. A phrase that runs into an auto-linked URL in a plain-text body isn't found (the text and the link are matched apart).
+8. Text hidden inside a line (`display:none` mid-sentence) still joins that line's text: a phrase across it can be found, one across what shows can't. A wholly hidden match isn't counted.
+11. Decomposed text (NFD) in an HTML mail is set in NFC when it's first marked (the same letters, other code points).
+12. No packaged smoke for Edit → Find's accelerators (from a mail's link, ⌘G once per press, Settings' own ⌘F). Recommended next time the desktop smoke runs.
+
+After the fixes: unit 44 + 1 passed in the touched files, e2e `reader-find`, `search`, `reader` 26 passed, the perf gate 26–48 ms.

@@ -291,3 +291,23 @@ describe("⌘F and ⌘G (plan 317)", () => {
     uninstall();
   });
 });
+
+describe("⌘G with the find bar open (plan 317, Codex code review)", () => {
+  it("is the bar's with nothing found, and nothing under the full message view (no host)", async () => {
+    const { findHost, matchSteps, useReaderFind, stepMatches } = await import("~/lib/reader-find");
+    setApp({ selectedId: 3 });
+    matchSteps.current = () => false;
+    findHost.current = { threadId: 3 };
+    useReaderFind.setState({ threadId: 3, open: true, phrase: "zz", focus: 0 });
+    expect(stepMatches(1)).toBe(true);
+    useReaderFind.setState({ open: false });
+    expect(stepMatches(1)).toBe(false);
+    // covered: the reader's own steps don't run
+    let stepped = 0;
+    matchSteps.current = () => (stepped++, true);
+    findHost.current = null;
+    expect(stepMatches(1)).toBe(false);
+    expect(stepped).toBe(0);
+    matchSteps.current = null;
+  });
+});
