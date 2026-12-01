@@ -149,8 +149,8 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 }
 
 /**
- * Terno Pro (plan 97), its own section after the features: the header with the price (no label above the title: the
- * owner, 2026-11-30, "they look very AI"), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
+ * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30): the header says it also runs on your own key and
+ * links to Pricing, which has the price (no label above the title: "they look very AI"), “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
  * across it, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
@@ -179,9 +179,13 @@ function Pro({ copy }: { copy: SiteCopy }) {
           {p.title}
         </h2>
         <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
-        <p className="mt-4 font-mono text-[0.78rem] leading-relaxed text-(--mn-dim)">{p.price}</p>
-        <p className="mt-1 font-mono text-[0.78rem] leading-relaxed text-(--mn-dim)" data-testid="pro-guarantee">
-          <Rich text={p.guarantee} />
+        {/* the owner (2026-11-30): Pro leads the page, so it says at once that it's an option, and leaves the price to Pricing */}
+        <p className="mt-4 max-w-xl text-sm leading-relaxed text-pretty text-(--mn-dim)" data-testid="pro-own-key">
+          {p.ownKey}{" "}
+          <a href="#pricing" className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
+            {p.seePricing}
+            <ChevronRight size="1.15em" />
+          </a>
         </p>
       </div>
 
@@ -197,7 +201,6 @@ function Pro({ copy }: { copy: SiteCopy }) {
       <div className="mt-10 max-w-3xl">
         <p className="text-[1.05rem] leading-relaxed text-pretty text-(--mn-fg)">{p.privacy}</p>
         <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)">
-          {p.ownKey}{" "}
           <a href={privacyAi.href} className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
             {privacyAi.label}
             <ChevronRight size="1.15em" />
@@ -293,7 +296,7 @@ function Pricing({ copy }: { copy: SiteCopy }) {
           <div className={`${inner} mt-6 flex-1 p-6`}>
             <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
               {PRO_POINTS.map(([id, Icon]) => (
-                <li key={id} className={row}>
+                <li key={id} className={row} data-testid={id === "guarantee" ? "pro-guarantee" : undefined}>
                   <Icon size="1.15em" className={id === "everything" ? "mt-0.5 shrink-0 mn-pro-mark" : icon} />
                   <span className={id === "everything" ? "text-(--mn-fg)" : undefined}>
                     <Rich text={p.pro.points[id]} />
@@ -370,11 +373,11 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
           </a>
           <div className="flex items-center gap-5">
             <nav aria-label={copy.nav.home} className="flex items-center gap-5 text-sm max-sm:hidden">
-              <a href="#features" className={link}>
-                {copy.nav.features}
-              </a>
               <a href="#pro" className={link}>
                 {copy.nav.pro}
+              </a>
+              <a href="#features" className={link}>
+                {copy.nav.features}
               </a>
               <a href="#pricing" className={link}>
                 {copy.nav.pricing}
@@ -443,6 +446,9 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
             ))}
           </ul>
         </section>
+
+        {/* Pro first (the owner, 2026-11-30): what only Terno does, then the free app's features */}
+        <Pro copy={copy} />
 
         {/* features */}
         <section id="features" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-features">
@@ -519,8 +525,6 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
             </Card>
           </div>
         </section>
-
-        <Pro copy={copy} />
 
         {/* keyboard: the cheat sheet */}
         <section className={`${wrap} mt-28 sm:mt-36`} aria-labelledby="mn-keyboard">

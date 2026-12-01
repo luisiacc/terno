@@ -122,7 +122,10 @@ describe("screenshots", () => {
         const route = { ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design };
         const page = new JSDOM(render(route).body).window.document;
         const where = `${lang} ${design}`;
-        expect(page.body.textContent, where).toContain(lang === "es" ? "US$15 al mes, o US$144 al año" : "US$15 a month, or US$144 a year");
+        // Midnight gives them in its Pricing section (the owner, 2026-11-30: Pro leads the page, its price is Pricing's)
+        const prices = design === "midnight" ? page.getElementById("pricing")!.textContent! : page.body.textContent!;
+        if (design === "midnight") for (const amount of ["US$15", "US$144"]) expect(prices, where).toContain(amount);
+        else expect(prices, where).toContain(lang === "es" ? "US$15 al mes, o US$144 al año" : "US$15 a month, or US$144 a year");
         const guarantee = page.querySelector("[data-testid=pro-guarantee]");
         expect(guarantee?.textContent, where).toContain(lang === "es" ? "Garantía de devolución de 14 días" : "14-day money-back guarantee");
         expect(guarantee?.querySelector("a")?.getAttribute("href"), where).toBe(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
@@ -254,7 +257,13 @@ describe("Terno Pro (plan 97)", () => {
       expect(title.textContent).toBe(copy.pro.title);
       // the owner (2026-11-30): no label above the title ("they look very AI"): the title is the section's first text
       expect(pro.textContent!.startsWith(copy.pro.title), route.path).toBe(true);
-      expect(pro.textContent).toContain(copy.pro.price);
+      // Midnight leaves the price to Pricing and links there under Pro's title, with the own-key note first
+      if (route.design === "midnight") {
+        expect(pro.textContent, route.path).not.toContain(copy.pro.price);
+        const ownKey = pro.querySelector("[data-testid=pro-own-key]")!;
+        expect(ownKey.textContent, route.path).toContain(copy.pro.ownKey);
+        expect(ownKey.querySelector('a[href="#pricing"]')?.textContent, route.path).toBe(copy.pro.seePricing);
+      } else expect(pro.textContent).toContain(copy.pro.price);
       expect(pro.textContent).toContain(copy.pro.ownKey);
       for (const name of ["ai-reply", "ai-ask", "ai-followups", "ai-people", "ai-digest", "ai-summary"] as const) {
         const imgs = [...pro.querySelectorAll(`img[src^="/shots/${name}-"]`)];
