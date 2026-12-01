@@ -1,15 +1,45 @@
-// node scripts/share-sim/run.ts [world…] [--seeds N] [--variant draft3|proposed]
-// Runs each world with and without sharing on the same seeds, in plan 320's draft 3 and with the proposed fixes, and
-// prints what sharing saved, what it cost, and every invariant it broke. Deterministic: a seed replays exactly.
+// node scripts/share-sim/run.ts [world…] [--seeds N] [--variant name]
+// Runs each world with and without sharing on the same seeds and prints what sharing saved (paired per seed, with its
+// spread), what it cost, and every invariant it broke. The variants change one rule at a time, then all of them:
+//   draft3    plan 320 draft 3 as written
+//   wait      + wait while the holder lives (2 min cap) and the breaker
+//   retry     + a lost claim sent again once, a lost put twice
+//   order     + mail order within a conversation, stable ties, content order, oldest-first account checks
+//   globalOrder  order, but oldest mail first across the whole queue (tried: new mail waits behind a backlog)
+//   settle    + summaries 60 s after a conversation's last arrival (tried and rejected: a minute later, no gain)
+//   proposed  wait + retry + order
+//   proposed+ proposed, and a claim only once the limiter lets the call go (tried: no gain)
+//   adaptive  proposed, but a live holder is waited for only about as long as this job's calls usually take (tried: loses savings)
+//   deferIfBusy proposed, and a held task steps aside while other conversations' mail is due
+//   final     = deferIfBusy: plan 320 draft 5
+// Deterministic: a seed replays exactly, and the model's latency, failures and answers come from per-(device, mail,
+// attempt, call) streams, so sharing on and off draw the same model behaviour.
 import { MIN, SEC } from "./core.ts";
 import type { WorldKnobs } from "./device.ts";
 import { WORLDS } from "./scenarios.ts";
 import { runWorld, type RunResult } from "./world.ts";
 
+const WAIT: Partial<WorldKnobs> = { waitWhileAliveMs: 2 * MIN, breakAfter: 2, breakerMaxMs: 24 * 60 * MIN };
+const AFTER_LIMITER: Partial<WorldKnobs> = { claimAfterLimiter: true };
+const RETRY: Partial<WorldKnobs> = { putRetries: 2, claimRetries: 1 };
+const ORDER: Partial<WorldKnobs> = { canonicalOrder: "thread", stableTies: true, contentOrder: true, backfillOrder: "oldestFirst" };
+const GLOBAL_ORDER: Partial<WorldKnobs> = { ...ORDER, canonicalOrder: true };
+const SETTLE: Partial<WorldKnobs> = { summarySettleMs: 60 * SEC };
 export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   draft3: {},
-  proposed: { waitWhileAliveMs: 2 * MIN, breakAfter: 2, breakerMaxMs: 24 * 60 * MIN, putRetries: 2, claimRetries: 1, canonicalOrder: true, summarySettleMs: 60 * SEC, stableTies: true, contentOrder: true },
+  wait: WAIT,
+  retry: RETRY,
+  order: ORDER,
+  settle: SETTLE,
+  globalOrder: GLOBAL_ORDER,
+  proposed: { ...WAIT, ...RETRY, ...ORDER },
+  "proposed+": { ...WAIT, ...RETRY, ...ORDER, ...AFTER_LIMITER },
+  adaptive: { ...WAIT, ...RETRY, ...ORDER, adaptiveWait: true },
+  deferIfBusy: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
+  final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
 };
+/** what a plain run compares; the others ran once, are recorded in the plan, and stay runnable with --variant */
+const DEFAULT = ["draft3", "wait", "retry", "order", "final"];
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -17,16 +47,29 @@ const opt = (name: string) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const seeds = Number(opt("--seeds") ?? 3);
-const only = opt("--variant");
+const only = opt("--variant")?.split(",");
 const names = args.filter((a, i) => !a.startsWith("--") && !["--seeds", "--variant"].includes(args[i - 1] ?? ""));
 const worlds = names.length ? WORLDS.filter((w) => names.includes(w.name)) : WORLDS;
-const variants = Object.entries(VARIANTS).filter(([k]) => !only || k === only);
+const variants = Object.entries(VARIANTS).filter(([k]) => (only ?? DEFAULT).includes(k));
 
 const pc = (x: number) => `${(100 * x).toFixed(0)}%`;
 const s = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const sd = (xs: number[]) => {
+  const m = avg(xs);
+  return Math.sqrt(avg(xs.map((x) => (x - m) ** 2)));
+};
+const pct = (xs: number[], p: number) => {
+  if (!xs.length) return 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
+};
 const fails = (r: RunResult) => Object.values(r.failed).reduce((a, b) => a + b, 0) / Math.max(1, r.tasks);
-/** server cost a month at Cloudflare's rates (§9): requests $0.30/M Worker + $0.15/M object, GB-s $12.50/M, rows written $1/M */
+/**
+ * Server cost a month at Cloudflare's rates (§9): every share request passes the Worker ($0.30/M) and the object
+ * ($0.15/M); the object's busy time (the union of held waits) at 128 MB ($12.50/M GB-s); rows written ($1/M).
+ * Extrapolated from the days with mail.
+ */
 const month = (r: RunResult) => {
   const scale = 30 / r.simDays;
   const reqs = Object.values(r.server.requests).reduce((a, b) => a + b, 0) * scale;
@@ -44,16 +87,18 @@ for (const w of worlds) {
       on.push(await runWorld(w, seed * 7919, true, variant));
       off.push(await runWorld(w, seed * 7919, false, variant));
     }
-    const callsOn = avg(on.map((r) => r.modelCalls));
-    const callsOff = avg(off.map((r) => r.modelCalls));
+    // paired per seed: the same mail, delivery and model draws with and without sharing
+    const saved = on.map((r, i) => (off[i]!.modelCalls ? 1 - r.modelCalls / off[i]!.modelCalls : 0));
     const bf = on.map((r) => r.backfill).filter((b): b is NonNullable<RunResult["backfill"]> => !!b);
     const jobs: Record<string, number[]> = {};
     for (const r of on) for (const [j, v] of Object.entries(r.perJob)) (jobs[j] ??= []).push(v.hits / Math.max(1, v.tasks));
     const failMix = new Map<string, number>();
     for (const r of on) for (const [k, v] of Object.entries(r.failed)) failMix.set(k, (failMix.get(k) ?? 0) + v);
+    const totalsOn = on.flatMap((r) => r.totalMs);
+    const totalsOff = off.flatMap((r) => r.totalMs);
     console.log(
-      `  ${vname.padEnd(9)} saved ${pc(callsOff ? 1 - callsOn / callsOff : 0).padStart(4)}  same-request ${pc(avg(on.map((r) => r.identity))).padStart(4)}  diverged ${pc(avg(on.map((r) => r.divergence))).padStart(4)}  ` +
-        `fail ${pc(avg(on.map(fails)))}/${pc(avg(off.map(fails)))}  p95 ${s(avg(on.map((r) => r.totalP95)))}/${s(avg(off.map((r) => r.totalP95)))}  shareP95 ${s(avg(on.map((r) => r.shareP95)))}` +
+      `  ${vname.padEnd(9)} saved ${pc(avg(saved)).padStart(4)} ±${(100 * sd(saved)).toFixed(1)}  same-request ${pc(avg(on.map((r) => r.identity))).padStart(4)}  diverged ${pc(avg(on.map((r) => r.divergence))).padStart(4)}  ` +
+        `fail ${pc(avg(on.map(fails)))}/${pc(avg(off.map(fails)))}  queued→done p50 ${s(pct(totalsOn, 0.5))}/${s(pct(totalsOff, 0.5))} p95 ${s(pct(totalsOn, 0.95))}/${s(pct(totalsOff, 0.95))}  shareP95 ${s(pct(on.flatMap((r) => r.shareMs), 0.95))}` +
         `${bf.length ? `  backfill hits ${pc(avg(bf.map((b) => b.hits / Math.max(1, b.tasks))))}` : ""}  server ${avg(on.map(month)).toFixed(1)}¢/mo  ` +
         Object.entries(jobs).map(([j, v]) => `${j} ${pc(avg(v))}`).join(" ") +
         (failMix.size ? `  fails ${[...failMix].map(([k, v]) => `${k}:${v}`).join(",")}` : "") +

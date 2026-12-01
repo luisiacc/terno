@@ -71,8 +71,14 @@ export class Sim {
   private heap: Ev[] = [];
   events = 0;
   readonly rng: Rng;
+  readonly seed: number;
   constructor(seed: number) {
+    this.seed = seed;
     this.rng = new Rng(seed);
+  }
+  /** an independent stream for one decision, so sharing on and off draw the same model latency, failure and answer */
+  stream(...parts: readonly (string | number)[]): Rng {
+    return new Rng(parseInt(h("stream", this.seed, ...parts).slice(0, 7), 36) || 1);
   }
   at(t: number, fn: () => void): void {
     const ev = { t: Math.max(t, this.now), seq: this.seq++, fn };

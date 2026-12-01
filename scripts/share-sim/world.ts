@@ -44,12 +44,11 @@ export interface RunResult {
   dupCalls: number;
   failed: Record<string, number>;
   skipped: number;
-  shareP95: number;
-  totalP50: number;
-  totalP95: number;
-  /** (job, mail) handled by 2+ devices: share where both built the same request */
+  shareMs: number[];
+  totalMs: number[];
+  /** over pairs of devices that both finished a (job, mail): the share that built the same request */
   identity: number;
-  /** (job, mail) handled by 2+ devices: share where they applied different answers */
+  /** over the same pairs: the share that applied different answers */
   divergence: number;
   server: AccountShare["stats"];
   serverRows: number;
@@ -134,7 +133,7 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
   for (const d of devices) {
     if (d.cfg.joinAt <= 0) continue;
     sim.at(d.cfg.joinAt, () => {
-      const history = sim.rng.shuffle(mail.filter((m) => m.at < d.cfg.joinAt));
+      const history = sim.stream("history", d.name).shuffle(mail.filter((m) => m.at < d.cfg.joinAt));
       for (const m of history) d.ingest(m, false);
       const window = history.filter((m) => m.at >= d.cfg.joinAt - 14 * DAY);
       const summaryWindow = history.filter((m) => m.at >= d.cfg.joinAt - 3 * DAY);
@@ -169,11 +168,6 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
 
   // ---------------------------------------------------------------- report
   const tasks = ledger.tasks;
-  const pct = (xs: number[], p: number) => {
-    if (!xs.length) return 0;
-    const s = [...xs].sort((a, b) => a - b);
-    return s[Math.min(s.length - 1, Math.floor(p * s.length))]!;
-  };
   const failed: Record<string, number> = {};
   for (const t of tasks) if (t.result === "failed") failed[t.cause ?? "?"] = (failed[t.cause ?? "?"] ?? 0) + 1;
   let dup = 0;
@@ -183,30 +177,33 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
     dup += Math.max(0, n - 1);
   }
   // identity and divergence over (job, mail) pairs two or more devices finished
-  const byPair = new Map<string, { req: Set<string>; devices: Set<string> }>();
+  // the last finished request per (job, mail, device)
+  const byPair = new Map<string, Map<string, string>>();
   for (const t of tasks) {
     if (t.result !== "hit" && t.result !== "model") continue;
     const k = `${t.job}|${t.mail}`;
-    const e = byPair.get(k) ?? { req: new Set(), devices: new Set() };
-    e.req.add(t.req);
-    e.devices.add(t.device);
+    const e = byPair.get(k) ?? new Map<string, string>();
+    e.set(t.device, t.req);
     byPair.set(k, e);
   }
-  let multi = 0;
+  let pairs = 0;
   let same = 0;
   let diverged = 0;
   const perJob: RunResult["perJob"] = {};
   for (const [k, e] of byPair) {
-    if (e.devices.size < 2) continue;
-    multi++;
+    const devs = [...e.keys()];
     const job = k.split("|")[0]!;
     perJob[job] ??= { tasks: 0, hits: 0, model: 0, identity: 0 };
-    if (e.req.size === 1) {
-      same++;
-      perJob[job]!.identity++;
+    for (let i = 0; i < devs.length; i++) {
+      for (let j = i + 1; j < devs.length; j++) {
+        pairs++;
+        if (e.get(devs[i]!) === e.get(devs[j]!)) same++;
+        const a = ledger.applied.get(devs[i]!)!.get(k);
+        const b = ledger.applied.get(devs[j]!)!.get(k);
+        if (a === undefined || b === undefined) ledger.violations.push(`M1 no applied answer recorded for ${k}`);
+        else if (a !== b) diverged++;
+      }
     }
-    const answers = new Set([...e.devices].map((d) => ledger.applied.get(d)!.get(k)));
-    if (answers.size > 1) diverged++;
   }
   for (const t of tasks) {
     const j = (perJob[t.job] ??= { tasks: 0, hits: 0, model: 0, identity: 0 });
@@ -214,20 +211,16 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
     if (t.result === "hit") j.hits++;
     if (t.result === "model") j.model++;
   }
-  for (const j of Object.values(perJob)) j.identity = j.identity; // count of identical multi-device pairs
 
   // liveness: every device that was up at the end drained its queues
   const liveness: string[] = [];
   for (const d of devices) if (d.online() && d.queued() > 0) liveness.push(`${d.name} ended with ${d.queued()} tasks queued`);
 
+  // backfill: the account check's dated jobs, tagged when queued, by their final outcome
   let backfill: RunResult["backfill"];
-  const late = devices.filter((d) => d.cfg.joinAt > 0);
-  if (late.length) {
-    const joinAt = Math.min(...late.map((d) => d.cfg.joinAt));
-    const at = new Map(mail.map((m) => [m.id, m.at]));
-    const bf = tasks.filter((t) => late.some((d) => d.name === t.device) && t.job === "dated" && (at.get(t.mail) ?? Infinity) < joinAt);
-    backfill = { tasks: bf.length, hits: bf.filter((t) => t.result === "hit").length };
-  }
+  const finalBf = new Map<string, string>();
+  for (const t of tasks) if (t.backfill && t.job === "dated") finalBf.set(`${t.device}|${t.mail}`, t.result);
+  if (finalBf.size) backfill = { tasks: finalBf.size, hits: [...finalBf.values()].filter((r) => r === "hit").length };
 
   return {
     tasks: tasks.length,
@@ -236,16 +229,16 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
     dupCalls: dup,
     failed,
     skipped: tasks.filter((t) => t.result === "skipped").length,
-    shareP95: pct(tasks.map((t) => t.shareMs), 0.95),
-    totalP50: pct(tasks.map((t) => t.totalMs), 0.5),
-    totalP95: pct(tasks.map((t) => t.totalMs), 0.95),
-    identity: multi ? same / multi : 0,
-    divergence: multi ? diverged / multi : 0,
+    shareMs: tasks.map((t) => t.shareMs),
+    totalMs: tasks.filter((t) => t.result !== "failed").map((t) => t.totalMs),
+    identity: pairs ? same / pairs : 0,
+    divergence: pairs ? diverged / pairs : 0,
     server: server.stats,
     serverRows: server.size,
     violations: [...server.violations, ...ledger.violations],
     liveness,
-    simDays: end / DAY,
+    // the monthly extrapolation covers the days with mail, not the drain or idle tail (audit, finding 10)
+    simDays: Math.max(1, cfg.mail.days),
     perJob,
     ...(backfill ? { backfill } : {}),
   };

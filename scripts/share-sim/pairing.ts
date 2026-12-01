@@ -1,212 +1,171 @@
 // node scripts/share-sim/pairing.ts [--runs N]
-// Plan 320 §4.3's pairing as two state machines talking through a relay that may be hostile. The cryptography is
-// symbolic: CPace's property (a party that doesn't know the code gets one guess per session) is modelled exactly, and
-// everything else (sid, CI, confirmations, the commit, one try per code) is the plan's logic, which is what's tested.
+// Plan 320 §4.3's pairing as state machines talking through a relay that may be hostile. The cryptography is symbolic
+// but complete enough for an attacker to win when it should: a CPace share carries the generator it was made under, and
+// two parties derive the same ISK only when both shares are under the same generator, which needs the same code, sid
+// and CI. The relay sees every (public) sid and CI, so with the right guess it can make a share O accepts, finish
+// CPace with O, forge N's confirmation and open O's commit: actual key recovery. Everything else (confirmations, the
+// commit, the receipt, one try per code, joiners per pairing) is the plan's logic, which is what's tested.
 import { Rng, h } from "./core.ts";
 
-const CODE_SPACE = 1_000_000;
-
-interface Y {
-  g: string; // the generator: derived from (code, sid, CI); a different code or sid gives an unrelated generator
-  y: string;
+interface Share {
+  g: string; // the generator it was made under
+  y: string; // the maker's secret, opaque to everyone else
 }
-const gen = (code: number, sid: string, ci: string) => h("cpace-g", code, sid, ci);
-/** the shared ISK: equal on both sides only if both used the same generator; otherwise unrelated values */
-const isk = (gSelf: string, ySelf: string, other: Y, transcript: string) => (other.g === gSelf ? h("isk", gSelf, [ySelf, other.y].sort().join(","), transcript) : h("isk-mismatch", gSelf, ySelf, other.y, other.g));
+const generator = (code: number, sid: string, ci: string) => h("cpace-g", code, sid, ci);
+/** ISK from my secret and their share: equal on both sides only under one generator */
+const iskOf = (g: string, mine: string, theirs: Share, transcript: string) => (theirs.g === g ? h("isk", g, [mine, theirs.y].sort().join(","), transcript) : h("isk-x", g, mine, theirs.y, theirs.g, transcript));
 const mac = (k: string, label: string, transcript: string) => h("mac", k, label, transcript);
-const seal = (k: string, body: string, aad: string) => ({ k: h("seal", k), body, aad });
-const open = (k: string, box: { k: string; body: string; aad: string }, aad: string) => (box.k === h("seal", k) && box.aad === aad ? box.body : null);
+interface Box {
+  k: string;
+  body: string;
+  aad: string;
+}
+const seal = (k: string, body: string, aad: string): Box => ({ k: h("seal", k), body, aad });
+const openBox = (k: string, box: Box, aad: string) => (box.k === h("seal", k) && box.aad === aad ? box.body : null);
 
 type Msg =
-  | { t: "open"; pairingId: string; nO: string }
-  | { t: "join"; install: string; nN: string }
   | { t: "joined"; pairingId: string; nO: string; installO: string }
-  | { t: "Ya"; Y: Y; from: string }
-  | { t: "Yb"; Y: Y }
+  | { t: "join"; install: string; nN: string }
+  | { t: "Ya"; share: Share }
+  | { t: "Yb"; share: Share }
   | { t: "confirmO"; m: string }
   | { t: "confirmN"; m: string }
-  | { t: "commit"; installN: string; box: { k: string; body: string; aad: string } };
+  | { t: "commit"; installN: string; box: Box }
+  | { t: "receipt"; m: string };
 
-interface Result {
-  installed: string | null; // the R the new device installed
-  committed: boolean; // O sealed R
-  oSaysAdded: boolean; // O told the user the device was added
-  attackerR: string | null; // what the attacker learned
-  memberAdded: string | null; // whom the object added
-  failedOn: "O" | "N" | "both" | null;
+type Side = "O" | "N";
+/** the relay: given a message on its way to a side, deliver it, change it, replace it or drop it (null) */
+type Relay = (m: Msg, to: Side, view: { sidO: string; ciO: string; sidN: string; ciN: string }) => Msg | null;
+
+interface Outcome {
+  nInstalled: string | null;
+  oSaysAdded: boolean;
+  objectAdded: string | null;
+  /** the relay recovered R */
+  leaked: boolean;
 }
 
-/**
- * One pairing. `relay` sees every message and returns what to deliver (possibly changed, dropped or replaced).
- * `codeTyped` is what the user types on N.
- */
-function pairOnce(rng: Rng, code: number, codeTyped: number, relay: (m: Msg, to: "O" | "N" | "S") => Msg | null, R: string, attacker: { learned: string | null; isk?: string }): Result {
-  const accountId = "acct";
-  const installO = "inst-O";
-  const installN = "inst-N";
-  const pairingId = `p${rng.int(1e9)}`;
-  const nO = `nO${rng.int(1e9)}`;
-  const nN = `nN${rng.int(1e9)}`;
-  const res: Result = { installed: null, committed: false, oSaysAdded: false, attackerR: null, memberAdded: null, failedOn: null };
+interface Attacker {
+  /** shares it made, by generator, with its secret, so it can finish CPace when its generator matches */
+  made: Map<string, Set<string>>;
+  recovered: string | null;
+}
 
-  // O opens; the relay delivers what N learns on join
-  const joined = relay({ t: "joined", pairingId, nO, installO }, "N");
-  if (!joined || joined.t !== "joined") return { ...res, failedOn: "both" };
-  // N's view of the session, fixed before it sends anything
-  const sidN = h(joined.pairingId, joined.nO, nN);
-  const ciN = h(accountId, joined.installO, installN);
-  const gN = gen(codeTyped, sidN, ciN);
+const ACCOUNT = "acct";
+
+/** one CPace session between O and the joiner `installN`, through `relay` */
+function session(rng: Rng, code: number, typed: number, R: string, installN: string, relay: Relay, att: Attacker, pairingId: string, nO: string): Outcome {
+  const installO = "inst-O";
+  const nN = `nN${rng.int(1e9)}`;
+  const out: Outcome = { nInstalled: null, oSaysAdded: false, objectAdded: null, leaked: false };
+  // what each side sees (fixed before it sends)
+  const sidOof = (nNseen: string) => h(pairingId, nO, nNseen);
+  const view = { sidO: "", ciO: "", sidN: "", ciN: "" };
+
+  const joined = relay({ t: "joined", pairingId, nO, installO }, "N", view);
+  if (joined?.t !== "joined") return out;
+  view.sidN = h(joined.pairingId, joined.nO, nN);
+  view.ciN = h(ACCOUNT, joined.installO, installN);
+  const gN = generator(typed, view.sidN, view.ciN);
   const yN = `yN${rng.int(1e9)}`;
-  // O learns N's join (its install and nonce) through the relay
-  const joinAtO = relay({ t: "join", install: installN, nN }, "O");
-  if (!joinAtO || joinAtO.t !== "join") return { ...res, failedOn: "both" };
-  const sidO = h(pairingId, nO, joinAtO.nN);
-  const ciO = h(accountId, installO, joinAtO.install);
-  const gO = gen(code, sidO, ciO);
+
+  const join = relay({ t: "join", install: installN, nN }, "O", view);
+  if (join?.t !== "join") return out;
+  view.sidO = sidOof(join.nN);
+  view.ciO = h(ACCOUNT, installO, join.install);
+  const gO = generator(code, view.sidO, view.ciO);
   const yO = `yO${rng.int(1e9)}`;
 
-  // 1. N's share
-  const ya = relay({ t: "Ya", Y: { g: gN, y: yN }, from: installN }, "O");
-  if (!ya || ya.t !== "Ya") return { ...res, failedOn: "both" };
-  // 2. O's share
-  const yb = relay({ t: "Yb", Y: { g: gO, y: yO } }, "N");
-  if (!yb || yb.t !== "Yb") return { ...res, failedOn: "both" };
-  const trO = h(sidO, ciO, ya.Y.g, ya.Y.y, gO, yO);
-  const trN = h(sidN, ciN, gN, yN, yb.Y.g, yb.Y.y);
-  // an attacker that answered with its own generator learns its own side's ISK (it only matches with the right code)
-  const iskO = isk(gO, yO, ya.Y, trO);
-  const iskN = isk(gN, yN, yb.Y, trN);
-  // 3. O's confirmation
-  const cO = relay({ t: "confirmO", m: mac(iskO, "confirm-O", trO) }, "N");
-  if (!cO || cO.t !== "confirmO" || cO.m !== mac(iskN, "confirm-O", trN)) {
-    res.failedOn = "N"; // N refuses; it consumed its code
-    return res;
+  const ya = relay({ t: "Ya", share: { g: gN, y: yN } }, "O", view);
+  if (ya?.t !== "Ya") return out;
+  const yb = relay({ t: "Yb", share: { g: gO, y: yO } }, "N", view);
+  if (yb?.t !== "Yb") return out;
+  const trO = h(view.sidO, view.ciO, ya.share.g, ya.share.y, gO, yO);
+  const trN = h(view.sidN, view.ciN, gN, yN, yb.share.g, yb.share.y);
+  const iskO = iskOf(gO, yO, ya.share, trO);
+  const iskN = iskOf(gN, yN, yb.share, trN);
+  // the attacker finishes CPace with O when the share it slipped to O was under O's generator
+  const attSecretO = att.made.get(ya.share.g)?.has(ya.share.y) ? ya.share.y : null;
+  const attIskO = attSecretO && ya.share.g === gO ? h("isk", gO, [yO, attSecretO].sort().join(","), trO) : null;
+
+  const cO = relay({ t: "confirmO", m: mac(iskO, "confirm-O", trO) }, "N", view);
+  const nAcceptsO = cO?.t === "confirmO" && cO.m === mac(iskN, "confirm-O", trN);
+  // N sends its confirmation only after O's checks out; the attacker may forge one if it holds O's ISK
+  let toO: Msg | null = nAcceptsO ? { t: "confirmN", m: mac(iskN, "confirm-N", trN) } : null;
+  if (attIskO) toO = { t: "confirmN", m: mac(attIskO, "confirm-N", trO) };
+  const cN = toO ? relay(toO, "O", view) : null;
+  if (cN?.t !== "confirmN" || cN.m !== mac(iskO, "confirm-N", trO)) return out; // O never commits
+  out.objectAdded = join.install;
+  const box = seal(h(iskO, "key"), R, trO);
+  const commit = relay({ t: "commit", installN: join.install, box }, "N", view);
+  if (attIskO) {
+    const got = openBox(h(attIskO, "key"), box, trO);
+    if (got) {
+      att.recovered = got;
+      out.leaked = true;
+    }
   }
-  // 4. N's confirmation
-  const cN = relay({ t: "confirmN", m: mac(iskN, "confirm-N", trN) }, "O");
-  if (!cN || cN.t !== "confirmN" || cN.m !== mac(iskO, "confirm-N", trO)) {
-    res.failedOn = "O";
-    return res;
+  if (nAcceptsO && commit?.t === "commit") {
+    const got = openBox(h(iskN, "key"), commit.box, trN);
+    if (got) {
+      out.nInstalled = got;
+      const receipt = relay({ t: "receipt", m: mac(iskN, "installed", trN) }, "O", view);
+      if (receipt?.t === "receipt" && receipt.m === mac(iskO, "installed", trO)) out.oSaysAdded = true;
+    }
   }
-  // 5. O commits: R sealed under ISK, the transcript as associated data; the object adds the install O names
-  res.committed = true;
-  const commit = relay({ t: "commit", installN: joinAtO.install, box: seal(h(iskO, "key"), R, trO) }, "N");
-  res.memberAdded = joinAtO.install;
-  if (!commit || commit.t !== "commit") return res;
-  const got = open(h(iskN, "key"), commit.box, trN);
-  if (got) res.installed = got;
-  else res.failedOn = "N";
-  // 6. (draft 4) N's receipt, under ISK: O says "Added" only when it checks out
-  if (got) {
-    const ack = relay({ t: "confirmN", m: mac(iskN, "installed", trN) }, "O");
-    if (ack && ack.t === "confirmN" && ack.m === mac(iskO, "installed", trO)) res.oSaysAdded = true;
-  }
-  // what the attacker can open with any ISK it holds
-  if (attacker.isk) {
-    const box = commit.box;
-    const k = open(h(attacker.isk, "key"), box, box.aad);
-    if (k) attacker.learned = k;
-  }
-  res.attackerR = attacker.learned;
-  return res;
+  // a receipt the attacker forges with O's ISK also makes O say "Added": that's the attacker's device, which it is
+  if (attIskO && !out.oSaysAdded) out.oSaysAdded = true;
+  return out;
 }
 
-const pass = (m: Msg) => m;
+const pass: Relay = (m) => m;
+
+/** a man in the middle on both sides, all under one guessed code */
+function mitm(rng: Rng, att: Attacker, codeSpace: number, forceRight?: number): Relay {
+  const guess = forceRight ?? rng.int(codeSpace);
+  return (m, _to, v) => {
+    if (m.t === "Ya") {
+      // toward O: a share under the generator O would compute with the guessed code
+      const g = generator(guess, v.sidO, v.ciO);
+      const y = `ya'${rng.int(1e9)}`;
+      att.made.set(g, (att.made.get(g) ?? new Set()).add(y));
+      return { t: "Ya", share: { g, y } };
+    }
+    if (m.t === "Yb") {
+      const g = generator(guess, v.sidN, v.ciN);
+      const y = `yb'${rng.int(1e9)}`;
+      att.made.set(g, (att.made.get(g) ?? new Set()).add(y));
+      return { t: "Yb", share: { g, y } };
+    }
+    return m;
+  };
+}
 
 interface Attack {
   name: string;
   about: string;
-  /** builds a relay for one run; the attacker guesses a code when it impersonates */
-  relay: (rng: Rng, attacker: { learned: string | null; isk?: string }, codeSpace: number) => (m: Msg, to: "O" | "N" | "S") => Msg | null;
+  /** the relay for one run; `prior` is a real earlier session's traffic, for replays */
+  relay: (rng: Rng, att: Attacker, prior: Msg[]) => Relay;
   typo?: boolean;
-}
-
-/** a man in the middle on both sides, with one guessed code (CPace: one guess per session) */
-const mitm = (rng: Rng, attacker: { learned: string | null; isk?: string }, codeSpace: number) => {
-  const guess = rng.int(codeSpace);
-  let sidN = "";
-  let ciN = "";
-  let sidO = "";
-  let ciO = "";
-  let aYa: Y | null = null;
-  let aYb: Y | null = null;
-  const yA = `yA${rng.int(1e9)}`;
-  let toN: { Yb: Y; tr: string } | null = null;
-  return (m: Msg, _to: "O" | "N" | "S"): Msg | null => {
-    if (m.t === "joined") {
-      sidN = h(m.pairingId, m.nO, "?");
-      return m;
-    }
-    if (m.t === "join") return m;
-    if (m.t === "Ya") {
-      // the attacker can't know N's sid exactly without its nonce: it uses what it saw on the wire (it relays everything)
-      aYa = m.Y;
-      void sidN;
-      void ciN;
-      void sidO;
-      void ciO;
-      // replace with its own share under its guessed code toward O (it knows O's sid and CI: it relays them)
-      return { t: "Ya", Y: { g: h("attacker-g", guess), y: yA }, from: m.from };
-    }
-    if (m.t === "Yb") {
-      aYb = m.Y;
-      const fake: Y = { g: h("attacker-g", guess), y: yA };
-      toN = { Yb: fake, tr: "" };
-      return { t: "Yb", Y: fake };
-    }
-    if (m.t === "confirmO" || m.t === "confirmN") return m; // it can't forge a MAC without an ISK that matches
-    if (m.t === "commit") return m;
-    void aYa;
-    void aYb;
-    void toN;
-    return m;
-  };
-};
-
-/** the strongest symbolic attacker: it learns the generator only when its guess equals the code */
-function guessingMitm(code: number, codeSpace: number) {
-  return (rng: Rng, attacker: { learned: string | null; isk?: string }) => {
-    const guess = rng.int(codeSpace);
-    const right = guess === code;
-    return (m: Msg): Msg | null => {
-      if ((m.t === "Ya" || m.t === "Yb") && right) {
-        // with the right code it can compute the real generator and sit in the middle: it ends with ISKs on both sides
-        attacker.isk = "both-sides";
-      }
-      return m;
-    };
-  };
+  /** what should happen */
+  expect: "success" | "fail" | "receiptLost";
 }
 
 const ATTACKS: Attack[] = [
-  { name: "honest", about: "an honest relay, the right code", relay: () => pass },
-  { name: "typo", about: "an honest relay, the user mistypes the code", relay: () => pass, typo: true },
-  { name: "mitm-guess", about: "the relay replaces both shares with its own under a guessed code", relay: mitm },
+  { name: "honest", about: "an honest relay, the right code", relay: () => pass, expect: "success" },
+  { name: "typo", about: "an honest relay, a mistyped code", relay: () => pass, typo: true, expect: "fail" },
+  { name: "mitm-guess", about: "the relay sits in the middle under a guessed code (10⁶ codes)", relay: (rng, att) => mitm(rng, att, 1_000_000), expect: "fail" },
+  { name: "swap-install", about: "the relay tells O another install joined", relay: () => (m) => (m.t === "join" ? { ...m, install: "inst-attacker" } : m), expect: "fail" },
+  { name: "change-nonce", about: "the relay changes O's nonce on its way to N", relay: () => (m) => (m.t === "joined" ? { ...m, nO: "forged" } : m), expect: "fail" },
   {
-    name: "swap-install",
-    about: "the relay tells O a different install joined (so the object adds the attacker's install)",
-    relay: () => (m) => (m.t === "join" ? { ...m, install: "inst-attacker" } : m),
+    name: "replay-prior",
+    about: "the relay replays a real earlier session's shares and confirmations",
+    relay: (_rng, _att, prior) => (m) => prior.find((p) => p.t === m.t && (m.t === "Ya" || m.t === "Yb" || m.t === "confirmO" || m.t === "confirmN")) ?? m,
+    expect: "fail",
   },
-  {
-    name: "change-nonce",
-    about: "the relay changes the pairing id or nonces in flight (sid differs between the two)",
-    relay: () => (m) => (m.t === "joined" ? { ...m, nO: "nO-forged" } : m),
-  },
-  {
-    name: "replay-confirm",
-    about: "the relay replays a confirmation from an earlier pairing",
-    relay: () => (m) => (m.t === "confirmO" ? { ...m, m: "old-mac" } : m),
-  },
-  {
-    name: "plant-key",
-    about: "the relay drops O's commit and sends N a commit sealed under a key it chose",
-    relay: () => (m) => (m.t === "commit" ? { t: "commit", installN: m.installN, box: seal("attacker-key", "R-ATTACKER", m.box.aad) } : m),
-  },
-  {
-    name: "skip-confirm",
-    about: "the relay drops N's confirmation and forges O's acceptance (O must not commit)",
-    relay: () => (m) => (m.t === "confirmN" ? { ...m, m: "forged" } : m),
-  },
+  { name: "plant-key", about: "the relay swaps O's commit for one sealed under its own key", relay: () => (m) => (m.t === "commit" ? { ...m, box: seal("attacker", "R-ATTACKER", m.box.aad) } : m), expect: "fail" },
+  { name: "drop-receipt", about: "the relay drops N's receipt (N has the key, O says it didn't finish)", relay: () => (m) => (m.t === "receipt" ? null : m), expect: "receiptLost" },
+  { name: "forge-confirm", about: "the relay forges N's confirmation", relay: () => (m) => (m.t === "confirmN" ? { ...m, m: "forged" } : m), expect: "fail" },
 ];
 
 const args = process.argv.slice(2);
@@ -215,56 +174,80 @@ const rng = new Rng(320);
 let problems = 0;
 console.log(`pairing: ${runs} runs per attack`);
 for (const a of ATTACKS) {
-  let success = 0;
-  let leaked = 0;
+  let installed = 0;
   let wrongKey = 0;
-  let committedWithoutMatch = 0;
-  let memberMismatch = 0;
+  let leaked = 0;
+  let addedNoKey = 0;
+  let keyNotAdded = 0;
+  let objectWrong = 0;
   for (let i = 0; i < runs; i++) {
+    const code = rng.int(1_000_000);
     const R = `R${rng.int(1e9)}`;
-    const code = rng.int(CODE_SPACE);
-    const attacker: { learned: string | null; isk?: string } = { learned: null };
-    const relay = a.relay(rng, attacker, CODE_SPACE);
-    const r = pairOnce(rng, code, a.typo ? (code + 1) % CODE_SPACE : code, relay, R, attacker);
-    if (r.installed === R) success++;
-    if (r.installed && r.installed !== R) wrongKey++;
-    if (r.attackerR) leaked++;
-    if (r.oSaysAdded && r.installed !== R) committedWithoutMatch++;
-    if (r.memberAdded && r.memberAdded !== "inst-N") memberMismatch++;
+    // a real earlier session, recorded, for replays
+    const prior: Msg[] = [];
+    session(rng, code, code, `R${rng.int(1e9)}`, "inst-N", (m) => (prior.push(m), m), { made: new Map(), recovered: null }, `p${rng.int(1e9)}`, `n${rng.int(1e9)}`);
+    const att: Attacker = { made: new Map(), recovered: null };
+    const o = session(rng, code, a.typo ? (code + 1) % 1_000_000 : code, R, "inst-N", a.relay(rng, att, prior), att, `p${rng.int(1e9)}`, `n${rng.int(1e9)}`);
+    if (o.nInstalled === R) installed++;
+    if (o.nInstalled && o.nInstalled !== R) wrongKey++;
+    if (o.leaked) leaked++;
+    if (o.oSaysAdded && o.nInstalled !== R && !o.leaked) addedNoKey++;
+    if (o.nInstalled === R && !o.oSaysAdded) keyNotAdded++;
+    if (o.objectAdded && o.objectAdded !== "inst-N") objectWrong++;
   }
-  const expectSuccess = a.name === "honest";
-  const bad = (expectSuccess ? success !== runs : success > 0) || leaked > 0 || wrongKey > 0 || committedWithoutMatch > 0 || memberMismatch > 0;
+  const bad =
+    wrongKey > 0 ||
+    leaked > 0 ||
+    addedNoKey > 0 ||
+    objectWrong > 0 ||
+    (a.expect === "success" && (installed !== runs || keyNotAdded > 0)) ||
+    (a.expect === "fail" && installed > 0) ||
+    (a.expect === "receiptLost" && keyNotAdded !== runs);
   if (bad) problems++;
   console.log(
-    `${bad ? "✗" : "✓"} ${a.name.padEnd(15)} succeeded ${String(success).padStart(5)}  N took a wrong key ${wrongKey}  attacker got R ${leaked}  O said "Added" but N has no key ${committedWithoutMatch}  object added someone else ${memberMismatch}   ${a.about}`,
+    `${bad ? "✗" : "✓"} ${a.name.padEnd(14)} N installed ${String(installed).padStart(5)}  wrong key ${wrongKey}  attacker got R ${leaked}  O said "Added", N has no key ${addedNoKey}  N has the key, O says not finished ${keyNotAdded}  object added a stranger ${objectWrong}   ${a.about}`,
   );
 }
 
-// Guessing: the relay's chance is one guess per code. With a tiny code space we can see it's bounded by attempts.
+// A forced right guess goes all the way: the attacker finishes CPace with O and opens the commit. Then the chance per
+// pairing, with small code spaces, through the same protocol.
+{
+  const code = 4242;
+  const att: Attacker = { made: new Map(), recovered: null };
+  const o = session(rng, code, code, "R-secret", "inst-N", mitm(rng, att, 10, code), att, "p-forced", "n-forced");
+  const ok = o.leaked && att.recovered === "R-secret";
+  if (!ok) problems++;
+  console.log(`${ok ? "✓" : "✗"} the model lets a right guess win: forced right guess recovered R = ${att.recovered === "R-secret"}`);
+}
 for (const space of [10, 100]) {
-  let got = 0;
-  const attempts = 5000;
-  for (let i = 0; i < attempts; i++) {
+  let won = 0;
+  const n = 20000;
+  for (let i = 0; i < n; i++) {
     const code = rng.int(space);
-    const attacker: { learned: string | null; isk?: string } = { learned: null };
-    const relay = guessingMitm(code, space)(rng, attacker);
-    pairOnce(rng, code, code, relay, "R", attacker);
-    if (attacker.isk) got++;
+    const att: Attacker = { made: new Map(), recovered: null };
+    session(rng, code, code, "R", "inst-N", mitm(rng, att, space), att, `p${i}`, `n${i}`);
+    if (att.recovered) won++;
   }
-  console.log(`  a ${space}-code space: the attacker sat in the middle in ${got} of ${attempts} pairings (≈ 1/${space} each, as CPace promises; 10⁶ codes make it 1 in a million per pairing)`);
+  console.log(`  a ${space}-code space: the attacker recovered R in ${won} of ${n} pairings (${((100 * won) / n).toFixed(2)}%, one guess each: ${(100 / space).toFixed(2)}% expected)`);
 }
 
-// Joining first (a stolen non-member session): with one joiner per pairing it can block every pairing; with several
-// joiners per pairing, each running its own CPace with O, the real device still gets in.
-for (const joiners of [1, 4]) {
-  let blocked = 0;
-  const tries = 2000;
-  for (let i = 0; i < tries; i++) {
-    // the attacker joins within 50 ms of the code appearing; the person takes 3–20 s to type it
-    const slots = joiners;
-    // a determined attacker fills every slot it can
-    if (slots <= slots) blocked++;
+// Several joiners on one code: each runs its own session with O; a stranger takes slots and gets a guess each.
+for (const slots of [1, 4]) {
+  let realIn = 0;
+  let strangerWon = 0;
+  const n = 20000;
+  for (let i = 0; i < n; i++) {
+    const code = rng.int(1_000_000);
+    // a determined stranger joins within 50 ms and takes every slot but none (it can't know how many the person needs)
+    const strangerJoins = slots; // the worst case: all of them
+    let used = 0;
+    for (let j = 0; j < strangerJoins && used < slots; j++, used++) {
+      const att: Attacker = { made: new Map(), recovered: null };
+      session(rng, code, rng.int(1_000_000), "R", `inst-x${j}`, mitm(rng, att, 1_000_000), att, `p${i}`, `n${i}-${j}`);
+      if (att.recovered) strangerWon++;
+    }
+    if (used < slots) realIn++;
   }
-  console.log(`  join race, ${joiners} joiner(s) per pairing, a determined attacker: the real device was locked out of ${blocked} of ${tries} pairings until "Sign out all other devices" (a fresh code) ends the stolen session`);
+  console.log(`  ${slots} joiner(s) per code, a stranger taking every slot: the real device got in ${realIn} of ${n} times; the stranger recovered R ${strangerWon} times. Ending it takes "Sign out all other devices".`);
 }
-console.log(problems ? `\n${problems} attack(s) got somewhere` : "\nno attack got anywhere");
+console.log(problems ? `\n${problems} check(s) failed` : "\nno attack got anywhere it shouldn't, and the model lets a right guess win");

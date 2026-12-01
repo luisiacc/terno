@@ -69,7 +69,10 @@ export class AccountShare {
   bytes = 0;
   alarmAt: number | null = null;
   private putsDay = { day: -1, n: 0 };
-  private claimsHour = new Map<string, { hour: number; n: number }>();
+  private claimsHour = { hour: -1, n: 0 };
+  /** union of the object's busy intervals (overlapping waits bill once) */
+  private active = 0;
+  private activeSince = 0;
   pro: Window[] = [{ from: 0, to: Number.POSITIVE_INFINITY }];
   evil: EvilConfig = {};
   /** stored rows of earlier epochs, for the old-epoch replay attack */
@@ -94,15 +97,11 @@ export class AccountShare {
   private member(install: string): boolean {
     return this.members.get(install) === this.epoch;
   }
-  private throttled(install: string): boolean {
+  /** §3.3: claims and lookups per account an hour */
+  private throttled(_install: string): boolean {
     const hour = Math.floor(this.sim.now / HOUR);
-    const c = this.claimsHour.get(install);
-    if (!c || c.hour !== hour) {
-      this.claimsHour.set(install, { hour, n: 1 });
-      return false;
-    }
-    c.n++;
-    if (c.n > CLAIMS_PER_HOUR) {
+    if (this.claimsHour.hour !== hour) this.claimsHour = { hour, n: 0 };
+    if (++this.claimsHour.n > CLAIMS_PER_HOUR) {
       this.stats.busy++;
       return true;
     }
@@ -139,6 +138,8 @@ export class AccountShare {
     const lease = `L${++this.leaseSeq}`;
     this.rows.set(key, { state: "held", lease, holder: install, until: this.sim.now + LEASE_MS, at: this.sim.now, epoch: this.epoch, claimGen: this.gen, claimAt: this.sim.now });
     this.stats.rowsWritten++;
+    // any row arms the sweep, so an account that only ever claims is emptied too (audit, finding 7)
+    if (this.alarmAt === null) this.armAlarm(this.sim.now + DAY);
     return { kind: "granted", lease, gen: this.gen, at: this.sim.now };
   }
 
@@ -146,7 +147,7 @@ export class AccountShare {
     this.count("renew");
     if (!this.member(install)) return false;
     const row = this.rows.get(key);
-    if (!row || row.state !== "held" || row.lease !== lease) return false;
+    if (!row || row.state !== "held" || row.lease !== lease || row.until! <= this.sim.now) return false;
     row.until = this.sim.now + LEASE_MS;
     this.stats.rowsWritten++;
     return true;
@@ -159,7 +160,10 @@ export class AccountShare {
     if (this.evil.holdForever) {
       const l = new Latch<WaitRes>();
       this.sim.after(WAIT_MS, () => l.resolve({ kind: "held" }));
-      this.stats.waitMs += WAIT_MS;
+      if (this.active++ === 0) this.activeSince = this.sim.now;
+      l.promise.then(() => {
+        if (--this.active === 0) this.stats.waitMs += this.sim.now - this.activeSince;
+      });
       return l.promise;
     }
     const row = this.rows.get(key);
@@ -185,9 +189,10 @@ export class AccountShare {
       else if (!r || r.until! <= this.sim.now) l.resolve({ kind: "free" });
       else l.resolve({ kind: "held" });
     });
-    // the object's time is billed while a wait is held, however it ends
+    // the object's time is billed while any wait is held: the union of busy intervals, not their sum
+    if (this.active++ === 0) this.activeSince = started;
     l.promise.then(() => {
-      this.stats.waitMs += this.sim.now - started;
+      if (--this.active === 0) this.stats.waitMs += this.sim.now - this.activeSince;
     });
     return l.promise;
   }
@@ -218,10 +223,12 @@ export class AccountShare {
       this.stats.busy++;
       return { kind: "refused", why: "busy" };
     }
+    if (ct.size > 128 * 1024) return { kind: "refused", why: "busy" };
     const row = this.rows.get(key);
     if (row?.state === "stored") return { kind: "exists" };
     if (gen !== this.gen) return { kind: "stale" };
-    if (!row || row.lease !== lease) return { kind: "stale" };
+    // only the current, unexpired lease writes (§2.1): a late holder can't, even if nobody took the key since
+    if (!row || row.lease !== lease || row.until! <= this.sim.now) return { kind: "stale" };
     // invariants the plan promises (god view)
     if (!ct.plain.accepted) this.violations.push(`S2 stored an unaccepted answer for ${key} at ${this.sim.now}`);
     for (const c of this.clears) if (ct.plain.claimAt < c && this.sim.now >= c) this.violations.push(`S3 a claim from before Clear AI data (${c}) stored at ${this.sim.now}`);
@@ -237,6 +244,7 @@ export class AccountShare {
 
   release(install: string, key: string, lease: string): void {
     this.count("release");
+    if (!this.member(install)) return;
     const row = this.rows.get(key);
     if (!row || row.state !== "held" || row.lease !== lease) return;
     this.rows.delete(key);
@@ -332,6 +340,7 @@ export class AccountShare {
     const now = this.sim.now;
     for (const row of this.rows.values()) {
       if (row.state === "stored" && row.at + KEEP_MS + DAY < now) this.violations.push(`S12 an answer stored at ${row.at} still there at ${now}`);
+      if (row.state === "held" && row.until! + HOUR + DAY < now) this.violations.push(`S12 a held row from ${row.at} still there at ${now}`);
     }
     if (this.waiterCount < 0) this.violations.push("S11 waiter count went negative");
   }

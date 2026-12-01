@@ -1,6 +1,6 @@
 # Plan 320: AI work done once per Terno account, not once per device
 
-- **Status:** proposed (draft 4: after two rounds of Fable and Codex Astra reviews, and a simulation of the design in extreme worlds, `scripts/share-sim/`; the last three sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
+- **Status:** proposed (draft 5: after two rounds of Fable and Codex Astra reviews, a simulation of the design in extreme worlds, `scripts/share-sim/`, and Codex Astra's audit of that simulator; the last four sections list what they changed). **Pro only** (the owner, 2026-11-30). Nothing is built. **Stage 0 is a measurement spike that decides which jobs are worth sharing at all;** nothing after it starts until its numbers are in.
 - **Builds on:** plan 298 (Pro end to end: `apps/cloud`, sessions, the relay, `CloudClient`), plan 50 (Terno Cloud: §3.5 encrypted sync, §11 revisions 3, 5, 7–10, §12), plan 131 (AI tasks base), plan 291 (prompt caching: per-job costs), plan 211 (per-account AI and the account checks), plan 300 (promoted background requests).
 - **Branch:** `t3/ai-result-sharing`, on top of `t3/pro-upgrade-onboarding` (893ab2444).
 
@@ -124,10 +124,10 @@ Under Pro it runs on JEV at about $0.00004 a mail (§Why), so there's nothing to
 
 - `POST /v1/share/calls/lookup { key }` → `{ hit, ct } | { miss } | { held, until }`. Read-only, answers at once.
 - `POST /v1/share/calls/claim { key }` → `{ hit, ct } | { granted, lease, gen } | { held, until }`. Answers at once. A grant holds the key for `LEASE_MS` (30 s). A held row past its `until` is simply taken: no timer frees it.
-- `POST /v1/share/calls/renew { key, lease }` → extends by `LEASE_MS`, only if `lease` is the current one.
+- `POST /v1/share/calls/renew { key, lease }` → extends by `LEASE_MS`, only if `lease` is the current one and hasn't lapsed (a late renewal can't revive a lease).
 - `POST /v1/share/calls/wait { key }` → holds the request up to `min(WAIT_MS, until − now)` (`WAIT_MS` 10 s, on the object's own timer) and returns `hit` the moment the answer is stored, else `held` or `free`.
-- `POST /v1/share/calls/put { key, lease, gen, ct }` → stores it if the key has none, the lease is the current one and `gen` is the account's current cache generation (`exists`, `stale` otherwise). A late holder whose lease lapsed, or one that claimed before a Clear AI data, can't write.
-- `POST /v1/share/calls/release { key, lease }` on any failure, only for the current lease; it wakes waiters as `free`.
+- `POST /v1/share/calls/put { key, lease, gen, ct }` → stores it if the key has none, the lease is the current one and hasn't lapsed, and `gen` is the account's current cache generation (`exists`, `stale` otherwise). A late holder whose lease lapsed (even if nobody took the key since), or one that claimed before a Clear AI data, can't write.
+- `POST /v1/share/calls/release { key, lease }` on any failure, from a member, only for the current lease; it wakes waiters as `free`.
 
 Every response carries the account's decision `seq` for Part 2.
 
@@ -135,7 +135,7 @@ Every response carries the account's decision `seq` for Part 2.
 
 1. `claim`, with its own 2 s budget; **a claim whose answer is lost is sent once more** before the task runs unshared (the simulation: one lost answer otherwise duplicated the call). Any error or refusal: the task runs normally, unshared.
 2. `hit` → use it (§1.3). `granted` → run; **renew every 10 s from a timer in `run` around `runStructured`**, which covers the limiter's queue and the call without knowing either, so the lease never runs out under a live holder and lapses within 30 s of a dead one; `put` when accepted (**retried twice if its answer is lost**: a lost put otherwise left every waiter sitting out the lease), `release` on failure, abort or downgrade.
-3. `held` → `wait`; `free` → `claim` again. **A device waits as long as the holder keeps its lease alive, up to `SHARE_CAP_MS` (2 minutes)**, not a fixed 30 s: the holder started first, so waiting for it is never slower than calling, and giving up at 30 s on a slow model made the second device pay for a call it then threw away (the simulation's slow-model world: 34% saved and 16% of rows diverged at 30 s; 50% and 0% waiting while alive). A dead holder's lease lapses within 30 s and the next claim takes it. Waiting isn't a failure and doesn't spend one of a job's attempts: the task's 100 s deadline starts after it (§1.3).
+3. `held` → **if this worker has other conversations' mail due, the task steps aside** (back of the queue, its place within its own conversation kept, at most 3 times) and the worker does that mail; **otherwise `wait`**, `free` → `claim` again, **as long as the holder keeps its lease alive, up to `SHARE_CAP_MS` (2 minutes)**, not a fixed 30 s. Why both: giving up at 30 s on a slow model made the second device pay for calls it then threw away (the simulation's slow-model world: 34% saved and 32% of rows diverged at 30 s; 49% and 1% waiting while the holder lives). But waiting isn't free: a holder that drew a slow call can finish after a fresh call would have, and a device with a backlog that waits leaves its own capacity idle (the firehose world: waiting alone took the median time from mail to result from 23 to 67 minutes). Stepping aside while busy keeps the waiting gains in every ordinary world, unchanged, and in the firehose brings that median to 1 minute, because the two devices split the backlog instead of walking it in step. A dead holder's lease lapses within 30 s and the next claim takes it. Waiting isn't a failure and doesn't spend one of a job's attempts: the task's 100 s deadline starts after it (§1.3).
 4. **A circuit breaker:** two waits in a row that end at the cap with no answer (a server that says "held" to everything, or a bug) stop this device waiting for 10 minutes, doubling each time to at most a day, until a hit resets it. With the breaker the slowest 5% of tasks under such a server wait 38 s rather than 2 minutes; without it, every task would.
 5. The caller's abort, a revocation or a plan 300 promotion (`onPromote`) ends the sharing step at once; the task then runs itself with its own signal and priority.
 
@@ -171,8 +171,9 @@ CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;   -- sche
 #### 3.3 Bounds, expiry and the alarm
 
 - A sealed answer ≤ 128 KB; one key per request.
-- Per account: answers ≤ 64 MB; ≤ 20,000 puts a day; ≤ 5,000 claims and lookups an hour; ≤ 200 waiters held at once; one open pairing, 5 minutes, one try per code; ≤ 10 failed pairings a day (one O cancels doesn't count). Over a limit: `429 share_busy` with `until`; the device runs unshared.
-- **Expiry:** answers 35 days (the longest account check is 30). Held rows need no timer (a lapsed one is taken by the next claim, §2.1) and abandoned ones go in the sweep. **One alarm for stored answers,** armed when the first answer is stored and none is set, for a day later; each run sweeps what's expired (pages of 1,000 deletes, abandoned held rows included) and re-arms a day later while anything is left, none when the object is empty. No `MIN()` scan per write, and an account that stops (Pro ends, the last device leaves) is emptied on time with no device to trigger it.
+- Per account (all its devices together): ≤ 20,000 puts a day; ≤ 5,000 claims and lookups an hour; ≤ 200 waiters held at once; one open pairing, 5 minutes, one try per code; ≤ 10 failed pairings a day. Over a rate limit: `429 share_busy` with `until`; the device runs unshared.
+- **Answers ≤ 64 MB per account: past it the oldest answers go first**, so a busy account keeps its newest (the ones another device can still use) rather than refusing them.
+- **Expiry:** answers 35 days (the longest account check is 30). Held rows need no timer (a lapsed one is taken by the next claim, §2.1) and abandoned ones go in the sweep. **One alarm,** armed when the first row of any kind is written and none is set (an account that only ever claims is emptied too), for a day later; each run sweeps what's expired (pages of 1,000 deletes, abandoned held rows included) and re-arms a day later while anything is left, none when the object is empty. No `MIN()` scan per write, and an account that stops (Pro ends, the last device leaves) is emptied on time with no device to trigger it.
 
 #### 3.4 Routes and auth
 
@@ -220,7 +221,7 @@ Both devices are signed in to the same Terno account. The existing device (O) ha
 4. **Key confirmation both ways:** each sends `HMAC(HKDF(ISK, "confirm-O"/"confirm-N"), transcript)`. A mismatch ends the pairing on both sides ("That code didn't match. Try again on your other device." O shows a new code). **Each device consumes the code after one attempt locally:** a relay that resets the server's counter gets nothing.
 5. **Only after N's confirmation checks out,** O, a member, posts `pair/commit { pairingId, installN, epoch, sealed }`, where `sealed` is `{ epoch, R, names }` under `HKDF(ISK, "terno/pair/v1/key")` with the transcript as associated data. The object adds N to `devices` on that message alone, from a member, for the pairing that member opened. N opens the seal only under its own `ISK`.
 6. **N's receipt:** once it has opened the seal and stored `R`, N sends `HMAC(HKDF(ISK, "installed"), transcript)`. **O says "Added" only when the receipt checks out**; otherwise "That didn't finish. Try again." (The simulation: a relay that drops O's commit and hands N a key of its own is refused by N, but without a receipt O told the user the device was added in every such run.)
-7. **Several joiners:** up to 4 devices may join one code, each running its own CPace with O; the one that knows the code gets in. A stolen session that keeps joining every code can still lock the real device out (the simulation: every pairing, whatever the slot count), so when a code drew more than one joiner O says "More than one device tried this code. If that wasn't you, sign out your other devices." with **Sign out all other devices** (a fresh sign-in code; `POST /v1/auth/signout-others` revokes every other session of the account, members' included, which then sign in again).
+7. **One joiner per code.** A stolen session that joins every code first can lock the real device out however many joiners a code allows (the simulation: every time, with 1 or 4), and each extra slot is one more guess for it. So a code takes one joiner, and when that try fails O says "That didn't work. If you didn't just type this code on your other device, someone else may be signed in to your Terno account." with **Sign out all other devices** (a fresh sign-in code; `POST /v1/auth/signout-others` revokes every other session of the account, members' included, which then sign in again).
 6. **The library:** `@noble/curves` (audited; only `@noble/hashes` is in the lockfile today, so it's a new direct dependency). CPace's generator is the 64-byte element derivation of ristretto255 applied to SHA-512 of the generator string, **not** RFC 9380's `hash_to_curve` (expand_message_xmd), which noble also offers: both sides would agree on either, so only the draft's test vectors catch the wrong one.
 
 The server, or a man in the middle, without the code gets one guess per code, a code only lives 5 minutes, one try, and each new code needs the user on O. **Both sides are authenticated:** N can't be handed a key the server chose. The device names travel only inside the sealed payload and as sealed `device` records. **The protocol and its implementation get an outside cryptography review before release** (§12).
@@ -243,7 +244,7 @@ Written after Stage 0 and Part 1, because its identity scheme depends on how oft
 - **Sync acts, not rows:** user-originated transitions (Done, Dismiss, Later until, Change to a day, Reopen, Hand to, used or dismissed Reply ready, mute and unmute, Always/Never, Not a newsletter), applied through the same store commands the UI uses so linked rows follow. Never the reader's own settles, moves or replaces; never per-device presentation (`inbox_state`, notified marks).
 - **Identity frozen when the row is created:** message key (Gmail and Outlook ids; IMAP `rfc_message_id` only when unambiguous in the account, else the act stays local) and the item's index and text print *as extracted*. Editable fields (`due_at`, text after a move) travel in the act, never in the identity.
 - **The server keeps the newest act per item:** the act's hybrid logical clock (wall time, counter, install id) sent beside the ciphertext, compared by the object, so a device back from offline can't overwrite a newer act. Devices also ignore anything older than what they've applied (a server serving old records). Unmute and Reopen are acts, not deletions. Retention: per-item acts 120 days after their last write; per-sender choices until changed.
-- **The clock's wall time is the device's clock corrected by the server's:** every share response carries the object's time, and the device keeps its offset. The simulation (`acts.ts`; one device a day ahead, one a day behind, offline acts): with raw device clocks 1.8% of items ended on something other than the person's last decision; corrected, none, rolling-back server included. **The server never clamps an act's time:** clamping left 5.8% of items disagreeing between devices, which kept their unclamped times.
+- **The clock's wall time is the device's clock corrected by the server's:** every share response carries the object's time, and the device keeps its offset. **An act made before the device has ever heard the server's time** (a new device acting offline) keeps its raw device time and is restamped with the corrected time when the offset is learned, before it's pushed. The simulation (`acts.ts`; one device a day ahead, a new one a day behind acting offline before its first contact, three offline at once, pushes and pulls with their own delays, judged by the winning act's id): raw device clocks put 16.5% of items on something other than the person's last decision; the corrected clock alone 14.5% (the new device's acts); restamped too, none. **The server never clamps an act's time:** clamping left 27% of items disagreeing between devices, which kept their unclamped times. A server that serves stale records can leave a device on an older act (0.5% in the simulation, at a 5% rollback rate) until its next pull: a server can always withhold.
 - **Atomic in both stores:** a local act, its undo and its outbox entry in one transaction; a pulled page, its pending acts (for rows not read yet), applied clocks and the cursor in one. WebCrypto runs before an IndexedDB transaction opens. Acknowledgements name the exact outbox version, so an in-flight ack can't delete a newer edit.
 - **Pulled on existing wake-ups** (start, the window coming to the front, Devices opening) and whenever a share response carries a newer `seq`. No timers.
 
@@ -251,8 +252,8 @@ Written after Stage 0 and Part 1, because its identity scheme depends on how oft
 
 - **Selection before a cutoff by content, not local id:** ties at a `LIMIT` broken by the message's stable key (Gmail/Outlook id, else `rfc_message_id`, else the local id) in both stores, where Stage 0 shows ties matter.
 - **Lists in prompts ordered by content** (date, then stable key), never by local id.
-- **Work in mail order, not arrival order:** each shareable worker takes the oldest due mail first (by date, then stable key), and an account check reads its window oldest first. A reader whose request carries open items builds the same state on every device only if every device reads a conversation's mail in the same order. In the simulation's dense world (busy conversations full of open items) a new device's account check hit 53% of the time in arrival and newest-first order, 95% in mail order with stable ties.
-- **Summaries settle:** a conversation is summarized 60 s after its last arrival, not at each one. Two devices summarizing the same burst at different moments see different snapshots; settled, they see the same. On one device it also saves a summary per message of a burst.
+- **Within a conversation, mail order:** a worker takes due marks in arrival order, but never a conversation's later mail before its earlier (by date, then stable key); an account check reads its window oldest first. A reader whose request carries open items builds the same state on every device only if every device reads a conversation's mail in the same order. In the simulation's dense world a new device's account check hit 53% of the time in arrival and newest-first order, 94% this way. Mail order across the whole queue (tried) gains nothing more and makes new mail wait behind a backlog.
+- **Summaries run when their mail arrives, not after a settle.** Tried: summarizing a conversation 60 s after its last arrival delayed every summary by a minute, gained nothing in ordinary worlds, and when a person was watching (who only looks up) it cut sharing from 48% to 41%.
 - **The time zone:** the dated reader's zone is the OS's; a travelling laptop misses until it's home. Accepted unless Stage 0 says otherwise.
 - **Prompt versions:** during an update the two devices differ and miss; that's correct.
 - Where a job's request is built from per-device history (summary floors, digest batches), Stage 0 decides whether a change makes it match or the job is left out. **Divergence persists:** a device that missed reads a message its own way, so later reads of that thread can keep missing; Part 2's identity rules keep acts from landing on different items.
@@ -297,7 +298,7 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 | Alarms | one a day per non-empty account | nothing (one request each) |
 | Storage | ≤ 16 MB typical, 64 MB cap | under a cent ($0.20 a GB-month) |
 
-**About 10 cents a month for a heavy two-device account, a few for a typical one,** against what the hit rate saves (above). One-device accounts cost nothing: no object exists. The simulation (§14) counts every request, held second and row at these rates: 5–6 cents a month for two Macs on ordinary days, 11 with a daily burst, 24 for eight devices, 27 when the model is slow (waits are billed while held), and about $6 for a 12,000-mail-a-day support inbox, whose second device saves roughly $100 of model calls a month.
+**About 10 cents a month for a heavy two-device account, a few for a typical one,** against what the hit rate saves (above). One-device accounts cost nothing: no object exists. The simulation (§14) counts every request, the object's busy time (overlapping waits billed once) and every row at these rates: about 5 cents a month for two Macs on ordinary days, 7 with a daily burst, 8 for eight devices, 21 when the model is slow (waits are billed while held), and about $4 for a 12,000-mail-a-day support inbox, whose second device saves roughly $100 of model calls a month.
 
 **What keeps it cheap:** write-once answers and no secondary index; no timer for held rows and a once-a-day alarm instead of one that moves with every write; no socket per running app; nothing for one device; a hit skips the relay, the ledger's reservation and settle, and the model.
 
@@ -338,41 +339,47 @@ Answered: **Pro only** (the owner, 2026-11-30).
 
 ### 14. The simulation
 
-`scripts/share-sim/` models this design and throws extreme worlds at it before anything is built: a seeded, deterministic discrete-event simulator (`core.ts`), the account's object as §2–§3 specify it (`server.ts`), devices with serial workers, the limiter, the 100 s deadline, crashes, sleep, travel, version skew and the share client of §1.3 and §2 (`device.ts`), and the worlds (`scenarios.ts`). Each world runs with and without sharing on the same seeds, in draft 3's rules and with the fixes this draft adopts. `pairing.ts` runs §4.3 against a hostile relay (CPace symbolic: one guess per session); `acts.ts` runs Part 2's clocks. Run: `node scripts/share-sim/run.ts [world…] [--seeds N]`, `node scripts/share-sim/pairing.ts`, `node scripts/share-sim/acts.ts`; the last full output is in `RESULTS.txt`.
+`scripts/share-sim/` models this design and throws extreme worlds at it before anything is built: a seeded, deterministic discrete-event simulator (`core.ts`), the account's object as §2–§3 specify it (`server.ts`), devices with serial workers, the limiter, the 100 s deadline, crashes, sleep, travel, version skew, promotion while a task waits, and the share client of §1.3 and §2 (`device.ts`), and the worlds (`scenarios.ts`). Each world runs with and without sharing on the same seeds; the model's latency, failures and answers come from per-(device, mail, attempt, call) streams, so the two runs draw the same model behaviour and "saved" is paired per seed. Rule sets change one thing at a time: draft 3 as written, each fix alone, and draft 5's. `pairing.ts` runs §4.3 against a hostile relay with symbolic CPace in which a right guess really wins; `acts.ts` runs Part 2's clocks on the event loop. Run: `node scripts/share-sim/run.ts [world…] [--seeds N] [--variant …]`, `node scripts/share-sim/pairing.ts`, `node scripts/share-sim/acts.ts`; the last full output is `RESULTS.txt`.
 
-**Invariants checked on every run** (none broke in 24 worlds × 2 rule sets × 5 seeds): a device never uses an answer made for another request (S1); no rejected, cut-off or downgraded answer is stored (S2); nothing claimed before a Clear AI data is stored after it (S3); sharing never takes longer than its cap (S7); a person-waiting task never waits (S9); waiter counts stay sane (S11); nothing outlives 35 days, even on a quiet account (S12); every device that's up ends with its queues drained (liveness).
+**Invariants checked on every run** (none broke in 24 worlds × 5 rule sets × 5 seeds): a device never uses an answer made for another request (S1); no rejected, cut-off or downgraded answer is stored (S2); nothing claimed before a Clear AI data is stored after it (S3, by the server's grant time); sharing never takes longer than its cap (S7, exactly); a task stops sharing within a second of a person starting to watch it, whenever that happens (S9); waiter counts stay sane (S11); no stored or held row outlives its expiry, quiet accounts included (S12); every device that's up ends with its queues drained (liveness); every pair of results compared has both answers recorded (M1).
 
-**The worlds and what sharing saved of the pair's model calls** (draft 3 → this draft; 5 seeds):
+**Model calls saved (paired, ± across seeds), divergence (pairs of devices that applied different answers), and the time from a mail arriving to its result (p50 / p95, shared vs. unshared)**, draft 3 → draft 5, 5 seeds:
 
-| World | Saved | Notes |
-|---|---|---|
-| twins (two Macs, ordinary days) | 48% → 50% | the ceiling for two devices is 50% |
-| burst (500-mail blast, 200 tied imports) | 48% → 50% | |
-| sleeper (nightly, and three days asleep) | 42% → 43% | summaries miss after a long sleep: a different snapshot |
-| newcomer (third device, its account check) | 53% → 55% | backfill hits 88% → 99% |
-| dense-newcomer (busy conversations) | 51% → 55% | backfill hits 53% → 95%: mail order and stable ties |
-| out-of-order delivery (up to 10 min late) | 48% → 49% | |
-| flaky (10% loss, outages, deploys every 30 min) | 18% → 33% | slowest 5% of tasks 34 s → 41 s (unshared 13 s) |
-| slow model (20 s median, 10% at 90 s) | 34% → 50% | divergence 16% → 0%: waiting while the holder lives |
-| crashy holder (crashes mid-call every 2 h) | 48% → 49% | |
-| Clear AI data during bursts | 47% → 50% | S3 holds |
-| Pro lapsing 3 of 10 days | 34% → 34% | refused calls run unshared, nothing fails |
-| lost laptop (removed, new epoch, re-pair) | 46% → 48% | the removed device runs on unshared |
-| evil server (swaps, garbage, old epochs, 5% each) | 32% → 34% | S1 holds: every bad answer fails to open |
-| server answering "held" to everything | 0% | slowest 5%: 44 s in draft 3, 38 s with the breaker |
-| clock chaos (travel, a day of skew, versions apart) | 12% | expected misses; accepted |
-| eight devices | 83% → 86% | ceiling 87.5%; at most 14 waiters |
-| promoted (half the summaries watched) | 38% → 39% | watched tasks never wait |
-| sharing off on one device | 0% | |
-| defer instead of wait | 46% → 36% | worse than waiting: rejected |
-| Cloudflare down for a day | 43% → 44% | |
-| firehose (12,000 mails a day) | 45% → 48% | |
-| chaos (all of it at once) | 36% → 44% | |
-| idle 50 days after | 48% → 50% | the alarm empties it |
+| World | Saved | Diverged | p95 from mail to result | Note |
+|---|---|---|---|---|
+| twins (two Macs, ordinary days) | 48% → 50% | 4% → 0% | 14 s (unshared 16 s) | ceiling 50% |
+| dense (busy conversations, many open items) | 47% → 50% | 5% → 0% | 15 s | |
+| burst (500-mail blast, 200 tied imports) | 48% → 50% | 4% → 0% | 22 min (unshared 44 min) | sharing halves the backlog |
+| sleeper (nightly, and three days asleep) | 42% → 44% | 13% → 10% | 80 s (unshared 16 min) | summaries after a long sleep see another snapshot |
+| newcomer (third device, its account check) | 53% → 55% | 9% → 4% | | backfill hits 88% → 99% |
+| dense-newcomer | 51% → 55% | 15% → 5% | | backfill hits 52% → 94%: mail order in a conversation |
+| out-of-order delivery (up to 10 min late) | 48% → 49% | 5% → 1% | 14 s | |
+| flaky (10% loss, outages, a deploy every 30 min) | 18% → 34% | 65% → 33% | 45 s (unshared 16 s) | resending lost claims and puts is most of it; the slowest tasks are slower than unshared |
+| slow model (20 s median, 10% at 90 s) | 34% → 50% | 32% → 0% | 97 s (98 s) | waiting while the holder lives |
+| crashy holder (crashes mid-call every 2 h) | 48% → 50% | 3% → 0% | 14 s | |
+| Clear AI data during bursts | 47% → 48% | 6% → 4% | | S3 holds |
+| Pro lapsing 3 of 10 days | 34% → 35% | | 14 s | refused calls run unshared, nothing fails |
+| lost laptop (removed, new epoch, re-pair) | 46% → 48% | | 14 s | the removed device runs on unshared |
+| evil server (swaps, garbage, old epochs, 5% each) | 33% → 34% | | 14 s | S1 holds: every bad answer fails to open |
+| server answering "held" to everything | 0% | | p50 35 s → 5 s, p95 63 s → 66 s (unshared 17 s) | the breaker |
+| clock chaos (travel, a day of skew, versions apart) | 12% | | 17 s | expected misses; accepted |
+| eight devices | 84% → 86% | 7% → 4% | 18 s (unshared 78 s) | ceiling 87.5% |
+| promoted (watched while waiting) | 48% → 49% | 5% → 1% | 14 s | watched tasks stop sharing at once |
+| sharing off on one device | 0% | | | |
+| Cloudflare down for a day | 43% → 45% | 14% → 10% | 14 s | |
+| firehose (12,000 mails a day, limiter saturated) | 45% → 37% | 10% → 17% | p50 27 min → 1 min, p95 3.4 h → 57 min (unshared 4 h, 10 h) | stepping aside: the devices split the backlog |
+| chaos (all of it at once) | 36% → 45% | 64% → 53% | | |
+| idle 50 days after | 48% → 50% | | | the alarm empties it |
 
-**What it found, and this draft's answer:** the fixed 30 s wait (slow models, lost puts), lost claim answers (flaky links), arrival order and newest-first checks (dense backfill), a breaker that barely helped, O saying "Added" without a receipt, the join race, and server-side clamping of act times. Each is in §2.2, §6, §4.3 or §5.
+**Each fix alone** (`--variant wait,retry,order`): waiting while the holder lives is the slow-model and consistency fix (34% → 49% there; divergence to about 0% in ordinary worlds); resending lost claims and puts is the flaky-network fix (18% → 31%); mail order within a conversation is the backfill fix (52% → 94% hits in the dense world). **Tried and rejected** (still runnable): summaries settled 60 s after a conversation's last arrival (a minute later every time, no gain, and 48% → 41% when people watch), mail order across the whole queue (new mail waits behind a backlog), claiming only after the limiter admits (no gain), an adaptive wait at the job's p90 latency (fixes the firehose but loses 2–14 points of savings elsewhere), and deferring every held task without mail order (46% → 36%).
 
-**What it doesn't prove:** the cryptography (symbolic: the outside review and the draft's test vectors do that), the real jobs' requests (two simplified jobs, a request built from per-device state: Stage 0 measures the real ones), real model and network distributions, or the Durable Object runtime (Miniflare tests and the staging round trip do).
+**Pairing** (`pairing.ts`, 20,000 runs per attack): an honest relay always succeeds; a mistyped code, a man in the middle with a guessed code, a swapped install, a changed nonce, a replay of a real earlier session, a planted key and a forged confirmation all fail with N holding no wrong key and the relay holding no `R`; a dropped receipt leaves N with the key and O saying it didn't finish (safe; the user tries again). A forced right guess does recover `R`, and over 20,000 pairings the relay won 10.1% with 10 codes and 1.1% with 100: one guess a code, as CPace promises (10⁻⁶ with real codes). A stranger joining every code first locks the real device out however many joiners a code allows, hence one joiner and "Sign out all other devices" (§4.3).
+
+**Part 2's clocks** (`acts.ts`, 20 seeds: one device a day ahead, a new one a day behind acting offline before it ever reaches the server, three offline at once, independent push and pull delays, judged by the winning act's id): raw device clocks put 16.5% of items on something other than the person's last decision; the server-corrected clock 14.5% (the new device); restamping acts made before calibration, 0%; server-side clamping split devices on 27% of items; a server serving stale records left 0.5% disagreeing until the next pull.
+
+**Server cost** at the rates of §9, from every request, the object's busy time (the union of held waits, not their sum) and rows written, over the days with mail: about 5 cents a month for two Macs, 7 with a daily burst, 8 for eight devices, 21 with a slow model, $4 for the firehose (against roughly $100 a month of model calls its second device saves).
+
+**What it doesn't prove:** the cryptography (symbolic: the outside review and the draft's test vectors do that); the real jobs' requests (two simplified jobs whose requests are built from per-device state: Stage 0 measures the real ones, and the real summary worker fits a bounded prompt and guards its write, which can move identity either way); real model and network distributions; the Durable Object runtime (Miniflare tests and the staging round trip). The simulator itself was audited by Codex Astra (below), and two of its own mistakes were found before that.
 
 ## Out of scope
 
@@ -396,6 +403,21 @@ Both read draft 1 against the code, read-only (Fable 14 findings, Astra 12). Eve
 12. **Unframed concatenation** (Fable 12): every hashed or authenticated input is length-prefixed (§1.2, §4.2, §4.3).
 13. **A hit bypassed the limiter's last check and revocation** (Fable 13; Astra 3): `mayApply()` runs `beforeAhead` and honours revocation before a hit is used; a local daily guard (§8).
 14. **Cost corrections** (Fable 14; Astra 12): object time ~5,800 GB-s, Worker requests and D1 session reads counted, included amounts are per Cloudflare account; about 10 cents a heavy account (§9).
+
+## Revisions after the simulator audit (draft 4 → draft 5)
+
+Codex Astra audited `scripts/share-sim` read-only (10 findings, all accepted). Fixing the simulator changed several of draft 4's numbers and two of its rules.
+
+1. **Summary divergence was never measured** (the answer and the task were recorded under different keys): the slow-model world's draft 3 divergence is 32%, not 16%; a missing answer now fails the run (M1).
+2. **The pairing attacker couldn't win even with the right code:** rebuilt so a right guess recovers `R` (and does: 10.1% with 10 codes), with a replay of a real earlier session, a dropped receipt and joiners racing; the 4-joiner slots were shown to help nothing: one joiner a code (§4.3).
+3. **A lapsed lease could still put or renew, and release didn't check membership:** the server now refuses both, as §2.1 always said (wording made explicit).
+4. **Promotion only happened before a task started:** now it can land during a wait or a limiter wait, a watched request skips the minute slot, the breaker resets only on an answer that opens, and S7 checks the exact cap.
+5. **Shared and unshared runs drew different model behaviour, and variants changed several rules at once:** per-(device, mail, attempt, call) streams; one rule at a time; savings paired per seed with their spread.
+6. **Server bounds:** the claim limit is per account; past 64 MB the oldest answers go first (§3.3 says so now); any row arms the alarm, so a claim-only account is emptied too; S12 covers held rows.
+7. **The clock simulation favoured zero errors:** rebuilt on the event loop with independent delays, overlapping offline edits, acts before calibration, judged by act id. It found that a new device acting offline before its first contact gets 14.5% wrong even with the corrected clock: such acts are now restamped when the offset is learned (§5).
+8. **Metrics:** identity and divergence over pairs of devices; backfill tagged when queued; time measured from when work is queued (which showed settled summaries cost a minute, and that waiting alone hurts a saturated device); percentiles pooled across seeds.
+9. **Cost:** the object's billed time is the union of overlapping waits; extrapolated over the days with mail.
+10. **Rules changed by the corrected numbers:** settled summaries dropped (§6); mail order is within a conversation, not the whole queue (§6); **a held task steps aside while other conversations' mail is due**, and waits while the holder lives otherwise (§2.2): in the firehose, waiting alone took the median time from mail to result from 23 to 67 minutes, stepping aside brings it to 1. The claim that waiting for a live holder is never slower is withdrawn: a holder that drew a slow call can finish after a fresh call would have.
 
 ## Revisions after the simulation (draft 3 → draft 4)
 

@@ -1,5 +1,5 @@
 // A device: its mail, its per-device state, its serial AI workers, and plan 320's share client (§1.3, §2.2, §2.3).
-import { DAY, MIN, race, SEC, type Sim, type Window, within, h } from "./core.ts";
+import { DAY, Latch, MIN, race, SEC, type Sim, type Window, within, h } from "./core.ts";
 import type { AccountShare, ClaimRes, LookupRes, Net, PutRes, Sealed, WaitRes } from "./server.ts";
 
 export const SHARE_BUDGET_MS = 30 * SEC;
@@ -67,8 +67,9 @@ export interface WorldKnobs {
   contentOrder: boolean;
   /** the order an account check reads its window in */
   backfillOrder: "newestFirst" | "oldestFirst";
-  /** what a held claim does: wait (the plan), or defer the task to the back of the queue */
-  onHeld: "wait" | "defer";
+  /** what a held claim does: wait (the plan), defer the task to the back of the queue, or defer only while other
+   *  conversations' mail is due (and wait otherwise), at most 3 times a task */
+  onHeld: "wait" | "defer" | "deferIfBusy";
   /** draft 3: give up after SHARE_BUDGET_MS. Proposed: keep waiting while the holder's lease is alive, up to this cap */
   waitWhileAliveMs?: number;
   /** a circuit breaker: after this many fruitless waits in a row, stop waiting (10 min, doubling to 4 h) */
@@ -77,12 +78,16 @@ export interface WorldKnobs {
   putRetries?: number;
   /** retry a claim whose answer was lost this many times before running unshared */
   claimRetries?: number;
+  /** wait for a live holder only about as long as this job's calls usually take: its recent p90, within [10 s, cap] */
+  adaptiveWait?: boolean;
+  /** look up first; claim only once the limiter lets the call go, so "held" means a call is under way, not queued */
+  claimAfterLimiter?: boolean;
   /** the breaker's longest pause */
   breakerMaxMs?: number;
   /** how late, at most, this world's delivery can be (out-of-order arrival) */
   reorderMs?: number;
-  /** process a worker's marks oldest mail first (by date, then stable id), not in arrival order */
-  canonicalOrder?: boolean;
+  /** "global": oldest mail first across the queue; "thread": arrival order, but never a conversation's later mail before its earlier */
+  canonicalOrder?: boolean | "thread";
   /** wait this long after a thread's last arrival before summarizing it */
   summarySettleMs?: number;
 }
@@ -98,6 +103,7 @@ export interface TaskRecord {
   modelCalls: number;
   waited: boolean;
   promoted: boolean;
+  backfill: boolean;
   cause?: string;
 }
 
@@ -113,9 +119,14 @@ export class Ledger {
 interface Mark {
   job: Job;
   mail: Mail;
-  promoted: boolean;
   attempts: number;
   due: number;
+  queuedAt: number;
+  backfill: boolean;
+  /** a person opened the conversation (plan 300 promotion) at this time; resolves `promote` */
+  promotedAt?: number;
+  promote: Latch<"promoted">;
+  defers: number;
 }
 
 export class Device {
@@ -133,6 +144,10 @@ export class Device {
   private current: Record<Job, Mark | null> = { dated: null, summary: null };
   private minute: number[] = [];
   private fruitless = 0;
+  /** recent model latencies per job, for the adaptive wait */
+  private recent: Record<Job, number[]> = { dated: [], summary: [] };
+  /** a limiter slot taken before claiming, for the first model call to use */
+  private slotTaken = false;
   private breakerMs = 10 * MIN;
   private breakerUntil = 0;
   removed = false;
@@ -204,11 +219,11 @@ export class Device {
     const tie = (a: Mail, b: Mail) => (this.knobs.stableTies ? (a.id < b.id ? 1 : -1) : this.localIds.get(b.id)! - this.localIds.get(a.id)!);
     const picked = [...window].sort((a, b) => b.at - a.at || tie(a, b)).slice(0, limit);
     const order = this.knobs.backfillOrder === "newestFirst" ? picked : picked.reverse();
-    for (const m of order) this.enqueue("dated", m);
-    for (const m of [...summaryWindow].sort((a, b) => a.at - b.at)) this.enqueue("summary", m);
+    for (const m of order) this.enqueue("dated", m, true);
+    for (const m of [...summaryWindow].sort((a, b) => a.at - b.at)) this.enqueue("summary", m, true);
   }
 
-  enqueue(job: Job, mail: Mail): void {
+  enqueue(job: Job, mail: Mail, backfill = false): void {
     const settle = job === "summary" ? (this.knobs.summarySettleMs ?? 0) : 0;
     if (job === "summary") {
       // one pending summary per thread (ai_summaries holds one row per thread); a newer mail moves it
@@ -222,7 +237,15 @@ export class Device {
         return;
       }
     }
-    const mark = { job, mail, promoted: job === "summary" && this.sim.rng.chance(this.cfg.promoteRate ?? 0), attempts: 0, due: this.sim.now + settle };
+    const mark: Mark = { job, mail, attempts: 0, due: this.sim.now + settle, queuedAt: this.sim.now, backfill, promote: new Latch(), defers: 0 };
+    // a person opens the conversation at some moment while it's queued or running (audit, finding 4)
+    const pr = this.sim.stream("promote", this.name, mail.id);
+    if (job === "summary" && pr.chance(this.cfg.promoteRate ?? 0)) {
+      this.sim.after(pr.int(90 * SEC), () => {
+        mark.promotedAt = this.sim.now;
+        mark.promote.resolve("promoted");
+      });
+    }
     this.queues[job].push(mark);
     this.schedule(job, mark.due);
   }
@@ -247,9 +270,28 @@ export class Device {
     });
   }
 
+  /** another conversation's mail is due on this worker */
+  private otherDue(mark: Mark): boolean {
+    return this.queues[mark.job].some((m) => m !== mark && m.due <= this.sim.now && m.mail.thread !== mark.mail.thread);
+  }
+
   /** the next mark to run: arrival order (today), or oldest mail first (canonical), among those due */
   private next(job: Job): number {
     const q = this.queues[job];
+    if (this.knobs.canonicalOrder === "thread") {
+      // the first due mark in arrival order, then the earliest due mail of its conversation
+      const first = q.findIndex((m) => m.due <= this.sim.now);
+      if (first < 0) return -1;
+      const thread = q[first]!.mail.thread;
+      let best = first;
+      for (let i = first + 1; i < q.length; i++) {
+        const m = q[i]!;
+        if (m.due > this.sim.now || m.mail.thread !== thread) continue;
+        const b = q[best]!;
+        if (m.mail.at < b.mail.at || (m.mail.at === b.mail.at && m.mail.id < b.mail.id)) best = i;
+      }
+      return best;
+    }
     let best = -1;
     for (let i = 0; i < q.length; i++) {
       const m = q[i]!;
@@ -308,8 +350,13 @@ export class Device {
     return h("summary", v, this.today(), mail.thread, ...ids.map((m) => m.id), `since:${floor}`);
   }
 
+  /** the one key a (job, mail) is recorded under, for the answer and the task record alike (audit, finding 1) */
+  private recKey(job: Job, mail: Mail): string {
+    return job === "summary" ? `${mail.thread}@${mail.id}` : mail.id;
+  }
+
   private apply(job: Job, mail: Mail, answer: string): void {
-    this.ledger.applied.get(this.name)!.set(`${job}|${mail.id}`, answer);
+    this.ledger.applied.get(this.name)!.set(`${job}|${this.recKey(job, mail)}`, answer);
     if (job === "dated") {
       const items = this.open.get(mail.thread) ?? [];
       const r = parseInt(answer.slice(0, 7), 36) / 36 ** 7;
@@ -326,28 +373,47 @@ export class Device {
   // ---------------------------------------------------------------- one task
 
   private async task(mark: Mark): Promise<"done" | "retry" | "defer"> {
-    const { job, promoted } = mark;
+    const { job } = mark;
+    const promoted = mark.promotedAt !== undefined;
     // a summary is of the thread's newest mail by the time it runs
     const mail = mark.mail;
     const t0 = this.sim.now;
     const req = this.request(job, mail);
-    const rec: TaskRecord = { device: this.name, job, mail: job === "summary" ? `${mail.thread}@${mail.id}` : mail.id, req, result: "model", shareMs: 0, totalMs: 0, modelCalls: 0, waited: false, promoted };
+    const rec: TaskRecord = { device: this.name, job, mail: this.recKey(job, mail), req, result: "model", shareMs: 0, totalMs: 0, modelCalls: 0, waited: false, promoted, backfill: mark.backfill };
     const life = this.lifetime;
 
     let granted: { key: string; lease: string; gen: number; at: number } | null = null;
     if (this.sharing()) {
       const key = h("call", this.epochKey!.id, req); // HMAC(K_index, request)
-      const got = await this.obtain(key, promoted, rec);
+      let got: Awaited<ReturnType<Device["obtain"]>>;
+      if (this.knobs.claimAfterLimiter && mark.promotedAt === undefined) {
+        // a lookup first: a hit takes no limiter slot
+        const look = await race(this.sim, this.net.call(() => this.online(), () => this.server.lookup(this.name, key), LOOKUP_MS), LOOKUP_MS, "timeout" as const);
+        if (typeof look === "object" && look.kind === "hit") got = look;
+        else {
+          await this.limiter(false);
+          this.slotTaken = true;
+          got = await this.obtain(key, mark, rec);
+        }
+      } else got = await this.obtain(key, mark, rec);
       rec.shareMs = this.sim.now - t0;
       const cap = this.knobs.waitWhileAliveMs ?? SHARE_BUDGET_MS;
-      if (rec.shareMs > cap + 12 * SEC) this.ledger.violations.push(`S7 sharing took ${rec.shareMs} ms on ${this.name}`);
+      if (rec.shareMs > cap + 100) this.ledger.violations.push(`S7 sharing took ${rec.shareMs} ms on ${this.name}`);
       if (this.lifetime !== life) return "retry";
-      if (promoted && rec.waited) this.ledger.violations.push(`S9 a promoted task waited on ${this.name}`);
+      // a watched task stops sharing within a second of being watched (lookup budget), whenever that happened
+      if (mark.promotedAt !== undefined && this.sim.now - Math.max(mark.promotedAt, t0) > LOOKUP_MS + 100) this.ledger.violations.push(`S9 a promoted task kept waiting on ${this.name}`);
       if (got.kind === "hit") {
         const opened = this.openSealed(got.ct, key);
+        if (opened && this.slotTaken) {
+          this.slotTaken = false;
+          this.minute.pop(); // the slot goes back: no call was made
+        }
         if (opened) {
+          // the breaker resets only on an answer that opens (audit, finding 4)
+          this.fruitless = 0;
+          this.breakerMs = 10 * MIN;
           if (opened.req !== req) this.ledger.violations.push(`S1 ${this.name} used an answer made for another request`);
-          if (this.sim.rng.chance(this.cfg.mayApplyFail ?? 0)) {
+          if (this.sim.stream("mayApply", this.name, req).chance(this.cfg.mayApplyFail ?? 0)) {
             rec.result = "skipped";
           } else {
             this.apply(job, mail, opened.text);
@@ -410,7 +476,9 @@ export class Device {
   }
 
   private finish(rec: TaskRecord, t0: number): "done" {
-    rec.totalMs = this.sim.now - t0;
+    void t0;
+    // from when the work was queued (settle and queue included: audit, finding 9)
+    rec.totalMs = this.sim.now - (this.current[rec.job]?.queuedAt ?? t0);
     this.ledger.tasks.push(rec);
     return "done";
   }
@@ -426,41 +494,47 @@ export class Device {
 
   // ---------------------------------------------------------------- the share client
 
-  private async obtain(key: string, promoted: boolean, rec: TaskRecord): Promise<{ kind: "hit"; ct: Sealed } | { kind: "granted"; lease: string; gen: number; at: number } | { kind: "unshared" } | { kind: "defer" }> {
+  private async obtain(key: string, mark: Mark, rec: TaskRecord): Promise<{ kind: "hit"; ct: Sealed } | { kind: "granted"; lease: string; gen: number; at: number } | { kind: "unshared" } | { kind: "defer" }> {
     const start = this.sim.now;
-    const cap = this.knobs.waitWhileAliveMs ?? SHARE_BUDGET_MS;
+    let cap = this.knobs.waitWhileAliveMs ?? SHARE_BUDGET_MS;
+    if (this.knobs.adaptiveWait) {
+      const xs = [...this.recent[mark.job]].sort((a, b) => a - b);
+      const p90 = xs.length >= 20 ? xs[Math.floor(0.9 * xs.length)]! : cap;
+      cap = Math.max(10 * SEC, Math.min(cap, p90));
+    }
     const left = () => cap - (this.sim.now - start);
-    const call = <T>(fn: () => T | Promise<T>, ms: number) => race(this.sim, this.net.call(() => this.online(), fn, ms), Math.max(0, Math.min(ms, left())), "timeout" as const);
-    if (promoted) {
-      const r = (await call<LookupRes>(() => this.server.lookup(this.name, key), LOOKUP_MS)) as LookupRes | "timeout" | "error";
+    // every request also ends the moment a person starts watching the task
+    const call = <T>(fn: () => T | Promise<T>, ms: number) =>
+      race(this.sim, Promise.race([this.net.call(() => this.online(), fn, ms), mark.promote.promise]), Math.max(0, Math.min(ms, left())), "timeout" as const);
+    if (mark.promotedAt !== undefined) {
+      // already watched: a lookup alone, not cut short by the promotion that already happened
+      const r = (await race(this.sim, this.net.call(() => this.online(), () => this.server.lookup(this.name, key), LOOKUP_MS), LOOKUP_MS, "timeout" as const)) as LookupRes | "timeout" | "error";
       return typeof r === "object" && r.kind === "hit" ? r : { kind: "unshared" };
     }
     const mayWait = this.sim.now >= this.breakerUntil;
     let waitedAny = false;
     let claimTries = 1 + (this.knobs.claimRetries ?? 0);
     while (left() > 0) {
-      const r = (await call<ClaimRes>(() => this.server.claim(this.name, key), REQUEST_MS)) as ClaimRes | "timeout" | "error";
+      const r = (await call<ClaimRes>(() => this.server.claim(this.name, key), REQUEST_MS)) as ClaimRes | "timeout" | "error" | "promoted";
+      if (r === "promoted") return { kind: "unshared" };
       if (r === "timeout" && --claimTries > 0) continue;
       if (typeof r !== "object" || r.kind === "refused") return { kind: "unshared" };
-      if (r.kind === "hit") {
-        this.fruitless = 0;
-        this.breakerMs = 10 * MIN;
-        return r;
-      }
+      if (r.kind === "hit") return r;
       if (r.kind === "granted") return r;
       // held
       if (!mayWait) return { kind: "unshared" };
       if (this.knobs.onHeld === "defer" && !waitedAny) return { kind: "defer" };
-      let w: WaitRes | "timeout" | "error" = { kind: "held" };
+      if (this.knobs.onHeld === "deferIfBusy" && !waitedAny && mark.defers < 3 && this.otherDue(mark)) {
+        mark.defers++;
+        return { kind: "defer" };
+      }
+      let w: WaitRes | "timeout" | "error" | "promoted" = { kind: "held" };
       while (left() > 0 && typeof w === "object" && w.kind === "held") {
         rec.waited = waitedAny = true;
-        w = (await call<WaitRes>(() => this.server.wait(this.name, key), 12 * SEC)) as WaitRes | "timeout" | "error";
+        w = (await call<WaitRes>(() => this.server.wait(this.name, key), 12 * SEC)) as WaitRes | "timeout" | "error" | "promoted";
       }
-      if (typeof w === "object" && w.kind === "hit") {
-        this.fruitless = 0;
-        this.breakerMs = 10 * MIN;
-        return w;
-      }
+      if (w === "promoted") return { kind: "unshared" };
+      if (typeof w === "object" && w.kind === "hit") return w;
       if (typeof w === "object" && w.kind === "refused" && w.why !== "error") return { kind: "unshared" };
       // free, a dropped wait (eviction), or a timeout: claim again while the budget lasts
     }
@@ -474,7 +548,8 @@ export class Device {
 
   // ---------------------------------------------------------------- the model (behind the limiter)
 
-  private async limiter(): Promise<void> {
+  private async limiter(promoted: boolean): Promise<void> {
+    if (promoted) return;
     for (;;) {
       const now = this.sim.now;
       while (this.minute.length && now - this.minute[0]! >= MIN) this.minute.shift();
@@ -487,28 +562,35 @@ export class Device {
   }
 
   private async callModel(req: string, rec: TaskRecord): Promise<{ ok: true; text: string; valid: boolean } | { ok: false; cause: string }> {
-    await this.limiter();
+    // the first call may already hold the slot it took before claiming
+    if (this.slotTaken) this.slotTaken = false;
+    else await this.limiter(this.current[rec.job]?.promotedAt !== undefined);
     if (!this.online()) return { ok: false, cause: "offline" };
     rec.modelCalls++;
     this.ledger.modelCallsByReq.set(req, (this.ledger.modelCallsByReq.get(req) ?? 0) + 1);
     const m = this.model;
-    const rng = this.sim.rng;
+    // its own stream: the same device, mail, attempt and call draw the same latency, failure and answer with sharing on or off
+    const rng = this.sim.stream("model", this.name, req, this.current[rec.job]?.attempts ?? 0, rec.modelCalls);
     const ms = rng.chance(m.tailRate) ? m.tailMs * (0.8 + 0.4 * rng.next()) : rng.lognormal(m.medianMs, m.sigma);
     await this.sim.sleep(ms);
+    const r = this.recent[rec.job];
+    r.push(ms);
+    if (r.length > 200) r.shift();
     if (!this.online()) return { ok: false, cause: "offline" };
     if (rng.chance(m.failRate)) return { ok: false, cause: "provider" };
-    return { ok: true, text: h(req, rng.next()), valid: !rng.chance(m.invalidRate) };
+    return { ok: true, text: h(req, this.name, rng.next()), valid: !rng.chance(m.invalidRate) };
   }
 
   private async runStructured(req: string, rec: TaskRecord): Promise<{ ok: true; text: string; downgraded: boolean } | { ok: false; cause: string }> {
-    const downgraded = this.sim.rng.chance(this.model.downgradeRate);
+    const pick = this.sim.stream("ladder", this.name, req, this.current[rec.job]?.attempts ?? 0);
+    const downgraded = pick.chance(this.model.downgradeRate);
     const first = await this.callModel(req, rec);
     if (!first.ok) return first;
     if (first.valid) return { ok: true, text: first.text, downgraded };
     // a repair: a new request with the error; the accepted text is the repair's
     const repair = await this.callModel(h(req, "repair"), rec);
     if (!repair.ok) return repair;
-    if (this.sim.rng.chance(this.model.repairFailRate)) return { ok: false, cause: "invalid_output" };
+    if (pick.chance(this.model.repairFailRate)) return { ok: false, cause: "invalid_output" };
     return { ok: true, text: repair.text, downgraded };
   }
 
