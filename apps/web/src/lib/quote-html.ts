@@ -2,10 +2,9 @@
  * Quoted history in HTML mail, for what leaves it out: printing and copying a
  * conversation as text, and the reader, which folds it (`quote.ts` is the plain-text half).
  */
+import { FORWARDED } from "@terno/core";
 import { ATTRIBUTION } from "~/lib/quote";
 
-/** The line above a forward in Apple Mail, outside the quote it introduces. */
-const FORWARDED = /^(begin forwarded message|inicio del mensaje reenviado|mensaje reenviado)\b.*:?$/i;
 const says = (n: Node) => (n.nodeType === 3 ? Boolean(n.nodeValue!.trim()) : (n as Element).tagName === "IMG");
 /** Where history is quoted; the containers hold their own attribution, a plain blockquote needs one above it. */
 const QUOTES = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], blockquote";

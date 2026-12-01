@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
 import PostalMime from "postal-mime";
 import { parseRaw } from "./mime";
-import { withoutQuotes } from "@terno/core";
-import { htmlToText } from "./visible-mail-text";
+import { iterateBodyTokens, withoutQuotes } from "@terno/core";
+import { htmlToText, messageText, plainTokens } from "./visible-mail-text";
 import { visiblePolicyCases, visibleReviewCases } from "./test/visible-review-cases";
 import { visibleSource } from "./test/visible-store";
 
@@ -95,6 +95,27 @@ it("in lines, whitespace alone never makes a quoted line the sender's, so the re
   const lines = await htmlToText('<div>On Friday, Ana wrote:</div><span>&emsp;</span><blockquote style="display:inline">What day?</blockquote><div>Meet Thursday 3 December</div>', { lines: true });
   expect(lines).toBe("On Friday, Ana wrote:\n> What day?\nMeet Thursday 3 December");
   expect(withoutQuotes(lines)).toBe("Meet Thursday 3 December");
+});
+
+it("in lines, a <pre>'s line breaks are lines, so a reply written under a quote in it survives (plan 322)", async () => {
+  const text = await messageText("> Old date?\nConfirmed for Friday", "<pre>&gt; Old date?\nConfirmed for Friday at ten AM</pre>");
+  expect(text).toBe("> Old date?\nConfirmed for Friday at ten AM");
+  expect(withoutQuotes(text!)).toBe("Confirmed for Friday at ten AM");
+});
+
+it("in lines, the quote under a forward's introduction is the forward itself, as the reader keeps it (plan 322)", async () => {
+  const html = '<div>Begin forwarded message:</div><blockquote type="cite"><p>Booking confirmed</p><p>Thursday 3 December</p></blockquote>';
+  const text = await messageText("Begin forwarded message:\nBooking confirmed", html);
+  expect(text).toBe("Begin forwarded message:\nBooking confirmed\nThursday 3 December");
+  expect(withoutQuotes(text!)).toBe(text);
+  expect(await htmlToText(`<p>See below</p>${html}<blockquote>Reply history</blockquote>`, { lines: true })).toBe("See below\nBegin forwarded message:\nBooking confirmed\nThursday 3 December\nReply history");
+  expect(await htmlToText('<p>Ana wrote:</p><blockquote>Old</blockquote>', { lines: true })).toBe("Ana wrote:\n> Old");
+});
+
+it("the plain part's words, a segment at a time, are exactly the words folded whole (plan 322)", () => {
+  const text = "  Café crème e\u0301te\u0301 \ud83d\ude00 São\tPaulo\r\nsupercalifragilisticexpialidocious 42 x  ";
+  const whole = [...iterateBodyTokens(text)];
+  for (const size of [1, 2, 3, 5, 8, 13, 64]) expect([...plainTokens(text, size)], `segments of ${size}`).toEqual(whole);
 });
 
 it("in lines, a line holding any unquoted text is the sender's, so a quote inside an inline box can't swallow it (plan 322)", async () => {

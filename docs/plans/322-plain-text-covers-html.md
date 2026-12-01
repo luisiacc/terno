@@ -135,3 +135,22 @@ Five findings; four fixed, each with a test.
    reverted, and `incoming-exact-body.int.test.ts` gains a booking through the Gmail provider and the incoming
    worker: the stored text has the date in lines, the HTML is untouched, a body filter on the date stars it and a
    search for it finds it.
+
+## Revisions after the Astra review
+
+GPT-6.2 Astra (high effort, read-only) reviewed the three landed commits: four findings, all fixed, each test failing
+without its fix. It found no change to the flat output and no break in cross-line phrase matching in SQLite or
+IndexedDB.
+
+1. **The plain part was folded whole before the comparison could stop** (P2): `iterateBodyTokens` folds its whole
+   argument first, so a 5-million-unit plain part settled by its first words cost ~100 ms and ~87 MiB. `plainTokens`
+   folds 64 Ki units at a time, cut at ASCII whitespace (no word, fold or recomposition crosses it), and the choice
+   stops reading once it's settled. A unit test holds it to the same words as folding whole, at segment sizes down to
+   1; the perf gate holds the settled case under 25 ms (91 ms before).
+2. **A `<pre>` reply lost its answer** (P2): `<pre>&gt; Old date?\nConfirmed…</pre>` became one `> …` line, and
+   `withoutQuotes` dropped it all. Text inside `<pre>` keeps its line breaks as lines.
+3. **An Apple Mail forward lost what it forwarded** (P2): under "Begin forwarded message:", the `blockquote` it
+   introduces is the forward, and the reader keeps it as such (`quote-html.ts`). Its lines are no longer marked `> `,
+   the way a plain part's forward stays (`withoutQuotes`: "a forward stays"). The introduction's wording
+   (`FORWARDED`) moved to `@terno/core`, shared by the reader and the text.
+4. **The worker test left its `fetch` spy installed** (P3): restored in its `finally`.

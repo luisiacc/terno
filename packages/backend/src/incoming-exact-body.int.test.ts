@@ -136,5 +136,5 @@ it("a booking whose plain part has no date is stored, searched and filtered by t
     const search = await backend.store.threads.searchText({ query: '"3 December"', limit: 10, now: 1 });
     expect(search.items.map((thread) => thread.id)).toEqual([messages[0]!.threadId]);
     expect(fixture.unexpected).toEqual([]);
-  } finally { try { await backend.stop(); } finally { rmSync(dir, { recursive: true, force: true }); } }
+  } finally { try { await backend.stop(); } finally { fixture.transport.mockRestore(); rmSync(dir, { recursive: true, force: true }); } }
 });

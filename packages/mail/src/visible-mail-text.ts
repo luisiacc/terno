@@ -5,7 +5,7 @@ import { Lexer } from "css-tree/lexer";
 import { tokenize, tokenTypes } from "css-tree/tokenizer";
 import { ident } from "css-tree/utils";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
-import { iterateBodyTokens } from "@terno/core";
+import { FORWARDED, iterateBodyTokens } from "@terno/core";
 
 // Public DOMPurify3.4.17 reader policy, audited in Chromium; unknown HTML tags unwrap.
 const RETAINED = new Set("a abbr acronym address area article aside audio b bdi bdo big blink blockquote br button canvas caption center cite code col colgroup content data datalist dd del details dfn dialog dir div dl dt em fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 header hgroup hr i image img input ins kbd label legend li main map mark marquee menu menuitem meter nav nobr ol optgroup option output p picture pre progress q rp rt ruby s samp search section select shadow slot small source spacer span strike strong sub summary sup table tbody td textarea tfoot th thead time title tr track tt u ul var video wbr".split(" "));
@@ -135,11 +135,12 @@ function relevantAttributes(attributes: Html.Element["attrs"]): Map<string, stri
   return retained;
 }
 
-// plan 322: `line`, a block boundary passed through this separator; `quoted`, text inside a blockquote
-type Fragment = { value: string; kind: "text" | "gap" | "space" | "break"; line?: boolean; quoted?: boolean; previous?: Fragment; next?: Fragment };
+// plan 322: `line`, a block boundary passed through this separator; `quoted`, text inside a blockquote; `pre`, text whose
+// line breaks show
+type Fragment = { value: string; kind: "text" | "gap" | "space" | "break"; line?: boolean; quoted?: boolean; pre?: boolean; previous?: Fragment; next?: Fragment };
 type TextBuffer = { first?: Fragment; last?: Fragment };
 
-function appendText(buffer: TextBuffer, value: string, kind: Fragment["kind"], quoted = false): void {
+function appendText(buffer: TextBuffer, value: string, kind: Fragment["kind"], quoted = false, pre = false): void {
   if (!value) return;
   const last = buffer.last;
   if (kind !== "text" && last && last.kind !== "text") {
@@ -148,7 +149,7 @@ function appendText(buffer: TextBuffer, value: string, kind: Fragment["kind"], q
     if (kind === "break") last.line = true;
     return;
   }
-  const fragment: Fragment = { value, kind, previous: last, ...(kind === "break" && { line: true }), ...(quoted && { quoted }) };
+  const fragment: Fragment = { value, kind, previous: last, ...(kind === "break" && { line: true }), ...(quoted && { quoted }), ...(pre && { pre }) };
   if (last) last.next = fragment;
   else buffer.first = fragment;
   buffer.last = fragment;
@@ -192,7 +193,7 @@ export async function htmlToText(html: string, o: { lines?: boolean } = {}): Pro
   await ready;
   const document = parse(html, { scriptingEnabled: false });
   const output: TextBuffer = {};
-  const stack: { children: Html.ChildNode[]; index: number; quoted: boolean; invisible: boolean; suppressed: boolean; block: boolean; capture: boolean; occupied: boolean; visible: boolean; atomic: boolean; zeroWidth: boolean; buffer: TextBuffer }[] = [{ children: document.childNodes, index: 0, quoted: false, invisible: false, suppressed: false, block: false, capture: false, occupied: false, visible: false, atomic: false, zeroWidth: false, buffer: output }];
+  const stack: { children: Html.ChildNode[]; index: number; quoted: boolean; pre: boolean; invisible: boolean; suppressed: boolean; block: boolean; capture: boolean; occupied: boolean; visible: boolean; atomic: boolean; zeroWidth: boolean; buffer: TextBuffer }[] = [{ children: document.childNodes, index: 0, quoted: false, pre: false, invisible: false, suppressed: false, block: false, capture: false, occupied: false, visible: false, atomic: false, zeroWidth: false, buffer: output }];
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
     const node = frame.children[frame.index++];
@@ -220,7 +221,7 @@ export async function htmlToText(html: string, o: { lines?: boolean } = {}): Pro
       frame.occupied ||= occupied;
       if (!frame.capture) {
         if (!frame.invisible && !frame.suppressed) {
-          appendText(frame.buffer, value, "text", frame.quoted);
+          appendText(frame.buffer, value, "text", frame.quoted, frame.pre);
           frame.visible ||= occupied;
         } else appendText(frame.buffer, " ", occupied ? "gap" : "space");
       }
@@ -259,27 +260,32 @@ export async function htmlToText(html: string, o: { lines?: boolean } = {}): Pro
     const buffer: TextBuffer = atomic && !capture ? {} : frame.buffer;
     const block = node.tagName === "br" || !INLINE_DISPLAYS.has(display);
     const quoted = frame.quoted || node.tagName === "blockquote";
+    const pre = frame.pre || node.tagName === "pre";
     if (block && !capture) appendText(buffer, " ", "break");
     // Only a local atomic owns its text buffer; ancestry never suppresses internal separators.
-    stack.push({ children: node.childNodes, index: 0, quoted, invisible, suppressed, block, capture, occupied: boxOccupied, visible: false, atomic, zeroWidth, buffer });
+    stack.push({ children: node.childNodes, index: 0, quoted, pre, invisible, suppressed, block, capture, occupied: boxOccupied, visible: false, atomic, zeroWidth, buffer });
   }
   if (o.lines) {
     // a line is quoted only when all its text is: one with any of the sender's own words is theirs
-    const lines: string[] = [];
+    const lines: { text: string; quoted: boolean }[] = [];
     let line: string[] = [], quoted = true;
     const end = () => {
       const text = line.join("").replace(/[\t\n\f\r \u00a0]+/g, " ").trim();
-      if (text) lines.push(quoted ? `> ${text}` : text);
+      if (text) lines.push({ text, quoted });
       line = []; quoted = true;
     };
+    // the same whitespace `trim` drops: text that serializes to nothing can't make a line the sender's
+    const add = (value: string, own: boolean) => { line.push(value); if (own && /\S/.test(value)) quoted = false; };
     for (let fragment = output.first; fragment; fragment = fragment.next) {
       if (fragment.line) { end(); continue; }
-      line.push(fragment.value);
-      // the same whitespace `trim` drops: text that serializes to nothing can't make a line the sender's
-      if (fragment.kind === "text" && !fragment.quoted && /\S/.test(fragment.value)) quoted = false;
+      const own = fragment.kind === "text" && !fragment.quoted;
+      if (fragment.pre) fragment.value.split(/\r\n|\r|\n/).forEach((piece, i) => { if (i) end(); add(piece, own); });
+      else add(fragment.value, own);
     }
     end();
-    return lines.join("\n");
+    // a forward's introduction: the quote under it is the forward, kept as a plain part's forward is (the reader's rule)
+    for (let i = 0; i < lines.length; i++) if (!lines[i]!.quoted && FORWARDED.test(lines[i]!.text)) for (let j = i + 1; lines[j]?.quoted; j++) lines[j]!.quoted = false;
+    return lines.map((l) => (l.quoted ? `> ${l.text}` : l.text)).join("\n");
   }
   const text: string[] = [];
   for (let fragment = output.first; fragment; fragment = fragment.next) text.push(fragment.value);
@@ -298,6 +304,29 @@ const MISSING_MIN = 3;
  */
 export const COMPARED_HTML_MAX = 1 << 18;
 
+/** Units of plain text folded at a time: a long part is read only as far as the choice needs. */
+const PLAIN_SEGMENT = 1 << 16;
+const separator = (code: number) => code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
+
+/**
+ * The plain part's words as `iterateBodyTokens` gives them, folded a segment at a time (it folds its whole argument
+ * before the first word). Segments end at ASCII whitespace, which no word, fold or recomposition crosses.
+ */
+export function* plainTokens(text: string, size = PLAIN_SEGMENT): Generator<string> {
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(text.length, start + size);
+    if (end < text.length) {
+      let at = end - 1;
+      while (at > start && !separator(text.charCodeAt(at))) at--;
+      // one word longer than a segment: it ends at the next separator
+      if (at > start) end = at + 1;
+      else while (end < text.length && !separator(text.charCodeAt(end - 1))) end++;
+    }
+    yield* iterateBodyTokens(text.slice(start, end));
+    start = end;
+  }
+}
+
 /**
  * A message's text, which everything but the reader uses (search, filters, AI, agents). The plain part, as sent, when
  * it carries what the HTML shows; when it leaves out part of it (Cal.com's plain part has no date), the HTML's visible
@@ -312,7 +341,7 @@ export async function messageText(plain: string | undefined, html: string | unde
   let left = 0;
   for (const word of iterateBodyTokens(shown)) { missing.set(word, (missing.get(word) ?? 0) + 1); left++; }
   if (left < MISSING_MIN) return plain;
-  for (const word of iterateBodyTokens(plain)) {
+  for (const word of plainTokens(plain)) {
     const count = missing.get(word);
     if (count === undefined) continue;
     missing.delete(word);

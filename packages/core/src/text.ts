@@ -31,6 +31,8 @@ export const ATTRIBUTION = /^(on\b.{0,300}\bwrote:?|el\b.{0,300}\bescribi[oó]:?
 /** everything after one of these is someone else's mail, quoted without `>` */
 export const QUOTED_BLOCK = /^(-{2,}\s*(original message|mensaje original|forwarded message|mensaje reenviado|message d'origine)\s*-{2,}|_{8,})$/i;
 const ORIGINAL_MESSAGE = /^-{2,}\s*(original message|mensaje original)\s*-{2,}$/i;
+/** The line above a forward in Apple Mail, outside the quote it introduces: what that quote holds is the forward. */
+export const FORWARDED = /^(begin forwarded message|inicio del mensaje reenviado|mensaje reenviado)\b.*:?$/i;
 export const OUTLOOK_FROM = /^(from|de|von|da):\s.*(@|\[mailto).*$/i;
 export const OUTLOOK_NEXT = /^(sent|enviado|date|fecha|to|para|subject|asunto):\s/i;
 

@@ -22,3 +22,15 @@ it("compares the deepest HTML at the bound in a few seconds, well inside the wor
   }
   expect(best).toBeLessThan(6000 * MULT);
 }, 120_000);
+
+it("a long plain part is read only as far as the choice needs: its first words settle it", async () => {
+  const plain = "alpha beta gamma " + "café ".repeat(1_000_000);
+  let best = Infinity;
+  for (let round = 0; round < 3; round++) {
+    const started = performance.now();
+    expect(await messageText(plain, "<p>alpha beta gamma</p>")).toBe(plain);
+    best = Math.min(best, performance.now() - started);
+  }
+  // folding all five million units took about 100 ms; one segment is a fraction of that
+  expect(best).toBeLessThan(25 * MULT);
+}, 60_000);
