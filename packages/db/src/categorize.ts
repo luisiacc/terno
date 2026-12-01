@@ -1074,12 +1074,12 @@ export function recheckSuggestions(
   if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [], refreshed: [] };
   db.tx(() => {
     const live = req.pairs.flatMap((pair) => {
-      const row = db.get<{ explain_json: string }>(
-        "SELECT explain_json FROM cls_decisions WHERE thread_id = ? AND category_id = ? AND kind = 'suggest' AND outcome IS NULL",
+      const row = db.get<{ explain_json: string; p: number }>(
+        "SELECT explain_json, p FROM cls_decisions WHERE thread_id = ? AND category_id = ? AND kind = 'suggest' AND outcome IS NULL",
         pair.threadId,
         pair.categoryId,
       );
-      return row ? [{ ...pair, explain: row.explain_json, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
+      return row ? [{ ...pair, explain: row.explain_json, p: row.p, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
     });
     if (live.length === 0) return;
     const features = threadFeatures(db, live.map((p) => p.threadId));
@@ -1116,7 +1116,8 @@ export function recheckSuggestions(
       }
       const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
       db.run("UPDATE cls_decisions SET p = ?, explain_json = ? WHERE thread_id = ? AND category_id = ?", d.p, reasons, pair.threadId, pair.categoryId);
-      if (reasons !== pair.explain) refreshed.add(pair.threadId);
+      // what the reader shows changed: its reasons, or its score in whole percent
+      if (reasons !== pair.explain || Math.round(d.p * 100) !== Math.round(pair.p * 100)) refreshed.add(pair.threadId);
     }
   });
   return { withdrawn: [...withdrawn], refreshed: [...refreshed] };

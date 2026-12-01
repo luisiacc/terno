@@ -186,6 +186,21 @@ has a test that fails without it.
 Not changed here: backfill can overwrite an AI suggestion that lands between its candidate read and its slice
 (finding 3). It predates this plan and the re-check doesn't make it likelier; it's worth its own fix.
 
+## The second review round
+
+Codex checked the fixes (5 findings). Taken, each with a test that fails without it:
+
+- **No snapshot while a re-check is wanted or running**, not only during a rebuild's pass: quitting right after a "no"
+  (before its re-check ran) leaves the training set ahead of the saved model, so the next start rebuilds and checks
+  everything.
+- **Turning categorizing on again checks everything** (`settings.update` with a mode other than off), so a pass cut
+  short by turning it off resumes.
+- **The model is compared after the page's mode read too**, right before the write.
+- **A score the reader shows in whole percent counts as refreshed**, not only changed reasons.
+
+Not taken: IndexedDB materializes a category's decisions for each page (the web build, low priority; SQLite seeks).
+The review rounds stop here.
+
 ## Results
 
 - **The owner's mailbox** (a read-only copy, rebuilt and re-checked with this code): "Factura iuspro" goes from 118

@@ -245,6 +245,36 @@ describe("categorizer: training hooks", () => {
     expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
   });
 
+  it("plan 323: no snapshot while a re-check waits, and turning categorizing on again checks everything", async () => {
+    const { backend, client } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(db, "Facturas", "amber").id;
+    const threads = [...ingestMessages(db, [incoming(acct), incoming(acct), incoming(acct), incoming(acct)]).touchedThreads];
+    for (const t of threads.slice(0, 3)) addToCategory(db, { categoryId: cat, threadIds: [t], addedBy: "user", now: NOW });
+    await backend.categorizer.rebuild();
+    await backend.categorizer.recheck([]);
+    db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.9, '[]', ?)", threads[3]!, cat, NOW);
+    const held = gate();
+    const real = backend.store.categorize.recheckSuggestions.bind(backend.store.categorize);
+    const slow = vi.spyOn(backend.store.categorize, "recheckSuggestions").mockImplementation(async (r) => (await held.promise, real(r)));
+    const running = backend.categorizer.recheck([cat]);
+    await backend.categorizer.persist();
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).toBeNull();
+    held.release();
+    await running;
+    await backend.categorizer.persist();
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
+    slow.mockRestore();
+
+    const recheck = vi.spyOn(backend.categorizer, "recheck");
+    await client.call("settings.update", { autoCategorize: "off" });
+    expect(recheck).not.toHaveBeenCalled();
+    await client.call("settings.update", { autoCategorize: "suggest" });
+    expect(recheck).toHaveBeenCalledWith(null);
+    recheck.mockRestore();
+  });
+
   it("plan 77: everything from a sender leaves a category (a user removal each); other senders and categories stay; undo is exact", async () => {
     const { backend, client } = await setup();
     const acct = createAccount(sqlDb(backend.store), { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;

@@ -1645,19 +1645,28 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         });
 
         it("the re-check keeps a supported suggestion's row and date, refreshes its score, and never adds one", async () => {
-          const { store, cat, model, arrive, pending, recheck } = await engine();
+          const { store, cat, model, arrive, pending } = await engine();
           const kept = await arrive("billing@newvendor.com");
-          const row = async () => (await store.categorize.pendingSuggestions({ threadId: kept, limit: 5 }))[0];
-          const before = (await row())!;
-          // the model learns more about this vendor: the waiting suggestion's score moves, its place in Review doesn't
+          const unrelated = await arrive("amigo1@gmail.com", { subject: "Comida el sabado", bodyText: "Hola amigo, nos vemos el sabado" });
+          const row = async () => (await store.categorize.pendingSuggestions({ threadId: kept, limit: 5 }))[0]!;
+          const before = await row();
+          // a day later: a re-check writing its own time would move the row in Review
+          const recheck = async () =>
+            store.categorize.recheckSuggestions({ pairs: await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 }), now: NOW + DAY, mode: "suggest", model });
+          // more everyday mail: the score moves, the reasons don't; the reader still hears (it shows the percent)
+          const everyday = (await store.categorize.threadFeatures([unrelated])).get(unrelated)!.encoded;
+          for (let i = 0; i < 3000; i++) model.addBackground(990_000 + i, everyday);
+          expect(await recheck()).toEqual({ withdrawn: [], refreshed: [kept] });
+          const moved = await row();
+          expect(moved.reasons).toEqual(before.reasons);
+          expect(Math.round(moved.p * 100)).not.toBe(Math.round(before.p * 100));
+          // the model learns more about this vendor: its score goes up, its place in Review doesn't move
           const features = (await store.categorize.threadFeatures([kept])).get(kept)!.encoded;
           for (let i = 0; i < 3; i++) model.train({ categoryId: cat, label: 1, weight: 1, at: NOW, content: true, features });
-          const unrelated = await arrive("amigo1@gmail.com", { subject: "Comida el sabado", bodyText: "Hola amigo, nos vemos el sabado" });
-          // a day later (a re-check writing its own time would move the row in Review)
-          expect(await recheck(NOW + DAY)).toEqual([]);
-          const after = (await row())!;
+          expect((await recheck()).withdrawn).toEqual([]);
+          const after = await row();
           expect(after).toMatchObject({ categoryId: cat, at: before.at });
-          expect(after.p).toBeGreaterThan(before.p);
+          expect(after.p).toBeGreaterThan(moved.p);
           expect(await pending()).toEqual([kept]);
           expect((await store.categorize.pendingSuggestions({ threadId: unrelated, limit: 5 })).length).toBe(0);
         });

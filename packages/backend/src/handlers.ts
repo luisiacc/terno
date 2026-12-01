@@ -1662,6 +1662,8 @@ export function createHandlers(b: Backend): Handlers {
             void b.writing.learner.aiChanged();
           }
           b.aiAssist.settingsChanged(patch);
+          // plan 323: on again, what waited while it was off is checked against the model of now
+          if (patch.autoCategorize !== undefined && patch.autoCategorize !== "off") void b.categorizer.recheck(null);
           if (patch.ai && (patch.ai.provider !== undefined || patch.ai.model !== undefined || patch.ai.baseURL !== undefined || patch.ai.preset !== undefined)) b.aiService.configChanged();
           // plan 132: turned off, nothing further goes; a change may unblock what was paused
           if (patch.ai || patch.summaries) b.summaries.settingsChanged(next);

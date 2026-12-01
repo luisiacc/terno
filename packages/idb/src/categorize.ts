@@ -871,9 +871,10 @@ export function recheckSuggestions(
         continue;
       }
       const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
-      const was = pair.row.explain_json;
+      const was = { reasons: pair.row.explain_json, p: pair.row.p as number };
       decisions.update(pair.row, { p: d.p, explain_json: reasons });
-      if (reasons !== was) refreshed.add(pair.threadId);
+      // what the reader shows changed: its reasons, or its score in whole percent
+      if (reasons !== was.reasons || Math.round(d.p * 100) !== Math.round(was.p * 100)) refreshed.add(pair.threadId);
     }
   });
   return { withdrawn: [...withdrawn], refreshed: [...refreshed] };

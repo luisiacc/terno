@@ -147,19 +147,19 @@ export class Categorizer {
           let after: SuggestionKey | null = null;
           for (;;) {
             const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
+            if (keys.length === 0) break;
+            after = keys[keys.length - 1]!;
+            const mode = await readAutoCategorize(store);
             if (!store.isOpen) return;
-            // the model a rebuild swapped in (even during that read) decides, from the start: never the one it replaced
+            // the model a rebuild swapped in (even during those reads) decides, from the start: never the one it replaced
             if (this.current !== m) {
               this.recheckWanted = "all";
               done = false;
               break;
             }
-            if (keys.length === 0) break;
-            after = keys[keys.length - 1]!;
-            // turned off meanwhile: what's waiting stays as it is (and nothing is left to check under this model)
-            const mode = await readAutoCategorize(store);
+            // turned off meanwhile: what's waiting stays as it is; turning it on again checks everything
             if (mode === "off") {
-              if (this.current === m) this.checkedAll = true;
+              this.checkedAll = true;
               return;
             }
             const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m });
@@ -297,7 +297,9 @@ export class Categorizer {
 
   async persist(): Promise<void> {
     const m = this.current;
-    if (!m || !this.dirty || this.rebuilding || !this.checkedAll) return;
+    // a re-check still to come (feedback just given, a rebuild's pass): no snapshot yet, so a quit before it ends finds
+    // the training set ahead of the saved model on the next start, rebuilds, and checks everything again
+    if (!m || !this.dirty || this.rebuilding || !this.checkedAll || this.rechecking || this.recheckWanted) return;
     this.dirty = false;
     try {
       await this.host.store.categorize.saveSnapshot({ featuresV: FEATURES_V, builtAt: m.decayRef, blob: m.serialize() });

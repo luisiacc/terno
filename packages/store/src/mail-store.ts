@@ -943,7 +943,7 @@ export interface MailStore {
      * Plan 323: each still-pending suggestion looked at again with the model and the vetoes of now. What they no longer
      * support is withdrawn; the rest keep their row and `at` (Review's order), `p` and reasons refreshed. Never adds
      * or files. The AI's suggestions are only checked against the vetoes. `withdrawn`: the threads that lost one;
-     * `refreshed`: those whose reasons changed (the reader shows them).
+     * `refreshed`: those whose reasons or whole-percent score changed (the reader shows them).
      */
     recheckSuggestions(r: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel }): Promise<{ withdrawn: number[]; refreshed: number[] }>;
     matureDecisions(now: number): Promise<number>;
