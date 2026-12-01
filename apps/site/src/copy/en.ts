@@ -9,10 +9,10 @@ export const en = {
       "Terno is a fast, keyboard-first email client for Mac and Linux. Every account in one inbox. Instant search. Fully local, no account needed. Terno Pro adds AI that drafts your replies and powers “What matters”: one view of only what needs you.",
   },
   skip: "Skip to content",
-  nav: { features: "Features", pro: "Pro", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
+  nav: { features: "Features", pro: "Pro", pricing: "Pricing", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
   hero: {
     title: "The last email client you’ll try.",
-    /** its last sentence is the AI, which works today on the user's own key or a local model (Pro's plan isn't sold yet) */
+    /** its last sentence is the AI, on the user's own key, a local model or Pro (Pro and its price are in their own sections) */
     subtitle: "Unified inbox. Instant search. Archive one email, and every one like it goes too. Fully local, no sign-up. Turn on AI, and Terno keeps track of what needs you: who’s waiting on your answer, what you promised, and who hasn’t replied.",
     /** the link above the title, down to “What matters” in Pro (the owner, 2026-11-23: it belongs in the first lines) */
     news: { tag: "New", text: "“What matters”: only the email that needs you" },
@@ -89,7 +89,7 @@ export const en = {
       points: [],
     },
     themes: {
-      title: "Six designs. Twenty-two palettes.",
+      title: "Six designs. Twenty-four palettes.",
       body: "Warm Lumen, editorial Atelier, Apple-Mail-like macOS, rounded Luma, quiet Graphite or tactile Relief, in any color theme from Solarized to Dracula. Or bring your own.",
       points: ["Light and dark in every one", "All checked for contrast", "Motion you can turn down or off"],
     },
@@ -173,6 +173,57 @@ export const en = {
     privacy: "AI is off until you turn it on. With Pro, each feature sends only the mail details it needs to Claude, OpenAI or TypeSafe AI, through Terno’s relay, which stores none of it. Terno’s AI never sends an email for you.",
     ownKey: "Pro is AI with no keys to set up. These features also work without Pro, on your own Claude or OpenAI key or a model on your computer. Your provider may charge for use.",
   },
+  /**
+   * The owner (2026-11-30): a pricing section that says clearly what's free and what Pro adds, laid out like BoardUI's
+   * pricing (a card per plan: who it's for, the price, one button, then what's in it, each with its icon), in the
+   * design's own colors. Pro is bought in the app (setup or Settings → My Account), so both buttons lead to the
+   * download. Prices are core's PRO_MONTHLY and PRO_YEARLY, and the yearly saving follows them (render.test.ts checks).
+   * Each list's order and icons are in parts/pricing.ts.
+   */
+  pricing: {
+    eyebrow: "Pricing",
+    title: "Free. Pro when you want AI.",
+    body: "The email app is free, with no account and no sign-up. Pro adds Terno AI, with no keys to set up.",
+    free: {
+      name: "Free",
+      blurb: "The whole email app, on your computer, with no account and no sign-up.",
+      price: "US$0",
+      per: "everything but Terno AI",
+      note: "no account, no card",
+      cta: "Download for free",
+      points: {
+        accounts: "Every account in one inbox: Gmail, Outlook, iCloud and any IMAP server",
+        search: "Instant search, as you type",
+        local: "Your mail stored on your computer, not in a cloud",
+        archive: "Archive one email, then clear every one like it in one step",
+        organize: "Categories, rules, snippets and ⌘K",
+        codes: "Sign-in codes in one click",
+        designs: "Six designs and twenty-four palettes",
+        agents: "Your AI agents in your inbox, on Mac and Linux",
+        ownKey: "The AI features on your own Claude or OpenAI key, or a model on your computer",
+      },
+    },
+    pro: {
+      name: "Pro",
+      blurb: "Everything in Free, plus Terno AI: no keys to set up and no usage bills.",
+      save: "Save 20% yearly",
+      price: "US$15",
+      per: "a month",
+      yearly: "or US$144 a year",
+      cta: "Download and get Pro",
+      points: {
+        everything: "Everything in Free",
+        whatMatters: "“What matters”: only the email that needs you",
+        replies: "Replies drafted in your voice",
+        ask: "Ask your mail",
+        followups: "Follow-ups that come back when nobody answers",
+        people: "What’s open with each person",
+        digest: "A digest of your newsletters, and summaries",
+        inApp: "Bought in the app: during setup, or in Settings → My Account",
+        guarantee: "14-day money-back guarantee, cancel anytime. [How refunds work](/terms/#refunds)",
+      },
+    },
+  },
   keys: [
     { keys: ["J", "K"], label: "Next, previous" },
     { keys: ["E"], label: "Archive" },
@@ -186,7 +237,7 @@ export const en = {
   stats: [
     { value: "Instant", label: "search across every account" },
     { value: "0", label: "Terno servers storing your mail" },
-    { value: "22", label: "color themes, in six designs" },
+    { value: "24", label: "color themes, in six designs" },
   ],
   closing: {
     title: "Take back your inbox.",
