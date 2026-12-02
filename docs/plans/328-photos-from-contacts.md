@@ -152,3 +152,9 @@ Codex reviewed `git diff 2423c50db..579419be8` and raised 12 points. Each fix (1
 - **Consent on the signed build, by hand**, on a spare macOS user with synthetic contacts. Check that the prompt names Terno and shows the reason in English and in Spanish. Check that granting shows the photos, and that denying shows the row's message with "Open Contacts settings", which opens Privacy & Security → Contacts. Check that revoking access while Terno runs purges the photos when a window comes back to the front. Check too that `CNContactStoreDidChange` reaches the reader when a contact's photo changes in Contacts. None of this was run here: the owner's Contacts and macOS's real prompt were never touched.
 - **The site** (§12 of the revisions): the privacy policy's on-your-computer section naming Photos from Contacts, in English and Spanish, and the pictures retaken from the written demo with decoded photos in What matters and People.
 - **Plan 158's UI rating** of the changed main screens, once the faces land.
+
+## The ring (the owner, 2026-12-02: "we need a ring on thos avatars, the photos alone don't look that good … kind of like we do with logos of sites")
+
+A photo is no longer drawn edge to edge. It sits on the logos' plate (`bg-muted`) in a full-bleed logo's disc (plan 252's `FILL`, 74 %), with that disc's hairline edge. So a person's photo and a company's logo read as one family in every list. `sender-avatar.test.tsx` checks the plate, the disc's size and its ring.
+
+The site (§12): the privacy policy's on-your-computer section names Photos from Contacts, in English and Spanish, and is dated December 2, 2026. `demo-shots.ts` turns the photos on through `contactPhotos.enable` only where the window has a source; in a demo window that is only ever the demo's faces. It refuses What matters' and People's pictures unless a face is drawn in the frame.

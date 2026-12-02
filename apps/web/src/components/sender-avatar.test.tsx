@@ -71,19 +71,21 @@ describe("SenderAvatar's icon (plans 22, 158, 258, 328)", () => {
     expect(asked).toEqual([]);
   });
 
-  it("a photo fills the circle edge to edge, on no plate, never measured as a logo", async () => {
+  it("a photo sits on the logos' plate, in the filled logo's disc with its hairline ring (the owner), never measured as a logo", async () => {
     fake.photos = true;
     fake.answer = { ref: { id: "c:abc", v: 0, px: 96, full: true, photo: true }, url: "data:image/jpeg;base64,AAAA", fit: { fill: false, ring: false, box: [0.3, 0.3, 0.4, 0.4] } };
     const host = await render(<SenderAvatar name="Ana Ruiz" email="ana@acme.studio" icon person />);
     const layer = host.querySelector<HTMLElement>("[data-testid=sender-icon]")!;
     expect(layer.dataset.iconFit).toBe("photo");
-    expect(layer.className).not.toContain("bg-muted");
-    const img = host.querySelector<HTMLImageElement>("[data-testid=sender-photo]")!;
+    expect(layer.className).toContain("bg-muted");
+    const disc = host.querySelector<HTMLElement>("[data-testid=sender-icon-disc]")!;
+    expect(disc.style.width).toBe("74%");
+    expect(disc.className).toContain("after:shadow-");
+    const img = disc.querySelector<HTMLImageElement>("[data-testid=sender-photo]")!;
     expect(img.src).toBe("data:image/jpeg;base64,AAAA");
     expect(img.className).toContain("inset-0");
     expect(img.className).toContain("size-full");
     expect(img.className).toContain("object-cover");
     expect(img.getAttribute("style")).toBeNull();
-    expect(host.querySelector("[data-testid=sender-icon-disc]")).toBeNull();
   });
 });

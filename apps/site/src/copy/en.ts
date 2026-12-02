@@ -413,7 +413,7 @@ export const en = {
     privacy: {
       title: "Privacy",
       intro: "Terno keeps your mail on your computer. There is no Terno account, and no Terno server that stores your mail. This page says exactly what the app and this website do with your data.",
-      updated: "Last updated: November 24, 2026",
+      updated: "Last updated: December 2, 2026",
       contents: "On this page",
       sections: [
         {
@@ -428,6 +428,7 @@ export const en = {
           title: "Your mail stays on your computer",
           body: [
             "Terno downloads your mail from your mail providers and keeps it, with the addresses you write to and hear from and the search index, in a database in your user folder on your computer. Your passwords, sign-in tokens and AI keys are encrypted with a key your system keeps for you: in the Keychain on a Mac, with Windows’ own data protection for your user account on Windows, and in your keyring (such as GNOME Keyring or KWallet) on Linux. On a Linux system with no keyring running, that key is one built into the app instead, which protects them less.",
+            "On a Mac, if you turn on Photos from Contacts in Settings → Appearance, Terno reads your contacts’ email addresses and photos from the Contacts app, after macOS asks you, to show their photos beside their mail. It keeps them only in memory while it runs, never writes them to disk and never sends them anywhere.",
             "None of this is sent to us. We have no server that receives your mail or anything you do in the app. There are no analytics and no tracking.",
           ],
         },

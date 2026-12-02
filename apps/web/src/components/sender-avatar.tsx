@@ -105,14 +105,15 @@ const SenderIcon = memo(function SenderIcon({ email, person }: { email: string; 
       data-icon-fit={icon ? (photo ? "photo" : fill ? "fill" : "mark") : undefined}
       className={cn(
         "pointer-events-none absolute inset-0 overflow-hidden rounded-full",
-        icon && !photo && "bg-muted",
+        icon && "bg-muted",
       )}
     >
-      {icon && fill ? (
+      {/* the owner (plan 328): a photo on the logos' plate, in the filled logo's disc and its hairline edge, not bare */}
+      {icon && (fill || photo) ? (
         <span
           data-testid="sender-icon-disc"
           // the ring over the image, so a white disc keeps its edge on the plate
-          className={cn("absolute top-1/2 left-1/2 aspect-square -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full", icon.fit.ring && "after:absolute after:inset-0 after:rounded-full after:shadow-[inset_0_0_0_var(--hairline-w)_var(--border)]")}
+          className={cn("absolute top-1/2 left-1/2 aspect-square -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full", (photo || icon.fit.ring) && "after:absolute after:inset-0 after:rounded-full after:shadow-[inset_0_0_0_var(--hairline-w)_var(--border)]")}
           style={{ width: `${FILL * 100}%` }}
         >
           {image}

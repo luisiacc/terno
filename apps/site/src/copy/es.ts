@@ -397,7 +397,7 @@ export const es: SiteCopy = {
     privacy: {
       title: "Privacidad",
       intro: "Terno guarda tu correo en tu ordenador. No hay cuenta de Terno ni ningún servidor de Terno que guarde tu correo. Esta página explica exactamente qué hacen con tus datos la app y este sitio web.",
-      updated: "Última actualización: 24 de noviembre de 2026",
+      updated: "Última actualización: 2 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -412,6 +412,7 @@ export const es: SiteCopy = {
           title: "Tu correo se queda en tu ordenador",
           body: [
             "Terno descarga tu correo de tus proveedores de correo y lo guarda, junto con las direcciones con las que te escribes y el índice de búsqueda, en una base de datos en tu carpeta de usuario del ordenador. Tus contraseñas, tokens de inicio de sesión y claves de IA se cifran con una clave que tu sistema guarda por ti: en el Llavero en un Mac, con la protección de datos propia de Windows para tu cuenta de usuario en Windows, y en tu llavero (como GNOME Keyring o KWallet) en Linux. En un Linux sin llavero en marcha, esa clave es una incluida en la app, que los protege menos.",
+            "En un Mac, si activas Fotos de Contactos en Ajustes → Apariencia, Terno lee las direcciones de correo y las fotos de tus contactos de la app Contactos, después de que macOS te lo pregunte, para mostrar sus fotos junto a su correo. Solo las guarda en memoria mientras está abierta, nunca las escribe en el disco y nunca las envía a ningún sitio.",
             "Nada de esto se nos envía. No tenemos ningún servidor que reciba tu correo ni nada de lo que haces en la app. No hay analítica ni rastreo.",
           ],
         },

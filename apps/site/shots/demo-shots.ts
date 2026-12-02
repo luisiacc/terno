@@ -59,6 +59,8 @@ const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split("
 const unknown = only.filter((n) => !(PICTURES as readonly string[]).includes(n));
 if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (these are ${PICTURES.join(", ")})`);
 const wanted = (name: (typeof PICTURES)[number]) => only.includes(name);
+/** Plan 328: the pictures whose frame shows people, so a face must be drawn in it */
+const WITH_FACES = new Set(["ai-what-matters", "ai-people"]);
 /** a real brand's avatar must show its icon, never initials (plan 329) */
 const REAL_DOMAINS = Object.values(REAL_BRANDS).map((b) => b.domain);
 type Mode = "light" | "dark";
@@ -187,6 +189,7 @@ try {
       const spanish = await spanishIn(page, b);
       if (spanish) throw new Error(`${name} (${mode}): ${spanish}: nothing taken`);
       await iconsLoaded(page, b, `${name} (${mode})`);
+      if (photos && WITH_FACES.has(name)) await facesIn(page, b, `${name} (${mode})`);
       writeFileSync(join(raw, `${name}-${mode}.png`), await capture(cdp, b, zoom));
     }
     console.log(`✓ ${name}`);
@@ -194,6 +197,10 @@ try {
 
   // plan 329: sender icons on, explicitly, so the real brands show their own whatever the copy had
   await appearance({ design: "lumen", senderIcons: true, motionMs: 0, lightTheme: "github-light", darkTheme: "github-dark" });
+  // plan 328: the written demo's faces, through Photos from Contacts. A demo window's only source is the demo's faces
+  // (never the Mac's address book: backend-entry), so enabling asks macOS nothing; the generated mailbox has none
+  const photos = mailbox.name === "the written demo mailbox" && (await contactPhotos(page));
+  if (mailbox.name === "the written demo mailbox" && !photos) throw new Error("the written demo's faces aren't available in this window (Photos from Contacts has no source): nothing taken");
 
   // --- What matters: the window, sidebar and feed ---
   if (wanted("ai-what-matters")) {
@@ -461,6 +468,37 @@ async function iconsLoaded(page: Page, box: Box, what: string) {
     if (Date.now() > until) throw new Error(`${what}: after 15 s, ${left.loading} avatar image(s) still loading and ${left.initials} real brand(s) still on initials: nothing taken`);
     await page.waitForTimeout(250);
   }
+}
+
+/**
+ * Plan 328: Photos from Contacts on, when this window has a source (the host's capability); false when it has none.
+ * Refused unless macOS (here, the demo's source) answers that access is granted.
+ */
+async function contactPhotos(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const [app, rpc] = ["/src/state/app.ts", "/src/rpc/connection.ts"];
+    const { useApp } = (await import(/* @vite-ignore */ app)) as { useApp: { getState: () => { host?: { capabilities: { contactPhotos?: boolean } } } } };
+    if (useApp.getState().host?.capabilities.contactPhotos !== true) return false;
+    const { client } = (await import(/* @vite-ignore */ rpc)) as { client: { call: (method: string, params: unknown) => Promise<{ access: string }> } };
+    const { access } = await client.call("contactPhotos.enable", {});
+    if (access !== "authorized") throw new Error(`Photos from Contacts answered ${access}`);
+    return true;
+  });
+}
+
+/** Plan 328: at least one person's face drawn (decoded) in `box`, or the picture isn't taken. */
+async function facesIn(page: Page, box: Box, what: string): Promise<void> {
+  const drawn = () =>
+    page.evaluate((box) => {
+      return [...document.querySelectorAll<HTMLImageElement>("[data-testid=sender-photo]")].filter((img) => {
+        const r = img.getBoundingClientRect();
+        return img.complete && img.naturalWidth > 0 && r.width > 0 && r.right > box.x && r.x < box.x + box.width && r.bottom > box.y && r.y < box.y + box.height;
+      }).length;
+    }, box);
+  for (let i = 0; i < 30 && !(await drawn()); i++) await page.waitForTimeout(500);
+  const n = await drawn();
+  if (!n) throw new Error(`${what}: no face is drawn in the frame: nothing taken`);
+  console.log(`  ${what}: ${n} faces`);
 }
 
 /** The mouse to a corner, focus dropped, a moment for anything still settling. */
