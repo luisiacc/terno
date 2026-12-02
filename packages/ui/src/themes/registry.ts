@@ -250,6 +250,17 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
     }
     return o("foreground");
   });
+  // plan 324 (the owner: "calmer, on all styles and palettes"): What matters' sentences, halfway from the ink to the quiet
+  // ink, so ink > read > feed > preview > quiet; less of a step where a blend would fall under AA on a row's unselected fills
+  def("feed-ink", () => {
+    const fills = (["background", "pane", "row-hover"] as const).map((k) => formatOklch(o(k)));
+    const floor = fills.map((f) => Math.min(4.5, contrast(o("foreground"), f, bg)));
+    for (let t = 0.5; t > 0; t = Math.round((t - 0.02) * 100) / 100) {
+      const c = mixOklab(o("foreground"), o("muted-foreground"), t);
+      if (fills.every((f, i) => contrast(c, f, bg) >= floor[i]!)) return c;
+    }
+    return o("foreground");
+  });
   // plan 158: the popover stepped toward the ink until the keyboard's place shows, while its text still reads
   def("menu-highlight", () => {
     const pop = formatOklch(opaquePopover());

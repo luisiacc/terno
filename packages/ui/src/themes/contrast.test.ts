@@ -63,7 +63,8 @@ describe("WCAG AA in every built-in theme", () => {
     // plan 282: a text link in blue on the background, a pane, a card and a menu
     // plan 281: People's two tinted kind glyphs, the promise's on a menu's two fills, the reply owed's on five surfaces
     // plan 285: Follow-ups' Late pill on a row's four fills
-    expect(CONTRAST_PAIRS).toHaveLength(2 + 4 + 49 + 2 + 4 + 2 + 6 + 4 + 3 + 3 + 4 + 40 + 2 + 5 + 1 + 1 + 1 + 8 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 3 + 6 + 12 + 4 + 6 + 3 + 7 + 4 + 7 + 4);
+    // plan 324: What matters' calmer ink on a row's three unselected fills
+    expect(CONTRAST_PAIRS).toHaveLength(2 + 4 + 49 + 2 + 4 + 2 + 6 + 4 + 3 + 3 + 4 + 40 + 2 + 5 + 1 + 1 + 1 + 8 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 3 + 6 + 12 + 4 + 6 + 3 + 7 + 4 + 7 + 4 + 3);
   });
 
   it("reports a failing pair with its ratio", () => {

@@ -143,6 +143,7 @@
   --color-menu-highlight: var(--menu-highlight);
   --color-foreground-soft: var(--foreground-soft);
   --color-row-read: var(--row-read);
+  --color-feed-ink: var(--feed-ink);
   --color-row-preview: var(--row-preview);
   --color-destructive-ink: var(--destructive-ink);
   --color-success-ink: var(--success-ink);

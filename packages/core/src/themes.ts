@@ -79,6 +79,8 @@ export const THEME_TOKENS = [
   "row-preview",
   // plan 208 (after relief-r03): a read row's sender and subject, where a design sets them back from unread ones (Relief)
   "row-read",
+  // plan 324: What matters' sentences, calmer than a read row's words, above the one-line preview
+  "feed-ink",
   // plan 181: the AI colour (an AI card's spinner and task glyph), the accent where it has colour
   "ai",
   "sidebar-glyph",

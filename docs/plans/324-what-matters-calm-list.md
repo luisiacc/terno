@@ -199,3 +199,12 @@ The sentences, today's when and the lead's first line take `row-read` (plan 208'
 every palette, light and dark) in place of the full ink; the open row keeps the selection's. A finished line fades to 45%
 (was 55%), so it still reads plainly apart from the calmer open rows. `row-read` already holds AA on the pane and a row's
 fills, so nothing new is under it but the faded lines, as before (plan 244).
+
+Then, after landing:
+
+> i think the text of the titles of the items in the what matters view need to be calmer, on all styles and palettes
+
+A token of its own, `feed-ink` (registry, generated for every palette and a custom theme's): the ink halfway to the quiet
+ink, less of a step where that would fall under AA on a row's unselected fills, so ink > read > feed > preview > quiet in
+every built-in theme (`registry.test.ts`) and AA holds (`CONTRAST_PAIRS`). The sentences, today's when and the lead's
+first line take it (`row-read` before).

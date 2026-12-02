@@ -122,6 +122,15 @@ describe("plan 07 tokens", () => {
     }
   });
 
+  it("plan 324: What matters' sentences sit between a read row's words and the one-line preview, in every built-in theme", () => {
+    for (const t of THEMES) {
+      const on = (k: "row-read" | "feed-ink" | "row-preview") => contrast(t.tokens[k], t.tokens.pane, t.tokens.background);
+      expect(on("feed-ink"), t.id).toBeLessThan(on("row-read"));
+      expect(on("feed-ink"), t.id).toBeGreaterThan(on("row-preview"));
+      expect(on("feed-ink"), t.id).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("plan 208 (after relief-r03): a read row's words hold AA where a blend of two passing inks wouldn't (Codex code review)", () => {
     const custom = customThemeSchema.parse({ id: "azul", name: "Azul", mode: "light", extends: "terno-light", tokens: { background: "#ffffff", pane: "#ffffff", "row-hover": "#ffffff", foreground: "#1e6efa", "muted-foreground": "#767676" } });
     const t = resolveCustomTheme(custom);
