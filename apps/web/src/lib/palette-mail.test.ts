@@ -1,6 +1,6 @@
 import { rowMatchOf, type ThreadSummary } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { bodyLine, excerptsWanted } from "./palette-mail";
+import { askExcerpts, bodyLine, excerptsWanted } from "./palette-mail";
 
 const row = (id: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({ id, accountId: 1, subject: "Tu pedido", snippet: "Gracias por tu compra.", fromName: "Tienda", fromEmail: "hola@tienda.example", messageCount: 1, hasAttachments: false, starred: false, categoryIds: [], unread: false, lastDate: 1, ...extra });
 
@@ -34,5 +34,40 @@ describe("plan 331: a found conversation's body line", () => {
     const both = rowMatchOf("factura disponible");
     expect(bodyLine(both, row(13, { subject: "Tu factura" }), "La factura ya está disponible.")).toBe("La factura ya está disponible.");
     expect(excerptsWanted(both, [row(13, { subject: "Tu factura" })])).toEqual([13]);
+  });
+});
+
+describe("plan 331: the excerpts asked for, a few at a time", () => {
+  const ids = Array.from({ length: 23 }, (_, i) => i + 1);
+
+  it("ten at a time from the top, one ask after the other, each answer handed on", async () => {
+    const asked: number[][] = [];
+    const got: number[] = [];
+    await askExcerpts(ids, async (threadIds) => (asked.push(threadIds), threadIds.map((threadId) => ({ threadId, text: "x" }))), () => true, (e) => got.push(...e.map((x) => x.threadId)));
+    expect(asked.map((a) => a.length)).toEqual([10, 10, 3]);
+    expect(got).toEqual(ids);
+  });
+
+  it("a failed ask loses only its own rows", async () => {
+    const got: number[] = [];
+    let n = 0;
+    await askExcerpts(ids, async (threadIds) => {
+      if (n++ === 0) throw new Error("read failed");
+      return threadIds.map((threadId) => ({ threadId, text: "x" }));
+    }, () => true, (e) => got.push(...e.map((x) => x.threadId)));
+    expect(got).toEqual(ids.slice(10));
+  });
+
+  it("a stale answer ends it: nothing handed on, nothing more asked", async () => {
+    let alive = true;
+    const asked: number[][] = [];
+    const got: number[] = [];
+    await askExcerpts(ids, async (threadIds) => {
+      asked.push(threadIds);
+      alive = false;
+      return threadIds.map((threadId) => ({ threadId, text: "x" }));
+    }, () => alive, (e) => got.push(...e.map((x) => x.threadId)));
+    expect(asked).toHaveLength(1);
+    expect(got).toEqual([]);
   });
 });

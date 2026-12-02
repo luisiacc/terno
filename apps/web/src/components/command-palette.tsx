@@ -30,7 +30,7 @@ import { useCanDraft } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
 import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib/updates";
 import { englishWords as english } from "~/lib/palette-words";
-import { bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
+import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
 import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { openRemind, presetLabel, presetWhen, setReminder, clearReminder, useReminders } from "~/lib/reminders";
@@ -126,8 +126,6 @@ const MAIL_MS = 120;
 const MAIL_ROWS = 20;
 /** plan 331: the rows the found mail shows at once; the rest scroll in its own box */
 const MAIL_SHOWN = 5;
-/** the most conversations one excerpt ask takes (threads.excerpts) */
-const EXCERPT_ASK = 10;
 
 /**
  * Plan 158: the conversations a query finds, for the palette to go straight to one. The search the list runs (at 50k+
@@ -161,15 +159,12 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
           setFound({ query, space, match, rows, excerpts: NO_EXCERPTS });
           // plan 331: the rows show at once; the sentence a row's body matched in follows, for the rows that can't say why,
           // a few at a time from the top (one ask at a time: the lane is latest-wins)
-          const wanted = excerptsWanted(match, rows);
-          void (async () => {
-            for (let at = 0; at < wanted.length && alive; at += EXCERPT_ASK) {
-              // nothing lost on a failure: the rows keep their snippet's words, or none
-              const got = await client.call("threads.excerpts", { query, threadIds: wanted.slice(at, at + EXCERPT_ASK), lane: "palette" }).catch(() => null);
-              if (!alive || !got) return;
-              if (got.excerpts.length) setFound((f) => (f?.rows === rows ? { ...f, excerpts: new Map([...f.excerpts, ...got.excerpts.map((e) => [e.threadId, e.text] as const)]) } : f));
-            }
-          })();
+          void askExcerpts(
+            excerptsWanted(match, rows),
+            (threadIds) => client.call("threads.excerpts", { query, threadIds, lane: "palette" }).then((r) => r.excerpts),
+            () => alive,
+            (got) => setFound((f) => (f?.rows === rows ? { ...f, excerpts: new Map([...f.excerpts, ...got.map((e) => [e.threadId, e.text] as const)]) } : f)),
+          );
         },
         () => alive && setFound(null),
       );
@@ -254,12 +249,14 @@ function FoundMailScroll({ rows, children }: { rows: readonly ThreadSummary[]; c
     const el = box.current;
     if (!el) return;
     el.scrollTop = 0;
+    // a row chosen while the answer was on its way, and still in it, stays in view (Enter opens what's seen)
+    el.querySelector("[cmdk-item][aria-selected=true]")?.scrollIntoView({ block: "nearest" });
     markMore(el);
   }, [rows]);
   return (
     // as tall as MAIL_SHOWN rows (a palette row is h-8 in every design); relative: its rows' offset parent, so the
     // palette's whole-row fit measures them where they rest (fitWholeRows)
-    <div ref={box} data-testid="palette-mail-list" onScroll={(e) => markMore(e.currentTarget)} style={{ maxHeight: `calc(var(--spacing) * 8 * ${MAIL_SHOWN})` }} className="no-scrollbar relative overflow-y-auto overscroll-y-contain data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
+    <div ref={box} data-testid="palette-mail-list" onScroll={(e) => markMore(e.currentTarget)} style={{ maxHeight: `calc(var(--spacing) * 8 * ${MAIL_SHOWN})` }} className="no-scrollbar relative overflow-y-auto data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
       {children}
     </div>
   );

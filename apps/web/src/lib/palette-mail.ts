@@ -20,3 +20,20 @@ export function excerptsWanted(match: RowMatch | null, rows: readonly ThreadSumm
   if (!match?.body.length) return [];
   return rows.filter((r) => !rowExplains(match, [shownSender(r), r.subject, r.snippet])).map((r) => r.id);
 }
+
+/** The most conversations one excerpt ask takes (threads.excerpts). */
+export const EXCERPT_ASK = 10;
+
+export type Excerpt = { threadId: number; text: string };
+
+/**
+ * The wanted rows' excerpts, EXCERPT_ASK at a time from the top, one ask at a time (the backend's lane is latest-wins);
+ * each answer handed on as it comes. A failed ask loses only its own rows; a stale answer (`alive` false) ends it.
+ */
+export async function askExcerpts(wanted: readonly number[], ask: (threadIds: number[]) => Promise<readonly Excerpt[]>, alive: () => boolean, got: (excerpts: readonly Excerpt[]) => void): Promise<void> {
+  for (let at = 0; at < wanted.length && alive(); at += EXCERPT_ASK) {
+    const excerpts = await ask(wanted.slice(at, at + EXCERPT_ASK)).catch(() => null);
+    if (!alive()) return;
+    if (excerpts?.length) got(excerpts);
+  }
+}

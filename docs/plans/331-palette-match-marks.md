@@ -121,3 +121,23 @@ Five findings on `bff9b9be3`:
   `aria-activedescendant` on the removed row (the search row is the one marked selected). It happens with or without
   the scrolling box; axe's `aria-valid-attr-value` reports it.
 - Render: at most 20 palette rows, not virtualized (as the palette's commands); no new timers.
+
+### What the Codex review of the scrolling list changed
+
+Seven findings on `9452c46fb`:
+
+- **#1, a hidden choice (fixed).** Rows chosen with the arrows while the next answer was on its way stayed chosen when it
+  landed (same conversations, same rows), but the box went back to its top: Enter opened a row out of view. The chosen
+  row is brought back into view after the reset. e2e: the answer held back 1.5 s over the WebSocket, eight arrows, the
+  chosen row inside the box when it lands (539 px below it without the fix).
+- **#2, scroll chaining (fixed).** `overscroll-contain` is gone: in a short window, where the palette list clips the box,
+  a wheel at the box's end moves the list on.
+- **#6, a failed batch (fixed).** One excerpt ask failing no longer skips the next ten. The batching is
+  `askExcerpts` in `lib/palette-mail.ts`, unit-tested (ten at a time, a failure loses only its rows, a stale answer ends it).
+- **#3, not reproduced:** Chromium does make a scroller with no focusable children a Tab stop, but the palette's Tab goes
+  round its own controls (`useKeysInPalette`, its `TABBABLE` list), so the box is never reached; the e2e asserts it.
+- **#4, not taken:** a match near the end of the 20-character lead, in a row with a long account and an older date, can
+  sit past the body line's floor. Fitting the lead to the measured width is a later refinement.
+- **#5, not taken:** Spam and Trash are dropped after the search's limit (40 for 20 rows), as before this change.
+- **#7, not taken:** 20 rows at most, as bounded as the palette's command rows (themselves not virtualized); windowing
+  inside cmdk would cost its keyboard handling.

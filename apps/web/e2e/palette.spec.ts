@@ -127,6 +127,11 @@ test.describe("palette", () => {
       expect(chosen!.y).toBeGreaterThanOrEqual(shown!.y - 0.5);
       expect(chosen!.y + chosen!.height).toBeLessThanOrEqual(shown!.y + shown!.height + 0.5);
       expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      // the field keeps the keys: Tab never stops on the box (Chromium makes a scroller with no focusable rows a Tab stop;
+      // the palette's Tab goes round its own controls)
+      await page.keyboard.press("Tab");
+      await expect(box).not.toBeFocused();
+      await input(page).focus();
       // a new answer starts at its top
       await input(page).fill("10a");
       await expect.poll(() => box.evaluate((el) => el.scrollTop)).toBe(0);
@@ -289,6 +294,43 @@ test.describe("palette", () => {
       await input(page).fill("reply all");
       await expect(selected(page)).toHaveAttribute("data-testid", "palette-reply-all");
     });
+  });
+
+  test("plan 331: a found row chosen while the next answer is on its way stays in view when it lands", async ({ app: page }) => {
+    // the palette's searches answer late: there's time to arrow down past the fifth row the previous answer shows
+    let hold = false;
+    await page.routeWebSocket(/./, (ws) => {
+      const server = ws.connectToServer();
+      const searches = new Set<unknown>();
+      ws.onMessage((m) => {
+        const msg = JSON.parse(String(m)) as { id?: unknown; method?: string };
+        if (msg.method === "threads.search") searches.add(msg.id);
+        server.send(m);
+      });
+      server.onMessage((m) => {
+        const msg = JSON.parse(String(m)) as { id?: unknown };
+        if (hold && searches.has(msg.id)) setTimeout(() => ws.send(m), 1500);
+        else ws.send(m);
+      });
+    });
+    await fresh(page);
+    await openRow(page, 0);
+    await focusList(page);
+    await palette(page, "10am");
+    const box = page.getByTestId("palette-mail-list");
+    await expect(box).toHaveAttribute("data-more");
+    hold = true;
+    // the same conversations, asked again: the rows on screen stay until the answer comes
+    await input(page).fill("10AM");
+    for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowDown");
+    const chosen = await selected(page).getAttribute("data-thread-id");
+    expect(chosen).not.toBeNull();
+    // the answer lands (held 1.5 s): the box starts at its top again, but the chosen row is still the one in view
+    await page.waitForTimeout(2000);
+    await expect(selected(page)).toHaveAttribute("data-thread-id", chosen!);
+    const [row, shown] = await Promise.all([selected(page).boundingBox(), box.boundingBox()]);
+    expect(row!.y).toBeGreaterThanOrEqual(shown!.y - 0.5);
+    expect(row!.y + row!.height).toBeLessThanOrEqual(shown!.y + shown!.height + 0.5);
   });
 
   test("pages: Move to…, Remind me…, going back, ⌘K closes, held Backspace, “move viajes”", async ({ app: page, server }) => {
