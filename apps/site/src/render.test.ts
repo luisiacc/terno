@@ -394,7 +394,13 @@ describe("the privacy policy", () => {
       expect(google.querySelectorAll("ul > li")).toHaveLength(2);
       expect(doc.body.textContent).not.toMatch(/your contacts|contacts’|other contacts|tus contactos|otros contactos|People API|Photos from Google|Fotos de Google/i);
     }
-    expect(page("/privacy/").body.textContent).toContain("Last updated: November 24, 2026");
+    expect(page("/privacy/").body.textContent).toContain("Last updated: December 2, 2026");
+  });
+
+  it("plan 328: Photos from Contacts is named where your mail stays: read on the Mac, kept in memory, sent nowhere", () => {
+    for (const [path, words] of [["/privacy/", /Photos from Contacts.*only in memory.*never sends them anywhere/s], ["/es/privacy/", /Fotos de Contactos.*Solo las guarda en memoria.*nunca las envía/s]] as const) {
+      expect(page(path).querySelector("section#on-your-computer")!.textContent).toMatch(words);
+    }
   });
 
   it("every in-page link lands on a section, and both languages use the same anchors", () => {
