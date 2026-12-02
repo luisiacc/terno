@@ -39,8 +39,6 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("general", SlidersHorizontal),
   // plan 294: Accounts, the first thing set up, before how it all looks
   tab("accounts", AtSign),
-  // plan 326: groups of accounts, beside them
-  tab("spaces", Layers),
   tab("appearance", Palette),
   // plan 247: only where What matters can exist (settingsTabs)
   tab("whatMatters", Sun),
@@ -50,6 +48,8 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("ai", Sparkles),
   tab("agents", Bot),
   tab("storage", HardDrive),
+  // plan 326 (the owner): close to the bottom, before About
+  tab("spaces", Layers),
   tab("about", Info),
 ];
 

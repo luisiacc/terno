@@ -158,7 +158,7 @@ What changed from the design above while building it:
 - **SQLite** reads a space as each account's own page (the per-account indexes it already has) merged in `@terno/store` (`mergeAccountPages`, `mergeAccountIds`); **IndexedDB** tests the set in the walk it already makes (its per-account reads walk the same order). Folders and Gmail tabs stay single-account.
 - **Spaces in the window** are their own slot (`AppState.spaces`), written only from the backend's revisioned snapshots (`spaces` events, `spaces.list` on a reconnect), never from a settings reply.
 - **Switching** is `switchSpace` (lib/spaces); the app state's `keepSpaceValid` ends a space only when a write names an account outside it. A place left in a space keeps its conversation only while the space's accounts are as they were.
-- **Settings → Spaces** is a section of its own beside Accounts (searchable), with Use spaces, each space (name, accounts, order with an announced position, Delete with an Undo) and a new one.
+- **Settings → Spaces** is a section of its own, close to the bottom before About (the owner), searchable, with Use spaces, each space (name, accounts, order with an announced position, Delete with an Undo) and a new one.
 - **Import** leaves spaces out, as it does folder favorites: their account ids are another mailbox's.
 - **⌃1–⌃9, ⌃0** are Control-digit chords; off the Mac a browser keeps them.
 - **The sidebar's due reminders and late follow-ups** in a space are read for its accounts (their snapshots carry thread ids only), only while a space is active and when either list changes.
