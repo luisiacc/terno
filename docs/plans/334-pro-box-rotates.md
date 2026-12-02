@@ -1,7 +1,8 @@
-# Plan 324: the sidebar's Pro box rotates its message
+# Plan 334: the sidebar's Pro box rotates its message
 
 - **Status:** built (revised after the Codex review below).
 - **Branch:** t3/pro-upgrade-onboarding (the box is plan 297's, on this branch).
+- **Number:** written as plan 324; renumbered 334 on the rebase of 2026-12-02, since main's plan 324 is What matters' calm list. Commits before the rebase say "plan 324" for this plan.
 
 ## The request
 

@@ -10,7 +10,7 @@ test.describe("Pro's offer", () => {
     await expect(page.getByTestId("sidebar")).toBeVisible();
 
     // the box sits last in the stack, right above Rules
-    // plan 324: the messages share one cell, the ones not shown invisible
+    // plan 334: the messages share one cell, the ones not shown invisible
     // the sample mailbox has 100 unread in its Inbox: the user's own count leads (from 20 unread)
     await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "unread");
     await expect(box.getByText("100 unread.")).toBeVisible();
@@ -21,7 +21,7 @@ test.describe("Pro's offer", () => {
     expect(rulesTop).toBeGreaterThanOrEqual(boxBottom);
     // before Get Pro, My Account offers it too (plan 308: Terno's plans read as it opens, with no credential; nothing else asked)
     await page.getByTestId("open-settings").click();
-    // plan 324: Settings covers the card, so its hour of being seen stops counting (useCovered)
+    // plan 334: Settings covers the card, so its hour of being seen stops counting (useCovered)
     await expect.poll(() => box.evaluate((el) => el.closest("[inert], [aria-hidden=true]") !== null)).toBe(true);
     await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("plan-offer")).toContainText("Pro adds Terno AI");
@@ -116,7 +116,7 @@ test.describe("Pro's offer", () => {
     await expect(prompt).toHaveCount(0);
   });
 
-  test("plan 324: after an hour seen the message changes in view, fading and rising within the motion cap; Settings over it stops the count; no motion when it's off", async ({ app: page }) => {
+  test("plan 334: after an hour seen the message changes in view, fading and rising within the motion cap; Settings over it stops the count; no motion when it's off", async ({ app: page }) => {
     // the suite runs with reduced motion (playwright.config.ts): this test needs motion first
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.clock.install();

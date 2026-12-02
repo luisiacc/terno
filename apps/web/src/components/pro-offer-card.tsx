@@ -10,7 +10,7 @@ import { dismissUpgradePrompt } from "~/lib/pro-account";
 import { dismissProBox, getPro, useProBox, useProOffered } from "~/lib/pro-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 
-/** plan 324: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
+/** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
 export const UNREAD_ENOUGH = 20;
 import { chosenTier, pricesOf, tierName, useProTiers } from "./pro-plan-choice";
 import { useSetup } from "~/lib/first-run";
@@ -21,7 +21,7 @@ import { useApp } from "~/state/app";
  * Plan 297: the sidebar's offer, last in the pill stack so it sits right above Rules. The owner's pick (box B): a title
  * and one line on what Pro does, and Get Pro, with no price (the owner, 2026-12-01: "only say 'Get Pro'"; the price is
  * on the next screen). The × hides it for good; Settings → My Account stays the way in. Plan 307 (Codex #10): with a
- * yearly price as well, it opens My Account, where monthly or yearly is chosen; monthly only, it opens the checkout. Plan 324: the title and line rotate,
+ * yearly price as well, it opens My Account, where monthly or yearly is chosen; monthly only, it opens the checkout. Plan 334: the title and line rotate,
  * one an hour of being seen (`lib/pro-box-rotation.ts`).
  */
 export function ProOfferCard() {
@@ -40,7 +40,7 @@ function ProOfferBox() {
   const { yearly } = pricesOf(chosenTier(tiers, null));
   const more = tiers.length > 1;
   const card = useRef<HTMLDivElement>(null);
-  // plan 324: the user's own unread count leads when it's a pain (the owner: "See the 2 that need you instead of 47
+  // plan 334: the user's own unread count leads when it's a pain (the owner: "See the 2 that need you instead of 47
   // unread"; the 2 would need Pro's AI, so only the 47 is said). Live, like the sidebar's.
   const unread = useApp((s) => s.counts.inboxUnread);
   const message = useProBoxMessage(card, (id) => id !== "unread" || unread >= UNREAD_ENOUGH);
