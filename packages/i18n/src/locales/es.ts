@@ -2068,6 +2068,7 @@ const es = {
   "tip.gotIt": "Entendido",
   "tip.close": "Cerrar consejo",
   "snippets.tip.text": "¿Escribes lo mismo a menudo? Guárdalo como plantilla y luego insértalo con",
+  "snippets.tip.said": "Consejo: ¿escribes lo mismo a menudo? Guárdalo como plantilla y luego insértalo con {keys}.",
   "tips.reset.done": "Los consejos que ya viste volverán a aparecer.",
   "tips.reset.off": "Los consejos que ya viste volverán a aparecer cuando actives Consejos en Ajustes → General.",
   "nudge.text": "La próxima vez, pulsa",

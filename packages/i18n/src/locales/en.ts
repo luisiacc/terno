@@ -2090,6 +2090,7 @@ const en = {
   "tip.gotIt": "Got it",
   "tip.close": "Close tip",
   "snippets.tip.text": "Typing the same thing often? Save it as a snippet, then insert it with",
+  "snippets.tip.said": "Tip: typing the same thing often? Save it as a snippet, then insert it with {keys}.",
   "tips.reset.done": "Tips you've seen will show again.",
   "tips.reset.off": "Tips you've seen will show again once Tips is on in Settings → General.",
   "nudge.text": "Next time, press",

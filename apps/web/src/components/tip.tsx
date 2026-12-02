@@ -51,6 +51,9 @@ export function Tip({
       return;
     }
     if (off) return dismissTip(id);
+    // a moment's tip that finds you writing has missed its moment: it never opens over a draft or a field (Codex code
+    // review #5; it would take that field's next Escape too)
+    if (!reveal && (ended || writing())) return dismissTip(id);
     if (busy || ended) return;
     // another window showed it meanwhile
     if (tipShown(id)) return dismissTip(id);
@@ -119,6 +122,12 @@ export function Tip({
       </Popover>
     </>
   );
+}
+
+/** The keys are in something being written: a field, a draft's text. */
+function writing(): boolean {
+  const at = document.activeElement;
+  return at instanceof HTMLElement && (at.isContentEditable || at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(at.type)));
 }
 
 /** Whole inside its scroller (the sidebar) and the window: what a tip may point at without moving anything. */

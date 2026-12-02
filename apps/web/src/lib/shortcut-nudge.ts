@@ -89,7 +89,7 @@ export function clicked(el: HTMLElement, schedule: (run: () => void) => void = r
 
 export const closeNudge = (): void => useNudge.setState({ shown: null });
 
-/** The one listener, installed with the app's keys: capture, so a button that stops its click still counts. */
+/** The one listener (the app shell installs it): capture, so a button that stops its click still counts. */
 export function installShortcutNudges(): () => void {
   const onClick = (e: MouseEvent) => {
     // detail 0: Enter or Space on a focused button, not the mouse
@@ -97,6 +97,14 @@ export function installShortcutNudges(): () => void {
     const el = e.target.closest<HTMLElement>("[data-shortcut]");
     if (el) clicked(el);
   };
+  // another window's counts or reset (Codex code review #7): read again on the next use, never written over
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === KEY || e.key === null) cache = null;
+  };
   document.addEventListener("click", onClick, true);
-  return () => document.removeEventListener("click", onClick, true);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    document.removeEventListener("click", onClick, true);
+    window.removeEventListener("storage", onStorage);
+  };
 }

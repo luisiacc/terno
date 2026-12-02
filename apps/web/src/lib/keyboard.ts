@@ -37,7 +37,7 @@ import { snack } from "~/lib/snack";
 import { noteOpen, openRemind } from "~/lib/reminders";
 import { toggleAsk, togglePalette, toggleSnippets } from "~/lib/palette-open";
 import { showTipsAgain } from "~/lib/tips";
-import { installShortcutNudges, keyUsed } from "~/lib/shortcut-nudge";
+import { keyUsed } from "~/lib/shortcut-nudge";
 import { openAiDraft } from "~/lib/ai-draft";
 import { draftCommands, draftKeyOf } from "~/lib/draft-commands";
 import { stopSummary, useSummaries } from "~/lib/summaries";
@@ -449,7 +449,6 @@ export function installKeyboard(): () => void {
     keyUsed(result.command);
   };
   document.addEventListener("keydown", onKeyDown);
-  const offNudges = installShortcutNudges();
   // Archivo → Imprimir… / Exportar como PDF…, Ver → Filtrar por no leídos: the handler decides like it does for the key
   // (the accelerator may have fired from a mail's frame); a toggle's menu echo of a key just handled is dropped
   const offMenu = window.ternoDesktop?.onCommand?.((command) => {
@@ -457,6 +456,8 @@ export function installKeyboard(): () => void {
     if (command === "updates.check") return void checkForUpdates();
     // plan 331: Help → Show Tips Again
     if (command === "tips.reset") return showTipsAgain();
+    // Help → Keyboard Shortcuts: as `?`, only over nothing (Settings may hold an edit it would close; Codex code review #1)
+    if (command === "help.shortcuts") return void (getApp().dialog === null && setApp({ dialog: "shortcuts" }));
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)
     keyUsed(command);
@@ -466,7 +467,6 @@ export function installKeyboard(): () => void {
   });
   return () => {
     document.removeEventListener("keydown", onKeyDown);
-    offNudges();
     offMenu?.();
   };
 }

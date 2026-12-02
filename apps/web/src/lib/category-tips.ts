@@ -19,7 +19,8 @@ export function countFiled(filed: Filed, source: CategorizeSource): void {
   if (!filed.moved) return;
   const left = filed.left ?? [];
   if (source === "picker" && (filed.addedIds.length > 0 || left.length > 0)) tipMoment("category-drag", filed.categoryId, DRAG_AFTER);
-  if (left.length > 0) countUnfiled(left[0]!);
+  // (Codex code review #11: what it left is read from the rows on screen, so only a move the server made counts)
+  if (left.length > 0 && filed.addedIds.length > 0) countUnfiled(left[0]!);
 }
 
 /** Mail taken out of a category: the AI note's moment, while the AI reads notes. */

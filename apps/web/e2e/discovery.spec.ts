@@ -86,17 +86,22 @@ test.describe("the quiet places (plan 331)", () => {
       for (const text of ["to:ana", "category:receipts", "-word"]) await expect(panel).toContainText(text);
       await expect(page.getByTestId("search-help-ask")).toContainText("Ask a question about your mail");
       await shots(page, "search-panel");
-      // the arrows reach it, last
-      await page.getByTestId("search-help-row").first().focus();
+      // the arrows reach it, last; Enter opens Ask, and Esc gives the keys back to the field (Codex code review #4)
+      await page.keyboard.press("Tab");
       await page.keyboard.press("End");
       await expect(page.getByTestId("search-help-ask")).toBeFocused();
-      await page.getByTestId("search-help-ask").click();
+      await page.keyboard.press("Enter");
       await expect(page.getByRole("dialog", { name: "Ask your mail" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByTestId("search-input")).toBeFocused();
     });
 
     await scenario("a search that found nothing hands its words to Ask, waiting for Enter: nothing is asked by opening it", async () => {
+      // every request the page makes (a fresh page: its socket is new), to see that opening Ask asks nothing (Codex code review #15)
+      const sent: string[] = [];
+      page.on("websocket", (ws) => ws.on("framesent", (f) => void sent.push(String(f.payload))));
+      await fresh(page);
       const box = await searchBox(page);
       await box.fill("zzqx unheardof");
       await expect(page.getByTestId("list-empty")).toBeVisible();
@@ -111,6 +116,13 @@ test.describe("the quiet places (plan 331)", () => {
       for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       expect(sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) AS n FROM ai_conversations")?.n ?? 0).toBe(0);
+      expect(sent.filter((f) => f.includes('"ai.ask"'))).toEqual([]);
+      // (the socket was heard: the search's own requests went through it)
+      expect(sent.some((f) => f.includes('"t":"req"'))).toBe(true);
+      // words longer than a question Ask takes aren't offered to it (Codex code review #12)
+      await box.fill(`zzqx ${"palabra ".repeat(130)}`);
+      await expect(page.getByTestId("list-empty")).toBeVisible();
+      await expect(page.getByTestId("list-empty").getByTestId("search-help-ask")).toHaveCount(0);
       await box.fill("");
     });
 
@@ -284,7 +296,30 @@ test.describe("hints at their moments (plan 331)", () => {
     await page.getByTestId("compose-body").click();
     await page.keyboard.type("Hello there");
     expect((await page.getByTestId("compose-send").boundingBox())!.y).toBe(send.y);
+    // read once as it opened, where the writing is (Codex code review #14)
+    await expect(page.locator("[aria-live=polite]").filter({ hasText: "Tip: typing the same thing often?" })).toHaveCount(1);
     await page.getByTestId("inline-tip-close").click();
+    await expect(tip).toHaveCount(0);
+  });
+
+  test("snippets: the line goes as soon as ⌘; is used (Codex code review #10)", async ({ app: page }) => {
+    await page.evaluate(() => localStorage.setItem("terno:tips-moments", JSON.stringify({ snippets: 4 })));
+    await focusList(page);
+    await page.keyboard.press("c");
+    await page.getByTestId("compose-to").fill("ana@example.com");
+    await page.getByTestId("compose-subject").fill("Hola");
+    await page.getByTestId("compose-body").click();
+    await page.keyboard.type("Gracias");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.getByTestId("composer-card")).toHaveCount(0);
+    await focusList(page);
+    await page.keyboard.press("c");
+    const tip = page.getByTestId("inline-tip-snippets");
+    await expect(tip).toBeVisible();
+    await page.getByTestId("compose-body").click();
+    await page.keyboard.press("ControlOrMeta+;");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(tip).toHaveCount(0);
   });
 });

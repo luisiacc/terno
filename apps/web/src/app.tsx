@@ -15,6 +15,7 @@ import { registerUndo } from "~/lib/snack";
 import { installKeyboard } from "~/lib/keyboard";
 import { installCategoryTips } from "~/lib/category-tips";
 import { installSnippetsTip } from "~/lib/snippets-tip";
+import { installShortcutNudges } from "~/lib/shortcut-nudge";
 import { useApp } from "~/state/app";
 import { CategoryPicker } from "./components/category-picker";
 import { showCategorySnackbar } from "./components/category-snackbar";
@@ -185,6 +186,7 @@ export function App() {
   // plan 331: the category tips' moments, wherever the move was made
   useEffect(() => installCategoryTips(), []);
   useEffect(() => installSnippetsTip(), []);
+  useEffect(() => installShortcutNudges(), []);
 
   const recovering = useDraftRecovery((s) => s.open);
   if (recovering) return <RecoveryBoundary><RecoveryWorkspace /></RecoveryBoundary>;

@@ -335,6 +335,10 @@ describe("Help's commands (plan 331)", () => {
     expect(getApp().dialog).toBeNull();
     command("help.shortcuts");
     expect(getApp().dialog).toBe("shortcuts");
+    // over Settings (which may hold an edit) it does nothing, as `?` there does (Codex code review #1)
+    setApp({ dialog: "settings" });
+    command("help.shortcuts");
+    expect(getApp().dialog).toBe("settings");
     setApp({ dialog: null });
     useTips.setState({ pending: { id: "category-drag", target: 1 } });
     command("tips.reset");

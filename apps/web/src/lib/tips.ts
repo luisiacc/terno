@@ -100,11 +100,18 @@ export function markTipShown(id: TipId): void {
   write(tipKey(id), "shown");
 }
 
+const retired = new Set<(id: TipId) => void>();
+/** A tip that's up in the page (an inline one) hears its feature used, to go (Codex code review #10). */
+export function onTipRetired(listener: (id: TipId) => void): () => void {
+  retired.add(listener);
+  return () => retired.delete(listener);
+}
+
 /** Plan 331: the feature was used another way: its tip never comes (and goes, if it's up). */
 export function retireTip(id: TipId): void {
-  if (tipShown(id)) return;
-  markTipShown(id);
+  if (!tipShown(id)) markTipShown(id);
   dismissTip(id);
+  for (const r of retired) r(id);
 }
 
 export function dismissTip(id: TipId): void {

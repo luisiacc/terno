@@ -107,10 +107,12 @@ export function toggleAsk(): void {
  * Plan 331: Ask opened from a place that names it (search's last row): as ⌘⇧K, or with `draft` in a new question's field,
  * waiting for Enter. Never over another dialog.
  */
-export function openAsk(draft?: string): void {
+export function openAsk(draft?: string, returnTo?: HTMLElement | null): void {
   if (!askOffered(getApp()) || getApp().dialog !== null) return;
   askFrom.draft = draft?.trim() || null;
   open("ask");
+  // what opened it goes with it (search's row): the keys go back where it was asked from
+  if (returnTo) paletteFrom.focus = returnTo;
 }
 
 /**

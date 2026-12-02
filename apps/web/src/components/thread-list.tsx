@@ -7,7 +7,7 @@ import { AlarmClock, ChevronDown, FolderInput, Inbox, Info, ListFilter, Search, 
 import { cn } from "@terno/ui/lib/utils";
 import { activeFilter } from "~/lib/unread-filter";
 import { setListFilter } from "~/lib/unread";
-import { matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
+import { ASK_QUESTION_MAX, matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { Button } from "@terno/ui/components/button";
@@ -433,12 +433,16 @@ function searchScopeName(s: Pick<AppState, "settings" | "spaces" | "spaceId" | "
  * everything: Ask reads every account) and only where Ask can answer (plan 147).
  */
 function useAskRow(question: string): { label: string; open: () => void } | undefined {
-  const offered = useApp((s) => askOffered(s) && searchScopeName(s) === null);
-  if (!offered) return undefined;
+  // (Codex code review #3: an account whose AI is off isn't read by Ask, so with none left there's nothing to ask)
+  const offered = useApp((s) => askOffered(s) && searchScopeName(s) === null && s.accounts.some((a) => a.ai !== false));
   const words = question.trim();
+  // (#12) words Ask couldn't take as a question aren't offered to it
+  if (!offered || words.length > ASK_QUESTION_MAX) return undefined;
+  // (#4) its keys come back to the search field: the row is gone once Ask opens
+  const back = () => searchInputRef.current;
   return words
-    ? { label: t("search.help.askThis", { query: words }), open: () => openAsk(words) }
-    : { label: t("search.help.askAll"), open: () => openAsk() };
+    ? { label: t("search.help.askThis", { query: words }), open: () => openAsk(words, back()) }
+    : { label: t("search.help.askAll"), open: () => openAsk(undefined, back()) };
 }
 
 function ListSearch() {

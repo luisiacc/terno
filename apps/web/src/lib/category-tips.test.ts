@@ -48,6 +48,12 @@ describe("the category tips' moments (plan 331)", () => {
     expect(NOTE_AFTER).toBe(2);
   });
 
+  it("counts what a move left only when the server moved something (the rows on screen may be another window's past)", () => {
+    countUnfiled(9);
+    countFiled(move(5, [9], []), "picker");
+    expect(pending()).toBeNull();
+  });
+
   it("doesn't count the AI note's moments while the AI doesn't read notes", () => {
     settings(false);
     for (let i = 0; i < NOTE_AFTER + 1; i++) countUnfiled(9);

@@ -6,7 +6,7 @@ vi.hoisted(() => {
   (globalThis as Record<string, unknown>).localStorage = { setItem: (k: string, v: string) => void store.set(k, v), getItem: (k: string) => store.get(k) ?? null, removeItem: (k: string) => void store.delete(k), clear: () => store.clear() };
 });
 import { setApp } from "~/state/app";
-import { clicked, closeNudge, commandOfKeys, keyUsed, NUDGE_AFTER, useNudge } from "./shortcut-nudge";
+import { clicked, closeNudge, commandOfKeys, installShortcutNudges, keyUsed, NUDGE_AFTER, useNudge } from "./shortcut-nudge";
 import { admit, resetTips } from "./tips";
 
 /** A button as the listener sees it: its key, whether it's still in the page, whether it's disabled. */
@@ -81,5 +81,27 @@ describe("the key after the mouse (plan 331)", () => {
     admit();
     clicks(button("s"), NUDGE_AFTER);
     expect(useNudge.getState().shown).toBeNull();
+  });
+});
+
+describe("another window (Codex code review #7)", () => {
+  it("reads the counts again after another window wrote them, never writing its own stale copy over them", () => {
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const g = globalThis as unknown as { window?: unknown; document?: unknown };
+    const hadWindow = "window" in g;
+    const hadDocument = "document" in g;
+    g.window ??= { addEventListener: (t: string, f: (e: unknown) => void) => void (listeners[t] = f), removeEventListener: () => {} };
+    g.document ??= { addEventListener: () => {}, removeEventListener: () => {} };
+    const uninstall = installShortcutNudges();
+    const star = button("s");
+    clicks(star, NUDGE_AFTER - 1);
+    // another window: S pressed there
+    localStorage.setItem("terno:shortcut-nudges", JSON.stringify({ clicks: {}, done: ["thread.star"] }));
+    listeners.storage?.({ key: "terno:shortcut-nudges" });
+    clicked(star, now);
+    expect(useNudge.getState().shown).toBeNull();
+    uninstall();
+    if (!hadWindow) delete g.window;
+    if (!hadDocument) delete g.document;
   });
 });
