@@ -474,12 +474,12 @@ interface Face {
 
 /**
  * Plan 324: every sentence at one weight, medium, in What matters' own ink (`feed-sentence`, the owner, from a side-by-side:
- * "the heavier lighter design"; lighter than `feed-ink`, in every palette, light and dark); what's pressing is said at the end. Missed's when in the destructive ink, medium (CONTRAST_PAIRS: on the pane
- * and a row's hover); today's in the sentence's ink; the rest in the row's preview ink, held
- * to AA on every fill a row has. On the open item, every word is the selection's (red on the selection fails AA in every
- * palette).
+ * "the heavier lighter design"; calmer still in a light theme); what's pressing is said at the end. The when in the same ink,
+ * so the row is one grey as the reference (a darker date beside calmer words read loud): today's medium like the sentence, the
+ * rest regular; Missed's in the destructive ink, medium (CONTRAST_PAIRS: on the pane and a row's hover). On the open item,
+ * every word is the selection's (red on the selection fails AA in every palette).
  */
-const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "text-feed-ink", later: "text-row-preview", none: "text-row-preview" };
+const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "font-medium text-feed-sentence", later: "text-feed-sentence", none: "text-feed-sentence" };
 const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
 
 /**

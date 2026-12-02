@@ -262,11 +262,21 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
     return o("foreground");
   });
   // plan 324 (the owner, from a side-by-side: "the heavier lighter design"): the sentences themselves, medium weight, so a
-  // step lighter than feed-ink (half again toward the quiet ink); the weight, not the ink, keeps them above the when. Less of
-  // a step where a blend would fall under AA on a row's unselected fills
+  // step lighter than feed-ink (half again toward the quiet ink). In a light theme calmer still (the owner: "too dark … needs
+  // to be calmer", dark "is actually fine"): past the quiet ink toward the background, as the reference's grey, held at 5:1
+  // on a row's unselected fills. Less of a step where a blend would fall under AA on them
   def("feed-sentence", () => {
     const fills = (["background", "pane", "row-hover"] as const).map((k) => formatOklch(o(k)));
     const floor = fills.map((f) => Math.min(4.5, contrast(o("foreground"), f, bg)));
+    if (light && fills.every((f, i) => contrast(o("muted-foreground"), f, bg) >= floor[i]!)) {
+      let c = o("muted-foreground");
+      for (let s = 0.02; s <= 0.6; s = Math.round((s + 0.02) * 100) / 100) {
+        const next = mixOklab(o("muted-foreground"), o("background"), s);
+        if (fills.some((f) => contrast(next, f, bg) < 5)) break;
+        c = next;
+      }
+      return c;
+    }
     for (let t = 0.78; t > 0; t = Math.round((t - 0.02) * 100) / 100) {
       const c = mixOklab(o("foreground"), o("muted-foreground"), t);
       if (fills.every((f, i) => contrast(c, f, bg) >= floor[i]!)) return c;

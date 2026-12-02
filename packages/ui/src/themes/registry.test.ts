@@ -133,9 +133,12 @@ describe("plan 07 tokens", () => {
 
   it("plan 324 (the owner: \"the heavier lighter design\"): the medium-weight sentences a step lighter than feed-ink, still AA", () => {
     for (const t of THEMES) {
-      const on = (k: "feed-ink" | "feed-sentence") => contrast(t.tokens[k], t.tokens.pane, t.tokens.background);
+      const on = (k: "feed-ink" | "feed-sentence" | "muted-foreground") => contrast(t.tokens[k], t.tokens.pane, t.tokens.background);
       expect(on("feed-sentence"), t.id).toBeLessThan(on("feed-ink"));
       expect(on("feed-sentence"), t.id).toBeGreaterThanOrEqual(4.5);
+      // light: calmer than the quiet ink, about the reference's grey (the owner: "too dark"); dark as it was ("fine")
+      if (t.mode === "light") expect(on("feed-sentence"), t.id).toBeLessThan(Math.min(on("muted-foreground"), 6));
+      else expect(on("feed-sentence"), t.id).toBeGreaterThan(on("muted-foreground"));
     }
   });
 
