@@ -81,7 +81,7 @@ async function render(node: React.ReactNode) {
 const key = (k: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id}]`)!;
 
-/** The second style is the first's neighbour on the right, as the cards are drawn (Lumen, Graphite, Relief, Atelier, Luma, macOS), with faces to load. */
+/** The second style is the first's neighbour on the right, as the cards are drawn (Lumen, Atelier, Graphite, Relief, Luma, macOS), with faces to load. */
 async function arrowAwayAndBack(first: string, second: string) {
   await act(async () => card(first).focus());
   await key("ArrowRight");
@@ -100,12 +100,12 @@ async function arrowAwayAndBack(first: string, second: string) {
 describe("arrowing away from the chosen style and back cancels the switch", () => {
   it("in Settings → Appearance", async () => {
     await render(<Appearance />);
-    await arrowAwayAndBack("design-card-relief", "design-card-atelier");
+    await arrowAwayAndBack("design-card-relief", "design-card-luma");
   });
 
   it("in first run", async () => {
     localStorage.setItem("terno:first-run", "look");
     await render(<FirstRun />);
-    await arrowAwayAndBack("first-run-design-relief", "first-run-design-atelier");
+    await arrowAwayAndBack("first-run-design-relief", "first-run-design-luma");
   });
 });
