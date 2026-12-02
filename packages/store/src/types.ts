@@ -162,6 +162,8 @@ export interface Cursor {
 export interface ScopeParams {
   view: View;
   accountId?: number;
+  /** plan 326: a space's accounts (`accountScope`: with accountId, its intersection; empty, none) */
+  accounts?: readonly number[];
   categoryId?: number;
   /** plan 68: one of the account's own folders (with accountId; never with a category) */
   folder?: string;
@@ -178,6 +180,8 @@ export interface ScopeParams {
 export interface ListParams {
   view: View;
   accountId?: number;
+  /** plan 326: a space's accounts (`accountScope`: with accountId, its intersection; empty, none) */
+  accounts?: readonly number[];
   categoryId?: number;
   /** plan 68: one of the account's own folders (with accountId; never with a category) */
   folder?: string;

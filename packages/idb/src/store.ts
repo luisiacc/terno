@@ -1090,7 +1090,7 @@ export class IdbMailStore implements MailStore {
         return decodeBodyPart(part.value);
       } finally { source.close?.(); }
     })),
-    counts: (now) => this.early(() => getCounts(this.c, now)),
+    counts: (now, accounts) => this.early(() => getCounts(this.c, now, accounts)),
     search: (req) => this.bodyCommand(() => this.searchPage(req)),
     searchText: async (p) => this.bodyCommand(async () => {
       // resolving account:/category: reads early tables only

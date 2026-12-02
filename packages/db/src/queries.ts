@@ -1,5 +1,6 @@
-import { cleanFromName, COUNTED_VIEWS, folderRef, listFilterOf, storedAddresses, TAB_CODE, tabOfCode, tabRef, viewRef, waitingCutoff } from "@terno/core";
+import { accountScope, cleanFromName, inAccountScope, COUNTED_VIEWS, folderRef, listFilterOf, scopeParams, storedAddresses, TAB_CODE, tabOfCode, tabRef, viewRef, waitingCutoff } from "@terno/core";
 import type {
+  AccountScope,
   AttachmentInfo,
   Counts,
   ListFilter,
@@ -9,7 +10,7 @@ import type {
   View,
   SearchView,
 } from "@terno/core";
-import { keepInPage, type ListParams, type Page, type ScopeParams } from "@terno/store";
+import { keepInPage, mergeAccountIds, mergeAccountPages, type ListParams, type Page, type ScopeParams } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 import { factsReady } from "./facts";
 import { hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
@@ -136,15 +137,34 @@ function filterSql(filter: ListFilter, now: number | undefined): FilterSql {
   return filter === "waiting" ? waitingSql(now) : FILTER[filter];
 }
 
-/** Keyset-paginated list of a view, optionally scoped to an account and/or category. */
-export function listThreads(db: Db, p: ListParams): Page {
-  const hidden = plainInbox(p) ? inboxHiding(db) : NO_HIDING;
-  const q = listSql(p, undefined, hidden);
-  const page = pageFrom(db.all<SummaryRow>(q.sql, ...q.params), p.limit);
+/**
+ * Keyset-paginated list of a view, optionally scoped to an account, a space's accounts (plan 326) and/or a category. A
+ * space reads each account's page on its own path (the per-account indexes) and merges them: never `account_id IN (…)`
+ * over the whole mailbox's order, which walks a large account's rows to fill a small one's page.
+ */
+export function listThreads(db: Db, asked: ListParams): Page {
+  const scope = accountScope(asked);
+  if (scope.kind === "none") return { items: [], nextCursor: null };
+  if (scope.kind === "set") {
+    const page = mergeAccountPages(scope.ids.map((accountId) => listThreads(db, { ...asked, accounts: undefined, accountId, keepIds: undefined })), asked.limit);
+    if (!listFilterOf(asked) || !asked.keepIds?.length) return page;
+    return keepInPage(page, scope.ids.flatMap((accountId) => keptRows(db, { ...asked, accounts: undefined, accountId })));
+  }
+  const p = { ...asked, accounts: undefined, ...scopeParams(scope) };
+  const page = pageFrom(listRows(db, p), p.limit);
   if (!listFilterOf(p) || !p.keepIds?.length) return page;
-  // the kept threads, by key, against the view without the filter
-  const k = listSql({ ...p, unreadOnly: false, filter: undefined, limit: p.keepIds.length }, p.keepIds, hidden);
-  return keepInPage(page, db.all<SummaryRow>(k.sql, ...k.params).map(toSummary));
+  return keepInPage(page, keptRows(db, p));
+}
+
+function listRows(db: Db, p: ListParams): SummaryRow[] {
+  const q = listSql(p, undefined, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  return db.all<SummaryRow>(q.sql, ...q.params);
+}
+
+/** The kept threads (`keepIds`), by key, against the view without the filter. */
+function keptRows(db: Db, p: ListParams): ThreadSummary[] {
+  const k = listSql({ ...p, unreadOnly: false, filter: undefined, limit: p.keepIds!.length }, p.keepIds, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  return db.all<SummaryRow>(k.sql, ...k.params).map(toSummary);
 }
 
 /**
@@ -273,7 +293,12 @@ function scopeFrom(p: ScopeParams, paged = false, hidden: InboxHiding = NO_HIDIN
  * pages): a category walks its membership index (category_id, thread_id) in
  * order, any other view the threads by key.
  */
-export function scopeThreadIds(db: Db, p: ScopeParams & { after?: number; limit: number }): number[] {
+export function scopeThreadIds(db: Db, asked: ScopeParams & { after?: number; limit: number }): number[] {
+  // plan 326: a space's ids from each account's own ascending walk (threads_account_id and the like), merged
+  const scope = accountScope(asked);
+  if (scope.kind === "none") return [];
+  if (scope.kind === "set") return mergeAccountIds(scope.ids.map((accountId) => scopeThreadIds(db, { ...asked, accounts: undefined, accountId })), asked.limit);
+  const p = { ...asked, accounts: undefined, ...scopeParams(scope) };
   const q = scopeIdsSql(p, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
   return db.all<{ id: number }>(q.sql, ...q.params).map((r) => r.id);
 }
@@ -286,7 +311,12 @@ export function scopeIdsSql(p: ScopeParams & { after?: number; limit: number }, 
 }
 
 /** How many threads a view holds, counted (up to `limit`). */
-export function countScopeThreads(db: Db, p: ScopeParams & { limit: number }): number {
+export function countScopeThreads(db: Db, asked: ScopeParams & { limit: number }): number {
+  const scope = accountScope(asked);
+  if (scope.kind === "none") return 0;
+  // plan 326: a thread is in one account, so a space's count is its accounts' counts added (each capped like the whole)
+  if (scope.kind === "set") return Math.min(asked.limit, scope.ids.reduce((n, accountId) => n + countScopeThreads(db, { ...asked, accounts: undefined, accountId }), 0));
+  const p = { ...asked, accounts: undefined, ...scopeParams(scope) };
   const s = scopeFrom(p, false, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
   return db.get<{ c: number }>(`SELECT count(*) AS c FROM (SELECT 1 FROM ${s.from} WHERE ${s.where} LIMIT ?)`, ...s.params, p.limit)!.c;
 }
@@ -397,14 +427,20 @@ function loadThread(db: Db, threadId: number): ThreadDetail | null {
   };
 }
 
-/** Sidebar counts. Unread semantics: unread THREADS. */
-export function getCounts(db: Db, now: number): Counts {
+/**
+ * Sidebar counts. Unread semantics: unread THREADS. `accounts` (plan 326): a space's counts: its accounts' Inbox and
+ * Waiting added (an account out of the all-accounts Inbox included: the space names it), its categories' and To sort's
+ * threads only; the per-account numbers stay whole (each is one account's already).
+ */
+export function getCounts(db: Db, now: number, accounts?: readonly number[]): Counts {
+  const scope = accounts === undefined ? null : accountScope({ accounts });
   const byAccount: Record<number, number> = {};
   let inboxUnread = 0;
   // read once for every count (plans 83, 86)
   const hiding = inboxHiding(db);
   // plan 238: an account out of the all-accounts Inbox keeps its own count, not a share of the total
   const out = new Set(hiding.accountsOff);
+  const total = (accountId: number) => (scope ? inAccountScope(scope, accountId) : !out.has(accountId));
   let tabUnread: Record<string, number>;
   if (!hiding.categories.length) {
     // plan 86: one walk of the unread Inbox's (account, tab) index gives the Inbox's counts and each tab's
@@ -417,7 +453,7 @@ export function getCounts(db: Db, now: number): Counts {
       if (tab) tabUnread[tabRef(r.account_id, tab)] = r.c;
       if (tab && hiding.tabsOff !== null && !off.has(r.account_id)) continue;
       byAccount[r.account_id] = (byAccount[r.account_id] ?? 0) + r.c;
-      if (!out.has(r.account_id)) inboxUnread += r.c;
+      if (total(r.account_id)) inboxUnread += r.c;
     }
   } else {
     const shown = shownSql(hiding);
@@ -426,21 +462,39 @@ export function getCounts(db: Db, now: number): Counts {
       ...shown.params,
     )) {
       byAccount[r.account_id] = r.c;
-      if (!out.has(r.account_id)) inboxUnread += r.c;
+      if (total(r.account_id)) inboxUnread += r.c;
     }
     tabUnread = tabUnreadCounts(db);
   }
   const categoryUnread: Record<number, number> = {};
   const categoryTotal: Record<number, number> = {};
+  // plan 326: a space's categories count its accounts' threads (the account is the thread row's: read per membership,
+  // only while a space asks; the whole count stays on its covering index)
+  const within = scope ? accountsSql("t", scope) : null;
   for (const r of db.all<{ category_id: number; total: number; unread: number }>(
     `SELECT tc.category_id, count(*) AS total, sum(t.unread_count > 0) AS unread
-     FROM thread_categories tc JOIN threads t INDEXED BY threads_category_counts ON t.id = tc.thread_id
-     WHERE t.in_trash = 0 AND t.in_spam = 0 GROUP BY tc.category_id`,
+     FROM thread_categories tc JOIN threads t${within ? "" : " INDEXED BY threads_category_counts"} ON t.id = tc.thread_id
+     WHERE t.in_trash = 0 AND t.in_spam = 0${within ? ` AND ${within.where}` : ""} GROUP BY tc.category_id`,
+    ...(within?.params ?? []),
   )) {
     categoryTotal[r.category_id] = r.total;
     categoryUnread[r.category_id] = r.unread;
   }
-  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db, hiding.accountsOff), ...waitingCounts(db, now, hiding), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
+  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db, hiding.accountsOff, scope ?? undefined), ...waitingCounts(db, now, hiding, scope ?? undefined), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
+}
+
+/** Plan 326: `alias.account_id` inside a scope that names accounts (one, a set, none). */
+export function accountsSql(alias: string, scope: AccountScope): { where: string; params: Param[] } {
+  switch (scope.kind) {
+    case "all":
+      return { where: "1", params: [] };
+    case "one":
+      return { where: `${alias}.account_id = ?`, params: [scope.id] };
+    case "set":
+      return { where: `${alias}.account_id IN (${placeholders(scope.ids.length)})`, params: [...scope.ids] };
+    case "none":
+      return { where: "0", params: [] };
+  }
 }
 
 /**
@@ -489,7 +543,7 @@ export function folderUnreadCounts(db: Db): Record<string, number> {
  * Inbox threads waiting for your reply (plan 17), per account: the window's range of
  * threads_waiting. Unknown (null) while any thread's facts are pending.
  */
-export function waitingCounts(db: Db, now: number, hiding = inboxHiding(db)): Pick<Counts, "inboxWaiting" | "inboxWaitingByAccount"> {
+export function waitingCounts(db: Db, now: number, hiding = inboxHiding(db), scope?: AccountScope): Pick<Counts, "inboxWaiting" | "inboxWaitingByAccount"> {
   if (!factsReady(db)) return { inboxWaiting: null, inboxWaitingByAccount: {} };
   const byAccount: Record<number, number> = {};
   let total = 0;
@@ -503,7 +557,7 @@ export function waitingCounts(db: Db, now: number, hiding = inboxHiding(db)): Pi
     ...shown.params,
   )) {
     byAccount[r.account_id] = r.c;
-    if (!out.has(r.account_id)) total += r.c;
+    if (scope ? inAccountScope(scope, r.account_id) : !out.has(r.account_id)) total += r.c;
   }
   return { inboxWaiting: total, inboxWaitingByAccount: byAccount };
 }
@@ -512,15 +566,19 @@ export function waitingCounts(db: Db, now: number, hiding = inboxHiding(db)): Pi
  * Suggestions waiting for an answer, per category (To sort's number). Plan 323: To sort is an all-accounts list, so the
  * accounts out of the all-accounts Inbox (`accountsOff`, plan 238) aren't counted.
  */
-export function pendingSuggestionCounts(db: Db, accountsOff: readonly number[] = inboxHiding(db).accountsOff): Record<number, number> {
+export function pendingSuggestionCounts(db: Db, accountsOff: readonly number[] = inboxHiding(db).accountsOff, scope?: AccountScope): Record<number, number> {
   const out: Record<number, number> = {};
-  const off = accountsOff.length ? ` AND t.account_id NOT IN (${placeholders(accountsOff.length)})` : "";
+  // (a constant false leaves the pinned index no plan: nothing to count)
+  if (scope?.kind === "none") return out;
+  // plan 326: a space's To sort is its accounts' (one out of the all-accounts Inbox too: the space names it)
+  const within = scope ? accountsSql("t", scope) : null;
+  const off = within ? ` AND ${within.where}` : accountsOff.length ? ` AND t.account_id NOT IN (${placeholders(accountsOff.length)})` : "";
   for (const r of db.all<{ category_id: number; n: number }>(
     `SELECT d.category_id, count(*) AS n FROM cls_decisions d INDEXED BY cls_decisions_pending JOIN threads t ON t.id = d.thread_id
      WHERE d.kind = 'suggest' AND d.outcome IS NULL AND t.in_trash = 0 AND t.in_spam = 0${off}
        AND NOT EXISTS (SELECT 1 FROM thread_categories tc WHERE tc.thread_id = d.thread_id AND tc.category_id = d.category_id)
      GROUP BY d.category_id`,
-    ...accountsOff,
+    ...(within ? within.params : accountsOff),
   )) {
     out[r.category_id] = r.n;
   }

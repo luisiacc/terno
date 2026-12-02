@@ -78,7 +78,7 @@ import {
   type TabMessage,
   parseHandoff,
 } from "@terno/core";
-import { isAccountKind } from "@terno/core";
+import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "@terno/core";
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
@@ -1283,7 +1283,8 @@ export function inboxHiddenTest(c: Ctx): ((threadId: number) => boolean) | null 
 function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | null {
   if (p.view !== "inbox" || p.categoryId !== undefined || p.folder !== undefined || p.tab !== undefined) return null;
   const hidden = inboxHiddenTest(c);
-  const out = p.accountId === undefined ? accountsOutOfInbox(c.db) : null;
+  // plan 326: a space's Inbox holds an account out of the all-accounts one (the space names it)
+  const out = p.accountId === undefined && p.accounts === undefined ? accountsOutOfInbox(c.db) : null;
   if (!out) return hidden;
   const threads = T(c, "threads");
   return (id) => out.has(threads.get(id)?.account_id as number) || !!hidden?.(id);
@@ -1378,7 +1379,22 @@ export function toSummary(c: Ctx, t: R): ThreadSummary {
   };
 }
 
-export function listThreads(c: Ctx, p: ListParams): Page {
+/**
+ * Plan 326: one read's accounts as a test of a row's, and its parameters with one account as `accountId` (a folder's and
+ * a tab's paths read that); null when the scope reaches none. A space is a set test in the walk the whole mailbox's read
+ * already makes: one pass, never a pass per account.
+ */
+function scoped<P extends ScopeParams>(asked: P): { p: P; scope: AccountScope; reaches: (accountId: number) => boolean } | null {
+  const scope = accountScope(asked);
+  if (scope.kind === "none") return null;
+  const p = { ...asked, accountId: scope.kind === "one" ? scope.id : undefined, accounts: scope.kind === "set" ? scope.ids : undefined };
+  return { p, scope, reaches: (accountId) => inAccountScope(scope, accountId) };
+}
+
+export function listThreads(c: Ctx, asked: ListParams): Page {
+  const s = scoped(asked);
+  if (!s) return { items: [], nextCursor: null };
+  const { p, reaches } = s;
   if (p.folder !== undefined) return folderPage(c, p);
   if (p.tab !== undefined) return tabPage(c, p);
   const threads = T(c, "threads");
@@ -1398,7 +1414,7 @@ export function listThreads(c: Ctx, p: ListParams): Page {
       if (t.waiting_since < cutoff) continue;
     }
     if (!test(t)) continue;
-    if (p.accountId !== undefined && t.account_id !== p.accountId) continue;
+    if (!reaches(t.account_id)) continue;
     if (inCategory && !inCategory.has(t.id, p.categoryId)) continue;
     if (hidden?.(t.id)) continue;
     rows.push(t);
@@ -1412,12 +1428,15 @@ export function listThreads(c: Ctx, p: ListParams): Page {
   const after = (t: R) => !p.cursor || t.last_date < p.cursor.lastDate || (t.last_date === p.cursor.lastDate && t.id < p.cursor.id);
   const kept = [...new Set(p.keepIds)]
     .map((id) => threads.get(id))
-    .filter((k): k is R => !!k && test(k) && (p.accountId === undefined || k.account_id === p.accountId) && (!inCategory || inCategory.has(k.id, p.categoryId)) && !hidden?.(k.id) && after(k));
+    .filter((k): k is R => !!k && test(k) && reaches(k.account_id) && (!inCategory || inCategory.has(k.id, p.categoryId)) && !hidden?.(k.id) && after(k));
   return keepInPage(page, kept.map((k) => toSummary(c, k)));
 }
 
 /** A view's thread ids above `after`, ascending, up to `limit`: a category walks its memberships, not the whole mailbox. */
-export function scopeThreadIds(c: Ctx, p: ScopeParams & { after?: number; limit: number }): number[] {
+export function scopeThreadIds(c: Ctx, asked: ScopeParams & { after?: number; limit: number }): number[] {
+  const s = scoped(asked);
+  if (!s) return [];
+  const { p, reaches } = s;
   if (p.folder !== undefined) return folderScopeIds(c, p);
   if (p.tab !== undefined) return tabScopeIds(c, p);
   const threads = T(c, "threads");
@@ -1425,14 +1444,14 @@ export function scopeThreadIds(c: Ctx, p: ScopeParams & { after?: number; limit:
   // ascending ids, seeked past the last page and walked until this one is full
   // (the unread filter: only the unread ids, so a scope of few or none never walks the read mailbox)
   const filter = listFilterOf(p);
-  if (filter === "waiting" && p.categoryId === undefined) return waitingScope(c, p);
+  if (filter === "waiting" && p.categoryId === undefined) return waitingScope(c, p, reaches);
   const cutoff = filter === "waiting" ? waitingFrom(p.now) : null;
   const ids = p.categoryId !== undefined ? c.scopes.category(c, p.categoryId) : filter ? c.scopes.matching(c, filter) : c.scopes.threads(c);
   const hidden = hiddenFor(c, p);
   const out: number[] = [];
   for (let i = seekAfter(ids, p.after ?? 0); i < ids.length && out.length < p.limit; i++) {
     const t = threads.get(ids[i]!);
-    if (t && test(t) && (p.accountId === undefined || t.account_id === p.accountId) && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff) && !hidden?.(t.id)) out.push(t.id as number);
+    if (t && test(t) && reaches(t.account_id) && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff) && !hidden?.(t.id)) out.push(t.id as number);
   }
   return out;
 }
@@ -1442,7 +1461,7 @@ export function scopeThreadIds(c: Ctx, p: ScopeParams & { after?: number; limit:
  * top to the cutoff, ordered by id after; the threads that wait in the last
  * 30 days, never every thread that ever waited.
  */
-function waitingScope(c: Ctx, p: ScopeParams & { after?: number; limit: number }): number[] {
+function waitingScope(c: Ctx, p: ScopeParams & { after?: number; limit: number }, reaches: (accountId: number) => boolean): number[] {
   const threads = T(c, "threads");
   const test = VIEW_TEST[p.view];
   const cutoff = waitingFrom(p.now);
@@ -1452,7 +1471,7 @@ function waitingScope(c: Ctx, p: ScopeParams & { after?: number; limit: number }
   for (const id of c.filterOrders.waiting.current(threads)) {
     const t = threads.get(id)!;
     if (t.last_date < cutoff) break;
-    if (t.waiting_since >= cutoff && id > after && test(t) && (p.accountId === undefined || t.account_id === p.accountId) && !hidden?.(id)) ids.push(id);
+    if (t.waiting_since >= cutoff && id > after && test(t) && reaches(t.account_id) && !hidden?.(id)) ids.push(id);
   }
   return ids.sort((x, y) => x - y).slice(0, p.limit);
 }
@@ -1513,26 +1532,30 @@ export function getThread(c: Ctx, threadId: number): ThreadDetail | null {
 }
 
 /** To sort's number per category; plan 323: not the threads of accounts out of the all-accounts Inbox (plan 238). */
-export function pendingSuggestionCounts(c: Ctx, out = accountsOutOfInbox(c.db)): Record<number, number> {
+/** `scope` (plan 326): a space's To sort, its accounts' (one out of the all-accounts Inbox too). */
+export function pendingSuggestionCounts(c: Ctx, out = accountsOutOfInbox(c.db), scope?: AccountScope): Record<number, number> {
   const counts: Record<number, number> = {};
   const threads = T(c, "threads");
   const memberships = T(c, "thread_categories");
   for (const d of T(c, "cls_decisions").by("kind", "suggest")) {
     if (d.outcome !== null) continue;
     const t = threads.get(d.thread_id);
-    if (!t || t.in_trash || t.in_spam || out?.has(t.account_id) || memberships.has(d.thread_id, d.category_id)) continue;
+    if (!t || t.in_trash || t.in_spam || (scope ? !inAccountScope(scope, t.account_id) : out?.has(t.account_id)) || memberships.has(d.thread_id, d.category_id)) continue;
     counts[d.category_id] = (counts[d.category_id] ?? 0) + 1;
   }
   return counts;
 }
 
-export function getCounts(c: Ctx, now: number): Counts {
+/** `accounts` (plan 326): a space's counts, as SQLite's `getCounts` says. */
+export function getCounts(c: Ctx, now: number, accounts?: readonly number[]): Counts {
+  const scope = accounts === undefined ? undefined : accountScope({ accounts });
   const byAccount: Record<number, number> = {};
   let inboxUnread = 0;
   const threads = T(c, "threads");
   const hidden = inboxHiddenTest(c);
   // plan 238: an account out of the all-accounts Inbox keeps its own count, not a share of the total
   const out = accountsOutOfInbox(c.db);
+  const total = (accountId: number) => (scope ? inAccountScope(scope, accountId) : !out?.has(accountId));
   // plan 86: unread threads per Gmail tab, from the tab's unread index (its buckets' sizes)
   const tabUnread: Record<string, number> = {};
   // unread threads in each account's Archive and Spam
@@ -1541,7 +1564,7 @@ export function getCounts(c: Ctx, now: number): Counts {
     if (!(t.unread_count > 0)) continue;
     if (t.in_inbox === 1 && !hidden?.(t.id)) {
       byAccount[t.account_id] = (byAccount[t.account_id] ?? 0) + 1;
-      if (!out?.has(t.account_id)) inboxUnread++;
+      if (total(t.account_id)) inboxUnread++;
     }
     for (const v of COUNTED_VIEWS) if (VIEW_TEST[v](t)) viewUnread[viewRef(t.account_id, v)] = (viewUnread[viewRef(t.account_id, v)] ?? 0) + 1;
   }
@@ -1556,15 +1579,15 @@ export function getCounts(c: Ctx, now: number): Counts {
   const categoryTotal: Record<number, number> = {};
   for (const tc of T(c, "thread_categories").all()) {
     const t = threads.get(tc.thread_id)!;
-    if (t.in_trash || t.in_spam) continue;
+    if (t.in_trash || t.in_spam || (scope && !inAccountScope(scope, t.account_id))) continue;
     categoryTotal[tc.category_id] = (categoryTotal[tc.category_id] ?? 0) + 1;
     categoryUnread[tc.category_id] = (categoryUnread[tc.category_id] ?? 0) + (t.unread_count > 0 ? 1 : 0);
   }
-  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out), ...waitingCounts(c, now), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
+  return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out, scope), ...waitingCounts(c, now, scope), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
 }
 
 /** Inbox threads waiting for your reply (plan 17): the waiting order from the top to the cutoff; unknown while facts are pending. */
-export function waitingCounts(c: Ctx, now: number): Pick<Counts, "inboxWaiting" | "inboxWaitingByAccount"> {
+export function waitingCounts(c: Ctx, now: number, scope?: AccountScope): Pick<Counts, "inboxWaiting" | "inboxWaitingByAccount"> {
   if (!factsReady(c.db, c.facts)) return { inboxWaiting: null, inboxWaitingByAccount: {} };
   const threads = T(c, "threads");
   const cutoff = waitingCutoff(now);
@@ -1577,7 +1600,7 @@ export function waitingCounts(c: Ctx, now: number): Pick<Counts, "inboxWaiting" 
     if (t.last_date < cutoff) break;
     if (t.waiting_since < cutoff || t.in_inbox !== 1 || hidden?.(id)) continue;
     byAccount[t.account_id] = (byAccount[t.account_id] ?? 0) + 1;
-    if (!out?.has(t.account_id)) total++;
+    if (scope ? inAccountScope(scope, t.account_id) : !out?.has(t.account_id)) total++;
   }
   return { inboxWaiting: total, inboxWaitingByAccount: byAccount };
 }

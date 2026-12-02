@@ -487,7 +487,7 @@ export class SqlMailStore implements MailStore {
         return decodeBodyPart(part.value);
       } finally { source.close?.(); }
     }),
-    counts: async (now) => getCounts(this.db, now),
+    counts: async (now, accounts) => getCounts(this.db, now, accounts),
     search: async (req) => this.bodyCommand(() => this.searchPage(req)),
     searchText: async (p) => this.bodyCommand(async () => {
       const search = resolveQuery(this.db, p);

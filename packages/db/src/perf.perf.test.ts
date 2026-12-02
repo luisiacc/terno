@@ -280,6 +280,31 @@ describe("navigation", () => {
   });
 });
 
+describe("a space (plan 326): two accounts, the others left out", () => {
+  it("lists, pages deep, filters, scopes and counts a space within budget", () => {
+    // the two accounts with the fewest threads: the rest of the mailbox lies between their rows
+    const [a, b] = db.all<{ account_id: number }>("SELECT account_id, count(*) c FROM threads GROUP BY 1 ORDER BY 2 ASC LIMIT 2").map((r) => r.account_id) as [number, number];
+    const accounts = [a, b];
+    meta.spaceThreads = db.get<{ c: number }>("SELECT count(*) c FROM threads WHERE account_id IN (?, ?)", a, b)!.c;
+    gate("space: inbox, first page", 5, () => listThreads(db, { view: "inbox", accounts, limit: 100 }));
+    gate("space: all mail, first page", 5, () => listThreads(db, { view: "all", accounts, limit: 100 }));
+    gate("space: archive, first page", 5, () => listThreads(db, { view: "archive", accounts, limit: 100 }));
+    gate("space: starred", 5, () => listThreads(db, { view: "starred", accounts, limit: 100 }));
+    gate("space: sent", 5, () => listThreads(db, { view: "sent", accounts, limit: 100 }));
+    const deep = db.get<{ last_date: number; id: number }>(
+      "SELECT last_date, id FROM threads WHERE in_trash = 0 AND in_spam = 0 AND account_id IN (?, ?) ORDER BY last_date DESC, id DESC LIMIT 1 OFFSET 1000", a, b,
+    );
+    if (deep) gate("space: all mail, page at its thread #1,000", 5, () => listThreads(db, { view: "all", accounts, limit: 100, cursor: { lastDate: deep.last_date, id: deep.id } }));
+    for (const filter of ["unread", "attachments", "starred", "people", "waiting"] as const) cheap(`space: inbox, ${filter}`, 5, () => listThreads(db, { view: "inbox", accounts, filter, now: NOW, limit: 100 }));
+    const largest = db.get<{ category_id: number }>("SELECT category_id, count(*) c FROM thread_categories GROUP BY 1 ORDER BY 2 DESC LIMIT 1")!;
+    gate("space: largest category", 5, () => listThreads(db, { view: "all", categoryId: largest.category_id, accounts, limit: 100 }));
+    gate("space: select all of all mail, a page of 500 ids", 5, () => scopeThreadIds(db, { view: "all", accounts, limit: 500 }));
+    gate("space: count all mail", 5, () => countScopeThreads(db, { view: "all", accounts, limit: 100_001 }));
+    gate("space: sidebar counts", 5, () => getCounts(db, NOW, accounts));
+    gate("space: search a common word", 30, () => searchThreads(db, { query: "the", accountIds: accounts, limit: 100, now: NOW }));
+  });
+});
+
 describe("search", () => {
   const queries: [string, string][] = [
     ["common word", "factura"],

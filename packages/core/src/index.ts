@@ -26,6 +26,7 @@ export * from "./dated-mutes";
 export * from "./preferences";
 export * from "./themes";
 export * from "./list-filter";
+export * from "./spaces";
 export * from "./people";
 export * from "./placement";
 export * from "./people-view";

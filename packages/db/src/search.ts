@@ -6,6 +6,8 @@ import { placeholders, type Db, type Param } from "./sqlite";
 export interface SearchParams {
   query: string;
   accountId?: number;
+  /** plan 287's set of accounts, plan 326's space (`accountId`, when given, wins) */
+  accountIds?: readonly number[];
   categoryId?: number;
   /** only conversations with attachments (the list's quick filter, plan 15) */
   threadAttachments?: boolean;

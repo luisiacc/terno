@@ -581,6 +581,39 @@ it("relisting a populated IMAP folder (plan 68, Codex R6): every rebuild slice w
   expect((await store.threads.list({ view: "all", accountId: account, folder: "Big", limit: 10, now: NOW })).items.length).toBeGreaterThan(0);
 }, 900_000);
 
+it("plan 326: a space of the two smallest accounts pages, filters, scopes and counts within a frame", async () => {
+  const sizes = new Map<number, number>();
+  for (const t of seeded.threads) sizes.set(t.accountId, (sizes.get(t.accountId) ?? 0) + 1);
+  const accounts = [...sizes].sort((x, y) => x[1] - y[1]).slice(0, 2).map(([id]) => id);
+  console.log(`space: ${accounts.map((id) => sizes.get(id)).join(" + ")} of ${seeded.threads.length} threads`);
+  for (const [label, p] of [
+    ["inbox", { view: "inbox" as const }],
+    ["all mail", { view: "all" as const }],
+    ["archive", { view: "archive" as const }],
+    ["unread inbox", { view: "inbox" as const, filter: "unread" as const }],
+    ["starred", { view: "all" as const, filter: "starred" as const }],
+    ["waiting", { view: "inbox" as const, filter: "waiting" as const }],
+  ] as const) {
+    const samples: Sample[] = [];
+    let cursor: { lastDate: number; id: number } | undefined;
+    for (let i = 0; i < 5; i++) {
+      const r = await sampleAsync(() => store.threads.list({ ...p, accounts, now: NOW, limit: 100, cursor }));
+      samples.push(r);
+      if (!r.result.nextCursor) break;
+      cursor = r.result.nextCursor;
+    }
+    const worst = Math.max(...settle(samples).ms);
+    console.log(`space ${label}: worst page ${worst.toFixed(2)} ms`);
+    expect(worst, `space ${label}: one page`).toBeLessThanOrEqual(FRAME * MULT);
+  }
+  const scope = await warm(() => store.threads.scopeIds({ view: "all", accounts, limit: 500 }));
+  expect(scope.ms, "space: a select-all page").toBeLessThanOrEqual(FRAME * MULT);
+  const counts = await warm(() => store.threads.counts(NOW, accounts));
+  console.log(`space: select-all page ${scope.ms.toFixed(2)} ms, counts ${counts.ms.toFixed(2)} ms`);
+  // as the whole mailbox's counts are held (a third of a frame)
+  expect(counts.ms, "space: counts").toBeLessThanOrEqual(5 * MULT);
+}, 900_000);
+
 it("the unread filter pages from its own order: a cold build, every page, and 5,000 reads at once each within a frame", async () => {
   const all = seeded.threads;
   const unread = all.filter((t) => t.unreadCount > 0);

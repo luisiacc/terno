@@ -448,7 +448,8 @@ export interface MailStore {
     get(id: number, options?: { bodyFormat?: "parts" }): Promise<(ThreadDetail & { categorization: { auto: { categoryId: number; reasons: Reason[] }[]; suggestions: PendingSuggestion[] } }) | null>;
     bodyPart(input: { accountId: number; messageId: number; version: string; field: "text" | "html"; ordinal: number }): Promise<string>;
     /** `now`: the clock the waiting count reads its window from (plan 17) */
-    counts(now: number): Promise<Counts>;
+    /** `accounts` (plan 326): a space's counts (see the engines' getCounts) */
+    counts(now: number, accounts?: readonly number[]): Promise<Counts>;
     /** resolves account:/category: and searches within one unit of work */
     /** an RPC cursor without revision/key (older renderers) continues this query */
     /** `signal`: the caller no longer wants the answer (a newer search); a slow path may stop and reject with SearchCancelledError */

@@ -40,6 +40,7 @@ import { defineWritingConformance } from "./writing";
 import { defineUnsubscribeConformance } from "./unsubscribe";
 import { defineHiddenInboxConformance } from "./hidden-inbox";
 import { defineAccountOutOfInboxConformance } from "./account-out-of-inbox";
+import { defineSpacesConformance } from "./spaces";
 import { defineTabsConformance } from "./tabs";
 import { defineCodesConformance } from "./codes";
 import { defineImapAdoptConformance } from "./imap-adopt";
@@ -136,6 +137,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
       open.push(next);
       return next;
     });
+    defineSpacesConformance(fresh);
     defineCodesConformance(fresh);
     defineViewUnreadConformance(fresh);
     defineImapAdoptConformance(fresh);
