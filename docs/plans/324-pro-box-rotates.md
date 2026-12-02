@@ -129,9 +129,11 @@ The box's button is "Get Pro" / "Obtener Pro" (`pro.box.get`; `pro.box.getFrom` 
 
 > what do you think about something like 'See the 2 emails that need you instead of 47 unread emails' … ok that's cool
 
-The "2" would need Pro's AI (a Free install never computes what needs you, and checks never use AI), so only the real half is said. A seventh message, first in the order: **"{count} unread emails." / "Pro shows you the few that need you, and when."** (es "{count} correos sin leer." / "Pro te muestra los pocos que te necesitan, y cuándo."), the Inbox's unread across accounts (`counts.inboxUnread`, the sidebar's own number, computed locally).
+The "2" would need Pro's AI (a Free install never computes what needs you, and checks never use AI), so only the real half is said. A seventh message, first in the order: **"{count} unread." / "Pro shows you the few that need you, and when."** (es "{count} sin leer." / "Pro te muestra los pocos que te necesitan, y cuándo."), the Inbox's unread across accounts (`counts.inboxUnread`, the sidebar's own number and words, computed locally).
 
 - **Only when it's a pain:** it shows from 20 unread (`UNREAD_ENOUGH`); below that it's skipped in the rotation, and a stored "unread" displays the next message.
 - **Live, not frozen:** a message shows for an hour, and a number taken once would contradict the sidebar's after some reading. The title is one line, so a changing number moves nothing.
 - **Read down while it's seen:** the hook re-syncs the moment the stored message stops being able to show, so the next message appears without motion and its hour starts then.
 - The e2e's sample mailbox has 100 unread, so it leads with "100 unread emails."
+
+Codex's review of this addition: the count is of unread conversations (a thread once, however many of its messages are unread), so "47 unread emails" was wrong; the title is the sidebar's own "47 unread." ("in your Inbox" made it wrap to two lines even at 100). Three tests were tightened so they fail without what they test: 59 minutes on the count then read down (the next message gets its own hour), the pile growing mid-digest (the count waits for the digest's hour), and the e2e checks the other messages exist as well as being hidden.
