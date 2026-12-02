@@ -147,6 +147,8 @@ export class Categorizer {
           let after: SuggestionKey | null = null;
           for (;;) {
             const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
+            // every store command is a slice: SQLite's run synchronously, so many small categories mustn't add up to one
+            await this.host.platform.yield();
             if (keys.length === 0) break;
             after = keys[keys.length - 1]!;
             const mode = await readAutoCategorize(store);
@@ -162,17 +164,25 @@ export class Categorizer {
               this.checkedAll = true;
               return;
             }
-            const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m });
+            // checked again inside the store command: IndexedDB may queue it behind a rebuild's swap
+            const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m, valid: () => this.current === m });
             const changed = [...r.withdrawn, ...r.refreshed];
             if (changed.length) this.host.notifyChanged(changed, false);
-            if (keys.length < RECHECK_SLICE) break;
+            if (r.stale) {
+              this.recheckWanted = "all";
+              done = false;
+              break;
+            }
             await this.host.platform.yield();
+            if (keys.length < RECHECK_SLICE) break;
           }
           if (!done) break;
         }
         if (done && wanted === "all" && this.current === m) this.checkedAll = true;
       }
     } catch (error) {
+      // the work is lost with this run: no snapshot this session, so the next start rebuilds and checks everything
+      this.checkedAll = false;
       if (store.isOpen) {
         captureError(error, { code: "categorize.recheck_failed" });
         this.host.log("warn", "categorizer recheck failed", error instanceof Error ? error.message : error);

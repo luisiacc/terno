@@ -945,7 +945,14 @@ export interface MailStore {
      * or files. The AI's suggestions are only checked against the vetoes. `withdrawn`: the threads that lost one;
      * `refreshed`: those whose reasons or whole-percent score changed (the reader shows them).
      */
-    recheckSuggestions(r: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel }): Promise<{ withdrawn: number[]; refreshed: number[] }>;
+    recheckSuggestions(r: {
+      pairs: readonly { threadId: number; categoryId: number }[];
+      now: number;
+      mode: AutoCategorize;
+      model: CategorizerModel;
+      /** asked inside the command, before anything is read or written: false (the model was replaced) → `stale`, nothing done */
+      valid?: () => boolean;
+    }): Promise<{ withdrawn: number[]; refreshed: number[]; stale?: boolean }>;
     matureDecisions(now: number): Promise<number>;
     /** the AI assist may look at it: a new-mail-like thread nobody decided on */
     aiCandidate(threadId: number): Promise<boolean>;

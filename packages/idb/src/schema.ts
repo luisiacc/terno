@@ -182,7 +182,8 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "owner", early: true, key: ["id"], indexes: fk("account_id") },
   { name: "owner_history", key: ["id"], autoId: true },
   { name: "cls_examples", early: true, key: ["thread_id", "category_id"], indexes: { ...fk("thread_id"), ...fk("category_id"), sender: ["category_id", "sender"], batch: ["batch_id"], source: ["source"] } },
-  { name: "cls_decisions", early: true, key: ["thread_id", "category_id"], indexes: { ...fk("thread_id"), ...fk("category_id"), outcome: ["kind", "outcome"], kind: ["kind"] } },
+  // pending: plan 323's re-check walks a category's waiting suggestions (in memory, so no version change)
+  { name: "cls_decisions", early: true, key: ["thread_id", "category_id"], indexes: { ...fk("thread_id"), ...fk("category_id"), outcome: ["kind", "outcome"], kind: ["kind"], pending: { columns: ["category_id"], where: (r) => r.kind === "suggest" && r.outcome == null } } },
   { name: "cat_batches", early: true, key: ["id"], autoId: true, indexes: fk("category_id") },
   { name: "cls_snapshot", early: true, key: ["id"] },
   { name: "cat_move_threads", key: ["batch_id", "thread_id"], indexes: fk("batch_id") },

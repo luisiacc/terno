@@ -245,6 +245,45 @@ describe("categorizer: training hooks", () => {
     expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
   });
 
+  it("plan 323: a re-check gives the event loop a turn after every store command, however small the categories", async () => {
+    const { backend } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const threads = [...ingestMessages(db, Array.from({ length: 20 }, () => incoming(acct))).touchedThreads];
+    await backend.categorizer.rebuildNow();
+    for (const [i, t] of threads.entries()) {
+      const cat = createCategory(db, `C${i}`, "amber").id;
+      db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.9, '[]', ?)", t, cat, NOW);
+    }
+    const yields = vi.spyOn(backend.platform, "yield");
+    await backend.categorizer.recheck(null);
+    // SQLite's commands run synchronously: one page per category must not become one long turn
+    expect(yields.mock.calls.length).toBeGreaterThanOrEqual(20);
+    yields.mockRestore();
+  });
+
+  it("plan 323: a re-check that fails after feedback leaves no snapshot the next start would adopt", async () => {
+    const { backend, client } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(db, "Facturas", "amber").id;
+    const threads = [...ingestMessages(db, [incoming(acct), incoming(acct), incoming(acct), incoming(acct), incoming(acct)]).touchedThreads];
+    for (const t of threads.slice(0, 3)) addToCategory(db, { categoryId: cat, threadIds: [t], addedBy: "user", now: NOW });
+    await backend.categorizer.rebuild();
+    await backend.categorizer.recheck([]);
+    await backend.categorizer.persist();
+    expect(await backend.categorizer.load()).toBe(true);
+    // two waiting: the "no" to one leaves the other to check
+    for (const t of threads.slice(3)) db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.9, '[]', ?)", t, cat, NOW);
+    const failing = vi.spyOn(backend.store.categorize, "recheckSuggestions").mockRejectedValue(new Error("disk full"));
+    await client.call("categorize.feedback", { threadId: threads[3]!, categoryId: cat, verdict: "reject" });
+    await backend.categorizer.recheck([]);
+    await backend.categorizer.persist();
+    failing.mockRestore();
+    // the saved model is from before the "no": a start rebuilds and checks again
+    expect(await backend.categorizer.load()).toBe(false);
+  });
+
   it("plan 323: no snapshot while a re-check waits, and turning categorizing on again checks everything", async () => {
     const { backend, client } = await setup();
     const db = sqlDb(backend.store);

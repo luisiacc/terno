@@ -813,23 +813,34 @@ const keyOrder = (x: SuggestionKey, y: SuggestionKey) => x.categoryId - y.catego
 
 /** Plan 323: a category's pending suggestions after `after`, oldest first. */
 export function suggestionKeys(c: Ctx, o: { categoryId: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
+  const decisions = T(c, "cls_decisions");
   const after = o.after;
-  return T(c, "cls_decisions")
-    .by("fk_category_id", o.categoryId)
-    .filter((d) => d.kind === "suggest" && d.outcome === null)
-    .map((d): SuggestionKey => ({ categoryId: d.category_id, at: d.at, threadId: d.thread_id }))
-    .filter((k) => !after || keyOrder(k, after) > 0)
-    .sort(keyOrder)
-    .slice(0, o.limit);
+  // the category's pending rows only (a partial index), the `limit` smallest past `after` kept in one pass: no sort of
+  // the whole bucket per page
+  const page: SuggestionKey[] = [];
+  for (const key of decisions.keysBy("pending", o.categoryId)) {
+    const d = decisions.rows.get(key);
+    if (!d) continue;
+    const k: SuggestionKey = { categoryId: d.category_id, at: d.at, threadId: d.thread_id };
+    if (after && keyOrder(k, after) <= 0) continue;
+    if (page.length === o.limit && keyOrder(k, page[page.length - 1]!) >= 0) continue;
+    let i = page.length;
+    while (i > 0 && keyOrder(k, page[i - 1]!) < 0) i--;
+    page.splice(i, 0, k);
+    if (page.length > o.limit) page.pop();
+  }
+  return page;
 }
 
 /** Plan 323: as SQLite's (`recheckSuggestions` in packages/db). */
 export function recheckSuggestions(
   c: Ctx,
-  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
-): { withdrawn: number[]; refreshed: number[] } {
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean },
+): { withdrawn: number[]; refreshed: number[]; stale?: boolean } {
   const withdrawn = new Set<number>();
   const refreshed = new Set<number>();
+  // asked here, inside the command (after its queue and prefetch): a model replaced meanwhile decides nothing
+  if (req.valid && !req.valid()) return { withdrawn: [], refreshed: [], stale: true };
   if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [], refreshed: [] };
   c.db.tx(() => {
     const decisions = T(c, "cls_decisions");
@@ -850,9 +861,11 @@ export function recheckSuggestions(
         withdrawn.add(pair.threadId);
       };
       const vetoes = vetoesFor(c, pair.threadId, set.features.sender, [pair.categoryId], req.now, senders);
+      const lookAlike = req.model.lookAlike(set.encoded);
       if (pair.ai) {
+        // what recording it would refuse now (recordAiSuggestion): a veto, or a name the model learned elsewhere
         const v = vetoes.get(pair.categoryId)!;
-        if (v.hard || senderVetoed(v)) withdraw();
+        if (v.hard || senderVetoed(v) || lookAlike) withdraw();
         continue;
       }
       const scores = req.model.score(set.encoded, [pair.categoryId]);
@@ -863,7 +876,7 @@ export function recheckSuggestions(
         scores,
         categories: policies,
         vetoes,
-        lookAlike: req.model.lookAlike(set.encoded),
+        lookAlike,
         senderSupport: req.model.senderSupport(set.encoded),
       }).find((x) => x.categoryId === pair.categoryId);
       if (!d || d.decision === "none") {
@@ -873,8 +886,9 @@ export function recheckSuggestions(
       const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
       const was = { reasons: pair.row.explain_json, p: pair.row.p as number };
       decisions.update(pair.row, { p: d.p, explain_json: reasons });
-      // what the reader shows changed: its reasons, or its score in whole percent
-      if (reasons !== was.reasons || Math.round(d.p * 100) !== Math.round(was.p * 100)) refreshed.add(pair.threadId);
+      // what the reader shows changed: its reasons, its score in whole percent, or (two suggestions) which comes first
+      const rivals = () => decisions.by("fk_thread_id", pair.threadId).some((x) => x.category_id !== pair.categoryId && x.kind === "suggest" && x.outcome === null);
+      if (reasons !== was.reasons || Math.round(d.p * 100) !== Math.round(was.p * 100) || (d.p !== was.p && rivals())) refreshed.add(pair.threadId);
     }
   });
   return { withdrawn: [...withdrawn], refreshed: [...refreshed] };

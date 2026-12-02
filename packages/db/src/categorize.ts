@@ -1067,10 +1067,11 @@ export function suggestionKeys(db: Db, o: { categoryId: number; after: Suggestio
  */
 export function recheckSuggestions(
   db: Db,
-  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel },
-): { withdrawn: number[]; refreshed: number[] } {
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean },
+): { withdrawn: number[]; refreshed: number[]; stale?: boolean } {
   const withdrawn = new Set<number>();
   const refreshed = new Set<number>();
+  if (req.valid && !req.valid()) return { withdrawn: [], refreshed: [], stale: true };
   if (req.mode === "off" || req.pairs.length === 0) return { withdrawn: [], refreshed: [] };
   db.tx(() => {
     const live = req.pairs.flatMap((pair) => {
@@ -1094,9 +1095,11 @@ export function recheckSuggestions(
         withdrawn.add(pair.threadId);
       };
       const vetoes = vetoesFor(db, pair.threadId, set.features.sender, [pair.categoryId], req.now, senders);
+      const lookAlike = req.model.lookAlike(set.encoded);
       if (pair.ai) {
+        // what recording it would refuse now (recordAiSuggestion): a veto, or a name the model learned elsewhere
         const v = vetoes.get(pair.categoryId)!;
-        if (v.hard || senderVetoed(v)) withdraw();
+        if (v.hard || senderVetoed(v) || lookAlike) withdraw();
         continue;
       }
       const scores = req.model.score(set.encoded, [pair.categoryId]);
@@ -1107,7 +1110,7 @@ export function recheckSuggestions(
         scores,
         categories: policies,
         vetoes,
-        lookAlike: req.model.lookAlike(set.encoded),
+        lookAlike,
         senderSupport: req.model.senderSupport(set.encoded),
       }).find((x) => x.categoryId === pair.categoryId);
       if (!d || d.decision === "none") {
@@ -1116,8 +1119,10 @@ export function recheckSuggestions(
       }
       const reasons = JSON.stringify(explain(req.model, set.features, pair.categoryId, policies.get(pair.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender));
       db.run("UPDATE cls_decisions SET p = ?, explain_json = ? WHERE thread_id = ? AND category_id = ?", d.p, reasons, pair.threadId, pair.categoryId);
-      // what the reader shows changed: its reasons, or its score in whole percent
-      if (reasons !== pair.explain || Math.round(d.p * 100) !== Math.round(pair.p * 100)) refreshed.add(pair.threadId);
+      // what the reader shows changed: its reasons, its score in whole percent, or (two suggestions) which comes first
+      const rivals = () =>
+        db.get("SELECT 1 FROM cls_decisions WHERE thread_id = ? AND category_id != ? AND kind = 'suggest' AND outcome IS NULL LIMIT 1", pair.threadId, pair.categoryId) !== undefined;
+      if (reasons !== pair.explain || Math.round(d.p * 100) !== Math.round(pair.p * 100) || (d.p !== pair.p && rivals())) refreshed.add(pair.threadId);
     }
   });
   return { withdrawn: [...withdrawn], refreshed: [...refreshed] };

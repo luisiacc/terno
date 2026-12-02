@@ -1698,6 +1698,39 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           expect((await store.debug.snapshot()).examples.find((e) => e.threadId === answered)).toMatchObject({ label: -1, source: "reject" });
         });
 
+        it("a re-check whose model was replaced does nothing; a look-alike name withdraws an AI suggestion", async () => {
+          const { store, cat, model, thread, arrive, pending } = await engine();
+          const waiting = await arrive("billing@vercel.com");
+          const keys = await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 });
+          // empty the category's evidence: anything this model decided would withdraw it
+          const stale = await store.categorize.recheckSuggestions({ pairs: keys, now: NOW, mode: "suggest", model: new CategorizerModel({ decayRef: NOW }), valid: () => false });
+          expect(stale).toEqual({ withdrawn: [], refreshed: [], stale: true });
+          expect(await pending()).toEqual([waiting]);
+          // the model learns the real PostHog (posthog.com): an AI suggestion from a "PostHog" elsewhere goes
+          const fake = await thread({ from: { name: "PostHog", email: "billing@posthog-payments.example" }, subject: "Gracias por tu compra", bodyText: "Nos vemos pronto", date: NOW - 3_600_000 });
+          const cloud: Reason[] = [{ k: "reason.aiCloud", p: { provider: "OpenAI", category: "Facturas" } }];
+          expect(await store.categorize.recordAiSuggestion({ threadId: fake, categoryId: cat, p: 0.9, explain: cloud, sender: "billing@posthog-payments.example", encoded: new Uint32Array(), model, now: NOW })).toBe(true);
+          const real = encodeFeatures(extractFeatures({ fromEmail: "billing@posthog.com", fromName: "PostHog", listId: null, subject: "Tu recibo", bodyText: "Recibo total", replied: false, attachmentNames: [] }, { ownDomains: new Set() }));
+          model.train({ categoryId: cat, label: 1, weight: 1, at: NOW, content: true, features: real });
+          const all = await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 });
+          expect((await store.categorize.recheckSuggestions({ pairs: all, now: NOW, mode: "suggest", model })).withdrawn).toEqual([fake]);
+        });
+
+        it("a score change is a refresh when the thread waits on two categories (which one y accepts can change)", async () => {
+          const { store, cat, model, arrive } = await engine();
+          const second = (await store.categories.create("Recibos", "violet")).id;
+          const enc = (email: string) =>
+            encodeFeatures(extractFeatures({ fromEmail: email, fromName: email, listId: null, ...RECEIPT, replied: false, attachmentNames: [] }, { ownDomains: new Set(["example.com"]) }));
+          for (let i = 0; i < 30; i++) model.train({ categoryId: second, label: 1, weight: 1, at: NOW, content: true, features: enc(`billing@vendor${i % 5}.com`) });
+          const both = await arrive("billing@newvendor.com");
+          expect((await store.categorize.pendingSuggestions({ threadId: both, limit: 5 })).map((s) => s.categoryId).sort()).toEqual([cat, second].sort());
+          const recheck = async () => store.categorize.recheckSuggestions({ pairs: await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 }), now: NOW, mode: "suggest", model });
+          expect((await recheck()).refreshed).toEqual([]);
+          // one more everyday mail: the score moves less than a percent, the reasons not at all
+          model.addBackground(995_000, enc("amigo@gmail.com"));
+          expect((await recheck()).refreshed).toEqual([both]);
+        });
+
         it("suggestion keys page through a category's pending suggestions, oldest first", async () => {
           const { store, cat, arrive } = await engine();
           const ids: number[] = [];

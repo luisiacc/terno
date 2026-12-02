@@ -324,6 +324,9 @@ describe("categorization accuracy, AI off", () => {
   it("few-shot (≤ 4 examples per category): nothing is auto-applied", async () => {
     const r = await run({ name: "few-shot", adversarial: "on", coverage: 1, fewShot: 4 });
     expect(r.overall.auto).toBe(0);
+    // plan 323: and it still asks, precisely (69 of 69 when the clamp landed): quiet isn't the goal
+    expect(r.overall.suggestCorrect).toBeGreaterThanOrEqual(60);
+    expect(r.overall.suggestPrecision).toBeGreaterThanOrEqual(0.95);
     expect(r.readdedAfterRemoval).toBe(0);
   });
 });
