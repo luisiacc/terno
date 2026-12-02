@@ -1,6 +1,6 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
-import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf } from "@terno/core/rpc";
+import { RpcError, type CallContext, type ContactsAccess, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf } from "@terno/core/rpc";
 import { hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
@@ -22,7 +22,8 @@ import { AGENT_ATTACHMENT, AgentFileCancelled, locateForAgent } from "./agent-at
 import { FolderExports } from "./folder-export";
 import { deleteSnippet, listSnippets, saveSnippet } from "./snippets";
 import { linksOf, resolveLink } from "./links";
-import { followFavoriteFolders, readAgents, readAutoCategorize, readSettings, SettingsError, updateSettings } from "./settings";
+import { followFavoriteFolders, readAgents, readAutoCategorize, readSettings, setContactPhotos, SettingsError, updateSettings } from "./settings";
+import { NoContactsSource } from "./icons/contact-photos";
 import { countFolder, createFolder, deleteFolder, favoriteFolder, renameFolder } from "./folders";
 import { oauthClientFor } from "./oauth-clients";
 import { beginGoogleRemoval, googleGrantOf, removalMark, removedSince, revokesSettled, withdrawGoogleGrant } from "./google-revoke";
@@ -1682,6 +1683,8 @@ export function createHandlers(b: Backend): Handlers {
           if (next.localMode !== was.localMode || next.errorReports !== was.errorReports || next.language !== was.language) await b.publishPolicy();
           // plan 22: website icons turned off: nothing in flight lands, windows forget them
           if (next.senderIcons !== was.senderIcons) b.icons.invalidate();
+          // plan 328: Photos from Contacts turned off: they go at once, and an enable still waiting on macOS commits nothing
+          if (patch.contactPhotos === false) b.photos.disable();
           // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
           if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
           // plan 101: a wider General window: the accounts that follow it download their older mail
@@ -2090,6 +2093,29 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     "icons.lookup": ({ emails }) => b.icons.lookup(emails),
+    "icons.people": ({ emails }) => b.icons.people(emails),
+    "contactPhotos.enable": async () => {
+      let access: ContactsAccess;
+      try {
+        access = await b.photos.enable(async (current) => {
+          // written in the settings queue, after whatever was asked before it; off meanwhile, nothing is written
+          const committing = settingsUpdates.then(async () => {
+            if (!current()) return;
+            await setContactPhotos(store, true);
+            b.photos.begin();
+          });
+          settingsUpdates = committing.then(() => {}, () => {});
+          await committing;
+        });
+      } catch (error) {
+        // i18n-ignore: a caller's bug: the switch shows only where a source is installed
+        if (error instanceof NoContactsSource) throw new RpcError("BAD_REQUEST", "Photos from Contacts isn't available here");
+        throw error;
+      }
+      // the answer waits for any settings write queued meanwhile, so it says what was committed
+      await settingsUpdates;
+      return { access, settings: await readSettings(store) };
+    },
     "icons.data": ({ ids }) => b.icons.data(ids),
     "icons.forget": async () => {
       await b.icons.forget();

@@ -56,8 +56,9 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readContactPhotos, readPolicy, readSettings, readSiteIcons, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
+import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
@@ -154,6 +155,8 @@ export interface BackendCoreOptions {
   unsubscribeTransport?: UnsubscribeTransport | null;
   /** tests: the icon fetcher's deadlines */
   iconTimeouts?: { requestMs?: number; budgetMs?: number };
+  /** plan 328: where the contacts' photos come from (desktop: the Mac's Contacts through main); none: no such setting here */
+  contactPhotos?: ContactPhotoSource | null;
   /** plan 41: a host that shows the Dock badge and notifications itself (desktop main); without one, notices go to the page */
   attention?: AttentionHost;
 }
@@ -373,6 +376,8 @@ export class BackendCore {
   readonly agentWaits: AgentMailWaits;
   /** plan 22: sender icons (website icons), idle until the first lookup */
   readonly icons: IconService;
+  /** plan 328: the contacts' photos, memory only, and the switch's lifecycle */
+  readonly photos: ContactPhotos;
   /** plan 41: the Dock badge and notifications for important new mail */
   readonly attention: Attention;
   /** plan 87: reminders: one timer for the next one, a snapshot to the windows when they change */
@@ -597,6 +602,16 @@ export class BackendCore {
       now: () => this.now(),
       log: (message, error) => this.log("warn", message, error instanceof Error ? error.message : error),
     });
+    this.photos = new ContactPhotos(options.contactPhotos ?? null, {
+      on: () => readContactPhotos(this.store),
+      turnOff: () => setContactPhotos(this.store, false),
+      // the windows ask again for what they show (refs to photos that went are dropped)
+      changed: () => this.server.emit("icons", { icons: {}, reset: true }, { origins: ["renderer", "dev"] }),
+      yieldTurn: () => this.platform.yield(),
+      failed: () => log.warn("icons.contacts_failed", {}),
+      listed: (count, bytes, durationMs) => log.info("icons.contacts", { count, bytes, durationMs }),
+      now: () => this.now(),
+    });
     this.icons = new IconService({
       transport: options.iconTransport ?? null,
       files: this.platform.files,
@@ -608,6 +623,7 @@ export class BackendCore {
       // the senders' icons are for the user's own windows, never for agents
       emit: (payload) => this.server.emit("icons", payload, { origins: ["renderer", "dev"] }),
       timeouts: options.iconTimeouts,
+      photos: this.photos,
     });
     if (options.online === false) this.icons.network(false);
     this.attention = new Attention({
@@ -671,8 +687,8 @@ export class BackendCore {
 
   get host(): HostInfo {
     const host = this.options.host ?? FULL_HOST;
-    // plan 22: website icons where there is a way to fetch them
-    return { ...host, capabilities: { ...host.capabilities, siteIcons: !!this.options.iconTransport } };
+    // plan 22: website icons where there is a way to fetch them; plan 328: contacts' photos where a source is installed
+    return { ...host, capabilities: { ...host.capabilities, siteIcons: !!this.options.iconTransport, contactPhotos: this.photos.available } };
   }
 
   private async init(): Promise<void> {
@@ -876,6 +892,8 @@ export class BackendCore {
     await forgetOwnGoogleClient(this).catch((error: unknown) => void captureError(error, { code: "google.own_client_cleanup_failed" }));
     // plan 258: what Photos from Google left on disk (its contacts' addresses and photo URLs)
     void this.icons.forgetGooglePhotos();
+    // plan 328: on, with a source: watching Contacts and listed (in the background; the avatars ask again once it lands)
+    void this.photos.start().catch(() => {});
     // before anything syncs: secrets sealed by Única are sealed again (or stay pending, and Settings asks for them)
     if (this.options.legacySecrets) {
       // plan 293 (CASA 4.1.4): its failures are logged by fixed codes, never an exception's text or a secret's name
@@ -1001,6 +1019,13 @@ export class BackendCore {
    */
   windowFocus(clientId: string, focused: boolean): void {
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
+    // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
+    if (focused) void this.photos.recheck();
+  }
+
+  /** Plan 328 revision 11: the source the profile's demo edition chose, set before start() (the desktop's demo). */
+  useContactPhotos(source: ContactPhotoSource | null): void {
+    this.photos.use(source);
   }
 
   /**

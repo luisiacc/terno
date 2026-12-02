@@ -227,6 +227,8 @@ export const DEFAULT_SETTINGS: General = {
   sendSound: true,
   // plan 22: website icons are on in either mode until turned off
   senderIcons: true,
+  // plan 328: off until the user turns it on and macOS grants access (a profile from before it reads off too)
+  contactPhotos: false,
   // plan 107: folders below Starred
   favoriteFolders: [],
   // plan 41: like Mail, the count and the notifications are on until turned off
@@ -355,6 +357,16 @@ export async function readAgents(store: SettingsStore): Promise<AgentsSetting> {
 /** Plan 22: whether website icons may be fetched: in either mode, unless the user turned them off. */
 export async function readSiteIcons(store: SettingsStore): Promise<boolean> {
   return (await stored(store)).senderIcons ?? DEFAULT_SETTINGS.senderIcons;
+}
+
+/** Plan 328: whether Photos from Contacts is on (the stored switch; the host may still have no source). */
+export async function readContactPhotos(store: SettingsStore): Promise<boolean> {
+  return (await stored(store)).contactPhotos ?? DEFAULT_SETTINGS.contactPhotos;
+}
+
+/** Plan 328: the switch, written by `contactPhotos.enable` once macOS granted access, or off when access was lost. */
+export async function setContactPhotos(store: SettingsStore, on: boolean): Promise<void> {
+  await store.settings.update<StoredSettings, void>("app", {}, (raw) => ({ value: { ...migrate(raw), contactPhotos: on }, result: undefined }));
 }
 
 /** Plan 107: the folders below Starred, in the order added. */

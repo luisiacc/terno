@@ -142,6 +142,11 @@ export const CODES = {
   // sender icons (plan 22): counts, sizes and durations only, never a domain, an address or a URL
   "icons.batch": c("count", "durationMs"),
   "icons.trimmed": c("count", "bytes"),
+  // plan 328: a listing of the contacts' photos failed (what's shown stays); how many a listing kept, and its bytes
+  "icons.contacts_failed": c(),
+  "icons.contacts": c("count", "bytes", "durationMs"),
+  // plan 328: main's Contacts helper exited unexpectedly while watching
+  "contacts.helper_failed": c("exitCode"),
 
   // renderer
   "ui.boundary": c("area", "errorClass"),

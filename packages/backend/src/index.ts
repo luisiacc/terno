@@ -13,3 +13,5 @@ export * from "./net-policy";
 export * from "./identity";
 export { parseGoogleClients, parseOAuthClients, type GoogleClients, type OAuthClientSet } from "./oauth-clients";
 export * from "./keychain";
+export { DemoContactPhotos, type FaceFiles } from "./icons/demo-photos";
+export type { ContactPhotoSource } from "./icons/contact-photos";

@@ -280,6 +280,11 @@ export interface AppSettings {
    * mode (on in connected mode, off in local mode); the user's choice sticks.
    */
   senderIcons: boolean;
+  /**
+   * Plan 328: the contacts' photos from the Mac's Contacts, kept in memory only. Per install: never exported, and turned
+   * on only through `contactPhotos.enable` (macOS asks first); off by default, and an older profile reads it as off.
+   */
+  contactPhotos: boolean;
   /** plan 41: the sidebar's one number on the Dock icon (the web: the installed app's icon); plan 207: the first screen's */
   dockBadge: boolean;
   /** plan 207: the screen the app opens on, and so the one number the sidebar and the Dock show; null: not asked yet (the Inbox) */
@@ -304,7 +309,12 @@ export interface IconRef {
   px: number;
   /** drawn edge to edge (touch icons); otherwise centered on a tile */
   full: boolean;
+  /** plan 328: a contact's photo (from the Mac's Contacts): it fills the avatar's circle, never measured as a logo */
+  photo?: true;
 }
+
+/** Plan 328: what macOS lets Terno see of Contacts (CNAuthorizationStatus). */
+export type ContactsAccess = "notDetermined" | "denied" | "restricted" | "authorized";
 
 /** An address's icon, none (initials), or "again": dropped from a full queue, ask again while it's still shown. */
 export type IconAnswer = IconRef | null | "again";
@@ -337,6 +347,8 @@ export interface HostCapabilities {
   network: "pinned" | "browser";
   /** plan 22: website icons can be fetched (desktop; a browser can't read other sites' icons) */
   siteIcons?: boolean;
+  /** plan 328: a source of contacts' photos is installed (the Mac app's Contacts helper, or the written demo's faces) */
+  contactPhotos?: boolean;
 }
 
 export interface HostInfo {
@@ -412,7 +424,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  settings: Omit<AppSettings, "devAi">;
+  /** plan 328: never this Mac's Contacts switch (per install) */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -587,6 +600,8 @@ const settingsPatch = z.object({
   characterKeys: z.boolean().optional(),
   sendSound: z.boolean().optional(),
   senderIcons: z.boolean().optional(),
+  /** plan 328: only ever off here; on is `contactPhotos.enable`, which asks macOS first */
+  contactPhotos: z.literal(false).optional(),
   dockBadge: z.boolean().optional(),
   // null only puts the question back (tests; nothing in the app asks for it)
   firstScreen: z.enum(["inbox", "whatMatters"]).nullable().optional(),
@@ -1685,6 +1700,17 @@ export const contract = {
   "icons.data": m<Record<string, string | null>>()(z.object({ ids: z.array(z.string().max(300)).max(50) })),
   /** plan 22: "Forget saved icons" */
   "icons.forget": m<{ ok: true }>()(empty),
+  /**
+   * Plan 328: the photos of the people on screen (a person's avatar is their photo or their initials, never a website's
+   * icon), answered from memory at once; null: none. Kept apart from `icons.lookup`, so one address can be a person in
+   * one place and a sender in another.
+   */
+  "icons.people": m<Record<string, IconRef | null>>()(z.object({ emails: z.array(z.string().max(320)).max(200) })),
+  /**
+   * Plan 328: turns Photos from Contacts on: macOS asks first (outside the settings queue), and the switch goes on only
+   * when access is granted and nothing turned it off meanwhile. Refused where no source is installed.
+   */
+  "contactPhotos.enable": m<{ access: ContactsAccess; settings: AppSettings }>()(empty),
 } as const;
 
 export type Contract = typeof contract;

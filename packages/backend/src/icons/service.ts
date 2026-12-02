@@ -3,12 +3,15 @@
  * memory, and fetches what's missing in the background: website icons per
  * registrable domain, only where the host can and the setting allows (plan
  * 258 removed Google photos). Nothing happens until the first lookup; lookups
- * only come from visible avatars.
+ * only come from visible avatars. Plan 328: a contact's photo from the Mac's
+ * Contacts (memory only, its own switch) is answered before a website's icon,
+ * and is all a person's avatar ever gets.
  */
 import type { IconAnswer, IconRef } from "@terno/core/rpc";
 import { log } from "@terno/core/diag";
 import type { PlatformFiles } from "@terno/store";
 import { IconCache, type CacheEntry } from "./cache";
+import { PHOTO_ID, type ContactPhotos } from "./contact-photos";
 import { iconDomain, registrableDomain } from "./domain";
 import { fetchSiteIcon } from "./fetcher";
 import { IconNetworkError, type IconTransport } from "./transport";
@@ -35,6 +38,8 @@ export interface IconServiceOptions {
   assertSite(url: URL): Promise<void>;
   siteIconsOn(): Promise<boolean>;
   emit(payload: { icons: Record<string, IconAnswer>; reset?: boolean }): void;
+  /** plan 328: the contacts' photos (empty unless Photos from Contacts is on, with a source) */
+  photos: ContactPhotos;
   /** tests: the fetcher's deadlines */
   timeouts?: { requestMs?: number; budgetMs?: number };
 }
@@ -81,16 +86,26 @@ export class IconService {
     return this.ready;
   }
 
-  /** The icon for each address: a ref, null (initials) or nothing yet (fetched, then the `icons` event); "again" when the queue was full. */
+  /**
+   * The icon for each address: a ref, null (initials) or nothing yet (fetched, then the `icons` event); "again" when the
+   * queue was full. A contact's photo comes first (plan 328), whatever the website-icons switch says.
+   */
   async lookup(emails: string[]): Promise<Record<string, IconAnswer>> {
     const out: Record<string, IconAnswer> = {};
     if (this.closed) return out;
+    const rest: string[] = [];
+    for (const email of emails) {
+      const photo = this.o.photos.store.ref(email);
+      if (photo) out[email] = photo;
+      else rest.push(email);
+    }
+    if (rest.length === 0) return out;
     if (!this.o.transport || !(await this.o.siteIconsOn())) {
-      for (const e of emails) out[e] = null;
+      for (const e of rest) out[e] = null;
       return out;
     }
     await this.load();
-    for (const email of emails) {
+    for (const email of rest) {
       const domain = iconDomain(email);
       if (domain) this.answer(`d:${domain}`, email, out);
       else out[email] = null;
@@ -99,12 +114,25 @@ export class IconService {
     return out;
   }
 
-  /** Icons' bytes as data: URLs. */
+  /** Plan 328: a person's photo or null (initials), from memory: never a website's icon, never pending. */
+  people(emails: string[]): Record<string, IconRef | null> {
+    const out: Record<string, IconRef | null> = {};
+    for (const email of emails) out[email] = this.closed ? null : this.o.photos.store.ref(email);
+    return out;
+  }
+
+  /** Icons' bytes as data: URLs; a contact's photo only while it's held (plan 328: off or access lost, it's gone). */
   async data(ids: string[]): Promise<Record<string, string | null>> {
-    await this.load();
     const out: Record<string, string | null> = {};
+    const icons = ids.filter((id) => {
+      if (!id.startsWith(PHOTO_ID)) return true;
+      out[id] = this.closed ? null : this.o.photos.store.dataUrl(id);
+      return false;
+    });
+    if (icons.length === 0) return out;
+    await this.load();
     // a screenful of avatars, one file each (the contract caps a call at 50)
-    await Promise.all(ids.map(async (id) => {
+    await Promise.all(icons.map(async (id) => {
       const e = this.cache.peek(id);
       const bytes = e?.kind === "icon" ? await this.cache.read(id) : null;
       out[id] = e?.kind === "icon" && bytes ? `data:${e.mime};base64,${toBase64(bytes)}` : null;
@@ -255,11 +283,12 @@ export class IconService {
     this.o.emit({ icons: {}, reset: true });
   }
 
-  /** "Forget saved icons". */
+  /** "Forget saved icons" (plan 328: the contacts' photos too, listed again while their switch is on). */
   async forget(): Promise<void> {
     this.invalidate();
     await this.load();
     await this.cache.clear();
+    await this.o.photos.forget();
   }
 
   /**
@@ -284,6 +313,7 @@ export class IconService {
   /** Quit: what's in flight is aborted and awaited, the index written. */
   async close(): Promise<void> {
     this.closed = true;
+    this.o.photos.close();
     this.ctl.abort();
     // aborted above; a request that ignores it doesn't hold the quit for long
     await Promise.race([Promise.allSettled(this.inflight.values()), new Promise((r) => setTimeout(r, 2000))]);

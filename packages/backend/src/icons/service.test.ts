@@ -2,7 +2,7 @@
  * Plan 22, the service end to end on a real backend: zero requests when the defaults say so,
  * fetching only what visible avatars ask for, the network and invalidation.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient, type IconAnswer, type IconRef } from "@terno/core/rpc";
@@ -17,6 +17,9 @@ import { NetworkPolicyError } from "../net-policy";
 import { readSettings } from "../settings";
 import type { IconRequest, IconResponse, IconTransport } from "./transport";
 import { IconNetworkError } from "./transport";
+import type { ContactsAccess } from "@terno/core/rpc";
+import { contactLine, FACE_JPEG } from "../test/contacts-fixtures";
+import type { ContactPhotoSource } from "./contact-photos";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -43,11 +46,11 @@ function stubTransport(o: { known?: (host: string) => boolean; hold?: Promise<vo
   return t;
 }
 
-async function setup(o: { transport?: IconTransport | null; seed?: boolean; online?: boolean } = {}) {
+async function setup(o: { transport?: IconTransport | null; seed?: boolean; online?: boolean; photos?: ContactPhotoSource } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-icons-"));
   // null: a host that can't fetch website icons (the web)
   const transport = o.transport === undefined ? stubTransport() : o.transport;
-  const backend = new Backend({ dbPath: join(dir, "t.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, iconTransport: transport, online: o.online });
+  const backend = new Backend({ dbPath: join(dir, "t.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, iconTransport: transport, online: o.online, contactPhotos: o.photos });
   await backend.store.ready;
   if (o.seed !== false) await seedDemo(backend.store, { threads: 300, accounts: 4 });
   const [c, s] = createMemoryTransportPair();
@@ -279,5 +282,176 @@ describe("plan 258: what Photos from Google left behind", () => {
     await backend.icons.forgetGooglePhotos();
     expect(existsSync(people(dir))).toBe(false);
     expect(existsSync(join(dir, "t.db.icons", "3"))).toBe(false);
+  });
+});
+
+/** Plan 328: a Contacts source for the backend: these lines, this access, a change fired by hand. */
+function contacts(o: { lines?: string[]; access?: ContactsAccess } = {}) {
+  let onChange: (() => void) | null = null;
+  const src: ContactPhotoSource & { lines: string[]; access: ContactsAccess; change(): void; asked: number } = {
+    lines: o.lines ?? [contactLine(["ana@example.com", "ana@netflix.com"])],
+    access: o.access ?? "authorized",
+    asked: 0,
+    status: async () => src.access,
+    request: async () => {
+      src.asked++;
+      return src.access;
+    },
+    list: async (each) => each(src.lines),
+    watch: (cb) => {
+      onChange = cb;
+      return () => void (onChange = null);
+    },
+    change: () => onChange?.(),
+  };
+  return src;
+}
+
+/** every file under the profile's folder, as text, to look for what must never be written */
+function written(dir: string): string {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else out.push(name, readFileSync(p).toString("latin1"));
+    }
+  };
+  walk(dir);
+  return out.join("\n");
+}
+
+describe("plan 328: photos from Contacts", () => {
+  it("is a capability only where a source is installed, off by default and refused without a source", async () => {
+    const none = await setup({ seed: false });
+    expect((await none.client.call("app.bootstrap", {})).host.capabilities.contactPhotos).toBe(false);
+    expect((await none.client.call("app.bootstrap", {})).settings.contactPhotos).toBe(false);
+    await expect(none.client.call("contactPhotos.enable", {})).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // and settings.update can only ever turn it off
+    await expect(none.client.call("settings.update", { contactPhotos: true } as never)).rejects.toBeTruthy();
+    const some = await setup({ seed: false, photos: contacts() });
+    expect((await some.client.call("app.bootstrap", {})).host.capabilities.contactPhotos).toBe(true);
+    expect((await some.client.call("app.bootstrap", {})).settings.contactPhotos).toBe(false);
+  });
+
+  it("a denied request leaves the switch off and says why; a granted one turns it on and lists", async () => {
+    const src = contacts({ access: "denied" });
+    const { client, backend } = await setup({ seed: false, photos: src });
+    const denied = await client.call("contactPhotos.enable", {});
+    expect(denied.access).toBe("denied");
+    expect(denied.settings.contactPhotos).toBe(false);
+    expect(await client.call("icons.people", { emails: ["ana@example.com"] })).toEqual({ "ana@example.com": null });
+    src.access = "authorized";
+    const granted = await client.call("contactPhotos.enable", {});
+    expect(granted).toMatchObject({ access: "authorized", settings: { contactPhotos: true } });
+    await backend.photos.settled();
+    expect((await client.call("icons.people", { emails: ["ana@example.com"] }))["ana@example.com"]).toMatchObject({ photo: true, full: true });
+  });
+
+  it("a contact's photo comes before a website icon, a person gets only a photo, and nothing is fetched for either", async () => {
+    const { client, backend, transport } = await setup({ seed: false, photos: contacts() });
+    await client.call("settings.update", { senderIcons: true });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    const site = await client.call("icons.lookup", { emails: ["ana@netflix.com"] });
+    expect(site["ana@netflix.com"]).toMatchObject({ photo: true });
+    const people = await client.call("icons.people", { emails: ["ana@netflix.com", "bo@github.com"] });
+    expect(people["ana@netflix.com"]).toMatchObject({ photo: true });
+    // a person with no photo: initials, never the company's icon
+    expect(people["bo@github.com"]).toBeNull();
+    await settle();
+    expect(transport.calls).toEqual([]);
+    const ref = people["ana@netflix.com"]!;
+    expect((await client.call("icons.data", { ids: [ref.id] }))[ref.id]).toBe(`data:image/jpeg;base64,${FACE_JPEG}`);
+  });
+
+  it("shows with website icons off and on a host that can't fetch them (revision 8)", async () => {
+    const { client, backend } = await setup({ seed: false, transport: null, photos: contacts() });
+    await client.call("settings.update", { senderIcons: false });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    expect((await client.call("icons.lookup", { emails: ["ana@example.com", "x@other.com"] }))).toMatchObject({ "ana@example.com": { photo: true }, "x@other.com": null });
+  });
+
+  it("turning it off purges refs and bytes at once and tells the windows, with website icons on", async () => {
+    const { client, backend, events } = await setup({ seed: false, photos: contacts() });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    const ref = (await client.call("icons.people", { emails: ["ana@example.com"] }))["ana@example.com"]!;
+    const resets = events.filter((e) => e.reset).length;
+    expect((await client.call("settings.update", { contactPhotos: false })).contactPhotos).toBe(false);
+    expect(events.filter((e) => e.reset).length).toBeGreaterThan(resets);
+    expect(await client.call("icons.people", { emails: ["ana@example.com"] })).toEqual({ "ana@example.com": null });
+    expect(await client.call("icons.data", { ids: [ref.id] })).toEqual({ [ref.id]: null });
+    expect((await client.call("icons.lookup", { emails: ["ana@example.com"] }))["ana@example.com"]).not.toMatchObject({ photo: true });
+  });
+
+  it("an enable still waiting on macOS commits nothing once it was turned off meanwhile", async () => {
+    let answer!: (a: ContactsAccess) => void;
+    const src = contacts();
+    src.request = () => new Promise<ContactsAccess>((r) => (answer = r));
+    const { client, backend } = await setup({ seed: false, photos: src });
+    const asking = client.call("contactPhotos.enable", {});
+    await settle();
+    await client.call("settings.update", { contactPhotos: false });
+    answer("authorized");
+    expect((await asking).settings.contactPhotos).toBe(false);
+    expect(backend.photos.active).toBe(false);
+    expect((await readSettings(backend.store)).contactPhotos).toBe(false);
+  });
+
+  it("a change in Contacts lists again and the windows ask again", async () => {
+    const src = contacts();
+    const { client, backend, events } = await setup({ seed: false, photos: src });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    expect((await client.call("icons.people", { emails: ["cy@example.com"] }))["cy@example.com"]).toBeNull();
+    const resets = events.filter((e) => e.reset).length;
+    src.lines = [contactLine(["cy@example.com"])];
+    src.change();
+    await backend.photos.settled();
+    expect(events.filter((e) => e.reset).length).toBe(resets + 1);
+    expect((await client.call("icons.people", { emails: ["cy@example.com"] }))["cy@example.com"]).toMatchObject({ photo: true });
+    expect((await client.call("icons.people", { emails: ["ana@example.com"] }))["ana@example.com"]).toBeNull();
+  });
+
+  it("access lost while away: back in front, the photos go and the switch turns off", async () => {
+    const src = contacts();
+    const { client, backend } = await setup({ seed: false, photos: src });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    src.access = "denied";
+    backend.windowFocus("main", true);
+    await until(() => !backend.photos.active);
+    expect((await readSettings(backend.store)).contactPhotos).toBe(false);
+    expect(await client.call("icons.people", { emails: ["ana@example.com"] })).toEqual({ "ana@example.com": null });
+  });
+
+  it("nothing from Contacts is ever written: listing, refreshing, forgetting and quitting leave no address or photo on disk; never exported", async () => {
+    const src = contacts({ lines: [contactLine(["secret.person@example.com"])] });
+    const { client, backend, dir } = await setup({ seed: false, photos: src });
+    await client.call("settings.update", { senderIcons: true });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    await client.call("icons.lookup", { emails: ["secret.person@example.com"] });
+    src.change();
+    await backend.photos.settled();
+    await client.call("icons.forget", {});
+    await backend.photos.settled();
+    const file = await exportMailbox(backend);
+    expect("contactPhotos" in file.settings).toBe(false);
+    await backend.stop();
+    const disk = written(dir);
+    expect(disk).not.toContain("secret.person");
+    expect(disk).not.toContain(FACE_JPEG.slice(0, 200));
+    expect(disk).not.toContain(Buffer.from(FACE_JPEG, "base64").subarray(0, 200).toString("latin1"));
+  });
+
+  it("an import never turns it on", async () => {
+    const { client, backend } = await setup({ seed: false, photos: contacts() });
+    const file = await exportMailbox(backend);
+    await importMailbox(backend, { ...file, settings: { ...file.settings, contactPhotos: true } as typeof file.settings });
+    expect((await readSettings(backend.store)).contactPhotos).toBe(false);
+    expect((await client.call("app.bootstrap", {})).settings.contactPhotos).toBe(false);
   });
 });

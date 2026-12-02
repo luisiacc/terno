@@ -55,6 +55,7 @@ const SERVER: AppSettings = {
       characterKeys: true,
       sendSound: true,
   senderIcons: false,
+  contactPhotos: false,
   favoriteFolders: [],
   dockBadge: true,
   firstScreen: null,
