@@ -10,11 +10,16 @@ test.describe("Pro's offer", () => {
     await expect(page.getByTestId("sidebar")).toBeVisible();
 
     // the box sits last in the stack, right above Rules
-    await expect(box).toContainText("Who’s still waiting on you?");
+    // plan 324: it opens on “What matters”; the other messages wait in the same cell, invisible
+    await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "whatMatters");
+    await expect(box.getByText("Only see what matters.")).toBeVisible();
+    await expect(box.getByText("Who’s waiting on you?")).toBeHidden();
     const [boxBottom, rulesTop] = await Promise.all([box.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-filters").boundingBox().then((b) => b!.y)]);
     expect(rulesTop).toBeGreaterThanOrEqual(boxBottom);
     // before Get Pro, My Account offers it too (plan 308: Terno's plans read as it opens, with no credential; nothing else asked)
     await page.getByTestId("open-settings").click();
+    // plan 324: Settings covers the card, so its hour of being seen stops counting (useCovered)
+    await expect.poll(() => box.evaluate((el) => el.closest("[inert], [aria-hidden=true]") !== null)).toBe(true);
     await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("plan-offer")).toContainText("Pro adds Terno AI");
     await expect(page.getByTestId("plan-group")).toContainText("No trial, and a 14-day money-back guarantee. Checkout opens in your browser. Cancel anytime.");
@@ -105,5 +110,26 @@ test.describe("Pro's offer", () => {
     await page.keyboard.press("Escape");
     // on the plan up, there's nothing more to suggest
     await expect(prompt).toHaveCount(0);
+  });
+
+  test("plan 324: after an hour seen the message changes in view, fading in within the motion cap, and not at all with reduced motion", async ({ app: page }) => {
+    // the suite runs with reduced motion (playwright.config.ts): this test needs motion first
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.clock.install();
+    await page.reload();
+    const msg = page.getByTestId("pro-offer-message");
+    const shown = msg.locator(":scope > div:not(.invisible)");
+    const animation = () => shown.evaluate((el) => `${getComputedStyle(el).animationName} ${getComputedStyle(el).animationDuration}`);
+    await expect(msg).toHaveAttribute("data-message", "whatMatters");
+    expect(await animation()).toBe("none 0s");
+    await page.clock.fastForward("59:00");
+    await expect(msg).toHaveAttribute("data-message", "whatMatters");
+    await page.clock.fastForward("01:01");
+    await expect(msg).toHaveAttribute("data-message", "waiting");
+    expect(await animation()).toBe("enter 0.075s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.fastForward("01:00:01");
+    await expect(msg).toHaveAttribute("data-message", "replies");
+    expect(await animation()).toBe("none 0s");
   });
 });
