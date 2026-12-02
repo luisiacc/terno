@@ -210,3 +210,7 @@ A token of its own, `feed-ink` (registry, generated for every palette and a cust
 ink, less of a step where that would fall under AA on a row's unselected fills, so ink > read > feed > preview > quiet in
 every built-in theme (`registry.test.ts`) and AA holds (`CONTRAST_PAIRS`). The sentences, today's when and the lead's
 first line take it (`row-read` before).
+
+### The lead on one line (the owner, 2026-12-01: "here we have 2 lines, lets make it one line")
+
+The lead's two sentences now run on as one line ("2 to do today. 41 waiting on you."), no longer stacked: what's due stays in `feed-ink` and who's waiting stays quieter after it, so the due count still leads. It wraps only when the feed is too narrow for it. `today-line.test.tsx` checks the joined text and that neither part is a block; the faces scenario in `what-matters-feed.spec.ts` checks the lead is one line tall.

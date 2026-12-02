@@ -3,9 +3,9 @@ import type { TodayCounts } from "@terno/core";
 import { useToday } from "~/state/today";
 
 /**
- * Plan 324: What matters' numbers said as its lead, two sentences at most. What's due ("1 missed and 3 to do today."), in the
- * rows' calmer ink (`feed-ink`, the owner); who is waiting ("5 waiting on you, 1 overdue."), quieter under it, or in that
- * ink on its own. The same disjoint parts as plan 210's line (iteration 3: missed, to do today, waiting; iteration 5:
+ * Plan 324: What matters' numbers said as its lead, two sentences at most, run on as one line (the owner: "lets make it one
+ * line"). What's due ("1 missed and 3 to do today."), in the rows' calmer ink (`feed-ink`, the owner); who is waiting
+ * ("5 waiting on you, 1 overdue."), quieter after it, or in that ink on its own. The same disjoint parts as plan 210's line (iteration 3: missed, to do today, waiting; iteration 5:
  * the broken promises needed ahead beside waiting, never added again), so the sidebar's badge still reads as their sum; a
  * part that's nothing isn't said.
  */
@@ -26,12 +26,13 @@ export function TodayLine() {
   return (
     <p data-testid="today-line" className="text-lg leading-snug tracking-tight text-pretty tabular">
       {due && (
-        <span data-testid="today-due" className="block text-feed-ink">
+        <span data-testid="today-due" className="text-feed-ink">
           {due}
         </span>
       )}
+      {due && waiting && " "}
       {waiting && (
-        <span data-testid="today-waiting" className={due ? "block text-muted-foreground" : "block text-feed-ink"}>
+        <span data-testid="today-waiting" className={due ? "text-muted-foreground" : "text-feed-ink"}>
           {waiting}
         </span>
       )}

@@ -714,7 +714,11 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     expect(Math.abs(face.top + face.height / 2 - (words.top + words.height / 2))).toBeLessThanOrEqual(1.5);
     expect(Math.abs(face.left - heading.left)).toBeLessThanOrEqual(1);
     const lead = page.getByTestId("today-line");
-    if (await lead.count()) expect(Math.abs((await box(lead)).left - face.left)).toBeLessThanOrEqual(1);
+    if (await lead.count()) {
+      expect(Math.abs((await box(lead)).left - face.left)).toBeLessThanOrEqual(1);
+      // one line (the owner): what's due and who is waiting run on, not stacked
+      expect(await lead.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))).toBe(1);
+    }
     await toPills(page);
     expect(Math.abs((await box(feed(page).getByTestId("wm-earlier"))).left - face.left)).toBeLessThanOrEqual(1);
     await reach(page, "Pay the deposit");

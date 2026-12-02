@@ -42,7 +42,10 @@ it("plan 324: what's due, then who is waiting; each unsaid at zero; no cap, neve
   expect(line()).not.toMatch(/165|99|this week|newest|See all/);
   expect(toggle()).toBeNull();
   await show(6, { waiting: 8 });
-  expect(line()).toBe("6 to do today.8 waiting on you.");
+  // one line (the owner): the sentences run on, never stacked
+  expect(line()).toBe("6 to do today. 8 waiting on you.");
+  expect(part("today-due")!.className).not.toContain("block");
+  expect(part("today-waiting")!.className).not.toContain("block");
   await show(0, { missed: 2 });
   expect(line()).toBe("2 missed.");
   // waiting alone leads, in the ink
