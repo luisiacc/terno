@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { networkInterfaces } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -66,6 +66,7 @@ import { startUpdates } from "./updates/main";
 import { offerInstall } from "./install-main";
 import { MailboxHost } from "./mailbox/host";
 import { DefaultMail } from "./default-mail";
+import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLoginShell, type AgentAppId, type AgentAppStatus } from "./agent-apps";
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
@@ -904,7 +905,44 @@ ipcMain.handle("terno:default-mail", (e, action: unknown) => {
 });
 ipcMain.handle("terno:agent-info", () => {
   const res = resourcesDir();
-  return { mcpCommand: join(res, "bin", "terno-mcp"), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md") };
+  return { mcpCommand: join(res, "bin", "terno-mcp"), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md"), profile: app.getPath("userData") };
+});
+// plan 330: Terno added to Claude Code, Codex and Claude Desktop in one click, only on the user's own profile (or a
+// test's seam, which a release ignores)
+const agentAppsSeam = process.env.TERNO_AGENT_APPS_HOME || null;
+const agentApps = new AgentApps({
+  can: canConnectAgents({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    demo,
+    testBuild: TEST_BUILD !== undefined,
+    explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA),
+    seam: agentAppsSeam !== null,
+  }),
+  platform: process.platform,
+  home: agentAppsSeam ?? homedir(),
+  profile: app.getPath("userData"),
+  mcpCommand: join(resourcesDir(), "bin", "terno-mcp"),
+  skillSource: join(resourcesDir(), "mcp", "SKILL.md"),
+  recordPath: join(app.getPath("userData"), "agent-apps.json"),
+  env: agentAppsSeam ? {} : process.env,
+  desktopApps: agentAppsSeam ? [join(agentAppsSeam, "Applications")] : ["/Applications", join(homedir(), "Applications")],
+  shellEnv: agentAppsSeam
+    ? async () => ({ path: join(agentAppsSeam, "bin"), codexHome: null, claudeConfigDir: null })
+    : () => readLoginShell(process.env, process.platform),
+});
+ipcMain.handle("terno:agent-apps", async (e, action: unknown, id: unknown, seen: unknown) => {
+  if (!trusted(e)) return null;
+  if (action !== "read" && action !== "add" && action !== "remove" && action !== "add-skill") return null;
+  if (!AGENT_APP_IDS.includes(id as AgentAppId)) return null;
+  if (action === "read") return agentApps.read(id as AgentAppId);
+  if (action === "add-skill") {
+    if (id !== "claude-code") return null;
+  } else if (typeof seen !== "string" || !AGENT_APP_STATUSES.includes(seen as AgentAppStatus)) return null;
+  const result = action === "add" ? await agentApps.add(id as AgentAppId, seen as AgentAppStatus) : action === "remove" ? await agentApps.remove(id as AgentAppId, seen as AgentAppStatus) : await agentApps.addSkill();
+  // every window reads again: another one may be showing the row
+  for (const w of windows) if (!w.isDestroyed()) w.webContents.send("terno:agent-apps-changed");
+  return result;
 });
 
 /** Only the app's own page, in one of Terno's windows, top frame (printing and diagnostics alike). */
@@ -968,6 +1006,8 @@ if (!app.requestSingleInstanceLock()) {
     await carryLegacyLocalStorage();
     createWindow();
     links.ready();
+    // plan 330: a Claude Code skill Terno wrote follows the app's version (nothing is read unless one was written)
+    setTimeout(() => void agentApps.refreshSkill(), 5000).unref();
     app.on("activate", () => {
       if (windows.size === 0) createWindow();
     });

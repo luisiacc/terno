@@ -48,6 +48,18 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     state: () => ipcRenderer.invoke("terno:default-mail", "state"),
     make: () => ipcRenderer.invoke("terno:default-mail", "make"),
   },
+  // plan 330: Terno in an agent app's settings; main checks the action, the app and the status the row showed
+  agentApps: {
+    read: (id: string) => ipcRenderer.invoke("terno:agent-apps", "read", String(id)),
+    add: (id: string, seen: string) => ipcRenderer.invoke("terno:agent-apps", "add", String(id), String(seen)),
+    remove: (id: string, seen: string) => ipcRenderer.invoke("terno:agent-apps", "remove", String(id), String(seen)),
+    addSkill: () => ipcRenderer.invoke("terno:agent-apps", "add-skill", "claude-code"),
+    onChanged: (listener: () => void) => {
+      const handler = () => listener();
+      ipcRenderer.on("terno:agent-apps-changed", handler);
+      return () => void ipcRenderer.removeListener("terno:agent-apps-changed", handler);
+    },
+  },
   // validated in main; main also remembers it for the next window's first frame
   setAppearance: (a: { themeSource: string; background: string; vibrancy: boolean }) =>
     ipcRenderer.send("terno:appearance", { themeSource: String(a?.themeSource), background: String(a?.background), vibrancy: a?.vibrancy === true }),
