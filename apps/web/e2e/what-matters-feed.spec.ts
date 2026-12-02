@@ -1775,6 +1775,22 @@ test("plan 222: nothing needs you: the horizon heads the feed and says what you'
       return r.left + r.width / 2;
     });
     expect(Math.abs((await clear.evaluate(centre)) - column)).toBeLessThanOrEqual(2);
+    // the owner: alone under the horizon, the automated row and the pills are centred with it, never a short line on the left
+    const spread = (el: Element) => {
+      const rs = [...el.children].map((c) => c.getBoundingClientRect());
+      return (Math.min(...rs.map((r) => r.left)) + Math.max(...rs.map((r) => r.right))) / 2;
+    };
+    await expect(feed(page).locator("[data-digest]")).toHaveCount(1);
+    expect(Math.abs((await feed(page).locator("[data-digest]").evaluate(centre)) - column)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await feed(page).getByTestId("wm-pills").evaluate(spread)) - column)).toBeLessThanOrEqual(2);
+    const shots = process.env.WM_CLEAR_SHOTS;
+    if (shots) {
+      for (const mode of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: mode });
+        await page.screenshot({ path: `${shots}/clear-${mode}.png` });
+      }
+      await page.emulateMedia({ colorScheme: null });
+    }
     await axeBothModes(page, '[data-testid="wm-feed"]');
   });
 

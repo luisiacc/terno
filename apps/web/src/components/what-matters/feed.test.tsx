@@ -91,6 +91,16 @@ describe("plan 324: one list, no headings, the pills after the open part", () =>
     expect(drawn([row(1, "today"), row(2, "coming:2026-12-20"), row(3, "history")], false).filter((d) => d.type === "pills")).toHaveLength(1);
   });
 
+  it("under the horizon with nothing else open, the automated row and the pills are centred; what opens below them never moves them", () => {
+    const centred = (rows: never[], clear: boolean) => drawn(rows, clear).flatMap((d) => (d.type === "digest" || d.type === "pills" ? [`${d.type}:${d.centred}`] : []));
+    expect(centred([digest], true)).toEqual(["digest:true", "pills:true"]);
+    expect(centred([digest, row(1, "coming:2026-12-20"), row(2, "history")], true)).toEqual(["digest:true", "pills:true"]);
+    expect(centred([], true)).toEqual(["pills:true"]);
+    // an item ahead in the open part, or no horizon: on the column's edge
+    expect(centred([row(1, "day:2026-12-03"), digest], true)).toEqual(["digest:false", "pills:false"]);
+    expect(centred([digest], false)).toEqual(["digest:false", "pills:false"]);
+  });
+
   it("Codex's critique, 8: a held row keeps its place by the final order (a held Coming up row after the pills, a held open row before)", () => {
     const held = (id: number, group: string) => ({ id: `${group}:${id}`, threadId: id, group, held: true }) as never;
     expect(shape([row(1, "today"), held(2, "coming:2026-12-20"), row(3, "history")])).toEqual(["today:1", "pills", "coming:2026-12-20:2", "history:3"]);

@@ -45,9 +45,10 @@ export const FEED_ROWS_ID = "wm-feed-rows";
 
 type Drawn =
   | { type: "item"; key: string; row: FeedRow }
-  | { type: "digest"; key: string; row: FeedRow }
-  /** plan 324: Coming up's and Earlier's pills, after the open part and the digest, before what they open */
-  | { type: "pills"; key: string }
+  /** `centred`: the open part's only entry under the horizon (the owner: a short line alone on the left looked lost) */
+  | { type: "digest"; key: string; row: FeedRow; centred: boolean }
+  /** plan 324: Coming up's and Earlier's pills, after the open part and the digest, before what they open; centred with it */
+  | { type: "pills"; key: string; centred: boolean }
   /** plan 222: nothing needs you, above what's ahead and Earlier; not an item (no keys land on it) */
   | { type: "clear"; key: string };
 
@@ -67,27 +68,31 @@ const opensHere = (which: "coming" | "earlier", d: Drawn) => d.type === "item" &
  * The rows in order and the digest's, no headings (plan 324). The pills after the open part and the automated row, before
  * Coming up's rows (while it's open, plan 210, iteration 4) and the history: what they open draws below them, so opening
  * one never moves them. Always drawn (Earlier is always offered). Plan 222: a clear What matters (`clear`) heads it with
- * its horizon.
+ * its horizon; when nothing else is open, the automated row and the pills are centred under it, as the empty feed's pills
+ * are (what opens below them stays on the column's edge, so opening one still never moves them).
  */
 export function drawn(rows: readonly FeedRow[], clear: boolean): Drawn[] {
   const out: Drawn[] = clear ? [{ type: "clear", key: "clear" }] : [];
   let prev: FeedRow["group"];
   let placed = false;
+  // only the horizon (and the digest) above the pills so far
+  let alone = clear;
   for (const row of rows) {
     if (row.threadId === DIGEST_ROW_ID) {
-      out.push({ type: "digest", key: row.id, row });
+      out.push({ type: "digest", key: row.id, row, centred: alone && !placed });
       continue;
     }
     // (a held row keeps its group, else the one above it)
     const kind = row.group ?? prev;
     prev = kind;
     if (!placed && (comingBucket(kind) !== null || kind === "history")) {
-      out.push({ type: "pills", key: PILLS_KEY });
+      out.push({ type: "pills", key: PILLS_KEY, centred: alone });
       placed = true;
     }
+    if (!placed) alone = false;
     out.push({ type: "item", key: row.id, row });
   }
-  if (!placed) out.push({ type: "pills", key: PILLS_KEY });
+  if (!placed) out.push({ type: "pills", key: PILLS_KEY, centred: alone });
   return out;
 }
 
@@ -319,7 +324,7 @@ export function WhatMattersFeed() {
             // Codex code review, 1)
             <EmptyState className={COLUMN} {...(answered ? {} : { icon: <Sun className="mb-2 size-7 text-muted-foreground" aria-hidden />, title: t("today.empty") })}>
               {answered && <ClearSky />}
-              {answered && <FeedPills centred />}
+              {answered && <FeedPills centred className="mt-5" />}
             </EmptyState>
           ) : (
             <div aria-label={t("whatMatters.feed.label")} role="group" data-feed-rows className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -329,7 +334,7 @@ export function WhatMattersFeed() {
                   <FeedSlot key={v.key} slot={String(v.key)} index={v.index} start={v.start} measure={virtualizer.measureElement}>
                     {/* (a query container: a row lays its when column out by the feed's own width, plan 210, iteration 4) */}
                     <div className={cn(COLUMN, "@container py-px")}>
-                      {row.type === "clear" ? <div className="pt-6 pb-4"><ClearSky /></div> : row.type === "pills" ? <FeedPills /> : row.type === "item" ? <FeedItem row={row.row} thread={items[index.get(row.row.threadId) ?? -1]} /> : <DigestItem />}
+                      {row.type === "clear" ? <div className="pt-6 pb-4"><ClearSky /></div> : row.type === "pills" ? <FeedPills centred={row.centred} /> : row.type === "item" ? <FeedItem row={row.row} thread={items[index.get(row.row.threadId) ?? -1]} /> : <DigestItem centred={row.centred} />}
                     </div>
                   </FeedSlot>
                 );
@@ -376,9 +381,10 @@ function FeedSlot({ slot, index, start, measure, children }: { slot: string; ind
  * Plan 324: the pills under the open part, the screenshot's "Show all" and "1 later" as ours. Earlier is the history, and
  * the same switch as the gear's and Settings' "Show finished items" (`saveFinished`), so they never disagree; N coming up is
  * plan 210's Coming up disclosure (`setComingUpOpen`), only while something is coming up. Each says whether it's open and
- * controls the rows; what it opens draws below them. On the rows' text line; centred under the empty feed's horizon.
+ * controls the rows; what it opens draws below them. On the rows' text line; centred under the horizon when nothing else is
+ * open (`drawn`), and in the empty feed (its own spacing, `className`).
  */
-function FeedPills({ centred = false }: { centred?: boolean }) {
+function FeedPills({ centred = false, className }: { centred?: boolean; className?: string }) {
   const count = useToday((s) => s.comingUp);
   const comingOpen = useToday((s) => s.comingUpOpen);
   const earlierOpen = useApp((s) => showsFinished(s.settings?.today));
@@ -394,7 +400,7 @@ function FeedPills({ centred = false }: { centred?: boolean }) {
     pillFocus.which = document.activeElement === el ? which : null;
   };
   return (
-    <div ref={ref} data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-3 pt-4 pb-3")}>
+    <div ref={ref} data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "justify-center" : "ms-3", className ?? "pt-4 pb-3")}>
       <Button variant="outline" size="xs" data-testid="wm-earlier" aria-expanded={earlierOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={(e) => (press("earlier", !earlierOpen, e.currentTarget), void saveFinished(!earlierOpen))}>
         <ChevronDown data-icon="inline-start" aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
         {t("today.history")}
@@ -462,6 +468,8 @@ interface ItemProps {
   digest?: boolean;
   /** whose avatar leads it (the digest's: its own mark) */
   face?: Face;
+  /** as wide as its words, in the middle of the column (the digest alone under the horizon, `drawn`) */
+  centred?: boolean;
 }
 
 /** An item's avatar: who, their icon allowed (plan 22), and whether they write as a person (plan 158). */
@@ -502,7 +510,7 @@ const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0
  * or focus (a ring), Later an icon in the row's end padding, kept at rest too, so nothing moves under the pointer; D, B and
  * the right-click menu as on the list.
  */
-function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face }: ItemProps) {
+function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
   const textId = useId();
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,
@@ -522,9 +530,9 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
   ) : null;
   return (
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
-    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
+    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className={cn("group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected", centred && "mx-auto w-fit max-w-full")}>
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
-      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className={cn("relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]", centred && "grid-cols-[1.5rem_auto]")}>
         {/* the tile, centred on the words, however many lines they run to (the owner); in a narrow feed, on the sentence and
             the when under it */}
         <span aria-hidden data-testid="wm-tile" className="flex min-h-[1lh] w-6 items-center justify-center self-center @max-md:row-span-2">
@@ -568,11 +576,11 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
  * general words (plan 210, iteration 1; Codex's critique point 9): senders' names there read as people the feed already
  * shows (a calendar invitation's, a biller's line above), and guessing which are on screen is no rule.
  */
-function DigestItem() {
+function DigestItem({ centred }: { centred: boolean }) {
   const digest = useToday((s) => s.digest);
   const row = useToday((s) => s.rows.find((r) => r.threadId === DIGEST_ROW_ID));
   const open = useApp((s) => s.selectedId === DIGEST_ROW_ID);
   if (!digest || !row) return null;
   const sentence = digestLabel(digest);
-  return <Item row={row} sentence={sentence} meta={t("whatMatters.automatedLine")} when={null} tone="none" task={undefined} open={open} later={false} digest />;
+  return <Item row={row} sentence={sentence} meta={t("whatMatters.automatedLine")} when={null} tone="none" task={undefined} open={open} later={false} digest centred={centred} />;
 }
