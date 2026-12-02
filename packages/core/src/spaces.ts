@@ -93,6 +93,8 @@ export type SpaceEdit =
   | { kind: "accounts"; id: string; accounts: readonly number[] }
   /** the account menu's check: one account in or out, whatever else changed meanwhile */
   | { kind: "account"; id: string; accountId: number; on: boolean }
+  /** an account dragged onto a space's square: into `to`, and out of `from` (the space it was dragged from; null: none) */
+  | { kind: "moveAccount"; accountId: number; from: string | null; to: string }
   | { kind: "move"; id: string; to: number }
   | { kind: "delete"; id: string }
   /** Undo of a delete: the space as it was, at its place */
@@ -114,6 +116,15 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
   };
   const at = "id" in edit ? list.findIndex((s) => s.id === edit.id) : -1;
   if ("id" in edit && at < 0) return { error: "notFound" };
+  if (edit.kind === "moveAccount") {
+    const to = list.findIndex((s) => s.id === edit.to);
+    if (to < 0 || (edit.from !== null && !list.some((s) => s.id === edit.from))) return { error: "notFound" };
+    const spaces = list.map((s, i) => {
+      if (i === to) return { ...s, accounts: members([...s.accounts, edit.accountId]) };
+      return s.id === edit.from ? { ...s, accounts: s.accounts.filter((id) => id !== edit.accountId) } : s;
+    });
+    return { spaces, space: spaces[to]!, index: to };
+  }
   const replace = (space: Space) => ({ spaces: list.map((s, i) => (i === at ? space : s)), space, index: at });
   switch (edit.kind) {
     case "create": {

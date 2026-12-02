@@ -122,3 +122,17 @@ describe("a space's mark (plan 326)", () => {
     expect(back.space).toMatchObject({ mark: "💼" });
   });
 });
+
+describe("an account dragged onto a space (plan 326)", () => {
+  const list: Space[] = [{ id: "w", name: "Work", accounts: [1, 2] }, { id: "h", name: "Home", accounts: [3] }];
+  const live = new Set([1, 2, 3]);
+  it("goes into the space it's dropped on and out of the one it came from; from every account, only in", () => {
+    const moved = editSpaces(list, { kind: "moveAccount", accountId: 2, from: "w", to: "h" }, live, () => "x");
+    if ("error" in moved) throw new Error(moved.error);
+    expect(moved.spaces.map((s) => s.accounts)).toEqual([[1], [3, 2]]);
+    const added = editSpaces(list, { kind: "moveAccount", accountId: 1, from: null, to: "h" }, live, () => "x");
+    if ("error" in added) throw new Error(added.error);
+    expect(added.spaces.map((s) => s.accounts)).toEqual([[1, 2], [3, 1]]);
+    expect(editSpaces(list, { kind: "moveAccount", accountId: 1, from: "gone", to: "h" }, live, () => "x")).toEqual({ error: "notFound" });
+  });
+});

@@ -34,7 +34,7 @@ import { UpdatePill } from "./update-pill";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
-import { activeSpace, spaceAccounts, useSpaceBadges, windowAccountList } from "~/lib/spaces";
+import { activeSpace, moveAccountToSpace, spaceAccounts, takesAccount, useSpaceBadges, windowAccountList } from "~/lib/spaces";
 import { AddFolderButton, FolderMenu, FolderNameRow } from "./folder-rows";
 import { createFolder, renameFolder, siblingsAt, siblingsOf, startCreate, stopEditing, useFolderEdit, type FolderTarget } from "~/lib/folders";
 import { accountLabels } from "~/lib/account-labels";
@@ -107,6 +107,14 @@ function sortableGroup(kind: "categories" | "accounts") {
     if (!el) return;
     const bound = installSortable(el, {
       commit: (ids) => void (kind === "categories" ? reorderCategories(ids) : reorderAccounts(ids)),
+      // plan 326: an account may also be dropped on a space's square (it moves there)
+      ...(kind === "accounts" && {
+        outside: {
+          target: (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-space-drop]") ?? null,
+          accepts: (id: number, target: HTMLElement) => takesAccount(getApp(), id, target.dataset.spaceDrop!),
+          drop: (id: number, target: HTMLElement) => void moveAccountToSpace(id, target.dataset.spaceDrop!),
+        },
+      }),
       announce: (id, position, total) => {
         const s = getApp();
         const name = kind === "categories" ? s.categories.find((c) => c.id === id)?.name : s.accounts.find((a) => a.id === id)?.displayName;

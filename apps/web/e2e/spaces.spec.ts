@@ -27,7 +27,8 @@ async function makeSpace(page: Page, name: string, accounts: readonly number[]) 
 }
 
 test.describe("spaces", () => {
-  test("off by default; made in Settings; a space's window is its accounts' (sidebar, list, search, counts); keys, reload, notices", async ({ app: page, server }) => {
+  test("off by default; made in Settings; a space's window is its accounts' (sidebar, list, search, counts); keys, reload, notices", async ({ app: opened, server }) => {
+    let page = opened;
     const all = await accountIds(page);
     expect(all.length).toBeGreaterThan(2);
     const [a, b, c] = all as [number, number, number];
@@ -143,12 +144,59 @@ test.describe("spaces", () => {
       await page.keyboard.press("Control+0");
     });
 
-    await scenario("remembered after a reload", async () => {
+    await scenario("an account dragged onto another space's square moves there, said with an Undo", async () => {
       await focusList(page);
       await page.keyboard.press("Control+1");
       await expect(pressed(page)).toHaveAccessibleName("Work");
+      await expect.poll(async () => (await accountIds(page)).sort()).toEqual([a, b].sort());
+      const home = page.locator("[data-space-square]", { hasText: "H" });
+      const row = (await page.getByTestId(`nav-account-${a}`).boundingBox())!;
+      const target = (await home.boundingBox())!;
+      await page.mouse.move(row.x + 30, row.y + row.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(row.x + 30, row.y + row.height / 2 - 20, { steps: 4 });
+      // every square that takes it is outlined; the one under the pointer is the target
+      await expect(page.locator("html")).toHaveAttribute("data-dragging-out", "");
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+      await expect(home).toHaveAttribute("data-drop-state", "over");
+      // Work itself (where it is) says so
+      const work = page.locator("[data-space-square]", { hasText: "💼" });
+      const w = (await work.boundingBox())!;
+      await page.mouse.move(w.x + w.width / 2, w.y + w.height / 2, { steps: 4 });
+      await expect(work).toHaveAttribute("data-drop-state", "already");
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 4 });
+      await page.mouse.up();
+      await expect(page.locator("html")).not.toHaveAttribute("data-dragging-out");
+      await expect(page.getByText(/moved to Home/).first()).toBeVisible();
+      await expect.poll(() => accountIds(page)).toEqual([b]);
+      // still in Work, which no longer has it; Home does
+      await expect(pressed(page)).toHaveAccessibleName("Work");
+      await page.getByRole("button", { name: "Undo" }).first().click();
+      await expect.poll(async () => (await accountIds(page)).sort()).toEqual([a, b].sort());
+      await page.keyboard.press("Control+0");
+    });
+
+    await scenario("remembered after a reload and in a new window (as after quitting), on the space's own Inbox", async () => {
+      await focusList(page);
+      await page.keyboard.press("Control+2");
+      await expect(pressed(page)).toHaveAccessibleName("Home");
       await page.reload();
       await page.locator("[data-ready]").waitFor();
+      await expect(pressed(page)).toHaveAccessibleName("Home");
+      await expect.poll(() => accountIds(page)).toEqual([c]);
+      // a window opened fresh, the page closed first: the same space, its accounts only
+      const url = page.url();
+      const next = await page.context().newPage();
+      await page.close();
+      await next.goto(url);
+      await next.locator("[data-ready]").waitFor();
+      await expect(pressed(next)).toHaveAccessibleName("Home");
+      await expect.poll(() => accountIds(next)).toEqual([c]);
+      await next.reload();
+      await next.locator("[data-ready]").waitFor();
+      page = next;
+      await focusList(page);
+      await page.keyboard.press("Control+1");
       await expect(pressed(page)).toHaveAccessibleName("Work");
     });
 

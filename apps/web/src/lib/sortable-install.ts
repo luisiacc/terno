@@ -16,6 +16,12 @@ export interface SortableOptions {
   commit(ids: number[]): void;
   /** said by the sidebar's live region: the item moved, and where it is now */
   announce(id: number, position: number, total: number): void;
+  /**
+   * Plan 326: somewhere else the item may be dropped (a space's square for an account). `target` finds what's under the
+   * pointer (null: none, the group's own reordering goes on); while it's over one, the rows stay in place, the target says
+   * `data-drop-state` (over, or already when `accepts` is false) and the page `data-dragging-out`; a drop there is `drop`'s.
+   */
+  outside?: { target(x: number, y: number): HTMLElement | null; accepts(id: number, target: HTMLElement): boolean; drop(id: number, target: HTMLElement): void };
 }
 
 export interface Sortable {
@@ -31,7 +37,7 @@ const STEP = 8;
 type Phase =
   | { kind: "idle" }
   | { kind: "pressed"; el: HTMLElement; x: number; y: number; pointerId: number }
-  | { kind: "dragging"; els: HTMLElement[]; blocks: Block[]; from: number; to: number; y0: number; top0: number; y: number };
+  | { kind: "dragging"; els: HTMLElement[]; blocks: Block[]; from: number; to: number; y0: number; top0: number; y: number; x: number; over: HTMLElement | null };
 
 const html = () => document.documentElement;
 const idOf = (el: HTMLElement) => Number(el.dataset.sortId);
@@ -69,9 +75,18 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     else state.done = window.setTimeout(clear, ms + 20);
   };
 
+  /** plan 326: the outside target under the pointer, marked; null leaves none marked */
+  const hover = (p: Extract<Phase, { kind: "dragging" }>, next: HTMLElement | null) => {
+    if (p.over === next) return;
+    p.over?.removeAttribute("data-drop-state");
+    p.over = next;
+    if (next) next.setAttribute("data-drop-state", o.outside!.accepts(idOf(p.els[p.from]!), next) ? "over" : "already");
+  };
+
   const end = () => {
     group.removeAttribute("data-sorting");
     html().removeAttribute("data-sorting");
+    html().removeAttribute("data-dragging-out");
     if (state.frame) cancelAnimationFrame(state.frame);
     state.frame = 0;
     listen(false);
@@ -89,6 +104,18 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
   const place = () => {
     const p = state.phase;
     if (p.kind !== "dragging") return;
+    // plan 326: over somewhere else it may go, the rows stand where they are (it isn't being reordered)
+    if (o.outside) {
+      hover(p, o.outside.target(p.x, p.y));
+      if (p.over) {
+        if (p.to !== p.from) {
+          p.to = p.from;
+          p.els.forEach((el, j) => j !== p.from && (el.style.transform = ""));
+        }
+        p.els[p.from]!.style.transform = "";
+        return;
+      }
+    }
     // where the blocks were measured is where they'd be now with the group where it was
     const dy = clampDy(p.blocks, p.from, p.y - p.y0 - (groupTop() - p.top0));
     const to = slotOf(p.blocks, p.from, dy);
@@ -117,7 +144,7 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     place();
   };
 
-  const start = (p: Extract<Phase, { kind: "pressed" }>, y: number) => {
+  const start = (p: Extract<Phase, { kind: "pressed" }>, y: number, x: number) => {
     const els = items();
     const from = els.indexOf(p.el);
     if (from < 0 || els.length < 2) return void (state.phase = { kind: "idle" });
@@ -132,10 +159,12 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
       const r = el.getBoundingClientRect();
       return { top: r.top, height: r.height };
     });
-    state.phase = { kind: "dragging", els, blocks, from, to: from, y0: p.y, top0: groupTop(), y };
+    state.phase = { kind: "dragging", els, blocks, from, to: from, y0: p.y, top0: groupTop(), y, x, over: null };
     p.el.setAttribute("data-lifted", "");
     group.setAttribute("data-sorting", "");
     html().setAttribute("data-sorting", "");
+    // plan 326: the places it may also go say so while it's dragged
+    if (o.outside) html().setAttribute("data-dragging-out", "");
     scroller?.addEventListener("scroll", onShift, { passive: true });
     const more = document.getElementById("sidebar-more-folders");
     if (more) (state.resized = new ResizeObserver(onShift)).observe(more);
@@ -193,6 +222,7 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     const p = state.phase;
     state.phase = { kind: "idle" };
     if (p.kind === "dragging") {
+      hover(p, null);
       for (const el of p.els) {
         el.setAttribute("data-settling", "");
         el.style.transform = "";
@@ -206,9 +236,10 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     const p = state.phase;
     if (p.kind === "pressed") {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
-      start(p, e.clientY);
+      start(p, e.clientY, e.clientX);
     } else if (p.kind === "dragging") {
       p.y = e.clientY;
+      p.x = e.clientX;
     }
     if (state.phase.kind !== "dragging") return;
     e.preventDefault();
@@ -223,6 +254,15 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     if (p.kind !== "dragging") return end();
     swallowNextClick();
     const lifted = p.els[p.from]!;
+    // plan 326: let go over somewhere else it may go: it's that place's, and the rows stay as they are
+    const over = p.over;
+    if (over) {
+      hover(p, null);
+      end();
+      finish(p.els);
+      if (o.outside!.accepts(idOf(lifted), over)) o.outside!.drop(idOf(lifted), over);
+      return;
+    }
     if (p.to === p.from) {
       end();
       // back into its own place

@@ -30,6 +30,16 @@ const SQUARE = cn(
   "data-lifted:z-10 data-lifted:transition-none",
 );
 
+/**
+ * Plan 326: an account dragged in the sidebar may be dropped on a space's square: while one is, every square that takes
+ * it is outlined, and the one under the pointer is the drop target (one that already has it says so, muted).
+ */
+const DROP = cn(
+  "in-data-dragging-out:not-aria-pressed:border-dashed in-data-dragging-out:not-aria-pressed:border-primary/60",
+  "data-[drop-state=over]:scale-110 data-[drop-state=over]:border-solid data-[drop-state=over]:border-primary data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground",
+  "data-[drop-state=already]:border-border data-[drop-state=already]:opacity-60",
+);
+
 type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement; pointer: number };
 
 export function SpaceSquares() {
@@ -151,7 +161,9 @@ export function SpaceSquares() {
                 pressed={current === space.id}
                 testId={`space-square-${space.id}`}
                 data-space-square={space.id}
+                data-space-drop={space.id}
                 data-space-index={i}
+                className={cn(SQUARE, DROP)}
                 aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
                 onClick={() => {
                   if (!drag.current?.moving) switchSpace(space.id);
@@ -223,12 +235,12 @@ export function SpaceSquares() {
 type SquareProps = { label: string; shortcut?: string; pressed: boolean; testId: string; children: React.ReactNode } & Omit<React.ComponentProps<"button">, "children">;
 
 /** One square: its name and ⌃ key as its tooltip, pressed while it's where the window is. */
-function Square({ label, shortcut, pressed, testId, children, ...rest }: SquareProps) {
+function Square({ label, shortcut, pressed, testId, children, className, ...rest }: SquareProps) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <button type="button" {...rest} aria-label={label} aria-pressed={pressed} data-testid={testId} className={SQUARE}>
+          <button type="button" {...rest} aria-label={label} aria-pressed={pressed} data-testid={testId} className={className ?? SQUARE}>
             {children}
           </button>
         }

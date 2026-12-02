@@ -537,6 +537,8 @@ const es = {
   "space.new": "Nuevo espacio…",
   "space.back": "Volver a {name}",
   "space.searchAll": "Buscar en todas las cuentas",
+  "space.accountMoved": "{account} se movió a {space}",
+  "space.accountAdded": "{account} se añadió a {space}",
   "shortcuts.space": "Cambiar al primer espacio (⌃2 a ⌃9: los siguientes)",
   "settings.spaces.title": "Espacios",
   "settings.spaces.use": "Usar espacios",

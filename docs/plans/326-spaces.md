@@ -169,6 +169,12 @@ What changed from the design above while building it:
 
 The switcher row is gone. The spaces are squares on the sidebar's title bar line, right of the window's controls (`components/space-squares.tsx`): every account first (the layers), then each space by its mark, then a +. A square is pressed to go there (its name and ⌃ key in its tooltip); dragged sideways, or moved with ⌥← ⌥→, it takes another place (the ⌃ keys follow; the new place is said); right-clicked, Edit spaces… and Delete. The + opens a popover with Settings' own new-space form (`NewSpaceForm`), and the window goes to the space made. A space's `mark` (one or two characters as a reader counts them, an emoji too; `cleanMark`, `spaceMark`) is set in Settings → Spaces; empty, its name's first letter. The squares are a small drag of their own (a short horizontal row, ids that are strings), not plan 169's vertical sortable.
 
+### An account dragged onto a space (the owner, 2026-12-02)
+
+> "lets also allow dragging an account to a space, what it does is that it moves it from the current space to the space that is being dragged to, lets have a nice ux here, clear and simple. lets also remember the currently selected space after restarts too"
+
+An account row dragged in the sidebar may be let go on a space's square: it goes into that space and out of the one the window is in (from every account, it only goes in). Plan 169's sortable takes an `outside` target for this (accounts only): while an account is dragged the page says `data-dragging-out`, every square that takes it is outlined (dashed), the one under the pointer is the target (filled ring; the window's own space, or a space that already has it, says so muted), and over a square the rows stand where they are. The drop is one edit (`moveAccount`), said with an Undo that puts both spaces' accounts back ("Acme Studio moved to Personal"). The account menu's Add to space stays the keyboard's way. The space the window is in was already remembered on this device; `spaces.spec.ts` now holds it through a reload and a window opened fresh.
+
 ## Codex code review
 
 ### Round 1

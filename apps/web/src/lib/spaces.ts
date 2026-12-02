@@ -181,6 +181,37 @@ export async function editSpace(edit: SpaceEdit, o: { inline?: boolean } = {}): 
   }
 }
 
+/**
+ * Plan 326: may this account be dropped on that space's square? Not on the space the window is in (it's there), nor,
+ * from every account, on a space that already has it.
+ */
+export function takesAccount(s: Pick<AppState, "settings" | "spaces" | "spaceId" | "accounts">, accountId: number, spaceId: string): boolean {
+  const to = s.spaces.find((x) => x.id === spaceId);
+  if (!to) return false;
+  const from = activeSpace(s);
+  return from ? from.id !== to.id : !to.accounts.includes(accountId);
+}
+
+/**
+ * Plan 326: an account dropped on a space's square goes into that space, out of the one the window is in (from every
+ * account, only in), said with an Undo that puts both spaces' accounts back as they were.
+ */
+export async function moveAccountToSpace(accountId: number, spaceId: string): Promise<void> {
+  const s = getApp();
+  if (!takesAccount(s, accountId, spaceId)) return;
+  const to = s.spaces.find((x) => x.id === spaceId)!;
+  const from = activeSpace(s);
+  const before = { to: [...to.accounts], from: from ? [...from.accounts] : null };
+  const r = await editSpace({ kind: "moveAccount", accountId, from: from?.id ?? null, to: spaceId });
+  if (!r) return;
+  const account = s.accounts.find((a) => a.id === accountId)?.displayName ?? "";
+  const undo = registerUndo(async () => {
+    await editSpace({ kind: "accounts", id: to.id, accounts: before.to });
+    if (from && before.from) await editSpace({ kind: "accounts", id: from.id, accounts: before.from });
+  });
+  snack.success(t(from ? "space.accountMoved" : "space.accountAdded", { account, space: to.name }), { duration: 6000, action: undoAction(undo, t("common.undo")) });
+}
+
 /** Delete a space, with an Undo that puts it back where it was. */
 export async function deleteSpace(space: Space): Promise<void> {
   const r = await editSpace({ kind: "delete", id: space.id });

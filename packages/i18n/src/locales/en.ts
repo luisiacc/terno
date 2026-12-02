@@ -545,6 +545,8 @@ const en = {
   "space.new": "New space…",
   "space.back": "Back to {name}",
   "space.searchAll": "Search all accounts",
+  "space.accountMoved": "{account} moved to {space}",
+  "space.accountAdded": "{account} added to {space}",
   "shortcuts.space": "Switch to the first space (⌃2 to ⌃9: the next ones)",
   "settings.spaces.title": "Spaces",
   "settings.spaces.use": "Use spaces",
