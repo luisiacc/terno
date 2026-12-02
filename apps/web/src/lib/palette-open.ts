@@ -1,6 +1,9 @@
+import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { getApp, setApp } from "~/state/app";
-import { askOffered } from "./ai";
+import { aiAllowed, askOffered, askReady } from "./ai";
+import { openSettings } from "./settings-place";
+import { snack } from "./snack";
 import { draftKeyOf } from "./draft-commands";
 import type { PalettePage } from "./palette-commands";
 
@@ -40,8 +43,11 @@ export function returnPaletteFocus(): void {
 /** The dialog's return of focus as it closes: what had the keys when it opened, if it's still there, else its default. */
 export const paletteReturn = (): HTMLElement | true => (paletteFrom.focus?.isConnected ? paletteFrom.focus : true);
 
-/** Plan 141: what the root's last row asked, for the page to take up when it's there. Esc on the page stops an answer first. */
-export const askFrom: { question: string | null } = { question: null };
+/**
+ * Plan 141: what the root's last row asked, for the page to take up when it's there. Esc on the page stops an answer first.
+ * Plan 331: `draft`, words for a new question's field that wait for Enter (search's Ask row: nothing is sent by opening).
+ */
+export const askFrom: { question: string | null; draft: string | null } = { question: null, draft: null };
 export const paletteKeys: { escape: (() => boolean) | null; /** ⌘⇧K on Ask: a step back inside it first (a shown source) */ toggle: (() => boolean) | null } = { escape: null, toggle: null };
 
 /**
@@ -88,11 +94,34 @@ export function toggleSnippets(): void {
 
 /** Plan 141, ⌘⇧K: the palette on Ask: the last conversation for 30 minutes, else empty. On that page it closes. */
 export function toggleAsk(): void {
-  if (!askOffered(getApp())) return;
+  if (!askOffered(getApp())) return askUnavailable();
   if (getApp().dialog === "palette") {
     if (usePalettePage.getState().page === "ask") return void (paletteKeys.toggle?.() || setApp({ dialog: null }));
     return setPalettePage("ask");
   }
   if (getApp().dialog !== null) return;
   open("ask");
+}
+
+/**
+ * Plan 331: Ask opened from a place that names it (search's last row): as ⌘⇧K, or with `draft` in a new question's field,
+ * waiting for Enter. Never over another dialog.
+ */
+export function openAsk(draft?: string): void {
+  if (!askOffered(getApp()) || getApp().dialog !== null) return;
+  askFrom.draft = draft?.trim() || null;
+  open("ask");
+}
+
+/**
+ * Plan 331: ⌘⇧K always answers. Where Ask can't open, one snack says why and where to change it (pressing again replaces
+ * it). Not over a dialog, not before settings are known, and not on a local build with Dev mode's AI off (a developer's
+ * switch, plan 147).
+ */
+function askUnavailable(): void {
+  const s = getApp();
+  if (!s.settings || s.dialog !== null || !aiAllowed(s)) return;
+  // no AI to answer is said first: turning Ask on wouldn't be enough
+  const off = askReady(s.settings.ai) && s.settings.ask?.enabled !== true;
+  snack({ id: "ask-unavailable", message: t(off ? "ask.unavailable.off" : "ask.unavailable.noAi"), action: { label: t("ask.unavailable.open"), onClick: () => openSettings("ai") } });
 }

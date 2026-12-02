@@ -114,6 +114,19 @@ describe("main: the menu bar", () => {
     expect(template[5]!.role).toBe("help");
   });
 
+  it("plan 331: Help holds Terno's own help after Send Feedback…, ⌘K shown on the palette, each sent to the window", () => {
+    const sent: string[] = [];
+    const help = sub(menuTemplate({ ...actions, send: (c) => void sent.push(c) })[5]!).slice(2);
+    expect(help.slice(0, 4).map((i) => i.id ?? i.type)).toEqual(["command-palette", "keyboard-shortcuts", "show-tips-again", "separator"]);
+    expect(help.slice(0, 3).map((i) => i.label)).toEqual(["Command Palette", "Keyboard Shortcuts", "Show Tips Again"]);
+    // the menu holds ⌘K (the renderer leaves it, menuOwnsPalette); `?` stays the renderer's: no accelerator
+    expect(help[0]!.accelerator).toBe("CmdOrCtrl+K");
+    expect(help[1]!.accelerator).toBeUndefined();
+    for (const i of help.slice(0, 3)) (i.click as () => void)();
+    expect(sent).toEqual(["palette.open", "help.shortcuts", "tips.reset"]);
+    for (const c of sent) expect(MENU_COMMANDS).toContain(c);
+  });
+
   it("is Spanish once the locale is, nested items included", async () => {
     await switchLanguage("es", []);
     const all = labels(menuTemplate(actions));
@@ -162,7 +175,7 @@ describe("plan 189: the menu bar on Linux, drawn inside the window", () => {
     expect(help[0]!.label).toBe("Check for Updates…");
     (help[0]!.click as () => void)();
     expect(checked).toBe(1);
-    expect(help.map((i) => i.id).filter(Boolean)).toEqual(["check-for-updates", "send-feedback", "export-diagnostics", "show-logs"]);
+    expect(help.map((i) => i.id).filter(Boolean)).toEqual(["check-for-updates", "send-feedback", "command-palette", "keyboard-shortcuts", "show-tips-again", "export-diagnostics", "show-logs"]);
     expect([help.at(-1)!.role, help.at(-1)!.label]).toEqual(["about", "About Terno"]);
     const walk = (items: MenuItemConstructorOptions[]) => {
       for (const i of items) {

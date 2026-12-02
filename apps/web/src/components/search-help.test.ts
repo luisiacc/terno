@@ -21,3 +21,11 @@ describe("a search help row put to use (plan 158)", () => {
     expect(picked('"exact words"', "quote", '"exact words"')).toBe('"exact words" "');
   });
 });
+
+describe("the minus row (plan 331)", () => {
+  it("types a minus alone, or after whatever is typed: the words are never turned around", () => {
+    expect(picked("-word", "negate", "")).toBe("-");
+    expect(picked("-word", "negate", "pago")).toBe("pago -");
+    expect(picked("-word", "negate", "from:ana pago")).toBe("from:ana pago -");
+  });
+});

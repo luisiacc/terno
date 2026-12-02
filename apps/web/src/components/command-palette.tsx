@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, MessageSquareText, AtSign, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CalendarDays, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CalendarDays, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -43,6 +43,7 @@ import { changeOfItem, changeOfTask, openChange } from "~/lib/change";
 import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-to";
 import { draftCommands, type DraftCommands } from "~/lib/draft-commands";
 import { isInstruction } from "~/lib/imperative";
+import { retireTip, showTipsAgain } from "~/lib/tips";
 import { askFrom, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, usePalettePage } from "~/lib/palette-open";
 import { askChosen } from "~/lib/ask";
 import { loadSnippets, newSnippetId, useSnippets } from "~/lib/snippets";
@@ -383,6 +384,10 @@ export function CommandPalette() {
   useEffect(() => {
     if (open) loadSnippets();
   }, [open]);
+  // plan 331: snippets found (⌘; or the palette's page): their tip has nothing left to teach
+  useEffect(() => {
+    if (open && page === "snippets") retireTip("snippets");
+  }, [open, page]);
   const snippets = useSnippets((s) => (open ? (s.list ?? NONE) : NONE)) as readonly Snippet[];
   // read once per open: what was run, when, and the draft it was opened from
   const usage = useMemo(() => (open ? readUsage() : NO_USAGE), [open]);
@@ -735,6 +740,8 @@ export function CommandPalette() {
       });
     }
     add({ id: "settings.newSnippet", group: "settings", label: t("palette.newSnippet"), icon: <Plus />, testId: "palette-settings-new-snippet", keywords: english("palette.newSnippet"), run: newSnippet });
+    // plan 331: as Help → Show Tips Again (the web has no menu bar)
+    add({ id: "tips.reset", group: "settings", label: t("palette.showTipsAgain"), icon: <Info />, testId: "palette-tips-reset", ...synonyms("palette.alias.tips", english("palette.showTipsAgain")), run: showTipsAgain });
   }
 
   const query = value.trim();

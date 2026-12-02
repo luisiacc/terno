@@ -142,7 +142,11 @@ test.describe("search", () => {
       await expect(hints.nth(1)).toBeFocused();
       await expect(hints.nth(1)).toHaveAttribute("aria-selected", "true");
       await expect(help.locator("[data-testid=search-help-row][tabindex='0']")).toHaveCount(1);
+      // plan 331: the last stop is Ask's row (the demo's AI answers), after the operators
+      const ask = help.getByTestId("search-help-ask");
       await page.keyboard.press("End");
+      await expect(ask).toBeFocused();
+      await page.keyboard.press("ArrowUp");
       await expect(hints.last()).toBeFocused();
       await page.keyboard.press("Shift+Tab");
       await expect(page.getByTestId("search-input")).toBeFocused();

@@ -80,7 +80,7 @@ import { listKey, useList } from "~/state/list";
 import { useReviewGroups } from "~/state/review-groups";
 import { Badge } from "@terno/ui/components/badge";
 import { useSnack } from "~/lib/snack";
-import { aiAllowed, repliesOffered, summariesOffered } from "~/lib/ai";
+import { aiAllowed, askOffered, repliesOffered, summariesOffered } from "~/lib/ai";
 import { noteShown, summarizable, summarize, useSummaries } from "~/lib/summaries";
 import { RemindPicker } from "./remind-picker";
 import DigestPage from "./digest-page";
@@ -955,7 +955,20 @@ function SearchReaderEmpty() {
   );
 }
 
+/** The keys the empty reader names; plan 331: Ask and snippets too while Ask can answer (two even columns). */
+const WELCOME_KEYS = [
+  ["j k", "reader.welcome.navigate"],
+  ["e", "reader.welcome.archive"],
+  ["/", "reader.welcome.search"],
+  ["mod+k", "reader.welcome.commands"],
+  ["c", "reader.welcome.compose"],
+  ["?", "reader.welcome.shortcuts"],
+] as const;
+const WELCOME_ASK = [...WELCOME_KEYS, ["mod+shift+k", "reader.welcome.ask"], ["mod+;", "reader.welcome.snippets"]] as const;
+
 function Welcome() {
+  // plan 147: no Ask where it can't answer
+  const ask = useApp(askOffered);
   return (
     <div className="flex h-full flex-col items-center justify-center gap-6 p-10 text-center" data-testid="reader-empty">
       <div>
@@ -964,17 +977,8 @@ function Welcome() {
         <p className="mt-1 text-sm text-muted-foreground">{t("reader.welcome.tagline")}</p>
       </div>
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs text-muted-foreground">
-        {(
-          [
-            ["j k", "reader.welcome.navigate"],
-            ["e", "reader.welcome.archive"],
-            ["/", "reader.welcome.search"],
-            ["mod+k", "reader.welcome.commands"],
-            ["c", "reader.welcome.compose"],
-            ["?", "reader.welcome.shortcuts"],
-          ] as const
-        ).map(([k, label]) => (
-          <div key={k} className="flex items-center justify-between gap-4">
+        {(ask ? WELCOME_ASK : WELCOME_KEYS).map(([k, label]) => (
+          <div key={k} className="flex items-center justify-between gap-4" data-testid={`reader-empty-key-${label.slice("reader.welcome.".length)}`}>
             <span>{t(label)}</span>
             {/* j and k are two keys, not a sequence ("j then k") */}
             {k === "j k" ? (

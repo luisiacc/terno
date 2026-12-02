@@ -29,6 +29,8 @@ import { wantExcerpts } from "~/state/excerpts";
 import { clearSelection, selectScope } from "~/lib/select";
 import { scopeLabel } from "~/lib/selection";
 import { SearchHelp } from "./search-help";
+import { askOffered } from "~/lib/ai";
+import { openAsk } from "~/lib/palette-open";
 import { client } from "~/rpc/connection";
 import { useSnack } from "~/lib/snack";
 import { bottomInset, pinnedInsetNow, usePinnedInset } from "~/lib/pinned-draft-state";
@@ -426,11 +428,25 @@ function searchScopeName(s: Pick<AppState, "settings" | "spaces" | "spaceId" | "
   return activeSpace(s)?.name ?? null;
 }
 
+/**
+ * Plan 331: search's last help row hands the question to Ask, only where Ask reads the same mail (a search through
+ * everything: Ask reads every account) and only where Ask can answer (plan 147).
+ */
+function useAskRow(question: string): { label: string; open: () => void } | undefined {
+  const offered = useApp((s) => askOffered(s) && searchScopeName(s) === null);
+  if (!offered) return undefined;
+  const words = question.trim();
+  return words
+    ? { label: t("search.help.askThis", { query: words }), open: () => openAsk(words) }
+    : { label: t("search.help.askAll"), open: () => openAsk() };
+}
+
 function ListSearch() {
   const query = useApp((s) => s.query);
   // plan 108: focused on an account, the field says whose mail it looks in
   // (plan 326: in a space, the space's name)
   const soloName = useApp(searchScopeName);
+  const ask = useAskRow("");
   const placeholder = soloName === null ? t("list.search.placeholder") : t("list.search.placeholderIn", { account: soloName });
   const coverage = useCoverageNote();
   // plan 158: arriving at an empty field, what it can do: quiet, over the rows, gone at the first letter and not back when
@@ -494,7 +510,7 @@ function ListSearch() {
             leaveSearch(searchInputRef.current);
           }}
         >
-          <SearchHelp onPick={(text) => { setHelp(false); typeQuery(text); searchInputRef.current?.focus(); }} scope={soloName === null ? t("search.help.scope") : t("search.help.scopeIn", { account: soloName })} />
+          <SearchHelp onPick={(text) => { setHelp(false); typeQuery(text); searchInputRef.current?.focus(); }} scope={soloName === null ? t("search.help.scope") : t("search.help.scopeIn", { account: soloName })} ask={ask && { ...ask, open: () => { setHelp(false); ask.open(); } }} />
         </div>
       )}
     </div>
@@ -1013,6 +1029,7 @@ function ListEmptyState() {
   const previewing = useApp((s) => s.actionPreview !== null);
   const ruleOnly = useActionPreview((s) => s.preview !== null && savesRuleOnly(s.preview));
   const coverage = useCoverageNote();
+  const ask = useAskRow(query);
   if (previewing && ruleOnly)
     return <EmptyState title={t("action.rule.emptyTitle")} hint={t("action.rule.emptyBody")} />;
   // plans 159, 192: Review's last one answered: it stays (Undo brings the rows back here), and goes on
@@ -1030,7 +1047,7 @@ function ListEmptyState() {
       <div className="flex flex-col px-3 pt-3" data-testid="list-empty">
         <p className="px-2 text-md font-semibold tracking-tight [overflow-wrap:anywhere]">{t("list.empty.searchTitle", { query: query.trim() })}</p>
         <div className="mt-3">
-          <SearchHelp around={query} onPick={(text) => { typeQuery(text); searchInputRef.current?.focus(); }} />
+          <SearchHelp around={query} onPick={(text) => { typeQuery(text); searchInputRef.current?.focus(); }} ask={ask} />
         </div>
         {coverage && <CoverageNote className="hairline-t mx-2 mt-2 pt-2" />}
       </div>

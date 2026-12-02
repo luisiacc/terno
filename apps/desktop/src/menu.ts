@@ -1,6 +1,6 @@
 import { t } from "@terno/i18n";
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
-import type { FindCommand, MenuCommand, PrintCommand } from "./print-commands";
+import type { FindCommand, HelpCommand, MenuCommand, PrintCommand } from "./print-commands";
 
 /**
  * The menu bar, in the active locale, kept apart from Electron so it's
@@ -155,12 +155,18 @@ export function windowMenu(): MenuItemConstructorOptions {
 }
 
 /**
- * Help: Send Feedback… (plan 332), then diagnostics for a problem report (macOS puts the menu's search field here too).
- * Off macOS it also holds what the app menu would: Check for Updates… first, About last.
+ * Help: Send Feedback… (plan 332); then plan 331, where Terno's own help is (macOS's search field here finds them by
+ * name): the palette, whose ⌘K the menu holds on the desktop (as Edit → Find's, plan 317: the renderer leaves the key
+ * to it), the shortcuts, and the tips seen so far brought back; then diagnostics for a problem report. Off macOS it also holds
+ * what the app menu would: Check for Updates… first, About last.
  */
-export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
+export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void; send: (command: HelpCommand) => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
   const help: MenuItemConstructorOptions[] = [
     { id: "send-feedback", label: t("menu.sendFeedback"), click: o.sendFeedback },
+    { type: "separator" },
+    { id: "command-palette", label: t("menu.commandPalette"), accelerator: "CmdOrCtrl+K", click: () => o.send("palette.open") },
+    { id: "keyboard-shortcuts", label: t("menu.keyboardShortcuts"), click: () => o.send("help.shortcuts") },
+    { id: "show-tips-again", label: t("menu.showTipsAgain"), click: () => o.send("tips.reset") },
     { type: "separator" },
     { id: "export-diagnostics", label: t("menu.exportDiagnostics"), click: o.exportDiagnostics },
     { id: "show-logs", label: t("menu.showLogs"), click: o.showLogs },

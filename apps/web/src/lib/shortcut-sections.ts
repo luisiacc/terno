@@ -4,8 +4,11 @@ import type { ParamsArg, TextKey } from "@terno/i18n";
 /** A catalog key t() renders with no parameters. */
 type Label = { [K in TextKey]: ParamsArg<K> extends [] ? K : never }[TextKey];
 
-/** Every command the help lists, by section; each row shows all of its keys. Titles and labels are catalog keys (t() at render). */
-export const SECTIONS: { title: Label; rows: [Command, Label][] }[] = [
+/**
+ * Every command the help lists, by section; each row shows all of its keys. Titles and labels are catalog keys (t() at
+ * render). `keys`: a section's keys that aren't app commands (plan 331: ⌘⇧Enter is the send button's own), after its rows.
+ */
+export const SECTIONS: { title: Label; rows: [Command, Label][]; keys?: [keys: string, label: Label][] }[] = [
   {
     title: "shortcuts.section.navigate",
     rows: [
@@ -69,6 +72,9 @@ export const SECTIONS: { title: Label; rows: [Command, Label][] }[] = [
       ["thread.category", "shortcuts.categories"],
       ["thread.move", "shortcuts.move"],
       ["thread.remind", "shortcuts.remind"],
+      // plan 331: the keys the suggestion chip's y names, and its n
+      ["suggestion.accept", "shortcuts.suggestionAccept"],
+      ["suggestion.reject", "shortcuts.suggestionReject"],
       ["today.done", "shortcuts.todayDone"],
       ["today.later", "shortcuts.todayLater"],
       ["today.remove", "shortcuts.todayRemove"],
@@ -92,6 +98,7 @@ export const SECTIONS: { title: Label; rows: [Command, Label][] }[] = [
       ["compose.cc", "compose.addCc"],
       ["compose.bcc", "compose.addBcc"],
     ],
+    keys: [["mod+shift+enter", "shortcuts.sendLater"]],
   },
 ];
 
@@ -117,7 +124,7 @@ export const SIDEBAR: [keys: string, label: Label][] = [
 ];
 
 /** Bindings that exist but the dialog doesn't list (the snackbar's own keys are shown on it). */
-export const UNLISTED: ReadonlySet<Command> = new Set<Command>(["space.2", "space.3", "space.4", "space.5", "space.6", "space.7", "space.8", "space.9", "snackbar.action1", "snackbar.action2", "snackbar.action3", "snackbar.action4", "snackbar.action5", "snackbar.only", "snackbar.undo", "snackbar.close", "suggestion.accept", "suggestion.reject"]);
+export const UNLISTED: ReadonlySet<Command> = new Set<Command>(["space.2", "space.3", "space.4", "space.5", "space.6", "space.7", "space.8", "space.9", "snackbar.action1", "snackbar.action2", "snackbar.action3", "snackbar.action4", "snackbar.action5", "snackbar.only", "snackbar.undo", "snackbar.close"]);
 
 /** Every bound command is either listed or deliberately not. */
 export const LISTED: ReadonlySet<Command> = new Set(SECTIONS.flatMap((s) => s.rows.map(([c]) => c)));

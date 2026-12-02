@@ -1033,11 +1033,17 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   // what the palette's last row asked, and where ⌘⇧K returns
   useEffect(() => {
     const asked = askFrom.question;
+    const draft = askFrom.draft;
     askFrom.question = null;
+    askFrom.draft = null;
     // the root's row is a question of its own, not a follow-up on the last conversation
     if (asked) {
       newQuestion();
       askQuestion(asked);
+      // plan 331: search's row only fills in a new question (Enter asks); an answer underway is left to finish
+    } else if (draft && !useAsk.getState().running) {
+      newQuestion();
+      setValue(draft);
     } else returning();
   }, []);
   useEffect(() => {

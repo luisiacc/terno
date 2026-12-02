@@ -39,6 +39,12 @@ export function ShortcutsDialog() {
                     </span>
                   </div>
                 ))}
+                {section.keys?.map(([keys, label]) => (
+                  <div key={keys} className="flex items-center justify-between gap-3 text-sm" data-testid={`shortcut-keys-${label}`}>
+                    <span className="text-muted-foreground">{t(label)}</span>
+                    <Shortcut keys={keys} />
+                  </div>
+                ))}
               </div>
             </section>
           ))}
