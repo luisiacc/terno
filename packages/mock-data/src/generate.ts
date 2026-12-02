@@ -672,9 +672,10 @@ function placeInFolders(accounts: readonly MockAccount[], messages: MockMessage[
 
 /**
  * Plan 289: what only the demo's Spanish account says: its people's names (whole, and every Spanish first name), its
- * subjects and its folders. The site's pictures refuse a frame that paints any of them.
+ * subjects and its folders. The site's pictures refuse a frame that paints any of them. `spanish` is that account's index
+ * (plan 324: the written demo mailbox's, when the pictures are taken on it).
  */
-export function demoSpanishWords(data: MockDataset = generateDataset(DEMO_DATASET)): string[] {
+export function demoSpanishWords(data: MockDataset = generateDataset(DEMO_DATASET), spanish: number = DEMO_SPANISH_ACCOUNT): string[] {
   const of = (index: (i: number) => boolean) => {
     const words = new Set<string>();
     data.accounts.forEach((a, i) => index(i) && a.folders?.forEach((f) => f.path.forEach((part) => words.add(part))));
@@ -685,9 +686,9 @@ export function demoSpanishWords(data: MockDataset = generateDataset(DEMO_DATASE
     }
     return words;
   };
-  const spanish = of((i) => i === DEMO_SPANISH_ACCOUNT);
-  for (const name of B.ES_FIRST_NAMES) spanish.add(name);
+  const said = of((i) => i === spanish);
+  for (const name of B.ES_FIRST_NAMES) said.add(name);
   // what the English accounts say too (Google Calendar, Uber Receipts) isn't Spanish, nor is a word with no letter ("2026")
-  const english = of((i) => i !== DEMO_SPANISH_ACCOUNT);
-  return [...spanish].filter((w) => /\p{L}/u.test(w) && !english.has(w));
+  const english = of((i) => i !== spanish);
+  return [...said].filter((w) => /\p{L}/u.test(w) && !english.has(w));
 }

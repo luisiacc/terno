@@ -8,15 +8,17 @@
  *
  *   TERNO_USER_DATA=<copy> TERNO_REMOTE_DEBUGGING_PORT=9333 TERNO_VITE_PORT=<free port> pnpm dev:demo-ai --generated
  *
- * (`--generated`, plan 292: these pictures are taken on plan 289's generated mailbox, not the written one the command seeds
- * by default; a profile prepared on the written one is refused with `--fresh` as the way on.)
+ * (`--generated`: plan 289's generated mailbox. Plan 324 took up plan 292's follow-up: without it, the written mailbox the
+ * command seeds by default, whose conversations read as real mail; the pictures are taken on either, each window checked
+ * against its own mailbox's accounts, categories and Spanish account.)
  *
  * then run this (`--port=9333` by default; `--only=ai-people` takes just the pictures named). It sets the pictures' appearance in that window (Lumen, the GitHub palettes,
  * no motion, as shots/lib.ts's `pictureSettings`) and takes each picture light, then dark, at 2×, into .shots-raw-ai/,
  * then encodes them as the other scripts do. The window's own zoom (the app's 120 %) is undone in the capture, so a
  * picture is exactly its CSS size at 2×.
  *
- * - `ai-what-matters`: the window at 1200×860, on What matters (sidebar and feed).
+ * - `ai-what-matters`: the window at 1200×860, on What matters (sidebar and feed), the app at 125 % inside it (plan 324):
+ *   the site shows it about 1,050 px wide, where the app's own size reads small.
  * - `ai-followups`: the reading pane's head (subject and the unanswered question's card) of the first unanswered question whose head
  *   holds nothing else, at 1180×900: never a sender's line (a one-message conversation shows it between the two) or the
  *   messages under the card, where the demo account's own name and address are; no address at all in the picture.
@@ -41,7 +43,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, expect, type CDPSession, type Page } from "@playwright/test";
 import { DEMO_SINCE } from "@terno/backend";
-import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoSpanishWords, generateDataset } from "@terno/mock-data";
+import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, type MockDataset } from "@terno/mock-data";
+import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
 import { encode, site } from "./lib";
 
 const raw = join(site, ".shots-raw-ai", `run-${Date.now()}`);
@@ -53,16 +56,47 @@ if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (the
 const wanted = (name: (typeof PICTURES)[number]) => only.includes(name);
 type Mode = "light" | "dark";
 type Box = { x: number; y: number; width: number; height: number };
-/** the mock mailbox's own addresses: every account of the window must be one */
-const FIXTURE_ACCOUNTS = new Set([...generateDataset({ threads: 0, accounts: Number.MAX_SAFE_INTEGER }).accounts, CONTACTS_ACCOUNT].map((a) => a.email.toLowerCase()));
-/** plan 289: the demo's Spanish account, and what only it says (with its "since" conversations) */
-const { email: SPANISH_ACCOUNT, displayName: SPANISH_LABEL } = generateDataset({ threads: 0, edition: "demo" }).accounts[DEMO_SPANISH_ACCOUNT]!;
-const SPANISH_WORDS = [...new Set([...demoSpanishWords(), ...DEMO_SINCE.filter((c) => c.account === SPANISH_ACCOUNT).flatMap((c) => [c.subject, ...c.with.map((p) => p.name)])])];
+/**
+ * The two demo mailboxes a window may hold, each by its own addresses (plan 324): plan 289's generated one (the mock
+ * mailbox's addresses) and plan 292's written one (its world's). Each knows its categories, its Spanish account and what
+ * only that account says (with the generated one's "since" conversations; the written one's are its own mail).
+ */
+interface Mailbox {
+  name: string;
+  accounts: Set<string>;
+  categories: string[];
+  spanish: { email: string; label: string; words: () => string[] };
+}
+function generatedMailbox(): Mailbox {
+  const { email, displayName } = generateDataset({ threads: 0, edition: "demo" }).accounts[DEMO_SPANISH_ACCOUNT]!;
+  return {
+    name: "the generated demo mailbox",
+    accounts: new Set([...generateDataset({ threads: 0, accounts: Number.MAX_SAFE_INTEGER }).accounts, CONTACTS_ACCOUNT].map((a) => a.email.toLowerCase())),
+    categories: DEMO_CATEGORIES.map((c) => c.name),
+    spanish: { email, label: displayName, words: () => [...demoSpanishWords(), ...DEMO_SINCE.filter((c) => c.account === email).flatMap((c) => [c.subject, ...c.with.map((p) => p.name)])] },
+  };
+}
+function writtenMailbox(): Mailbox | null {
+  const { sources, manifest } = readCorpusSources(DEMO_CORPUS_DIR);
+  if (!manifest) return null;
+  const index = sources.world.accounts.findIndex((a) => a.lang === "es");
+  const account = sources.world.accounts[index]!;
+  let data: MockDataset | null = null;
+  return {
+    name: "the written demo mailbox",
+    accounts: new Set(sources.world.accounts.map((a) => a.email.toLowerCase())),
+    categories: sources.world.categories.map((c) => c.name),
+    spanish: { email: account.email.toLowerCase(), label: account.displayName, words: () => demoSpanishWords((data ??= demoCorpusDataset(sources)), index) },
+  };
+}
 /** each as a whole word (so "Ana" never matches "Analytics"), matched in the page */
 const whole = (w: string) => String.raw`(^|[^\p{L}\p{N}])` + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + String.raw`($|[^\p{L}\p{N}])`;
 /** and words only Spanish writes, for what the list can't know: AI text written in Spanish, an unaccented label */
 const SPANISH_ONLY = ["el", "los", "las", "del", "que", "para", "por", "con", "una", "hola", "gracias", "pago", "pendiente", "semana", "factura", "facturas", "clientes", "lecturas", "desarrollo", "viajes"];
-const SPANISH_PATTERNS = [...SPANISH_WORDS.map(whole), ...SPANISH_ONLY.map((w) => `(?i)${whole(w)}`)];
+/** what the frame checks refuse, once the window's mailbox is known */
+let SPANISH_ACCOUNT = "";
+let SPANISH_LABEL = "";
+let SPANISH_PATTERNS: string[] = [];
 
 mkdirSync(raw, { recursive: true });
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
@@ -74,14 +108,18 @@ try {
     const { useApp } = (await import(/* @vite-ignore */ module)) as { useApp: { getState: () => { accounts: { email: string }[] } } };
     return useApp.getState().accounts.map((a) => a.email.toLowerCase());
   });
-  if (!accounts.length || accounts.some((a) => !FIXTURE_ACCOUNTS.has(a))) throw new Error(`the window on port ${port} isn't the demo's mailbox (an account isn't one of @terno/mock-data's): nothing changed or taken`);
-  // the English demo, not a profile seeded before plan 289 (the same addresses): its categories are the demo edition's
+  const mailbox = [generatedMailbox(), writtenMailbox()].find((m) => m && accounts.length && accounts.every((a) => m.accounts.has(a)));
+  if (!mailbox) throw new Error(`the window on port ${port} isn't a demo mailbox (an account isn't one of @terno/mock-data's): nothing changed or taken`);
+  console.log(`  on ${mailbox.name}`);
+  ({ email: SPANISH_ACCOUNT, label: SPANISH_LABEL } = mailbox.spanish);
+  SPANISH_PATTERNS = [...[...new Set(mailbox.spanish.words())].map(whole), ...SPANISH_ONLY.map((w) => `(?i)${whole(w)}`)];
+  // the English demo, not a profile seeded before plan 289 (the same addresses): its categories are its mailbox's
   const categories = await page.evaluate(async () => {
     const module = "/src/state/app.ts";
     const { useApp } = (await import(/* @vite-ignore */ module)) as { useApp: { getState: () => { categories: { name: string }[] } } };
     return useApp.getState().categories.map((c) => c.name);
   });
-  if (!DEMO_CATEGORIES.every((c) => categories.includes(c.name))) throw new Error(`the window on port ${port} holds the earlier demo mailbox (Spanish throughout): prepare a new one with pnpm dev:demo-ai --fresh: nothing changed or taken`);
+  if (!mailbox.categories.every((c) => categories.includes(c))) throw new Error(`the window on port ${port} holds the earlier demo mailbox (Spanish throughout): prepare a new one with pnpm dev:demo-ai --fresh: nothing changed or taken`);
   // English whatever the Mac's language, as Settings → General sets it (the copy's own setting)
   await page.evaluate(async () => {
     const module = "/src/rpc/connection.ts";
@@ -104,8 +142,13 @@ try {
   // the window's zoom: CSS pixels to the window's own (the capture's clip is in those), read at a device scale of 2
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 860, deviceScaleFactor: 2, mobile: false });
   const zoom = (await page.evaluate(() => devicePixelRatio)) / 2;
-  const size = async (width: number, height: number) => {
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: Math.round(width * zoom), height: Math.round(height * zoom), deviceScaleFactor: 2, mobile: false });
+  /**
+   * The window at `width`×`height` in the picture's pixels (at 2×), the app `magnify` times its size inside them (plan
+   * 324, the owner: "zoom in the app … so the letters look more crisp"): fewer CSS pixels, drawn at 2 × magnify, so the
+   * words are larger and still painted at full resolution, never scaled up.
+   */
+  const size = async (width: number, height: number, magnify = 1) => {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: Math.round((width / magnify) * zoom), height: Math.round((height / magnify) * zoom), deviceScaleFactor: 2 * magnify, mobile: false });
     await page.waitForTimeout(400);
   };
   const appearance = (patch: Record<string, unknown>) =>
@@ -133,11 +176,12 @@ try {
 
   // --- What matters: the window, sidebar and feed ---
   if (wanted("ai-what-matters")) {
-  await size(1200, 860);
+  const MAGNIFY = 1.25;
+  await size(1200, 860, MAGNIFY);
   await page.getByTestId("nav-today").click();
   await page.getByTestId("wm-item").first().waitFor();
   console.log(`  what matters: ${(await page.getByTestId("wm-feed").innerText()).split("\n").slice(0, 8).join(" · ")}`);
-  await both("ai-what-matters", async () => ({ x: 0, y: 0, width: 1200, height: 860 }));
+  await both("ai-what-matters", async () => ({ x: 0, y: 0, width: 1200 / MAGNIFY, height: 860 / MAGNIFY }));
   }
 
   // --- Follow-ups: the first one open, its card under the subject ---
