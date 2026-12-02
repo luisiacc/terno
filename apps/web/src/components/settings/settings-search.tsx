@@ -91,6 +91,7 @@ export function SettingsSearch() {
   const summaries = useApp(summariesOffered);
   const updater = useHasUpdates();
   const defaultMail = useDefaultMail((s) => s.state?.can === true);
+  const contactPhotos = useApp((s) => s.host?.capabilities.contactPhotos === true);
   const updateState = useUpdates((s) => s.state);
   if (!settings) return null;
   const desktop = !!window.ternoDesktop;
@@ -106,6 +107,7 @@ export function SettingsSearch() {
     updater: updater && updateState !== null,
     accounts: accounts.length,
     defaultMail,
+    contactPhotos,
   };
   // nothing is built until something is typed
   const results = query.trim() ? findSettings(findEntries(ctx, accounts, categories), query) : [];

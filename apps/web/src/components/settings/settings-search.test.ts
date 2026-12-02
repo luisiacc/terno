@@ -112,7 +112,7 @@ describe("the entries a search runs on", async () => {
   const { findEntries } = await import("./search-index");
   const { findSettings } = await import("~/lib/settings-find");
   const settings = { ai: { provider: "none", fromEnv: false, keys: {}, profiles: {} }, devAi: null } as unknown as Parameters<typeof findEntries>[0]["settings"];
-  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2, defaultMail: false };
+  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2, defaultMail: false, contactPhotos: false };
   const accounts = [
     { id: 1, displayName: "Work", kind: "gmail" },
     { id: 2, displayName: "Home", kind: "imap" },
@@ -137,6 +137,19 @@ describe("the entries a search runs on", async () => {
     setLocale("es", es);
     try {
       for (const q of ["mailto", "app de correo predeterminada"]) expect(first(mac, q), q).toBe("general.defaultMail");
+    } finally {
+      setLocale("en", en);
+    }
+  });
+
+  it("plan 328: Photos from Contacts only where a source is installed, found by contacts and photos in both languages", () => {
+    const first = (c: typeof ctx, q: string) => findSettings(findEntries(c, accounts, []), q)[0]?.entry.data.id;
+    expect(findEntries(ctx, accounts, []).some((e) => e.data.id === "appearance.contactPhotos")).toBe(false);
+    const mac = { ...ctx, contactPhotos: true };
+    for (const q of ["contacts", "photos from contacts", "address book"]) expect(first(mac, q), q).toBe("appearance.contactPhotos");
+    setLocale("es", es);
+    try {
+      for (const q of ["contactos", "fotos de contactos"]) expect(first(mac, q), q).toBe("appearance.contactPhotos");
     } finally {
       setLocale("en", en);
     }

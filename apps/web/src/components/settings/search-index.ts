@@ -26,6 +26,8 @@ export interface FindContext {
   updater: boolean;
   /** plan 313: Terno can be made the default email app here (a packaged Mac app) */
   defaultMail: boolean;
+  /** plan 328: a source of contacts' photos is installed (the Mac app, or the written demo) */
+  contactPhotos: boolean;
   /** how many accounts there are (plan 238: the all-accounts Inbox's switch is offered with several) */
   accounts: number;
 }
@@ -119,6 +121,7 @@ export const SETTINGS_INDEX = [
   { id: "appearance.htmlMail", tab: "appearance", group: "settings.appearance.messages", label: "settings.appearance.htmlMail", hint: "settings.appearance.htmlMail.hint" },
   { id: "appearance.remoteImages", tab: "appearance", group: "settings.appearance.messages", label: "settings.general.remoteImages", hint: "settings.general.remoteImages.hint", words: "settings.find.words.remoteImages" },
   { id: "appearance.siteIcons", tab: "appearance", group: "settings.appearance.messages", label: "settings.appearance.siteIcons", hint: "settings.appearance.siteIcons.hint", words: "settings.find.words.siteIcons" },
+  { id: "appearance.contactPhotos", tab: "appearance", group: "settings.appearance.messages", label: "settings.appearance.contactPhotos", hint: "settings.appearance.contactPhotos.hint", words: "settings.find.words.contactPhotos", when: (c) => c.contactPhotos },
   { id: "appearance.forgetIcons", tab: "appearance", group: "settings.appearance.messages", label: "settings.appearance.forgetIcons" },
   { id: "appearance.customThemes", tab: "appearance", label: "settings.appearance.custom", hint: "settings.appearance.custom.footer", words: "settings.find.words.customThemes" },
 

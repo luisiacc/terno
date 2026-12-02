@@ -5,6 +5,9 @@
  * on screen (one shared IntersectionObserver); what became visible in a frame
  * goes in one lookup (chunked at the contract's 200), and icons' bytes in one
  * data request (chunks of 50). Nothing happens while both sources are off.
+ * Plan 328: an address shown as a person is its own key (`iconKey`), asked with
+ * `icons.people` (their photo or initials, never a website's icon), so one
+ * address can be a person in one place and a sender in another.
  */
 import { parseSearch } from "@terno/core";
 import type { IconAnswer, IconRef } from "@terno/core/rpc";
@@ -65,6 +68,27 @@ const snapshots = new Map<string, ShownIcon | null>();
 export function iconsEnabled(s: AppState): boolean {
   return !!s.settings?.senderIcons && s.host?.capabilities.siteIcons === true;
 }
+
+/** Plan 328 revision 8: contacts' photos, their own gate: a source is installed and the switch is on (website icons or not). */
+export function photosEnabled(s: AppState): boolean {
+  return !!s.settings?.contactPhotos && s.host?.capabilities.contactPhotos === true;
+}
+
+/** a person's key: the address after a character no address holds */
+const PERSON = "\u0000";
+
+/** Plan 328 revision 9: the store's key for an avatar, by whether it shows a person or a sender. */
+export function iconKey(email: string, person: boolean): string {
+  return person ? PERSON + email : email;
+}
+
+/** Plan 22: spam's pictures are never asked for (the reader's and a person's menu's rule). */
+export function iconsAllowedForThread(t: { inSpam: boolean; hasSpam?: boolean }): boolean {
+  return !t.inSpam && !t.hasSpam;
+}
+
+/** what a photo's bytes are drawn with: never measured as a logo (it fills the circle) */
+const PHOTO_FIT: IconFit = WHOLE;
 
 function notify(email: string): void {
   snapshots.delete(email);
@@ -223,12 +247,26 @@ function pump(): void {
   }
 }
 
+/** Senders through icons.lookup, people through icons.people (plan 328), answered by their keys. */
+async function ask(keys: string[]): Promise<Record<string, IconAnswer>> {
+  const sites = keys.filter((k) => !k.startsWith(PERSON));
+  const people = keys.filter((k) => k.startsWith(PERSON)).map((k) => k.slice(PERSON.length));
+  const none: Record<string, IconAnswer> = {};
+  const [siteAnswers, peopleAnswers] = await Promise.all([
+    sites.length ? client.call("icons.lookup", { emails: sites }) : none,
+    people.length ? client.call("icons.people", { emails: people }) : none,
+  ]);
+  const out: Record<string, IconAnswer> = { ...siteAnswers };
+  for (const [email, a] of Object.entries(peopleAnswers)) out[PERSON + email] = a;
+  return out;
+}
+
 async function lookup(emails: string[]): Promise<void> {
   const epoch = generation;
   // asked: but an icon on screen stays drawn while it's asked again
   for (const e of emails) if (entries.get(e)?.state !== "ref") entries.set(e, { state: "asked" });
   try {
-    const answers = await client.call("icons.lookup", { emails });
+    const answers = await ask(emails);
     if (epoch !== generation) return;
     apply(answers);
   } catch {
@@ -262,6 +300,8 @@ async function fetchData(refs: IconRef[]): Promise<void> {
   for (const ref of refs) {
     const url = got[ref.id];
     if (!url) gone.add(ref.id);
+    // plan 328: a photo fills the circle: nothing to measure
+    else if (ref.photo) landed(ref, url, PHOTO_FIT, epoch);
     // measured first (plan 252), off this request's slot: it lands at its own size
     else measure(ref, url, epoch);
   }
@@ -400,23 +440,25 @@ export function shown(email: string): ShownIcon | null {
 
 /**
  * The icon for an address, once its avatar is on screen: null until there is one (and while the
- * sources are off). Re-renders only when this address's icon changes.
+ * sources are off). Re-renders only when this address's icon changes. A person's (plan 328) is
+ * their photo, asked only while photos are on; a sender's is a photo or a website's icon.
  */
-export function useSenderIcon(email: string, el: React.RefObject<Element | null>, active: boolean): ShownIcon | null {
-  const enabled = useApp(iconsEnabled) && active;
-  const subscribe = useCallback((cb: () => void) => subscribeIcon(email, cb), [email]);
-  const icon = useSyncExternalStore(subscribe, () => (enabled ? shown(email) : null));
+export function useSenderIcon(email: string, el: React.RefObject<Element | null>, active: boolean, person = false): ShownIcon | null {
+  const enabled = useApp((s) => (person ? photosEnabled(s) : iconsEnabled(s) || photosEnabled(s))) && active;
+  const key = iconKey(email, person);
+  const subscribe = useCallback((cb: () => void) => subscribeIcon(key, cb), [key]);
+  const icon = useSyncExternalStore(subscribe, () => (enabled ? shown(key) : null));
   useEffect(() => {
     const node = el.current;
     if (!enabled || !node || typeof IntersectionObserver === "undefined") return;
-    return observe(node, email);
-  }, [email, enabled]);
+    return observe(node, key);
+  }, [key, enabled]);
   return icon;
 }
 
-/** An <img> that failed to decode: initials for that address from now on. */
-export function iconFailed(email: string): void {
-  setEntry(email, { state: "none" });
+/** An <img> that failed to decode: initials for that avatar's key from now on. */
+export function iconFailed(key: string): void {
+  setEntry(key, { state: "none" });
 }
 
 /**

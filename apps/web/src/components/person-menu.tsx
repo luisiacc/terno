@@ -8,6 +8,7 @@ import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import type { ThreadPerson } from "~/lib/thread-overview";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { cardOf, cardWithin, openInPeople, prefetchCard, searchConversationsWith } from "~/lib/people";
+import { iconsAllowedForThread } from "~/lib/sender-icons";
 import { setApp, useApp } from "~/state/app";
 import { PersonCardHead } from "./people/person-card";
 import { SenderAvatar } from "./sender-avatar";
@@ -176,7 +177,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
       <DropdownMenuContent className={cn("w-auto min-w-56", peopleOn && card ? "max-w-96" : "max-w-80")} data-testid="person-menu" aria-label={fullName(person)} finalFocus={() => !handedOff.current}>
         {/* plan 281: who, as the person's page and People's rows show them: their face, then the name above the menu's words */}
         <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2" data-testid="person-menu-who">
-          <SenderAvatar name={person.name} email={person.email} person className="size-8 text-xs" />
+          <SenderAvatar name={person.name} email={person.email} person icon={iconsAllowedForThread(detail.thread)} className="size-8 text-xs" />
           <div className="min-w-0">
             <p className="truncate text-base font-semibold">{person.name}</p>
             {person.name !== person.email && <p className="truncate text-xs text-muted-foreground">{person.email}</p>}

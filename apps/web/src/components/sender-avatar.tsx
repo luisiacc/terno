@@ -2,7 +2,8 @@ import { cn } from "@terno/ui/lib/utils";
 import { memo, useRef, useState } from "react";
 import { avatarColor, initials } from "~/lib/format";
 import { renderProbe } from "~/lib/render-probe";
-import { iconFailed, useSenderIcon } from "~/lib/sender-icons";
+import { iconFailed, iconKey, photosEnabled, useSenderIcon } from "~/lib/sender-icons";
+import { useApp } from "~/state/app";
 
 /** A person's initials on their color's faint tint, quieter than the mail beside them: the ink holds 4.5:1 on that tint wherever avatars sit (rows, drafts, the reader). */
 const TINT: Record<ReturnType<typeof avatarColor>, string> = {
@@ -23,17 +24,20 @@ const TINT: Record<ReturnType<typeof avatarColor>, string> = {
  * (design variables). The icon lives in its own memoized child, so one
  * arriving re-renders that child, never the row.
  * `person` (plan 158): someone writing from a company's domain is that person, not the company: their initials, never
- * the company's logo on five different people, so a person's avatar looks nothing up (plan 258 removed their photos).
+ * the company's logo on five different people. Plan 328: their photo from the Mac's Contacts when Photos from Contacts
+ * is on, so only then does a person's avatar look anything up. `icon` says pictures may be asked for here at all (never
+ * in spam).
  * `drawn`: the initials are drawn, not text, for an avatar inside words (What matters' sentence), which then read,
  * match and copy without them.
  */
 export function SenderAvatar({ name, email, className, icon = false, person = false, drawn = false }: { name: string; email: string; className?: string; icon?: boolean; person?: boolean; drawn?: boolean }) {
   const letters = initials(name || email);
+  const photos = useApp((s) => person && icon && photosEnabled(s));
   return (
     // whose avatar, by domain (plan 329: the site's pictures wait for a real brand's icon, and refuse its initials)
     <span aria-hidden data-testid="sender-avatar" data-domain={email.split("@")[1]?.toLowerCase()} className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-medium select-none", TINT[avatarColor(email)], className)}>
       {drawn ? <span data-initials={letters} className="leading-none before:content-[attr(data-initials)]" /> : letters}
-      {icon && !person && <SenderIcon email={email} />}
+      {icon && (!person || photos) && <SenderIcon email={email} person={person} />}
     </span>
   );
 }
@@ -54,19 +58,33 @@ const MARK_MIN_PX = 14;
  * every avatar keeps the plate's edge and a brand's color doesn't outweigh the names; anything else is a mark,
  * at no more than twice its own pixels so a 16 px one stays crisp. A faint halo keeps a dark
  * mark's edge on that plate. It fades in (within --motion) only when it arrives after the avatar showed;
- * one already loaded shows at once (scrolling back through a list doesn't flicker).
+ * one already loaded shows at once (scrolling back through a list doesn't flicker). A contact's photo (plan 328) fills
+ * the circle edge to edge, never measured or inset.
  */
-const SenderIcon = memo(function SenderIcon({ email }: { email: string }) {
+const SenderIcon = memo(function SenderIcon({ email, person }: { email: string; person: boolean }) {
   renderProbe("SenderIcon");
   const ref = useRef<HTMLSpanElement>(null);
-  const icon = useSenderIcon(email, ref, true);
+  const icon = useSenderIcon(email, ref, true, person);
   // what the first render had: an icon there from the start never fades
   const [atMount] = useState(() => icon?.url ?? null);
   const [loaded, setLoaded] = useState(false);
   const fade = icon !== null && icon.url !== atMount;
+  const photo = icon?.ref.photo === true;
   // the drawn part's own pixels, not the image's: a small circle in a padded favicon is still small
-  const fill = icon !== null && icon.fit.fill && icon.ref.px * Math.min(icon.fit.box[2], icon.fit.box[3]) >= FILL_MIN_PX;
-  const image = icon && (
+  const fill = icon !== null && !photo && icon.fit.fill && icon.ref.px * Math.min(icon.fit.box[2], icon.fit.box[3]) >= FILL_MIN_PX;
+  const image = icon && photo ? (
+    <img
+      key={icon.url}
+      src={icon.url}
+      alt=""
+      draggable={false}
+      decoding="async"
+      onLoad={() => setLoaded(true)}
+      onError={() => iconFailed(iconKey(email, person))}
+      data-testid="sender-photo"
+      className={cn("absolute inset-0 size-full object-cover", fade && "transition-opacity duration-base", fade && !loaded && "opacity-0")}
+    />
+  ) : icon && (
     <img
       key={icon.url}
       src={icon.url}
@@ -75,7 +93,7 @@ const SenderIcon = memo(function SenderIcon({ email }: { email: string }) {
       decoding="async"
       referrerPolicy="no-referrer"
       onLoad={() => setLoaded(true)}
-      onError={() => iconFailed(email)}
+      onError={() => iconFailed(iconKey(email, person))}
       className={cn("absolute top-1/2 left-1/2 aspect-square max-w-none object-contain", !fill && "dark:drop-shadow-[0_0_0.5px_var(--muted-foreground)]", fade && "transition-opacity duration-base", fade && !loaded && "opacity-0")}
       style={fill ? placed(icon.fit.box, "fill") : placed(icon.fit.box, "mark", Math.max(16, icon.ref.px) * 2)}
     />
@@ -84,10 +102,10 @@ const SenderIcon = memo(function SenderIcon({ email }: { email: string }) {
     <span
       ref={ref}
       data-testid={icon ? "sender-icon" : undefined}
-      data-icon-fit={icon ? (fill ? "fill" : "mark") : undefined}
+      data-icon-fit={icon ? (photo ? "photo" : fill ? "fill" : "mark") : undefined}
       className={cn(
         "pointer-events-none absolute inset-0 overflow-hidden rounded-full",
-        icon && "bg-muted",
+        icon && !photo && "bg-muted",
       )}
     >
       {icon && fill ? (

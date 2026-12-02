@@ -106,13 +106,15 @@ test.describe("sender icons", () => {
 
 test.describe("a fresh install's default", () => {
   test.use({ siteIcons: true });
-  test("Settings → Appearance: website icons are on by default, say what the site sees, and one tap turns them off", async ({ app: page }) => {
+  test("Settings → Appearance: website icons are on by default, say what the site sees, and one tap turns them off; no Photos from Contacts without a source", async ({ app: page }) => {
     await focusList(page);
     await page.keyboard.press("Meta+,");
     await page.getByTestId("tab-appearance").click();
     const row = page.getByTestId("site-icons-row");
     await row.scrollIntoViewIfNeeded();
     await expect(row).toContainText("That site sees your IP address and nothing else.");
+    // plan 328: no Contacts source on this host (the web build's backend): no Photos from Contacts row
+    await expect(page.getByTestId("contact-photos-row")).toHaveCount(0);
     const sw = page.getByTestId("site-icons-switch");
     await expect(sw).toBeChecked();
     await sw.click();

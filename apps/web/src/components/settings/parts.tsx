@@ -85,6 +85,7 @@ export function SettingsRow({
   stacked,
   labelFor,
   errorTestId,
+  errorAction,
   find,
 }: {
   /**
@@ -103,6 +104,8 @@ export function SettingsRow({
   /** a native control: the label is a <label for> (clicking it focuses the control) */
   labelFor?: boolean;
   errorTestId?: string;
+  /** what to do about the error, under it (plan 328: "Open Contacts settings") */
+  errorAction?: React.ReactNode;
 }) {
   const base = useId();
   const ids = { control: `${base}-control`, label: `${base}-label`, hint: `${base}-hint`, error: `${base}-error` };
@@ -124,6 +127,7 @@ export function SettingsRow({
           {error}
         </p>
       )}
+      {error && errorAction && <div className="mt-1">{errorAction}</div>}
     </div>
   );
   if (stacked) {

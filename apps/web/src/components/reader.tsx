@@ -53,6 +53,7 @@ import { backToInbox, keepFocusThrough, stillPutAway } from "~/lib/put-away";
 import { formatNumber, t } from "@terno/i18n";
 import { fullDate, listDate, messageDate, messageTime } from "~/lib/format";
 import { SenderAvatar } from "./sender-avatar";
+import { iconsAllowedForThread } from "~/lib/sender-icons";
 import { chooseOpenThread, inSeparateTab, setApp, useApp } from "~/state/app";
 import { hydrateSelectedThread, useThread, useThreadGone } from "~/state/threads";
 import { conversationKeys } from "~/lib/conversation-keys";
@@ -1277,7 +1278,7 @@ function StepButtons({ id }: { id: number }) {
 const personFor = (m: MessageDetail, people: boolean) => m.isSent || (people && m.listId === null);
 
 /** Plan 22: never icons for spam: a thread in Spam, or one with spam mail wherever it is now (trashed spam too). */
-const iconsFor = (t: { inSpam: boolean; hasSpam?: boolean }) => !t.inSpam && !t.hasSpam;
+const iconsFor = iconsAllowedForThread;
 
 export function Reader() {
   const selectedId = useApp((s) => s.selectedId);

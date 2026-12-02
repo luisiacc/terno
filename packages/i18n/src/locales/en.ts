@@ -386,6 +386,7 @@ const en = {
   "settings.color.violet": "Violet",
   "settings.color.slate": "Slate",
   "settings.appearance.senderPictures.footer": "Website icons are kept on this device (about 24 MB at most) and refreshed monthly. Mail in Spam never shows them.",
+  "settings.appearance.senderPictures.footerContacts": "Website icons are kept on this device (about 24 MB at most) and refreshed monthly. Photos from Contacts are read while Terno runs and never saved. Mail in Spam never shows either.",
   "settings.appearance.siteIcons": "Website icons",
   "settings.appearance.siteIcons.hint": "A company’s icon, loaded from its own website (netflix.com, github.com…). That site sees your IP address and nothing else.",
   "settings.appearance.siteIcons.hintWeb": "Website icons need the Mac app: a browser can’t read other sites’ icons.",

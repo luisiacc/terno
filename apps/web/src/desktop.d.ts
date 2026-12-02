@@ -64,6 +64,8 @@ export interface DesktopBridge {
   menuOwnsFind?: boolean;
   /** plan 41: a notification's click opens its conversation (null: the Inbox); plan 201: a link opens its message */
   onOpen?(listener: (target: OpenTarget) => void): () => void;
+  /** plan 328: System Settings at Privacy & Security → Contacts (false: an untrusted caller or not a Mac); older shells don't have it */
+  openContactsSettings?(): Promise<boolean>;
   /** plan 313: whether Terno opens email links, and making it so (null: an untrusted caller); older shells don't have it */
   defaultMail?: {
     state(): Promise<DefaultMailState | null>;

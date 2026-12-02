@@ -12,6 +12,7 @@ import { Copy, Pencil, Play, Trash2, Upload } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useId, useRef, useState } from "react";
 import { ThemeCard } from "./appearance-cards";
+import { useApp } from "~/state/app";
 import { snack } from "~/lib/snack";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
 import { designDescription, designName } from "~/lib/design";
@@ -20,7 +21,7 @@ import { resolvedMode, resolveTheme, styleFont, updateAppearance, useAppearance 
 import { FontField } from "./font-field";
 import { ConfirmDialog, SettingsGroup, SettingsRow, type RowA11y, type SettingsUpdate } from "./parts";
 import { ListSettings } from "./list-settings";
-import { SiteIconRows } from "./sender-pictures";
+import { SenderPictureRows } from "./sender-pictures";
 
 /** Under a theme picked for the mode not showing now. */
 const APPLIES_IN = { light: "settings.appearance.appliesLight", dark: "settings.appearance.appliesDark" } as const satisfies Record<ThemeMode, string>;
@@ -224,6 +225,8 @@ export function AppearanceTab({ settings, update }: { settings: AppSettings; upd
   const mode = useAppearance((s) => s.mode);
   const reduced = useAppearance((s) => s.reducedMotion);
   const fileRef = useRef<HTMLInputElement>(null);
+  // plan 328: where Photos from Contacts can be on, the footer says they're never saved
+  const contactPhotos = useApp((s) => s.host?.capabilities.contactPhotos === true);
   const [imported, setImported] = useState<{ error?: string; warnings?: string[]; name?: string } | null>(null);
   const active = resolvedMode(settings.theme);
   /** speeds picked here: each plays the preview once */
@@ -364,7 +367,7 @@ export function AppearanceTab({ settings, update }: { settings: AppSettings; upd
       </SettingsGroup>
 
       {/* plan 294: how a message and its sender show, each with what it reaches (it was General's, then "Motion and mail" and "Sender pictures") */}
-      <SettingsGroup title={t("settings.appearance.messages")} testId="messages-group" footer={t("settings.appearance.senderPictures.footer")}>
+      <SettingsGroup title={t("settings.appearance.messages")} testId="messages-group" footer={contactPhotos ? t("settings.appearance.senderPictures.footerContacts") : t("settings.appearance.senderPictures.footer")}>
         <SettingsRow find="appearance.htmlMail" stacked label={t("settings.appearance.htmlMail")} hint={t("settings.appearance.htmlMail.hint")}>
           {(a) => (
             <ToggleGroup aria-labelledby={a["aria-labelledby"]} aria-describedby={a["aria-describedby"]} variant="segmented" value={[settings.htmlMailAppearance]} onValueChange={(v: string[]) => v[0] && void updateAppearance({ htmlMailAppearance: v[0] as AppSettings["htmlMailAppearance"] })} data-testid="mail-appearance-toggle">
@@ -376,7 +379,7 @@ export function AppearanceTab({ settings, update }: { settings: AppSettings; upd
         <SettingsRow find="appearance.remoteImages" label={t("settings.general.remoteImages")} hint={t(settings.remoteImages === "always" ? "settings.general.remoteImages.hintOn" : "settings.general.remoteImages.hint")}>
           {(a) => <Switch {...a} data-testid="remote-images-switch" checked={settings.remoteImages === "always"} onCheckedChange={(on) => void update({ remoteImages: on ? "always" : "ask" })} />}
         </SettingsRow>
-        <SiteIconRows settings={settings} update={update} />
+        <SenderPictureRows settings={settings} update={update} />
       </SettingsGroup>
 
       <SettingsGroup find="appearance.customThemes" title={t("settings.appearance.custom")} testId="custom-themes" footer={t("settings.appearance.custom.footer")}>

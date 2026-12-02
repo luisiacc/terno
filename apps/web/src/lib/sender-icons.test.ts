@@ -53,7 +53,7 @@ vi.mock("~/lib/icon-fit", async (real) => ({
 }));
 
 const { WHOLE } = await import("./icon-fit");
-const { __senderIconsForTests: store, iconsAllowed, iconsAllowedForList, shown, subscribeIcon } = await import("./sender-icons");
+const { __senderIconsForTests: store, iconKey, iconsAllowed, iconsAllowedForList, iconsAllowedForThread, shown, subscribeIcon } = await import("./sender-icons");
 const frame = () => new Promise((r) => setTimeout(r, 1));
 
 beforeEach(() => {
@@ -507,5 +507,50 @@ describe("obsolete failures and retries (review regression)", () => {
     await frame();
     expect(fake.stats().maxInflight).toBe(2);
     expect(store.inflight).toBe(0);
+  });
+});
+
+describe("people's photos (plan 328)", () => {
+  it("one address shown as a person and as a sender is two keys, asked by their own methods and answered apart", async () => {
+    const email = "ana@acme.com";
+    const person = iconKey(email, true);
+    expect(person).not.toBe(email);
+    store.visible.add(email);
+    store.visible.add(person);
+    store.request(email);
+    store.request(person);
+    await frame();
+    const methods = fake.pending.map((p) => p.method).sort();
+    expect(methods).toEqual(["icons.lookup", "icons.people"]);
+    const photo = { id: "c:face", v: 0, px: 96, full: true, photo: true as const };
+    for (const p of fake.pending.splice(0)) {
+      expect(p.params.emails).toEqual([email]);
+      p.resolve(p.method === "icons.people" ? { [email]: photo } : { [email]: null });
+    }
+    await frame();
+    expect(store.entries.get(person)).toEqual({ state: "ref", ref: photo });
+    expect(store.entries.get(email)).toEqual({ state: "none" });
+  });
+
+  it("a photo's bytes are never measured: it fills the circle", async () => {
+    measured.urls.length = 0;
+    const key = iconKey("bo@example.com", true);
+    const photo = { id: "c:bo", v: 0, px: 96, full: true, photo: true as const };
+    store.entries.set(key, { state: "ref", ref: photo });
+    store.visible.add(key);
+    store.request(key);
+    await frame();
+    const data = fake.pending.shift()!;
+    expect(data.method).toBe("icons.data");
+    data.resolve({ "c:bo": "data:image/jpeg;base64,AAAA" });
+    await frame();
+    expect(measured.urls).toEqual([]);
+    expect(shown(key)).toEqual({ ref: photo, url: "data:image/jpeg;base64,AAAA", fit: WHOLE });
+  });
+
+  it("a thread in spam, or with spam in it, asks for no picture (a person's menu too)", () => {
+    expect(iconsAllowedForThread({ inSpam: false })).toBe(true);
+    expect(iconsAllowedForThread({ inSpam: true })).toBe(false);
+    expect(iconsAllowedForThread({ inSpam: false, hasSpam: true })).toBe(false);
   });
 });

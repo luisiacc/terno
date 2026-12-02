@@ -378,6 +378,7 @@ const es = {
   "settings.color.violet": "Violeta",
   "settings.color.slate": "Pizarra",
   "settings.appearance.senderPictures.footer": "Los iconos de sitios web se guardan en este dispositivo (unos 24 MB como máximo) y se actualizan cada mes. El correo en Spam nunca los muestra.",
+  "settings.appearance.senderPictures.footerContacts": "Los iconos de sitios web se guardan en este dispositivo (unos 24 MB como máximo) y se actualizan cada mes. Las fotos de Contactos se leen mientras Terno está abierto y nunca se guardan. El correo en Spam nunca muestra ninguno.",
   "settings.appearance.siteIcons": "Íconos de sitios web",
   "settings.appearance.siteIcons.hint": "El ícono de una empresa, cargado desde su propio sitio web (netflix.com, github.com…). Ese sitio ve tu dirección IP y nada más.",
   "settings.appearance.siteIcons.hintWeb": "Los íconos de sitios web necesitan la app para Mac: un navegador no puede leer los íconos de otros sitios.",
