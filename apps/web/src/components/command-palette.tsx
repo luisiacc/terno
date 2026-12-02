@@ -123,7 +123,11 @@ const HEADINGS: Record<PaletteGroup, (count: number) => string | undefined> = {
 
 /** how long typing rests before mail is asked for, and the most rows it offers (the list has the rest) */
 const MAIL_MS = 120;
-const MAIL_ROWS = 5;
+const MAIL_ROWS = 20;
+/** plan 331: the rows the found mail shows at once; the rest scroll in its own box */
+const MAIL_SHOWN = 5;
+/** the most conversations one excerpt ask takes (threads.excerpts) */
+const EXCERPT_ASK = 10;
 
 /**
  * Plan 158: the conversations a query finds, for the palette to go straight to one. The search the list runs (at 50k+
@@ -155,14 +159,17 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
           const rows = page.items.filter((r) => !r.inSpam && !r.inTrash).slice(0, MAIL_ROWS);
           const match = rowMatchOf(query);
           setFound({ query, space, match, rows, excerpts: NO_EXCERPTS });
-          // plan 331: the rows show at once; the sentence a row's body matched in follows, for the rows that can't say why
-          const threadIds = excerptsWanted(match, rows);
-          if (threadIds.length)
-            void client.call("threads.excerpts", { query, threadIds, lane: "palette" }).then(
-              ({ excerpts }) => alive && excerpts.length > 0 && setFound((f) => (f?.rows === rows ? { ...f, excerpts: new Map(excerpts.map((e) => [e.threadId, e.text])) } : f)),
-              // nothing lost: the row keeps its snippet's words, or none
-              () => {},
-            );
+          // plan 331: the rows show at once; the sentence a row's body matched in follows, for the rows that can't say why,
+          // a few at a time from the top (one ask at a time: the lane is latest-wins)
+          const wanted = excerptsWanted(match, rows);
+          void (async () => {
+            for (let at = 0; at < wanted.length && alive; at += EXCERPT_ASK) {
+              // nothing lost on a failure: the rows keep their snippet's words, or none
+              const got = await client.call("threads.excerpts", { query, threadIds: wanted.slice(at, at + EXCERPT_ASK), lane: "palette" }).catch(() => null);
+              if (!alive || !got) return;
+              if (got.excerpts.length) setFound((f) => (f?.rows === rows ? { ...f, excerpts: new Map([...f.excerpts, ...got.excerpts.map((e) => [e.threadId, e.text] as const)]) } : f));
+            }
+          })();
         },
         () => alive && setFound(null),
       );
@@ -187,18 +194,18 @@ const BODY_LEAD = 20;
  */
 function FoundMailWords({ row, match, excerpt }: { row: ThreadSummary; match: RowMatch | null; excerpt: string | undefined }) {
   const body = bodyLine(match, row, excerpt);
+  // the words take what the account and the date leave (so the row never runs past its edge); inside, the sender keeps
+  // its width up to a cap and the body line has a floor, so the subject gives way first (flex shrinks all at once)
   return (
-    <>
-      {/* with a body line, the sender gives up room to it and shrinks with the subject (the line's own floor keeps its
-          mark in view; the account and the date never give way) */}
-      <span className={cn("truncate", body ? "min-w-0 max-w-[30%]" : "max-w-[40%] shrink-0")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      <span className={cn("shrink-0 truncate", body ? "max-w-[30%]" : "max-w-[50%]")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
       <span className="min-w-0 truncate font-normal text-muted-foreground">{row.subject ? <Marked text={row.subject} needles={match?.subject} testId="palette-match" className={PALETTE_MARK} /> : t("common.noSubject")}</span>
       {body && match && (
-        <span data-testid="palette-mail-body" className="min-w-[35%] flex-1 truncate font-normal text-muted-foreground">
+        <span data-testid="palette-mail-body" className="min-w-[50%] flex-1 truncate font-normal text-muted-foreground">
           <Marked text={matchFocus(body, match.body, BODY_LEAD)} needles={match.body} testId="palette-match" className={PALETTE_MARK} />
         </span>
       )}
-    </>
+    </span>
   );
 }
 
@@ -234,6 +241,27 @@ function TargetHeading({ row }: { row: ThreadSummary }) {
       <span className="min-w-0 truncate text-foreground">{row.subject || t("common.noSubject")}</span>
       <span className="shrink-0">{t("palette.targetFrom", { name: row.fromName || row.fromEmail })}</span>
     </span>
+  );
+}
+
+/**
+ * Plan 331: the found mail is a list of its own, MAIL_SHOWN rows tall, the rest a scroll away (the arrows bring the chosen
+ * row into view): no scrollbar, the palette list's fade at its foot while rows wait below. A new answer starts at its top.
+ */
+function FoundMailScroll({ rows, children }: { rows: readonly ThreadSummary[]; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    markMore(el);
+  }, [rows]);
+  return (
+    // as tall as MAIL_SHOWN rows (a palette row is h-8 in every design); relative: its rows' offset parent, so the
+    // palette's whole-row fit measures them where they rest (fitWholeRows)
+    <div ref={box} data-testid="palette-mail-list" onScroll={(e) => markMore(e.currentTarget)} style={{ maxHeight: `calc(var(--spacing) * 8 * ${MAIL_SHOWN})` }} className="no-scrollbar relative overflow-y-auto overscroll-y-contain data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
+      {children}
+    </div>
   );
 }
 
@@ -396,7 +424,8 @@ export function CommandPalette() {
   const wholeRows = useCallback((list: HTMLDivElement | null) => {
     listRef.current = list;
     if (!list) return;
-    const fit = () => fitWholeRows(list, "[data-slot=command-item]");
+    // plan 331: the found mail's rows below its box scroll in it, not in the list
+    const fit = () => fitWholeRows(list, "[data-slot=command-item]:not([data-below])");
     const more = () => markMore(list);
     // what it holds (cmdk's sizer), and its own box (the dialog's layout settling after it mounts); once more a frame on
     const ro = new ResizeObserver(fit);
@@ -739,8 +768,9 @@ export function CommandPalette() {
       </CommandGroup>
       {mail && mail.rows.length > 0 && (
         <CommandGroup value="mail" heading={t("palette.group.mail")} forceMount data-group="mail">
-          {mail.rows.map((r) => (
-            <CommandItem key={r.id} forceMount value={`mail\u0000${r.id}`} data-testid="palette-mail" data-thread-id={r.id} onSelect={() => openFound(r.id, mail.query)}>
+          <FoundMailScroll rows={mail.rows}>
+          {mail.rows.map((r, i) => (
+            <CommandItem key={r.id} forceMount value={`mail\u0000${r.id}`} data-testid="palette-mail" data-thread-id={r.id} data-below={i >= MAIL_SHOWN || undefined} onSelect={() => openFound(r.id, mail.query)}>
               <Mail />
               <FoundMailWords row={r} match={mail.match} excerpt={mail.excerpts.get(r.id)} />
               {/* plan 158: what tells two alike apart, as their rows in the list do: a draft, and the account */}
@@ -750,6 +780,7 @@ export function CommandPalette() {
               <CommandDescription className={cn("min-w-14 shrink-0 text-right tabular", accounts.length > 1 && "ms-0")}>{listDate(r.lastDate)}</CommandDescription>
             </CommandItem>
           ))}
+          </FoundMailScroll>
         </CommandGroup>
       )}
     </>

@@ -98,3 +98,26 @@ Five findings on `bff9b9be3`:
   a word; only a single word longer than the floor could hide the mark.
 - **#4, not taken:** a palette excerpt read still running when the palette closes is the store's bounded read for at most
   five conversations; the next palette ask replaces it.
+
+## Follow-up: a scrolling list (the owner)
+
+> also we are showing only the top 5 results there, lets make that a list, with only 5 shown, but scrollable, the scroll bar should not show
+
+- **Up to 20 conversations** (`MAIL_ROWS`), in a box of their own `MAIL_SHOWN` (5) rows tall: `no-scrollbar`, scroll
+  contained, and the palette list's fade at its foot (`data-more`, `markMore`) while rows wait below; a new answer
+  starts at its top. The arrows walk into the rows below (cmdk's `scrollIntoView({ block: "nearest" })` brings each in).
+- **The palette's whole-row fit** measures only the rows that rest in view (`:not([data-below])`); the box is `relative`,
+  its rows' offset parent, so they're measured where they rest.
+- **Excerpts** for the rows that need one, ten at a time from the top, one ask at a time (the lane is latest-wins). At
+  most two bounded reads per answer.
+- **Row layout, revised:** sender, subject and body line sit in one box that takes what the account and the date leave,
+  so the row never overflows (the review's #3, now by structure). Inside it the sender keeps its width up to a cap (30 %
+  with a body line, 50 % without), the body line has a 50 % floor, and the subject gives way first. Making the sender
+  shrink (the review's first fix) also truncated short names by a few pixels, since flex shrinks every item at once.
+- **Axe:** `scrollable-region-focusable` flags the box (axe exempts a combobox's popup, not a scroller inside it). The
+  field's arrows reach every row in it, which the e2e asserts; that one check runs with the rule off, as recipients'
+  suggestions do (`recipients.spec.ts`).
+- **Not this plan's, found on the way:** when the chosen found row is replaced by a new answer, cmdk leaves the field's
+  `aria-activedescendant` on the removed row (the search row is the one marked selected). It happens with or without
+  the scrolling box; axe's `aria-valid-attr-value` reports it.
+- Render: at most 20 palette rows, not virtualized (as the palette's commands); no new timers.

@@ -109,6 +109,29 @@ test.describe("palette", () => {
       await expect(page.getByTestId("reader-subject")).toHaveText("Sobre el concierto");
       await expect(selectedRow(page)).toContainText("Zzisabel Quintana");
     });
+    await scenario("plan 331: more than five found: five show, the rest scroll in their own box (no scrollbar), the arrows bring them in", async () => {
+      await focusList(page);
+      await palette(page, "10am");
+      const found = page.getByTestId("palette-mail");
+      const box = page.getByTestId("palette-mail-list");
+      await expect.poll(() => found.count()).toBeGreaterThan(5);
+      const rowHeight = (await found.first().boundingBox())!.height;
+      const height = (await box.boundingBox())!.height;
+      expect(Math.abs(height - 5 * rowHeight)).toBeLessThan(1);
+      expect(await box.evaluate((el) => [el.offsetWidth - el.clientWidth, getComputedStyle(el).scrollbarWidth])).toEqual([0, "none"]);
+      await expect(box).toHaveAttribute("data-more");
+      // the arrows walk into the rows below, each brought into view
+      for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowDown");
+      await expect(selected(page)).toHaveAttribute("data-testid", "palette-mail");
+      const [chosen, shown] = await Promise.all([selected(page).boundingBox(), box.boundingBox()]);
+      expect(chosen!.y).toBeGreaterThanOrEqual(shown!.y - 0.5);
+      expect(chosen!.y + chosen!.height).toBeLessThanOrEqual(shown!.y + shown!.height + 0.5);
+      expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      // a new answer starts at its top
+      await input(page).fill("10a");
+      await expect.poll(() => box.evaluate((el) => el.scrollTop)).toBe(0);
+      await page.keyboard.press("Escape");
+    });
     await scenario("Enter on the search row runs the search; Spam and Trash aren't offered", async () => {
       await fresh(page);
       // the filter the results will keep: read mail isn't offered with Unread on
@@ -475,6 +498,14 @@ test.describe("palette", () => {
         await page.keyboard.press("ArrowDown");
         await expect(selected(page)).toHaveAttribute("data-testid", "palette-mail");
         expect((await wcag().analyze()).violations.map((v) => v.id)).toEqual([]);
+        // more than fit: the found mail scrolls in its own box. Axe exempts a combobox's popup from scrollable-region-focusable,
+        // not a scroller inside it; the field's arrows reach every row in it (plan 331's scenario), as recipients' list (recipients.spec)
+        await page.keyboard.press("Escape");
+        await focusList(page);
+        await palette(page, "10am");
+        await expect(page.getByTestId("palette-mail-list")).toHaveAttribute("data-more");
+        const found = await wcag().disableRules(["scrollable-region-focusable"]).analyze();
+        expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 200)).join(", ")}`)).toEqual([]);
       });
     }
   });
