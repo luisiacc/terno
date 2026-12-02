@@ -4,7 +4,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { sqlDb, startDevServer, type DevServer } from "../../backend-dev/src/server";
-import { TIPS, tipKey } from "../src/lib/tips";
+import { TIPS, tipKey } from "../src/lib/tip-ids";
 import type { IncomingMessage } from "@terno/store";
 import type { DesignId, DevAiKeys } from "@terno/core";
 import { seedPrintFixtures } from "@terno/backend";
@@ -270,6 +270,8 @@ export const test = base.extend<Fixtures>({
   app: async ({ page, server, fixedClock, backendOptions, design, layout, tips, formatBar, firstScreen }, use) => {
     if (fixedClock) await page.clock.setFixedTime(new Date(E2E_NOW));
     if (!tips) await page.addInitScript((keys) => keys.forEach((k) => localStorage.setItem(k, "shown")), TIPS.map(tipKey));
+    // plan 331: and the key hints after the mouse: Settings' Tips off, as someone who turned them off has it
+    if (!tips) await server.backend.server.invoke("settings.update", { tips: false }, { clientId: "setup", origin: "dev" as const });
     if (formatBar) await page.addInitScript(() => { if (localStorage.getItem("terno:format-bar") === null) localStorage.setItem("terno:format-bar", "shown"); });
     // a project's design in its own colors, as its baselines show it (plan 98's GitHub defaults are a new install's: `design: null`)
     if (design) await server.backend.server.invoke("settings.update", { design, lightTheme: "design", darkTheme: "design" }, { clientId: "setup", origin: "dev" as const });

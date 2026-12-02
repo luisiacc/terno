@@ -54,6 +54,7 @@ const SERVER: AppSettings = {
       undoSendSeconds: 5,
       characterKeys: true,
       sendSound: true,
+      tips: true,
   senderIcons: false,
   contactPhotos: false,
   favoriteFolders: [],

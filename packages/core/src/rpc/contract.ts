@@ -276,6 +276,8 @@ export interface AppSettings {
   characterKeys: boolean;
   /** plan 170: a soft whoosh once a message goes (Send now or held; never Send later) */
   sendSound: boolean;
+  /** plan 331: short hints about what hasn't been tried yet (tips, the key after the mouse), at most one a day */
+  tips: boolean;
   /**
    * Plan 22: website icons for senders, loaded from each sender's own site. Unset it follows the
    * mode (on in connected mode, off in local mode); the user's choice sticks.
@@ -604,6 +606,7 @@ const settingsPatch = z.object({
   undoSendSeconds: undoSendSeconds.optional(),
   characterKeys: z.boolean().optional(),
   sendSound: z.boolean().optional(),
+  tips: z.boolean().optional(),
   senderIcons: z.boolean().optional(),
   /** plan 328: only ever off here; on is `contactPhotos.enable`, which asks macOS first */
   contactPhotos: z.literal(false).optional(),

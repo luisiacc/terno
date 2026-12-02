@@ -3,7 +3,7 @@ import { useModalHost } from "@terno/ui/components/modal-host";
 import { Popover, PopoverArrow, PopoverContent, PopoverDescription, PopoverTitle } from "@terno/ui/components/popover";
 import { t } from "@terno/i18n";
 import { useEffect, useState, type ReactNode } from "react";
-import { dismissTip, markTipShown, tipShown, type TipId } from "~/lib/tips";
+import { admit, dismissTip, markTipShown, tipShown, type TipId } from "~/lib/tips";
 import { useApp } from "~/state/app";
 
 /**
@@ -13,7 +13,8 @@ import { useApp } from "~/state/app";
  * It waits for a clear stage (no dialog, menu or modal) and for its anchor to be in the page, scrolls it into view and
  * only then counts as shown. It never takes focus, on open or close, so it interrupts nothing; a polite live region reads
  * it. Got it, Escape (the tip's alone while it's up), a click anywhere, anything modal opening, its anchor leaving or
- * `ended` close it.
+ * `ended` close it. Plan 331: it opens only when admitted (Tips on, none shown today), and `reveal={false}` opens it only
+ * beside a row already in view: the place it teaches is never scrolled to, and a row that isn't there drops it.
  */
 export function Tip({
   id,
@@ -23,6 +24,7 @@ export function Tip({
   body,
   picture,
   side = "right",
+  reveal = true,
 }: {
   id: TipId;
   /** a selector for what it points at */
@@ -33,26 +35,38 @@ export function Tip({
   body: ReactNode;
   picture?: ReactNode;
   side?: "right" | "left" | "bottom" | "top";
+  /** scroll its anchor into view (the first category's tip); false: only beside one already in view */
+  reveal?: boolean;
 }) {
   const modal = useModalHost();
   const busy = useApp((s) => s.dialog !== null || s.menuOpen) || modal !== null;
+  // plan 331: Settings → Tips turned off closes one that's up
+  const off = useApp((s) => s.settings?.tips === false);
   const [target, setTarget] = useState<HTMLElement | null>(null);
 
   // its anchor may come after the moment (a creation lands you on a category before the category's own event)
   useEffect(() => {
     if (target) {
-      if (busy || ended || !target.isConnected) dismissTip(id);
+      if (busy || ended || off || !target.isConnected) dismissTip(id);
       return;
     }
+    if (off) return dismissTip(id);
     if (busy || ended) return;
     // another window showed it meanwhile
     if (tipShown(id)) return dismissTip(id);
     const el = document.querySelector<HTMLElement>(anchor);
-    if (!el) return;
-    el.scrollIntoView({ block: "nearest" });
+    if (!el) {
+      // plan 331: a moment's tip isn't kept waiting for a row that isn't there (a focused account's sidebar)
+      if (!reveal) dismissTip(id);
+      return;
+    }
+    if (reveal) el.scrollIntoView({ block: "nearest" });
+    else if (!inView(el)) return dismissTip(id);
+    // another hint had the day: it comes at its next moment
+    if (!admit()) return dismissTip(id);
     markTipShown(id);
     setTarget(el);
-  }, [target, busy, ended, anchor, id]);
+  }, [target, busy, ended, off, anchor, id, reveal]);
 
   // Escape is the tip's alone while it's up: before the app's keys and the focused control's own (a search would clear)
   useEffect(() => {
@@ -105,6 +119,19 @@ export function Tip({
       </Popover>
     </>
   );
+}
+
+/** Whole inside its scroller (the sidebar) and the window: what a tip may point at without moving anything. */
+function inView(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  if (r.height === 0 || r.bottom <= 0 || r.top >= window.innerHeight) return false;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if (o !== "auto" && o !== "scroll") continue;
+    const box = p.getBoundingClientRect();
+    if (r.top < box.top || r.bottom > box.bottom) return false;
+  }
+  return true;
 }
 
 /** The words of the gesture's target in a tip's body ("choose <b>Show in Inbox</b>"): full contrast, a step heavier. */

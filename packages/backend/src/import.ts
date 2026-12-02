@@ -35,6 +35,8 @@ const GENERAL_KEYS = [
   "accountCounts",
   // plan 170 (Codex critique #1): a sound turned off stays off on a new store
   "sendSound",
+  // plan 331: hints turned off stay off
+  "tips",
   // plan 188: how a person reaches the app (single-key shortcuts off) and Undo send, whole (on or off and its window)
   "characterKeys",
   "undoSend",
