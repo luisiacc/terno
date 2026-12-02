@@ -302,6 +302,17 @@ test("an item: one sentence led by its tile, when at its end, who read with it; 
     // plan 324: beside the reader the feed is narrow, and when goes under the sentence
     const [sentence, when] = [(await it.getByTestId("wm-sentence").boundingBox())!, (await it.getByTestId("wm-when").boundingBox())!];
     expect(when.y).toBeGreaterThanOrEqual(sentence.y + sentence.height - 1);
+    // and the face is centred on the words, the sentence's lines and the when under them (the owner)
+    const centred = await feed(page).locator("[data-testid=wm-item]").evaluateAll((items) =>
+      items.flatMap((el) => {
+        const tile = el.querySelector("[data-testid=wm-tile]")!.getBoundingClientRect();
+        const parts = [el.querySelector("[data-testid=wm-sentence]"), el.querySelector("[data-testid=wm-when]")].flatMap((p) => (p ? [p.getBoundingClientRect()] : []));
+        const [top, bottom] = [Math.min(...parts.map((r) => r.top)), Math.max(...parts.map((r) => r.bottom))];
+        return parts.length > 1 ? [Math.abs(tile.top + tile.height / 2 - (top + bottom) / 2)] : [];
+      }),
+    );
+    expect(centred.length).toBeGreaterThan(0);
+    for (const off of centred) expect(off).toBeLessThanOrEqual(1.5);
     expect(Math.abs(when.x - sentence.x)).toBeLessThanOrEqual(1);
     // the row beside the open one, hovered: two fills, apart (the owner: never one block)
     const other = line(page, "Pay the rent");
@@ -696,10 +707,11 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     expect(title.split("\n")[1]).toBe(`${who} · ${when}`);
     const [face, words, heading] = [await box(avatar), await box(row.getByTestId("wm-sentence")), await box(page.getByTestId("list-title"))];
     const line = await row.getByTestId("wm-sentence").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
-    // before the words, no taller than their line and centred on the first; the words on the title's (and the lead's) line
+    // before the words, no taller than their line and centred on them (the owner: on a sentence of two lines too); the words
+    // on the title's (and the lead's) line
     expect(face.right).toBeLessThanOrEqual(words.left);
     expect(face.height).toBeLessThanOrEqual(line);
-    expect(Math.abs(face.top + face.height / 2 - (words.top + line / 2))).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(face.top + face.height / 2 - (words.top + words.height / 2))).toBeLessThanOrEqual(1.5);
     expect(Math.abs(words.left - heading.left)).toBeLessThanOrEqual(1);
     const lead = page.getByTestId("today-line");
     if (await lead.count()) expect(Math.abs((await box(lead)).left - words.left)).toBeLessThanOrEqual(1);

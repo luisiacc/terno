@@ -60,7 +60,8 @@ One list, no headings. `drawn()` keeps the order the groups already give (`feedG
 entry and Coming up's disclosure entry, and gains one `pills` entry after the open part and the digest, before Coming up's
 rows and the history. Each item (`Item`):
 
-- **Leading tile, 24 px**, on the text's first line: the face (`SenderAvatar`, `size-6`) in every design, the classic ones
+- **Leading tile, 24 px**, centred on the sentence (on its first line when it's one; the owner, after landing: on all its
+  lines when it's more): the face (`SenderAvatar`, `size-6`) in every design, the classic ones
   (Graphite, Relief, macOS) too, though their list rows have none (the owner, after landing). The digest's tile is its
   newspaper mark.
   A history line's tile: a grey check in a circle for a done item, the face greyed for the rest (plan 244's fade stays).

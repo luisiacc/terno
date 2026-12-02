@@ -494,7 +494,7 @@ const CONTROLS_FILL = "bg-linear-to-r from-transparent via-row-hover via-[1.5rem
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 
 /**
- * Plan 324: an item. A 24 px tile on its first line (the face in every design, the classic ones too: the owner; a done
+ * Plan 324: an item. A 24 px tile centred on its sentence (the face in every design, the classic ones too: the owner; a done
  * line's check),
  * one plain sentence (two lines at most, the open one whole, the rest in its title), when at its end. No hairline: the fill
  * is the shape (the hover's, the open item's, the cursor's), rounded and wider than the words, and the slots stand a pixel
@@ -525,8 +525,9 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
     <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
       <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
-        {/* the tile, centred on the first line; a task's goes while its Done ring is over it */}
-        <span aria-hidden data-testid="wm-tile" className="flex h-[1lh] w-6 items-center justify-center">
+        {/* the tile, centred on the words, however many lines they run to (the owner); in a narrow feed, on the sentence and
+            the when under it */}
+        <span aria-hidden data-testid="wm-tile" className="flex min-h-[1lh] w-6 items-center justify-center self-center @max-md:row-span-2">
           {tile}
         </span>
         <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-feed-ink", past === "done" && "line-through decoration-muted-foreground/60")}>
