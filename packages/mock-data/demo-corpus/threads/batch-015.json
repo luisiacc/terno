@@ -1613,7 +1613,7 @@
     ],
     "date": "2026-09-22T09:40:00+01:00",
     "read": true,
-    "text": "Hi Luis,\n\nBug on staging before I send the interview links:\n- the careers page booking widget shows slots in UTC, so 10:00 shows as 09:00\n- the confirmation email has the right time\n- it’s still a private preview, but I’d sent Sol the page to check the available dates\n\nShall I hold the links until it's fixed, or send the direct Minute Latch link instead?\n\nLauren\n\nLauren Gage\nDesign Operations, Acme Studio\nacme.example"
+    "text": "Hi Luis,\n\nBug on staging before I send the interview links:\n- the careers page booking widget shows slots in UTC, so 10:00 shows as 09:00\n- the confirmation email has the right time\n- it’s still a private preview, but I’d sent Sol the page to check the available dates\n\nShall I hold the links until it's fixed, or send the direct Calendly link instead?\n\nLauren\n\nLauren Gage\nDesign Operations, Acme Studio\nacme.example"
    },
    {
     "from": "me",
@@ -1662,7 +1662,7 @@
    }
   ],
   "truth": {
-   "summary": "Lauren found the staging booking widget showing interview slots in UTC, sent direct Minute Latch links, and moved Sol Adebayo’s interview to Monday 28 September at 14:00. Anil is picking up the widget fix after the Holloway redirects.",
+   "summary": "Lauren found the staging booking widget showing interview slots in UTC, sent direct Calendly links, and moved Sol Adebayo’s interview to Monday 28 September at 14:00. Anil is picking up the widget fix after the Holloway redirects.",
    "ownerOwes": [],
    "othersOwe": [
     "Anil: fix the time zone in the staging booking widget next sprint"
@@ -1690,7 +1690,7 @@
    ],
    "facts": [
     "The staging widget showed slots in UTC (10:00 showed as 09:00); confirmation emails were right.",
-    "Interviews are booked through Minute Latch.",
+    "Interviews are booked through Calendly.",
     "Five candidates were sent links.",
     "Luis chose to move Sol rather than put Kasia on the panel."
    ]

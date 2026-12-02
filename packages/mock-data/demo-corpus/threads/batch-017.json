@@ -702,13 +702,13 @@
     ],
     "date": "2025-07-10T10:40:00+01:00",
     "read": true,
-    "text": "Dear Luis,\n\nThank you both for staying with us last weekend. I hope the train home was kinder than the one down.\n\nIf you have a minute, a few words about your stay on Nightjar Stays would mean a lot. We're tiny and most guests find us there. And if anything wasn't right, I'd rather you told me first.\n\nWarmly, Corinne\n\nCorinne Abbott\nThe Strand Gate Rooms, Rye\nstrandgaterye.example"
+    "text": "Dear Luis,\n\nThank you both for staying with us last weekend. I hope the train home was kinder than the one down.\n\nIf you have a minute, a few words about your stay on Airbnb would mean a lot. We're tiny and most guests find us there. And if anything wasn't right, I'd rather you told me first.\n\nWarmly, Corinne\n\nCorinne Abbott\nThe Strand Gate Rooms, Rye\nstrandgaterye.example"
    }
   ],
   "truth": {
-   "summary": "Corinne Abbott of The Strand Gate Rooms in Rye thanked Luis for his stay the weekend before and asked him for a review on Nightjar Stays; he hasn't replied.",
+   "summary": "Corinne Abbott of The Strand Gate Rooms in Rye thanked Luis for his stay the weekend before and asked him for a review on Airbnb; he hasn't replied.",
    "ownerOwes": [
-    "Leave a review on Nightjar Stays for The Strand Gate Rooms, or tell Corinne if anything wasn't right"
+    "Leave a review on Airbnb for The Strand Gate Rooms, or tell Corinne if anything wasn't right"
    ],
    "othersOwe": [],
    "promisesByOwner": [],
@@ -721,7 +721,7 @@
    ],
    "facts": [
     "The guesthouse is The Strand Gate Rooms in Rye, run by Corinne Abbott.",
-    "Most of its guests find it on Nightjar Stays.",
+    "Most of its guests find it on Airbnb.",
     "Luis and Niamh went by train."
    ]
   }

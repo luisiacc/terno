@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { demoCorpusDataset } from "./load";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "./node";
-import { validateBulk, validateThreads, validateWorld } from "./rules";
+import { inertDomain, linkProblems, REAL_BRANDS, REAL_LINK_PATHS, validateBulk, validateThreads, validateWorld } from "./rules";
 import type { Seed } from "./types";
 
 const { sources } = readCorpusSources(DEMO_CORPUS_DIR);
@@ -85,5 +85,80 @@ describe("the written demo mailbox (plan 292)", () => {
     expect(written.filter((m) => m.bodyText.split("\n\n")[0]!.includes("—")).length / written.length).toBeLessThan(0.1);
     const bodies = sources.threads.flatMap((t) => t.messages.map((m) => m.text.trim()).filter((s) => s.split(/\s+/).length > 12));
     expect(bodies.length - new Set(bodies).size).toBe(0);
+  });
+});
+
+describe("real app brands in the written mailbox (plan 329)", () => {
+  const { manifest } = readCorpusSources(DEMO_CORPUS_DIR);
+  /** a machine message's brand, by its sender (every brand writes from one address) */
+  const brandBySender = new Map(sources.world.brands.map((b) => [b.fromEmail, b.id]));
+  const brandOf = (m: (typeof data.messages)[number]) => (m.bulk && !m.isSpam ? brandBySender.get(m.from.email) : undefined);
+  const realOwner = (host: string) => Object.entries(REAL_BRANDS).find(([, b]) => b.domain === host)?.[0];
+  const hostsIn = (text: string) => [...text.matchAll(/(?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)].map((x) => x[1]!.toLowerCase());
+
+  it("makes nine app brands real and leaves the rest fictional, 1Password among them", () => {
+    const real = sources.world.brands.filter((b) => REAL_BRANDS[b.id]);
+    expect(real.map((b) => b.name).sort()).toEqual(["Airbnb", "Calendly", "DoorDash", "Figma", "GitHub", "Linear", "Strava", "Stripe", "Uber"]);
+    for (const b of real) expect(b).toMatchObject({ name: REAL_BRANDS[b.id]!.name, domain: REAL_BRANDS[b.id]!.domain, fromEmail: REAL_BRANDS[b.id]!.sender });
+    expect(sources.world.brands.find((b) => b.id === "lockstep")!.domain).toMatch(/\.example$/);
+  });
+
+  it("puts a real domain only in its own brand's mail, as its sender and its links; every other address and host is inert", () => {
+    const wrong: string[] = [];
+    for (const m of data.messages) {
+      const brand = brandOf(m);
+      for (const a of [m.from, ...m.to, ...m.cc, ...m.bcc]) {
+        const domain = a.email.split("@")[1]!;
+        if (inertDomain(domain)) continue;
+        if (!(brand && REAL_BRANDS[brand] && a === m.from && a.email === REAL_BRANDS[brand]!.sender)) wrong.push(`${m.subject}: address ${a.email}`);
+      }
+      for (const host of hostsIn(`${m.subject}\n${m.bodyText}\n${m.bodyHtml ?? ""}`)) {
+        if (host.endsWith(".example")) continue;
+        if (realOwner(host) !== brand || !brand) wrong.push(`${m.subject}: ${host}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // each real brand's mail is there, from its own sender
+    for (const b of Object.values(REAL_BRANDS)) expect(data.messages.some((m) => m.from.email === b.sender), b.name).toBe(true);
+  });
+
+  it("links a real domain only to a generic page, by a plain link: nothing on it loads by itself", () => {
+    expect(data.messages.flatMap((m) => linkProblems(`${m.subject}\n${m.bodyText}`, m.bodyHtml, brandOf(m)).map((p) => `${m.subject}: ${p}`))).toEqual([]);
+    const real = new Set(Object.values(REAL_BRANDS).map((b) => b.domain));
+    // scheme, host, path and anything after, as written
+    const urls = data.messages.flatMap((m) => [...`${m.bodyText}\n${m.bodyHtml ?? ""}`.matchAll(/(https?):\/\/([^/\s"'<>?#]+)([^\s"'<>?#]*)([^\s"'<>]*)/g)]);
+    const onReal = urls.filter((u) => real.has(u[2]!.toLowerCase()));
+    expect(onReal.length).toBeGreaterThan(1000);
+    expect(onReal.filter(([, scheme, , path, rest]) => scheme !== "https" || rest || !REAL_LINK_PATHS.includes(path || "/")).map((u) => u[0])).toEqual([]);
+    const resources = data.messages.flatMap((m) => [...(m.bodyHtml ?? "").matchAll(/(?:src|srcset|background)\s*=\s*["']?[^"'>]*|url\([^)]*\)/gi)].map((x) => x[0]));
+    expect(resources.filter((r) => hostsIn(r).some((h) => real.has(h)))).toEqual([]);
+  });
+
+  it("keeps what the loader makes itself on .example: Message-IDs, List-Ids and unsubscribe addresses (revision 4)", () => {
+    const bulk = data.messages.filter((m) => m.bulk);
+    expect(bulk.filter((m) => !m.rfcMessageId.split("@")[1]!.endsWith(".example")).map((m) => m.rfcMessageId)).toEqual([]);
+    expect(bulk.filter((m) => m.listId && !m.listId.endsWith(".example")).map((m) => m.listId)).toEqual([]);
+    const unsubscribes = bulk.filter((m) => m.unsubscribe);
+    expect(unsubscribes.some((m) => m.from.email === REAL_BRANDS["stride-log"]!.sender)).toBe(true);
+    expect(unsubscribes.filter((m) => !/^mailto:[^@]+@[a-z0-9.-]+\.example\?/.test(m.unsubscribe!.mailto ?? "") || m.unsubscribe!.url).map((m) => m.from.email)).toEqual([]);
+  });
+
+  it("names GitHub in the starter rule and Uber in the rule demo, whose sender mails receipts, offers and rating requests", () => {
+    expect(manifest!.rule).toEqual({ name: "GitHub → Dev", from: "notifications@github.com", category: "Dev" });
+    expect(manifest!.prepare.ruleRequest).toBe("archive ride receipts from uber.com");
+    expect(manifest!.prepare.ruleCheck).toEqual({ include: "trip with Uber", exclude: ["your next ride", "How was your ride"] });
+    const uber = data.messages.filter((m) => m.from.email === "noreply@uber.com").map((m) => m.subject);
+    for (const phrase of [manifest!.prepare.ruleCheck!.include, ...manifest!.prepare.ruleCheck!.exclude]) expect(uber.some((s) => s.includes(phrase)), phrase).toBe(true);
+  });
+
+  it("lands Stripe's payouts and paid invoices on Acme Studio, in English, about weekly", () => {
+    const acme = sources.world.accounts.findIndex((a) => a.key === "acme");
+    const stripe = data.messages.filter((m) => m.from.email === "notifications@stripe.com");
+    expect(new Set(stripe.map((m) => m.accountIndex))).toEqual(new Set([acme]));
+    expect(stripe.filter((m) => /^Your payout of £\d{1,2},\d{3}\.\d\d is on the way$/.test(m.subject)).length).toBeGreaterThan(20);
+    expect(stripe.filter((m) => /^Invoice ACME-\d{4} was paid by /.test(m.subject)).length).toBeGreaterThan(20);
+    const weeks = (anchor - Math.min(...stripe.map((m) => m.date))) / (7 * DAY);
+    expect(stripe.length / weeks).toBeGreaterThan(0.7);
+    expect(stripe.length / weeks).toBeLessThan(1.5);
   });
 });

@@ -271,6 +271,11 @@ export interface DemoManifest {
     /** each answer must cite one of `cites` (subjects) and say `facts` */
     ask: { q: string; followUp?: string; cites: string[]; facts: string[] }[];
     ruleRequest: string;
+    /**
+     * Plan 329 (revision 6): what the rule's preview must show: a subject with `include` (a receipt), none with any of
+     * `exclude` (the same sender's offers and rating requests)
+     */
+    ruleCheck?: { include: string; exclude: string[] };
     /** sent only if the follow-up scan found nothing (`to` is a name the composer suggests) */
     followup?: { to: string; subject: string; body: string };
   };

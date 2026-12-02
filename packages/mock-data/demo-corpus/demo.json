@@ -1,5 +1,5 @@
 {
-  "rule": { "name": "Branch Ferries → Dev", "from": "notifications@branchferries.example", "category": "Dev" },
+  "rule": { "name": "GitHub → Dev", "from": "notifications@github.com", "category": "Dev" },
   "learningSender": "hello@gridandgutter.example",
   "prepare": {
     "since": ["Left shin / Marshgate", "Alta de proveedor en nuevo sistema", "collection page filter bar"],
@@ -12,7 +12,8 @@
       { "q": "What's the booking reference for Daniela's physio call with Harriet?", "cites": ["your physio?? (calf)"], "facts": ["DSC-1043"] },
       { "q": "Which newsletters came in this week, and what were they about?", "cites": [], "facts": [] }
     ],
-    "ruleRequest": "archive ride receipts from sidestreetrides.example",
+    "ruleRequest": "archive ride receipts from uber.com",
+    "ruleCheck": { "include": "trip with Uber", "exclude": ["your next ride", "How was your ride"] },
     "followup": { "to": "Tom Ashworth", "subject": "Thursday shirts", "body": "Tom,\n\nhave you still got the spare bibs from last season? Need two for Thursday.\n\nL" }
   }
 }

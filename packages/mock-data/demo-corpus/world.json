@@ -3616,10 +3616,10 @@
     },
     {
       "id": "kerbside",
-      "name": "Side Street Rides",
-      "domain": "sidestreetrides.example",
-      "fromName": "Side Street Rides",
-      "fromEmail": "receipts@sidestreetrides.example",
+      "name": "Uber",
+      "domain": "uber.com",
+      "fromName": "Uber",
+      "fromEmail": "noreply@uber.com",
       "kind": "receipt",
       "lang": "en",
       "accounts": [
@@ -3631,10 +3631,10 @@
     },
     {
       "id": "forkful",
-      "name": "Sidecar Suppers",
-      "domain": "sidecarsuppers.example",
-      "fromName": "Sidecar Suppers",
-      "fromEmail": "orders@sidecarsuppers.example",
+      "name": "DoorDash",
+      "domain": "doordash.com",
+      "fromName": "DoorDash",
+      "fromEmail": "no-reply@doordash.com",
       "kind": "receipt",
       "lang": "en",
       "accounts": [
@@ -3724,55 +3724,55 @@
     },
     {
       "id": "nightjar-stays",
-      "name": "Nightjar Stays",
-      "domain": "nightjarstays.example",
-      "fromName": "Nightjar Stays",
-      "fromEmail": "reservations@nightjarstays.example",
+      "name": "Airbnb",
+      "domain": "airbnb.com",
+      "fromName": "Airbnb",
+      "fromEmail": "automated@airbnb.com",
       "kind": "travel",
       "lang": "en",
       "accounts": [
         "icloud"
       ],
       "tag": "travel",
-      "about": "Hotel booking site: confirmations, reminders and review requests.",
+      "about": "Holiday lets and guesthouses: confirmations, check-in notes and review requests.",
       "cadence": "one confirmation, one check-in note and one review request per stay; one deals email per month"
     },
     {
       "id": "coderiver",
-      "name": "Branch Ferries",
-      "domain": "branchferries.example",
-      "fromName": "Branch Ferries",
-      "fromEmail": "notifications@branchferries.example",
+      "name": "GitHub",
+      "domain": "github.com",
+      "fromName": "GitHub",
+      "fromEmail": "notifications@github.com",
       "kind": "dev",
       "lang": "en",
       "accounts": [
         "acme"
       ],
       "tag": "dev",
-      "about": "Code host: review requests and comments on the Holloway and design-system repositories.",
+      "about": "Code host: review requests, comments and check results on the Holloway and design-system repositories.",
       "cadence": "5-10 review or mention emails in a working week, concentrated around design system work in 2025 and Holloway build and launch prep in 2026"
     },
     {
       "id": "cairn",
-      "name": "Rafter Board",
-      "domain": "rafterboard.example",
-      "fromName": "Rafter Board",
-      "fromEmail": "notify@rafterboard.example",
+      "name": "Linear",
+      "domain": "linear.app",
+      "fromName": "Linear",
+      "fromEmail": "notifications@linear.app",
       "kind": "tool",
       "lang": "en",
       "accounts": [
         "acme"
       ],
       "tag": "work",
-      "about": "Project tool Acme uses: task assignments, due-date reminders, a daily digest.",
+      "about": "Issue tracker Acme uses: assignments, due-date reminders, a daily summary.",
       "cadence": "08:00 digest on weekdays with assigned work; 1-3 direct mentions a week"
     },
     {
       "id": "vellum",
-      "name": "Ternfold Proofs",
-      "domain": "ternfoldproofs.example",
-      "fromName": "Ternfold Proofs",
-      "fromEmail": "comments@ternfoldproofs.example",
+      "name": "Figma",
+      "domain": "figma.com",
+      "fromName": "Figma",
+      "fromEmail": "no-reply@figma.com",
       "kind": "tool",
       "lang": "en",
       "accounts": [
@@ -3784,10 +3784,10 @@
     },
     {
       "id": "agendo",
-      "name": "Minute Latch",
-      "domain": "minutelatch.example",
-      "fromName": "Minute Latch",
-      "fromEmail": "invites@minutelatch.example",
+      "name": "Calendly",
+      "domain": "calendly.com",
+      "fromName": "Calendly",
+      "fromEmail": "notifications@calendly.com",
       "kind": "tool",
       "lang": "en",
       "accounts": [
@@ -3859,10 +3859,10 @@
     },
     {
       "id": "stride-log",
-      "name": "Stride Log",
-      "domain": "stridelog.example",
-      "fromName": "Stride Log",
-      "fromEmail": "kudos@stridelog.example",
+      "name": "Strava",
+      "domain": "strava.com",
+      "fromName": "Strava",
+      "fromEmail": "no-reply@strava.com",
       "kind": "social",
       "lang": "en",
       "accounts": [
@@ -3871,6 +3871,21 @@
       "tag": "personal",
       "about": "Running app: kudos and comments from club members, monthly summary.",
       "cadence": "one grouped notice after a club session if there are comments or kudos, at most twice a week; one monthly summary"
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "domain": "stripe.com",
+      "fromName": "Stripe",
+      "fromEmail": "notifications@stripe.com",
+      "kind": "receipt",
+      "lang": "en",
+      "accounts": [
+        "acme"
+      ],
+      "tag": "receipt",
+      "about": "Payments platform Acme Studio invoices its clients through. Luis is a team member on the studio's account and gets the payout and paid-invoice notices for the projects he leads.",
+      "cadence": "about weekly on working days: a payout notice, or an invoice a client paid"
     },
     {
       "id": "lockstep",
@@ -3926,7 +3941,7 @@
       "id": "acme-junior-hire",
       "account": "acme",
       "title": "Hiring a junior designer",
-      "summary": "7 Sep 2026: Priya approves a junior product designer role (£32-35k) and asks Luis to run it. 9 Sep: Callie Fraser at Northlight sends 11 CVs; Luis shortlists five. 22-25 Sep: Lauren books first interviews through Minute Latch; Hollie sits on the panel. 29 Sep: Ellie Ngata's first interview; 6 Oct: portfolio task review, she's the clear pick. 9 Oct: offer at £34,000. 14 Oct: Ellie accepts; 15 Oct Shona sends the contract. Open at the anchor: Jake needs a week's notice for her laptop (Luis hasn't sent the starter form); Lauren needs tool seats confirmed; Priya wants Luis's onboarding plan before the offsite; Ellie asked on 19 Oct whether she can join the offsite and nobody has answered; Callie's invoice (15% of salary) lands on 16 Nov, her first day.",
+      "summary": "7 Sep 2026: Priya approves a junior product designer role (£32-35k) and asks Luis to run it. 9 Sep: Callie Fraser at Northlight sends 11 CVs; Luis shortlists five. 22-25 Sep: Lauren books first interviews through Calendly; Hollie sits on the panel. 29 Sep: Ellie Ngata's first interview; 6 Oct: portfolio task review, she's the clear pick. 9 Oct: offer at £34,000. 14 Oct: Ellie accepts; 15 Oct Shona sends the contract. Open at the anchor: Jake needs a week's notice for her laptop (Luis hasn't sent the starter form); Lauren needs tool seats confirmed; Priya wants Luis's onboarding plan before the offsite; Ellie asked on 19 Oct whether she can join the offsite and nobody has answered; Callie's invoice (15% of salary) lands on 16 Nov, her first day.",
       "people": [
         "priya-raman",
         "lauren-gage",
