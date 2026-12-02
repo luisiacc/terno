@@ -94,7 +94,6 @@ interface ScoringPlan {
   /** per category: llr of a token it has never seen, before subtracting the token's background term */
   K: Float64Array;
   sums: Float64Array;
-  ks: Int32Array;
   words: Int32Array;
 }
 
@@ -563,7 +562,7 @@ export class CategorizerModel {
       index,
       K: Float64Array.from(totals, (t) => LN_SMOOTH - t.lnP + t.lnN),
       sums: new Float64Array(cats.length),
-      ks: new Int32Array(cats.length),
+
       words: new Int32Array(cats.length),
     };
     if (!categoryIds) this.scoring = plan;
@@ -592,10 +591,9 @@ export class CategorizerModel {
       const e = this.entries.get(t);
       if (e) intents.push(e);
     }
-    const { cats, totals, index, K, sums, ks, words } = this.plan(categoryIds);
+    const { cats, totals, index, K, sums, words } = this.plan(categoryIds);
     const nc = cats.length;
     sums.fill(0);
-    ks.fill(0);
     words.fill(0);
 
     // Content: every token first as if the category had never seen it (K − L, arithmetic
@@ -606,7 +604,6 @@ export class CategorizerModel {
       for (let i = 0; i < nc; i++) {
         const v = Math.min(0, K[i]! - L);
         sums[i] = sums[i]! + (v < -3 ? -3 : v);
-        ks[i] = ks[i]! + 1;
       }
     }
     for (let j = 0; j < tokens.length; j++) {
@@ -619,7 +616,6 @@ export class CategorizerModel {
         if (e.bg >= 2) {
           const v = Math.min(0, K[i]! - tokenL[j]!);
           sums[i] = sums[i]! - (v < -3 ? -3 : v);
-          ks[i] = ks[i]! - 1;
         }
         if (e.bg + c[o + 2]! + c[o + 4]! < 2) continue;
         // llrs only change with the model: cache them in the group, stamped with its version
@@ -630,7 +626,6 @@ export class CategorizerModel {
         let llr = c[o + G - 1]!;
         if (llr !== llr) c[o + G - 1] = llr = this.statsAt(e, o, totals[i]!).llr;
         sums[i] = sums[i]! + (llr > 3 ? 3 : llr < -3 ? -3 : llr);
-        ks[i] = ks[i]! + 1;
         if (llr > 0 && !shape[j]) words[i] = words[i]! + 1;
       }
     }
@@ -665,7 +660,9 @@ export class CategorizerModel {
         }
       }
 
-      const C = ks[ci]! ? clip(sums[ci]! / Math.sqrt(ks[ci]!), 4) : 0;
+      // over every word of the mail, known or not: length dilutes evidence the same whatever the model has seen (plan 323)
+      const k = f.tokens.length;
+      const C = k ? clip(sums[ci]! / Math.sqrt(k), 4) : 0;
 
       let nint = 0;
       for (const e of intents) {

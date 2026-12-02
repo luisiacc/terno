@@ -85,7 +85,9 @@ describe("categorization policy", () => {
     expect(one({ scores: [score({ p: 0.9, I: 0, C: 0, Nint: 0, words: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
     // an amount and a PDF (intents), a year (a number's shape in C): every kind of mail has them
     expect(one({ scores: [score({ p: 0.94, I: 0, C: 1.7, Nint: 3, words: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
-    expect(one({ mode: "suggest", scores: [score({ p: 0.9, I: 0, C: 0.2, Nint: 0, words: 1 })] })).toMatchObject({ decision: "suggest" });
+    expect(one({ mode: "suggest", scores: [score({ p: 0.9, I: 0, C: 1, Nint: 0, words: 1 })] })).toMatchObject({ decision: "suggest" });
+    // the sender silent, the words must carry it: an intent repeats a word ("receipt") and can't make up for weak content
+    expect(one({ mode: "suggest", scores: [score({ p: 0.97, I: 0, C: 0.9, Nint: 3, words: 3 })] })).toMatchObject({ decision: "none", gate: "weak-content" });
     expect(one({ mode: "suggest", scores: [score({ p: 0.9, I: 2, C: -1, Nint: 0, words: 0 })] })).toMatchObject({ decision: "suggest" });
   });
 

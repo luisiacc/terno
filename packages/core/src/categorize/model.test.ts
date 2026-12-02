@@ -323,14 +323,14 @@ describe("evidence the category has never seen (plan 323)", () => {
     const f = extractFeatures({ listId: null, replied: false, attachmentNames: [], ...mixed }, ctx);
     const oracle = () => {
       let sum = 0;
-      let k = 0;
       for (const t of f.tokens) {
         const h = fnv1a(t);
         if (m.support(h) < 2) continue;
         const llr = m.featureStats(h, FACTURAS).llr;
         sum += Math.max(-3, Math.min(3, llr));
-        k++;
       }
+      // every word of the mail counts toward its length, known or not
+      const k = f.tokens.length;
       return k ? Math.max(-4, Math.min(4, sum / Math.sqrt(k))) : 0;
     };
     const encoded = encodeFeatures(f);
@@ -399,6 +399,16 @@ describe("what can't speak for a category on its own (plan 323)", () => {
     expect(promo.words).toBe(0);
     const vercel = facturas(m, RECEIPT(77, "billing@vercel.com", "Vercel"));
     expect(vercel.words).toBeGreaterThanOrEqual(POLICY.contentMinWords);
+  });
+
+  it("words nobody has seen still make a mail longer: a few of the category's words in a long newsletter don't carry it", () => {
+    const m = receipts();
+    const prose = Array.from({ length: 100 }, (_, i) => `prose${"abcdefghijklmnopqrstuvwxyz"[i % 26]}${"abcd"[Math.floor(i / 26)]}x`).join(" ");
+    const short = facturas(m, { fromEmail: "editor@weekly.example", fromName: "Weekly", subject: "This week", bodyText: "receipt payment method" });
+    const long = facturas(m, { fromEmail: "editor@weekly.example", fromName: "Weekly", subject: "This week", bodyText: `receipt payment method ${prose}` });
+    expect(long.words).toBe(short.words);
+    expect(long.C).toBeLessThan(short.C / 3);
+    expect(decide({ mode: "suggest", autoEligible: false, scores: [long], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0 })[0]!.gate).toBe("weak-content");
   });
 
   it("a role-only name reused elsewhere isn't a look-alike; a brand still is", () => {

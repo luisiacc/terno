@@ -20,6 +20,8 @@ export const POLICY = {
   /** to suggest against the sender's own history, content and intents must both nearly max out */
   counterContentEvidence: 5,
   contentMinPositives: 30,
+  /** plan 323: content evidence a suggestion needs when the sender (list, domain) doesn't speak for the category */
+  contentMinSuggest: 1,
   /** plan 323: filing on content (or a domain) needs this many of the category's own words, not formats and intents */
   contentMinWords: 3,
   contentMinSenders: 5,
@@ -78,6 +80,7 @@ export type Gate =
   | "low"
   | "few-examples"
   | "no-evidence"
+  | "weak-content"
   | "veto:hard"
   | "veto:sender"
   | "veto:look-alike"
@@ -164,6 +167,11 @@ export function decide(input: PolicyInput): Decision[] {
     // The prior, an intent (an amount, a PDF) or a number's shape is what mail of every kind has
     if (s.I <= 0 && s.words === 0) {
       out.push(d("none", "no-evidence"));
+      continue;
+    }
+    // without the sender's support the words must carry it: intents repeat them ("receipt" is a word and an intent)
+    if (s.I <= 0 && s.C < POLICY.contentMinSuggest) {
+      out.push(d("none", "weak-content"));
       continue;
     }
     const v = input.vetoes.get(s.categoryId) ?? NO_VETOES;
