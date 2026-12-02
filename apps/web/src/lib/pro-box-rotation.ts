@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { create } from "zustand";
 import { motionMs } from "./appearance";
 import { unreachable } from "./covered";
@@ -9,8 +9,11 @@ import { unreachable } from "./covered";
  * change happens while it's seen (when the user comes back with the hour banked, or when the hour ends in view), so
  * it's noticed. Progress is shared by every window through localStorage; only the focused window adds time.
  */
-export const PRO_BOX_MESSAGES = ["whatMatters", "waiting", "replies", "followups", "ask", "digest"] as const;
+export const PRO_BOX_MESSAGES = ["unread", "whatMatters", "waiting", "replies", "followups", "ask", "digest"] as const;
 export type ProBoxMessage = (typeof PRO_BOX_MESSAGES)[number];
+/** which messages can show now ("unread" only with enough unread mail to be a pain); the rest always can */
+export type Shows = (id: ProBoxMessage) => boolean;
+const always: Shows = () => true;
 export const PRO_BOX_MESSAGE_KEY = "terno:pro-offer-message";
 export const ROTATE_AFTER_MS = 60 * 60_000;
 
@@ -40,8 +43,21 @@ export function bank(stored: Rotation, ms: number): Rotation {
 
 export const due = (r: Rotation): boolean => r.seen >= ROTATE_AFTER_MS;
 
-export function rotate(r: Rotation): Rotation {
-  return { id: PRO_BOX_MESSAGES[(PRO_BOX_MESSAGES.indexOf(r.id) + 1) % PRO_BOX_MESSAGES.length]!, seen: 0 };
+/** the next message after `id` that can show (itself if none other can) */
+export function nextShown(id: ProBoxMessage, shows: Shows = always): ProBoxMessage {
+  const at = PRO_BOX_MESSAGES.indexOf(id);
+  for (let n = 1; n <= PRO_BOX_MESSAGES.length; n++) {
+    const next = PRO_BOX_MESSAGES[(at + n) % PRO_BOX_MESSAGES.length]!;
+    if (shows(next)) return next;
+  }
+  return id;
+}
+
+/** what the card shows for the stored message: it, or the next that can show when it can't now */
+export const shownMessage = (id: ProBoxMessage, shows: Shows = always): ProBoxMessage => (shows(id) ? id : nextShown(id, shows));
+
+export function rotate(r: Rotation, shows: Shows = always): Rotation {
+  return { id: nextShown(r.id, shows), seen: 0 };
 }
 
 // a profile whose storage throws keeps the rotation for the session (the dismissal store's fallback)
@@ -89,9 +105,16 @@ export function resetProBoxRotation(): void {
  * the stretch so far once, reads "seen" live, changes the message if the hour is in, and arms one timer for what's
  * left. Nothing is decided from React state that may lag the event, and no timer exists while the card isn't seen.
  */
-export function useProBoxMessage(ref: RefObject<HTMLElement | null>): { id: ProBoxMessage; animate: boolean } {
-  const id = useProBoxRotation((s) => s.id);
+export function useProBoxMessage(ref: RefObject<HTMLElement | null>, shows: Shows = always): { id: ProBoxMessage; animate: boolean } {
+  const stored = useProBoxRotation((s) => s.id);
+  const id = shownMessage(stored, shows);
   const [turnedTo, setTurnedTo] = useState<ProBoxMessage | null>(null);
+  // the latest rule, for the events' sync (it changes as unread mail does, without re-subscribing)
+  const showsNow = useRef(shows);
+  useEffect(() => {
+    showsNow.current = shows;
+  });
+  const syncNow = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -117,8 +140,13 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>): { id: ProB
       timer = undefined;
       let r = settle();
       if (!seenNow()) return;
+      // a message that can't show now (too little unread mail) gives way to the next, quietly, with a fresh hour
+      if (!showsNow.current(r.id)) {
+        r = { id: nextShown(r.id, showsNow.current), seen: 0 };
+        write(r);
+      }
       if (due(r)) {
-        r = rotate(r);
+        r = rotate(r, showsNow.current);
         write(r);
         // with motion off it just changes (and a later switch back on can't replay it)
         setTurnedTo(motionMs() > 0 ? r.id : null);
@@ -146,8 +174,10 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>): { id: ProB
     document.addEventListener("visibilitychange", sync);
     const covers = new MutationObserver(sync);
     for (let a: Element | null = el; a; a = a.parentElement) covers.observe(a, { attributes: true, attributeFilter: ["inert", "aria-hidden"] });
+    syncNow.current = sync;
     sync();
     return () => {
+      syncNow.current = null;
       window.removeEventListener("focus", sync);
       window.removeEventListener("blur", sync);
       window.removeEventListener("pageshow", sync);
@@ -158,6 +188,13 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>): { id: ProB
       leave();
     };
   }, [ref]);
+
+  // the stored message stops (or starts) being able to show, say the unread pile is read down: settle it at once, so
+  // the next message's hour starts as it appears
+  const storedShows = shows(stored);
+  useEffect(() => {
+    syncNow.current?.();
+  }, [storedShows]);
 
   return { id, animate: turnedTo === id };
 }

@@ -10,10 +10,11 @@ test.describe("Pro's offer", () => {
     await expect(page.getByTestId("sidebar")).toBeVisible();
 
     // the box sits last in the stack, right above Rules
-    // plan 324: it opens on “What matters”; the other messages wait in the same cell, invisible
-    await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "whatMatters");
-    await expect(box.getByText("Only see what matters.")).toBeVisible();
-    await expect(box.getByText("Who’s waiting on you?")).toBeHidden();
+    // plan 324: the messages share one cell, the ones not shown invisible
+    // the sample mailbox has 100 unread in its Inbox: the user's own count leads (from 20 unread)
+    await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "unread");
+    await expect(box.getByText("100 unread emails.")).toBeVisible();
+    await expect(box.getByText("Only see what matters.")).toBeHidden();
     const [boxBottom, rulesTop] = await Promise.all([box.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-filters").boundingBox().then((b) => b!.y)]);
     expect(rulesTop).toBeGreaterThanOrEqual(boxBottom);
     // before Get Pro, My Account offers it too (plan 308: Terno's plans read as it opens, with no credential; nothing else asked)
@@ -125,12 +126,12 @@ test.describe("Pro's offer", () => {
         const s = getComputedStyle(el);
         return { name: s.animationName, duration: s.animationDuration, opacity: s.getPropertyValue("--tw-enter-opacity").trim(), rise: s.getPropertyValue("--tw-enter-translate-y").trim() };
       });
-    await expect(msg).toHaveAttribute("data-message", "whatMatters");
+    await expect(msg).toHaveAttribute("data-message", "unread");
     expect((await animation()).name).toBe("none");
     await page.clock.fastForward("59:00");
-    await expect(msg).toHaveAttribute("data-message", "whatMatters");
+    await expect(msg).toHaveAttribute("data-message", "unread");
     await page.clock.fastForward("01:01");
-    await expect(msg).toHaveAttribute("data-message", "waiting");
+    await expect(msg).toHaveAttribute("data-message", "whatMatters");
     // it fades in from nothing and rises from below, in 75 ms
     const turned = await animation();
     expect([turned.name, turned.duration, turned.opacity]).toEqual(["enter", "0.075s", "0"]);
@@ -140,23 +141,23 @@ test.describe("Pro's offer", () => {
     // Settings over the card: two hours pass and it doesn't count, then the hour runs once it's closed
     await page.getByTestId("open-settings").click();
     await page.clock.fastForward("02:00:00");
-    await expect(msg).toHaveAttribute("data-message", "waiting");
+    await expect(msg).toHaveAttribute("data-message", "whatMatters");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("open-settings")).toBeVisible();
     await page.clock.fastForward("59:00");
-    await expect(msg).toHaveAttribute("data-message", "waiting");
+    await expect(msg).toHaveAttribute("data-message", "whatMatters");
     await page.clock.fastForward("01:01");
-    await expect(msg).toHaveAttribute("data-message", "replies");
+    await expect(msg).toHaveAttribute("data-message", "waiting");
 
     // the system's reduced motion, then Terno's Motion off: it just changes
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.fastForward("01:00:01");
-    await expect(msg).toHaveAttribute("data-message", "followups");
+    await expect(msg).toHaveAttribute("data-message", "replies");
     expect((await animation()).name).toBe("none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.evaluate(() => (document.documentElement.dataset.motion = "off"));
     await page.clock.fastForward("01:00:01");
-    await expect(msg).toHaveAttribute("data-message", "ask");
+    await expect(msg).toHaveAttribute("data-message", "followups");
     expect((await animation()).name).toBe("none");
   });
 });

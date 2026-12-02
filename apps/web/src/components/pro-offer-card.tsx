@@ -9,6 +9,9 @@ import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
 import { dismissProBox, getPro, useProBox, useProOffered } from "~/lib/pro-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
+
+/** plan 324: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
+export const UNREAD_ENOUGH = 20;
 import { chosenTier, pricesOf, tierName, useProTiers } from "./pro-plan-choice";
 import { useSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
@@ -37,7 +40,10 @@ function ProOfferBox() {
   const { yearly } = pricesOf(chosenTier(tiers, null));
   const more = tiers.length > 1;
   const card = useRef<HTMLDivElement>(null);
-  const message = useProBoxMessage(card);
+  // plan 324: the user's own unread count leads when it's a pain (the owner: "See the 2 that need you instead of 47
+  // unread"; the 2 would need Pro's AI, so only the 47 is said). Live, like the sidebar's.
+  const unread = useApp((s) => s.counts.inboxUnread);
+  const message = useProBoxMessage(card, (id) => id !== "unread" || unread >= UNREAD_ENOUGH);
   const dismiss = () => {
     // focus that was in the card goes to Rules, the next thing down; anywhere else it stays
     const had = card.current?.contains(document.activeElement);
@@ -54,7 +60,7 @@ function ProOfferBox() {
             className={cn("col-start-1 row-start-1", id !== message.id ? "invisible" : message.animate && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base ease-motion")}
           >
             {/* only the title shares its line with the × */}
-            <p className="pr-6 font-medium text-balance text-sidebar-foreground">{t(`pro.box.${id}.title`)}</p>
+            <p className="pr-6 font-medium text-balance text-sidebar-foreground">{id === "unread" ? t("pro.box.unread.title", { count: unread }) : t(`pro.box.${id}.title`)}</p>
             <p className="mt-0.5 text-balance text-muted-foreground">{t(`pro.box.${id}.body`)}</p>
           </div>
         ))}
