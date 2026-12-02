@@ -150,6 +150,5 @@ Codex reviewed `git diff 2423c50db..579419be8` and raised 12 points. Each fix (1
 ## Still owed
 
 - **Consent on the signed build, by hand**, on a spare macOS user with synthetic contacts. Check that the prompt names Terno and shows the reason in English and in Spanish. Check that granting shows the photos, and that denying shows the row's message with "Open Contacts settings", which opens Privacy & Security → Contacts. Check that revoking access while Terno runs purges the photos when a window comes back to the front. Check too that `CNContactStoreDidChange` reaches the reader when a contact's photo changes in Contacts. None of this was run here: the owner's Contacts and macOS's real prompt were never touched.
-- **The faces** (`packages/mock-data/demo-corpus/faces/`), by the other task. `corpus.test.ts` binds once the folder exists.
 - **The site** (§12 of the revisions): the privacy policy's on-your-computer section naming Photos from Contacts, in English and Spanish, and the pictures retaken from the written demo with decoded photos in What matters and People.
 - **Plan 158's UI rating** of the changed main screens, once the faces land.
