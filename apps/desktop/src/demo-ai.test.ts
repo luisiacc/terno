@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_SINCE } from "@terno/backend";
-import { askFinished, conversationDone, replyOutcome, replyStillComing, DEMO_AI_NOW, DEMO_AI_STEPS, DEMO_SINCE_SUBJECTS, demoAiArgs, demoAiClock, demoAiEnv, demoAiProfileProblem, MAX_ATTEMPTS, partialVerdict, devKeysIn, keyFiles, MARKER_VERSION, missingKeysMessage, oldMailboxProblem, readMarker, resolveKeys, stepsSetAside, stepsToRun } from "./demo-ai";
+import { askFinished, conversationDone, replyOutcome, replyStillComing, DEMO_AI_NOW, DEMO_AI_STEPS, DEMO_SINCE_SUBJECTS, demoAiArgs, demoAiClock, demoAiEnv, demoAiProfileProblem, MAX_ATTEMPTS, partialVerdict, devKeysIn, keyFiles, MARKER_VERSION, missingKeysMessage, oldMailboxProblem, readMarker, resolveKeys, rulePreviewProblem, stepsSetAside, stepsToRun } from "./demo-ai";
 
 describe("plan 167: pnpm dev:demo-ai", () => {
   it("takes --fresh (and dev.mjs's --cleandb), and refuses anything else so a typo isn't a silent no-op", () => {
@@ -194,5 +194,15 @@ describe("plan 167: pnpm dev:demo-ai", () => {
     expect(partialVerdict(["a"], 1)).toBe("again");
     expect(partialVerdict(["a"], MAX_ATTEMPTS - 1)).toBe("again");
     expect(partialVerdict(["a"], MAX_ATTEMPTS)).toBe("keep");
+  });
+});
+
+describe("plan 329: the rule made with AI, judged by its preview", () => {
+  const check = { include: "trip with Uber", exclude: ["your next ride", "How was your ride"] };
+  it("passes receipts alone, and fails an empty preview, an offer or a rating request among them", () => {
+    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\tYour Monday trip with Uber\tOct 19"], check)).toBeNull();
+    expect(rulePreviewProblem([], check)).toMatch(/no "trip with Uber"/);
+    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\t20% off your next ride\tOct 20"], check)).toMatch(/"your next ride"/);
+    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\tHow was your ride with Kofi?\tOct 20"], check)).toMatch(/"How was your ride"/);
   });
 });

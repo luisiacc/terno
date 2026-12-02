@@ -18,7 +18,7 @@ export function takeDemoCorpus(env: Record<string, string | undefined>, demo: bo
 
 /** Reads the corpus (as data, once, when an empty demo profile is seeded) and builds the mailbox `seedDemo` takes. */
 export function readDemoCorpus(dir: string): DemoMailbox {
-  const { sources, manifest } = readCorpusSources(dir);
+  const { sources, manifest, revision } = readCorpusSources(dir);
   if (!manifest) throw new Error(`${dir} has no demo.json: the corpus isn't complete`);
-  return { dataset: demoCorpusDataset(sources), rule: manifest.rule, learningSender: manifest.learningSender };
+  return { dataset: demoCorpusDataset(sources), rule: manifest.rule, learningSender: manifest.learningSender, revision };
 }

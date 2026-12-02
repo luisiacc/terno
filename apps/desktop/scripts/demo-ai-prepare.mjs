@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { askFinished, conversationDone, replyOutcome, replyStillComing, DEMO_AI_STEPS, DEMO_SINCE_SUBJECTS, demoAiClock, MARKER_FILE, MARKER_VERSION, MAX_ATTEMPTS, partialVerdict, readMarker } from "../src/demo-ai.ts";
+import { askFinished, conversationDone, replyOutcome, replyStillComing, DEMO_AI_STEPS, DEMO_SINCE_SUBJECTS, demoAiClock, MARKER_FILE, MARKER_VERSION, MAX_ATTEMPTS, partialVerdict, readMarker, rulePreviewProblem } from "../src/demo-ai.ts";
 import { readsAs } from "../../../packages/mock-data/src/demo-corpus/rules.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,18 +31,19 @@ export const ASK_QUESTIONS = [
 export const FOLLOWUP = { to: "Henry Haddad", subject: "The flat on Saturday", body: "Hi Henry,\n\nCould you send me the address of the flat before Friday? I'd like to see it on Saturday.\n\nThanks,\nLuis" };
 export const RULE_REQUEST = "archive receipts from uber.com";
 /** What the preparation names in the generated mailbox. Plan 292's written one brings its own (`targetsOf`). */
-export const GENERATED_TARGETS = { since: [...DEMO_SINCE_SUBJECTS], sinceWhole: DEMO_SINCE_SUBJECTS.at(-1), named: [], spanish: [], ask: ASK_QUESTIONS, followup: FOLLOWUP, ruleRequest: RULE_REQUEST };
+export const GENERATED_TARGETS = { since: [...DEMO_SINCE_SUBJECTS], sinceWhole: DEMO_SINCE_SUBJECTS.at(-1), named: [], spanish: [], ask: ASK_QUESTIONS, followup: FOLLOWUP, ruleRequest: RULE_REQUEST, ruleCheck: null };
 
 /**
  * Plan 292 (revision 8): the written mailbox's targets, from its demo.json, by subject: the since conversations (the one
  * where nothing changed last), the conversations to summarize and prepare a reply for (the Spanish ones' in Spanish),
- * the Ask questions with the facts their answers must state and the threads they must cite, the fallback send, the rule.
+ * the Ask questions with the facts their answers must state and the threads they must cite, the fallback send, the rule
+ * and what its preview must show (plan 329).
  * The fallback is the corpus's own: never the generated mailbox's recipient (Codex code review).
  */
 export function targetsOf(manifest) {
   const p = manifest.prepare;
   if (!p.followup) throw new Error("demo.json names no fallback follow-up (prepare.followup)");
-  return { since: [...p.since, p.sinceWhole], sinceWhole: p.sinceWhole, named: [...p.summaries, ...p.spanishReply], spanish: p.spanishReply, ask: p.ask, followup: p.followup, ruleRequest: p.ruleRequest };
+  return { since: [...p.since, p.sinceWhole], sinceWhole: p.sinceWhole, named: [...p.summaries, ...p.spanishReply], spanish: p.spanishReply, ask: p.ask, followup: p.followup, ruleRequest: p.ruleRequest, ruleCheck: p.ruleCheck ?? null };
 }
 
 const now = () => new Date().toISOString();
@@ -486,6 +487,12 @@ const STEPS = {
     await page.getByTestId("ai-generate").click();
     await page.getByTestId("ai-explanation").first().waitFor({ timeout: MODEL_MS });
     await page.locator("[data-testid=filter-preview][data-ready]").first().waitFor({ timeout: MODEL_MS }).catch(() => {});
+    // plan 329 (revision 6): the receipts in, the same sender's offers and rating requests out; a rule that misses is
+    // never saved, and the step runs again on the next launch
+    if (d.targets.ruleCheck) {
+      const problem = rulePreviewProblem(await page.locator("[data-testid=filter-preview][data-ready] li").allInnerTexts(), d.targets.ruleCheck);
+      if (problem) throw new Error(problem);
+    }
     const name = (await page.getByTestId("filter-name").first().inputValue().catch(() => "")).trim();
     await page.getByTestId("filter-save").click();
     // saved is a rule made with AI in the store: only then is it recorded

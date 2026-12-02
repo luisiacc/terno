@@ -9,6 +9,8 @@ export interface DemoMailbox {
   dataset: MockDataset;
   rule: { name: string; from: string; category: string };
   learningSender: string;
+  /** plan 329 (revision 7): the sources' revision (`readCorpusSources`), recorded with the seed */
+  revision?: string;
 }
 
 export interface DemoOptions {
@@ -31,6 +33,19 @@ export type DemoEdition = "demo" | "corpus" | "seeding";
 
 /** What seeded a demo profile: null for the fixture or a profile from before plan 289; "seeding" for one that stopped. */
 export const demoEditionOf = (store: MailStore) => store.settings.get<DemoEdition | null>(DEMO_EDITION_KEY, null);
+
+/**
+ * Plan 329 (revision 7): the revision of the written mailbox's sources a profile was seeded from, so a picture taken on
+ * it can refuse one older than the sources it is checked against (dev:demo-ai --fresh seeds the current one).
+ */
+export const DEMO_CORPUS_REVISION_KEY = "demo.corpusRevision";
+
+/** Plan 329 (revision 7): why a written demo profile can't be taken as the current sources' (`current`), or null. */
+export function corpusRevisionProblem(recorded: unknown, current: string): string | null {
+  if (recorded === current) return null;
+  const which = typeof recorded === "string" ? `an older written mailbox (revision ${recorded}; these sources are ${current})` : "a written mailbox from before revisions were recorded";
+  return `the profile holds ${which}: prepare a new one with pnpm dev:demo-ai --fresh`;
+}
 
 /** Seeds an empty store with the demo mailbox (no-op if accounts exist): the written one when given, else the generated. */
 export async function seedDemo(store: MailStore, options: DemoOptions = {}): Promise<boolean> {
@@ -60,6 +75,7 @@ export async function seedDemo(store: MailStore, options: DemoOptions = {}): Pro
     },
     now,
   );
+  if (written?.revision) await store.settings.set(DEMO_CORPUS_REVISION_KEY, written.revision);
   if (recorded) await store.settings.set(DEMO_EDITION_KEY, written ? "corpus" : "demo");
   return true;
 }

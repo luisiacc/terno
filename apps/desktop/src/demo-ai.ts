@@ -208,6 +208,17 @@ export function partialVerdict(missing: readonly string[], attempt: number): "do
 }
 
 /**
+ * Plan 329 (revision 6): what's wrong with the rule made with AI, judged by its preview's rows (each row's text: sender,
+ * subject, date), or null. The written mailbox's ride-share mails receipts, offers and rating requests from one address:
+ * the rule must take a receipt (`include`) and none of the others (`exclude`), each matched in a row's subject.
+ */
+export function rulePreviewProblem(rows: readonly string[], check: { include: string; exclude: readonly string[] }): string | null {
+  if (!rows.some((r) => r.includes(check.include))) return `the rule's preview shows no "${check.include}" (it should take the receipts)`;
+  const wrong = check.exclude.find((x) => rows.some((r) => r.includes(x)));
+  return wrong ? `the rule's preview takes in "${wrong}" too (it should leave out everything but the receipts)` : null;
+}
+
+/**
  * Plan 289: why a profile can't be prepared as it is, or null. One seeded before the demo mailbox went English holds the
  * old mailbox (a launch never seeds over one), so preparing it would show the old mail: its database has a mailbox but
  * not the demo edition's setting (`edition`: the `demo.edition` setting's value, null when unset). `--fresh` starts over.
