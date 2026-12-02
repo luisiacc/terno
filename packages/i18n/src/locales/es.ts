@@ -476,6 +476,7 @@ const es = {
   "settings.agents.app.setUp": "Configurado",
   "settings.agents.app.absent": "Sin configurar",
   "settings.agents.app.other": "Configurado para otra copia de Terno",
+  "settings.agents.app.otherByHand": "Configurado para otra copia de Terno. Cámbialo a mano.",
   "settings.agents.app.conflict": "Aquí ya hay otro servidor llamado terno. Cámbialo a mano.",
   "settings.agents.app.elsewhere": "{app} guarda sus ajustes en un lugar que Terno no cambia. Configúralo a mano.",
   "settings.agents.app.unknown": "Terno no pudo revisar {app}.",

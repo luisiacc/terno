@@ -484,6 +484,7 @@ const en = {
   "settings.agents.app.setUp": "Set up",
   "settings.agents.app.absent": "Not set up",
   "settings.agents.app.other": "Set up for another copy of Terno",
+  "settings.agents.app.otherByHand": "Set up for another copy of Terno. Change it by hand.",
   "settings.agents.app.conflict": "Another server named terno is set up here. Change it by hand.",
   "settings.agents.app.elsewhere": "{app} keeps its settings somewhere Terno doesn’t change. Set it up by hand.",
   "settings.agents.app.unknown": "Terno couldn’t check {app}.",

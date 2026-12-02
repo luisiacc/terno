@@ -219,3 +219,16 @@ Eleven findings. Ten were fixed, each with a test that fails without the fix:
 10. **Search could land inside the closed disclosure.** "Other apps" now stands outside "Set up by hand", always visible. The disclosure holds only what the one-click rows stand for.
 
 Not fixed: **11, a successful Add through Electron IPC in a packaged run.** The smoke's app is a release, which ignores the seam by design. A test build of its own would mean another packaging pass, and there's no harness that drives an unpackaged Electron. The preload's four calls and main's validation are each one line over a module the unit tests cover against real executables. The smoke checks main's refusals and an entry's bare env through the real IPC.
+
+### A second, short round
+
+Codex reviewed the fix commit alone and raised five points. Three were fixed with tests:
+
+- **Codex isn't asked to update.** `codex mcp get --json` doesn't show every setting an entry can hold, such as `required` or per-tool approvals. An older Codex entry therefore reads "Set up for another copy of Terno. Change it by hand." and has no button. Codex now only ever adds where there is no entry, or removes Terno's own current one, so there's no rollback path left.
+- **A failed `get` isn't read as "none" by default.** It counts as none only when Codex's documented config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) doesn't mention terno at all. Otherwise it's `unknown`, so a check after a remove can't confirm a removal it couldn't see.
+- **Freshness is per app**, in main and on the page. A slow Codex read is no longer dropped because Claude Desktop changed in the meantime. The test is ordered by events, with no wall clock.
+
+Left as known, being very rare:
+
+- Another editor could replace `terno` in Claude Code's or Codex's config in the instant between Terno's check and the CLI's own remove. The CLIs have no conditional remove.
+- Settings search could lose its focus on "Other apps" when detection finishes with no app found, because the row moves into the by-hand layout.

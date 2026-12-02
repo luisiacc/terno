@@ -42,6 +42,7 @@ const fail = (name) => { const f = path.join(home, name); if (fs.existsSync(f)) 
 if (argv[0] !== "mcp") process.exit(2);
 if (argv[1] === "get") {
   if (fs.existsSync(path.join(home, "codex.hang"))) { setTimeout(() => {}, 60000); return; }
+  fail("codex.fail-get");
   const s = read()[argv[2]];
   if (!s) { process.stderr.write("Error: No MCP server named '" + argv[2] + "' found.\n"); process.exit(1); }
   process.stdout.write(JSON.stringify({ name: argv[2], enabled: s.enabled !== false, disabled_reason: null, transport: { type: "stdio", command: s.command, args: s.args, env: s.env, env_vars: [], cwd: null }, enabled_tools: s.enabled_tools ?? null, disabled_tools: null, startup_timeout_sec: null, tool_timeout_sec: null }));

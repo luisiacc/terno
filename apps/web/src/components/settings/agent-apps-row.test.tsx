@@ -103,11 +103,11 @@ it("Add turns Allow agents on when it's off, and says so with the level; an Upda
   expect(update).toHaveBeenCalledWith({ agents: { enabled: true } });
   expect(snacks.success).toHaveBeenCalledWith(t("settings.agents.added.claude-code"), { description: t("settings.agents.addedAllowed", { level: t("settings.agents.access.read") }) });
   update.mockClear();
-  states.codex = { id: "codex", status: "other" };
+  states["claude-desktop"] = { id: "claude-desktop", status: "other" };
   await act(async () => window.dispatchEvent(new Event("focus")));
   await flush();
-  await act(async () => q("agent-app-update-codex")!.click());
-  expect(bridge.add).toHaveBeenLastCalledWith("codex", "other");
+  await act(async () => q("agent-app-update-claude-desktop")!.click());
+  expect(bridge.add).toHaveBeenLastCalledWith("claude-desktop", "other");
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -127,6 +127,13 @@ it("Allow agents moved by the user while an Add runs is their answer: the Add do
   await flush();
   expect(update).not.toHaveBeenCalled();
   expect(snacks.success).toHaveBeenCalledWith(t("settings.agents.added.claude-code"), undefined);
+});
+
+it("an older Codex entry is left for by hand: no Update (Codex doesn't show all of an entry's settings)", async () => {
+  states.codex = { id: "codex", status: "other" };
+  await render();
+  expect(q("agent-app-codex")!.textContent).toContain(t("settings.agents.app.otherByHand"));
+  expect(q("agent-app-codex")!.querySelector("button")).toBeNull();
 });
 
 it("a socket that doesn't start after Allow agents comes on is said", async () => {
@@ -171,7 +178,7 @@ it("the skill: a failed write warns; Add skill puts it in; someone else's terno 
 
 it("an older answer never paints over a newer change", async () => {
   await render();
-  useAgentApps.setState({ seq: 5 });
+  useAgentApps.setState({ seqs: { codex: 5 } });
   states.codex = { id: "codex", status: "absent" };
   await act(async () => window.dispatchEvent(new Event("focus")));
   await flush();

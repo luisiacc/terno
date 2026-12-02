@@ -200,7 +200,7 @@ function hintOf(app: AgentAppState): string {
   const base =
     app.status === "set-up" ? t("settings.agents.app.setUp")
     : app.status === "absent" ? t("settings.agents.app.absent")
-    : app.status === "other" ? t("settings.agents.app.other")
+    : app.status === "other" ? t(app.id === "codex" ? "settings.agents.app.otherByHand" : "settings.agents.app.other")
     : app.status === "conflict" ? t("settings.agents.app.conflict")
     : app.status === "elsewhere" ? t("settings.agents.app.elsewhere", { app: name })
     : t("settings.agents.app.unknown", { app: name });
@@ -296,7 +296,7 @@ export function AgentAppRows({ update, byHand, other }: { update: SettingsUpdate
                     {t("settings.agents.app.add")}
                   </Button>
                 )}
-                {app.status === "other" && (
+                {app.status === "other" && app.id !== "codex" && (
                   <Button {...a} variant="outline" size="sm" disabled={working} aria-label={t("settings.agents.app.updateName", { app: name })} data-testid={`agent-app-update-${app.id}`} onClick={() => void add(app)}>
                     {spin}
                     {t("settings.agents.app.update")}

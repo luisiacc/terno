@@ -275,20 +275,25 @@ class Failure extends Error {
 export class AgentApps {
   /** one queue per app: each changes its own settings, so a slow Codex never holds back Claude */
   private chains = new Map<AgentAppId, Promise<unknown>>();
-  private seq = 0;
+  /** each app's changes, counted apart: an answer is stale only against a newer change to the same app */
+  private seqs = new Map<AgentAppId, number>();
   private shell: Promise<ShellEnv | null> | null = null;
   private reads = new Map<AgentAppId, Promise<AgentAppsRead>>();
 
   constructor(private readonly host: AgentAppsHost) {}
 
+  private seqOf(id: AgentAppId): number {
+    return this.seqs.get(id) ?? 0;
+  }
+
   /** One app's state, read in turn with its writes; a read already waiting is shared. */
   read(id: AgentAppId): Promise<AgentAppsRead> {
-    if (!this.host.can) return Promise.resolve({ can: false, seq: this.seq, app: null });
+    if (!this.host.can) return Promise.resolve({ can: false, seq: this.seqOf(id), app: null });
     const waiting = this.reads.get(id);
     if (waiting) return waiting;
     const p = this.queue(id, async () => {
       this.reads.delete(id);
-      return { can: true, seq: this.seq, app: await this.state(id) };
+      return { can: true, seq: this.seqOf(id), app: await this.state(id) };
     });
     this.reads.set(id, p);
     return p;
@@ -328,7 +333,7 @@ export class AgentApps {
 
   /** A change runs only from the status the row showed, and is a success only when the app reads as it should after. */
   private change(id: AgentAppId, seen: AgentAppStatus, want: "set-up" | "absent", work: (now: AgentAppState) => Promise<{ skillError?: AgentAppError }>): Promise<AgentAppsResult> {
-    if (!this.host.can) return Promise.resolve({ ok: false, error: "unavailable", seq: this.seq, app: null });
+    if (!this.host.can) return Promise.resolve({ ok: false, error: "unavailable", seq: this.seqOf(id), app: null });
     return this.queue(id, async () => {
       let error: AgentAppError | undefined;
       let skillError: AgentAppError | undefined;
@@ -339,11 +344,11 @@ export class AgentApps {
       } catch (e) {
         error = e instanceof Failure ? e.code : "failed";
       }
-      this.seq++;
+      this.seqs.set(id, this.seqOf(id) + 1);
       const app = await this.state(id).catch(() => null);
       // the CLI said yes but the app still reads otherwise (an entry from a config it doesn't edit): not done
       if (!error && app?.status !== want) error = "elsewhere";
-      return { ok: !error, ...(error ? { error } : {}), ...(skillError ? { skillError } : {}), seq: this.seq, app };
+      return { ok: !error, ...(error ? { error } : {}), ...(skillError ? { skillError } : {}), seq: this.seqOf(id), app };
     });
   }
 
@@ -448,7 +453,8 @@ export class AgentApps {
   private async codexEntry(bin: string): Promise<Entry | null | undefined> {
     const r = await this.run(bin, ["mcp", "get", NAME, "--json"]);
     if (r.timedOut) return undefined;
-    if (r.code !== 0) return null;
+    // `get` fails both for "no such server" and for a config it can't read: none only when the config can't hold one
+    if (r.code !== 0) return (await this.codexConfigNamesTerno()) ? undefined : null;
     try {
       const data: unknown = JSON.parse(r.stdout);
       if (!isObject(data)) return undefined;
@@ -461,6 +467,16 @@ export class AgentApps {
       return entry;
     } catch {
       return undefined;
+    }
+  }
+
+  /** Whether Codex's documented config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) mentions terno at all. */
+  private async codexConfigNamesTerno(): Promise<boolean> {
+    const dir = (await this.env()).codexHome ?? join(this.host.home, ".codex");
+    try {
+      return (await readFile(join(dir, "config.toml"), "utf8")).includes(NAME);
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code !== "ENOENT";
     }
   }
 
@@ -533,8 +549,10 @@ export class AgentApps {
       return {};
     }
     if (now.status === "set-up") return {};
+    // `codex mcp get` doesn't show every setting an entry can hold, so an older one is never replaced from here
+    if (id === "codex" && now.status === "other") throw new Failure("conflict");
     await this.bridgeReady();
-    if (id === "codex") await this.codexWrite(now.status);
+    if (id === "codex") await this.codexWrite();
     else await this.desktopWrite(now.status, (servers) => ({ ...servers, [NAME]: expected(this.host) }));
     return {};
   }
@@ -580,26 +598,12 @@ export class AgentApps {
     }
   }
 
-  /**
-   * `codex mcp add terno --env … -- <command>`. An update (only of a plain entry: anything else reads as the user's) reads
-   * it again just before removing it, and puts its command, args and env back if the add fails.
-   */
-  private async codexWrite(seen: AgentAppStatus): Promise<void> {
+  /** `codex mcp add terno --env … -- <command>`, only where there's still none (an older entry is the user's to change). */
+  private async codexWrite(): Promise<void> {
     const bin = (await this.bin("codex"))!;
-    const previous = await this.codexEntry(bin);
-    if (previous === undefined || classify(previous, this.host) !== seen) throw new Failure("changed");
-    if (previous) await this.must(bin, ["mcp", "remove", NAME]);
+    if ((await this.codexEntry(bin)) !== null) throw new Failure("changed");
     const want = expected(this.host);
-    try {
-      await this.must(bin, ["mcp", "add", NAME, ...envArgs(want.env), "--", want.command, ...want.args]);
-    } catch (e) {
-      if (previous && typeof previous.command === "string") {
-        const env = isObject(previous.env) ? (previous.env as Record<string, string>) : {};
-        const args = Array.isArray(previous.args) ? previous.args.map(String) : [];
-        await this.run(bin, ["mcp", "add", NAME, ...envArgs(env), "--", previous.command, ...args]);
-      }
-      throw e;
-    }
+    await this.must(bin, ["mcp", "add", NAME, ...envArgs(want.env), "--", want.command, ...want.args]);
   }
 
   /**

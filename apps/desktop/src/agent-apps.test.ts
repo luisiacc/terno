@@ -318,15 +318,23 @@ describe("AgentApps", () => {
       writeFileSync(codexServers(), JSON.stringify(d));
     };
 
-    it("a failed update puts the old command back; a read that doesn't answer is unknown, never absent", async () => {
+    it("an older entry is never replaced from here (get doesn't show every setting); a read that doesn't answer is unknown", async () => {
       seed({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } });
       const apps = make();
       expect((await apps.read("codex")).app!.status).toBe("other");
-      writeFileSync(join(home, "codex.fail-add"), "");
-      expect(await apps.add("codex", "other")).toMatchObject({ ok: false, error: "failed" });
-      expect(JSON.parse(readFileSync(codexServers(), "utf8"))).toEqual({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } });
+      expect(await apps.add("codex", "other")).toMatchObject({ ok: false, error: "conflict" });
+      expect(log("codex").filter((a) => a[1] !== "get")).toEqual([]);
       writeFileSync(join(home, "codex.hang"), "");
       expect((await make({ cliMs: 300 }).read("codex")).app!.status).toBe("unknown");
+    });
+
+    it("a get that fails is none only when Codex's config can't hold one: a broken config that names terno is unknown", async () => {
+      writeFileSync(join(home, "codex.fail-get"), "");
+      expect((await make().read("codex")).app!.status).toBe("absent");
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      writeFileSync(join(home, ".codex", "config.toml"), "[mcp_servers.terno\nbroken");
+      writeFileSync(join(home, "codex.fail-get"), "");
+      expect((await make().read("codex")).app!.status).toBe("unknown");
     });
 
     it("reads with `get` (the config alone), never `list`, which would ask remote servers about their sign-in", async () => {
@@ -359,11 +367,14 @@ describe("AgentApps", () => {
       installFakeClaudeDesktop(home);
       writeFileSync(join(home, "codex.hang"), "");
       const apps = make({ cliMs: 2000 });
-      const codex = apps.read("codex");
-      const started = Date.now();
-      expect((await apps.add("claude-desktop", "absent")).ok).toBe(true);
-      expect(Date.now() - started).toBeLessThan(1000);
+      const order: string[] = [];
+      const codex = apps.read("codex").then((r) => (order.push("codex"), r));
+      const desktop = apps.add("claude-desktop", "absent").then((r) => (order.push("claude-desktop"), r));
+      expect((await desktop).ok).toBe(true);
       expect((await codex).app!.status).toBe("unknown");
+      expect(order).toEqual(["claude-desktop", "codex"]);
+      // each app's answers are numbered apart: Codex's read isn't stale for Claude Desktop's change
+      expect((await codex).seq).toBe(0);
     });
   });
 
