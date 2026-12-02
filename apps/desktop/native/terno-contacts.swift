@@ -8,7 +8,8 @@
 //                              one JSON line per contact that has an address and a thumbnail, newest first:
 //                              {"emails":[…],"image":"<base64>"}; a larger thumbnail is skipped, and the listing
 //                              stops at either bound. Exits 3, printing nothing, without access.
-//   terno-contacts watch       prints "changed" on each change in Contacts; exits when its stdin closes (main went)
+//   terno-contacts watch       prints "ready" once it listens, then "changed" on each change in Contacts; exits when
+//                              its stdin closes (main went)
 import Contacts
 import Foundation
 
@@ -92,6 +93,8 @@ func watch() -> Never {
   let observer = NotificationCenter.default.addObserver(forName: .CNContactStoreDidChange, object: nil, queue: nil) { _ in
     line("changed")
   }
+  // listening now: main lets a listing go ahead only after this, so no change falls between the two
+  line("ready")
   // main closes stdin when it stops watching or quits: never outlives it
   DispatchQueue.global(qos: .utility).async {
     while !FileHandle.standardInput.availableData.isEmpty {}

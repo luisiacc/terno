@@ -52,5 +52,7 @@ export type BackendToMain =
   | { type: "contacts"; id: number; op: "status" | "request" | "list" }
   /** plan 328: the listing `id` isn't wanted any more (turned off, a newer one) */
   | { type: "contacts-cancel"; id: number }
+  /** plan 328: the backend took one batch of the listing `id` (main pauses the reader while two wait) */
+  | { type: "contacts-ack"; id: number }
   /** plan 328: watch Contacts for changes while the switch is on */
   | { type: "contacts-watch"; on: boolean };

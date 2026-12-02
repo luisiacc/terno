@@ -56,7 +56,7 @@ async function setup(o: { transport?: IconTransport | null; seed?: boolean; onli
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: "renderer", origin: "renderer" });
   const client = new RpcClient(c);
-  const events: { icons: Record<string, IconAnswer>; reset?: boolean }[] = [];
+  const events: { icons: Record<string, IconAnswer>; reset?: boolean; photosGone?: true }[] = [];
   client.on("icons", (e) => events.push(e));
   cleanups.push(async () => {
     await backend.stop();
@@ -445,6 +445,80 @@ describe("plan 328: photos from Contacts", () => {
     expect(disk).not.toContain("secret.person");
     expect(disk).not.toContain(FACE_JPEG.slice(0, 200));
     expect(disk).not.toContain(Buffer.from(FACE_JPEG, "base64").subarray(0, 200).toString("latin1"));
+  });
+
+  it("Codex code review: a lookup or a data call that waited on disk answers the photos as they are after it (purged meanwhile: none)", async () => {
+    const { client, backend } = await setup({ seed: false, photos: contacts() });
+    await client.call("settings.update", { senderIcons: true });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    const ref = (await client.call("icons.people", { emails: ["ana@example.com"] }))["ana@example.com"]!;
+    // a website icon whose file read is held
+    await client.call("icons.lookup", { emails: ["x@one.com"] });
+    await until(() => backend.icons.cache.peek("d:one.com")?.kind === "icon");
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const read = backend.icons.cache.read.bind(backend.icons.cache);
+    vi.spyOn(backend.icons.cache, "read").mockImplementation(async (id) => (await held, read(id)));
+    const data = client.call("icons.data", { ids: ["d:one.com", ref.id] });
+    await settle();
+    await client.call("settings.update", { contactPhotos: false });
+    release();
+    const got = await data;
+    expect(got[ref.id]).toBeNull();
+    expect(got["d:one.com"]).toMatch(/^data:image\/png/);
+  });
+
+  it("Codex code review: a lookup waiting for the icon cache to load never answers a photo purged meanwhile", async () => {
+    const { client, backend } = await setup({ seed: false, photos: contacts() });
+    await client.call("settings.update", { senderIcons: true });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const load = backend.icons.cache.load.bind(backend.icons.cache);
+    vi.spyOn(backend.icons.cache, "load").mockImplementation(async () => (await held, load()));
+    const asking = backend.icons.lookup(["ana@example.com"]);
+    await settle();
+    backend.photos.disable();
+    release();
+    expect((await asking)["ana@example.com"]).not.toMatchObject({ photo: true });
+  });
+
+  it("Codex code review: a website's icon fetched while the photo arrived never replaces it", async () => {
+    let releaseSite!: () => void;
+    const transport = stubTransport({ hold: new Promise<void>((r) => (releaseSite = r)) });
+    let releaseList!: () => void;
+    const listHeld = new Promise<void>((r) => (releaseList = r));
+    const src = contacts();
+    const list = src.list;
+    src.list = async (each, signal) => (await listHeld, list(each, signal));
+    const { client, backend, events } = await setup({ seed: false, transport, photos: src });
+    await client.call("settings.update", { senderIcons: true });
+    await client.call("contactPhotos.enable", {});
+    // asked before the photos landed: pending on the website
+    expect(await client.call("icons.lookup", { emails: ["ana@netflix.com"] })).toEqual({});
+    await until(() => transport.calls.length === 1);
+    releaseList();
+    await backend.photos.settled();
+    releaseSite();
+    await until(() => events.some((e) => "ana@netflix.com" in e.icons));
+    const last = events.filter((e) => "ana@netflix.com" in e.icons).at(-1)!;
+    expect(last.icons["ana@netflix.com"]).toMatchObject({ photo: true });
+  });
+
+  it("Codex code review: Forget purges the photos first, even when clearing the website icons fails; turning off tells the windows the photos are gone", async () => {
+    const { client, backend, events } = await setup({ seed: false, photos: contacts() });
+    await client.call("contactPhotos.enable", {});
+    await backend.photos.settled();
+    expect(events.some((e) => e.photosGone)).toBe(false);
+    vi.spyOn(backend.icons.cache, "clear").mockRejectedValueOnce(new Error("synthetic disk failure"));
+    await expect(client.call("icons.forget", {})).rejects.toBeTruthy();
+    expect(events.some((e) => e.photosGone)).toBe(true);
+    const gone = events.filter((e) => e.photosGone).length;
+    await backend.photos.settled();
+    await client.call("settings.update", { contactPhotos: false });
+    expect(events.filter((e) => e.photosGone).length).toBe(gone + 1);
   });
 
   it("an import never turns it on", async () => {

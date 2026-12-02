@@ -606,10 +606,10 @@ export class BackendCore {
       on: () => readContactPhotos(this.store),
       turnOff: () => setContactPhotos(this.store, false),
       // the windows ask again for what they show (refs to photos that went are dropped)
-      changed: () => this.server.emit("icons", { icons: {}, reset: true }, { origins: ["renderer", "dev"] }),
+      changed: (gone) => this.server.emit("icons", { icons: {}, reset: true, ...(gone ? { photosGone: true as const } : {}) }, { origins: ["renderer", "dev"] }),
       yieldTurn: () => this.platform.yield(),
       failed: () => log.warn("icons.contacts_failed", {}),
-      listed: (count, bytes, durationMs) => log.info("icons.contacts", { count, bytes, durationMs }),
+      listed: (durationMs) => log.info("icons.contacts", { durationMs }),
       now: () => this.now(),
     });
     this.icons = new IconService({

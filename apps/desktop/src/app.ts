@@ -50,7 +50,7 @@ import { registerAttachmentOpen } from "./attachment-open";
 import { isTrustedSender, testImapInsecure, testPdfDir, testSmtpPort } from "./print-policy";
 import { testClock, testDevAi, testNetLog } from "./test-hooks";
 import { demoFacesDir, takeDemoCorpus } from "./demo-corpus";
-import { ContactsReader } from "./contacts";
+import { ContactsReader, EngineRuns } from "./contacts";
 import { CONTACTS_SETTINGS_URL } from "./contacts-settings";
 import { clockArgs } from "./window-clock";
 import { menuTemplate } from "./menu";
@@ -271,8 +271,8 @@ const contactsReader =
         onFailure: (exitCode) => diagLog.warn("contacts.helper_failed", { exitCode: exitCode ?? -1 }),
       })
     : null;
-/** listings under way, by the backend's id (a cancel stops the reader's run) */
-const contactsRuns = new Map<number, AbortController>();
+/** listings under way, per engine and by its id (a cancel stops the reader's run; an ack lets it read on) */
+const contactsRuns = new EngineRuns<UtilityProcess>();
 
 /** Runs what the backend asked of the reader and answers that backend (a restarted one never gets an old answer). */
 async function answerContacts(child: UtilityProcess, msg: Extract<BackendToMain, { type: "contacts" }>): Promise<void> {
@@ -282,12 +282,14 @@ async function answerContacts(child: UtilityProcess, msg: Extract<BackendToMain,
   if (!contactsReader) return post({ type: "contacts-result", id: msg.id, ok: false });
   try {
     if (msg.op !== "list") return post({ type: "contacts-result", id: msg.id, ok: true, access: await contactsReader[msg.op]() });
-    const run = new AbortController();
-    contactsRuns.set(msg.id, run);
+    const abort = new AbortController();
+    const listing = contactsReader.list((lines) => post({ type: "contacts-lines", id: msg.id, lines }), abort.signal);
+    // ids start again with each engine: its runs are its own (Codex code review)
+    const forget = contactsRuns.add(child, msg.id, { abort, ack: listing.ack });
     try {
-      await contactsReader.list((lines) => post({ type: "contacts-lines", id: msg.id, lines }), run.signal);
+      await listing.done;
     } finally {
-      contactsRuns.delete(msg.id);
+      forget();
     }
     post({ type: "contacts-result", id: msg.id, ok: true });
   } catch {
@@ -371,7 +373,10 @@ function startBackend() {
         void answerContacts(child, msg);
         break;
       case "contacts-cancel":
-        contactsRuns.get(msg.id)?.abort();
+        contactsRuns.get(child, msg.id)?.abort.abort();
+        break;
+      case "contacts-ack":
+        contactsRuns.get(child, msg.id)?.ack();
         break;
       case "contacts-watch":
         contactsReader?.watch(msg.on);

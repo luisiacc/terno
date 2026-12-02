@@ -213,6 +213,8 @@ describe("the lifecycle", () => {
     expect(photos.store.dataUrl(id)).toBeNull();
     expect(src.log.at(-1)).toBe("unwatch");
     expect(changed).toHaveBeenCalledTimes(2);
+    // a listing landing asks again; a purge says the photos are gone, so windows drop them at once
+    expect(changed.mock.calls).toEqual([[false], [true]]);
     src.release();
     await photos.settled();
     expect(photos.store.size).toBe(0);

@@ -12,12 +12,14 @@ const fake = vi.hoisted(() => {
   // a frame = a macrotask here
   g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0);
   const pending: { method: string; params: { emails?: string[]; ids?: string[] }; resolve(v: unknown): void; reject(e: unknown): void }[] = [];
-  const listeners: ((e: { icons: Record<string, IconAnswer>; reset?: boolean }) => void)[] = [];
+  const listeners: ((e: { icons: Record<string, IconAnswer>; reset?: boolean; photosGone?: true }) => void)[] = [];
+  const attached: (() => void)[] = [];
   let inflight = 0;
   let maxInflight = 0;
   return {
     pending,
     listeners,
+    attached,
     stats: () => ({ maxInflight }),
     resetStats: () => void (maxInflight = 0),
     client: {
@@ -26,8 +28,12 @@ const fake = vi.hoisted(() => {
         maxInflight = Math.max(maxInflight, inflight);
         return new Promise((resolve, reject) => pending.push({ method, params, resolve: (v) => (inflight--, resolve(v)), reject: (e) => (inflight--, reject(e)) }));
       },
-      on: (_e: string, l: (e: { icons: Record<string, IconAnswer>; reset?: boolean }) => void) => {
+      on: (_e: string, l: (e: { icons: Record<string, IconAnswer>; reset?: boolean; photosGone?: true }) => void) => {
         listeners.push(l);
+        return () => {};
+      },
+      onAttach: (l: () => void) => {
+        attached.push(l);
         return () => {};
       },
     },
@@ -546,6 +552,40 @@ describe("people's photos (plan 328)", () => {
     await frame();
     expect(measured.urls).toEqual([]);
     expect(shown(key)).toEqual({ ref: photo, url: "data:image/jpeg;base64,AAAA", fit: WHOLE });
+  });
+
+  it("Codex code review: photos purged (turned off, access lost) go at once with their bytes, never held while the next answer comes; a website icon is held as before", async () => {
+    const person = iconKey("ana@acme.com", true);
+    const sender = "info@acme.com";
+    const photo = { id: "c:ana", v: 0, px: 96, full: true, photo: true as const };
+    const site = { id: "d:acme.com", v: 1, px: 64, full: false };
+    store.entries.set(person, { state: "ref", ref: photo });
+    store.entries.set(sender, { state: "ref", ref: site });
+    store.data.set("c:ana:0", "data:photo");
+    store.data.set("d:acme.com:1", "data:site");
+    store.visible.add(person);
+    store.visible.add(sender);
+    store.request(person);
+    await frame();
+    for (const l of fake.listeners) l({ icons: {}, reset: true, photosGone: true });
+    expect(shown(person)).toBeNull();
+    expect(store.data.has("c:ana:0")).toBe(false);
+    expect(shown(sender)?.url).toBe("data:site");
+    await frame();
+    // both asked again: the person by icons.people, the sender by icons.lookup
+    expect(fake.pending.map((p) => p.method).sort()).toEqual(["icons.lookup", "icons.people"]);
+  });
+
+  it("Codex code review: a new engine (the backend restarted) asks again for what's on screen", async () => {
+    const person = iconKey("bo@example.com", true);
+    store.entries.set(person, { state: "none" });
+    store.visible.add(person);
+    store.request(person);
+    await frame();
+    expect(fake.pending).toHaveLength(0);
+    for (const l of fake.attached) l();
+    await frame();
+    expect(fake.pending.map((p) => p.method)).toEqual(["icons.people"]);
   });
 
   it("a thread in spam, or with spam in it, asks for no picture (a person's menu too)", () => {

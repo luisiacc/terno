@@ -31,7 +31,8 @@ export class MainContactPhotos implements ContactPhotoSource {
     if (!p) return;
     if (m.type === "contacts-lines") {
       const handle = p.lines;
-      if (handle) p.chain = p.chain.then(() => handle(m.lines));
+      // taken: main lets the reader go on (it pauses it while two batches wait)
+      if (handle) p.chain = p.chain.then(() => handle(m.lines)).then(() => this.send({ type: "contacts-ack", id: m.id }));
       return;
     }
     this.pending.delete(m.id);

@@ -47,6 +47,22 @@ describe("MainContactPhotos", () => {
     expect(seen).toEqual(["a", "b", "c"]);
   });
 
+  it("Codex code review: acknowledges each batch once it was taken, so main reads on", async () => {
+    const { source, sent, last } = port();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const listing = source.list(async () => held, new AbortController().signal);
+    const id = last().id;
+    source.receive({ type: "contacts-lines", id, lines: ["a"] });
+    await tick();
+    expect(sent.filter((m) => m.type === "contacts-ack")).toEqual([]);
+    release();
+    await tick();
+    expect(sent.filter((m) => m.type === "contacts-ack")).toEqual([{ type: "contacts-ack", id }]);
+    source.receive({ type: "contacts-result", id, ok: true });
+    await listing;
+  });
+
   it("a cancelled listing tells main and ignores what still comes", async () => {
     const { source, sent, last } = port();
     const ctl = new AbortController();

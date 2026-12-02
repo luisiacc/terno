@@ -1,15 +1,18 @@
 /** Plan 328: main's runs of the Contacts reader, against a fake child (never the real reader or anyone's Contacts). */
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { BATCH, ContactsReader, DEBOUNCE_MS, LineSplitter, LIST_ARGS, MAX_LINE, parseAccess, type ReaderChild } from "./contacts";
+import { BATCH, ContactsReader, DEBOUNCE_MS, EngineRuns, LineSplitter, LIST_ARGS, MAX_LINE, MAX_UNACKED, parseAccess, READY_MS, type ReaderChild } from "./contacts";
 
 class FakeChild extends EventEmitter implements ReaderChild {
-  readonly out = new EventEmitter() as EventEmitter & { setEncoding(): void };
+  readonly out = new EventEmitter() as EventEmitter & { setEncoding(): void; pause(): void; resume(): void; paused: boolean };
   readonly input = { ended: false, end: () => void (this.input.ended = true), on: () => {} };
   killed: string | null = null;
   constructor(readonly args: string[]) {
     super();
     this.out.setEncoding = () => {};
+    this.out.paused = false;
+    this.out.pause = () => void (this.out.paused = true);
+    this.out.resume = () => void (this.out.paused = false);
   }
   get stdout() {
     return this.out as unknown as ReaderChild["stdout"];
@@ -93,7 +96,12 @@ describe("ContactsReader", () => {
   it("a listing streams its lines in batches as they come, with the store's bounds; no access fails it", async () => {
     const { r, children } = reader();
     const got: string[][] = [];
-    const listing = r.list((lines) => got.push(lines));
+    const listing = r.list((lines) => {
+      got.push(lines);
+      queueMicrotask(() => listingHandle.ack());
+    });
+    const listingHandle = listing;
+    await tick();
     const child = children[0]!;
     expect(child.args).toEqual(["list", ...LIST_ARGS]);
     const lines = Array.from({ length: BATCH + 3 }, (_, i) => `{"emails":["p${i}@example.com"],"image":"x"}`);
@@ -101,21 +109,88 @@ describe("ContactsReader", () => {
     expect(got).toEqual([lines.slice(0, 2)]);
     child.print(lines.slice(2).join("\n") + "\n");
     child.exit(0);
-    await listing;
+    await listing.done;
     expect(got.flat()).toEqual(lines);
     expect(got.every((b) => b.length <= BATCH)).toBe(true);
 
     const refused = r.list(() => {});
+    await tick();
     children[1]!.exit(3);
-    await expect(refused).rejects.toThrow();
+    await expect(refused.done).rejects.toThrow();
+  });
+
+  it("Codex code review: the reader is paused while the backend hasn't taken two batches, and goes on as it takes them", async () => {
+    const { r, children } = reader();
+    const listing = r.list(() => {});
+    await tick();
+    const child = children[0]!;
+    const batch = (n: number) => Array.from({ length: BATCH }, (_, i) => `{"n":${n * BATCH + i}}`).join("\n") + "\n";
+    child.print(batch(0));
+    expect(child.out.paused).toBe(false);
+    child.print(batch(1));
+    expect(MAX_UNACKED).toBe(2);
+    expect(child.out.paused).toBe(true);
+    listing.ack();
+    expect(child.out.paused).toBe(false);
+    child.exit(0);
+    await listing.done;
+  });
+
+  it("Codex code review: a listing waits for a starting watcher to listen (or READY_MS), so no change falls between them", async () => {
+    const { r, children, timers } = reader();
+    r.watch(true);
+    const listing = r.list(() => {});
+    await tick();
+    // only the watcher so far
+    expect(children.map((c) => c.args[0])).toEqual(["watch"]);
+    children[0]!.print("rea");
+    children[0]!.print("dy\n");
+    await tick();
+    expect(children.map((c) => c.args[0])).toEqual(["watch", "list"]);
+    children[1]!.exit(0);
+    await listing.done;
+    // a watcher that never says so: the listing goes ahead after READY_MS
+    r.watch(false);
+    r.watch(true);
+    const late = r.list(() => {});
+    await tick();
+    expect(children.filter((c) => c.args[0] === "list")).toHaveLength(1);
+    timers.find((t) => t.ms === READY_MS && !t.cleared)!.fn();
+    await tick();
+    expect(children.filter((c) => c.args[0] === "list")).toHaveLength(2);
+    children.at(-1)!.exit(0);
+    await late.done;
+  });
+
+  it("Codex code review: a change notice split across chunks still counts", () => {
+    const { r, children, timers } = reader();
+    r.watch(true);
+    children[0]!.print("ready\ncha");
+    expect(timers.filter((t) => t.ms === DEBOUNCE_MS)).toHaveLength(0);
+    children[0]!.print("nged\n");
+    expect(timers.filter((t) => t.ms === DEBOUNCE_MS)).toHaveLength(1);
+  });
+
+  it("Codex code review: a cancelled listing that was paused is resumed so it can close", async () => {
+    const { r, children } = reader();
+    const ctl = new AbortController();
+    const listing = r.list(() => {}, ctl.signal);
+    await tick();
+    const child = children[0]!;
+    child.out.paused = true;
+    ctl.abort();
+    expect(child.out.paused).toBe(false);
+    expect(child.killed).toBe("SIGTERM");
+    await expect(listing.done).rejects.toBeTruthy();
   });
 
   it("a cancelled listing kills its run", async () => {
     const { r, children } = reader();
     const ctl = new AbortController();
     const listing = r.list(() => {}, ctl.signal);
+    await tick();
     ctl.abort();
-    await expect(listing).rejects.toBeTruthy();
+    await expect(listing.done).rejects.toBeTruthy();
     expect(children[0]!.killed).toBe("SIGTERM");
   });
 
@@ -160,9 +235,31 @@ describe("ContactsReader", () => {
   it("stop ends every run under way (the backend went)", async () => {
     const { r, children } = reader();
     const listing = r.list(() => {});
+    await tick();
     r.watch(true);
     r.stop();
-    await expect(listing).rejects.toBeTruthy();
+    await expect(listing.done).rejects.toBeTruthy();
     expect(children.every((c) => c.killed === "SIGTERM")).toBe(true);
+  });
+});
+
+describe("EngineRuns (Codex code review)", () => {
+  it("a restarted engine's run with the same id is its own: the old one ending late never removes it", () => {
+    const runs = new EngineRuns<object>();
+    const [oldEngine, newEngine] = [{}, {}];
+    const run = () => ({ abort: new AbortController(), ack: vi.fn() });
+    const old = run();
+    const forgetOld = runs.add(oldEngine, 1, old);
+    const fresh = run();
+    runs.add(newEngine, 1, fresh);
+    forgetOld();
+    expect(runs.get(newEngine, 1)).toBe(fresh);
+    expect(runs.get(oldEngine, 1)).toBeUndefined();
+    // and within one engine, a newer run under the id isn't forgotten by the older one's cleanup
+    const again = run();
+    const forgetFresh = runs.add(newEngine, 1, fresh);
+    runs.add(newEngine, 1, again);
+    forgetFresh();
+    expect(runs.get(newEngine, 1)).toBe(again);
   });
 });

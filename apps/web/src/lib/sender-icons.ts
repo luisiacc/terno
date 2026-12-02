@@ -87,6 +87,9 @@ export function iconsAllowedForThread(t: { inSpam: boolean; hasSpam?: boolean })
   return !t.inSpam && !t.hasSpam;
 }
 
+/** a contact photo's id (the backend's PHOTO_ID), and so its bytes' key */
+const PHOTO_PREFIX = "c:";
+
 /** what a photo's bytes are drawn with: never measured as a logo (it fills the circle) */
 const PHOTO_FIT: IconFit = WHOLE;
 
@@ -168,36 +171,51 @@ function apply(answers: Record<string, IconAnswer>): void {
   schedule();
 }
 
+/**
+ * Forget every icon and ask again for what's on screen (a source turned on or off, icons forgotten, a new engine).
+ * Stale-while-revalidate: each avatar on screen keeps showing until its new answer can be drawn, except a contact's
+ * photo when `photosGone` (plan 328 revision 10: turned off or access lost, it goes at once, bytes and all).
+ */
+function reset(photosGone: boolean): void {
+  generation++;
+  if (photosGone) {
+    for (const [key, e] of entries) if (e.state === "ref" && e.ref.photo) setEntry(key, { state: "idle" });
+    for (const k of data.keys()) {
+      if (!k.startsWith(PHOTO_PREFIX)) continue;
+      data.delete(k);
+      fits.delete(k);
+    }
+  }
+  for (const email of entries.keys()) {
+    if (visible.has(email)) continue;
+    entries.delete(email);
+    snapshots.delete(email);
+  }
+  // nothing off screen is held or replaced: an answer from before the reset can't come back later (a source just
+  // turned off must not show again)
+  held.clear();
+  replacing.clear();
+  batch.clear();
+  dataBatch.clear();
+  // measurements under way land in the old generation (dropped); their bytes are asked for again
+  measuring.clear();
+  measureQueue.length = 0;
+  for (const email of visible) {
+    if (entries.get(email)?.state === "ref") held.add(email);
+    batch.add(email);
+  }
+  schedule();
+}
+
 function wire(): void {
   if (wired) return;
   wired = true;
-  client.on("icons", ({ icons, reset }) => {
-    if (reset) {
-      generation++;
-      // stale-while-revalidate: what's on screen keeps showing and asks again (the source turned on or off, icons
-      // forgotten); each avatar changes only when its new answer can be drawn. The rest is forgotten.
-      for (const email of entries.keys()) {
-        if (visible.has(email)) continue;
-        entries.delete(email);
-        snapshots.delete(email);
-      }
-      // nothing off screen is held or replaced: an answer from before the reset can't come back later (a source just
-      // turned off must not show again)
-      held.clear();
-      replacing.clear();
-      batch.clear();
-      dataBatch.clear();
-      // measurements under way land in the old generation (dropped); their bytes are asked for again
-      measuring.clear();
-      measureQueue.length = 0;
-      for (const email of visible) {
-        if (entries.get(email)?.state === "ref") held.add(email);
-        batch.add(email);
-      }
-      schedule();
-    }
+  client.on("icons", ({ icons, reset: all, photosGone }) => {
+    if (all) reset(photosGone === true);
     apply(icons);
   });
+  // a new engine (the backend restarted) may have listed the photos before this window was back: ask again
+  client.onAttach(() => reset(false));
 }
 
 /** requests in flight at once (lookups and data alike): a busy backend doesn't pile them up */

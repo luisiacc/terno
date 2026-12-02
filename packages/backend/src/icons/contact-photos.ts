@@ -187,13 +187,16 @@ export interface ContactPhotosOptions {
   on(): Promise<boolean>;
   /** access was lost while on: the switch goes off */
   turnOff(): Promise<void>;
-  /** the photos changed (a refresh, a purge): every window asks again for what it shows */
-  changed(): void;
+  /**
+   * the photos changed: every window asks again for what it shows; `gone`, they were purged (turned off, access lost,
+   * forgotten), and every window drops the photos it holds at once rather than drawing them until an answer comes
+   */
+  changed(gone: boolean): void;
   yieldTurn(): Promise<void>;
   /** a listing that failed (never its text: it could name a contact) */
   failed?(error: unknown): void;
-  /** a listing landed: how many photos it kept, their bytes and how long it took (diagnostics) */
-  listed?(count: number, bytes: number, durationMs: number): void;
+  /** a listing landed, and how long it took (diagnostics: nothing about the contacts, not even how many) */
+  listed?(durationMs: number): void;
   now?(): number;
 }
 
@@ -298,8 +301,8 @@ export class ContactPhotos {
     }
     if (generation !== this.generation || this.closed) return;
     this.store.replace(snapshot);
-    this.o.listed?.(this.store.size, this.store.bytes, Math.max(0, (this.o.now?.() ?? 0) - startedAt));
-    this.o.changed();
+    this.o.listed?.(Math.max(0, (this.o.now?.() ?? 0) - startedAt));
+    this.o.changed(false);
   }
 
   /**
@@ -374,7 +377,7 @@ export class ContactPhotos {
   private purge(): void {
     this.stop();
     this.store.clear();
-    // refs and snapshots in every window go too (a reset asks again for what's on screen)
-    this.o.changed();
+    // refs, snapshots and bytes in every window go too (a reset asks again for what's on screen)
+    this.o.changed(true);
   }
 }

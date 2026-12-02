@@ -1710,7 +1710,8 @@ export const contract = {
    * Plan 328: turns Photos from Contacts on: macOS asks first (outside the settings queue), and the switch goes on only
    * when access is granted and nothing turned it off meanwhile. Refused where no source is installed.
    */
-  "contactPhotos.enable": m<{ access: ContactsAccess; settings: AppSettings }>()(empty),
+  // macOS's prompt waits for the person: far longer than a call's usual deadline (Codex code review)
+  "contactPhotos.enable": m<{ access: ContactsAccess; settings: AppSettings }>()(empty, { timeoutMs: 600_000 }),
 } as const;
 
 export type Contract = typeof contract;
@@ -1742,8 +1743,11 @@ export interface Events {
   drafts: { reason: "import" | "scheduled" | "agent"; removed?: number[] };
   /** the engine filed new mail on its own (coalesced per category, at most every 30 s) */
   categorized: { categoryId: number; threadIds: number[]; by: "auto" };
-  /** plan 22: icons that arrived for addresses asked about; `reset`: forget every icon (turned off, forgotten) */
-  icons: { icons: Record<string, IconAnswer>; reset?: boolean };
+  /**
+   * plan 22: icons that arrived for addresses asked about; `reset`: forget every icon (turned off, forgotten); plan 328:
+   * `photosGone`, the contacts' photos were purged: drop them now, never drawn until an answer comes
+   */
+  icons: { icons: Record<string, IconAnswer>; reset?: boolean; photosGone?: true };
   /** plan 41: important new mail, for a host that shows notifications from the page (the web; desktop main shows its own) */
   notify: MailNotice;
   /** plan 87: the reminders changed, or one came due */

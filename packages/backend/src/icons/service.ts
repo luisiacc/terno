@@ -93,19 +93,20 @@ export class IconService {
   async lookup(emails: string[]): Promise<Record<string, IconAnswer>> {
     const out: Record<string, IconAnswer> = {};
     if (this.closed) return out;
-    const rest: string[] = [];
+    const sites = !!this.o.transport && (await this.o.siteIconsOn());
+    if (sites) await this.load();
+    if (this.closed) return out;
+    // the photos as they are now, after every wait above (Codex code review: one purged meanwhile is never answered)
     for (const email of emails) {
       const photo = this.o.photos.store.ref(email);
-      if (photo) out[email] = photo;
-      else rest.push(email);
-    }
-    if (rest.length === 0) return out;
-    if (!this.o.transport || !(await this.o.siteIconsOn())) {
-      for (const e of rest) out[e] = null;
-      return out;
-    }
-    await this.load();
-    for (const email of rest) {
+      if (photo) {
+        out[email] = photo;
+        continue;
+      }
+      if (!sites) {
+        out[email] = null;
+        continue;
+      }
       const domain = iconDomain(email);
       if (domain) this.answer(`d:${domain}`, email, out);
       else out[email] = null;
@@ -124,19 +125,18 @@ export class IconService {
   /** Icons' bytes as data: URLs; a contact's photo only while it's held (plan 328: off or access lost, it's gone). */
   async data(ids: string[]): Promise<Record<string, string | null>> {
     const out: Record<string, string | null> = {};
-    const icons = ids.filter((id) => {
-      if (!id.startsWith(PHOTO_ID)) return true;
-      out[id] = this.closed ? null : this.o.photos.store.dataUrl(id);
-      return false;
-    });
-    if (icons.length === 0) return out;
-    await this.load();
-    // a screenful of avatars, one file each (the contract caps a call at 50)
-    await Promise.all(icons.map(async (id) => {
-      const e = this.cache.peek(id);
-      const bytes = e?.kind === "icon" ? await this.cache.read(id) : null;
-      out[id] = e?.kind === "icon" && bytes ? `data:${e.mime};base64,${toBase64(bytes)}` : null;
-    }));
+    const icons = ids.filter((id) => !id.startsWith(PHOTO_ID));
+    if (icons.length > 0) {
+      await this.load();
+      // a screenful of avatars, one file each (the contract caps a call at 50)
+      await Promise.all(icons.map(async (id) => {
+        const e = this.cache.peek(id);
+        const bytes = e?.kind === "icon" ? await this.cache.read(id) : null;
+        out[id] = e?.kind === "icon" && bytes ? `data:${e.mime};base64,${toBase64(bytes)}` : null;
+      }));
+    }
+    // the photos last, as they are once the files above were read (Codex code review: purged meanwhile, none goes out)
+    for (const id of ids) if (id.startsWith(PHOTO_ID)) out[id] = this.closed ? null : this.o.photos.store.dataUrl(id);
     return out;
   }
 
@@ -189,7 +189,8 @@ export class IconService {
     this.waiters.delete(key);
     this.waiting -= set.size;
     const icons: Record<string, IconAnswer> = {};
-    for (const email of set) icons[email] = answer;
+    // a contact's photo that arrived while the website's icon was fetched stays (plan 328, Codex code review)
+    for (const email of set) icons[email] = this.o.photos.store.ref(email) ?? answer;
     this.o.emit({ icons });
   }
 
@@ -286,9 +287,11 @@ export class IconService {
   /** "Forget saved icons" (plan 328: the contacts' photos too, listed again while their switch is on). */
   async forget(): Promise<void> {
     this.invalidate();
+    // the photos go first, whatever the disk does next (Codex code review), and are listed again while on
+    const photos = this.o.photos.forget();
     await this.load();
     await this.cache.clear();
-    await this.o.photos.forget();
+    await photos;
   }
 
   /**
