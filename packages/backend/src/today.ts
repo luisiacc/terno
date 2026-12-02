@@ -1,5 +1,8 @@
 import { AiError, DIGEST_PROMPT_VERSION, digestBudget, type AiTasks, type DigestOutputItem } from "@terno/ai";
 import {
+  accountScope,
+  inAccountScope,
+  type AccountScope,
   addressKey,
   aiFeaturesAvailable,
   BRIEF_NOTICE_THREAD,
@@ -68,6 +71,14 @@ import { datedTarget, promiseTarget, waitingTarget, type RowTarget } from "./pre
 import { TodayLinks } from "./today-links";
 import { scheduleChanges, type ScheduleAsk } from "./today-schedule";
 import { suspiciousSender, untrustedSenders, withoutUntrusted, type WrittenTo } from "./suspicious-sender";
+
+/** Plan 326: every account (no space) */
+const ALL: AccountScope = { kind: "all" };
+/** Plan 326: how many scopes' caches are kept (every account and a few spaces: a window asks for its own) */
+const SCOPES_KEPT = 10;
+const scopeKeyOf = (scope: AccountScope): string => (scope.kind === "all" ? "" : scope.kind === "one" ? String(scope.id) : scope.kind === "set" ? scope.ids.join(",") : "-");
+/** a store read's `accounts` for a scope (none: every account) */
+const scopeParamsOf = (scope: AccountScope): { accounts?: readonly number[] } => (scope.kind === "all" ? {} : { accounts: scope.kind === "one" ? [scope.id] : scope.kind === "set" ? scope.ids : [] });
 
 /**
  * Plan 145: what needs you today, all of it local and live. Only the digest reads mail with a model, and it's its own
@@ -141,7 +152,10 @@ export class TodayService {
   /** plan 210 (iteration 2): duplicate membership, reconciled before any projection */
   private readonly links = new TodayLinks();
   /** plan 210 (iteration 2): the items' places, the list's and the count's, until the clock or the items move them */
-  private placing: { dated: readonly DatedRow[]; promises: string; at: number; until: number; items: PlacedItem[] } | null = null;
+  /** plan 326: one a scope (every account, and each space asked for: a few at most) */
+  private readonly placings = new Map<string, { dated: readonly DatedRow[]; promises: string; at: number; until: number; items: PlacedItem[] }>();
+  /** plan 326: a space's open dated items, the same array while the items it was cut from are */
+  private readonly scopedDated = new Map<string, { from: readonly DatedRow[]; rows: readonly DatedRow[] }>();
   /** plan 210 (iteration 2): what each act on items changed, for its Undo */
   private readonly undo = new Map<string, ItemSnapshots>();
   /** plan 249: Undo of an act on an item the user's words brought */
@@ -286,6 +300,23 @@ export class TodayService {
   private local<T>(items: readonly T[], threadOf: (item: T) => number): Promise<T[]> {
     const { gate } = this.b;
     return this.ofAccounts(items, threadOf, (a) => gate.feed(a), gate.feedOff.length > 0);
+  }
+
+  /** Plan 326: of these, the space's (every one with no space): the conversations' accounts read in one batch. */
+  private within<T>(items: readonly T[], threadOf: (item: T) => number, scope: AccountScope): Promise<T[]> {
+    return this.ofAccounts(items, threadOf, (a) => inAccountScope(scope, a), scope.kind !== "all");
+  }
+
+  /** Plan 326: the space's dated items, cut once per change of the items (the placement's cache compares the array). */
+  private async datedWithin(rows: readonly DatedRow[], scope: AccountScope): Promise<readonly DatedRow[]> {
+    if (scope.kind === "all") return rows;
+    const key = scopeKeyOf(scope);
+    const was = this.scopedDated.get(key);
+    if (was?.from === rows) return was.rows;
+    const cut = await this.within(rows, (r) => r.threadId, scope);
+    if (this.scopedDated.size >= SCOPES_KEPT && !this.scopedDated.has(key)) this.scopedDated.delete(this.scopedDated.keys().next().value!);
+    this.scopedDated.set(key, { from: rows, rows: cut });
+    return cut;
   }
 
   /** The digest off, or AI gone: what's underway stops and writes nothing. */
@@ -647,8 +678,9 @@ export class TodayService {
    * conversations are in Spam or Trash; then rows and the counts' buckets (`projectRows`). The list reads its rows'
    * conversations once, what says Spam and Trash too (`threads`); the count asks only that (`liveAmong`).
    */
-  private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean; /** plan 299: an agent's read: the list's rows, reminders as stored (never refreshed) */ forAgent?: boolean } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
+  private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean; /** plan 299: an agent's read: the list's rows, reminders as stored (never refreshed) */ forAgent?: boolean; /** plan 326: a space's accounts (absent: every account) */ scope?: AccountScope } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
     const { store } = this.b;
+    const scope = o.scope ?? ALL;
     const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await store.followups.active()).filter((r) => r.kind === "promise") : []] as const;
     const version = this.links.version;
     let [dated, promises] = await read();
@@ -663,18 +695,21 @@ export class TodayService {
     // plan 299 (Codex code review #4): an agent's read never starts the follow-ups' look (it closes, makes due, announces)
     const away = promises.length ? await (o.forAgent ? this.b.followups.awayNow(promises.map((p) => p.threadId)) : this.b.followups.awayAmong(promises.map((p) => p.threadId))) : new Set<number>();
     // plan 249: what the user's words brought joins after the links are reconciled (it's never linked, answered or merged)
-    const placing = settings.dated?.enabled ? await this.withWanted(dated) : dated;
-    const needing = await this.needs(dated, await this.aiMade(promises));
-    const items = o.forPeople ? placeItems(placing, needing, now, { away, keepDeferred: true }) : this.placed(placing, needing, now, o.count === true, away);
+    // plan 326: a space's items only, cut before they're placed: a merged row's lead, its other promises and what it
+    // answers are all the space's (the links themselves were reconciled over every account's, above)
+    const placing = await this.datedWithin(settings.dated?.enabled ? await this.withWanted(dated) : dated, scope);
+    const needing = await this.needs(dated, await this.within(await this.aiMade(promises), (p) => p.threadId, scope));
+    const items = o.forPeople ? placeItems(placing, needing, now, { away, keepDeferred: true }) : this.placed(placing, needing, now, o.count === true, away, scopeKeyOf(scope));
     const endOfDay = new Date(now);
     endOfDay.setHours(23, 59, 59, 999);
     // plan 210 (iteration 4, revision 8): your reminders due today are Today's to do, drawn and counted alike; the count reads
     // them as stored (a few, at most `REMINDERS_MAX`), the list as the reminders' own look has them (answered ones ended)
     const due = (o.forPeople ? [] : o.count || o.forAgent ? await store.reminders.list() : (await this.b.reminders.refresh()).reminders).filter((r) => r.dueAt <= endOfDay.getTime()).map((r) => ({ threadId: r.threadId, dueAt: r.dueAt }));
     // plan 211: your reminders and what's waiting on you are local: they follow the account's What matters switch alone
-    const reminders = await this.local(due, (r) => r.threadId);
+    const reminders = await this.within(await this.local(due, (r) => r.threadId), (r) => r.threadId, scope);
     const ids = [...placedThreads(items), ...reminders.map((r) => r.threadId)];
-    const page = await this.local(await store.today.waitingPage({ now, after: null, limit: NEEDS_WALK }), (w) => w.id);
+    // plan 326: a space's walk is bounded within its accounts (another account's waiting never fills it)
+    const page = await this.local(await store.today.waitingPage({ now, after: null, limit: NEEDS_WALK, ...scopeParamsOf(scope) }), (w) => w.id);
     // plan 215: each row's waiting message, its record's revision and Later's moment (the list's); the count reads only the
     // deferrals still ahead and (plan 216) the Removes, which keep a row out of Waiting on you, and nothing while there's none
     const acts = await store.today.waiting.rows(page.map((w) => ({ threadId: w.id, since: w.waitingSince })), now, { messages: !o.count });
@@ -833,16 +868,17 @@ export class TodayService {
    * are the same (the cached dated rows, the promises as read), the count reuses it: the count runs on every mailbox change.
    * The list places afresh (it's read when something changed, and finding the next moment would cost it as much again).
    */
-  private placed(dated: readonly DatedRow[], promises: readonly NeedingPromise[], now: number, count: boolean, away: ReadonlySet<number>): PlacedItem[] {
+  private placed(dated: readonly DatedRow[], promises: readonly NeedingPromise[], now: number, count: boolean, away: ReadonlySet<number>, scope: string): PlacedItem[] {
     if (!count) return placeItems(dated, promises, now, { away });
     const key = promises.map((r) => `${r.id}.${r.revision}.${r.state}.${r.dueAt}.${r.deferredUntil ?? ""}.${r.sameAs ?? ""}.${r.answers ?? ""}.${r.needed ?? ""}${away.has(r.threadId) ? ".away" : ""}`).join();
-    const was = this.placing;
+    const was = this.placings.get(scope);
     if (was && was.dated === dated && was.promises === key && now >= was.at && now < was.until) return was.items;
     const midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
     const until = Math.min(nextTodayChange(dated, promises, now) ?? Infinity, midnight.getTime());
     const items = placeItems(dated, promises, now, { count, away });
-    this.placing = { dated, promises: key, at: now, until, items };
+    if (this.placings.size >= SCOPES_KEPT && !this.placings.has(scope)) this.placings.delete(this.placings.keys().next().value!);
+    this.placings.set(scope, { dated, promises: key, at: now, until, items });
     return items;
   }
 
@@ -883,8 +919,8 @@ export class TodayService {
   }
 
   /** Plan 210 (iteration 2): the header's, the sidebar's and the notice's numbers, as the list has them. */
-  private async counts(now: number, settings: AppSettings): Promise<TodayCounts> {
-    return (await this.project(now, settings, { count: true })).counts;
+  private async counts(now: number, settings: AppSettings, scope: AccountScope = ALL): Promise<TodayCounts> {
+    return (await this.project(now, settings, { count: true, scope })).counts;
   }
 
   /**
@@ -919,7 +955,7 @@ export class TodayService {
    * its depth; else a page). Iteration 2: a line per closed item, whatever else its conversation has open; a row the
    * feed holds in the open part (`held`, by its id) has none.
    */
-  async history(o: { after: HistoryKey | null; through?: HistoryKey | null; limit?: number; held: readonly FeedRowId[] }): Promise<TodayHistoryPage> {
+  async history(o: { after: HistoryKey | null; through?: HistoryKey | null; limit?: number; held: readonly FeedRowId[]; /** plan 326 */ scope?: AccountScope }): Promise<TodayHistoryPage> {
     const { store } = this.b;
     const now = this.b.now();
     const settings = await readSettings(store);
@@ -928,7 +964,7 @@ export class TodayService {
     // plan 211: every history line is an item the AI made: an account with AI or What matters off has none; plan 215, but a
     // waiting conversation's Done, What matters' own, which follows its switch alone (as its row did)
     const { gate } = this.b;
-    return historyPage(store, { now, after: o.after, through: o.through ?? null, limit: o.limit ?? HISTORY_PAGE, held: new Set(o.held), dated: settings.dated?.enabled === true, promises: settings.followups?.enabled === true, waiting: true, changed: await this.keptChanged(await this.changedItems(settings)), shows: (accountId) => gate.reads(accountId), showsWaiting: (accountId) => gate.feed(accountId), yieldTurn: () => this.b.yieldTurn(), sliceMs: this.b.options.sliceBudgetMs, ...((await this.b.words.rules()).some((r) => r.effect !== "show") && { keep: (source, rows) => this.historyKept(source, rows) }) });
+    return historyPage(store, { now, after: o.after, through: o.through ?? null, limit: o.limit ?? HISTORY_PAGE, held: new Set(o.held), dated: settings.dated?.enabled === true, promises: settings.followups?.enabled === true, waiting: true, changed: await this.keptChanged(await this.changedItems(settings)), shows: (accountId) => gate.reads(accountId), showsWaiting: (accountId) => gate.feed(accountId), ...(o.scope && o.scope.kind !== "all" && { within: (accountId: number) => inAccountScope(o.scope!, accountId) }), yieldTurn: () => this.b.yieldTurn(), sliceMs: this.b.options.sliceBudgetMs, ...((await this.b.words.rules()).some((r) => r.effect !== "show") && { keep: (source, rows) => this.historyKept(source, rows) }) });
   }
 
   /**
@@ -936,14 +972,15 @@ export class TodayService {
    * day of its own and Coming up), with the header's numbers; the history after it when asked (the feed). `held`: the rows
    * the feed keeps in place while they're open or checked (it keeps their last words itself), never a history line.
    */
-  async list(held: readonly FeedRowId[], ask: { history?: { through: HistoryKey | null } } = {}): Promise<TodayList> {
+  async list(held: readonly FeedRowId[], ask: { history?: { through: HistoryKey | null }; /** plan 326: a space's */ scope?: AccountScope } = {}): Promise<TodayList> {
+    const scope = ask.scope ?? ALL;
     const { store } = this.b;
     const now = this.b.now();
     const settings = await readSettings(store);
     const none = { missed: 0, today: 0, waiting: 0, overdue: 0 };
     if (!(await this.available(settings))) return { sections: [], digest: null, now, counts: none };
     // Trash and Spam hide a row, and it comes back with its thread (the projection read it from these summaries)
-    const { rows: shown, counts, threads, hidden } = await this.project(now, settings);
+    const { rows: shown, counts, threads, hidden } = await this.project(now, settings, { scope });
     // a waiting row's line is its current summary, read together, for the first rows only
     const lined = shown.filter((r) => r.waiting).slice(0, SUMMARY_LINES_MAX).map((r) => r.threadId);
     const lines = new Map(await Promise.all(lined.map(async (id) => [id, await this.summaryLine(id)] as const)));
@@ -965,12 +1002,12 @@ export class TodayService {
         sections.push(section);
       }
     }
-    const history = ask.history && showsFinished(settings.today) ? await this.history({ after: null, through: ask.history.through, held }) : undefined;
+    const history = ask.history && showsFinished(settings.today) ? await this.history({ after: null, through: ask.history.through, held, scope }) : undefined;
     // plan 249 (the Codex review's revision 5): held rows the user's words now hide, so the feed lets them go
     // and a held row the words brought that isn't shown any more (its last show rule went: it's never projected to be hidden)
     const shownIds = new Set(shown.map((r) => r.id));
     const gone = held.filter((id) => hidden?.has(id) || (id.startsWith("dated:-") && !shownIds.has(id)));
-    return { sections, digest: await this.digestRow(), now, counts, ...(history ? { history } : {}), ...(gone.length ? { hidden: gone } : {}) };
+    return { sections, digest: await this.digestRow(scope), now, counts, ...(history ? { history } : {}), ...(gone.length ? { hidden: gone } : {}) };
   }
 
   /**
@@ -1033,7 +1070,8 @@ export class TodayService {
   }
 
   /** What the row and the page show. Without the digest: what's automated, kept fresh behind the list, which never waits for it. */
-  async digestRow(): Promise<DigestRow | null> {
+  /** `scope` (plan 326): the digest is built as ever, once a day for every account; a space's shows only its conversations */
+  async digestRow(scope: AccountScope = ALL): Promise<DigestRow | null> {
     const { store } = this.b;
     const s = await this.setting();
     if (!s.available) return null;
@@ -1047,7 +1085,7 @@ export class TodayService {
     if (!s.digest) {
       if (!this.automated || this.b.now() - this.automated.at > AUTOMATED_FRESH_MS) this.refreshAutomated();
       // plan 211: filtered at read too (a list scanned before a switch moved shows none of that account for a moment)
-      const items = await this.local(await allowed(this.automated?.candidates.items ?? []), (i) => i.threadId);
+      const items = await this.within(await this.local(await allowed(this.automated?.candidates.items ?? []), (i) => i.threadId), (i) => i.threadId, scope);
       if (!items.length) return null;
       // plan 312: a list scanned before its last one left the Inbox (it's fresh for a while) has nothing left to review either:
       // no row ("0 automated messages" stayed until the next scan) and clear skies on the page (plan 286)
@@ -1062,7 +1100,7 @@ export class TodayService {
     const here = new Set(await store.today.messagesHere(shown.items.map((i) => i.messageId)));
     const kept = shown.items.filter((i) => here.has(i.messageId));
     if (kept.length !== shown.items.length) void this.purgeGone().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
-    const items = await this.aiMade(await allowed(await this.withSenders(kept)));
+    const items = await this.within(await this.aiMade(await allowed(await this.withSenders(kept))), (i) => i.threadId, scope);
     const paused = row?.state === "pending" && row.errorKind !== null && this.paused;
     return { day: row?.state === "pending" ? day : shown.day, state: paused ? "failed" : (row?.state ?? shown.state), items: newestFirst(items), automated: false, ...(await this.states(items)), errorKind: paused ? row!.errorKind : shown.errorKind, model: shown.model, provider: shown.provider };
   }
@@ -1134,11 +1172,13 @@ export class TodayService {
    * The sidebar's number (plan 210, iteration 2, the owner): Missed and Today's, the rows `todayCounted` counts under them,
    * from the list's own projection (a row per item: two of one conversation count twice). Null during plan 17's backfill.
    */
-  async withCount(counts: Counts): Promise<Counts> {
+  async withCount(counts: Counts, accounts?: readonly number[]): Promise<Counts> {
     const s = await this.setting().catch(() => null);
     if (!s?.available || !s.show) return counts;
     if (counts.inboxWaiting === null || counts.inboxWaiting === undefined) return { ...counts, today: null };
-    return { ...counts, today: todayBadge(await this.counts(this.b.now(), await readSettings(this.b.store))) };
+    // plan 326: a space's number is its own projection's, as its header's is (never a share of every account's)
+    const scope = accounts === undefined ? ALL : accountScope({ accounts });
+    return { ...counts, today: todayBadge(await this.counts(this.b.now(), await readSettings(this.b.store), scope)) };
   }
 
   // ─── plan 210 (iteration 2): an act on a row is on every item it is ──────

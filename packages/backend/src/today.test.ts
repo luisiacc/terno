@@ -1080,3 +1080,44 @@ describe("plan 324: Earlier starts closed", () => {
     expect((await client.call("today.list", { held: [], history: { through: null } })).history).toBeUndefined();
   });
 });
+
+describe("a space (plan 326)", () => {
+  const space = async (t: Awaited<ReturnType<typeof setup>>) => (await t.backend.store.accounts.create({ kind: "gmail", email: "work@terno.test", displayName: "Work", color: "brown", now: 0 })).account.id;
+
+  it("What matters in a space: its rows, its header's numbers and the sidebar's, built from its mail; every account's stays whole", async () => {
+    const t = await setup();
+    const work = await space(t);
+    const mine = [await t.put(), await t.put()];
+    const theirs = await t.put({ accountId: work, to: [{ name: "Me", email: "work@terno.test" }] });
+    const ids = async (accounts?: number[]) => (await t.client.call("today.list", { held: [], ...(accounts && { accounts }) })).sections.flatMap((s) => s.items.map((i) => i.thread.id));
+    expect(new Set(await ids())).toEqual(new Set([...mine, theirs]));
+    expect(await ids([work])).toEqual([theirs]);
+    expect(new Set(await ids([t.account.id]))).toEqual(new Set(mine));
+    expect(await ids([])).toEqual([]);
+    const list = await t.client.call("today.list", { held: [], accounts: [work] });
+    expect(list.counts.waiting + list.counts.today + list.counts.missed).toBe(1);
+    expect((await t.client.call("counts.get", { accounts: [work] })).today).toBe(1);
+    expect((await t.client.call("counts.get", { accounts: [t.account.id] })).today).toBe(2);
+    // the Dock's and every account's: whole, asked in between (the counts' caches are each scope's)
+    expect((await t.client.call("counts.get", {})).today).toBe(3);
+    expect((await t.client.call("counts.get", { accounts: [work] })).today).toBe(1);
+  });
+
+  it("the digest is built once for every account and shows a space its own conversations", async () => {
+    const t = await setup();
+    const work = await space(t);
+    const home = await t.letter("Home News");
+    const office = await t.letter("Office News", { accountId: work, to: [{ name: "Me", email: "work@terno.test" }] });
+    await t.client.call("settings.update", { today: { digest: true, prepareAt: "08:00" } });
+    await vi.waitFor(async () => expect((await t.backend.store.today.digest.get(todayKey(NOW)))?.state).toBe("ready"));
+    const whole = (await t.client.call("today.digest", {}))!;
+    expect(new Set(whole.items.map((i) => i.threadId))).toEqual(new Set([home, office]));
+    const mine = (await t.client.call("today.digest", { accounts: [work] }))!;
+    expect(mine.items.map((i) => i.threadId)).toEqual([office]);
+    expect(mine.liveIds).toEqual([office]);
+    // one digest a day, whatever the spaces: no second request to the model
+    const asked = t.model.reqs.length;
+    await t.client.call("today.digest", { accounts: [t.account.id] });
+    expect(t.model.reqs.length).toBe(asked);
+  });
+});

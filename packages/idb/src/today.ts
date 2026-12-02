@@ -1,4 +1,4 @@
-import { addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { accountScope, inAccountScope, addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
 import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup } from "./followups";
@@ -23,8 +23,10 @@ export interface NeedsWalk {
 }
 
 /** The newest waiting threads, in the Waiting filter's own date order (revision 11). */
-export function needsWalk(c: Ctx, now: number): NeedsWalk {
+export function needsWalk(c: Ctx, now: number, accounts?: readonly number[]): NeedsWalk {
   const threads = T(c, "threads");
+  // plan 326: a space's, tested before the walk's bound (another account's waiting never fills it)
+  const scope = accounts === undefined ? null : accountScope({ accounts });
   const correspondents = T(c, "correspondents");
   const cutoff = waitingCutoff(now);
   const hidden = inboxHiddenTest(c);
@@ -43,7 +45,7 @@ export function needsWalk(c: Ctx, now: number): NeedsWalk {
   for (const id of c.filterOrders.waiting.current(threads)) {
     const t = threads.get(id)!;
     if (t.last_date < cutoff) break;
-    if (t.waiting_since < cutoff || t.in_inbox !== 1) continue;
+    if (t.waiting_since < cutoff || t.in_inbox !== 1 || (scope && !inAccountScope(scope, t.account_id as number))) continue;
     const from = waitingFrom(id, t);
     if (hidden?.(id) && !isShown(from)) continue;
     rows.push({ id, lastDate: t.last_date, waitingSince: t.waiting_since, from, subject: String(t.subject), hasSent: t.has_sent === 1 });

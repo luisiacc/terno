@@ -2029,16 +2029,16 @@ export class IdbMailStore implements MailStore {
    * Needs you (plan 204, the second panel round): a plain read, unless a waiting thread starts like an acknowledgment;
    * then its message's body is read ahead, in a unit no command enters between reading it and deciding.
    */
-  private async needs<V>(now: number, work: (walk: NeedsWalk) => V): Promise<V> {
+  private async needs<V>(now: number, work: (walk: NeedsWalk) => V, accounts?: readonly number[]): Promise<V> {
     const quick = await this.read(() => {
-      const walk = needsWalk(this.c, now);
+      const walk = needsWalk(this.c, now, accounts);
       return walk.acks.size ? null : { value: work(walk) };
     });
     if (quick) return quick.value;
     return this.bodyCommand(async () => {
       await this.settled();
       return this.exclusive(async () => {
-        const walk = needsWalk(this.c, now);
+        const walk = needsWalk(this.c, now, accounts);
         await this.readBodies(walk.acks.values());
         return work(walk);
       });
@@ -2052,7 +2052,7 @@ export class IdbMailStore implements MailStore {
       add: (s) => this.command(() => addShown(this.c, s)),
       remove: (key, id, mute) => this.command(() => removeShown(this.c, key, id, mute)),
     },
-    waitingPage: (o) => this.needs(o.now, (walk) => waitingPage(this.c, o, walk)),
+    waitingPage: (o) => this.needs(o.now, (walk) => waitingPage(this.c, o, walk), o.accounts),
     waitingAmong: (ids, now) => this.needs(now, (walk) => waitingAmong(this.c, ids, walk)),
     liveAmong: (ids) => this.read(() => liveAmong(this.c, ids)),
     // plan 210 (iteration 2): items and promises are early tables; a write is one command over both

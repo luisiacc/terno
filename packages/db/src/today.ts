@@ -1,29 +1,35 @@
-import { addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { accountScope, addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
 import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated, type DatedRaw } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup, type FollowupRaw } from "./followups";
 import { ownAddresses } from "./facts";
 import { shownKeys } from "./shown-senders";
-import { inboxHiding, shownSql } from "./queries";
+import { accountsSql, inboxHiding, shownSql } from "./queries";
 import type { Db } from "./sqlite";
 
 /** Plan 145 on SQLite (v54): see packages/store/src/today.ts. */
 
 /** The newest waiting threads in date order: threads_waiting is in it, threads_waiting_inbox isn't (revision 11). */
-function needsRows(db: Db, now: number): WaitingRow[] {
+function needsRows(db: Db, now: number, accounts?: readonly number[]): WaitingRow[] {
   const cutoff = waitingCutoff(now);
   const hiding = shownSql(inboxHiding(db));
+  // plan 326: a space's, tested in the walk's own index before its bound (another account's waiting never fills it)
+  const scope = accounts === undefined ? null : accountScope({ accounts });
+  // (a constant false leaves the pinned index no plan: an empty space waits on nothing)
+  if (scope?.kind === "none") return [];
+  const within = scope ? accountsSql("threads", scope) : null;
   // plan 240: a sender said to be always shown outranks the Inbox's hiding (a Gmail tab kept apart, a hidden category)
   const shown = shownKeys(db);
   // (by the waiting message's sender, never the thread's last: a synced draft of yours on top is the last, Codex code review)
   const hidden = hiding.where && shown.size ? ` AND ((1${hiding.where}) OR EXISTS (SELECT 1 FROM messages m INDEXED BY messages_thread WHERE m.thread_id = threads.id AND m.date = threads.waiting_since AND m.is_draft = 0 AND m.is_sent = 0 AND terno_address_key(m.from_email) IN (SELECT key FROM shown_senders)))` : hiding.where;
   const rows = db.all<{ id: number; last_date: number; last_from_email: string; subject: string; has_sent: number; snippet: string | null; waiting_since: number }>(
     `SELECT id, last_date, last_from_email, subject, has_sent, snippet, waiting_since FROM threads INDEXED BY threads_waiting
-     WHERE waiting_since IS NOT NULL AND last_date >= ? AND waiting_since >= ? AND in_inbox = 1${hidden}
+     WHERE waiting_since IS NOT NULL AND last_date >= ? AND waiting_since >= ? AND in_inbox = 1${hidden}${within ? ` AND ${within.where}` : ""}
      ORDER BY last_date DESC, id DESC LIMIT ?`,
     cutoff,
     cutoff,
     ...hiding.params,
+    ...(within?.params ?? []),
     NEEDS_WALK,
   );
   const snippets = new Map(rows.map((r) => [r.id, r.snippet]));
@@ -151,9 +157,9 @@ function stillWaitingAmong(db: Db, threads: readonly { id: number; snippet: stri
   return still;
 }
 
-export function waitingPage(db: Db, o: { now: number; after: { lastDate: number; id: number } | null; limit: number }): { id: number; lastDate: number; hasSent: boolean; waitingSince: number }[] {
+export function waitingPage(db: Db, o: { now: number; after: { lastDate: number; id: number } | null; limit: number; accounts?: readonly number[] }): { id: number; lastDate: number; hasSent: boolean; waitingSince: number }[] {
   const { after } = o;
-  return needsRows(db, o.now)
+  return needsRows(db, o.now, o.accounts)
     .filter((r) => !after || r.lastDate < after.lastDate || (r.lastDate === after.lastDate && r.id < after.id))
     .slice(0, o.limit)
     .map((r) => ({ id: r.id, lastDate: r.lastDate, hasSent: r.hasSent, waitingSince: r.waitingSince }));

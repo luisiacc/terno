@@ -31,7 +31,8 @@ function fakeStore(datedRows: Closed[], promiseRows: Closed[] = [], spam: Readon
     dated: { closedPage: page(dated), trusted: async () => new Set<string>(), ofThread: async (id: number) => dated.filter((r) => r.threadId === id && r.state === "open") },
     followups: { closedPage: page(promises) },
     today: { members },
-    threads: { summaries: async (ids: readonly number[]) => ids.map((id) => ({ id, inSpam: spam.has(id), inTrash: false }) as ThreadSummary) },
+    // (plan 326: odd threads are account 1's, even ones account 2's)
+    threads: { summaries: async (ids: readonly number[]) => ids.map((id) => ({ id, accountId: id % 2 ? 1 : 2, inSpam: spam.has(id), inTrash: false }) as ThreadSummary) },
   } as unknown as MailStore;
   return { store, reads };
 }
@@ -227,5 +228,17 @@ describe("plan 215: a waiting conversation's Done, Earlier's fifth source", () =
     const page = await historyPage(store, ask({ waiting: true, held: new Set(["waiting:22"]), showsWaiting: (a) => a === 1 }));
     expect(page.items.map((i) => i.id)).toEqual(["waiting-done:20"]);
     expect((await historyPage(store, ask({}))).items).toEqual([]);
+  });
+});
+
+describe("a space (plan 326)", () => {
+  it("only the space's lines, and an open member outside it keeps nothing away", async () => {
+    const { store } = fakeStore([...bills(4), { id: 5, threadId: 5, closedAt: NOW - 5 * MIN }, { id: 6, threadId: 6, closedAt: null, state: "open", sameAs: "dated:5" }]);
+    const lines = async (o: Partial<HistoryAsk> = {}) => (await historyPage(store, ask(o))).items.map((i) => i.thread.id);
+    // every account: item 5's twin is still open in thread 6, so 5 has no line yet
+    expect(await lines()).toEqual([1, 2, 3, 4]);
+    // account 1's space: odd threads only; the open twin is account 2's, outside it
+    expect(await lines({ within: (a) => a === 1 })).toEqual([1, 3, 5]);
+    expect(await lines({ within: (a) => a === 2 })).toEqual([2, 4]);
   });
 });

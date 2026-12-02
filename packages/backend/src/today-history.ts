@@ -48,6 +48,11 @@ export interface HistoryAsk {
   keep?: <R extends DatedRow | FollowupRow>(source: "dated" | "promise", rows: R[]) => Promise<R[]>;
   /** plan 215: an account whose waiting Done lines show (What matters on, as its waiting rows); absent: every account's */
   showsWaiting?: (accountId: number) => boolean;
+  /**
+   * Plan 326: a space's accounts (absent: every account's). Whatever is outside it neither shows nor decides anything here:
+   * an open member there doesn't keep a group's line away, a request there doesn't take a promise's line
+   */
+  within?: (accountId: number) => boolean;
   /** Codex code review: a walk past many left-out rows gives the event loop back between reads, within the slice's budget */
   yieldTurn: () => Promise<void>;
   sliceMs: number;
@@ -94,8 +99,10 @@ function changedLines(o: Pick<HistoryAsk, "changed" | "after">, since: number): 
 
 export async function historyPage(store: MailStore, o: HistoryAsk): Promise<TodayHistoryPage> {
   const since = o.now - DATED_CLOSED_KEEP_MS;
+  // plan 326: inside the space (a conversation gone counts as outside it)
+  const inside = (t: ThreadSummary | null | undefined): boolean => !o.within || (!!t && o.within(t.accountId));
   // plan 211: a conversation whose line may show: here, in neither Spam nor Trash, of an account that's in
-  const visible = (t: ThreadSummary | null | undefined): t is ThreadSummary => !!t && !t.inSpam && !t.inTrash && (!o.shows || o.shows(t.accountId));
+  const visible = (t: ThreadSummary | null | undefined): t is ThreadSummary => !!t && !t.inSpam && !t.inTrash && (!o.shows || o.shows(t.accountId)) && inside(t);
   // an item from an untrusted sender isn't shown (as in the open part, Codex's second pass of plan 204)
   const trusted = (rows: DatedRow[]) => withoutUntrusted(rows, (keys) => store.dated.trusted(keys));
   // each table strictly after the key, translated: at the key's moment a dated item comes before a promise
@@ -106,7 +113,7 @@ export async function historyPage(store: MailStore, o: HistoryAsk): Promise<Toda
   const promises: Source<Row> = { src: 1, after: start(1), buf: [], done: !o.promises, read: async (after) => (await store.followups.closedPage({ since, after, limit: READ_BATCH })).map((r) => ({ ...r, src: 1 as const })) };
   const waiting: Source<WaitingLine> = { src: 4, after: start(4), buf: [], done: o.waiting !== true, read: async (after) => (await store.today.waiting.donePage({ since, after, limit: READ_BATCH })).map((r) => ({ ...r, src: 4 as const, id: r.messageId, closedAt: r.at })) };
   // plan 215: a waiting Done's line shows while its conversation does (What matters' own switch) and doesn't wait again
-  const waitingVisible = (t: ThreadSummary | null | undefined): t is ThreadSummary => !!t && !t.inSpam && !t.inTrash && t.waitingSince == null && (!o.showsWaiting || o.showsWaiting(t.accountId));
+  const waitingVisible = (t: ThreadSummary | null | undefined): t is ThreadSummary => !!t && !t.inSpam && !t.inTrash && t.waitingSince == null && (!o.showsWaiting || o.showsWaiting(t.accountId)) && inside(t);
   // what each read brought: its thread (Spam, Trash, gone), and each item's members: a merged item is a line once, at its
   // newest closing, and only when none of it is open (lone items, most, are their own and only member)
   const threads = new Map<number, ThreadSummary | null>();
@@ -135,8 +142,8 @@ export async function historyPage(store: MailStore, o: HistoryAsk): Promise<Toda
     for (const id of asked) {
       const r = members.dated.find((d) => d.id === id);
       const key = refKey({ source: "dated", id });
-      const alone = !!r && r.sameAs == null && ![...members.dated, ...members.promises].some((m) => m.sameAs === key && open(m));
-      requests.set(id, r && o.dated && trustedIds.has(id) && alone && r.closedAt != null && r.closedAt >= since && !o.held.has(key) ? r : null);
+      const alone = !!r && r.sameAs == null && ![...members.dated, ...members.promises].some((m) => m.sameAs === key && open(m) && inside(threads.get(m.threadId)));
+      requests.set(id, r && o.dated && trustedIds.has(id) && alone && inside(threads.get(r.threadId)) && r.closedAt != null && r.closedAt >= since && !o.held.has(key) ? r : null);
     }
     const shows = (m: Row) => visible(threads.get(m.threadId)) && (m.src === 1 || trustedIds.has(m.id));
     for (const k of keys) groups.set(k, { open: false, newest: null });
@@ -144,7 +151,10 @@ export async function historyPage(store: MailStore, o: HistoryAsk): Promise<Toda
     for (const m of all) {
       const g = groups.get(keyOf(m));
       if (!g) continue;
-      if (open(m)) g.open = true;
+      // (an open member outside the space keeps nothing away here: plan 326)
+      if (open(m)) {
+        if (inside(threads.get(m.threadId))) g.open = true;
+      }
       else if (m.closedAt !== null && m.closedAt >= since && shows(m) && (!g.newest || historyOrder(closingOf(m), g.newest) < 0)) g.newest = closingOf(m);
     }
   };
