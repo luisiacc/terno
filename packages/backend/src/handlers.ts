@@ -1,7 +1,7 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
-import { accountScope, inAccountScope, SPACES_MAX, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -1647,6 +1647,7 @@ export function createHandlers(b: Backend): Handlers {
       const r = await b.writeSpaces(() => editStoredSpaces(store, { edit, live, newId: () => b.platform.uuid() }));
       if (r && "error" in r) {
         if (r.error === "notFound") throw new RpcError("NOT_FOUND", L("space.errors.gone"));
+        if (r.error === "full") throw new RpcError("BAD_REQUEST", L("space.errors.full", { max: SPACE_ACCOUNTS_MAX }));
         throw new RpcError("BAD_REQUEST", r.error === "tooMany" ? L("space.errors.tooMany", { max: SPACES_MAX }) : L(r.error === "nameTaken" ? "space.errors.nameTaken" : "space.errors.nameEmpty"));
       }
       return { snapshot: r!.snapshot, space: r!.space, index: r!.index };

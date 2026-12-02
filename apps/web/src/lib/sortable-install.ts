@@ -147,7 +147,8 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
   const start = (p: Extract<Phase, { kind: "pressed" }>, y: number, x: number) => {
     const els = items();
     const from = els.indexOf(p.el);
-    if (from < 0 || els.length < 2) return void (state.phase = { kind: "idle" });
+    // (a lone item has nowhere to go in its group, but may still go outside it: plan 326)
+    if (from < 0 || (els.length < 2 && !o.outside)) return void (state.phase = { kind: "idle" });
     window.clearTimeout(state.done);
     // a row still settling from the last drag is a row again (Codex code review #1: it kept its lift)
     for (const el of els) {

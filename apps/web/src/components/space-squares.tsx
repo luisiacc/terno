@@ -37,7 +37,8 @@ const SQUARE = cn(
 const DROP = cn(
   "in-data-dragging-out:not-aria-pressed:border-dashed in-data-dragging-out:not-aria-pressed:border-primary/60",
   "data-[drop-state=over]:scale-110 data-[drop-state=over]:border-solid data-[drop-state=over]:border-primary data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground",
-  "data-[drop-state=already]:border-border data-[drop-state=already]:opacity-60",
+  // (where it already is: no ring, its label at full strength)
+  "data-[drop-state=already]:border-dashed data-[drop-state=already]:border-border",
 );
 
 type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement; pointer: number };

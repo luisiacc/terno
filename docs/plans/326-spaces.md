@@ -214,6 +214,10 @@ Left: 3, a backend restarted after the clock moved back starts below a window's 
 
 Six findings. Fixed (`spaces.spec.ts` holds each a browser can): the row scrolls within its room on a narrow sidebar instead of spilling; a press let go off its square switches nothing (the pointer is held only once it's a drag); a list changed under a drag ends it with nothing left moved, and a drop moves to the square that was there by id; ⌥← ⌥→ read the order at the press (two quick presses are two places) and the keyboard follows the square only if it was on it; ← → go along the toolbar, its menus are named by their space, and Delete hands the keyboard to every account's square; the mark field says when more than two characters were typed rather than cutting them silently, with room for two emoji of several code points. Left: at a zoom under 100 % the title bar's room for the window's controls shrinks with the page (a packaged check at reduced zoom is owed).
 
+### Round 4 (the account drag)
+
+Five findings, all fixed with a test: its Undo takes back only what the move changed, account by account (another window's edit meanwhile stays; `spaces.test.ts`); a full space (32 accounts) takes no more and nothing leaves the source (`full`, said in words; `core/spaces.test.ts`); another space under a drag ends the drag, even with the same accounts in the same order; a space's only account can be dragged out (the window then goes to every account); the space where it already is stays at full contrast, a dashed edge instead of a dimmed label (`spaces.spec.ts`).
+
 ## Tests run
 
 - Unit and conformance: `core/spaces`, the store conformance in both engines (spaces, Put away, To sort), backend `scope`, `pins`, `followups`, `spaces`, `today` (space rows, numbers, digest), `today-history` (space grouping), `put-away`; web `lib/spaces`, `state/*`, settings, People. `today-schedule.test.ts` (2) and `categorize.test.ts` (4) fail on main the same way.

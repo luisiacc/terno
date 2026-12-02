@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountScope, cleanMark, editSpaces, spaceMark, inAccountScope, sameSpaceName, scopeParams, SPACES_MAX, spacesOffered, withoutAccount, type Space } from "./spaces";
+import { accountScope, cleanMark, editSpaces, SPACE_ACCOUNTS_MAX, spaceMark, inAccountScope, sameSpaceName, scopeParams, SPACES_MAX, spacesOffered, withoutAccount, type Space } from "./spaces";
 
 describe("accountScope (plan 326)", () => {
   it("is every account with neither, one with accountId alone", () => {
@@ -134,5 +134,9 @@ describe("an account dragged onto a space (plan 326)", () => {
     if ("error" in added) throw new Error(added.error);
     expect(added.spaces.map((s) => s.accounts)).toEqual([[1, 2], [3, 1]]);
     expect(editSpaces(list, { kind: "moveAccount", accountId: 1, from: "gone", to: "h" }, live, () => "x")).toEqual({ error: "notFound" });
+    // Codex review: a full space takes no more, and nothing leaves the space it came from
+    const many = Array.from({ length: SPACE_ACCOUNTS_MAX }, (_, i) => 100 + i);
+    const full: Space[] = [{ id: "w", name: "Work", accounts: [1] }, { id: "h", name: "Home", accounts: many }];
+    expect(editSpaces(full, { kind: "moveAccount", accountId: 1, from: "w", to: "h" }, new Set([1, ...many]), () => "x")).toEqual({ error: "full" });
   });
 });

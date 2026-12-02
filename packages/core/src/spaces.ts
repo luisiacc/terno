@@ -100,7 +100,7 @@ export type SpaceEdit =
   /** Undo of a delete: the space as it was, at its place */
   | { kind: "restore"; space: Space; index: number };
 
-export type SpaceEditError = "nameEmpty" | "nameTaken" | "tooMany" | "notFound";
+export type SpaceEditError = "nameEmpty" | "nameTaken" | "tooMany" | "notFound" | "full";
 
 /**
  * Plan 326: a change applied to the list. `live`: the accounts that exist now (others are dropped, a removed account's
@@ -119,6 +119,9 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
   if (edit.kind === "moveAccount") {
     const to = list.findIndex((s) => s.id === edit.to);
     if (to < 0 || (edit.from !== null && !list.some((s) => s.id === edit.from))) return { error: "notFound" };
+    // a space with all the accounts it may hold takes no more: nothing moves (never out of one and into none)
+    const into = list[to]!;
+    if (!into.accounts.includes(edit.accountId) && into.accounts.length >= SPACE_ACCOUNTS_MAX) return { error: "full" };
     const spaces = list.map((s, i) => {
       if (i === to) return { ...s, accounts: members([...s.accounts, edit.accountId]) };
       return s.id === edit.from ? { ...s, accounts: s.accounts.filter((id) => id !== edit.accountId) } : s;

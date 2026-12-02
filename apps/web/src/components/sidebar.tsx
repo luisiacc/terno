@@ -1450,7 +1450,9 @@ export function Sidebar() {
   const categoryOrder = categories.map((c) => c.id).join();
   const accountOrder = accounts.map((a) => a.id).join();
   useLayoutEffect(() => sortables.categories?.settle(), [categoryOrder]);
-  useLayoutEffect(() => sortables.accounts?.settle(), [accountOrder]);
+  // (plan 326: another space under a drag ends it too, even with the same accounts: the drop would read the new space)
+  const spaceNow = useApp((s) => s.spaceId);
+  useLayoutEffect(() => sortables.accounts?.settle(), [accountOrder, spaceNow]);
   const lastAccounts = useRef(accounts);
   useLayoutEffect(() => {
     const before = lastAccounts.current;

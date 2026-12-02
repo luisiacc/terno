@@ -173,6 +173,29 @@ test.describe("spaces", () => {
       await expect(pressed(page)).toHaveAccessibleName("Work");
       await page.getByRole("button", { name: "Undo" }).first().click();
       await expect.poll(async () => (await accountIds(page)).sort()).toEqual([a, b].sort());
+      // another space under a drag ends it: nothing moves
+      const ra = (await page.getByTestId(`nav-account-${a}`).boundingBox())!;
+      await page.mouse.move(ra.x + 30, ra.y + ra.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(ra.x + 30, ra.y + ra.height / 2 - 20, { steps: 4 });
+      await expect(page.locator("html")).toHaveAttribute("data-dragging-out", "");
+      await page.keyboard.press("Control+2");
+      await expect(page.locator("html")).not.toHaveAttribute("data-dragging-out");
+      await page.mouse.up();
+      await expect.poll(() => accountIds(page)).toEqual([c]);
+      // a space's only account can be dragged out too: Home's one into Work
+      const rc = (await page.getByTestId(`nav-account-${c}`).boundingBox())!;
+      const into = (await page.locator("[data-space-square]").first().boundingBox())!;
+      await page.mouse.move(rc.x + 30, rc.y + rc.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(rc.x + 30, rc.y + rc.height / 2 - 20, { steps: 4 });
+      await page.mouse.move(into.x + into.width / 2, into.y + into.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await expect(page.getByText(/moved to Work/).first()).toBeVisible();
+      // Home has none now: the window is every account's
+      await expect(pressed(page)).toHaveAccessibleName("All accounts");
+      await page.getByRole("button", { name: "Undo" }).first().click();
+      await expect.poll(async () => (await server.backend.store.settings.get<{ spaces?: { name: string; accounts: number[] }[] }>("app", {})).spaces?.find((x) => x.name === "Home")?.accounts).toEqual([c]);
       await page.keyboard.press("Control+0");
     });
 

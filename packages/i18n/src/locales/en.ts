@@ -536,6 +536,7 @@ const en = {
   "space.errors.nameTaken": "There's already a space with that name. Pick another one.",
   "space.errors.tooMany": "You can have up to {max} spaces. Delete one to make another.",
   "space.errors.gone": "That space was deleted, perhaps in another window.",
+  "space.errors.full": "That space already has the most accounts a space can hold ({max}). Take one out first.",
   "space.all": "All accounts",
   "space.switcher": "Space: {name}",
   "space.switcherHint": "Switch space",

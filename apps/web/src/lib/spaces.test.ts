@@ -204,3 +204,24 @@ it("Codex code review round 2 #2: installed, it reads the spaces at once (a chan
   await vi.waitFor(() => expect(getApp().spaces[0]!.name).toBe("Office"));
   off();
 });
+
+it("Codex review of the account drag #1: its Undo takes back only what the move changed (another window's edit stays)", async () => {
+  const { moveAccountToSpace } = await import("./spaces");
+  const { undoLast } = await import("~/lib/snack");
+  applySpaces({ spaces: [WORK, HOME], revision: 400 });
+  switchSpace("w");
+  const edits: unknown[] = [];
+  let rev = 401;
+  answers["spaces.edit"] = (p) => {
+    edits.push(p.edit);
+    return { snapshot: { spaces: getApp().spaces, revision: rev++ }, space: null, index: 0 };
+  };
+  await moveAccountToSpace(2, "h");
+  expect(edits).toEqual([{ kind: "moveAccount", accountId: 2, from: "w", to: "h" }]);
+  undoLast();
+  await vi.waitFor(() => expect(edits).toHaveLength(3));
+  expect(edits.slice(1)).toEqual([
+    { kind: "account", id: "h", accountId: 2, on: false },
+    { kind: "account", id: "w", accountId: 2, on: true },
+  ]);
+});

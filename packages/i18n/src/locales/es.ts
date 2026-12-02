@@ -528,6 +528,7 @@ const es = {
   "space.errors.nameTaken": "Ya hay un espacio con ese nombre. Elige otro.",
   "space.errors.tooMany": "Puedes tener hasta {max} espacios. Elimina uno para crear otro.",
   "space.errors.gone": "Ese espacio se eliminó, quizá en otra ventana.",
+  "space.errors.full": "Ese espacio ya tiene el máximo de cuentas que admite un espacio ({max}). Quita una primero.",
   "space.all": "Todas las cuentas",
   "space.switcher": "Espacio: {name}",
   "space.switcherHint": "Cambiar de espacio",

@@ -201,13 +201,14 @@ export async function moveAccountToSpace(accountId: number, spaceId: string): Pr
   if (!takesAccount(s, accountId, spaceId)) return;
   const to = s.spaces.find((x) => x.id === spaceId)!;
   const from = activeSpace(s);
-  const before = { to: [...to.accounts], from: from ? [...from.accounts] : null };
+  const hadIt = to.accounts.includes(accountId);
   const r = await editSpace({ kind: "moveAccount", accountId, from: from?.id ?? null, to: spaceId });
   if (!r) return;
   const account = s.accounts.find((a) => a.id === accountId)?.displayName ?? "";
+  // undone account by account: only what this move changed goes back (another window's edits meanwhile stay)
   const undo = registerUndo(async () => {
-    await editSpace({ kind: "accounts", id: to.id, accounts: before.to });
-    if (from && before.from) await editSpace({ kind: "accounts", id: from.id, accounts: before.from });
+    if (!hadIt) await editSpace({ kind: "account", id: to.id, accountId, on: false });
+    if (from) await editSpace({ kind: "account", id: from.id, accountId, on: true });
   });
   snack.success(t(from ? "space.accountMoved" : "space.accountAdded", { account, space: to.name }), { duration: 6000, action: undoAction(undo, t("common.undo")) });
 }
