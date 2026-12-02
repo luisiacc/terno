@@ -11,7 +11,7 @@ export interface Issue {
   message: string;
 }
 
-/** Real companies and products: never a sender, a brand or an organisation (the demo is fictional). */
+/** Real companies and products: never a sender, a brand or an organisation, except a brand in REAL_BRANDS as itself. */
 export const REAL_NAMES = [
   "google", "gmail", "youtube", "amazon", "apple", "icloud", "microsoft", "outlook", "hotmail", "uber", "lyft", "bolt", "cabify", "didi",
   "github", "gitlab", "linkedin", "netflix", "spotify", "airbnb", "booking.com", "expedia", "paypal", "stripe", "wise", "revolut", "monzo",
@@ -20,6 +20,7 @@ export const REAL_NAMES = [
   "deliveroo", "doordash", "instacart", "rappi", "mercadolibre", "mercado libre", "oxxo", "telcel", "vodafone", "tesco", "sainsbury", "ikea",
   "zara", "nike", "ryanair", "easyjet", "british airways", "aeromexico", "aeroméxico", "bbva", "santander", "hsbc", "barclays", "banorte",
   "banamex", "nubank", "morning brew", "xataka", "platzi", "trainline", "ocado", "starbucks", "costco", "walmart", "openai", "anthropic",
+  "strava",
 ];
 /** Webmail domains a person's address may use; anything else in a person's address must be an org's domain or invented. */
 export const WEBMAIL = ["gmail.com", "icloud.com", "outlook.com", "hotmail.com", "yahoo.com", "proton.me", "me.com", "hey.com"];
@@ -54,12 +55,110 @@ export function readsAs(text: string): "en" | "es" | null {
 
 /**
  * Every address outside webmail, and every link, is on the reserved `.example` suffix (RFC 2606): the demo reaches no
- * one's server, not even for a sender icon (the icon service skips names outside the public suffix list).
+ * one's server. The exception is REAL_BRANDS (plan 329): each such brand's own sender and plain links to its own host.
  */
 export const inertDomain = (domain: string) => WEBMAIL.includes(domain) || domain.endsWith(".example");
-const URL_HOST = /\bhttps?:\/\/([a-z0-9.-]+)/gi;
-export function foreignLinks(text: string): string[] {
-  return [...text.matchAll(URL_HOST)].map((m) => m[1]!.toLowerCase()).filter((h) => !h.endsWith(".example"));
+
+/**
+ * Plan 329: the app brands that appear as themselves, by brand id (revision 2): only that brand may use its name, its
+ * sender and its host. Routine notifications only: no bank, card, insurer, telecom, utility or carrier, and no security
+ * alert (1Password stays fictional, revision 5), whose mail from a real name would read as phishing.
+ */
+export interface RealBrand {
+  name: string;
+  domain: string;
+  sender: string;
+}
+export const REAL_BRANDS: Readonly<Record<string, RealBrand>> = {
+  coderiver: { name: "GitHub", domain: "github.com", sender: "notifications@github.com" },
+  cairn: { name: "Linear", domain: "linear.app", sender: "notifications@linear.app" },
+  vellum: { name: "Figma", domain: "figma.com", sender: "no-reply@figma.com" },
+  agendo: { name: "Calendly", domain: "calendly.com", sender: "notifications@calendly.com" },
+  kerbside: { name: "Uber", domain: "uber.com", sender: "noreply@uber.com" },
+  forkful: { name: "DoorDash", domain: "doordash.com", sender: "no-reply@doordash.com" },
+  "nightjar-stays": { name: "Airbnb", domain: "airbnb.com", sender: "automated@airbnb.com" },
+  "stride-log": { name: "Strava", domain: "strava.com", sender: "no-reply@strava.com" },
+  stripe: { name: "Stripe", domain: "stripe.com", sender: "notifications@stripe.com" },
+};
+/** The only pages a link to a real brand's host may open: generic ones, never an id, a token or an account action. */
+export const REAL_LINK_PATHS = ["/", "/settings", "/notifications", "/dashboard"];
+const REAL_BRAND_NAMES = Object.values(REAL_BRANDS).map((b) => b.name.toLowerCase());
+const realBrandOn = (host: string) => Object.entries(REAL_BRANDS).find(([, b]) => b.domain === host)?.[0];
+
+/**
+ * Plan 329 (revision 4): the domain of what the loader makes itself for a brand (Message-IDs, the unsubscribe
+ * address): a real brand's is a `.example` name, so no header points at its servers.
+ */
+export const transportDomain = (brand: { id: string; domain: string }) => (REAL_BRANDS[brand.id] ? `${brand.domain.split(".")[0]}.example` : brand.domain);
+
+/** A URL's parts as written: scheme, authority (credentials, host, port), path, and whatever follows (query, fragment). */
+const URL_PARTS = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(.*)$/i;
+/** What's wrong with a link to a real brand's host (revision 3), or null: https, that host exactly, a generic page, nothing more. */
+function realLinkProblem(raw: string, real: RealBrand): string | null {
+  const [, scheme = "", authority = "", path = "", rest = ""] = URL_PARTS.exec(raw) ?? [];
+  if (scheme.toLowerCase() !== "https") return `${raw}: a link to ${real.domain} is https`;
+  if (/[@:]/.test(authority) || rest) return `${raw}: no credentials, port, query or fragment on ${real.domain}`;
+  if (authority.toLowerCase() !== real.domain) return `${raw}: a link to ${real.name} is on ${real.domain} exactly`;
+  if (!REAL_LINK_PATHS.includes(path || "/")) return `${raw}: a link to ${real.domain} opens a generic page (${REAL_LINK_PATHS.join(", ")})`;
+  return null;
+}
+
+/** One link's problem in mail from `brand` (a brand id, or none for people and spam), or null. */
+function linkProblem(raw: string, host: string, brand: string | undefined): string | null {
+  if (host.endsWith(".example")) return null;
+  const real = brand ? REAL_BRANDS[brand] : undefined;
+  if (real && host === real.domain) return realLinkProblem(raw, real);
+  const owner = realBrandOn(host);
+  return owner ? `link to ${host}: only ${REAL_BRANDS[owner]!.name}'s own mail links there` : `link to ${host}: links go to .example hosts only`;
+}
+
+const TEXT_URL = /\bhttps?:\/\/([a-z0-9.-]+)[^\s<>"'\])]*/gi;
+/** Every link in plain text (a subject, a body, an HTML text node) that may not be there, as problems. */
+export function textLinkProblems(text: string, brand?: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(TEXT_URL)) {
+    // a sentence's full stop or comma isn't part of the link
+    const p = linkProblem(m[0].replace(/[.,;:!?]+$/, ""), m[1]!.toLowerCase(), brand);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+const RESOURCE_HOST = /(?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi;
+const TAG = /<([a-z][a-z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+/**
+ * Every link or resource in HTML that may not be there (revision 3): an anchor's `href` is a link (the policy above),
+ * and so is a URL in the text; anything else that names a host (src, srcset, a style's url(), any other attribute, a
+ * style or script block) loads by itself, so it is on `.example` only.
+ */
+export function htmlLinkProblems(html: string, brand?: string): string[] {
+  const out: string[] = [];
+  const resource = (where: string, value: string) => {
+    for (const m of value.matchAll(RESOURCE_HOST)) if (!m[1]!.toLowerCase().endsWith(".example")) out.push(`${where} loads ${m[1]!.toLowerCase()}: only .example hosts load`);
+  };
+  const blocks = /<(style|script)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  for (const m of html.matchAll(blocks)) resource(`a <${m[1]!.toLowerCase()}> block`, m[2]!);
+  const rest = html.replace(blocks, " ");
+  for (const t of rest.matchAll(TAG)) {
+    const tag = t[1]!.toLowerCase();
+    for (const a of t[2]!.matchAll(ATTR)) {
+      const name = a[1]!.toLowerCase();
+      const value = (a[2] ?? a[3] ?? a[4] ?? "").trim();
+      if (tag === "a" && name === "href" && /^https?:\/\//i.test(value)) {
+        const host = /^https?:\/\/([^/?#:]+)/i.exec(value)![1]!.toLowerCase();
+        const p = linkProblem(value, host, brand);
+        if (p) out.push(p);
+      } else resource(`${name} on <${tag}>`, value);
+    }
+  }
+  out.push(...textLinkProblems(rest.replace(TAG, " "), brand));
+  return out;
+}
+
+/** A message's links and resources, text and HTML, by the policy above. */
+export function linkProblems(text: string, html: string | null | undefined, brand?: string): string[] {
+  return [...textLinkProblems(text, brand), ...(html ? htmlLinkProblems(html, brand) : [])];
 }
 
 const WEEKDAYS_EN = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -107,9 +206,10 @@ export function zoneOffset(utc: number, zone: string): number | null {
 }
 const formatOffset = (min: number) => `${min < 0 ? "-" : "+"}${String(Math.floor(Math.abs(min) / 60)).padStart(2, "0")}:${String(Math.abs(min) % 60).padStart(2, "0")}`;
 
-const realName = (s: string) => {
+/** the first real company `s` names, other than those `allowed` (lower case) */
+const realName = (s: string, allowed: readonly string[] = []) => {
   const l = s.toLowerCase();
-  return REAL_NAMES.find((n) => new RegExp(`(^|[^a-z])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`).test(l));
+  return REAL_NAMES.filter((n) => !allowed.includes(n)).find((n) => new RegExp(`(^|[^a-z])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`).test(l));
 };
 
 function checkPerson(p: Person, where: string, world: World, out: Issue[]) {
@@ -140,6 +240,7 @@ export function validateWorld(world: World): Issue[] {
     if (a.kind !== "gmail" && a.kind !== "imap") err(where, `kind "${a.kind}"`);
     if (a.lang !== "en" && a.lang !== "es") err(where, `lang "${a.lang}"`);
     if (!EMAIL.test(a.email ?? "")) err(where, `address "${a.email}"`);
+    else if (!inertDomain(a.email.split("@")[1]!)) err(where, `address "${a.email}": the demo's own addresses are webmail or .example`);
     if (!a.displayName || !a.ownerName || !a.color) err(where, "needs displayName, ownerName and color");
     if (!Array.isArray(a.folders)) err(where, "folders");
   }
@@ -167,10 +268,20 @@ export function validateWorld(world: World): Issue[] {
   for (const b of world.brands) {
     if (brandIds.has(b.id)) err(`brands/${b.id}`, "duplicate id");
     brandIds.add(b.id);
-    const r = realName(b.name) ?? realName(b.domain.replace(/\.[a-z]+$/, "")) ?? realName(b.fromEmail.split("@")[1]!.replace(/\.[a-z]+$/, ""));
-    if (r) err(`brands/${b.id}`, `"${r}" is a real company`);
+    const real = REAL_BRANDS[b.id];
+    if (real) {
+      // plan 329: a listed brand is itself, exactly: its name, its host, its sender, and no other company's name
+      if (b.name !== real.name) err(`brands/${b.id}`, `is ${real.name}, not "${b.name}"`);
+      if (b.domain !== real.domain || b.fromEmail !== real.sender) err(`brands/${b.id}`, `${real.name} writes from ${real.sender} on ${real.domain}`);
+      const other = realName(b.fromName, [real.name.toLowerCase()]);
+      if (other) err(`brands/${b.id}`, `"${other}" is another real company`);
+      if (b.listId && !b.listId.endsWith(".example")) err(`brands/${b.id}`, `list id ${b.listId} is on .example`);
+    } else {
+      const r = realName(b.name) ?? realName(b.fromName) ?? realName(b.domain.replace(/\.[a-z]+$/, "")) ?? realName(b.fromEmail.split("@")[1]!.replace(/\.[a-z]+$/, ""));
+      if (r) err(`brands/${b.id}`, `"${r}" is a real company`);
+      if (!b.domain.endsWith(".example")) err(`brands/${b.id}`, `domain ${b.domain} doesn't end in .example`);
+    }
     if (!b.fromEmail.endsWith(`@${b.domain}`) && !b.fromEmail.endsWith(`.${b.domain}`)) err(`brands/${b.id}`, `sender ${b.fromEmail} isn't on ${b.domain}`);
-    if (!b.domain.endsWith(".example")) err(`brands/${b.id}`, `domain ${b.domain} doesn't end in .example`);
     for (const a of b.accounts) {
       const acc = world.accounts.find((x) => x.key === a);
       if (!acc) err(`brands/${b.id}`, `account "${a}" doesn't exist`);
@@ -216,9 +327,11 @@ function checkMessage(m: MessageRecord, i: number, t: ThreadRecord, known: Map<s
   if (lang === "en" && SPANISH_CHARS.test(text + (m.subject ?? ""))) err("Spanish letters on an English account (plan 289)");
   const reads = readsAs(text);
   if (lang && reads && reads !== lang) err(`reads as ${reads} on a ${lang} account`);
-  const r = realName(text);
+  // plan 329: the listed brands are part of his world (Calendly links, an Airbnb review); any other name is a warning
+  const r = realName(text, REAL_BRAND_NAMES);
   if (r) warn(`mentions "${r}", a real company`);
-  for (const host of foreignLinks(text)) err(`link to ${host}: links go to .example hosts only`);
+  // a person's mail links only to .example: no one writes as a listed brand
+  for (const p of textLinkProblems(text)) err(p);
   for (const w of wrongWeekdays(text, Date.parse(m.date))) err(`weekday and date disagree: ${w}`);
   for (const a of m.attachments ?? []) if (!a.filename || !a.mime || !(a.size > 0)) err("an attachment needs filename, mime, size");
 }
@@ -298,24 +411,24 @@ export function validateBulk(world: World, bulk: BulkSource[], spam: SpamSource[
     else if ((s.every === "weekly" || s.every === "fortnightly") && s.day !== undefined && !(s.day >= 0 && s.day <= 6)) err(where, `schedule.day ${s.day}`);
     else if (s.every === "monthly" && (s.nth ? !(s.nth[0] >= 1 && s.nth[0] <= 5 && s.nth[1] >= 0 && s.nth[1] <= 6) : s.day !== undefined && !(s.day >= 1 && s.day <= 31))) err(where, "schedule.day or nth");
     else if ((s.from && Number.isNaN(Date.parse(s.from))) || (s.to && Number.isNaN(Date.parse(s.to)))) err(where, "schedule.from or to");
-    const texts: [string, string][] = [];
+    // where, the subject and text, the HTML: links are checked as plain text in the first, as HTML in the second
+    const texts: [string, string, string][] = [];
     if (brand.kind === "newsletter") {
       const need = s?.every === "daily" || s?.every === "weekdays" ? 15 : s?.every === "weekly" || s?.every === "fortnightly" ? 6 : 3;
       if ((b.issues?.length ?? 0) < need) err(where, `${b.issues?.length ?? 0} issues, a ${s?.every} newsletter needs ${need}`);
-      b.issues?.forEach((x, i) => texts.push([`${where}/issue ${i + 1}`, `${x.subject}\n${x.text}\n${x.html ?? ""}`]));
+      b.issues?.forEach((x, i) => texts.push([`${where}/issue ${i + 1}`, `${x.subject}\n${x.text}`, x.html ?? ""]));
     } else if (!b.templates?.length) err(where, "no templates");
     b.templates?.forEach((t, i) => {
       const all = `${t.subject}\n${t.text}\n${t.html ?? ""}`;
-      texts.push([`${where}/template ${i + 1}`, all]);
+      texts.push([`${where}/template ${i + 1}`, `${t.subject}\n${t.text}`, t.html ?? ""]);
       for (const m of all.matchAll(/\{(\w+)\}/g)) if (!BUILTINS.has(m[1]!) && !t.slots?.[m[1]!]) err(`${where}/template ${i + 1}`, `{${m[1]}} has no slot`);
     });
-    for (const [w, text] of texts) {
-      for (const host of foreignLinks(text)) err(w, `link to ${host}: links go to .example hosts only`);
-      if (/<script/i.test(text)) err(w, "a script");
-      if (/\bsrc=["']https?:\/\/(?![a-z0-9.-]+\.example\b)/i.test(text)) err(w, "an image off .example");
+    for (const [w, text, html] of texts) {
+      for (const p of linkProblems(text, html, brand.id)) err(w, p);
+      if (/<script/i.test(html)) err(w, "a script");
       const lang = brand.lang;
-      if (lang === "en" && SPANISH_CHARS.test(text.replace(/<[^>]+>/g, ""))) err(w, "Spanish letters on an English account");
-      const lower = text.toLowerCase();
+      if (lang === "en" && SPANISH_CHARS.test(`${text}\n${html}`.replace(/<[^>]+>/g, ""))) err(w, "Spanish letters on an English account");
+      const lower = `${text}\n${html}`.toLowerCase();
       for (const tell of MODEL_TELLS) if (lower.includes(tell)) warn(w, `model tell: "${tell}"`);
     }
   }
@@ -325,7 +438,7 @@ export function validateBulk(world: World, bulk: BulkSource[], spam: SpamSource[
     if (!world.accounts.some((a) => a.key === s.account)) err(where, `account "${s.account}"`);
     const domain = s.fromEmail.split("@")[1] ?? "";
     if (!domain.endsWith(".example")) err(where, `sender ${s.fromEmail}: spam comes from .example domains`);
-    for (const host of foreignLinks(`${s.text}\n${s.html ?? ""}`)) err(where, `link to ${host}`);
+    for (const p of linkProblems(s.text, s.html)) err(where, p);
     if (!(s.daysAgo >= 0 && s.daysAgo <= 730)) err(where, "daysAgo");
   });
   return out;

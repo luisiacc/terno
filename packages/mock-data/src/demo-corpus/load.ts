@@ -1,6 +1,6 @@
 import type { Address } from "@terno/core";
 import type { MockAccount, MockDataset, MockMessage } from "../generate";
-import { foreignLinks, validateBulk, validateThreads, validateWorld, type Issue } from "./rules";
+import { inertDomain, linkProblems, REAL_BRANDS, transportDomain, validateBulk, validateThreads, validateWorld, WEBMAIL, type Issue } from "./rules";
 import type { AccountDef, BrandKind, BulkSlot, BulkSource, CorpusSources, Lang, MessageRecord, Person, SpamSource, StyleCard, ThreadRecord } from "./types";
 
 /**
@@ -16,8 +16,9 @@ export function demoCorpusDataset(src: CorpusSources): MockDataset {
   // revision 7: inserted in date order, so the newest mail has the highest ids (the digest walks them newest first)
   messages.sort((a, b) => a.date - b.date || a.providerMsgId.localeCompare(b.providerMsgId));
   ctx.placeImap(messages);
-  // what the templates and forwards became, checked as it will be stored (Codex code review): ids unique, links inert
-  const built = builtProblems(messages, Date.parse(src.world.anchor));
+  // what the templates and forwards became, checked as it will be stored (Codex code review): ids unique, links inert,
+  // each machine message by its own brand (plan 329)
+  const built = builtProblems(messages, Date.parse(src.world.anchor), (m) => ctx.brandOf.get(m));
   if (built.length) throw new CorpusError(built);
   return {
     accounts: src.world.accounts.map(toAccount),
@@ -26,8 +27,13 @@ export function demoCorpusDataset(src: CorpusSources): MockDataset {
   };
 }
 
-/** The built messages as they'll be written: one row each (ids unique), nothing after the anchor, every link inert. */
-export function builtProblems(messages: readonly MockMessage[], anchor: number): Issue[] {
+/**
+ * The built messages as they'll be written: one row each (ids unique), nothing after the anchor, every link inert but a
+ * real brand's own plain links in its own mail (plan 329), its sender only on its own mail, and what the loader made
+ * itself (Message-ID, List-Id, the unsubscribe address) on `.example` or webmail (revision 4). `brandOf`: a machine
+ * message's brand id.
+ */
+export function builtProblems(messages: readonly MockMessage[], anchor: number, brandOf: (m: MockMessage) => string | undefined = () => undefined): Issue[] {
   const out: Issue[] = [];
   const rfc = new Set<string>();
   const provider = new Set<string>();
@@ -39,10 +45,24 @@ export function builtProblems(messages: readonly MockMessage[], anchor: number):
     if (provider.has(key)) out.push({ level: "error", where, message: "provider id twice on one account" });
     provider.add(key);
     if (m.date > anchor) out.push({ level: "error", where, message: "dated after the anchor" });
-    for (const host of foreignLinks(`${m.bodyText}\n${m.bodyHtml ?? ""}`)) out.push({ level: "error", where, message: `link to ${host}` });
+    const brand = brandOf(m);
+    for (const message of linkProblems(`${m.subject}\n${m.bodyText}`, m.bodyHtml, brand)) out.push({ level: "error", where, message });
+    const real = brand ? REAL_BRANDS[brand] : undefined;
+    for (const a of [m.from, ...m.to, ...m.cc, ...m.bcc]) {
+      const domain = a.email.split("@")[1] ?? "";
+      if (!inertDomain(domain) && !(real && a === m.from && a.email === real.sender)) out.push({ level: "error", where, message: `address ${a.email}: only ${real ? `${real.name}'s sender` : "webmail or .example"}` });
+    }
+    const host = m.rfcMessageId.split("@")[1] ?? "";
+    if (!transportHost(host)) out.push({ level: "error", where, message: `Message-ID on ${host}: the loader's own headers stay on .example` });
+    if (m.listId && !m.listId.endsWith(".example")) out.push({ level: "error", where, message: `List-Id ${m.listId} isn't on .example` });
+    const unsubscribe = m.unsubscribe?.mailto?.match(/@([^?]+)/)?.[1] ?? null;
+    if (m.unsubscribe && (!unsubscribe || !unsubscribe.endsWith(".example") || Object.keys(m.unsubscribe).some((k) => k !== "mailto"))) out.push({ level: "error", where, message: "unsubscribe is a mailto: on .example" });
   }
   return out;
 }
+
+/** a Message-ID's host the loader may write: `.example`, or a webmail sender's own (mail.gmail.com) */
+const transportHost = (host: string) => host.endsWith(".example") || WEBMAIL.some((w) => host === w || host.endsWith(`.${w}`));
 
 // no parameter properties here or below: scripts run this file under Node's type stripping
 export class CorpusError extends Error {
@@ -118,6 +138,8 @@ class Context {
   private readonly accounts: Map<string, { def: AccountDef; index: number }>;
   private readonly brands;
   private readonly anchor: number;
+  /** plan 329: each machine message's brand, for the check of what it became */
+  readonly brandOf = new Map<MockMessage, string>();
   /** IMAP folders a message is filed in, by provider id (human threads' own folder, a share of each brand's mail) */
   private readonly folders = new Map<string, string[]>();
   private readonly src: CorpusSources;
@@ -297,7 +319,8 @@ class Context {
         accountIndex: index,
         providerMsgId: `b-${b.brand}-${b.account}-${date.toString(36)}`,
         providerThreadId: def.kind === "gmail" ? `gth-b-${b.brand}-${date.toString(36)}` : null,
-        rfcMessageId: `${date.toString(36)}.${hash(key).toString(36)}@${brand.domain}`,
+        // plan 329 (revision 4): a real brand's are on .example too
+        rfcMessageId: `${date.toString(36)}.${hash(key).toString(36)}@${transportDomain(brand)}`,
         inReplyTo: null,
         references: [],
         from: { name: brand.fromName, email: brand.fromEmail },
@@ -312,7 +335,7 @@ class Context {
         bodyState: "full",
         listId: brand.listId ?? null,
         bulk: true,
-        ...(listed ? { unsubscribe: { mailto: `mailto:unsubscribe@${brand.domain}?subject=unsubscribe` } } : {}),
+        ...(listed ? { unsubscribe: { mailto: `mailto:unsubscribe@${transportDomain(brand)}?subject=unsubscribe` } } : {}),
         isRead: read,
         isStarred: false,
         inInbox: inbox,
@@ -327,6 +350,7 @@ class Context {
         tags: [brand.tag],
         ...(def.kind === "gmail" ? { gmailLabels: this.gmailLabels(null, false, read, inbox, false, brand.kind, folderKeys) } : {}),
       });
+      this.brandOf.set(out.at(-1)!, b.brand);
       if (def.kind === "imap" && folderKeys.length) this.folders.set(out.at(-1)!.providerMsgId, folderKeys);
     });
     return out;
@@ -450,7 +474,8 @@ function weightedPick<T extends { weight?: number }>(list: readonly T[], r: numb
 function slotValue(slot: BulkSlot, key: string, currency = "£"): string {
   const r = unit(key);
   if (Array.isArray(slot)) return slot[Math.floor(r * slot.length)] ?? "";
-  if ("money" in slot) return `${currency}${(slot.money[0] + r * (slot.money[1] - slot.money[0])).toFixed(2)}`;
+  // thousands grouped, as a bill prints them (plan 329: Stripe's payouts; £ and MXN $ both group with commas)
+  if ("money" in slot) return `${currency}${(slot.money[0] + r * (slot.money[1] - slot.money[0])).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ",")}`;
   if ("int" in slot) return String(slot.int[0] + Math.floor(r * (slot.int[1] - slot.int[0] + 1)));
   let i = 0;
   return slot.ref.replace(/[#?]/g, (c) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CorpusError, demoCorpusDataset } from "./load";
+import type { MockMessage } from "../generate";
+import { builtProblems, CorpusError, demoCorpusDataset } from "./load";
 import { wrongWeekdays } from "./rules";
 import type { CorpusSources, Person, StyleCard, ThreadRecord, World } from "./types";
 
@@ -191,6 +192,45 @@ describe("the written demo mailbox's loader (plan 292)", () => {
     const bad = world();
     (bad.accounts[1] as { kind: string }).kind = "pop3";
     expect(() => demoCorpusDataset(sources({ world: bad }))).toThrow(/kind "pop3"/);
+  });
+
+  it("checks a real brand's mail as it was built: its own generic links pass, a bad path or query fails (plan 329)", () => {
+    const w = world();
+    w.brands = [{ ...w.brands[0]!, id: "stripe", name: "Stripe", domain: "stripe.com", fromName: "Stripe", fromEmail: "notifications@stripe.com", kind: "receipt", tag: "receipt", listId: undefined }];
+    const build = (url: string) =>
+      demoCorpusDataset(sources({ world: w, bulk: [{ brand: "stripe", account: "personal", schedule: { every: "daily", zone: "Europe/London", from: "2026-10-20" }, templates: [{ subject: "Payout", text: "see {url}", html: '<a href="{url}">{label}</a>', slots: { url: [url], label: ["Open the Dashboard"] } }] }] }));
+    const ok = build("https://stripe.com/dashboard").messages.filter((m) => m.bulk);
+    expect(ok.length).toBeGreaterThan(0);
+    // what the loader makes itself stays on .example (revision 4)
+    expect(ok.every((m) => m.from.email === "notifications@stripe.com" && m.rfcMessageId.endsWith("@stripe.example"))).toBe(true);
+    expect(() => build("https://stripe.com/payouts/po_1N3")).toThrow(/a link to stripe.com opens a generic page/);
+    expect(() => build("https://stripe.com/dashboard?account=acme")).toThrow(/no credentials, port, query or fragment/);
+    // the same URL from another brand is refused
+    const other = world();
+    other.brands = [{ ...other.brands[0]!, kind: "receipt", tag: "receipt" }];
+    expect(() => demoCorpusDataset(sources({ world: other, bulk: [{ brand: "grid", account: "personal", schedule: { every: "daily", zone: "Europe/London", from: "2026-10-20" }, templates: [{ subject: "s", text: "see {url}", slots: { url: ["https://stripe.com/dashboard"] } }] }] }))).toThrow(/only Stripe's own mail links there/);
+  });
+
+  it("prints an amount with its thousands grouped", () => {
+    const w = world();
+    w.brands = [{ ...w.brands[0]!, kind: "receipt", tag: "receipt" }];
+    const subjects = demoCorpusDataset(sources({ world: w, bulk: [{ brand: "grid", account: "personal", schedule: { every: "daily", zone: "Europe/London", from: "2026-10-01" }, templates: [{ subject: "{small} {big}", text: "t", slots: { small: { money: [1, 999] }, big: { money: [1_000_000, 9_000_000] } } }] }] }))
+      .messages.filter((m) => m.bulk)
+      .map((m) => m.subject);
+    expect(subjects.every((s) => /^£\d{1,3}\.\d\d £\d,\d{3},\d{3}\.\d\d$/.test(s))).toBe(true);
+  });
+
+  it("refuses built mail that claims a real sender, or whose own headers leave .example (plan 329, revision 4)", () => {
+    const [m] = demoCorpusDataset(sources()).messages.filter((x) => x.bulk);
+    const anchor = Date.parse("2026-10-22T15:30:00Z");
+    const problems = (patch: Partial<MockMessage>, brand?: string) => builtProblems([{ ...m!, ...patch }], anchor, () => brand).map((i) => i.message);
+    expect(problems({})).toEqual([]);
+    expect(problems({ from: { name: "GitHub", email: "notifications@github.com" } })).toEqual(["address notifications@github.com: only webmail or .example"]);
+    expect(problems({ from: { name: "GitHub", email: "notifications@github.com" } }, "coderiver")).toEqual([]);
+    expect(problems({ rfcMessageId: "x.1@github.com" }, "coderiver")).toEqual(["Message-ID on github.com: the loader's own headers stay on .example"]);
+    expect(problems({ unsubscribe: { mailto: "mailto:unsubscribe@github.com?subject=unsubscribe" } })).toEqual(["unsubscribe is a mailto: on .example"]);
+    expect(problems({ unsubscribe: { mailto: "mailto:u@grid.example", url: "https://github.com/settings" } })).toEqual(["unsubscribe is a mailto: on .example"]);
+    expect(problems({ listId: "news.github.com" })).toEqual(["List-Id news.github.com isn't on .example"]);
   });
 
   it("refuses a corpus with an error before building anything", () => {
