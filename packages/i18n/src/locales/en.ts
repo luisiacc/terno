@@ -730,7 +730,7 @@ const en = {
   "pro.interval.save": "Save {percent}%",
   "pro.getYearly": "Get Pro · {price} a year",
   "pro.yearlyPerMonth": "{price} a month, billed yearly",
-  "pro.box.getFrom": "Get Pro · from {price} a month",
+  "pro.box.get": "Get Pro",
   "pro.terms": "No trial, and a 14-day money-back guarantee. Checkout opens in your browser. Cancel anytime.",
   "pro.plan.title": "Plan",
   "pro.plan.free": "Free",

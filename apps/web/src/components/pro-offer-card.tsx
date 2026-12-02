@@ -7,7 +7,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useRef } from "react";
 import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
-import { dismissProBox, getPro, proPrice, useProBox, useProOffered } from "~/lib/pro-offer";
+import { dismissProBox, getPro, useProBox, useProOffered } from "~/lib/pro-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 import { chosenTier, pricesOf, tierName, useProTiers } from "./pro-plan-choice";
 import { useSetup } from "~/lib/first-run";
@@ -16,9 +16,9 @@ import { useApp } from "~/state/app";
 
 /**
  * Plan 297: the sidebar's offer, last in the pill stack so it sits right above Rules. The owner's pick (box B): a title
- * and one line on what Pro does, and Get Pro with its price. The × hides it for good; Settings → My Account stays the
- * way in. Plan 307 (Codex #10): with a yearly price as well, it says the lowest ("from $12 a month") and opens My
- * Account, where monthly or yearly is chosen; monthly only, it opens the checkout. Plan 324: the title and line rotate,
+ * and one line on what Pro does, and Get Pro, with no price (the owner, 2026-12-01: "only say 'Get Pro'"; the price is
+ * on the next screen). The × hides it for good; Settings → My Account stays the way in. Plan 307 (Codex #10): with a
+ * yearly price as well, it opens My Account, where monthly or yearly is chosen; monthly only, it opens the checkout. Plan 324: the title and line rotate,
  * one an hour of being seen (`lib/pro-box-rotation.ts`).
  */
 export function ProOfferCard() {
@@ -34,7 +34,7 @@ export function ProOfferCard() {
 function ProOfferBox() {
   // plan 308: the first plan sold (Pro); the rest are chosen in My Account
   const tiers = useProTiers();
-  const { monthly, yearly } = pricesOf(chosenTier(tiers, null));
+  const { yearly } = pricesOf(chosenTier(tiers, null));
   const more = tiers.length > 1;
   const card = useRef<HTMLDivElement>(null);
   const message = useProBoxMessage(card);
@@ -60,7 +60,7 @@ function ProOfferBox() {
         ))}
       </div>
       <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={() => (yearly || more ? openSettings("account") : void getPro())}>
-        {yearly ? t("pro.box.getFrom", { price: proPrice({ amount: Math.round((yearly.amount / 12) * 100) / 100, currency: yearly.currency }) }) : t("pro.get", { price: proPrice(monthly) })}
+        {t("pro.box.get")}
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Button>
       <Tooltip>
