@@ -647,8 +647,44 @@ test.describe("plan 271: What matters' rows move as the Inbox's do", () => {
       const tops = (await framesSeen<{ top: number | null }>(page)).map((f) => f.top).filter((t): t is number => t !== null);
       expect(tops.at(-1)!).toBeGreaterThan(tops[0]!);
       expect(slid(tops), tops.join(",")).toBe(true);
-      // the row itself fades in (drawn anew: it was under Earlier), not just its heading (Codex code review #8)
+      // the row itself fades in (drawn anew: Earlier is closed, plan 324), not just its neighbours (Codex code review #8)
       expect(await arrivals(page)).toContainEqual(expect.objectContaining({ row: leaving, fades: true }));
+    });
+    await scenario("plan 324 (Codex's critique, 9): with Earlier open, Done puts the row under the pills, checked; Undo brings it back above them", async () => {
+      await page.mouse.move(0, 0);
+      const scroller = feed.locator('[data-keep-scroll="list"]');
+      const pill = feed.getByTestId("wm-earlier");
+      // (the feed draws only what's near its view, and redraws as it scrolls: down, and round again, until it's in view)
+      const drawn = async (l: typeof pill) => {
+        await expect
+          .poll(async () => {
+            if (await l.count()) return l.evaluate((el) => (el.scrollIntoView({ block: "center" }), true)).catch(() => false);
+            await scroller.evaluate((el) => (el.scrollTop = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 ? 0 : el.scrollTop + el.clientHeight * 0.6));
+            return false;
+          }, { timeout: 15_000 })
+          .toBe(true);
+        await expect(l).toBeInViewport();
+      };
+      await drawn(pill);
+      await pill.click();
+      await expect(pill).toHaveAttribute("aria-expanded", "true");
+      const row = feed.locator(`[data-testid=wm-item]:not([data-history])[data-row-id="${leaving}"]`);
+      const line = feed.locator(`[data-testid=wm-item][data-history][data-row-id="${leaving}"]`);
+      await drawn(row);
+      await row.hover();
+      await row.getByTestId("wm-done").click();
+      await expect(row).toHaveCount(0);
+      await drawn(line);
+      await expect(line.getByTestId("wm-done-mark")).toBeVisible();
+      await drawn(pill);
+      expect((await pill.boundingBox())!.y).toBeLessThan((await line.boundingBox())!.y);
+      await page.mouse.move(0, 0);
+      await page.keyboard.press("z");
+      await drawn(row);
+      await expect(row).toBeVisible();
+      await expect(line).toHaveCount(0);
+      await drawn(pill);
+      await expect(feed.locator("[data-feed-rows] > [aria-hidden=true]")).toHaveCount(0);
     });
   });
 });

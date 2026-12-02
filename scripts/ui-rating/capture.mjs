@@ -430,7 +430,7 @@ async function wmPass(design, mode, dir, ai) {
     }
   };
   /** the drawn rows that have Done and Later, in order, by their ids */
-  const actionable = () => page.locator(`${WM_ITEM}:has([data-testid=wm-controls])`).evaluateAll((els) => els.map((e) => e.getAttribute("data-row-id")));
+  const actionable = () => page.locator(`${WM_ITEM}:has([data-testid=wm-done])`).evaluateAll((els) => els.map((e) => e.getAttribute("data-row-id")));
   try {
     await page.getByTestId("nav-today").click();
     // settled: both readers have checked every account and read what they queued (plan 211: a fresh profile reads its
@@ -463,7 +463,7 @@ async function wmPass(design, mode, dir, ai) {
     const [first, second] = await actionable();
     if (!first || !second) throw new Error("fewer than two rows with Done and Later on the feed's first screen");
     await row(first).hover();
-    await row(first).getByTestId("wm-controls").getByTestId("wm-done").waitFor();
+    await row(first).getByTestId("wm-done").waitFor();
     await page.waitForTimeout(250);
     await shot(page, `w02-feed-hover-${mode}`, dir);
     await row(first).getByTestId("wm-item-open").click();
@@ -476,17 +476,21 @@ async function wmPass(design, mode, dir, ai) {
     await page.waitForTimeout(250);
     await shot(page, `w03-feed-reader-${mode}`, dir);
     await closeReader();
-    // further down: the automated mail's row at the top, Coming up opened under it (when anything is coming up)
+    // further down: the automated mail's row at the top, Coming up opened under the pills (when anything is coming up)
     await toTop(page.locator(`${WM_ITEM}[data-digest]`));
     const coming = page.getByTestId("wm-coming-up");
     if (await coming.count()) {
       if ((await coming.getAttribute("aria-expanded")) !== "true") await coming.click();
-      await page.locator("[data-testid=wm-feed] [data-testid=wm-heading][data-kind=coming]").first().waitFor();
+      await page.locator(`${WM_ITEM}[data-ahead]`).first().waitFor();
     }
     await still();
     await shot(page, `w04-feed-further-${mode}`, dir);
-    // Earlier, from its heading
-    await toTop(page.locator("[data-testid=wm-feed] [data-testid=wm-heading][data-kind=history]"));
+    // Earlier, opened from its pill (plan 324: it starts closed), from its first line
+    const earlier = page.getByTestId("wm-earlier");
+    await toTop(earlier);
+    if ((await earlier.getAttribute("aria-expanded")) !== "true") await earlier.click();
+    await page.locator(`${WM_ITEM}[data-history]`).first().waitFor();
+    await toTop(page.locator(`${WM_ITEM}[data-history]`));
     await still();
     await shot(page, `w06-feed-earlier-${mode}`, dir);
     // a 1100x700 window, the first row open beside the reader

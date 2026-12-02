@@ -1,6 +1,6 @@
 /**
  * Plan 145 in the page, on the offline fake model. What matters for anyone with a provider, nothing without one; its
- * items under their groups' headings; the digest's way in, off and on; Archive all and its Undo. Plan 210: What matters
+ * items in their groups' order (plan 324: no headings); the digest's way in, off and on; Archive all and its Undo. Plan 210: What matters
  * is the feed (the owner made it the only view), so these read its items.
  */
 import AxeBuilder from "@axe-core/playwright";
@@ -30,7 +30,10 @@ const toTop = (page: Page) => feedList(page).evaluate((el) => { el.scrollTop = 0
 const toEnd = (page: Page) => feedList(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
 interface FeedRow {
-  heading: string | null;
+  /** plan 324: the pills' slot (no headings any more) */
+  pills: boolean;
+  /** the row's own id (`waiting:…`, `dated:…`) */
+  rowId: string | null;
   text: string;
   id: string | null;
   digest: boolean;
@@ -39,7 +42,7 @@ interface FeedRow {
   ahead: boolean;
 }
 
-/** Every row of the feed in order, from its top to its end (it draws only what's near the view): a heading's kind, or an item. */
+/** Every row of the feed in order, from its top to its end (it draws only what's near the view): the pills, or an item. */
 async function walk(page: Page): Promise<FeedRow[]> {
   const seen = new Map<number, FeedRow>();
   await toTop(page);
@@ -47,9 +50,8 @@ async function walk(page: Page): Promise<FeedRow[]> {
     await page.waitForTimeout(60);
     const rows = await page.locator(`${FEED} [data-index]`).evaluateAll((els) =>
       els.map((e) => {
-        const h = e.querySelector("[data-testid=wm-heading]");
         const it = e.querySelector("[data-testid=wm-item]");
-        return { index: Number(e.getAttribute("data-index")), heading: h?.getAttribute("data-kind") ?? null, text: (it?.textContent ?? "").trim(), id: it?.getAttribute("data-thread-id") ?? null, digest: !!it?.hasAttribute("data-digest"), history: !!it?.hasAttribute("data-history"), ahead: !!it?.hasAttribute("data-ahead") };
+        return { index: Number(e.getAttribute("data-index")), pills: !!e.querySelector("[data-testid=wm-pills]"), rowId: it?.getAttribute("data-row-id") ?? null, text: (it?.querySelector("[data-testid=wm-sentence]")?.textContent ?? "").trim(), id: it?.getAttribute("data-thread-id") ?? null, digest: !!it?.hasAttribute("data-digest"), history: !!it?.hasAttribute("data-history"), ahead: !!it?.hasAttribute("data-ahead") };
       }),
     );
     for (const { index, ...r } of rows) seen.set(index, r);
@@ -60,17 +62,24 @@ async function walk(page: Page): Promise<FeedRow[]> {
   await toTop(page);
   return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r);
 }
-/** the feed's headings, top to bottom */
-const kinds = async (page: Page) => (await walk(page)).flatMap((r) => (r.heading ? [r.heading] : []));
-/** the heading an item is under, or "gone" */
-async function groupOf(page: Page, text: string): Promise<string | null> {
-  let under: string | null = null;
-  for (const r of await walk(page)) {
-    if (r.heading) under = r.heading;
-    // plan 210: Coming up's rows sit under their day's heading: said as Coming up's
-    else if (!r.history && r.text.includes(text)) return r.ahead ? "comingUp" : under;
+/**
+ * The group an open item on screen is in, or "gone" when the feed doesn't draw it (closed, Coming up shut). Plan 324: the
+ * feed has no headings, so its group is the backend's answer for that row (the section the feed orders it by: missed,
+ * today, Today's waiting part, a day ahead, a week, Ahead), while what's drawn, and Coming up's rows (open under its pill),
+ * are read on screen.
+ */
+async function groupOf(page: Page, server: DevServerFixture, text: string): Promise<string | null> {
+  const row = (await walk(page)).find((r) => !r.history && !r.digest && r.text.includes(text));
+  if (!row) return "gone";
+  if (row.ahead) return "comingUp";
+  const list = await server.backend.today.list([]);
+  for (const section of list.sections) {
+    if (!section.items.some((i) => i.id === row.rowId)) continue;
+    if (section.kind === "today") return section.part === "waiting" ? "waiting" : "today";
+    if (section.kind === "day") return section.bucket?.startsWith("week:") ? "week" : "day";
+    return section.kind;
   }
-  return "gone";
+  return "unknown";
 }
 
 /**
@@ -158,11 +167,10 @@ test.describe("What matters and its digest (plan 145)", () => {
     // the app still opens on the Inbox
     await expect(page.getByTestId("list-title").or(page.getByTestId("list-header")).first()).toBeVisible();
     await page.getByTestId("nav-today").click();
-    // plan 210 (the owner): by day: what needs you now is Today's; with only people waiting on you, their heading leads
-    // (no empty Today above it, the owner 2026-11-19)
-    const first = page.locator(`${FEED} [data-testid=wm-heading]`).first();
-    await expect(first).toHaveAttribute("data-kind", "waiting");
-    await expect(first).toHaveText("Waiting on you");
+    // plan 210 (the owner): by day: what needs you now is Today's; with only people waiting on you, they lead (plan 324:
+    // no headings at all)
+    await expect(page.locator(`${FEED} [data-testid=wm-item]`).first()).toHaveAttribute("data-row-id", /^waiting:/, { timeout: 15_000 });
+    await expect(page.locator(`${FEED} [data-testid=wm-heading]`)).toHaveCount(0);
     // plan 204 (after the panel): the digest's way in is the last open item, never before a person, under no heading of
     // its own; its count where an item's sentence is, what it holds under it in general words (plan 210, iteration 1: never
     // senders' names, which read as people the feed already shows)
@@ -173,9 +181,10 @@ test.describe("What matters and its digest (plan 145)", () => {
     const rows = await walk(page);
     const at = rows.findIndex((r) => r.digest);
     expect(at).toBeGreaterThan(0);
-    expect(rows.slice(at + 1).every((r) => r.history || r.heading === "history")).toBe(true);
+    // then the pills, and only what they open
+    expect(rows[at + 1]?.pills).toBe(true);
+    expect(rows.slice(at + 2).every((r) => r.history || r.ahead)).toBe(true);
     expect(rows.slice(0, at).some((r) => r.id !== null)).toBe(true);
-    await expect(page.locator(`${FEED} [data-testid=wm-heading]`).filter({ hasText: /Newsletters|Automated/ })).toHaveCount(0);
     if (SHOTS) {
       for (const mode of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: mode });
@@ -188,24 +197,26 @@ test.describe("What matters and its digest (plan 145)", () => {
     await show(page, "Can you make the 19th");
     // plan 166: an item leads with its own words: no "Your turn: they replied ·" before them
     await expect(item(page, "Can you make the 19th")).not.toContainText("Your turn");
-    // pass 3: one sentence, never a second total to read against the Inbox's; plan 210 (iteration 3): by when and who, "1
-    // missed · 3 today · 5 waiting", and the sidebar's badge is their sum
-    await expect(page.getByTestId("today-needs")).toHaveText(/^(?:\d+ missed|\d+ to do today|\d+ waiting)(?: · (?:\d+ to do today|\d+ waiting))*$/);
+    // pass 3: never a second total to read against the Inbox's; plan 210 (iteration 3): by when and who; plan 324: said as
+    // the lead's sentences ("1 missed and 3 to do today." / "5 waiting on you."), and the sidebar's badge is their sum
+    await expect(page.getByTestId("today-waiting")).toHaveText(/^\d+ waiting on you\.$/);
     const sidebar = (await page.getByTestId("nav-today").innerText()).match(/\d+/)?.[0];
-    const said = [...(await page.getByTestId("today-needs").innerText()).matchAll(/(\d+) (?:missed|to do today|waiting)/g)].reduce((n, m) => n + Number(m[1]), 0);
+    const said = [...(await page.getByTestId("today-line").innerText()).matchAll(/(\d+) (?:missed|to do today|waiting)/g)].reduce((n, m) => n + Number(m[1]), 0);
+    expect(said).toBeGreaterThan(0);
     if (sidebar) expect(Number(sidebar)).toBe(said);
     await expect(page.getByTestId("today-line")).not.toContainText(/this week|\d+ to reply/);
     // the owner: "Your turn" and "Waiting for your reply" are the same thing: one heading, and the new conversation is
     // under it in its own words, no reason before them. Plan 210 (iteration 3, the owner's "'Waiting on you' in Today"):
     // people waiting on you are Today's quiet "Waiting on you"; with nothing else today, no empty Today heading above it
     // (the owner, 2026-11-19)
-    expect((await kinds(page)).filter((k) => k !== "history")).toEqual(["waiting"]);
-    const waitingHeading = page.locator(`${FEED} [data-testid=wm-heading][data-kind=waiting]`);
-    await expect(waitingHeading).toHaveText("Waiting on you");
-    // a sub-heading on the rows' text line, as the headings are
+    expect(await groupOf(page, server, "Lunch on Friday?")).toBe("waiting");
+    expect(await groupOf(page, server, "Can you make the 19th")).toBe("waiting");
+    // plan 324: the rows' words on the title's and the lead's line
     await show(page, "Lunch on Friday?");
     const textLeft = async (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-    expect(Math.abs((await textLeft(waitingHeading)) - (await textLeft(item(page, "Lunch on Friday?").getByTestId("wm-sentence"))))).toBeLessThanOrEqual(1);
+    const words = await textLeft(item(page, "Lunch on Friday?").getByTestId("wm-sentence"));
+    expect(Math.abs((await textLeft(page.getByTestId("list-title"))) - words)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await textLeft(page.getByTestId("today-line"))) - words)).toBeLessThanOrEqual(1);
     await show(page, "Lunch on Friday?");
     const lunch = item(page, "Lunch on Friday?");
     await expect(lunch.getByTestId("wm-sentence")).toContainText("Lunch on Friday?");
@@ -222,10 +233,10 @@ test.describe("What matters and its digest (plan 145)", () => {
       const results = await new AxeBuilder({ page }).include(FEED).analyze();
       expect(results.violations.map((v) => `${mode} ${v.id}: ${v.nodes[0]?.html.slice(0, 120)}`)).toEqual([]);
     }
-    // a heading sits on its items' text line
+    // every row's words on one line
     await toTop(page);
-    const left = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-    expect(Math.abs((await left(first)) - (await left(page.locator(`${FEED} [data-testid=wm-sentence]`).first())))).toBeLessThanOrEqual(1);
+    const lefts = await page.locator(`${FEED} [data-testid=wm-sentence]`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);
     await (await digestRow(page)).click();
     await expect(page.locator(DIGEST)).toHaveAttribute("data-open", "true");
     await expect(page.getByTestId("digest-page")).toBeVisible();
@@ -588,7 +599,7 @@ test.describe("What matters and its digest (plan 145)", () => {
     // what's waiting on you leads the feed (nothing else today: no empty Today heading); the digest's way in is its last
     // open item (plan 204, after the panel)
     await toTop(page);
-    await expect(page.locator(`${FEED} [data-testid=wm-heading]`).first()).toHaveAttribute("data-kind", "waiting");
+    await expect(page.locator(`${FEED} [data-testid=wm-item]`).first()).toHaveAttribute("data-row-id", /^waiting:/);
     await (await digestRow(page)).click();
     await expect(page.getByTestId("digest-title")).toHaveText("Today's digest");
     const items = page.getByTestId("digest-item");
@@ -979,7 +990,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
     await expect.poll(async () => (await item(page, text).count()) > 0 || (await feedList(page).evaluate((el) => { el.scrollTop += el.clientHeight / 2; }), false)).toBe(true);
   };
   /** put off: out of its day; with Coming up open (as a scenario before left it) it's there, under its day, quietly */
-  const leftSoon = (page: Page, text: string) => expect.poll(() => groupOf(page, text)).toMatch(/^(gone|comingUp)$/);
+  const leftSoon = (page: Page, server: DevServerFixture, text: string) => expect.poll(() => groupOf(page, server, text)).toMatch(/^(gone|comingUp)$/);
   /** the open item: the conversation beside the feed */
   const open = (page: Page) => page.locator(`${FEED} [data-testid=wm-item][data-open]`);
 
@@ -1009,7 +1020,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       server.backend.dated.wake();
       await expect.poll(async () => (await server.backend.store.dated.active()).length, { timeout: 15_000 }).toBe(4);
       await reach(page, "Electricity bill");
-      // the item's own words in a sentence, who under it, when it's due in the right-hand column
+      // the item's own words in a sentence, who read with it, when it's due at its end
       const bill = item(page, "Electricity bill");
       await expect(bill.getByTestId("wm-sentence")).toHaveText("Electricity bill.");
       await expect(bill.getByTestId("wm-meta")).toHaveText("City Power");
@@ -1020,22 +1031,22 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // tomorrow, at its time; a day ahead's weight is the quiet one
       await expect(flight.getByTestId("wm-when")).toHaveText(/^Tomorrow 7:40\sAM$/);
       await expect(flight).toHaveAttribute("data-tone", "later");
-      // plan 210 (the owner): by day: what needs you now (nothing of Today's own here, so no empty Today heading above the
-      // people waiting on you, the owner 2026-11-19), then a heading per day ahead, in order
-      const ks = await kinds(page);
-      // (iteration 4: Coming up the last heading, closed)
-      expect(ks.filter((k) => k !== "history" && k !== "missed")).toEqual(["waiting", "day", "day", "comingUp"]);
-      await expect.poll(() => groupOf(page, "Flight to Madrid")).toBe("day");
-      await reach(page, "Flight to Madrid");
-      const days = page.locator(`${FEED} [data-testid=wm-heading][data-kind=day]`);
-      await expect(days.first()).toHaveText("Tomorrow");
-      await expect(days.nth(1)).toHaveText("Saturday");
+      // plan 210 (the owner): by day: what needs you now (the people waiting on you), then the days ahead in order, then
+      // the pills (plan 324: no headings; Coming up's a pill, closed)
+      await expect.poll(() => groupOf(page, server, "Flight to Madrid")).toBe("day");
+      await expect.poll(() => groupOf(page, server, "Electricity bill")).toBe("day");
+      const rows = await walk(page);
+      const at = (text: string) => rows.findIndex((r) => r.text.startsWith(text));
+      expect(rows.findLastIndex((r) => r.rowId?.startsWith("waiting:") && !r.history)).toBeLessThan(at("Flight to Madrid"));
+      expect(at("Flight to Madrid")).toBeLessThan(at("Electricity bill"));
+      expect(at("Electricity bill")).toBeLessThan(rows.findIndex((r) => r.pills));
+      await expect(page.locator(`${FEED} [data-testid=wm-heading]`)).toHaveCount(0);
       await toTop(page);
-      // later than its time to act: not an item, only Coming up's count, the feed's last heading (iteration 4)
+      // later than its time to act: not an item, only Coming up's count, on its pill (iteration 4)
       await expect(item(page, "Domain renewal")).toHaveCount(0);
       await expect(page.getByTestId("today-line")).not.toContainText(/coming up/i);
       await toEnd(page);
-      await expect(page.getByTestId("wm-coming-up")).toHaveAccessibleName("Coming up 2");
+      await expect(page.getByTestId("wm-coming-up")).toHaveAccessibleName("2 coming up");
       await expect(page.getByTestId("wm-coming-up")).toHaveAttribute("aria-expanded", "false");
     });
 
@@ -1053,46 +1064,41 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(missed.getByTestId("wm-sentence")).toHaveText("Renew the domain.");
       await expect(missed.getByTestId("wm-when")).toHaveText("Was due Tue");
       await expect(missed).toHaveAttribute("data-tone", "missed");
-      expect((await kinds(page))[0]).toBe("missed");
-      await expect(page.locator(`${FEED} [data-testid=wm-heading]`).first()).toHaveText("Missed");
+      // first of all the rows, its when in the destructive ink
+      await expect(page.locator(`${FEED} [data-testid=wm-item]`).first()).toContainText("Renew the domain.");
+      expect(await groupOf(page, server, "Renew the domain")).toBe("missed");
     });
 
-    await scenario("Coming up opens and closes by keyboard, its rows under their days and, past two weeks, their weeks, and stays open after a reload", async () => {
+    await scenario("Coming up's pill opens and closes by keyboard, its rows under it, soonest first, and stays open after a reload", async () => {
       const toggle = page.getByTestId("wm-coming-up");
       await toEnd(page);
       await toggle.focus();
       await page.keyboard.press("Enter");
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      // plan 210 (iteration 3): the catalog's disclosure: the same words open or shut, its chevron turned
-      await expect(toggle).toHaveAccessibleName("Coming up 2");
-      await expect(toggle.locator("[data-slot=collapsible-chevron]")).toHaveCount(1);
+      // plan 210 (iteration 3): the same words open or shut
+      await expect(toggle).toHaveAccessibleName("2 coming up");
       await expect(toggle).toBeFocused();
       // last, past the demo's Needs you (the feed is virtualized: scrolled to its end, focus left on the toggle)
       await expect.poll(async () => (await toEnd(page), await item(page, "Domain renewal").count())).toBe(1);
       const renewal = item(page, "Domain renewal");
       await expect(renewal.getByTestId("wm-sentence")).toHaveText("Domain renewal.");
       await expect(renewal).toHaveAttribute("data-tone", "later");
-      // its words in the row's ink, not a fade (its column stays quiet)
+      // its words in the row's ink, not a fade (its when stays quiet)
       const ink = async (l: Locator) => l.evaluate((el) => getComputedStyle(el).color);
-      expect(await ink(renewal.getByTestId("wm-sentence"))).not.toBe(await ink(renewal.getByTestId("wm-meta")));
-      // plan 210: under its own day's heading; iteration 3: the dues six weeks out under their week's, last; iteration 4:
-      // Coming up's own buckets, under its heading
-      expect(await groupOf(page, "Domain renewal")).toBe("comingUp");
-      expect(await groupOf(page, "Club dues")).toBe("comingUp");
-      expect((await kinds(page)).filter((k) => k !== "history").slice(-3)).toEqual(["comingUp", "coming", "coming"]);
-      const week = page.locator(`${FEED} [data-testid=wm-heading][data-kind=coming]`).last();
-      await expect.poll(async () => (await toEnd(page), await week.textContent())).toBe("Week of Nov 30");
-      // the heading on its items' text line
+      expect(await ink(renewal.getByTestId("wm-sentence"))).not.toBe(await ink(renewal.getByTestId("wm-when")));
+      // plan 210 (iteration 4), plan 324: Coming up's rows open under its pill, the renewal before the dues six weeks out
+      expect(await groupOf(page, server, "Domain renewal")).toBe("comingUp");
+      expect(await groupOf(page, server, "Club dues")).toBe("comingUp");
+      const rows = await walk(page);
+      const pills = rows.findIndex((r) => r.pills);
+      expect(rows.slice(0, pills).some((r) => r.ahead)).toBe(false);
+      expect(rows.findIndex((r) => r.text.startsWith("Domain renewal"))).toBeGreaterThan(pills);
+      expect(rows.findIndex((r) => r.text.startsWith("Club dues"))).toBeGreaterThan(rows.findIndex((r) => r.text.startsWith("Domain renewal")));
+      // its words on the rows' text line, as every row's
       await expect.poll(async () => (await toEnd(page), await item(page, "Domain renewal").count())).toBe(1);
       const left = async (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-      expect(Math.abs((await left(page.locator(`${FEED} [data-testid=wm-heading][data-kind=coming]`).first())) - (await left(renewal.getByTestId("wm-sentence"))))).toBeLessThanOrEqual(1);
-      // plan 274: Coming up a section title (its words, its count's badge) on the same line as the days it opens, which
-      // are quiet subheadings: a different ink
-      const bucket = page.locator(`${FEED} [data-testid=wm-heading][data-kind=coming]`).first();
-      await expect(toggle.getByTestId("wm-coming-up-title")).toHaveText("Coming up");
-      await expect(toggle.getByTestId("wm-heading-count")).toHaveText("2");
-      expect(Math.abs((await left(toggle.getByTestId("wm-coming-up-title"))) - (await left(bucket)))).toBeLessThanOrEqual(1);
-      // in the ink and the quiet ink, by the theme's own (a probe of each in the feed), and a level apart for a screen reader
+      expect(Math.abs((await left(page.getByTestId("list-title"))) - (await left(renewal.getByTestId("wm-sentence"))))).toBeLessThanOrEqual(1);
+      // plan 324: the pill in the quiet ink at rest, the ink once open; its words never larger than the page's own title
       const themeInk = (cls: string) => page.locator(FEED).evaluate((feed, c) => {
         const probe = feed.appendChild(document.createElement("span"));
         probe.className = c;
@@ -1100,14 +1106,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
         probe.remove();
         return color;
       }, cls);
-      expect(await ink(toggle.getByTestId("wm-coming-up-title"))).toBe(await themeInk("text-foreground"));
-      expect(await ink(bucket)).toBe(await themeInk("text-muted-foreground"));
-      expect(await page.locator(`${FEED} [data-testid=wm-heading][data-kind=comingUp]`).evaluate((el) => el.tagName)).toBe("H2");
-      expect(await bucket.evaluate((el) => el.tagName)).toBe("H3");
-      // its count in BoardUI's neutral badge, and never larger than the page's own title (the Codex code review)
-      await expect(toggle.getByTestId("wm-heading-count")).toHaveAttribute("data-slot", "badge");
+      await page.mouse.move(0, 0);
+      expect(await ink(toggle)).toBe(await themeInk("text-foreground"));
       const size = (l: Locator) => l.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-      expect(await size(toggle.getByTestId("wm-coming-up-title"))).toBeLessThanOrEqual(await size(page.getByTestId("list-title")));
+      expect(await size(toggle)).toBeLessThanOrEqual(await size(page.getByTestId("list-title")));
       if (SHOTS) {
         for (const mode of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme: mode });
@@ -1119,10 +1121,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
         await page.emulateMedia({ colorScheme: "light" });
         await toEnd(page);
       }
-      // plan 274: axe with the section title, its badge and a quiet bucket on screen (the Codex code review)
+      // axe with the pills and Coming up's rows on screen (the Codex code review)
       await toggle.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await expect(toggle).toBeInViewport();
-      await expect(bucket).toBeInViewport();
+      await expect(renewal).toBeInViewport();
       for (const mode of ["dark", "light"] as const) {
         await page.emulateMedia({ colorScheme: mode });
         await expect(page.locator("html")).toHaveClass(mode === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/);
@@ -1260,14 +1262,14 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await laterMenu.getByTestId("wm-later-tomorrow").click();
       // put off, it leaves its place for Coming up, which draws it when that's open and near (5970e8d23), as the reader's
       // Later below
-      await leftSoon(page, "Electricity bill");
+      await leftSoon(page, server, "Electricity bill");
       await expect(snack).toContainText("Later: Electricity bill");
       const deferred = async () => (await server.backend.store.dated.active()).find((r) => r.text === "Electricity bill")?.deferredUntil ?? null;
       await expect.poll(deferred).not.toBeNull();
       // (a row drawn under Coming up is one row too: undone means nothing put off, and the row out of Coming up again)
       await undo("b");
       await expect.poll(deferred).toBeNull();
-      await expect.poll(() => groupOf(page, "Electricity bill")).not.toMatch(/^(gone|comingUp)$/);
+      await expect.poll(() => groupOf(page, server, "Electricity bill")).not.toMatch(/^(gone|comingUp)$/);
       if (await page.getByTestId("reader").count()) await page.keyboard.press("Escape");
 
       // Later ▸ Pick a date…: the reminder's own date and time; a timed Plan's only before it starts (the third panel
@@ -1292,12 +1294,12 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       expect((await new AxeBuilder({ page }).include("[data-testid=today-later-dialog]").analyze()).violations).toEqual([]);
       await dialog.getByTestId("today-later-set").click();
       await expect(dialog).toHaveCount(0);
-      await leftSoon(page, "Electricity bill");
+      await leftSoon(page, server, "Electricity bill");
       await expect(snack).toContainText("Later: Electricity bill");
       // back under its day (wherever the feed has drawn it)
       await focusList(page);
       await page.keyboard.press("z");
-      await expect.poll(() => groupOf(page, "Electricity bill")).toBe("day");
+      await expect.poll(() => groupOf(page, server, "Electricity bill")).toBe("day");
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await server.backend.store.dated.active()).some((r) => r.text === "Electricity bill" && r.deferredUntil === null)).toBe(true);
     });
@@ -1334,13 +1336,16 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(call.getByTestId("wm-sentence")).toHaveText("You said you'd call Tom back.");
       await expect(call.getByTestId("wm-when")).toHaveText(/^since /);
       await expect(call).toHaveAttribute("data-tone", "none");
-      expect(await groupOf(page, "call Tom back")).toBe("today");
-      expect(await groupOf(page, "send the agenda")).toBe("today");
-      await expect(page.locator(`${FEED} [data-testid=wm-heading][data-kind=today]`)).toHaveText("Today");
-      // first after what's Missed, and no Needs you or Soon any more
-      const ks = (await kinds(page)).filter((k) => k !== "missed");
-      expect(ks[0]).toBe("today");
-      expect(ks.filter((k) => k === "today")).toHaveLength(1);
+      expect(await groupOf(page, server, "call Tom back")).toBe("today");
+      expect(await groupOf(page, server, "send the agenda")).toBe("today");
+      // Today's, after what's Missed and before anyone waiting on you (plan 324: by order, no headings)
+      const rows = await walk(page);
+      const firstWaiting = rows.findIndex((r) => r.rowId?.startsWith("waiting:"));
+      for (const text of ["You said you'd send the agenda.", "You said you'd call Tom back."]) {
+        const at = rows.findIndex((r) => r.text === text);
+        expect(at).toBeGreaterThanOrEqual(0);
+        if (firstWaiting >= 0) expect(at).toBeLessThan(firstWaiting);
+      }
       if (SHOTS) {
         for (const mode of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme: mode });
@@ -1448,7 +1453,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // Tomorrow: the item leaves What matters as from its own menu, and z brings it back, open with its line
       await later.click();
       await page.getByTestId("thread-dated-later-tomorrow").click();
-      await leftSoon(page, "Electricity bill");
+      await leftSoon(page, server, "Electricity bill");
       await expect(page.locator("[data-testid=snack]")).toContainText("Later: Electricity bill");
       await expect.poll(async () => (await server.backend.store.dated.active()).find((r) => r.text === "Electricity bill")?.deferredUntil ?? null).not.toBeNull();
       await focusList(page);
@@ -1482,7 +1487,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await received(server, "ask-1", { name: "Mariana Paz", email: "mariana@studio.test" }, "Rebranding", "Hi! Can you send me a quote for the rebranding?");
       server.backend.dated.wake();
       // (plan 210, iteration 3: Today's "Waiting on you")
-      await expect.poll(() => groupOf(page, "Answer Mariana Paz"), { timeout: 15_000 }).toBe("waiting");
+      await expect.poll(() => groupOf(page, server, "Answer Mariana Paz"), { timeout: 15_000 }).toBe("waiting");
       await show(page, "Answer Mariana Paz");
       const ask = item(page, "Answer Mariana Paz");
       await expect(ask.getByTestId("wm-sentence")).toHaveText("Answer Mariana Paz.");
@@ -1618,7 +1623,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // an alert that named no day is Today's while it shows, its column since when it came, quietly (plan 210)
       await received(server, "alert-1", { name: "Tri-River", email: "alerts@tririverfcu.org" }, "Card payment failed", "Your card payment failed at Corner Market.");
       server.backend.dated.wake();
-      await expect.poll(() => groupOf(page, "Card payment failed"), { timeout: 15_000 }).toBe("today");
+      await expect.poll(() => groupOf(page, server, "Card payment failed"), { timeout: 15_000 }).toBe("today");
       await toTop(page);
       const alert = item(page, "Card payment failed");
       await expect(alert.getByTestId("wm-sentence")).toHaveText("Card payment failed, the email says.");

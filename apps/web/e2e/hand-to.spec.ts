@@ -63,7 +63,8 @@ async function shoot(page: Page, name: string) {
 }
 
 test("Hand to… from the item's menu: an inline forward with its line; Undo send leaves it open; confirmed, it's handed and Earlier says to whom", async ({ app: page, server }) => {
-  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true }, undoSend: true }, dev);
+  // (Earlier open: plan 324 starts it closed, and these read its lines)
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true }, undoSend: true, today: { finished: true } }, dev);
   const form = await seed(server);
   await fresh(page);
   await page.getByTestId("nav-today").click();
@@ -138,7 +139,7 @@ test("Hand to… from the item's menu: an inline forward with its line; Undo sen
 });
 
 test("Hand to… from the reader's line, in Spanish: the forward's line and Earlier's in Spanish", async ({ app: page, server }) => {
-  await server.backend.server.invoke("settings.update", { language: "es", ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true } }, dev);
+  await server.backend.server.invoke("settings.update", { language: "es", ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true }, today: { finished: true } }, dev);
   const form = await seed(server);
   await fresh(page);
   await page.getByTestId("nav-today").click();
