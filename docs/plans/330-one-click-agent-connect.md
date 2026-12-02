@@ -197,3 +197,25 @@ Codex's plan critique raised 11 points. Each is answered here, and these answers
 
   The enabled path is covered against real executables by the unit tests (fake `claude` and `codex` acting on files) and through the page by `e2e/agent-apps.spec.ts` (a stand-in for main, light and dark, with axe).
 - **The site keeps its terminal demo.** Its setup line is the real by-hand command. Turning it into "one click" is a copy change for the owner to choose.
+
+## What Codex's code review changed
+
+Eleven findings. Ten were fixed, each with a test that fails without the fix:
+
+1. **A failed Codex update could lose the user's own settings.** The restore after a failed add brought back only the command, args and env. Any entry with settings of the user's own now reads as `conflict`, which is left for by hand, so an update only ever replaces a plain entry, which it can restore exactly. That covers Codex's allowed or blocked tools, timeouts, working folder and env-var names, and any key beyond `type/command/args/env/enabled` elsewhere.
+2. **An Add in flight could turn Allow agents back on after the user turned it off.** The page counts the user's own moves of the switch. An Add turns Allow agents on only if the switch hasn't moved since the click, and only if it is still off when the Add returns.
+3. **A change between the row's read and the write could hit another server.** Each write checks again what it is about to change, on the same snapshot it writes from:
+   - Claude Desktop's file
+   - Claude Code's entry before its remove
+   - Codex's entry before its remove
+
+   An entry that no longer reads as the row showed ends the call with "changed".
+4. **Opening the tab could reach remote servers.** `codex mcp list` asks every remote MCP server set up in Codex about its sign-in. State now comes from `codex mcp get terno --json`, which reads only the config. A non-zero exit reads as `absent`; an Add that then fails says so.
+5. **A remove could report success while the entry stayed.** This happens when it comes from a config the CLI doesn't edit. Every change now ends with a read, and it's a success only when the app reads `set-up` after an add or `absent` after a remove. Otherwise the error is `elsewhere`.
+6. **A CLI could write after its timeout.** An npm launcher's native child could outlive the launcher. CLIs now run detached in their own process group, and the whole group is killed at the bound and again on exit.
+7. **Remove deleted a skill the user had copied by hand.** That copy has the same text but was never recorded. Only a file whose hash Terno recorded is removed now.
+8. **Fish broke the shell probe.** fish rejects `${VAR-}`. The probe is now `printf` and `env` between markers, which any shell runs. When the shell can't be read, the GUI's own `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are kept.
+9. **One queue for all three apps.** A Codex hanging for 20 seconds held back Claude Desktop. Each app now has its own queue.
+10. **Search could land inside the closed disclosure.** "Other apps" now stands outside "Set up by hand", always visible. The disclosure holds only what the one-click rows stand for.
+
+Not fixed: **11, a successful Add through Electron IPC in a packaged run.** The smoke's app is a release, which ignores the seam by design. A test build of its own would mean another packaging pass, and there's no harness that drives an unpackaged Electron. The preload's four calls and main's validation are each one line over a module the unit tests cover against real executables. The smoke checks main's refusals and an entry's bare env through the real IPC.

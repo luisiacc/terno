@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentApps, type AgentAppsHost, canConnectAgents, classify, findOnPath, parseShellOutput, readLoginShell } from "./agent-apps";
+import { AgentApps, type AgentAppsHost, canConnectAgents, classify, findOnPath, parseShellOutput, readLoginShell, runCli } from "./agent-apps";
 import { installFakeAgentClis, installFakeClaudeDesktop } from "./test/fake-agent-apps";
 
 const RELEASE = { platform: "darwin" as const, packaged: true, demo: false, testBuild: false, explicitProfile: false, seam: false };
@@ -24,10 +24,31 @@ describe("canConnectAgents", () => {
 });
 
 describe("the login shell", () => {
-  it("reads the markers' payload through whatever the rc files print", () => {
-    expect(parseShellOutput("welcome!\nMK/a:/b\n/c\n\nMKbye", "MK")).toEqual({ path: "/a:/b", codexHome: "/c", claudeConfigDir: null });
-    expect(parseShellOutput("MK/a", "MK")).toBeNull();
+  it("reads `env` between the markers, whatever the rc files print around it", () => {
+    expect(parseShellOutput("welcome!\nMK\nHOME=/h\nPATH=/a:/b\nCODEX_HOME=/c\nX=a=b\nMK\nbye", "MK")).toEqual({ path: "/a:/b", codexHome: "/c", claudeConfigDir: null });
+    expect(parseShellOutput("MK\nPATH=/a", "MK")).toBeNull();
+    expect(parseShellOutput("MK\nHOME=/h\nMK", "MK")).toBeNull();
     expect(parseShellOutput("noise", "MK")).toBeNull();
+  });
+
+  it("the probe is only `printf` and `env`, which any shell runs (fish too)", async () => {
+    const shell = join(dir, "shell");
+    const seen = join(dir, "script");
+    // a shell that refuses POSIX parameter expansion, as fish does
+    writeFileSync(shell, `#!/bin/sh\nprintf '%s' "$2" > ${seen}\ncase "$2" in *'\${'*) exit 1;; esac\nPATH=/f/bin:/usr/bin:/bin CODEX_HOME=/fc exec /bin/sh -c "$2"\n`);
+    chmodSync(shell, 0o755);
+    expect(await readLoginShell({ SHELL: shell }, "linux")).toMatchObject({ path: "/f/bin:/usr/bin:/bin", codexHome: "/fc" });
+  });
+
+  it("a CLI that outlives its bound is killed with everything it started, before the answer", async () => {
+    const cli = join(dir, "cli");
+    const late = join(dir, "late");
+    // an npm launcher's way: a child that would write after the launcher is given up on
+    writeFileSync(cli, `#!/bin/sh\n(sleep 1; touch ${late}) &\nsleep 30\n`);
+    chmodSync(cli, 0o755);
+    expect(await runCli(cli, [], { PATH: "/usr/bin:/bin" }, dir, 300)).toMatchObject({ timedOut: true });
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(existsSync(late)).toBe(false);
   });
 
   let dir: string;
@@ -38,9 +59,9 @@ describe("the login shell", () => {
 
   it("runs the user's shell with -ilc and reads PATH, CODEX_HOME and CLAUDE_CONFIG_DIR", async () => {
     const shell = join(dir, "shell");
-    writeFileSync(shell, `#!/bin/sh\necho "rc noise"\n[ "$1" = "-ilc" ] || exit 9\nPATH=/x/bin:/y CODEX_HOME=/codex exec /bin/sh -c "$2"\n`);
+    writeFileSync(shell, `#!/bin/sh\necho "rc noise"\n[ "$1" = "-ilc" ] || exit 9\nPATH=/x/bin:/usr/bin:/bin CODEX_HOME=/codex exec /bin/sh -c "$2"\n`);
     chmodSync(shell, 0o755);
-    expect(await readLoginShell({ SHELL: shell }, "darwin")).toEqual({ path: "/x/bin:/y", codexHome: "/codex", claudeConfigDir: null });
+    expect(await readLoginShell({ SHELL: shell }, "darwin")).toEqual({ path: "/x/bin:/usr/bin:/bin", codexHome: "/codex", claudeConfigDir: null });
   });
 
   it("gives up at its bound and kills the shell's whole group", async () => {
@@ -80,6 +101,9 @@ describe("classify", () => {
     expect(classify({ ...ours, env: {} }, host)).toBe("other");
     expect(classify({ ...ours, args: ["x"] }, host)).toBe("other");
     expect(classify({ ...ours, enabled: false }, host)).toBe("other");
+    // settings of the user's own an update would lose: theirs
+    expect(classify({ ...ours, command: "/Old.app/bin/terno-mcp", enabled_tools: ["search_emails"] }, host)).toBe("conflict");
+    expect(classify({ ...ours, enabled_tools: ["search_emails"] }, host)).toBe("set-up");
     expect(classify({ command: "node", args: ["my-terno.js"] }, host)).toBe("conflict");
     expect(classify({ type: "http", url: "https://x.example/mcp" }, host)).toBe("conflict");
   });
@@ -114,6 +138,7 @@ describe("AgentApps", () => {
       env: {},
       desktopApps: [join(home, "Applications")],
       shellEnv: async () => ({ path: join(home, "bin"), codexHome: shell.codexHome ?? null, claudeConfigDir: shell.claudeConfigDir ?? null }),
+      cliMs: 3000,
       ...over,
     });
   const ours = () => ({ command: join(bundle, "bin", "terno-mcp"), args: [], env: { TERNO_USER_DATA: profile } });
@@ -220,6 +245,15 @@ describe("AgentApps", () => {
     beforeEach(() => void installFakeAgentClis(home, node, ["claude"]));
     const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 
+    it("a copy the user made by hand (the same text, never recorded) stays when Claude Code is removed", async () => {
+      mkdirSync(join(home, ".claude", "skills", "terno"), { recursive: true });
+      writeFileSync(skill, readFileSync(join(bundle, "SKILL.md"), "utf8"));
+      const apps = make();
+      expect(await apps.add("claude-code", "absent")).toMatchObject({ ok: true, app: { skill: "current" } });
+      expect(await apps.remove("claude-code", "set-up")).toMatchObject({ ok: true });
+      expect(existsSync(skill)).toBe(true);
+    });
+
     it("the user's own file is kept, and Add skill says so", async () => {
       mkdirSync(join(home, ".claude", "skills", "terno"), { recursive: true });
       writeFileSync(skill, "mine");
@@ -278,16 +312,58 @@ describe("AgentApps", () => {
       expect(existsSync(join(codexHome, "servers.json"))).toBe(true);
     });
 
-    it("a failed update puts the old command back; a list that fails is unknown, never absent", async () => {
+    const codexServers = () => join(home, ".codex", "servers.json");
+    const seed = (d: unknown) => {
       mkdirSync(join(home, ".codex"), { recursive: true });
-      writeFileSync(join(home, ".codex", "servers.json"), JSON.stringify({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } }));
+      writeFileSync(codexServers(), JSON.stringify(d));
+    };
+
+    it("a failed update puts the old command back; a read that doesn't answer is unknown, never absent", async () => {
+      seed({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } });
       const apps = make();
       expect((await apps.read("codex")).app!.status).toBe("other");
       writeFileSync(join(home, "codex.fail-add"), "");
       expect(await apps.add("codex", "other")).toMatchObject({ ok: false, error: "failed" });
-      expect(JSON.parse(readFileSync(join(home, ".codex", "servers.json"), "utf8"))).toEqual({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } });
-      writeFileSync(join(home, "codex.fail-list"), "");
-      expect((await apps.read("codex")).app!.status).toBe("unknown");
+      expect(JSON.parse(readFileSync(codexServers(), "utf8"))).toEqual({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: { A: "1" } } });
+      writeFileSync(join(home, "codex.hang"), "");
+      expect((await make({ cliMs: 300 }).read("codex")).app!.status).toBe("unknown");
+    });
+
+    it("reads with `get` (the config alone), never `list`, which would ask remote servers about their sign-in", async () => {
+      await make().read("codex");
+      expect(log("codex")).toEqual([["mcp", "get", "terno", "--json"]]);
+    });
+
+    it("an entry with the user's own settings (allowed tools) is theirs: no Update, nothing written", async () => {
+      seed({ terno: { command: "/Old.app/bin/terno-mcp", args: [], env: {}, enabled_tools: ["search_emails"] } });
+      const apps = make();
+      expect((await apps.read("codex")).app!.status).toBe("conflict");
+      expect(await apps.add("codex", "conflict")).toMatchObject({ ok: false, error: "conflict" });
+      expect(log("codex").filter((a) => a[1] !== "get")).toEqual([]);
+    });
+
+    it("a remove the CLI says yes to while the entry stays is no success", async () => {
+      const apps = make();
+      await apps.add("codex", "absent");
+      writeFileSync(join(home, "codex.noop-remove"), "");
+      expect(await apps.remove("codex", "set-up")).toMatchObject({ ok: false, error: "elsewhere", app: { status: "set-up" } });
+    });
+
+    it("the GUI's CODEX_HOME is kept when the login shell can't be read", async () => {
+      const codexHome = join(home, "gui-codex");
+      await make({ shellEnv: async () => null, env: { PATH: join(home, "bin"), CODEX_HOME: codexHome } }).add("codex", "absent");
+      expect(existsSync(join(codexHome, "servers.json"))).toBe(true);
+    });
+
+    it("a Codex that hangs never holds back Claude Desktop", async () => {
+      installFakeClaudeDesktop(home);
+      writeFileSync(join(home, "codex.hang"), "");
+      const apps = make({ cliMs: 2000 });
+      const codex = apps.read("codex");
+      const started = Date.now();
+      expect((await apps.add("claude-desktop", "absent")).ok).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect((await codex).app!.status).toBe("unknown");
     });
   });
 

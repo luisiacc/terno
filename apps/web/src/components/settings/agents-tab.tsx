@@ -12,7 +12,7 @@ import type { AgentAppError, AgentAppId, AgentAppState } from "~/desktop";
 import { addAgentApp, addAgentSkill, AGENT_APPS, hasAgentApps, onAgentAppsChanged, readAgentApps, removeAgentApp, useAgentApps } from "~/lib/agent-apps";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
-import { useApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
 import { DesktopOnly } from "~/lib/web-parts";
 import { SettingsGroup, SettingsRow, type SettingsUpdate } from "./parts";
 
@@ -100,6 +100,7 @@ export function AgentsTab({ settings, update }: { settings: AppSettings; update:
   const mcp = agent?.mcpCommand ?? "/Applications/Terno.app/Contents/Resources/bin/terno-mcp";
   const levels = ACCESS();
   const byHand = (find: boolean) => <ByHand mcp={mcp} profile={agent?.profile ?? null} skillPath={agent?.skillPath ?? null} find={find} />;
+  const other = <OtherApps mcp={mcp} profile={agent?.profile ?? null} />;
   return (
     <div data-testid="agents-tab">
       <SettingsGroup title={t("settings.agents.access")}>
@@ -109,7 +110,17 @@ export function AgentsTab({ settings, update }: { settings: AppSettings; update:
           error={enabled && status?.available && !status.running ? t("settings.agents.startFailed") : null}
           errorTestId="agents-start-failed"
         >
-          {(a) => <Switch {...a} data-testid="agents-enabled" checked={enabled} onCheckedChange={(on) => void update({ agents: { enabled: on } })} />}
+          {(a) => (
+            <Switch
+              {...a}
+              data-testid="agents-enabled"
+              checked={enabled}
+              onCheckedChange={(on) => {
+                allowAgentsTouched();
+                void update({ agents: { enabled: on } });
+              }}
+            />
+          )}
         </SettingsRow>
         {enabled && (
           <SettingsRow find="agents.level" label={t("settings.agents.level")} hint={levels.find((l) => l.value === access)?.hint}>
@@ -132,7 +143,7 @@ export function AgentsTab({ settings, update }: { settings: AppSettings; update:
         {enabled && status?.running && <TokenRow status={status} refresh={refresh} />}
       </SettingsGroup>
       <SettingsGroup title={t("common.connect")} footer={t("settings.agents.connect.footer")}>
-        <AgentAppRows settings={settings} update={update} byHand={byHand} />
+        <AgentAppRows update={update} byHand={byHand} other={other} />
       </SettingsGroup>
     </div>
   );
@@ -141,16 +152,25 @@ export function AgentsTab({ settings, update }: { settings: AppSettings; update:
 /** POSIX single quotes: the path goes to the shell as one word, whatever it holds. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** Any other app that runs local MCP servers takes this JSON; shown outside "Set up by hand", where search finds it. */
+function OtherApps({ mcp, profile }: { mcp: string; profile: string | null }) {
+  const generic = JSON.stringify({ mcpServers: { terno: { command: mcp, ...(profile ? { env: { TERNO_USER_DATA: profile } } : {}) } } }, null, 2);
+  return (
+    <SettingsRow find="agents.other" stacked label={t("settings.agents.other")} hint={t("settings.agents.other.hint")}>
+      {() => <CopyBlock testId="mcp-other" label={t("settings.agents.otherConfig")} text={generic} />}
+    </SettingsRow>
+  );
+}
+
 /**
  * Today's copy blocks, bound to this profile like the one-click entries (plan 330). `find`: the rows are Settings'
- * search targets only when no one-click row stands for them.
+ * search targets only when no one-click row stands for them (and then Other apps comes with them).
  */
 function ByHand({ mcp, profile, skillPath, find }: { mcp: string; profile: string | null; skillPath: string | null; find: boolean }) {
   const env = profile ? { TERNO_USER_DATA: profile } : null;
   const claude = `claude mcp add --scope user terno${env ? ` -e TERNO_USER_DATA=${shellQuote(profile!)}` : ""} -- ${shellQuote(mcp)}`;
   // a TOML basic string takes JSON's escapes
   const codex = `[mcp_servers.terno]\ncommand = ${JSON.stringify(mcp)}${env ? `\n\n[mcp_servers.terno.env]\nTERNO_USER_DATA = ${JSON.stringify(profile)}` : ""}`;
-  const generic = JSON.stringify({ mcpServers: { terno: { command: mcp, ...(env ? { env } : {}) } } }, null, 2);
   return (
     <>
       <SettingsRow find={find && "agents.claude"} stacked label="Claude Code">
@@ -159,9 +179,7 @@ function ByHand({ mcp, profile, skillPath, find }: { mcp: string; profile: strin
       <SettingsRow find={find && "agents.codex"} stacked label="Codex" hint={t("settings.agents.codex.hint", { path: "~/.codex/config.toml" })}>
         {() => <CopyBlock testId="mcp-codex" label={t("settings.agents.codexConfig")} text={codex} />}
       </SettingsRow>
-      <SettingsRow find="agents.other" stacked label={t("settings.agents.other")} hint={t("settings.agents.other.hint")}>
-        {() => <CopyBlock testId="mcp-other" label={t("settings.agents.otherConfig")} text={generic} />}
-      </SettingsRow>
+      {find && <OtherApps mcp={mcp} profile={profile} />}
       {skillPath && (
         <SettingsRow find={find && "agents.skill"} stacked label={t("settings.agents.skill")}>
           {() => <CopyBlock label={t("settings.agents.skillInstall")} text={`mkdir -p ~/.claude/skills/terno && cp ${shellQuote(skillPath)} ~/.claude/skills/terno/SKILL.md`} />}
@@ -194,11 +212,15 @@ function errorText(id: AgentAppId, error: AgentAppError): string {
   return t(`settings.agents.error.${error}`, { app: appInText(id) });
 }
 
+/** Times the user moved Allow agents themselves: an Add only turns it on when it hasn't moved since the click. */
+let allowTouched = 0;
+export const allowAgentsTouched = () => void allowTouched++;
+
 /**
  * Plan 330: one row per agent app found on this computer, each with the one button its state calls for; what can't be
  * done in a click (another server named terno, settings kept elsewhere) is said and left to "Set up by hand".
  */
-export function AgentAppRows({ settings, update, byHand }: { settings: AppSettings; update: SettingsUpdate; byHand: (find: boolean) => React.ReactNode }) {
+export function AgentAppRows({ update, byHand, other }: { update: SettingsUpdate; byHand: (find: boolean) => React.ReactNode; other: React.ReactNode }) {
   const can = useAgentApps((s) => s.can);
   const apps = useAgentApps((s) => s.apps);
   const busy = useAgentApps((s) => s.busy);
@@ -220,16 +242,19 @@ export function AgentAppRows({ settings, update, byHand }: { settings: AppSettin
   if (answered && found.length === 0) return byHand(true);
 
   const add = async (app: AgentAppState) => {
+    const touched = allowTouched;
     const result = await addAgentApp(app.id, app.status);
     if (!result) return void snack.error(errorText(app.id, "failed"));
     if (!result.ok) return void snack.error(errorText(app.id, result.error ?? "failed"));
     let description: string | undefined;
-    // the user asked for an agent to reach Terno: Allow agents comes on with it, never off (and an update leaves it be)
-    if (app.status === "absent" && !settings.agents.enabled) {
+    // the user asked for an agent to reach Terno: Allow agents comes on with it, never off, and an update leaves it be.
+    // Read now, not when clicked; a switch the user moved while this ran is their answer, and it stands.
+    const agents = getApp().settings?.agents;
+    if (app.status === "absent" && agents && !agents.enabled && touched === allowTouched) {
       await update({ agents: { enabled: true } });
       const status = await client.call("agents.status", {}).catch(() => null);
       if (!status?.running) return void snack.error(t(`settings.agents.added.${app.id}`), { description: t("settings.agents.startFailed") });
-      description = t("settings.agents.addedAllowed", { level: t(`settings.agents.access.${settings.agents.access}`) });
+      description = t("settings.agents.addedAllowed", { level: t(`settings.agents.access.${agents.access}`) });
     }
     if (result.skillError) return void snack.warning(t("settings.agents.skillFailed"));
     snack.success(t(`settings.agents.added.${app.id}`), description ? { description } : undefined);
@@ -293,6 +318,7 @@ export function AgentAppRows({ settings, update, byHand }: { settings: AppSettin
           </SettingsRow>
         );
       })}
+      {other}
       <Collapsible className="border-t border-border/60">
         <CollapsibleTrigger className="py-3 text-sm" data-testid="agent-apps-by-hand">
           {t("settings.agents.byHand")}

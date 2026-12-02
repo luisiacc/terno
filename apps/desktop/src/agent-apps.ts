@@ -6,7 +6,7 @@
  * Only the user's own profile in a release (or a test's seam) is offered: an entry written from the demo or a test
  * build would point the user's agents at the wrong mailbox.
  */
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, lstat, mkdir, open, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
@@ -16,9 +16,10 @@ export const AGENT_APP_IDS = ["claude-code", "codex", "claude-desktop"] as const
 export type AgentAppId = (typeof AGENT_APP_IDS)[number];
 
 /**
- * set-up: Terno's entry, this copy and this profile · absent: found, no entry · other: a Terno entry for another copy,
- * profile or disabled (Update) · conflict: a server named terno that isn't Terno's (left alone) · elsewhere: the app
- * keeps its settings where Terno can't establish (by hand) · unknown: the read failed · missing: not on this computer
+ * set-up: Terno's entry, this copy and this profile · absent: found, no entry · other: a plain Terno entry for another
+ * copy or profile, or turned off (Update) · conflict: a server named terno that isn't Terno's, or one with settings of
+ * its own an update would lose (left alone) · elsewhere: the app keeps its settings where Terno can't establish (by
+ * hand) · unknown: the read failed · missing: not on this computer
  */
 export const AGENT_APP_STATUSES = ["set-up", "absent", "other", "conflict", "elsewhere", "unknown", "missing"] as const;
 export type AgentAppStatus = (typeof AGENT_APP_STATUSES)[number];
@@ -82,16 +83,18 @@ export interface AgentAppsHost {
   skillSource: string;
   /** agent-apps.json in the profile: the skill hashes Terno wrote */
   recordPath: string;
-  /** the GUI process's env (PATH fallback, TMPDIR, LANG) */
+  /** the GUI process's env (PATH fallback, TMPDIR, LANG, and CODEX_HOME / CLAUDE_CONFIG_DIR when the shell can't say) */
   env: NodeJS.ProcessEnv;
   /** where Claude Desktop may be installed on a Mac (/Applications, ~/Applications) */
   desktopApps: string[];
   /** the login shell's env, read once a run; a test passes a fixed one */
   shellEnv: () => Promise<ShellEnv | null>;
+  /** a CLI's bound (20 s; a test shortens it) */
+  cliMs?: number;
 }
 
 const CLI_MS = 20_000;
-const OUTPUT_MAX = 64 * 1024;
+const OUTPUT_MAX = 256 * 1024;
 const CLAUDE_JSON_MAX = 32 * 1024 * 1024;
 const DESKTOP_JSON_MAX = 1024 * 1024;
 const SKILL_HASHES_MAX = 20;
@@ -120,24 +123,39 @@ export async function findOnPath(name: string, path: string): Promise<string | n
   return null;
 }
 
-/** The markers' payload: PATH, CODEX_HOME, CLAUDE_CONFIG_DIR on three lines, whatever the rc files printed around it. */
+/** `env`'s output between the markers, whatever the rc files printed around it: PATH, CODEX_HOME, CLAUDE_CONFIG_DIR. */
 export function parseShellOutput(out: string, marker: string): ShellEnv | null {
   const start = out.indexOf(marker);
   const end = out.indexOf(marker, start + marker.length);
   if (start < 0 || end < 0) return null;
-  const [path = "", codexHome = "", claudeConfigDir = ""] = out.slice(start + marker.length, end).split("\n");
+  const vars = new Map<string, string>();
+  for (const line of out.slice(start + marker.length, end).split("\n")) {
+    const eq = line.indexOf("=");
+    if (eq > 0) vars.set(line.slice(0, eq), line.slice(eq + 1));
+  }
+  const path = vars.get("PATH");
   if (!path) return null;
-  return { path, codexHome: codexHome || null, claudeConfigDir: claudeConfigDir || null };
+  return { path, codexHome: vars.get("CODEX_HOME") || null, claudeConfigDir: vars.get("CLAUDE_CONFIG_DIR") || null };
+}
+
+/** Kills a detached child's whole process group (a launcher's own children with it). */
+function killGroup(pid: number | undefined): void {
+  try {
+    if (pid) process.kill(-pid, "SIGKILL");
+  } catch {
+    /* already gone */
+  }
 }
 
 /**
- * The login shell's env, as editors read it: `-ilc` (fnm and nvm often live in interactive rc files), stdin closed,
- * its own process group killed whole at the bound, output capped. Null when it fails: the GUI PATH is used.
+ * The login shell's env, as editors read it: `-ilc` (fnm and nvm often live in interactive rc files) running `env`
+ * between markers (any shell runs that, fish too), stdin closed, its own process group killed whole at the bound,
+ * output capped. Null when it fails: the GUI env is used.
  */
 export function readLoginShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, ms = 5000): Promise<ShellEnv | null> {
   const shell = env.SHELL && env.SHELL.startsWith("/") ? env.SHELL : platform === "darwin" ? "/bin/zsh" : "/bin/sh";
   const marker = `__terno_${randomBytes(8).toString("hex")}__`;
-  const script = `printf '%s' '${marker}'; printf '%s\\n%s\\n%s' "$PATH" "\${CODEX_HOME-}" "\${CLAUDE_CONFIG_DIR-}"; printf '%s' '${marker}'`;
+  const script = `printf '%s\\n' '${marker}'; env; printf '%s\\n' '${marker}'`;
   return new Promise((resolve) => {
     let out = "";
     let done = false;
@@ -151,11 +169,7 @@ export function readLoginShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform
       if (done) return;
       done = true;
       clearTimeout(timer);
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        /* already gone */
-      }
+      killGroup(child.pid);
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), ms);
@@ -176,10 +190,49 @@ interface Ran {
   timedOut: boolean;
 }
 
+/**
+ * Runs a CLI by absolute path in its own process group, no shell; at the bound the whole group is killed (an npm
+ * launcher's native child too) before the answer is given, so nothing it started can still write afterwards.
+ */
+export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, ms = CLI_MS): Promise<Ran> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let done = false;
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(bin, args, { env, cwd, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      return resolve({ code: 1, stdout: "", timedOut: false });
+    }
+    const finish = (r: Ran) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      killGroup(child.pid);
+      finish({ code: 1, stdout, timedOut: true });
+    }, ms);
+    child.stdout!.on("data", (chunk: Buffer) => {
+      if (stdout.length < OUTPUT_MAX) stdout += chunk.toString("utf8");
+    });
+    child.on("error", () => finish({ code: 1, stdout, timedOut: false }));
+    child.on("close", (code) => {
+      // a launcher that exits leaves nothing of its own behind
+      killGroup(child.pid);
+      finish({ code: code ?? 1, stdout, timedOut: false });
+    });
+  });
+}
+
 /** The expected entry: this command, no args, this profile. */
 function expected(host: AgentAppsHost): { command: string; args: string[]; env: Record<string, string> } {
   return { command: host.mcpCommand, args: [], env: { TERNO_USER_DATA: host.profile } };
 }
+
+/** The keys a plain entry has: anything else (a timeout, allowed tools…) is the user's, which an update would lose. */
+const PLAIN_KEYS = new Set(["type", "command", "args", "env", "enabled"]);
 
 /** An entry's standing against what this Terno would write. */
 export function classify(entry: Entry | null | undefined, host: Pick<AgentAppsHost, "mcpCommand" | "profile">): AgentAppStatus {
@@ -190,7 +243,8 @@ export function classify(entry: Entry | null | undefined, host: Pick<AgentAppsHo
   const env = isObject(entry.env) ? entry.env : {};
   const envKeys = Object.keys(env);
   const same = command === host.mcpCommand && args.length === 0 && envKeys.length === 1 && env.TERNO_USER_DATA === host.profile && entry.enabled !== false;
-  return same ? "set-up" : "other";
+  if (same) return "set-up";
+  return Object.keys(entry).every((k) => PLAIN_KEYS.has(k)) ? "other" : "conflict";
 }
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -219,19 +273,20 @@ class Failure extends Error {
 }
 
 export class AgentApps {
-  private chain: Promise<unknown> = Promise.resolve();
+  /** one queue per app: each changes its own settings, so a slow Codex never holds back Claude */
+  private chains = new Map<AgentAppId, Promise<unknown>>();
   private seq = 0;
   private shell: Promise<ShellEnv | null> | null = null;
   private reads = new Map<AgentAppId, Promise<AgentAppsRead>>();
 
   constructor(private readonly host: AgentAppsHost) {}
 
-  /** One app's state, read in turn with the writes; a read already waiting is shared. */
+  /** One app's state, read in turn with its writes; a read already waiting is shared. */
   read(id: AgentAppId): Promise<AgentAppsRead> {
     if (!this.host.can) return Promise.resolve({ can: false, seq: this.seq, app: null });
     const waiting = this.reads.get(id);
     if (waiting) return waiting;
-    const p = this.queue(async () => {
+    const p = this.queue(id, async () => {
       this.reads.delete(id);
       return { can: true, seq: this.seq, app: await this.state(id) };
     });
@@ -241,16 +296,16 @@ export class AgentApps {
 
   /** Adds (or updates) Terno's entry; `seen` is the status the row showed, and a different one now is "changed". */
   add(id: AgentAppId, seen: AgentAppStatus): Promise<AgentAppsResult> {
-    return this.change(id, seen, (now) => this.addNow(id, now));
+    return this.change(id, seen, "set-up", (now) => this.addNow(id, now));
   }
 
   remove(id: AgentAppId, seen: AgentAppStatus): Promise<AgentAppsResult> {
-    return this.change(id, seen, (now) => this.removeNow(id, now));
+    return this.change(id, seen, "absent", (now) => this.removeNow(id, now));
   }
 
   /** Claude Code's skill alone (the row's Add skill). */
   addSkill(): Promise<AgentAppsResult> {
-    return this.change("claude-code", "set-up", async () => {
+    return this.change("claude-code", "set-up", "set-up", async () => {
       await this.installSkill();
       return {};
     });
@@ -259,22 +314,22 @@ export class AgentApps {
   /** At launch: an older skill Terno wrote is brought up to this version; anything else is left. */
   refreshSkill(): Promise<void> {
     if (!this.host.can) return Promise.resolve();
-    return this.queue(async () => {
-      const record = await this.record();
-      if (!record.skillHashes.length) return;
+    return this.queue("claude-code", async () => {
+      if (!(await this.record()).skillHashes.length) return;
       if ((await this.skillStatus()) === "old") await this.installSkill().catch(() => {});
     });
   }
 
-  private queue<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(work, work);
-    this.chain = next.catch(() => {});
+  private queue<T>(id: AgentAppId, work: () => Promise<T>): Promise<T> {
+    const next = (this.chains.get(id) ?? Promise.resolve()).then(work, work);
+    this.chains.set(id, next.catch(() => {}));
     return next;
   }
 
-  private change(id: AgentAppId, seen: AgentAppStatus, work: (now: AgentAppState) => Promise<{ skillError?: AgentAppError }>): Promise<AgentAppsResult> {
+  /** A change runs only from the status the row showed, and is a success only when the app reads as it should after. */
+  private change(id: AgentAppId, seen: AgentAppStatus, want: "set-up" | "absent", work: (now: AgentAppState) => Promise<{ skillError?: AgentAppError }>): Promise<AgentAppsResult> {
     if (!this.host.can) return Promise.resolve({ ok: false, error: "unavailable", seq: this.seq, app: null });
-    return this.queue(async () => {
+    return this.queue(id, async () => {
       let error: AgentAppError | undefined;
       let skillError: AgentAppError | undefined;
       try {
@@ -286,6 +341,8 @@ export class AgentApps {
       }
       this.seq++;
       const app = await this.state(id).catch(() => null);
+      // the CLI said yes but the app still reads otherwise (an entry from a config it doesn't edit): not done
+      if (!error && app?.status !== want) error = "elsewhere";
       return { ok: !error, ...(error ? { error } : {}), ...(skillError ? { skillError } : {}), seq: this.seq, app };
     });
   }
@@ -296,7 +353,10 @@ export class AgentApps {
       if (!s) this.shell = null;
       return s;
     });
-    return this.shell.then((s) => s ?? { path: fallbackPath(this.host.env, this.host.home), codexHome: null, claudeConfigDir: null });
+    const gui = this.host.env;
+    return this.shell.then(
+      (s) => s ?? { path: fallbackPath(gui, this.host.home), codexHome: gui.CODEX_HOME || null, claudeConfigDir: gui.CLAUDE_CONFIG_DIR || null },
+    );
   }
 
   private async cliEnv(): Promise<NodeJS.ProcessEnv> {
@@ -312,13 +372,7 @@ export class AgentApps {
   }
 
   private async run(bin: string, args: string[]): Promise<Ran> {
-    const env = await this.cliEnv();
-    return new Promise((resolve) => {
-      execFile(bin, args, { env, cwd: this.host.home, timeout: CLI_MS, maxBuffer: OUTPUT_MAX, killSignal: "SIGKILL", windowsHide: true }, (err, stdout) => {
-        const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
-        resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout: String(stdout ?? ""), timedOut: Boolean(e?.killed) });
-      });
-    });
+    return runCli(bin, args, await this.cliEnv(), this.host.home, this.host.cliMs ?? CLI_MS);
   }
 
   private async must(bin: string, args: string[]): Promise<Ran> {
@@ -352,7 +406,7 @@ export class AgentApps {
     const id = "claude-code";
     if (!(await this.bin("claude"))) return { id, status: "missing" };
     const skill = await this.skillStatus();
-    if ((await this.env()).claudeConfigDir || this.host.env.CLAUDE_CONFIG_DIR) return { id, status: "elsewhere", skill };
+    if ((await this.env()).claudeConfigDir) return { id, status: "elsewhere", skill };
     const entry = await this.claudeEntry();
     if (entry === undefined) return { id, status: "unknown", skill };
     return { id, status: classify(entry, this.host), skill };
@@ -386,17 +440,25 @@ export class AgentApps {
     return { id, status: entry === undefined ? "unknown" : classify(entry, this.host) };
   }
 
-  /** Terno's row in `codex mcp list --json`, as an entry: null when there's none, undefined when Codex can't say. */
+  /**
+   * `codex mcp get terno --json` as an entry (null: none, undefined: no answer in time). `get` reads the config alone;
+   * `list` would also ask every remote server the user set up in Codex about its sign-in. A Codex setting beyond the
+   * plain ones (allowed tools, timeouts, a working folder) is kept as a key, so it reads as the user's own.
+   */
   private async codexEntry(bin: string): Promise<Entry | null | undefined> {
-    const r = await this.run(bin, ["mcp", "list", "--json"]);
-    if (r.timedOut || r.code !== 0) return undefined;
+    const r = await this.run(bin, ["mcp", "get", NAME, "--json"]);
+    if (r.timedOut) return undefined;
+    if (r.code !== 0) return null;
     try {
       const data: unknown = JSON.parse(r.stdout);
-      if (!Array.isArray(data)) return undefined;
-      const row: unknown = data.find((s) => isObject(s) && s.name === NAME);
-      if (!isObject(row)) return null;
-      const t = isObject(row.transport) ? row.transport : {};
-      return { command: t.command, args: t.args, env: t.env, url: t.url, enabled: row.enabled };
+      if (!isObject(data)) return undefined;
+      const t = isObject(data.transport) ? data.transport : {};
+      const entry: Entry = { command: t.command, args: t.args, env: t.env, enabled: data.enabled };
+      if (typeof t.url === "string") entry.url = t.url;
+      for (const k of ["enabled_tools", "disabled_tools", "startup_timeout_sec", "tool_timeout_sec"]) if (data[k] != null) entry[k] = data[k];
+      if (t.cwd != null) entry.cwd = t.cwd;
+      if (Array.isArray(t.env_vars) && t.env_vars.length) entry.env_vars = t.env_vars;
+      return entry;
     } catch {
       return undefined;
     }
@@ -426,8 +488,7 @@ export class AgentApps {
     const read = await this.readDesktop();
     if (read.kind === "elsewhere") return { id, status: "elsewhere" };
     if (read.kind === "unreadable") return { id, status: "unknown" };
-    const servers = read.data?.mcpServers;
-    return { id, status: classify(isObject(servers) && isObject(servers[NAME]) ? (servers[NAME] as Entry) : null, this.host) };
+    return { id, status: classify(desktopEntry(read.data), this.host) };
   }
 
   /** The config as it is: absent, a parsed object (with its bytes and mode), not a regular file, or unreadable. */
@@ -456,14 +517,11 @@ export class AgentApps {
   // ───────────────────────────── writing ─────────────────────────────
 
   private async addNow(id: AgentAppId, now: AgentAppState): Promise<{ skillError?: AgentAppError }> {
-    if (now.status === "conflict") throw new Failure("conflict");
-    if (now.status === "elsewhere") throw new Failure("elsewhere");
-    if (now.status === "unknown") throw new Failure("unreadable");
-    if (now.status === "missing") throw new Failure("not-found");
+    refuse(now.status);
     if (id === "claude-code") {
       if (now.status !== "set-up") {
         await this.bridgeReady();
-        await this.claudeCodeWrite(now.status === "other");
+        await this.claudeCodeWrite(now.status);
       }
       if (now.skill === "missing" || now.skill === "old") {
         try {
@@ -476,25 +534,28 @@ export class AgentApps {
     }
     if (now.status === "set-up") return {};
     await this.bridgeReady();
-    if (id === "codex") await this.codexWrite(now.status === "other");
-    else await this.desktopWrite((servers) => ({ ...servers, [NAME]: { command: this.host.mcpCommand, args: [], env: { TERNO_USER_DATA: this.host.profile } } }));
+    if (id === "codex") await this.codexWrite(now.status);
+    else await this.desktopWrite(now.status, (servers) => ({ ...servers, [NAME]: expected(this.host) }));
     return {};
   }
 
   private async removeNow(id: AgentAppId, now: AgentAppState): Promise<{ skillError?: AgentAppError }> {
-    if (now.status === "conflict") throw new Failure("conflict");
-    if (now.status === "elsewhere") throw new Failure("elsewhere");
-    if (now.status === "unknown") throw new Failure("unreadable");
-    if (now.status === "missing") throw new Failure("not-found");
+    refuse(now.status);
     if (id === "claude-code") {
-      if (now.status !== "absent") await this.must((await this.bin("claude"))!, ["mcp", "remove", NAME, "--scope", "user"]);
+      if (now.status !== "absent") {
+        if (classify(await this.claudeEntry(), this.host) !== now.status) throw new Failure("changed");
+        await this.must((await this.bin("claude"))!, ["mcp", "remove", NAME, "--scope", "user"]);
+      }
       await this.removeSkill();
       return {};
     }
     if (now.status === "absent") return {};
-    if (id === "codex") await this.must((await this.bin("codex"))!, ["mcp", "remove", NAME]);
-    else
-      await this.desktopWrite((servers) => {
+    if (id === "codex") {
+      const bin = (await this.bin("codex"))!;
+      if (classify(await this.codexEntry(bin), this.host) !== now.status) throw new Failure("changed");
+      await this.must(bin, ["mcp", "remove", NAME]);
+    } else
+      await this.desktopWrite(now.status, (servers) => {
         const next = { ...servers };
         delete next[NAME];
         return next;
@@ -502,11 +563,15 @@ export class AgentApps {
     return {};
   }
 
-  /** `claude mcp add-json --scope user` (one documented JSON, no variadic flags); an update puts the old one back if the add fails. */
-  private async claudeCodeWrite(replace: boolean): Promise<void> {
+  /**
+   * `claude mcp add-json --scope user` (one documented JSON, no variadic flags). An update reads the entry again just
+   * before it removes it, and puts that exact entry back if the add fails.
+   */
+  private async claudeCodeWrite(seen: AgentAppStatus): Promise<void> {
     const bin = (await this.bin("claude"))!;
-    const previous = replace ? await this.claudeEntry() : null;
-    if (replace) await this.must(bin, ["mcp", "remove", NAME, "--scope", "user"]);
+    const previous = await this.claudeEntry();
+    if (previous === undefined || classify(previous, this.host) !== seen) throw new Failure("changed");
+    if (previous) await this.must(bin, ["mcp", "remove", NAME, "--scope", "user"]);
     try {
       await this.must(bin, ["mcp", "add-json", "--scope", "user", NAME, JSON.stringify({ type: "stdio", ...expected(this.host) })]);
     } catch (e) {
@@ -515,11 +580,15 @@ export class AgentApps {
     }
   }
 
-  /** `codex mcp add terno --env … -- <command>`; an update puts the old command, args and env back if the add fails. */
-  private async codexWrite(replace: boolean): Promise<void> {
+  /**
+   * `codex mcp add terno --env … -- <command>`. An update (only of a plain entry: anything else reads as the user's) reads
+   * it again just before removing it, and puts its command, args and env back if the add fails.
+   */
+  private async codexWrite(seen: AgentAppStatus): Promise<void> {
     const bin = (await this.bin("codex"))!;
-    const previous = replace ? await this.codexEntry(bin) : null;
-    if (replace) await this.must(bin, ["mcp", "remove", NAME]);
+    const previous = await this.codexEntry(bin);
+    if (previous === undefined || classify(previous, this.host) !== seen) throw new Failure("changed");
+    if (previous) await this.must(bin, ["mcp", "remove", NAME]);
     const want = expected(this.host);
     try {
       await this.must(bin, ["mcp", "add", NAME, ...envArgs(want.env), "--", want.command, ...want.args]);
@@ -533,17 +602,20 @@ export class AgentApps {
     }
   }
 
-  /** Changes `mcpServers` only: a regular file, an object, unchanged since it was read; temp file with its mode, then rename. */
-  private async desktopWrite(change: (servers: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
+  /**
+   * Changes `mcpServers.terno` only, on one snapshot: a regular file and an object, whose entry still reads as the row
+   * showed, unchanged again just before the rename; a temp file with its mode, then rename.
+   */
+  private async desktopWrite(seen: AgentAppStatus, change: (servers: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
     const file = this.desktopConfig();
     const read = await this.readDesktop();
     if (read.kind === "elsewhere") throw new Failure("elsewhere");
     if (read.kind === "unreadable") throw new Failure("unreadable");
+    if (classify(desktopEntry(read.data), this.host) !== seen) throw new Failure("changed");
     const data = read.kind === "file" ? read.data : {};
     const servers = isObject(data.mcpServers) ? data.mcpServers : {};
     const text = `${JSON.stringify({ ...data, mcpServers: change(servers) }, null, 2)}\n`;
     await mkdir(dirname(file), { recursive: true });
-    // the bytes it was read with, checked again just before the rename
     const before = read.kind === "file" ? read.text : null;
     const temp = join(dirname(file), `.${basename(file)}.terno-${randomBytes(6).toString("hex")}`);
     const handle = await open(temp, "wx", read.kind === "file" ? read.mode : 0o600);
@@ -578,15 +650,19 @@ export class AgentApps {
     }
   }
 
-  private async skillStatus(): Promise<SkillStatus> {
-    let have: string;
+  /** The skill file's hash, or null when there's none. */
+  private async skillHash(): Promise<string | null> {
     try {
-      have = sha(await readFile(this.skillFile(), "utf8"));
+      return sha(await readFile(this.skillFile(), "utf8"));
     } catch {
-      return "missing";
+      return null;
     }
-    const bundled = sha(await readFile(this.host.skillSource, "utf8"));
-    if (have === bundled) return "current";
+  }
+
+  private async skillStatus(): Promise<SkillStatus> {
+    const have = await this.skillHash();
+    if (!have) return "missing";
+    if (have === sha(await readFile(this.host.skillSource, "utf8"))) return "current";
     return (await this.record()).skillHashes.includes(have) ? "old" : "user";
   }
 
@@ -604,13 +680,26 @@ export class AgentApps {
     await replaceFile(this.skillFile(), text, 0o644);
   }
 
-  /** Only Terno's own file goes, and its folder when that leaves it empty. */
+  /** Only a file Terno recorded writing goes (a copy the user made by hand stays), and its folder when that leaves it empty. */
   private async removeSkill(): Promise<void> {
-    const status = await this.skillStatus();
-    if (status !== "current" && status !== "old") return;
+    const have = await this.skillHash();
+    if (!have || !(await this.record()).skillHashes.includes(have)) return;
     await rm(this.skillFile(), { force: true });
     await rmdir(dirname(this.skillFile())).catch(() => {});
   }
+}
+
+/** What can't be changed in a click, said as the error the row gets. */
+function refuse(status: AgentAppStatus): void {
+  if (status === "conflict") throw new Failure("conflict");
+  if (status === "elsewhere") throw new Failure("elsewhere");
+  if (status === "unknown") throw new Failure("unreadable");
+  if (status === "missing") throw new Failure("not-found");
+}
+
+function desktopEntry(data: Record<string, unknown> | null): Entry | null {
+  const servers = data?.mcpServers;
+  return isObject(servers) && isObject(servers[NAME]) ? (servers[NAME] as Entry) : null;
 }
 
 function envArgs(env: Record<string, string>): string[] {

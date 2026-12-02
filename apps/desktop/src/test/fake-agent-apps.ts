@@ -32,7 +32,7 @@ if (argv[1] === "add-json") {
 } else process.exit(2);
 `;
 
-const CODEX = String.raw`
+const CODEX = String.raw`(function () {
 const fs = require("fs"), path = require("path");
 const home = process.env.HOME, file = path.join(process.env.CODEX_HOME || path.join(home, ".codex"), "servers.json"), argv = process.argv.slice(2);
 fs.appendFileSync(path.join(home, "codex.log"), JSON.stringify(argv) + "\n");
@@ -40,10 +40,11 @@ const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8
 const write = (d) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(d)); };
 const fail = (name) => { const f = path.join(home, name); if (fs.existsSync(f)) { fs.rmSync(f); process.exit(1); } };
 if (argv[0] !== "mcp") process.exit(2);
-if (argv[1] === "list") {
-  fail("codex.fail-list");
-  if (fs.existsSync(path.join(home, "codex.hang"))) setTimeout(() => {}, 60000);
-  else process.stdout.write(JSON.stringify(Object.entries(read()).map(([name, s]) => ({ name, enabled: s.enabled !== false, transport: { type: "stdio", command: s.command, args: s.args, env: s.env } }))));
+if (argv[1] === "get") {
+  if (fs.existsSync(path.join(home, "codex.hang"))) { setTimeout(() => {}, 60000); return; }
+  const s = read()[argv[2]];
+  if (!s) { process.stderr.write("Error: No MCP server named '" + argv[2] + "' found.\n"); process.exit(1); }
+  process.stdout.write(JSON.stringify({ name: argv[2], enabled: s.enabled !== false, disabled_reason: null, transport: { type: "stdio", command: s.command, args: s.args, env: s.env, env_vars: [], cwd: null }, enabled_tools: s.enabled_tools ?? null, disabled_tools: null, startup_timeout_sec: null, tool_timeout_sec: null }));
 } else if (argv[1] === "add") {
   fail("codex.fail-add");
   const name = argv[2], dash = argv.indexOf("--"), env = {};
@@ -52,11 +53,14 @@ if (argv[1] === "list") {
   d[name] = { command: argv[dash + 1], args: argv.slice(dash + 2), env };
   write(d);
 } else if (argv[1] === "remove") {
+  // as when the entry comes from a config Codex's remove doesn't edit: it says yes and the entry stays
+  if (fs.existsSync(path.join(home, "codex.noop-remove"))) process.exit(0);
   const d = read();
   if (!d[argv[2]]) process.exit(1);
   delete d[argv[2]];
   write(d);
 } else process.exit(2);
+})();
 `;
 
 /** Writes `bin/claude` and `bin/codex` (run by `node`, the absolute path given) into `home`; returns the bin folder. */

@@ -14,8 +14,9 @@ const rpc = vi.hoisted(() => ({ call: vi.fn(async (_m: string, _p: unknown): Pro
 vi.mock("~/lib/snack", () => ({ snack: snacks }));
 vi.mock("~/rpc/connection", () => ({ client: { call: rpc.call, on: () => () => {} } }));
 
-const { AgentAppRows } = await import("./agents-tab");
+const { AgentAppRows, allowAgentsTouched } = await import("./agents-tab");
 const { setAgentAppsBridgeForTests, useAgentApps } = await import("~/lib/agent-apps");
+const { setApp } = await import("~/state/app");
 
 let states: Record<AgentAppId, AgentAppState>;
 let seq = 0;
@@ -41,15 +42,18 @@ const bridge = {
   }),
 };
 
-const settings = { agents: { enabled: true, access: "read" } } as never;
-const update = vi.fn(async () => {});
+const allow = (enabled: boolean) => setApp({ settings: { agents: { enabled, access: "read" } } as never });
+const update = vi.fn(async (patch: { agents?: { enabled?: boolean } }) => {
+  if (patch.agents?.enabled !== undefined) allow(patch.agents.enabled);
+});
 const byHand = (find: boolean) => <div data-testid="by-hand" data-find={String(find)} />;
 let host: HTMLDivElement;
 let root: Root;
 const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const flush = () => act(async () => {});
-const render = async (s = settings) => {
-  await act(async () => root.render(<AgentAppRows settings={s} update={update} byHand={byHand} />));
+const render = async (enabled = true) => {
+  allow(enabled);
+  await act(async () => root.render(<AgentAppRows update={update} byHand={byHand} other={<div data-testid="other-apps" />} />));
   await flush();
 };
 
@@ -94,7 +98,7 @@ it("Add sends the status the row showed, says what to do next, and the row follo
 });
 
 it("Add turns Allow agents on when it's off, and says so with the level; an Update never does", async () => {
-  await render({ agents: { enabled: false, access: "read" } } as never);
+  await render(false);
   await act(async () => q("agent-app-add-claude-code")!.click());
   expect(update).toHaveBeenCalledWith({ agents: { enabled: true } });
   expect(snacks.success).toHaveBeenCalledWith(t("settings.agents.added.claude-code"), { description: t("settings.agents.addedAllowed", { level: t("settings.agents.access.read") }) });
@@ -107,9 +111,27 @@ it("Add turns Allow agents on when it's off, and says so with the level; an Upda
   expect(update).not.toHaveBeenCalled();
 });
 
+it("Allow agents moved by the user while an Add runs is their answer: the Add doesn't turn it back on", async () => {
+  let finish!: () => void;
+  bridge.add.mockImplementationOnce(async (id) => {
+    await new Promise<void>((r) => (finish = r));
+    states[id] = { ...states[id], status: "set-up" };
+    return result(id);
+  });
+  await render(false);
+  await act(async () => q("agent-app-add-claude-code")!.click());
+  // the user turns it on and off again while the add is out
+  allowAgentsTouched();
+  allow(false);
+  await act(async () => finish());
+  await flush();
+  expect(update).not.toHaveBeenCalled();
+  expect(snacks.success).toHaveBeenCalledWith(t("settings.agents.added.claude-code"), undefined);
+});
+
 it("a socket that doesn't start after Allow agents comes on is said", async () => {
   rpc.call.mockResolvedValueOnce({ running: false });
-  await render({ agents: { enabled: false, access: "read" } } as never);
+  await render(false);
   await act(async () => q("agent-app-add-claude-code")!.click());
   expect(snacks.error).toHaveBeenCalledWith(t("settings.agents.added.claude-code"), { description: t("settings.agents.startFailed") });
 });
@@ -158,7 +180,7 @@ it("an older answer never paints over a newer change", async () => {
 });
 
 it("the copy blocks alone where Terno can't change apps, without the bridge, or when none is found", async () => {
-  bridge.read.mockImplementation(async (id: AgentAppId) => ({ can: false, seq, app: null as never as AgentAppState }));
+  bridge.read.mockImplementation(async () => ({ can: false, seq, app: null as never as AgentAppState }));
   await render();
   expect(q("by-hand")!.dataset.find).toBe("true");
   expect(q("agent-apps-by-hand")).toBeNull();
