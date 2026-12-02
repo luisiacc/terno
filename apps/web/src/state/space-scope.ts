@@ -1,0 +1,69 @@
+/**
+ * Plan 326: what the window's space reaches, read from the app state alone (no imports of it: the app state's own checks
+ * use these). `lib/spaces` switches and keeps them.
+ */
+import { spacesOffered, type Space } from "@terno/core";
+import type { AppSettings } from "@terno/core/rpc";
+
+export type SpaceInput = { settings: Pick<AppSettings, "useSpaces" | "spaces"> | null; spaceId: string | null; accounts: readonly { id: number }[] };
+
+/** The active space, when spaces are on and it has an account here; else null (every account). */
+export function activeSpace(s: SpaceInput): Space | null {
+  if (!s.settings?.useSpaces || s.spaceId === null) return null;
+  const space = s.settings.spaces.find((x) => x.id === s.spaceId);
+  return space && spacesOffered([space], s.accounts).length ? space : null;
+}
+
+const members = new WeakMap<Space, { accounts: readonly { id: number }[]; ids: readonly number[] }>();
+/**
+ * The active space's accounts that exist here, in a stable array while neither changes (selectors and keys compare it),
+ * or null with no space. What every "all accounts" read of the window names.
+ */
+export function spaceAccounts(s: SpaceInput): readonly number[] | null {
+  const space = activeSpace(s);
+  if (!space) return null;
+  const known = members.get(space);
+  if (known?.accounts === s.accounts) return known.ids;
+  const have = new Set(s.accounts.map((a) => a.id));
+  const ids = space.accounts.filter((id) => have.has(id)).sort((a, b) => a - b);
+  members.set(space, { accounts: s.accounts, ids });
+  return ids;
+}
+
+/** A read's accounts when it names none: the space's, or nothing (every account). */
+export const windowAccounts = (s: SpaceInput): readonly number[] | undefined => spaceAccounts(s) ?? undefined;
+
+/** The window's space as part of a list's identity ("" with none): another space is another list. */
+export const spaceKey = (s: SpaceInput): string => spaceAccounts(s)?.join(",") ?? "";
+
+/** Is this account in the window (every account with no space)? */
+export function inWindow(s: SpaceInput, accountId: number): boolean {
+  const ids = spaceAccounts(s);
+  return ids === null || ids.includes(accountId);
+}
+
+const listed = new WeakMap<readonly { id: number }[], { ids: readonly number[]; list: readonly { id: number }[] }>();
+/** The accounts the window shows, in their order: the space's, or every one (the same array while neither changes). */
+export function windowAccountList<A extends { id: number }>(s: Omit<SpaceInput, "accounts"> & { accounts: readonly A[] }): readonly A[] {
+  const ids = spaceAccounts(s);
+  if (ids === null) return s.accounts;
+  const known = listed.get(s.accounts);
+  if (known?.ids === ids) return known.list as readonly A[];
+  const list = s.accounts.filter((a) => ids.includes(a.id));
+  listed.set(s.accounts, { ids, list });
+  return list;
+}
+
+const NONE: Space[] = [];
+const offered: { spaces: readonly Space[] | null; accounts: readonly { id: number }[] | null; list: Space[] } = { spaces: null, accounts: null, list: NONE };
+/** The spaces a switch may go to: on, with an account here (the same array while neither changes: a selector's answer). */
+export function switchableSpaces(s: Pick<SpaceInput, "settings" | "accounts">): Space[] {
+  if (!s.settings?.useSpaces) return NONE;
+  if (offered.spaces !== s.settings.spaces || offered.accounts !== s.accounts) {
+    offered.spaces = s.settings.spaces;
+    offered.accounts = s.accounts;
+    offered.list = spacesOffered(s.settings.spaces, s.accounts);
+  }
+  return offered.list;
+}
+

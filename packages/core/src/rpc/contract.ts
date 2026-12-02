@@ -1474,7 +1474,8 @@ export const contract = {
    * the rows (their ids) the feed keeps in place while open or checked, which are never a history line.
    */
   // plan 210: with `history`, the history's first page too, or down to and including `through` (a reload keeping its depth)
-  "today.list": m<TodayList>()(z.object({ held: z.array(feedRowId).max(500).default([]), history: z.object({ through: historyKey.nullable() }).optional() })),
+  /** plan 326: `accounts`, a space's What matters (its rows, numbers, history and digest lines) */
+  "today.list": m<TodayList>()(z.object({ held: z.array(feedRowId).max(500).default([]), history: z.object({ through: historyKey.nullable() }).optional(), accounts: spaceAccounts.optional() })),
   /** plan 210: the history's lines strictly after `after`, at most `limit`; held rows are left out as the list leaves them */
   /**
    * Plan 210 (iteration 4): Hand to…: the item as it was seen, resolved as an act on its row would be (its members, what a
@@ -1484,8 +1485,8 @@ export const contract = {
   // plan 210 (iteration 4, merge): `with`, a reply's row's other promises (`TodayWhy.with`), handed with it as its Done takes them
   // round 14's faults: `timed` and `partOfDay`, so the line says "by today 1:00 PM" or "by tomorrow morning", not the day alone
   "today.handoff": m<{ threadId: number; messageId: number; items: HandoffItem[]; text: string; dueAt: number | null; timed: boolean; partOfDay: NonNullable<DatedRow["partOfDay"]> | null }>()(z.object({ source: z.enum(["dated", "promise"]), id, revision: z.number().int().min(0), with: z.array(z.object({ source: z.literal("promise"), id, revision: z.number().int().min(0) })).max(FOLLOWUP_REPLY_MAX).optional() }).strict()),
-  "today.history": m<TodayHistoryPage>()(z.object({ after: historyKey, limit: z.number().int().min(1).max(100).default(HISTORY_PAGE), held: z.array(feedRowId).max(500).default([]) })),
-  "today.digest": m<DigestRow | null>()(z.object({ day: z.string().max(10).optional() })),
+  "today.history": m<TodayHistoryPage>()(z.object({ after: historyKey, limit: z.number().int().min(1).max(100).default(HISTORY_PAGE), held: z.array(feedRowId).max(500).default([]), accounts: spaceAccounts.optional() })),
+  "today.digest": m<DigestRow | null>()(z.object({ day: z.string().max(10).optional(), accounts: spaceAccounts.optional() })),
   /** a person's try again */
   "today.digestRetry": m<{ ok: true }>()(empty),
   /** only the rows named, and each only if it's still as the page listed it. Undo is `threads.undo`. */

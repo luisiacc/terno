@@ -3,9 +3,10 @@ import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/c
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
 import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
+import { spaceAccounts } from "~/state/space-scope";
 
 export type DialogName = "settings" | "shortcuts" | "palette" | "categoryPicker" | "filters" | "addAccount" | "print" | "remind" | "todayLater" | "personLater" | "todayChange" | "firstScreen" | null;
-export type SettingsTab = "general" | "whatMatters" | "appearance" | "accounts" | "categories" | "filters" | "snippets" | "ai" | "agents" | "dev" | "storage" | "about";
+export type SettingsTab = "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "categories" | "filters" | "snippets" | "ai" | "agents" | "dev" | "storage" | "about";
 
 /** The draft being written (lib/drafts holds its content); seq changes each time it is (re)opened, for focus. */
 export interface ComposeState {
@@ -32,7 +33,10 @@ export interface AppState {
   version: string;
   accounts: Account[];
   categories: Category[];
+  /** what the window shows: in a space, the space's (lib/spaces `windowCounts`) */
   counts: Counts;
+  /** plan 326: every account's, as the backend pushes them (Settings, the web's badge) */
+  wholeCounts: Counts;
   settings: AppSettings | null;
   /** the person this install belongs to (the Terno account); null until the first verified mailbox */
   owner: OwnerIdentity | null;
@@ -70,6 +74,8 @@ export interface AppState {
   actionPreview: string | null;
   /** plan 108: the account the sidebar is focused on ("solo", never keyboard focus); while set, accountId is it */
   soloAccountId: number | null;
+  /** plan 326: the window's space (lib/spaces); null: every account. While set, "every account" is the space's */
+  spaceId: string | null;
   query: string;
   /** mailboxes with the unread filter on (lib/unread-filter: the current list's flag is derived from this) */
   /** each mailbox's quick filter (plan 12's unread filter, generalized in plan 15) */
@@ -148,6 +154,7 @@ export const useApp = create<AppState>(() => ({
   accounts: [],
   categories: [],
   counts: EMPTY_COUNTS,
+  wholeCounts: EMPTY_COUNTS,
   settings: null,
   owner: null,
   demo: false,
@@ -168,6 +175,7 @@ export const useApp = create<AppState>(() => ({
   person: null,
   actionPreview: null,
   soloAccountId: null,
+  spaceId: null,
   query: "",
   listFilters: loadListFilters(),
   supportedFilters: LEGACY_FILTERS,
@@ -239,7 +247,7 @@ export function setApp(partial: AppState | Partial<AppState> | ((state: AppState
  */
 function keepFolderValid(state: AppState, next: AppState | Partial<AppState>): AppState | Partial<AppState> {
   // (People after the focus: its account is the focused one, as the focus stands after this write, plan 287)
-  next = keepPeopleValid(state, keepSoloValid(state, keepTodayValid(state, keepActionPreviewValid(state, keepPutAwayValid(state, keepFollowupsValid(state, keepRemindersValid(state, keepReviewValid(state, next))))))));
+  next = keepPeopleValid(state, keepSoloValid(state, keepSpaceValid(state, keepTodayValid(state, keepActionPreviewValid(state, keepPutAwayValid(state, keepFollowupsValid(state, keepRemindersValid(state, keepReviewValid(state, next)))))))));
   const m = { ...state, ...next };
   const out = m.folder !== null && (m.accountId === null || m.categoryId !== null || m.reviewCategoryId !== null || ownList(m) || m.view !== "all") ? { ...next, folder: null } : next;
   // plan 86: a Gmail tab is its account's Inbox, alone, likewise
@@ -253,6 +261,20 @@ function keepFolderValid(state: AppState, next: AppState | Partial<AppState>): A
 function keepSoloValid(state: AppState, next: AppState | Partial<AppState>): AppState | Partial<AppState> {
   const m = { ...state, ...next };
   return m.soloAccountId !== null && m.accountId !== m.soloAccountId ? { ...next, soloAccountId: null } : next;
+}
+
+/**
+ * Plan 326: a write that names an account outside the window's space (where nothing in the space leads) leaves the
+ * space for every account, in the same write: never a space's window showing another account's mail. Switching
+ * (lib/spaces) writes the space and its place together, so it never reads as leaving.
+ */
+function keepSpaceValid(state: AppState, next: AppState | Partial<AppState>): AppState | Partial<AppState> {
+  const m = { ...state, ...next };
+  if (m.spaceId === null) return next;
+  const ids = spaceAccounts(m);
+  if (ids === null) return { ...next, spaceId: null };
+  const outside = (id: number | null) => id !== null && !ids.includes(id);
+  return outside(m.accountId) || outside(m.soloAccountId) ? { ...next, spaceId: null } : next;
 }
 
 /** Reminders, Follow-ups, Put away, What matters and People: lists of their own (every account; no category, folder or filter) */

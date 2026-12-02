@@ -1,5 +1,6 @@
 import { PEOPLE_LAST_MAX, personItemId, personKey, personSince, type PeopleFilter, type PeopleList, type PersonItem, type PersonPage } from "@terno/core";
 import { t } from "@terno/i18n";
+import { spaceAccounts, windowAccountList } from "~/state/space-scope";
 import type { LeftRows } from "~/lib/actions";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { actOnTask, taskOf } from "~/lib/dated";
@@ -42,7 +43,8 @@ export const peopleSolo = (s: Pick<AppState, "people" | "soloAccountId" | "accou
 /** Plan 287: what every read of People asks for: the filter as set, a focused account alone. */
 export function peopleFilter(): PeopleFilter {
   const s = getApp();
-  return effectivePeopleFilter(usePeople.getState().filter, s.accounts, peopleSolo(s));
+  // plan 326: a space's People: its accounts' chips, and the space as a bound of its own
+  return effectivePeopleFilter(usePeople.getState().filter, windowAccountList(s), peopleSolo(s), spaceAccounts(s));
 }
 
 /**
@@ -794,7 +796,7 @@ export function installPeople(): void {
   if (getApp().ready) pruneFilter(getApp().accounts);
   useApp.subscribe((s, prev) => {
     if (s.ready && (s.accounts !== prev.accounts || !prev.ready)) pruneFilter(s.accounts);
-    if (s.people && (s.accounts !== prev.accounts || s.soloAccountId !== prev.soloAccountId || s.accountId !== prev.accountId) && prev.people && JSON.stringify(peopleFilter()) !== scope.key) refreshPeople();
+    if (s.people && (s.accounts !== prev.accounts || s.soloAccountId !== prev.soloAccountId || s.accountId !== prev.accountId || s.spaceId !== prev.spaceId || s.settings?.spaces !== prev.settings?.spaces) && prev.people && JSON.stringify(peopleFilter()) !== scope.key) refreshPeople();
   });
   // AI features no longer offered: People goes (its row too), back to the Inbox; the cards read go with it
   useApp.subscribe((s, prev) => {

@@ -1,6 +1,7 @@
 import { replyReady, useReply } from "~/lib/replies";
 import { closePreviewRow, leavePreview } from "~/state/action-preview";
 import { goToFolder } from "~/lib/account-folders";
+import { switchToNumber } from "~/lib/spaces";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { resolveKey, type Command } from "@terno/core";
 import { act, openCompose, toggleRead, toggleStar, undoLast } from "~/lib/actions";
@@ -313,6 +314,17 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "go.trash": () => goToFolder("trash"),
   "go.reminders": () => navigate({ reminders: true }),
   "go.people": () => void (aiFeaturesOffered(getApp()) && openPeople()),
+  // plan 326: nothing while spaces are off (switchToNumber finds none to go to)
+  "space.all": () => switchToNumber(0),
+  "space.1": () => switchToNumber(1),
+  "space.2": () => switchToNumber(2),
+  "space.3": () => switchToNumber(3),
+  "space.4": () => switchToNumber(4),
+  "space.5": () => switchToNumber(5),
+  "space.6": () => switchToNumber(6),
+  "space.7": () => switchToNumber(7),
+  "space.8": () => switchToNumber(8),
+  "space.9": () => switchToNumber(9),
   "help.shortcuts": () => setApp({ dialog: "shortcuts" }),
   // plan 246: where Settings was left
   "settings.open": () => openSettings(),

@@ -1,5 +1,6 @@
 import { client } from "./connection";
-import { getApp, publishCounts } from "~/state/app";
+import { getApp } from "~/state/app";
+import { windowCounts } from "~/lib/spaces";
 import { invalidateListConnection, refreshList } from "~/state/list";
 import { invalidateThreadConnection, loadThread } from "~/state/threads";
 
@@ -9,7 +10,8 @@ export function installQueryRecovery(visibility: { covered(): boolean; readerSho
   let countsRevision = 0;
   const offCounts = client.on("counts", (counts) => {
     countsRevision++;
-    publishCounts(counts);
+    // plan 326: in a space, the push says counts moved; the space's are asked for
+    windowCounts(counts);
   });
   const offAttach = client.onAttach(() => {
     const connection = client.connectionVersion;
@@ -20,7 +22,7 @@ export function installQueryRecovery(visibility: { covered(): boolean; readerSho
     const selected = getApp().selectedId;
     if (selected !== null && visibility.readerShown()) void loadThread(selected);
     void client.call("counts.get", {}).then((counts) => {
-      if (active && connection === client.connectionVersion && revision === countsRevision) publishCounts(counts);
+      if (active && connection === client.connectionVersion && revision === countsRevision) windowCounts(counts);
     }).catch(() => { /* the next event or reattachment can recover counts */ });
   });
   return () => { active = false; offAttach(); offCounts(); };

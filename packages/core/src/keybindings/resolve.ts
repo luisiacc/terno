@@ -67,6 +67,17 @@ export type Command =
   | "go.trash"
   | "go.reminders"
   | "go.people"
+  /** plan 326: ⌃1–⌃9 the space in that place, ⌃0 every account (only with spaces on) */
+  | "space.all"
+  | "space.1"
+  | "space.2"
+  | "space.3"
+  | "space.4"
+  | "space.5"
+  | "space.6"
+  | "space.7"
+  | "space.8"
+  | "space.9"
   | "help.shortcuts"
   | "settings.open"
   | "snackbar.action1"
@@ -212,6 +223,9 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "g #", command: "go.trash" },
   { keys: "g r", command: "go.reminders" },
   { keys: "g p", command: "go.people" },
+  // plan 326: Arc's keys for its spaces, from anywhere but a dialog (a chord types nothing)
+  { keys: "ctrl+0", command: "space.all", inEditable: true },
+  ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({ keys: `ctrl+${n}`, command: `space.${n}` as const, inEditable: true })),
   { keys: "?", command: "help.shortcuts" },
   // the platform's Settings shortcut: from anywhere, also while typing or writing a draft (a chord types nothing)
   { keys: "mod+,", command: "settings.open", inEditable: true, inDialog: true },

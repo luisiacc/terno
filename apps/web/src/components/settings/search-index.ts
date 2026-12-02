@@ -87,6 +87,9 @@ export const SETTINGS_INDEX = [
   { id: "accounts.syncWindow", tab: "accounts", group: "account.all", label: "account.defaultSyncWindow", hint: "settings.general.syncWindow.hint", words: "settings.find.words.syncWindow" },
   // plan 207 (the owner): the accounts' numbers in the sidebar
   { id: "accounts.counts", tab: "accounts", group: "account.all", label: "account.counts", hint: "account.counts.hint", words: "settings.find.words.accountCounts" },
+  // plan 326: Spaces
+  { id: "spaces.use", tab: "spaces", label: "settings.spaces.use", hint: "settings.spaces.hint", words: "settings.find.words.spaces" },
+  { id: "spaces.list", tab: "spaces", label: "settings.spaces.title", words: "settings.find.words.spaces" },
   { id: "account.name", tab: "accounts", label: "account.name", hint: "account.name.hint", scope: "account" },
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },

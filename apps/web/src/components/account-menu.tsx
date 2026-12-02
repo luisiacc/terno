@@ -14,7 +14,7 @@ import {
   ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
 import { t } from "@terno/i18n";
-import { ArrowLeft, Focus, FolderPlus, Inbox, KeyRound, MailOpen, PenLine, RefreshCw, Settings2, SquarePen, Trash2 } from "@terno/ui/icons";
+import { ArrowLeft, Focus, FolderPlus, Inbox, KeyRound, Layers, MailOpen, PenLine, Plus, RefreshCw, Settings2, SquarePen, Trash2 } from "@terno/ui/icons";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { focusAccount, leaveFocus } from "~/lib/account-folders";
 import { setInAllInbox } from "~/lib/account-inbox";
@@ -27,6 +27,7 @@ import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
+import { editSpace } from "~/lib/spaces";
 import { openSignInMarker } from "./sign-in-notice";
 import { AccountRemoveDialog } from "./account-remove-dialog";
 
@@ -42,6 +43,8 @@ export function AccountMenu({ account, unread, onRename, solo = false, children 
   const several = useApp((s) => s.accounts.length > 1);
   // plan 238: in the all-accounts Inbox or only under its row (offered with several accounts, or while it's out)
   const allInbox = useApp((s) => !solo && allInboxOffered(account, s.accounts.length));
+  // plan 326: the spaces, while they're on (every one, an empty one too: this account may be its first)
+  const spaces = useApp((s) => (s.settings?.useSpaces ? s.settings.spaces : null));
   // mounted from the first Remove… on, so the dialog can animate out after
   const [removing, setRemoving] = useState<boolean | null>(null);
   // an item that moves focus itself (the rename field, the composer, a dialog, the sign-in panel) keeps the
@@ -109,6 +112,27 @@ export function AccountMenu({ account, unread, onRename, solo = false, children 
               {/* the sidebar's Inbox, the row above the accounts: Settings says it in full */}
               <span className="flex-1">{t("account.menu.allInbox")}</span>
             </ContextMenuCheckboxItem>
+          )}
+          {/* plan 326: which spaces it's in (one in or out, whatever else changed meanwhile), and a new one */}
+          {spaces && (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger data-testid="account-menu-spaces">
+                <Layers />
+                <span className="flex-1">{t("space.addTo")}</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="w-52" data-testid={`account-menu-spaces-${account.id}`}>
+                {spaces.map((space) => (
+                  <ContextMenuCheckboxItem key={space.id} data-testid={`account-menu-space-${space.id}`} checked={space.accounts.includes(account.id)} onCheckedChange={(on) => void editSpace({ kind: "account", id: space.id, accountId: account.id, on })}>
+                    <span className="min-w-0 flex-1 truncate">{space.name}</span>
+                  </ContextMenuCheckboxItem>
+                ))}
+                {spaces.length > 0 && <ContextMenuSeparator />}
+                <ContextMenuItem data-testid="account-menu-space-new" onClick={away(() => openSettings("spaces"))}>
+                  <Plus />
+                  <span className="flex-1">{t("space.new")}</span>
+                </ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
           )}
           <ContextMenuItem data-testid="account-menu-rename" onClick={away(onRename)}>
             <PenLine />

@@ -1,5 +1,6 @@
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
+import { windowAccountList } from "~/state/space-scope";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -96,7 +97,10 @@ const input = "h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholde
 
 /** The draft's fields, shared by the inline reply and the new message in the reader. */
 /** `threadAccountId`: a reply's conversation's account: From stays out of the way while the reply goes from it (plan 158) */
-export function DraftFieldsForm({ d, accounts, showSubject, threadAccountId }: { d: LocalDraft; accounts: Account[]; showSubject: boolean; threadAccountId?: number }) {
+export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccountId }: { d: LocalDraft; accounts: Account[]; showSubject: boolean; threadAccountId?: number }) {
+  // plan 326: From offers the window's accounts (a space's), and always the one the draft is from (kept as it was)
+  const shown = useApp(windowAccountList);
+  const accounts = shown === every || shown.some((a) => a.id === d.accountId) ? shown : [...shown, ...every.filter((a) => a.id === d.accountId)];
   const id = useId();
   const cancelReveal = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelReveal.current?.(), []);

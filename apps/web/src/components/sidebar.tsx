@@ -33,6 +33,8 @@ import { SignInMarker, SignInNotice } from "./sign-in-notice";
 import { UpdatePill } from "./update-pill";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
+import { SpaceSwitcher } from "./space-switcher";
+import { activeSpace, windowAccountList } from "~/lib/spaces";
 import { AddFolderButton, FolderMenu, FolderNameRow } from "./folder-rows";
 import { createFolder, renameFolder, siblingsAt, siblingsOf, startCreate, stopEditing, useFolderEdit, type FolderTarget } from "~/lib/folders";
 import { accountLabels } from "~/lib/account-labels";
@@ -433,7 +435,8 @@ type MoreSlot = View | "reminders" | "followups" | "putAway";
 function FavoriteRows() {
   const favorites = useApp((s) => s.settings?.favoriteFolders);
   const inboxHidden = useInboxHidden();
-  const accounts = useApp((s) => s.accounts);
+  // plan 326: a favorite of an account outside the space isn't drawn there
+  const accounts = useApp(windowAccountList);
   const folders = useApp((s) => s.folders);
   const counts = useApp((s) => s.counts);
   // where you are, as primitives (an object would re-render this on every change of the store)
@@ -1293,6 +1296,7 @@ function SoloSidebar({ account: a, countTone }: { account: Account; countTone: C
   const ownActive = ownFolder !== null && rows.some((r) => r.key === ownFolder) && !searching;
   // a category in the account is its list there: no row of its own, so none is selected; nor is one during a search
   const active = ownFolder === null && gmailTab === null && categoryId === null && !searching && !inPeople ? view : null;
+  const space = useApp(activeSpace);
   return (
     <>
       {/* the back row and the title share the account's menu: ⇧F10 on the back row opens it */}
@@ -1304,18 +1308,19 @@ function SoloSidebar({ account: a, countTone }: { account: Account; countTone: C
                 <button
                   type="button"
                   data-testid="solo-back"
-                  aria-label={t("sidebar.solo.back")}
+                  aria-label={space ? t("space.back", { name: space.name }) : t("sidebar.solo.back")}
                   onClick={() => leaveSoloKeepingFocus(a.id)}
                   className={cn("group type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
                 >
                   <span className="flex size-(--icon-nav) items-center justify-center">
                     <ArrowLeft className="size-(--icon-nav)" />
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{t("sidebar.allAccounts")}</span>
+                  {/* plan 326: in a space, back is to the space (its every account) */}
+                  <span className="min-w-0 flex-1 truncate">{space ? space.name : t("sidebar.allAccounts")}</span>
                 </button>
               }
             />
-            <TooltipContent side="right">{t("sidebar.solo.back")}</TooltipContent>
+            <TooltipContent side="right">{space ? t("space.back", { name: space.name }) : t("sidebar.solo.back")}</TooltipContent>
           </Tooltip>
           <div className="group/row relative">
             {renaming ? (
@@ -1378,7 +1383,8 @@ export function Sidebar() {
   const remindersInFeed = useApp((s) => s.accounts.every((a) => a.feed !== false));
   const dueFollowups = useFollowups((s) => s.due);
   const followupsOn = useApp(followupsOffered);
-  const accounts = useApp((s) => s.accounts);
+  // plan 326: a space's sidebar lists its accounts alone
+  const accounts = useApp(windowAccountList);
   // plan 108: focused on one account, the sidebar is its alone
   const soloAccount = useApp((s) => (s.soloAccountId === null ? undefined : s.accounts.find((a) => a.id === s.soloAccountId)));
   const folders = useApp((s) => s.folders);
@@ -1493,6 +1499,8 @@ export function Sidebar() {
   }, [soloId]);
   const all = (
     <>
+      {/* plan 326: the window's space, while spaces are on */}
+      <SpaceSwitcher />
       {todayShown && (
         <NavItem
           testId="nav-today"

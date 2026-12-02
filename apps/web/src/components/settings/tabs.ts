@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { AtSign, Bot, HardDrive, Info, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText } from "@terno/ui/icons";
+import { AtSign, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
@@ -7,6 +7,7 @@ const LABEL_KEYS = {
   whatMatters: "today.title",
   appearance: "settings.tab.appearance",
   accounts: "settings.tab.accounts",
+  spaces: "settings.spaces.title",
   categories: "settings.tab.categories",
   filters: "settings.tab.filters",
   snippets: "settings.tab.snippets",
@@ -38,6 +39,8 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("general", SlidersHorizontal),
   // plan 294: Accounts, the first thing set up, before how it all looks
   tab("accounts", AtSign),
+  // plan 326: groups of accounts, beside them
+  tab("spaces", Layers),
   tab("appearance", Palette),
   // plan 247: only where What matters can exist (settingsTabs)
   tab("whatMatters", Sun),

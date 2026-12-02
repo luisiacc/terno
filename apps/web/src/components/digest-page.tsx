@@ -26,6 +26,7 @@ import { whenDay } from "~/lib/when";
 import { AiErrorNotice, aiErrorCopy, errorTarget } from "~/components/ai-error";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
+import { spaceKey, windowAccounts } from "~/state/space-scope";
 import { openFound } from "./settings/find-open";
 import { openSettings } from "~/lib/settings-place";
 import { reloadList } from "~/state/list";
@@ -138,6 +139,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   // the newsletter open beside the column form; none on the page
   const current = useToday((s) => (beside ? s.fromDigest : null));
   const listTitle = LIST_TITLE[useDesign().variants.listHeader === "title" ? "title" : "display"];
+  // plan 326: a space's digest shows its conversations only; another space reads it again
+  const space = useApp(spaceKey);
   useEffect(() => {
     let current = true;
     // plan 166 (Codex critique): only the newest of the page's own reads lands, so an older one can't bring back a row
@@ -145,7 +148,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     let landed = 0;
     const read = () => {
       const mine = ++asked;
-      void client.call("today.digest", {}).then((r) => {
+      const accounts = windowAccounts(getApp());
+      void client.call("today.digest", accounts ? { accounts: [...accounts] } : {}).then((r) => {
         if (!current || mine < landed) return;
         landed = mine;
         setRow(r);
@@ -157,14 +161,15 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       current = false;
       off();
     };
-  }, []);
+  }, [space]);
   // plan 166: a sender just said not to be a newsletter is gone at once, whatever a read brings, until its Undo
   const notNewsletters = useToday((s) => s.notNewsletters);
   const items = useMemo(() => (row ? withoutSenders(row, notNewsletters).items : []), [row, notNewsletters]);
   const automated = row?.automated === true;
   // plan 161: what was unticked, and where the page was, outlive it: opening a newsletter and coming back finds them.
   // Kept by digest: its day and what kind it is (a set means the unticked in one, the ticked in automated mail)
-  const day = row ? `${row.day}|${automated ? "automated" : "digest"}` : "";
+  // (plan 326: and by space: a space's picks are its own)
+  const day = row ? `${row.day}|${automated ? "automated" : "digest"}${space ? `|${space}` : ""}` : "";
   const [toggled, setToggled] = useState<ReadonlySet<number>>(() => digestPick(day).toggled);
   const [readTicked, setReadTicked] = useState<ReadonlySet<number>>(() => digestPick(day).readTicked ?? new Set());
   // pass 2: what this page archived (its rows leave, the header says it's done), held with the rest of the pick

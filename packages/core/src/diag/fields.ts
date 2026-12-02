@@ -125,7 +125,7 @@ export const FIELD_TYPES = {
   secretKind: enumOf("refreshToken", "password", "apiKey", "clientSecret", "other"),
   secretOutcome: enumOf("ok", "missing", "failed", "refused"),
   step: int(0, 100_000),
-  tab: enumOf("general", "whatMatters", "appearance", "accounts", "categories", "filters", "snippets", "ai", "agents", "dev", "data", "storage", "about", "other"),
+  tab: enumOf("general", "whatMatters", "appearance", "accounts", "spaces", "categories", "filters", "snippets", "ai", "agents", "dev", "data", "storage", "about", "other"),
   threadId: int(0, Number.MAX_SAFE_INTEGER),
   tool: id,
   toVersion: id,

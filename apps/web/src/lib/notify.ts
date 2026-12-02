@@ -12,6 +12,7 @@ import { client } from "~/rpc/connection";
 import { reconcileSettings } from "~/lib/appearance";
 import { closePage, listCovered, openThread } from "~/lib/page";
 import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
+import { noticeSpace, switchSpace } from "~/lib/spaces";
 import { reloadList } from "~/state/list";
 import { openMailLink, supersedeMailLink } from "~/lib/mail-links";
 import { openMailto, supersedeMailto } from "~/lib/write-to";
@@ -36,6 +37,10 @@ export const pageNotificationsSupported = (): boolean => !desktop() && typeof No
  * of an account out of the all-accounts Inbox opens that account's Inbox instead.
  */
 export function openFromNotice(threadId: number | null, accountId?: number): void {
+  // plan 326: every space notifies; a notice of mail outside the window's space opens it where it is: the first space
+  // holding its account, else every account (a notice for several accounts, or the brief, is every account's)
+  const to = noticeSpace(getApp(), threadId === BRIEF_NOTICE_THREAD ? undefined : accountId);
+  if (to !== undefined) switchSpace(to);
   const s = getApp();
   // plan 145: the brief's notice opens Today
   if (threadId === BRIEF_NOTICE_THREAD) {
@@ -48,7 +53,8 @@ export function openFromNotice(threadId: number | null, accountId?: number): voi
   }
   if (s.dialog) setApp({ dialog: null });
   const account = accountId === undefined ? undefined : s.accounts.find((a) => a.id === accountId);
-  const inbox = account && !inAllInbox(account) ? account.id : null;
+  // (in a space, its Inbox holds every one of its accounts: plan 326)
+  const inbox = account && !inAllInbox(account) && s.spaceId === null ? account.id : null;
   // a Gmail tab, a folder or a list of its own is not the Inbox either (Codex code review of plan 238, round 2)
   if (s.view !== "inbox" || s.accountId !== inbox || s.categoryId !== null || s.reviewCategoryId !== null || s.query !== "" || s.gmailTab !== null || s.folder !== null || ownList(s)) navigate({ view: "inbox", accountId: inbox, categoryId: null, reviewCategoryId: null });
   // a selection (Split shows its bar in the reader) ends: the conversation is what was asked for (Codex code review #7)
@@ -121,7 +127,8 @@ async function turnOff(): Promise<void> {
 let shownBadge = 0;
 function syncBadge(): void {
   const nav = navigator as BadgeNavigator;
-  const { settings, counts } = getApp();
+  // plan 326: every account's, as the Dock's is (every space notifies), whatever space the window is in
+  const { settings, wholeCounts: counts } = getApp();
   // plan 207: the sidebar's one number, the first screen's
   const n = badgeCount(settings?.dockBadge === true, settings?.firstScreen, counts, shownBadge);
   shownBadge = n;
@@ -149,7 +156,7 @@ export function startAttention(): void {
     syncBadge();
     let last = "";
     useApp.subscribe((s) => {
-      const key = `${s.settings?.dockBadge}:${s.settings?.firstScreen}:${s.counts.inboxUnread}:${s.counts.today}`;
+      const key = `${s.settings?.dockBadge}:${s.settings?.firstScreen}:${s.wholeCounts.inboxUnread}:${s.wholeCounts.today}`;
       if (key === last) return;
       last = key;
       syncBadge();

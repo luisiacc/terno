@@ -2,7 +2,8 @@ import { DIGEST_ROW_ID, shortcutsFor, type Command as KeyCommand, type ThreadSum
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
-import { normalizeText, remindPresets, separatesTabs, snippetPreview, tabsOf, type CategoryColor, type ReminderKind, type Snippet } from "@terno/core";
+import { switchableSpaces, switchSpace, windowAccountList } from "~/lib/spaces";
+import { normalizeText, remindPresets, separatesTabs, snippetPreview, tabsOf, type CategoryColor, type ReminderKind, type Snippet, type Space } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
@@ -61,6 +62,7 @@ import { settingsTabs } from "./settings/tabs";
 import AskPages from "./ask-page";
 
 const NONE: readonly never[] = [];
+const NO_SPACES: Space[] = [];
 /** plan 158: a row's key is the binding the keyboard answers to (the shortcuts sheet's first), drawn as everywhere else */
 const keysOf = (command: KeyCommand): string | undefined => shortcutsFor(command, undefined, isMac)[0];
 const NO_USAGE: Usage = new Map();
@@ -244,7 +246,10 @@ export function CommandPalette() {
   const open = useApp((s) => s.dialog === "palette");
   // closed means idle: no re-render for category or account changes
   const categories = useApp((s) => (open ? s.categories : NONE));
-  const accounts = useApp((s) => (open ? s.accounts : NONE));
+  // plan 326: the window's accounts (a space's alone), and the spaces to switch to
+  const accounts = useApp((s) => (open ? windowAccountList(s) : NONE));
+  const spaces = useApp((s) => (open ? switchableSpaces(s) : NO_SPACES));
+  const spaceId = useApp((s) => (open ? s.spaceId : null));
   const soloName = useApp((s) => (open && s.soloAccountId !== null ? (s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null) : null));
   // what the actions and "Add to" apply to: all N of a view, the checked threads, else the selected one
   const targets = useApp((s) => (open ? (s.scope ? s.scope.count : s.checked.size ? s.checked.size : s.selectedId !== null ? 1 : 0) : 0));
@@ -434,6 +439,14 @@ export function CommandPalette() {
     add({ id: "go.reminders", group: "goTo", label: t("palette.goReminders"), icon: <AlarmClock />, shortcut: keysOf("go.reminders"), testId: "palette-go-reminders", keywords: [goTo("palette.goReminders"), ...english("palette.goReminders")], run: () => navigate({ reminders: true }) });
     for (const c of categories) {
       add({ id: `category:${c.id}`, group: "goTo", label: c.name, search: `${t("palette.search.category")} ${c.name}`, icon: <CategoryDot color={c.color as CategoryColor} className="mx-1" />, keywords: english("palette.search.category"), run: () => navigate({ categoryId: c.id, accountId: null }) });
+    }
+    // plan 326: each space (and every account) to switch to, the one you're in left out
+    if (spaces.length) {
+      if (spaceId !== null) add({ id: "space:all", group: "goTo", label: t("space.switchTo", { name: t("space.all") }), search: `${t("space.switchTo", { name: t("space.all") })}`, icon: <Layers />, shortcut: keysOf("space.all"), testId: "palette-space-all", keywords: english("settings.spaces.title"), run: () => switchSpace(null) });
+      spaces.forEach((space, i) => {
+        if (space.id === spaceId) return;
+        add({ id: `space:${space.id}`, group: "goTo", label: t("space.switchTo", { name: space.name }), search: `${t("space.switchTo", { name: space.name })}`, icon: <Layers />, shortcut: i < 9 ? `ctrl+${i + 1}` : undefined, testId: `palette-space-${space.id}`, keywords: english("settings.spaces.title"), run: () => switchSpace(space.id) });
+      });
     }
     if (accounts.length > 1) {
       add({ id: "account:all", group: "goTo", label: t("sidebar.allAccounts"), search: `${t("palette.search.account")} ${t("sidebar.allAccounts")}`, icon: <Layers />, keywords: english("palette.search.account"), run: () => navigate({ view: "inbox", accountId: null }) });

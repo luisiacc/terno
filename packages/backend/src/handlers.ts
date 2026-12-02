@@ -1094,7 +1094,7 @@ export function createHandlers(b: Backend): Handlers {
         return { removed };
       }),
 
-    "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts)),
+    "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts), accounts),
 
     "snippets.list": () => listSnippets(store),
     "snippets.save": (p) => saveSnippet(store, p, b.now()),
@@ -1963,10 +1963,10 @@ export function createHandlers(b: Backend): Handlers {
     "dated.unmute": async ({ on, key }) => ({ mute: await b.mutes.unmute(on, key) }),
     // plan 141: renderer only; none of these is in MCP_ALLOWED
     "ai.ask": (p, ctx) => b.ask.ask(p, ctx.clientId),
-    "today.list": ({ held, history }) => b.today.list(held, { history }),
-    "today.history": ({ after, limit, held }) => b.today.history({ after, limit, held }),
+    "today.list": ({ held, history, accounts }) => b.today.list(held, { history, ...(accounts && { scope: accountScope({ accounts }) }) }),
+    "today.history": ({ after, limit, held, accounts }) => b.today.history({ after, limit, held, ...(accounts && { scope: accountScope({ accounts }) }) }),
     "today.handoff": ({ with: others, ...seen }) => b.today.handoff(seen, others ?? []),
-    "today.digest": () => b.today.digestRow(),
+    "today.digest": ({ accounts }) => b.today.digestRow(accounts ? accountScope({ accounts }) : undefined),
     "today.digestRetry": async () => {
       await b.today.retry();
       return { ok: true as const };

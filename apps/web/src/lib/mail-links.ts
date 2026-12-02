@@ -8,6 +8,7 @@ import { snack } from "~/lib/snack";
 import { revealSummaryMessage } from "~/lib/summaries";
 import { client } from "~/rpc/connection";
 import { getApp, getSelectionWriteRevision, setApp } from "~/state/app";
+import { noticeSpace, switchSpace } from "~/lib/spaces";
 
 /**
  * Plan 201: a link to an email (terno://message/<Message-ID>) opens its conversation at that message, wherever it lives
@@ -37,6 +38,13 @@ export async function openMailLink(id: string): Promise<void> {
   if (!current()) return;
   if (!at) return void snack.error(t("links.notFound"), { description: t("links.notFoundHint") });
   const { threadId, messageId } = at;
+  // plan 326: a link to mail outside the window's space opens it where it is (as a notice does)
+  if (getApp().spaceId !== null) {
+    const accountId = await client.call("threads.get", { threadId }).then((d) => d.thread.accountId, () => undefined);
+    if (!current()) return;
+    const to = accountId === undefined ? undefined : noticeSpace(getApp(), accountId);
+    if (to !== undefined) switchSpace(to);
+  }
   const app = getApp();
   if (app.dialog !== null) setApp({ dialog: null });
   // a new message steps aside (kept if written), a selection ends: the message is what was asked for

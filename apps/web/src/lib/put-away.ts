@@ -7,6 +7,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import type { TopSections } from "~/lib/row-offsets";
 import { client } from "~/rpc/connection";
 import { getApp, setApp } from "~/state/app";
+import { windowAccounts } from "~/state/space-scope";
 import { reloadList } from "~/state/list";
 import { markReturned, usePutAway } from "~/state/put-away";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
@@ -269,6 +270,12 @@ export function putAwayNews(): void {
   if (getApp().putAway) void reloadList({ keepSelection: true });
 }
 
+/** Plan 326: a space's line counts its accounts' */
+const spaceAsked = () => {
+  const accounts = windowAccounts(getApp());
+  return accounts ? { accounts: [...accounts] } : {};
+};
+
 /** The newest mark this window acknowledged: an answer counted before it is stale */
 let acknowledged = 0;
 let asked = 0;
@@ -277,7 +284,7 @@ let asked = 0;
 export async function refreshNotice(): Promise<void> {
   const mine = ++asked;
   try {
-    const notice = await client.call("putAway.needsLook", {});
+    const notice = await client.call("putAway.needsLook", spaceAsked());
     // a newer question answers instead, and an answer from before this window's acknowledgment shows nothing
     if (mine !== asked) return;
     usePutAway.setState({ notice: notice.through <= acknowledged ? { ...notice, count: 0, first: null } : notice });
@@ -291,7 +298,7 @@ export async function seeNotice(): Promise<void> {
   asked++;
   usePutAway.setState((s) => ({ notice: s.notice ? { ...s.notice, count: 0, first: null } : null }));
   try {
-    const notice = await client.call("putAway.needsLook", {});
+    const notice = await client.call("putAway.needsLook", spaceAsked());
     acknowledged = Math.max(acknowledged, notice.through);
     usePutAway.setState({ notice: { ...notice, count: 0, first: null } });
     if (notice.count > 0) await client.call("putAway.seen", { through: notice.through });

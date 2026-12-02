@@ -88,12 +88,17 @@ export function chosenAccounts(choice: PeopleFilterChoice, accounts: readonly Ac
   return chosen.length === accounts.length ? [] : chosen;
 }
 
-/** What a read asks for: the date, and the accounts (a focused account alone, else those chosen that still exist). */
-export function effectivePeopleFilter(choice: PeopleFilterChoice, accounts: readonly Account[], solo: number | null): PeopleFilter {
-  const ids = solo !== null ? [solo] : chosenAccounts(choice, accounts).map((a) => a.id);
+/**
+ * What a read asks for: the date, and the accounts (a focused account alone, else those chosen that still exist).
+ * `space` (plan 326): the window's space, always a bound of its own: every one of its accounts chosen (none chosen) is the
+ * space's, never every account's.
+ */
+export function effectivePeopleFilter(choice: PeopleFilterChoice, accounts: readonly Account[], solo: number | null, space: readonly number[] | null = null): PeopleFilter {
+  const chosen = solo !== null ? [solo] : chosenAccounts(choice, accounts).map((a) => a.id);
+  const ids = chosen.length || !space ? chosen : [...space];
   // a range from the local start of its first day to the local end of its last
   const range = choice.range ? { from: dayOf(choice.range.from).getTime(), to: endOfDay(choice.range.to) } : null;
-  return { ...(range ? { range } : choice.within ? { within: choice.within } : {}), ...(ids.length ? { accounts: ids } : {}) };
+  return { ...(range ? { range } : choice.within ? { within: choice.within } : {}), ...(ids.length || space ? { accounts: ids } : {}) };
 }
 
 /** The choice with one account ticked or unticked (all of them ticked is every account: none). */

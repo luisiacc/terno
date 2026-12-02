@@ -13,7 +13,8 @@ export function ShortcutsDialog() {
   // plan 147: no row with nothing behind it
   const canDraft = useCanDraft();
   const canAsk = useApp(askOffered);
-  const hidden = (command: Command) => (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk);
+  const spaces = useApp((s) => s.settings?.useSpaces === true);
+  const hidden = (command: Command) => (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && setApp({ dialog: null })}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" data-testid="shortcuts-dialog">

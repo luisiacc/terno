@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
+import { windowAccountList } from "~/state/space-scope";
 import { formatAddressList, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
 import { attachmentUploading, draftAttachmentBudget } from "./attachments";
 import { breadcrumb, captureUi } from "~/lib/diag";
@@ -748,7 +749,8 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   const s = getApp();
   // plan 106: a new message from an account's menu is from that account
   const asked = mode === "new" && s.accounts.some((a) => a.id === from) ? from : undefined;
-  const defaultAccount = asked ?? s.accountId ?? s.accounts[0]?.id;
+  // plan 326: in a space, a new message is from one of its accounts
+  const defaultAccount = asked ?? s.accountId ?? windowAccountList(s)[0]?.id ?? s.accounts[0]?.id;
   if (!defaultAccount) {
     snack(t("compose.noAccount"));
     setApp({ dialog: "addAccount" });

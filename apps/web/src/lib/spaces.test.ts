@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+/**
+ * Plan 326: a space in the window. "Every account" is its accounts for every read; switching is the one way in or out,
+ * each space keeps its place; a write naming an account outside it leaves it; notices of mail outside it go where it is;
+ * People keeps the space as a bound of its own; the active space is remembered on this device.
+ */
+import type { Account, Counts, Space } from "@terno/core";
+import type { AppSettings } from "@terno/core/rpc";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const calls: { method: string; params: Record<string, unknown> }[] = [];
+const answers: Record<string, (params: Record<string, unknown>) => unknown> = {};
+vi.mock("~/rpc/connection", () => ({
+  client: {
+    connectionVersion: 1,
+    call: (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      const answer = answers[method];
+      return answer ? Promise.resolve(answer(params)) : new Promise(() => {});
+    },
+    on: () => () => {},
+  },
+}));
+
+window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+
+const { getApp, navigate, setApp, EMPTY_COUNTS } = await import("~/state/app");
+const { currentScope, listKey } = await import("~/state/list");
+const { applySpaces, noticeSpace, rememberSpace, restoredSpace, spaceAccounts, switchSpace, switchToNumber, windowAccountList, windowCounts } = await import("./spaces");
+const { effectivePeopleFilter, NO_PEOPLE_FILTER } = await import("./people-filter");
+
+const account = (id: number) => ({ id, displayName: `A${id}`, email: `a${id}@x.test` }) as Account;
+const WORK: Space = { id: "w", name: "Work", accounts: [1, 2] };
+const HOME: Space = { id: "h", name: "Home", accounts: [3] };
+const settings = (over: Partial<AppSettings> = {}) => ({ useSpaces: true, spaces: [WORK, HOME], ...over }) as AppSettings;
+rememberSpace();
+
+beforeEach(() => {
+  setApp({ ready: true, accounts: [account(1), account(2), account(3)], categories: [{ id: 7 } as never], settings: settings(), spaceId: null, view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, today: false, query: "", soloAccountId: null, folders: [], selectedId: null });
+  localStorage.clear();
+  calls.length = 0;
+  for (const k of Object.keys(answers)) delete answers[k];
+});
+
+it("a space's reads name its accounts; a list of it is another list; with none, nothing changes", () => {
+  expect(currentScope()).toMatchObject({ kind: "view", view: "inbox" });
+  expect(currentScope()).not.toHaveProperty("accounts");
+  const whole = listKey();
+  switchSpace("w");
+  expect(getApp().spaceId).toBe("w");
+  expect(spaceAccounts(getApp())).toEqual([1, 2]);
+  expect(windowAccountList(getApp()).map((a) => a.id)).toEqual([1, 2]);
+  expect(currentScope()).toMatchObject({ kind: "view", view: "inbox", accounts: [1, 2] });
+  expect(listKey()).not.toBe(whole);
+  // a search in a space is the space's; focused, the account's alone
+  setApp({ query: "invoice" });
+  expect(currentScope()).toMatchObject({ kind: "search", query: "invoice", accounts: [1, 2] });
+  setApp({ query: "", soloAccountId: 2, accountId: 2 });
+  setApp({ query: "invoice" });
+  expect(currentScope()).toMatchObject({ kind: "search", accountId: 2 });
+  expect(currentScope()).not.toHaveProperty("accounts");
+});
+
+it("each space keeps the place it was left at; another starts on its Inbox", () => {
+  switchSpace("w");
+  navigate({ categoryId: 7 });
+  setApp({ selectedId: 40 });
+  switchSpace("h");
+  expect(getApp()).toMatchObject({ spaceId: "h", view: "inbox", categoryId: null, selectedId: null });
+  switchSpace("w");
+  expect(getApp()).toMatchObject({ spaceId: "w", categoryId: 7, selectedId: 40 });
+  switchToNumber(0);
+  expect(getApp().spaceId).toBeNull();
+  switchToNumber(2);
+  expect(getApp().spaceId).toBe("h");
+  // off, nothing to switch to
+  setApp({ settings: settings({ useSpaces: false }) });
+  switchToNumber(1);
+  expect(getApp().spaceId).toBeNull();
+});
+
+it("a write naming an account outside the space leaves it in the same write; inside, it stays", () => {
+  switchSpace("w");
+  navigate({ accountId: 2, view: "sent" });
+  expect(getApp()).toMatchObject({ spaceId: "w", accountId: 2 });
+  navigate({ accountId: 3, view: "inbox" });
+  expect(getApp()).toMatchObject({ spaceId: null, accountId: 3 });
+  // turned off: the window is every account's
+  switchSpace("w");
+  setApp({ settings: settings({ useSpaces: false }) });
+  expect(getApp().spaceId).toBeNull();
+});
+
+it("the spaces changing under the window: its space gone or emptied ends it; a place outside it goes to its Inbox", () => {
+  switchSpace("w");
+  navigate({ accountId: 2, view: "archive" });
+  applySpaces({ spaces: [{ ...WORK, accounts: [1] }, HOME], revision: 5 });
+  expect(getApp()).toMatchObject({ spaceId: "w", accountId: null, view: "inbox" });
+  // an older list never undoes a newer one
+  applySpaces({ spaces: [WORK, HOME], revision: 4 });
+  expect(getApp().settings!.spaces[0]!.accounts).toEqual([1]);
+  applySpaces({ spaces: [HOME], revision: 6 });
+  expect(getApp().spaceId).toBeNull();
+});
+
+it("a notice of mail outside the space goes to the first space holding it, else every account; inside, it stays", () => {
+  expect(noticeSpace(getApp(), 3)).toBeUndefined();
+  switchSpace("w");
+  expect(noticeSpace(getApp(), 2)).toBeUndefined();
+  expect(noticeSpace(getApp(), 3)).toBe("h");
+  setApp({ accounts: [...getApp().accounts, account(4)] });
+  expect(noticeSpace(getApp(), 4)).toBeNull();
+  // a notice for several accounts, or none named: every account
+  expect(noticeSpace(getApp(), undefined)).toBeNull();
+});
+
+it("People in a space: its accounts are the bound, all of them chosen is still the space, never every account", () => {
+  const accounts = [account(1), account(2)];
+  expect(effectivePeopleFilter(NO_PEOPLE_FILTER, accounts, null, [1, 2])).toEqual({ accounts: [1, 2] });
+  expect(effectivePeopleFilter({ ...NO_PEOPLE_FILTER, accounts: [1, 2] }, accounts, null, [1, 2])).toEqual({ accounts: [1, 2] });
+  expect(effectivePeopleFilter({ ...NO_PEOPLE_FILTER, accounts: [2] }, accounts, null, [1, 2])).toEqual({ accounts: [2] });
+  expect(effectivePeopleFilter(NO_PEOPLE_FILTER, accounts, 1, [1, 2])).toEqual({ accounts: [1] });
+  expect(effectivePeopleFilter(NO_PEOPLE_FILTER, accounts, null)).toEqual({});
+});
+
+it("remembered on this device: restored while it's there with an account, forgotten otherwise", () => {
+  switchSpace("h");
+  expect(localStorage.getItem("terno:space")).toBe("h");
+  expect(restoredSpace(getApp())).toEqual({ spaceId: "h" });
+  expect(restoredSpace({ ...getApp(), settings: settings({ spaces: [WORK] }) })).toEqual({});
+  expect(localStorage.getItem("terno:space")).toBeNull();
+  switchSpace(null);
+  expect(localStorage.getItem("terno:space")).toBeNull();
+});
+
+it("counts: a space asks for its own; every account's push is kept whole for the badge and Settings", async () => {
+  const pushed = { ...EMPTY_COUNTS, inboxUnread: 9 } as Counts;
+  const space = { ...EMPTY_COUNTS, inboxUnread: 4 } as Counts;
+  answers["counts.get"] = (p) => (p.accounts ? space : pushed);
+  await windowCounts(pushed);
+  expect(getApp().counts.inboxUnread).toBe(9);
+  switchSpace("w");
+  await windowCounts(pushed);
+  expect(calls.filter((c) => c.method === "counts.get").at(-1)!.params).toEqual({ accounts: [1, 2] });
+  expect([getApp().counts.inboxUnread, getApp().wholeCounts.inboxUnread]).toEqual([4, 9]);
+});

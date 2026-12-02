@@ -62,7 +62,8 @@ function statsLine(s: CategoryModelStats | undefined, toSort: number): React.Rea
 
 function CategoryItem({ category, stats, index, count, autoMode, defaultOpen }: { category: Category; stats: CategoryModelStats | undefined; index: number; count: number; autoMode: boolean; /** plan 246: open when Settings was left */ defaultOpen: boolean }) {
   const [deleting, setDeleting] = useState(false);
-  const toSort = useApp((s) => s.counts.categorySuggestions[category.id] ?? 0);
+  // plan 326: Settings is every account's, whatever space the window is in
+  const toSort = useApp((s) => s.wholeCounts.categorySuggestions[category.id] ?? 0);
   const name = category.name;
   return (
     <Collapsible defaultOpen={defaultOpen} data-testid={`category-stats-${category.id}`} data-category-id={category.id} data-setting-scope={`category:${category.id}`}>

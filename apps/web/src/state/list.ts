@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, setListAutoSelection, useApp, ownList } from "./app";
+import { spaceAccounts, spaceKey } from "./space-scope";
 import { noteRows, useActionRows } from "./action-preview";
 import { forgetReturned, publishPlacements, usePutAway } from "./put-away";
 import { foldReview, keptInFold, memberRow, patchMembers, publishReviewGroups, unfoldedIn } from "./review-groups";
@@ -144,7 +145,16 @@ export function listKey(): string {
   // plan 87: Reminders, only when it's that list (every other list's key is as it was)
   // plan 86: a Gmail tab likewise ("~promotions": never a folder's key)
   // plan 108: a search focused on an account looks only in it, so it's another list than the same search everywhere
-  return JSON.stringify([s.view, s.accountId, s.categoryId, s.reviewCategoryId, activeFilter(s) ?? null, ...(s.folder ? [s.folder] : []), ...(s.gmailTab ? [`~${s.gmailTab}`] : []), ...(s.reminders ? ["reminders"] : []), ...(s.followups ? ["followups"] : []), ...(s.putAway ? ["putAway"] : []), ...(s.actionPreview ? [`action:${s.actionPreview}`] : []), ...(s.today ? ["today"] : []), ...(s.people ? ["people"] : []), ...(soloSearch(s) ? ["~solo"] : []), s.query.trim()]);
+  return JSON.stringify([s.view, s.accountId, s.categoryId, s.reviewCategoryId, activeFilter(s) ?? null, ...(s.folder ? [s.folder] : []), ...(s.gmailTab ? [`~${s.gmailTab}`] : []), ...(s.reminders ? ["reminders"] : []), ...(s.followups ? ["followups"] : []), ...(s.putAway ? ["putAway"] : []), ...(s.actionPreview ? [`action:${s.actionPreview}`] : []), ...(s.today ? ["today"] : []), ...(s.people ? ["people"] : []), ...(soloSearch(s) ? ["~solo"] : []), ...(spaceKey(s) ? [`~space:${spaceKey(s)}`] : []), s.query.trim()]);
+}
+
+/**
+ * Plan 326: the window's accounts for a read that names no account: the space's (none: every account). An account named
+ * (one of the space's, app state keeps it so) is the read's alone.
+ */
+function within(s: Parameters<typeof spaceAccounts>[0] & { accountId?: number | null }): { accounts?: number[] } {
+  const ids = s.accountId == null ? spaceAccounts(s) : null;
+  return ids ? { accounts: [...ids] } : {};
 }
 
 /** The search a list's key holds: what its rows answer to, whatever is being typed by now. Empty for a mailbox, Review or a preview. */
@@ -231,18 +241,21 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   if (!first) return page;
   if (!inPlainInbox(s)) return { ...(await page), top: NO_TOP };
   const accountId = s.accountId ?? undefined;
-  const pinning = anyPinned() ? client.call("pins.threads", { accountId }).then((r) => r.items, () => []) : Promise.resolve([]);
-  const due = anyDue() ? client.call("reminders.threads", { dueOnly: true, accountId }).then((r) => r.items, () => []) : Promise.resolve([]);
+  // plan 326: a space's Inbox's top is its accounts'
+  const space = within(s);
+  const pinning = anyPinned() ? client.call("pins.threads", { accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
+  const due = anyDue() ? client.call("reminders.threads", { dueOnly: true, accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   // plan 142: follow-ups have their own way onto the top, one row a thread under the same heading
   const followsOnTop = followupsOffered(getApp()) && useFollowups.getState().onTop > 0;
-  const following = followsOnTop ? client.call("followups.threads", { onTop: true, accountId }).then((r) => r.items, () => []) : Promise.resolve([]);
+  const following = followsOnTop ? client.call("followups.threads", { onTop: true, accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   // plan 179: the Inbox's own count for its heading under the top, as "select all N" counts it; asked only when a top may lead
   const scope = currentScope();
   const counting = (anyPinned() || anyDue() || followsOnTop) && scope ? client.call("threads.scopeCount", { scope }).then((r) => ({ n: r.count, capped: r.capped }), () => null) : Promise.resolve(null);
   const [p, pinRowsAll, dueRowsAll, followRowsAll, total] = await Promise.all([page, pinning, due, following, counting]);
   // plan 238: the all-accounts Inbox's top leaves out an account that's out of it, as its page does (its own Inbox,
   // Reminders and Follow-ups still have them); read at the answer, so a switch flipped meanwhile counts
-  const outOfInbox = accountId === undefined ? new Set(getApp().accounts.filter((a) => !inAllInbox(a)).map((a) => a.id)) : null;
+  // (plan 326: a space's Inbox holds an account out of the all-accounts one: the space names it)
+  const outOfInbox = accountId === undefined && !space.accounts ? new Set(getApp().accounts.filter((a) => !inAllInbox(a)).map((a) => a.id)) : null;
   const shown = (rows: ThreadSummary[]) => (outOfInbox?.size ? rows.filter((t) => !outOfInbox.has(t.accountId)) : rows);
   // a pinned conversation in a tab its account keeps apart (Gmail's Promotions and Social, Outlook's Other) isn't the Inbox's,
   // as the page and the counts read it (plan 275's code review #8)
@@ -285,7 +298,7 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
   if (s.reminders) {
     // plan 87: one bounded page, soonest first
     if (cursor) return { items: [], nextCursor: null };
-    const { items } = await client.call("reminders.threads", { dueOnly: false });
+    const { items } = await client.call("reminders.threads", { dueOnly: false, ...within(s) });
     return { items, nextCursor: null };
   }
   if (s.actionPreview) {
@@ -306,29 +319,30 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     const shown = useList.getState();
     const held = heldRows();
     if (cursor) {
-      const page = await client.call("today.history", { after: cursorKey(cursor), limit: Math.min(limit, HISTORY_PAGE_MAX), held });
+      const page = await client.call("today.history", { after: cursorKey(cursor), limit: Math.min(limit, HISTORY_PAGE_MAX), held, ...within(s) });
       return { items: page.items.map((line) => line.thread), nextCursor: historyCursor(page.next), history: page.items };
     }
     // a reload of the list on screen keeps the history as deep as it was loaded (the same key), another starts at its top
     const through = shown.itemsKey === listKey() ? historyThrough() : null;
-    const list = await client.call("today.list", { held, ...(finished ? { history: { through } } : {}) });
+    // plan 326: a space's What matters: its rows, numbers, history and digest lines
+    const list = await client.call("today.list", { held, ...(finished ? { history: { through } } : {}), ...within(s) });
     const answer = todayAnswer(list, useList.getState().items);
     return { items: answer.items, nextCursor: historyCursor(list.history?.next), publish: answer.publish };
   }
   if (s.followups) {
     if (cursor) return { items: [], nextCursor: null };
-    const { items } = await client.call("followups.threads", { onTop: false });
+    const { items } = await client.call("followups.threads", { onTop: false, ...within(s) });
     return { items, nextCursor: null };
   }
   if (s.putAway) {
     // plan 282: Needs a look first, then newest; each page's placements published with its rows
-    const page = await client.call("putAway.page", { after: cursor ? { needsLook: cursor.look === true, at: cursor.lastDate, threadId: cursor.id } : undefined, limit: Math.min(limit, 200) });
+    const page = await client.call("putAway.page", { after: cursor ? { needsLook: cursor.look === true, at: cursor.lastDate, threadId: cursor.id } : undefined, limit: Math.min(limit, 200), ...within(s) });
     return { items: page.items, nextCursor: page.next ? { lastDate: page.next.at, id: page.next.threadId, look: page.next.needsLook } : null, publish: () => publishPlacements(page.placements, !cursor) };
   }
   if (s.reviewCategoryId !== null) {
     // one bounded page of suggestions (each row carries its prediction)
     if (cursor) return { items: [], nextCursor: null };
-    const { items } = await client.call("categorize.suggestions", { categoryId: s.reviewCategoryId, limit: 200 });
+    const { items } = await client.call("categorize.suggestions", { categoryId: s.reviewCategoryId, limit: 200, ...within(s) });
     // plan 323: look-alike mail as one row, its threads published with the rows. Kept as rows: the open and checked ones
     // as they are now (read once the answer is here), and the one a return to this Review opens (where it was left: never
     // folded away before it's restored, Codex code review #8)
@@ -342,9 +356,9 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     return { items: folded.rows, nextCursor: null, publish: () => publishReviewGroups(folded.groups) };
   }
   const scope = currentScope()!;
-  if (scope.kind === "search") return client.call("threads.search", { query: scope.query, cursor, limit, accountId: scope.accountId, categoryId: scope.categoryId, filter: scope.filter });
+  if (scope.kind === "search") return client.call("threads.search", { query: scope.query, cursor, limit, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, filter: scope.filter });
   const keepIds = scope.filter ? keptIds(s) : [];
-  return withTop(client.call("threads.list", { view: scope.view, cursor, limit, accountId: scope.accountId, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, filter: scope.filter, keepIds: keepIds.length ? keepIds : undefined }), !cursor);
+  return withTop(client.call("threads.list", { view: scope.view, cursor, limit, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, filter: scope.filter, keepIds: keepIds.length ? keepIds : undefined }), !cursor);
 }
 
 /**
@@ -408,9 +422,10 @@ export function currentScope(): ThreadScope | null {
   const q = s.query.trim();
   // plan 64: a search looks everywhere (every account, category and place, Spam and Trash too); in:, account:, category: narrow it
   // plan 108: focused on an account, a search looks only in it
-  if (q) return { kind: "search", query: q, ...(s.soloAccountId !== null ? { accountId: s.soloAccountId } : {}), ...(filter ? { filter } : {}) };
+  // plan 326: in a space, everywhere is its accounts (focused, the account alone)
+  if (q) return { kind: "search", query: q, ...(s.soloAccountId !== null ? { accountId: s.soloAccountId } : within(s)), ...(filter ? { filter } : {}) };
   // plan 68: a folder's list is its own (a search from it looks everywhere, as any search does)
-  return { kind: "view", view: s.view, accountId: s.accountId ?? undefined, categoryId: s.categoryId ?? undefined, ...(filter ? { filter } : {}), ...(s.folder ? { folder: s.folder } : {}), ...(s.gmailTab ? { tab: s.gmailTab } : {}) };
+  return { kind: "view", view: s.view, accountId: s.accountId ?? undefined, ...within(s), categoryId: s.categoryId ?? undefined, ...(filter ? { filter } : {}), ...(s.folder ? { folder: s.folder } : {}), ...(s.gmailTab ? { tab: s.gmailTab } : {}) };
 }
 
 /**
@@ -949,7 +964,7 @@ useApp.subscribe((s, prev) => {
     if (s.scope) setApp({ scope: null });
     // its first page hadn't come (the request just retired was it): asked for under the new key (Codex code review)
     if (waiting) void reloadList({ keepSelection: true });
-  } else if (s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview || s.query !== prev.query || soloSearch(s) !== soloSearch(prev)) {
+  } else if (s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview || s.query !== prev.query || soloSearch(s) !== soloSearch(prev) || spaceKey(s) !== spaceKey(prev)) {
     // "all N of that list" means nothing in another one
     if (s.scope) setApp({ scope: null });
     rememberPlace(prev.selectedId);

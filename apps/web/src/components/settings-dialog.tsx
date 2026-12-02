@@ -13,6 +13,7 @@ import { AppearanceTab } from "./settings/appearance-tab";
 import { CategoriesTab } from "./settings/categories-tab";
 import { AboutTab } from "./settings/about-tab";
 import { AccountsTab } from "./settings/accounts-tab";
+import { SpacesTab } from "./settings/spaces-tab";
 import { AgentsTab } from "./settings/agents-tab";
 import { FiltersTab } from "./settings/filters-tab";
 import { SnippetsTab } from "./settings/snippets-tab";
@@ -249,6 +250,10 @@ export function SettingsDialog() {
 
               <TabsContent value="accounts">
                 <AccountsTab settings={settings} update={update} />
+              </TabsContent>
+
+              <TabsContent value="spaces">
+                <SpacesTab settings={settings} update={update} />
               </TabsContent>
 
               <TabsContent value="categories">

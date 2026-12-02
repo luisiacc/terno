@@ -1,5 +1,6 @@
 import { PEOPLE_WITHIN, type PeopleWithin } from "@terno/core";
 import { t } from "@terno/i18n";
+import { windowAccountList } from "~/state/space-scope";
 import { ListFilter } from "@terno/ui/icons";
 import { Button } from "@terno/ui/components/button";
 import { AccountMark } from "@terno/ui/components/category-dot";
@@ -27,7 +28,7 @@ const focusButton = () => document.querySelector<HTMLElement>("[data-testid=peop
  */
 export function PeopleFilterButton() {
   const choice = usePeople((s) => s.filter);
-  const accounts = useApp((s) => s.accounts);
+  const accounts = useApp(windowAccountList);
   const solo = useApp((s) => peopleSolo(s) !== null);
   const summary = filterSummary(choice, accounts, solo);
   const chosen = solo ? [] : chosenAccounts(choice, accounts);
@@ -126,7 +127,7 @@ export function PeopleFilterButton() {
  */
 export function PeopleFilterChips() {
   const choice = usePeople((s) => s.filter);
-  const accounts = useApp((s) => s.accounts);
+  const accounts = useApp(windowAccountList);
   const solo = useApp((s) => peopleSolo(s) !== null);
   const chosen = solo ? [] : chosenAccounts(choice, accounts);
   if (!hasDate(choice) && !chosen.length) return null;

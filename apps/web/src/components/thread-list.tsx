@@ -21,7 +21,8 @@ import { create } from "zustand";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
 import { useActionPreview } from "~/state/action-preview";
-import { getApp, inboxShape, navigate, publishCounts, setApp, useApp, ownList } from "~/state/app";
+import { getApp, inboxShape, navigate, setApp, useApp, ownList } from "~/state/app";
+import { windowCounts } from "~/lib/spaces";
 import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
@@ -511,7 +512,7 @@ function CoverageNote({ className, style }: { className?: string; style?: React.
  * back, besides every change. No timer of its own.
  */
 function refreshCounts(): void {
-  void client.call("counts.get", {}).then(publishCounts, () => {});
+  void windowCounts();
 }
 
 /** The part of the day a greeting names, re-read at its next boundary and when the window comes back (no polling). */
