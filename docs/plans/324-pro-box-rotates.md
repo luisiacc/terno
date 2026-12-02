@@ -118,3 +118,9 @@ All eight new unit tests fail against the first version of the hook and pass wit
 > lets say 'Pro shows you the emails that actually need your attention, and when' for n1
 
 Taken as written (es: "Pro te muestra los correos que de verdad necesitan tu atención, y cuándo."). It wraps to three lines at the narrowest window in both languages, so the card is one line taller for every message (66 px instead of 50), and the two-line messages leave that line free above Get Pro.
+
+## Get Pro without a price (the owner, 2026-12-01)
+
+> saying 'get pro from 12 a month' is too much, only say 'Get Pro'
+
+The box's button is "Get Pro" / "Obtener Pro" (`pro.box.get`; `pro.box.getFrom` goes). What it opens is unchanged: My Account when a yearly price or a second plan is sold (the prices are there), else the checkout, whose page states the price. The setup's Pro step and My Account keep the price in their buttons. This also ends the cut-off Spanish button.

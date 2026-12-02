@@ -720,7 +720,7 @@ const es = {
   "pro.interval.save": "Ahorra un {percent} %",
   "pro.getYearly": "Obtener Pro · {price} al año",
   "pro.yearlyPerMonth": "{price} al mes, facturado una vez al año",
-  "pro.box.getFrom": "Obtener Pro · desde {price} al mes",
+  "pro.box.get": "Obtener Pro",
   "pro.terms": "Sin prueba, con garantía de devolución de 14 días. El pago se abre en tu navegador. Cancela cuando quieras.",
   "pro.plan.title": "Plan",
   "pro.plan.free": "Gratis",

@@ -26,7 +26,8 @@ test.describe("Pro's offer", () => {
     await page.keyboard.press("Escape");
     expect(server.cloud!.calls.map((c) => [c.path, c.auth])).toEqual([["/v1/plans", null]]);
     // plan 307: with a yearly price, the box says the lowest a month and opens My Account, where the two are chosen
-    await expect(page.getByTestId("pro-offer-get")).toHaveText("Get Pro · from $12 a month");
+    // the owner (2026-12-01): the box's button is just "Get Pro"; My Account says the prices
+    await expect(page.getByTestId("pro-offer-get")).toHaveText("Get Pro");
     await page.getByTestId("pro-offer-get").click();
     await expect(page.getByTestId("plan-offer")).toBeVisible();
     expect(server.opened).toEqual([]);

@@ -44,11 +44,12 @@ beforeEach(() => {
 });
 
 describe("ProOfferCard", () => {
-  it("says what Pro does and offers it at its price, opening the checkout on a click", async () => {
+  it("says what Pro does and offers it, opening the checkout on a click", async () => {
     await show();
     expect(shown()!.textContent).toBe("Only see what matters.Pro shows you the emails that actually need your attention, and when.");
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
-    expect(get.textContent).toContain("Get Pro · $15 a month");
+    // the owner (2026-12-01): no price on the box's button
+    expect(get.textContent).toBe("Get Pro");
     await act(async () => get.click());
     expect(call).toHaveBeenCalledWith("plan.checkout", {});
   });
@@ -72,11 +73,11 @@ describe("ProOfferCard", () => {
     ]);
   });
 
-  it("plan 307: with a yearly price too, it says the lowest a month and opens My Account, where the two are chosen", async () => {
+  it("plan 307: with a yearly price too, it opens My Account, where the two are chosen", async () => {
     openSettings.mockClear();
     await show({ plan: { ...OFFER, offer: { ...OFFER.offer, tiers: [{ ...PRO, yearly: { amount: 144, currency: "USD" } }] } } });
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
-    expect(get.textContent).toContain("Get Pro · from $12 a month");
+    expect(get.textContent).toBe("Get Pro");
     await act(async () => get.click());
     expect(openSettings).toHaveBeenCalledWith("account");
     expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
@@ -110,7 +111,8 @@ describe("ProOfferCard", () => {
     openSettings.mockClear();
     await show({ plan: { ...OFFER, offer: { available: true, tiers: [PRO, PLUS], revision: 4 } } });
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
-    expect(get.textContent).toContain("Get Pro · $15 a month");
+    // the owner (2026-12-01): no price on the box's button
+    expect(get.textContent).toBe("Get Pro");
     await act(async () => get.click());
     expect(openSettings).toHaveBeenCalledWith("account");
     expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
