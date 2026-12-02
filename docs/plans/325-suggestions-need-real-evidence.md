@@ -1,4 +1,4 @@
-# Plan 323: a suggestion needs evidence the category has actually seen
+# Plan 325: a suggestion needs evidence the category has actually seen
 
 ## Request (verbatim)
 
@@ -201,14 +201,98 @@ Codex checked the fixes (5 findings). Taken, each with a test that fails without
 Not taken: IndexedDB materializes a category's decisions for each page (the web build, low priority; SQLite seeks).
 The review rounds stop here.
 
+## Review by Astra and Fable
+
+The owner asked for a second look by two other models, at bugs and at other ways the engine gets things wrong. Astra
+(GPT-6.2) and Fable (Claude) reviewed the branch independently and read-only: Astra 12 findings, Fable 14, several
+the same. Each was checked against the code and measured before changing anything: a probe of their scenarios
+(receipts from five senders, 400 everyday threads), the offline eval, and the owner's mailbox (read-only copies,
+deleted afterwards). Every fix has a test that fails without it.
+
+### Bugs fixed
+
+- **A re-check yields after every store command** (Astra). SQLite's commands run synchronously, and a pass over many
+  small categories never yielded. A test counts the yields.
+- **A failed re-check leaves no snapshot to adopt, and idle retries it** (both). A failure owes a full pass: the saved
+  model is dropped (`dropSnapshot`), nothing is saved until a full pass ends, and the next idle runs it. Turning
+  categorizing on again owes one too.
+- **The store asks whether the model is still current, inside the command** (both). IndexedDB queues a command behind
+  a prefetch, and a rebuild may swap the model in between. `valid()` → `stale`, and the round starts over.
+- **A look-alike withdraws an AI suggestion**, as recording it would refuse it now (Astra).
+- **IndexedDB pages a pending-only index**, the page's smallest keys kept in one pass, not a sort of the whole category
+  per page (both).
+- **A score change on a thread with two suggestions is a refresh**: which one `y` accepts can change (Astra).
+- **A "no" speaks for its kind of mail** (Fable). Two rejections of Amazon's shipping notices withdrew its invoices too.
+  A rejection now counts only against mail of the same kind (`subjectKind`: the subject's first two words, numbers as
+  `#`, reply prefixes off). A removal still speaks for the whole sender, as plan 02 has it.
+- **Filings count however old; the no's weigh as the model weighs them** (Fable). Ten invoices filed 120 days ago lost
+  to two fresh rejections, because only positives in the 90-day window counted. Positives now count ever; negatives
+  stay in the window and weigh 3 (removal) or 1 (rejection) against them; two are still needed to veto.
+- **A "no" re-checks its sender at once, the rest of the category when idle** (Fable). Each "n" re-checked the whole
+  category. The immediate pass now reads only the roots' senders (no bodies) and scores that sender's rows; the
+  category's other rows wait for idle (`owed`).
+- **Review moves on when its open row is withdrawn** (Fable). The reader stayed on a suggestion no longer in the list.
+  Elsewhere the list still keeps the reader where it is (mail archived on another device).
+- **The few-shot eval keeps a floor** (Astra): 60 correct suggestions at 0.95 precision or better, so a change that
+  silences it can't pass.
+- **A re-check perf gate** (Fable): on the 50k mailbox, 5,000 waiting suggestions, a page of 50 is p95 4.4 ms (8 ms
+  budget), a sender's own page 0.41 ms (2 ms).
+
+### Ways it got things wrong, fixed
+
+- **The sender or the category's own words must speak** (both). A promo's price (the `amount` intent), a gallery
+  invitation's PDF, a workshop's year (a number's shape in C) were suggested, the promo at p 0.94. The model now counts
+  the category's words that speak for it (`words`: tokens with a positive llr, never a number's shape); with no
+  sender evidence and no such word, nothing is suggested or filed (`no-evidence`). A domain alone isn't enough either:
+  Stripe's terms update shares no word with its merchants' receipts.
+- **Without the sender, the words must carry it** (`weak-content`, C ≥ 1). An intent repeats a word ("receipt" is
+  both), so a newsletter mentioning "receipt payment method" reached p 0.97 on intents.
+- **Every word of a mail counts toward its length** (Astra). Words nobody had seen were left out of √k, so a long
+  newsletter with three of the category's words kept its whole score. Suggestion precision rose: cold-adversarial
+  0.957 → 1.000, noise-5 0.476 → 0.833.
+- **Filing on content needs two kinds of evidence over a quarter of the mail** (both): C ≥ 2, an intent of the
+  category's agreeing, three of its words, and those words at least a quarter of the mail's (`coverage`). A SaaS
+  "trial ends" mail and promos with a receipt's footer were filed.
+- **A person at a consumer address is never filed on their words** (Fable): a car seller at gmail.com writing "saludos
+  a la familia" was filed in "Familia". Persons are filed by who they are.
+- **Two categories filing the same mail on content alone ask instead** (Astra): the same generic evidence twice.
+- **A platform's domain never files** (both). stripe.com sends every merchant's receipts and its own notices; a new
+  merchant's receipt and a failed payment for another were filed by the domain. A domain still files a new person at a
+  client company, never a machine's or a role's address (`platformSender`: a plus tag, or `automatedLevel` > 0).
+- **A role-only name isn't a look-alike** (Astra): "Acme Billing" was vetoed because a sender named "Billing" was filed.
+- **A category kept to its senders stops asking about newcomers** (Fable). Every new vendor cost two rejections. Once
+  the user has said "not this category" to three senders never filed there, more than twice those they took a
+  suggestion from (90-day window), the category suggests and files only senders, lists and companies already filed
+  (`by-sender`). It relaxes as those no's age out.
+
+### Considered and left
+
+- **A receipt with a long footer seen elsewhere** isn't suggested (Astra, Fable): the footer's words count against
+  the category one by one. Capping that (a hard cap, √n scaling) cut suggestion precision in the eval to 0.35–0.48: the
+  per-word counter-evidence is what keeps most wrong suggestions out. Precision first.
+- **A promo whose footer is the receipts' own** ("questions? contact support") is still filed on content in a fixture
+  where those words appear in every receipt and little else (Fable). Counting only strong words (llr ≥ 2) cut the
+  eval's auto recall to 0.81 and 0.63 and didn't stop it. In a category kept to its senders it isn't asked about, and
+  on the owner's 4,396 inbox threads nothing like it was suggested.
+- **A sender's name in the subject counts as content** (Fable: "Apple ID" notices). Left: for a Stripe merchant the
+  name in the subject is exactly what tells PostHog's receipts from other merchants'.
+- **Stripe's security alert is suggested** when its words overlap. A question, not a filing; two no's stop the sender.
+- **Backfill can overwrite an AI suggestion** (Codex, first review): older than this plan.
+
 ## Results
 
-- **The owner's mailbox** (a read-only copy, rebuilt and re-checked with this code): "Factura iuspro" goes from 118
-  waiting suggestions to 30. Carlo Sala, every Vercel receipt (6 rejections), the newsletters, promotions and Amazon
-  shipping notices are withdrawn; what stays is receipts and invoices (Stripe-billed SaaS, Durable, Resend, Replicate,
-  ngrok).
-- **The offline eval** (`categorize.eval.test.ts`): auto unchanged in all four scenarios (precision 1.000); suggestion
-  precision unchanged in three, few-shot 0.987 → 1.000 (69 of 77 correct suggestions kept).
-- **Perf gate** (`categorize.perf.test.ts`): run with the machine at load ≈ 7 (other sessions). Medians match `main`
-  (classify ≈ 31 µs, featurize + classify ≈ 100 µs); the p95s swung run to run on both (110–204 µs), and
-  "bulk filing" fails on `main` too under that load. Not yet confirmed on a quiet machine.
+- **The owner's mailbox** (read-only copies, rebuilt and re-checked with this code): "Factura iuspro" has 8 senders the
+  owner said no to and none taken from a suggestion, so it's kept to its senders. All 118 waiting suggestions are
+  withdrawn (Carlo Sala, 57 Vercel receipts, newsletters, promotions, Amazon notices, other vendors' receipts), and a
+  fresh pass over the 4,396 inbox threads suggests nothing new. Before the category rule, the same pass suggested 30,
+  all receipts and invoices.
+- **The offline eval** (`categorize.eval.test.ts`), against the branch's base: auto precision 1.000 and recall
+  unchanged in all four scenarios (0.944, 0.786, 0.944, 0); suggestion precision standard 1.000, cold-adversarial
+  0.957 → 1.000, noise-5 0.476 → 0.833, few-shot 0.987 → 1.000 (69 correct, 8 fewer).
+- **Perf gates** (`categorize.perf.test.ts`): the re-check pages above. The classify medians match `main`; their p95s
+  swung run to run under other sessions' load (≈ 7), and "bulk filing" fails on `main` too under that load. Not yet
+  confirmed on a quiet machine.
+- **Unrelated:** `apps/web/src/lib/categorize.test.ts` has 4 failures on `main` too (plan 80/83 answer tests).
+- **Renumbered** from 323: `main` took 323 (look-alike mail folds into one To sort row) while this was being built.
+  That plan changes Review's answers (a folded row answers its threads at once), so the rebase onto `main` needs care
+  where both touch `categorize.reject` and Review.

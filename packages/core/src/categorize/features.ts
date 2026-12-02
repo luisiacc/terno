@@ -8,7 +8,7 @@ export function classifierSender(email: string): string {
   return normalizeText(email.trim());
 }
 
-/** The model's key of a sender (the hash `encodeFeatures` stores): what a re-check for one sender compares (plan 323). */
+/** The model's key of a sender (the hash `encodeFeatures` stores): what a re-check for one sender compares (plan 325). */
 export function senderHash(email: string): number {
   return fnv1a(featureKey.sender(classifierSender(email)));
 }
@@ -71,12 +71,12 @@ export interface ThreadFeatures {
 
 export const MAX_TOKENS = 120;
 
-/** contentForm's number buckets: a format, never a word a category is about (plan 323) */
+/** contentForm's number buckets: a format, never a word a category is about (plan 325) */
 export const NUMBER_SHAPES: readonly string[] = ["#n", "#n4", "#a"];
 
 /**
  * Display names made only of a role ("Billing", "Support", "Facturación"): many companies use them, so one reused from
- * another domain is no look-alike of a trained sender (plan 323). Normalized, as `nameGrams` makes them.
+ * another domain is no look-alike of a trained sender (plan 325). Normalized, as `nameGrams` makes them.
  */
 export const ROLE_NAMES: ReadonlySet<string> = new Set(
   (
@@ -205,7 +205,7 @@ const WEEKDAY = /@ (lun|mar|mie|jue|vie|sab|dom|mon|tue|wed|thu|fri)\b/;
 export const BULK_LOCAL = /^(no-?reply|noreply|do-?not-?reply|notifications?|notificaciones|alertas?|automated|mailer|newsletter|boletin|news|info|updates|marketing|promo(ciones)?)\b/;
 
 /**
- * Plan 323: a machine's or a role's address (`automatedLevel` of the address alone, or a plus tag: one per merchant or
+ * Plan 325: a machine's or a role's address (`automatedLevel` of the address alone, or a plus tag: one per merchant or
  * account), not a person. Its domain is a platform's (stripe.com), so the domain says nothing about which merchant.
  */
 export function platformSender(email: string): boolean {
@@ -216,7 +216,7 @@ export function platformSender(email: string): boolean {
 const REPLY_PREFIX = /^((re|fw|fwd|rv|reenv|aw|tr)\s*:\s*)+/i;
 
 /**
- * Plan 323: what kind of mail a subject is, for a "not this category": its first two words, numbers as `#`, reply
+ * Plan 325: what kind of mail a subject is, for a "not this category": its first two words, numbers as `#`, reply
  * prefixes off. Amazon's "Enviado: 2 …" and "Tu factura …" are two kinds; Vercel's "Your receipt from Vercel #2161…" one.
  */
 export function subjectKind(subject: string): string {

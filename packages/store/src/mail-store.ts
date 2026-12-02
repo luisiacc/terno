@@ -930,7 +930,7 @@ export interface MailStore {
     // model upkeep
     loadSnapshot(): Promise<{ snapshot: { featuresV: number; builtAt: number; fingerprint: string; blob: Uint8Array } | null; fingerprint: string }>;
     saveSnapshot(s: { featuresV: number; builtAt: number; blob: Uint8Array }): Promise<void>;
-    /** plan 323: a full re-check is owed: no saved model may be adopted until one ends (a quit midway rebuilds next start) */
+    /** plan 325: a full re-check is owed: no saved model may be adopted until one ends (a quit midway rebuilds next start) */
     dropSnapshot(): Promise<void>;
     backfillExamples(limit: number): Promise<number>;
     examples(): Promise<TrainExample[]>;
@@ -939,10 +939,10 @@ export interface MailStore {
     threadFeatures(threadIds: readonly number[]): Promise<Map<number, ThreadFeatureSet>>;
     backfillCandidates(now: number): Promise<number[]>;
     suggestBackfill(r: { threadIds: readonly number[]; now: number; mode: AutoCategorize; model: CategorizerModel }): Promise<{ touched: number[] }>;
-    /** plan 323: a category's pending suggestions after `after`, oldest first (an index seek per page) */
+    /** plan 325: a category's pending suggestions after `after`, oldest first (an index seek per page) */
     suggestionKeys(o: { categoryId: number; after: SuggestionKey | null; limit: number }): Promise<SuggestionKey[]>;
     /**
-     * Plan 323: each still-pending suggestion looked at again with the model and the vetoes of now. What they no longer
+     * Plan 325: each still-pending suggestion looked at again with the model and the vetoes of now. What they no longer
      * support is withdrawn; the rest keep their row and `at` (Review's order), `p` and reasons refreshed. Never adds
      * or files. The AI's suggestions are only checked against the vetoes. `withdrawn`: the threads that lost one;
      * `refreshed`: those whose reasons or whole-percent score changed (the reader shows them).

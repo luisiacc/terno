@@ -20,7 +20,7 @@ const BACKFILL_MIN = 200;
 const SLICE_MS = 8;
 /** quiet time after the last backfill slice before the background is rebuilt */
 const BACKFILL_SETTLE_MS = 20_000;
-/** pending suggestions looked at again per store command (plan 323) */
+/** pending suggestions looked at again per store command (plan 325) */
 export const RECHECK_SLICE = 50;
 
 function scanned(d: ModelDelta, readTo: ExampleKey | "all" | null): boolean {
@@ -66,7 +66,7 @@ export class Categorizer {
   private backfilled = 0;
   private backfillTimer: ReturnType<typeof setTimeout> | null = null;
   /**
-   * Plan 323: the pending suggestions that want a re-check: every one ("all"), or per category all its rows (null) or
+   * Plan 325: the pending suggestions that want a re-check: every one ("all"), or per category all its rows (null) or
    * those of some senders (their model keys). And the run doing it.
    */
   private recheckWanted: Map<number, Set<number> | null> | "all" | null = null;
@@ -114,7 +114,7 @@ export class Categorizer {
     if (!m) return;
     for (const d of deltas) applyDelta(m, d);
     this.dirty = true;
-    // plan 323: "not this category" (a rejection, a removal, a move): that sender's other suggestions there at once (a
+    // plan 325: "not this category" (a rejection, a removal, a move): that sender's other suggestions there at once (a
     // veto may now hold), the category's other rows when idle (the model moved a little for all of them)
     const told = new Map<number, number[]>();
     for (const d of deltas) {
@@ -128,7 +128,7 @@ export class Categorizer {
   }
 
   /**
-   * Plan 323: the pending suggestions of these categories (null: all of them; `senders`: only those senders' rows)
+   * Plan 325: the pending suggestions of these categories (null: all of them; `senders`: only those senders' rows)
    * looked at again with the model of now, in the background, a slice at a time. One run at a time: what's asked
    * meanwhile joins the next round.
    */
@@ -316,7 +316,7 @@ export class Categorizer {
         this.pending = null;
         this.owe();
         await this.suggestBackfill(m);
-        // plan 323: what's waiting was decided by the old model (and an update's new scoring)
+        // plan 325: what's waiting was decided by the old model (and an update's new scoring)
         void this.recheck(null);
       } catch (error) {
         if (store.isOpen) {
@@ -363,7 +363,7 @@ export class Categorizer {
     await this.host.store.categorize.matureDecisions(this.host.now());
     const m = this.current;
     if (!m || this.host.now() - m.decayRef > REBUILD_EVERY_MS) await this.rebuild();
-    // plan 323: a full pass a failure owes, else the categories a "no" re-checked for one sender only
+    // plan 325: a full pass a failure owes, else the categories a "no" re-checked for one sender only
     else if (!this.checkedAll) await this.recheck(null);
     else if (this.owed.size) {
       const owed = [...this.owed];

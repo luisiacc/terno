@@ -23,7 +23,7 @@ async function opened(view: { reviewCategoryId: number | null; categoryId?: numb
   setApp({ selectedId: 2 });
 }
 
-it("plan 323: in Review, the open suggestion withdrawn by a re-check moves on to the next one still waiting", async () => {
+it("plan 325: in Review, the open suggestion withdrawn by a re-check moves on to the next one still waiting", async () => {
   await opened({ reviewCategoryId: 7 });
   // the re-check after a "no" to 2's sender took 2 and 3
   rpc.call.mockResolvedValue(pageOf([1, 4]));
@@ -31,7 +31,7 @@ it("plan 323: in Review, the open suggestion withdrawn by a re-check moves on to
   expect(getApp().selectedId).toBe(4);
 });
 
-it("plan 323: outside Review a thread that left the list keeps the reader where it is", async () => {
+it("plan 325: outside Review a thread that left the list keeps the reader where it is", async () => {
   await opened({ reviewCategoryId: null, categoryId: 7 });
   rpc.call.mockResolvedValue(pageOf([1, 4]));
   await reloadList();

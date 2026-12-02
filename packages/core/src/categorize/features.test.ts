@@ -109,7 +109,7 @@ describe("categorize features", () => {
   });
 });
 
-describe("what a veto and a domain know about a mail (plan 323)", () => {
+describe("what a veto and a domain know about a mail (plan 325)", () => {
   it("a subject's kind: its first two words, numbers as #, reply prefixes off", () => {
     expect(subjectKind("Enviado: 2 “SKIN1004 Hyalu-Cica” y 4 productos")).toBe(subjectKind("Enviado: 3 “BSIDE Oscilloscope” y 1 producto"));
     expect(subjectKind("Enviado: 2 productos")).not.toBe(subjectKind("Tu factura 1001"));

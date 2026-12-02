@@ -718,7 +718,7 @@ function valveStats(c: Ctx): Map<number, { kept: number; reverted: number }> {
   return out;
 }
 
-/** Plan 323: as SQLite's `senderBound` (packages/db). */
+/** Plan 325: as SQLite's `senderBound` (packages/db). */
 export function senderBound(c: Ctx, now: number): Set<number> {
   const examples = T(c, "cls_examples");
   const since = now - POLICY.senderVetoDays * DAY;
@@ -745,7 +745,7 @@ function policyContext(c: Ctx, now: number, withValve = true): Map<number, Categ
   return new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name, autoApply: r.auto_apply === 1, kept: valve.get(r.id)?.kept ?? 0, reverted: valve.get(r.id)?.reverted ?? 0, bySender: bound.has(r.id) }]));
 }
 
-/** Removals and (by kind of mail) rejected suggestions in the sender-veto window, per "category:sender" (plan 323). */
+/** Removals and (by kind of mail) rejected suggestions in the sender-veto window, per "category:sender" (plan 325). */
 function recentNegatives(c: Ctx, now: number): Map<string, SenderHistory> {
   const out = new Map<string, { positives: number; removals: number; rejected: Map<string, number> }>();
   const examples = T(c, "cls_examples");
@@ -768,7 +768,7 @@ function recentNegatives(c: Ctx, now: number): Map<string, SenderHistory> {
 function senderHistory(c: Ctx, categoryId: number, sender: string, since: number): SenderHistory {
   const h = { positives: 0, removals: 0, rejected: new Map<string, number>() };
   const threads = T(c, "threads");
-  // positives ever, removals and (by kind) rejections in the window (plan 323)
+  // positives ever, removals and (by kind) rejections in the window (plan 325)
   for (const e of T(c, "cls_examples").by("sender", categoryId, sender)) {
     if (e.label > 0) h.positives++;
     else if (e.at < since) continue;
@@ -854,7 +854,7 @@ export function suggestBackfill(c: Ctx, req: { threadIds: readonly number[]; now
 
 const keyOrder = (x: SuggestionKey, y: SuggestionKey) => x.categoryId - y.categoryId || x.at - y.at || x.threadId - y.threadId;
 
-/** Plan 323: a category's pending suggestions after `after`, oldest first. */
+/** Plan 325: a category's pending suggestions after `after`, oldest first. */
 export function suggestionKeys(c: Ctx, o: { categoryId: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
   const decisions = T(c, "cls_decisions");
   const after = o.after;
@@ -875,7 +875,7 @@ export function suggestionKeys(c: Ctx, o: { categoryId: number; after: Suggestio
   return page;
 }
 
-/** Plan 323: as SQLite's (`recheckSuggestions` in packages/db). */
+/** Plan 325: as SQLite's (`recheckSuggestions` in packages/db). */
 export function recheckSuggestions(
   c: Ctx,
   req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean; senders?: readonly number[] },

@@ -261,7 +261,7 @@ export interface CategoryEvidence {
 /** What an AI filing became: the category's rules are re-read in its transaction (plan 134 revision 5). */
 export type AiFilingOutcome = "filed" | "suggested" | "none";
 
-/** Plan 323: a pending suggestion's place in the re-check's walk (a category, then oldest first). */
+/** Plan 325: a pending suggestion's place in the re-check's walk (a category, then oldest first). */
 export interface SuggestionKey {
   categoryId: number;
   at: number;

@@ -84,7 +84,7 @@ describe("categorization policy", () => {
     expect(one({ scores: [score({ identity: null, identitySupport: 0, identityShare: 0, identityFit: 0, I: 0, C: 1, Nint: 0 })], senderSupport: 0 })).toMatchObject({ decision: "suggest" });
   });
 
-  it("no suggestion or filing without the sender or the category's own words: the prior, intents and number shapes aren't (plan 323)", () => {
+  it("no suggestion or filing without the sender or the category's own words: the prior, intents and number shapes aren't (plan 325)", () => {
     expect(one({ scores: [score({ p: 0.9, I: 0, C: 0, Nint: 0, words: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
     // an amount and a PDF (intents), a year (a number's shape in C): every kind of mail has them
     expect(one({ scores: [score({ p: 0.94, I: 0, C: 1.7, Nint: 3, words: 0 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
@@ -94,7 +94,7 @@ describe("categorization policy", () => {
     expect(one({ mode: "suggest", scores: [score({ p: 0.9, I: 2, C: -1, Nint: 0, words: 0 })] })).toMatchObject({ decision: "suggest" });
   });
 
-  it("files on content or a domain only with the category's own words (plan 323)", () => {
+  it("files on content or a domain only with the category's own words (plan 325)", () => {
     const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3 } as const;
     expect(one({ senderSupport: 0, scores: [score({ ...content, words: 3 })] })).toMatchObject({ decision: "auto", gate: "auto:content" });
     expect(one({ senderSupport: 0, scores: [score({ ...content, words: 2 })] })).toMatchObject({ decision: "suggest" });
@@ -107,7 +107,7 @@ describe("categorization policy", () => {
     expect(one({ automatedSender: true, scores: [score({ ...domain, words: 3 })] })).toMatchObject({ decision: "suggest" });
   });
 
-  it("filing on content needs two kinds of evidence, a good share of the mail, and no person at a consumer address (plan 323)", () => {
+  it("filing on content needs two kinds of evidence, a good share of the mail, and no person at a consumer address (plan 325)", () => {
     const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3, words: 4, coverage: 0.5 } as const;
     const decision = (over: Partial<CategoryScore>) => one({ senderSupport: 0, scores: [score({ ...content, ...over })] }).decision;
     expect(decision({})).toBe("auto");
@@ -121,7 +121,7 @@ describe("categorization policy", () => {
     expect(decision({ consumer: true })).toBe("suggest");
   });
 
-  it("a category kept to its senders asks only about senders, lists and companies already filed there (plan 323)", () => {
+  it("a category kept to its senders asks only about senders, lists and companies already filed there (plan 325)", () => {
     const bound = new Map([[1, { autoApply: true, kept: 0, reverted: 0, bySender: true }]]);
     const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3, words: 4 } as const;
     expect(one({ categories: bound, senderSupport: 0, scores: [score(content)] })).toMatchObject({ decision: "none", gate: "by-sender" });
@@ -132,13 +132,13 @@ describe("categorization policy", () => {
     expect(one({ mode: "suggest", categories: bound, automatedSender: true, scores: [score(domain)] })).toMatchObject({ decision: "none", gate: "by-sender" });
   });
 
-  it("a veto weighs the user's no's as the model does: two rejections don't outweigh three filings, two removals do (plan 323)", () => {
+  it("a veto weighs the user's no's as the model does: two rejections don't outweigh three filings, two removals do (plan 325)", () => {
     expect(senderVetoed({ hard: false, senderRemovals: 2, senderNegativeWeight: 2, senderPositives: 3 })).toBe(false);
     expect(senderVetoed({ hard: false, senderRemovals: 2, senderNegativeWeight: 6, senderPositives: 6 })).toBe(true);
     expect(senderVetoed({ hard: false, senderRemovals: 1, senderNegativeWeight: 3, senderPositives: 0 })).toBe(false);
   });
 
-  it("two categories filing the same mail on content alone ask instead; identity still files (plan 323)", () => {
+  it("two categories filing the same mail on content alone ask instead; identity still files (plan 325)", () => {
     const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3, words: 4 } as const;
     const twice = decide(input({ senderSupport: 0, scores: [score({ ...content, categoryId: 1 }), score({ ...content, categoryId: 2 })] }));
     expect(twice.map((x) => [x.decision, x.gate])).toEqual([["suggest", "content-shared"], ["suggest", "content-shared"]]);

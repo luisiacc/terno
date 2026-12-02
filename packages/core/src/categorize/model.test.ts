@@ -267,7 +267,7 @@ describe("categorizer model", () => {
   });
 });
 
-describe("evidence the category has never seen (plan 323)", () => {
+describe("evidence the category has never seen (plan 325)", () => {
   /** "Factura iuspro" in proportion: three vendors' invoices, 6,000 threads of everyday mail with their own rare words. */
   const INVOICES: Partial<FeatureSource>[] = [
     { fromEmail: "billing@posthog.com", fromName: "PostHog", subject: "Tu recibo de PostHog", bodyText: "Recibo total pagado factura cuenta" },
@@ -367,13 +367,13 @@ describe("evidence the category has never seen (plan 323)", () => {
     };
     const field = `"scoring":${SCORING_V},`;
     expect(CategorizerModel.deserialize(bytes)).not.toBeNull();
-    // written before plan 323: no field at all
+    // written before plan 325: no field at all
     expect(CategorizerModel.deserialize(patched(field, " ".repeat(field.length)))).toBeNull();
     expect(CategorizerModel.deserialize(patched(field, `"scoring":${SCORING_V + 1},`.slice(0, field.length)))).toBeNull();
   });
 });
 
-describe("what can't speak for a category on its own (plan 323)", () => {
+describe("what can't speak for a category on its own (plan 325)", () => {
   const RECEIPT = (i: number, from: string, name: string): Partial<FeatureSource> => ({
     fromEmail: from,
     fromName: name,

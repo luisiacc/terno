@@ -902,7 +902,7 @@ export interface ClassifyRequest {
 
 
 /**
- * Plan 323: the categories the user keeps to certain senders: in the sender-veto window they said "not this category" to
+ * Plan 325: the categories the user keeps to certain senders: in the sender-veto window they said "not this category" to
  * at least `senderBoundStrangers` senders never filed there, more than `senderBoundRatio` times the senders they took a
  * suggestion from. A few rows of the removals index; the second count only for a category that qualifies.
  */
@@ -949,7 +949,7 @@ function policyContext(db: Db, now: number, withValve = true): Map<number, Categ
 
 /**
  * The user's "not this category" in the sender-veto window, per "category:sender" (a small set): removals, and rejected
- * suggestions by the kind of mail they were (plan 323). Positives aren't here: read per sender only when it may matter.
+ * suggestions by the kind of mail they were (plan 325). Positives aren't here: read per sender only when it may matter.
  */
 function recentNegatives(db: Db, now: number): Map<string, SenderHistory> {
   const out = new Map<string, { positives: number; removals: number; rejected: Map<string, number> }>();
@@ -967,12 +967,12 @@ function recentNegatives(db: Db, now: number): Map<string, SenderHistory> {
   return out;
 }
 
-/** Plan 323: every filing of the sender there, however old: years of invoices outweigh two fresh "no"s (those expire). */
+/** Plan 325: every filing of the sender there, however old: years of invoices outweigh two fresh "no"s (those expire). */
 function senderPositives(db: Db, categoryId: number, sender: string): number {
   return db.get<{ n: number }>("SELECT count(*) AS n FROM cls_examples INDEXED BY cls_examples_sender WHERE category_id = ? AND sender = ? AND label > 0", categoryId, sender)!.n;
 }
 
-/** Plan 323: a sender's whole history in a category: positives ever, removals and (by kind) rejections in the window. */
+/** Plan 325: a sender's whole history in a category: positives ever, removals and (by kind) rejections in the window. */
 function senderHistory(db: Db, categoryId: number, sender: string, since: number): SenderHistory {
   const h = { positives: 0, removals: 0, rejected: new Map<string, number>() };
   for (const r of db.all<{ label: number; source: string; at: number; subject: string }>(
@@ -1093,7 +1093,7 @@ export function suggestBackfill(db: Db, req: { threadIds: readonly number[]; now
   return out;
 }
 
-/** Plan 323: a category's pending suggestions after `after`, oldest first: each page seeks the index past the last. */
+/** Plan 325: a category's pending suggestions after `after`, oldest first: each page seeks the index past the last. */
 export function suggestionKeys(db: Db, o: { categoryId: number; after: SuggestionKey | null; limit: number }): SuggestionKey[] {
   const after = o.after ? "AND (at, thread_id) > (?, ?)" : "";
   return db
@@ -1108,7 +1108,7 @@ export function suggestionKeys(db: Db, o: { categoryId: number; after: Suggestio
 }
 
 /**
- * Plan 323: pending suggestions looked at again, pair by pair, with the model and vetoes of now (a rebuild, the user's
+ * Plan 325: pending suggestions looked at again, pair by pair, with the model and vetoes of now (a rebuild, the user's
  * "not this category"). Withdraws what they no longer support; refreshes the rest in place (`at` kept: Review's order).
  * Never adds a suggestion or files. The AI's suggestions aren't the engine's to re-score: only a veto withdraws them.
  */

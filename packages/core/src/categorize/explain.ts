@@ -68,7 +68,7 @@ export function explain(model: CategorizerModel, f: ThreadFeatures, categoryId: 
   return reasons;
 }
 
-/** Plan 323: the AI assist's suggestions (plan 134) carry its reason first; the engine's re-check leaves their score alone. */
+/** Plan 325: the AI assist's suggestions (plan 134) carry its reason first; the engine's re-check leaves their score alone. */
 export function suggestedByAi(reasons: readonly Reason[]): boolean {
   const first = reasons[0];
   const k = typeof first === "object" ? first.k : null;

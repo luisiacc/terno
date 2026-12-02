@@ -107,7 +107,7 @@ it("classifies a thread against 20 categories in ≤ 50 µs p95 (featurizing its
   expect(full.p95).toBeLessThanOrEqual(150 * BUDGET_MULTIPLIER);
 });
 
-it("plan 323: a re-check page of 5 000 waiting suggestions fits a slice; a sender's own pass reads no bodies of others", async () => {
+it("plan 325: a re-check page of 5 000 waiting suggestions fits a slice; a sender's own pass reads no bodies of others", async () => {
   if (!backend.categorizer.ready) await backend.categorizer.rebuildNow();
   const db = sqlDb(backend.store);
   const model = backend.categorizer.model!;

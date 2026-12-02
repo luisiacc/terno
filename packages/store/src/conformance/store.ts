@@ -1603,7 +1603,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect(await pending()).toEqual([]);
       });
 
-      describe("suggestions answered and checked again (plan 323)", () => {
+      describe("suggestions answered and checked again (plan 325)", () => {
         const RECEIPT = { subject: "Tu recibo de pago", bodyText: "Recibo total factura pagada importe cuenta" };
         /** "Facturas" learned from five vendors' receipts; friends' mail as the background. */
         async function engine() {

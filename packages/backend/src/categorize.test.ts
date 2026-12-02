@@ -196,7 +196,7 @@ describe("categorizer: training hooks", () => {
     await expect(client.call("categories.addThreads", { categoryId: 999, threadIds: [t!] })).rejects.toThrow(/no longer exists/);
   });
 
-  it("plan 323: \"not this category\" twice for a sender withdraws its other waiting suggestions there, and says they changed", async () => {
+  it("plan 325: \"not this category\" twice for a sender withdraws its other waiting suggestions there, and says they changed", async () => {
     const { backend, client } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
@@ -225,7 +225,7 @@ describe("categorizer: training hooks", () => {
     notify.mockRestore();
   });
 
-  it("plan 323: a rebuild's snapshot is saved only once every waiting suggestion was checked against it", async () => {
+  it("plan 325: a rebuild's snapshot is saved only once every waiting suggestion was checked against it", async () => {
     const { backend } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
@@ -245,7 +245,7 @@ describe("categorizer: training hooks", () => {
     expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
   });
 
-  it("plan 323: a \"no\" re-checks its sender's rows at once, the rest of the category when idle; idle retries a failed pass", async () => {
+  it("plan 325: a \"no\" re-checks its sender's rows at once, the rest of the category when idle; idle retries a failed pass", async () => {
     const { backend, client } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
@@ -274,7 +274,7 @@ describe("categorizer: training hooks", () => {
     expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
   });
 
-  it("plan 323: a re-check gives the event loop a turn after every store command, however small the categories", async () => {
+  it("plan 325: a re-check gives the event loop a turn after every store command, however small the categories", async () => {
     const { backend } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
@@ -291,7 +291,7 @@ describe("categorizer: training hooks", () => {
     yields.mockRestore();
   });
 
-  it("plan 323: a re-check that fails after feedback leaves no snapshot the next start would adopt", async () => {
+  it("plan 325: a re-check that fails after feedback leaves no snapshot the next start would adopt", async () => {
     const { backend, client } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
@@ -313,7 +313,7 @@ describe("categorizer: training hooks", () => {
     expect(await backend.categorizer.load()).toBe(false);
   });
 
-  it("plan 323: no snapshot while a re-check waits, and turning categorizing on again checks everything", async () => {
+  it("plan 325: no snapshot while a re-check waits, and turning categorizing on again checks everything", async () => {
     const { backend, client } = await setup();
     const db = sqlDb(backend.store);
     const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;

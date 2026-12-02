@@ -1,9 +1,9 @@
 import { decodeFeatures, featureKey, FEATURES_V, fnv1a, NUMBER_SHAPES, ROLE_NAMES, type HashedFeatures } from "./features";
 
-/** number shapes in subjects and bodies: content, but not words that speak for a category (plan 323) */
+/** number shapes in subjects and bodies: content, but not words that speak for a category (plan 325) */
 const SHAPES: ReadonlySet<number> = new Set(["s:", "b:"].flatMap((at) => NUMBER_SHAPES.map((n) => fnv1a(at + n))));
 const CONSUMER = fnv1a(featureKey.intent("consumer"));
-/** role-only names ("billing"): never a look-alike (plan 323) */
+/** role-only names ("billing"): never a look-alike (plan 325) */
 const ROLE_NAME_HASHES: ReadonlySet<number> = new Set([...ROLE_NAMES].map((n) => fnv1a(featureKey.name(n))));
 
 /** Where a labeled example came from; the source decides its weight. */
@@ -19,7 +19,7 @@ export const SOURCE_WEIGHT: Readonly<Record<ExampleSource, number>> = {
 };
 
 /**
- * Bump when scoring changes but the stored features don't (plan 323): a snapshot of another version isn't adopted, so
+ * Bump when scoring changes but the stored features don't (plan 325): a snapshot of another version isn't adopted, so
  * the model is rebuilt and the pending suggestions are checked again under the new scoring.
  */
 export const SCORING_V = 1;
@@ -73,11 +73,11 @@ export interface CategoryScore {
   positives: number;
   /** distinct senders among the positives */
   positiveSenders: number;
-  /** plan 323: words (not number shapes) this category has seen that speak for it here: the content it can stand on */
+  /** plan 325: words (not number shapes) this category has seen that speak for it here: the content it can stand on */
   words: number;
-  /** plan 323: `words` over all the mail's words: how much of the mail reads like the category */
+  /** plan 325: `words` over all the mail's words: how much of the mail reads like the category */
   coverage: number;
-  /** plan 323: the sender writes from a consumer address (gmail.com…): a person, filed by who they are, not their words */
+  /** plan 325: the sender writes from a consumer address (gmail.com…): a person, filed by who they are, not their words */
   consumer: boolean;
 }
 
@@ -667,7 +667,7 @@ export class CategorizerModel {
         }
       }
 
-      // over every word of the mail, known or not: length dilutes evidence the same whatever the model has seen (plan 323)
+      // over every word of the mail, known or not: length dilutes evidence the same whatever the model has seen (plan 325)
       const C = k ? clip(sums[ci]! / Math.sqrt(k), 4) : 0;
 
       let nint = 0;
