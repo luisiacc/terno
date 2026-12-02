@@ -21,8 +21,8 @@ import { create } from "zustand";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
 import { useActionPreview } from "~/state/action-preview";
-import { getApp, inboxShape, navigate, setApp, useApp, ownList } from "~/state/app";
-import { windowCounts } from "~/lib/spaces";
+import { getApp, inboxShape, navigate, setApp, useApp, ownList, type AppState } from "~/state/app";
+import { activeSpace, searchEveryAccount, windowCounts } from "~/lib/spaces";
 import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
@@ -420,10 +420,17 @@ function leaveSearch(field: HTMLInputElement): void {
   focusRows();
 }
 
+/** plan 108: whose mail a search looks in (the focused account's), or plan 326 the space's; null: every account's */
+function searchScopeName(s: Pick<AppState, "settings" | "spaceId" | "soloAccountId" | "accounts">): string | null {
+  if (s.soloAccountId !== null) return s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null;
+  return activeSpace(s)?.name ?? null;
+}
+
 function ListSearch() {
   const query = useApp((s) => s.query);
   // plan 108: focused on an account, the field says whose mail it looks in
-  const soloName = useApp((s) => (s.soloAccountId === null ? null : (s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null)));
+  // (plan 326: in a space, the space's name)
+  const soloName = useApp(searchScopeName);
   const placeholder = soloName === null ? t("list.search.placeholder") : t("list.search.placeholderIn", { account: soloName });
   const coverage = useCoverageNote();
   // plan 158: arriving at an empty field, what it can do: quiet, over the rows, gone at the first letter and not back when
@@ -671,7 +678,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const putAway = useApp((s) => s.putAway);
   const account = useApp((s) => s.accounts.find((a) => a.id === s.accountId));
   const query = useApp((s) => s.query);
-  const soloName = useApp((s) => (s.soloAccountId === null ? null : (s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null)));
+  const soloName = useApp(searchScopeName);
   const searchMs = useList((s) => s.searchMs);
   const more = useList((s) => s.nextCursor !== null);
   const complete = useList((s) => s.complete);
@@ -745,9 +752,12 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   );
   // plan 108: focused on an account, a search looks only in it: it says whose, and offers every account
   const soloSearch = useApp((s) => s.soloAccountId !== null) && searching;
-  const searchAll = soloSearch && (
+  // plan 326: in a space, a search looks in its accounts: the same way out, leaving the space and keeping the query
+  const spaceSearch = useApp((s) => s.soloAccountId === null && activeSpace(s) !== null) && searching;
+  const searchAll = (soloSearch || spaceSearch) && (
     <Button variant="link" data-testid="solo-search-all" className="no-drag text-2xs" onClick={() => {
-        setApp({ soloAccountId: null });
+        if (spaceSearch) searchEveryAccount();
+        else setApp({ soloAccountId: null });
         // the button goes with the narrowed search: the keyboard stays in the search (Codex code review #5)
         searchInputRef.current?.focus();
       }}>

@@ -105,7 +105,7 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
             testId="space-account"
             onChange={(accountId, on) => void editSpace({ kind: "account", id: space.id, accountId, on })}
           />
-          <SettingsRow find={false} label={t("settings.categories.order")} hint={t("settings.categories.order.hint", { position: index + 1, total: count })}>
+          <SettingsRow find={false} label={t("settings.categories.order")} hint={t("settings.spaces.order.hint", { position: index + 1, total: count })}>
             {() => (
               <span className="flex gap-1">
                 <Button variant="outline" size="sm" className="aria-disabled:opacity-50" aria-label={t("settings.spaces.moveUp", { name })} aria-disabled={index === 0 || undefined} data-testid="space-up" onClick={() => void move(-1)}>
@@ -120,7 +120,7 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
           <SettingsRow find={false} label={t("settings.spaces.delete", { name })}>
             {({ id: _id, "aria-labelledby": _l, ...a }) => (
               <Button {...a} variant="ghost" size="sm" className={cn("text-destructive-ink", GHOST_DANGER_PRESS)} data-testid="space-delete" aria-label={t("settings.spaces.delete", { name })} onClick={() => void deleteSpace(space)}>
-                <Trash2 /> {t("settings.categories.delete.button")}
+                <Trash2 /> {t("settings.spaces.deleteButton")}
               </Button>
             )}
           </SettingsRow>

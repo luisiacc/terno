@@ -555,6 +555,8 @@ const es = {
   "settings.spaces.moved": "{name} ahora es {position} de {total}",
   "settings.spaces.deleted": "Espacio {name} eliminado",
   "settings.spaces.max": "Hasta {max} espacios",
+  "settings.spaces.deleteButton": "Eliminar",
+  "settings.spaces.order.hint": "{position} de {total} en el selector (⌃{position})",
   "account.connection": "Conexión",
   "account.sentCopies.loading": "Cargando copias…",
   "account.sentCopies": "Recuperación de Enviados",

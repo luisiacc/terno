@@ -55,6 +55,13 @@ export function switchSpace(id: string | null): void {
   navigate({ view: "inbox", accountId: null, categoryId: null });
 }
 
+/** Plan 326: a search in a space, widened to every account: the space left, the query kept. */
+export function searchEveryAccount(): void {
+  const { query } = getApp();
+  switchSpace(null);
+  setApp({ query });
+}
+
 /** The space at a place in the list (⌃1 is the first), or every account for 0. */
 export function switchToNumber(n: number): void {
   if (n === 0) return switchSpace(null);

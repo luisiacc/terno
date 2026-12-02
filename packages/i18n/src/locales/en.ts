@@ -563,6 +563,8 @@ const en = {
   "settings.spaces.moved": "{name} is now {position} of {total}",
   "settings.spaces.deleted": "Space {name} deleted",
   "settings.spaces.max": "Up to {max} spaces",
+  "settings.spaces.deleteButton": "Delete",
+  "settings.spaces.order.hint": "{position} of {total} in the switcher (⌃{position})",
   "account.connection": "Connection",
   "account.sentCopies.loading": "Loading copies…",
   "account.sentCopies": "Sent-copy recovery",
