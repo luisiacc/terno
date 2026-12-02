@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, AtSign, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CalendarDays, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, MessageSquareText, AtSign, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CalendarDays, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -33,6 +33,7 @@ import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
 import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
+import { openFeedback } from "~/state/feedback";
 import { openRemind, presetLabel, presetWhen, setReminder, clearReminder, useReminders } from "~/lib/reminders";
 import { useReaderHeld, useToday, useTodayTask, type FeedRow } from "~/state/today";
 import { actOnReaderItem, actOnTodayRow, openLater, openReaderLater, remindLimit } from "~/lib/today-task";
@@ -707,6 +708,8 @@ export function CommandPalette() {
       run: () => void updateAppearance({ theme: document.documentElement.classList.contains("dark") ? "light" : "dark" }),
     });
     add({ id: "help.shortcuts", group: "actions", label: t("shortcuts.title"), icon: <Keyboard />, shortcut: keysOf("help.shortcuts"), testId: "palette-shortcuts", ...synonyms("palette.alias.shortcuts"), keywords: [...english("shortcuts.title"), ...english("palette.alias.shortcuts").flatMap(words)], run: () => setApp({ dialog: "shortcuts" }) });
+    // plan 332: About's feedback form, its message field focused
+    add({ id: "help.feedback", group: "actions", label: t("palette.sendFeedback"), icon: <MessageSquareText />, testId: "palette-feedback", ...synonyms("palette.alias.feedback", english("palette.sendFeedback")), takesFocus: true, run: openFeedback });
     if (updatesAvailable) add({ id: "updates.check", group: "actions", label: t("updates.palette.check"), icon: <RefreshCw />, testId: "palette-check-updates", keywords: english("updates.palette.check"), run: () => void checkForUpdates() });
     if (readyVersion) add({ id: "updates.restart", group: "actions", label: t("updates.pill.restart"), search: `${t("updates.pill.restart")} ${readyVersion}`, icon: <RotateCw />, testId: "palette-restart-update", keywords: english("updates.pill.restart"), run: () => void installUpdate() });
 

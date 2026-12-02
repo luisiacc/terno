@@ -6,6 +6,7 @@
  * for the backend's `notify` event while this tab is hidden.
  */
 import { BRIEF_NOTICE_THREAD, inAllInbox } from "@terno/core";
+import { openFeedback } from "~/state/feedback";
 import { todayOffered } from "~/lib/ai";
 import { badgeCount, noticeText, type MailNotice } from "@terno/core";
 import { client } from "~/rpc/connection";
@@ -164,6 +165,8 @@ export function startAttention(): void {
   if (desktop()) {
     // plan 201: or a link to an email; whichever came last wins
     window.ternoDesktop?.onOpen?.((target) => {
+      // plan 332: Help → Send Feedback… (about Terno, not mail: nothing waiting gives way to it)
+      if (target.kind === "feedback") return openFeedback();
       // plan 326: a notice still reading its conversation's account gives way to anything newer
       if (target.kind !== "thread") noticeSeq++;
       // plan 313: an email link still waiting (no account yet) gives way to anything newer

@@ -9,6 +9,8 @@ export const TERNO_LINKS = {
   releases: `${REPO}/releases`,
   latest: `${REPO}/releases/latest`,
   license: `${REPO}/blob/main/LICENSE`,
+  /** plan 332: where feedback goes from a copy that can't send it */
+  newIssue: `${REPO}/issues/new`,
 } as const;
 
 /** A version's release page; a build that isn't a release (no real commit, a 0.0.0) has none, so the list. */

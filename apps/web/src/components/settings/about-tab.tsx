@@ -9,6 +9,7 @@ import { useHasUpdates, useUpdates } from "~/lib/updates";
 import { useWeb } from "~/web/lifecycle";
 import type { AppSettings } from "@terno/core/rpc";
 import { buildChannel, CopyBuild, DiagnosticsSection } from "./diagnostics-section";
+import { FeedbackGroup } from "./feedback-group";
 import { SettingsGroup, type SettingsUpdate } from "./parts";
 import { UpdatePrefsGroup, UpdateStatusRow } from "./updates-section";
 
@@ -74,6 +75,9 @@ export function AboutTab({ settings, update }: { settings: AppSettings; update: 
       </SettingsGroup>
 
       {updater && state && <UpdatePrefsGroup state={state} />}
+
+      {/* plan 332: a comment, a feature request or a problem, to the team */}
+      <FeedbackGroup />
 
       <DiagnosticsSection settings={settings} update={update} />
 

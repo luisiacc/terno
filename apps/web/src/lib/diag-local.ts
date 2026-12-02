@@ -15,6 +15,7 @@
 import {
   breadcrumbs,
   buildReport,
+  createFeedbackSender,
   ERROR_REPORTS,
   mayReport,
   newId,
@@ -34,6 +35,7 @@ import {
   type DiagView,
   type ErrorRecord,
   type ErrorReports,
+  type FeedbackResult,
   type ReportEvent,
   type ReportPolicy,
 } from "@terno/core/diag";
@@ -83,6 +85,8 @@ export class LocalDiag implements DiagSink {
   private crumbs: Crumb[] = [];
   private listeners = new Set<() => void>();
   readonly counters = { allowed: 0, refused: 0, sent: 0 };
+  /** plan 332: the user's feedback, through the same pipe; its consent is their click */
+  private readonly feedback = createFeedbackSender({ reporter: () => this.pipe(), context: () => diagContext(), newId });
 
   async open(factory: IDBFactory = indexedDB): Promise<void> {
     try {
@@ -232,13 +236,14 @@ export class LocalDiag implements DiagSink {
     return buildReport(r, { installId: this.state.installId });
   }
 
-  private async send(r: ErrorRecord): Promise<boolean> {
-    if (!DSN) return false;
-    if (this.state.sent.includes(r.id)) return true;
+  /** The page's pipe, made on the first send in a build with a DSN. */
+  private pipe(): Reporter | null {
+    if (!DSN) return null;
     this.reporter ??= createWebReporter({
       dsn: DSN,
       client: `terno/${BUILD.version}`,
-      allow: (eventId) => {
+      allow: (eventId, type) => {
+        if (type === "feedback") return this.feedback.allows(eventId);
         const ok = mayReport(this.policy, this.approved.has(eventId));
         this.approved.delete(eventId);
         if (ok) this.counters.allowed++;
@@ -246,7 +251,18 @@ export class LocalDiag implements DiagSink {
         return ok;
       },
     });
-    const result = await this.reporter.send(this.reportFor(r));
+    return this.reporter;
+  }
+
+  /** Plan 332: the feedback written in About. */
+  sendFeedback(input: unknown): Promise<FeedbackResult> {
+    return this.feedback.send(input);
+  }
+
+  private async send(r: ErrorRecord): Promise<boolean> {
+    if (!DSN) return false;
+    if (this.state.sent.includes(r.id)) return true;
+    const result = await this.pipe()!.send(this.reportFor(r));
     if (!result.sent) {
       if (result.reason !== "policy") this.failed.add(r.id);
       this.changed();

@@ -70,6 +70,10 @@ test.describe("diagnostics", () => {
       const short = (await page.getByTestId("about-version").textContent())!.match(/\(([0-9a-f]{7})\)/)![1]!;
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`^Terno \\d+\\.\\d+\\.\\d+ \\(${short}[0-9a-f]+(-dirty)?, test\\)$`));
 
+      // plan 332: no DSN, no form that can't work: Feedback says so and points at GitHub
+      await expect(page.getByTestId("feedback-form")).toHaveCount(0);
+      await expect(page.getByTestId("feedback-unavailable")).toContainText("This copy of Terno can’t send feedback");
+
       await page.getByTestId("report-sample").click();
       const sample = (await page.getByTestId("report-preview-json").textContent()) ?? "";
       expect(JSON.parse(sample).breadcrumbs.some((b: { message: string }) => b.message === "nav.thread")).toBe(true);
@@ -87,6 +91,20 @@ test.describe("diagnostics", () => {
       for (const s of never) expect(text).not.toContain(s);
       expect(text).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/);
     });
+  });
+
+  test("plan 332: ⌘K → Send feedback, with Settings closed or open, lands on what stands in for the form here", async ({ app: page }) => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("palette-input").fill("send feedback");
+    await page.getByTestId("palette-feedback").click();
+    await expect(page.getByTestId("tab-about")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("feedback-open-issue")).toBeFocused();
+    // already open on another section: it switches there
+    await page.getByTestId("tab-appearance").click();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("palette-input").fill("send feedback");
+    await page.getByTestId("palette-feedback").click();
+    await expect(page.getByTestId("feedback-open-issue")).toBeFocused();
   });
 
   test("an unclean exit shows the row on the next start; its report carries no mail", async ({ app: page }) => {

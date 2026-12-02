@@ -211,6 +211,8 @@ export const SETTINGS_INDEX = [
   { id: "about.version", tab: "about", label: "settings.find.version", words: "settings.find.words.version" },
   { id: "about.autoUpdate", tab: "about", group: "updates.settings.title", label: "updates.settings.auto", words: "settings.find.words.version", when: (c) => c.updater },
   { id: "about.channel", tab: "about", group: "updates.settings.title", label: "updates.settings.channel", words: "settings.find.words.channel", when: (c) => c.updater },
+  // plan 332: the message field (or, in a copy that can't send, the row that says so)
+  { id: "about.feedback", tab: "about", label: "about.feedback.title", words: "settings.find.words.feedback" },
   { id: "about.reports", tab: "about", group: "diag.settings.title", label: "diag.settings.reports", words: "settings.find.words.reports" },
   { id: "about.reportContents", tab: "about", group: "diag.settings.title", label: "diag.settings.contains", hint: "diag.settings.containsHint" },
   { id: "about.logs", tab: "about", group: "diag.settings.title", label: "diag.settings.logs", hint: "diag.settings.logsHint" },

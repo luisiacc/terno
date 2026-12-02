@@ -25,6 +25,8 @@ const CHANNEL: Channel = info?.channel ?? (import.meta.env.VITE_RENDER_PROBE ? "
 export const BUILD = { version: VERSION, sha: SHA, channel: CHANNEL, id: info?.build ?? `${VERSION}+${SHA}` };
 export const WEB = import.meta.env.VITE_TARGET === "web";
 export const DESKTOP_DIAG = bridge ?? null;
+/** plan 332: this build has somewhere to send feedback (main's DSN on desktop, the page's on the web); known at boot */
+export const FEEDBACK_AVAILABLE = info ? info.dsn : Boolean(import.meta.env.VITE_SENTRY_DSN);
 
 function context(): Partial<DiagContext> {
   if (!hasDom) return {};

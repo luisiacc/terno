@@ -1,6 +1,6 @@
 import type { MailboxGate } from "@terno/core/mailbox";
 import type { OpenTarget } from "@terno/core/mail-link";
-import type { Channel, DiagView, ReportEvent } from "@terno/core/diag";
+import type { Channel, DiagView, FeedbackInput, FeedbackResult, ReportEvent } from "@terno/core/diag";
 import type { UpdateChannel, UpdateMode, UpdateState } from "@terno/core/updates";
 
 /** Diagnostics through main (apps/desktop/src/diag/main.ts validates and owns everything). */
@@ -12,6 +12,8 @@ export interface DesktopDiag {
   decide(ids: string[], decision: "send" | "dismiss"): Promise<{ sent: number }>;
   /** a record's exact report, or "sample" */
   preview(target: string): Promise<{ event: ReportEvent; host: string | null } | null>;
+  /** plan 332: the user's feedback from About; older shells don't have it */
+  feedback?(input: FeedbackInput): Promise<FeedbackResult>;
   export(): Promise<{ status: "saved" | "cancelled" | "failed"; name?: string }>;
   showLogs(): Promise<boolean>;
   resetInstall(): Promise<string | null>;
