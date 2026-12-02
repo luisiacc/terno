@@ -40,6 +40,13 @@ export function onFiled(l: Listener): () => void {
   return () => listeners.delete(l);
 }
 
+/** Plan 331: mail the user took out of a category (the server removed some), for the tips that teach about it. */
+const unfiledListeners = new Set<(categoryId: number) => void>();
+export function onUnfiled(l: (categoryId: number) => void): () => void {
+  unfiledListeners.add(l);
+  return () => unfiledListeners.delete(l);
+}
+
 function patch(threadIds: readonly number[], categoryId: number, on: boolean): void {
   patchRows(threadIds, (t) => ({
     ...t,
@@ -221,8 +228,9 @@ export async function removeFromCategory(categoryId: number, threadIds: readonly
   if (threadIds.length === 0) return;
   patch(threadIds, categoryId, false);
   try {
-    await client.call("categories.removeThreads", { categoryId, threadIds: [...threadIds], reason });
+    const res = await client.call("categories.removeThreads", { categoryId, threadIds: [...threadIds], reason });
     refreshReader(threadIds);
+    if (reason === "user" && res.removed > 0) for (const l of unfiledListeners) l(categoryId);
     // the user took it out (an undo didn't): Terno's filter would only file the next one back
     if (reason === "user") void offerStopFiling(categoryId, threadIds);
   } catch (error) {

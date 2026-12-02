@@ -8,6 +8,7 @@ import { categoryNoteOffered } from "~/lib/ai";
 import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
+import { retireTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
 
 /** Why the AI wouldn't read the note now, and where in Settings that changes (null: it would). */
@@ -50,6 +51,8 @@ export function CategoryAiNoteDialog({ category, open, onOpenChange }: { categor
       setBusy(false);
     }
     snack.success(t(note ? "category.aiNote.saved" : "category.aiNote.removed", { category: category.name }));
+    // plan 331: a note written: its tip has nothing left to teach
+    if (note) retireTip("category-ai-note");
     return true;
   };
   const submit = async () => {

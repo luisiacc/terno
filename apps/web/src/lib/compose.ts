@@ -1188,6 +1188,13 @@ export async function bodyParts(d: Pick<LocalDraft, "bodyText" | "bodyHtml" | "c
 /** Sends in flight, per draft: a second send of the same draft (a remounted pane, a double ⌘↩) gets the first one's outcome. */
 const pendingSends = new Map<string, Promise<boolean>>();
 
+/** Plan 331: each draft that went (sent, held for Undo, or scheduled), once: what the snippets tip counts. */
+const sentListeners = new Set<() => void>();
+export function onDraftSent(listener: () => void): () => void {
+  sentListeners.add(listener);
+  return () => sentListeners.delete(listener);
+}
+
 /**
  * Sends a draft: waits for its save in flight, checks the recipients, queues
  * the send (which deletes the stored draft). One send per draft at a time;
@@ -1203,7 +1210,17 @@ export function sendDraft(key: string, sendAt?: number): Promise<boolean> {
   const run = new Promise<boolean>((done, fail) => { resolve = done; reject = fail; });
   pendingSends.set(key, run);
   const finish = () => { if (pendingSends.get(key) === run) pendingSends.delete(key); };
-  try { void send(key, sendAt).then((result) => { finish(); resolve(result); }, (error) => { finish(); reject(error); }); }
+  try {
+    void send(key, sendAt).then(
+      (result) => {
+        finish();
+        // (one per send, whoever else awaits this promise)
+        if (result) for (const l of sentListeners) l();
+        resolve(result);
+      },
+      (error) => { finish(); reject(error); },
+    );
+  }
   catch (error) { finish(); reject(error); }
   return run;
 }

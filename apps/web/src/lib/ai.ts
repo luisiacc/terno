@@ -166,6 +166,8 @@ export const whatMattersFor = (s: AiOffer, accountId: number | null | undefined)
 export const followupsOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.followups?.enabled === true;
 /** Plan 319: a category's note for the AI is offered where AI may run and categorizing has somewhere to go (a JEV key alone will do). */
 export const categoryNoteOffered = (s: AiOffer): boolean => aiAllowed(s) && aiCanRun("categorize", s.settings?.ai);
+/** Plan 331: and the AI reads it now (Smart categorization on, Ask AI for help on): what the note's dialog says when it isn't. */
+export const categoryNoteRead = (s: AiOffer): boolean => categoryNoteOffered(s) && s.settings?.autoCategorize !== "off" && s.settings?.aiCategorize === true;
 export const repliesOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.replies?.enabled === true;
 
 /** A provider by name, wherever it's named outside its own settings. */

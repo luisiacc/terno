@@ -1,6 +1,6 @@
 import { cn } from "@terno/ui/lib/utils";
 import { t } from "@terno/i18n";
-import { MousePointer, MouseRightClick } from "@terno/ui/icons";
+import { MouseDrag, MousePointer, MouseRightClick } from "@terno/ui/icons";
 import type { ReactNode } from "react";
 
 /**
@@ -54,3 +54,6 @@ export function TipMenuItem({ icon, label, pointer }: { icon: ReactNode; label: 
     </div>
   );
 }
+
+/** Plan 331: a drag, as a chip beside what it's dropped on. */
+export const TipDrag = () => <TipGesture icon={<MouseDrag className="size-3.5" />} label={t("tip.drag")} />;

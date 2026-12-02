@@ -30,6 +30,7 @@ import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-but
 import { controllerFor, popupOpen } from "./composer/controller";
 import { DraftCommandsHost } from "~/lib/draft-commands";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
+import { SnippetsTip } from "./snippets-tip";
 import { RichBody } from "./composer/rich";
 import { QuoteToggle } from "./mail-body";
 import { focusPinned, usePinned } from "~/lib/pinned-draft-state";
@@ -704,6 +705,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <Quote d={d} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
+            {/* plan 331: a line about snippets, when it's time (nothing otherwise) */}
+            <SnippetsTip d={d} />
             <ComposerFormatBar draftKey={d.key} id={formatId} className="px-2 pt-1.5" />
             <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
               <SendOrAsk d={d} onSend={(at) => void send(at)}>

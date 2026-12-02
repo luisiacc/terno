@@ -83,6 +83,7 @@ export { MessageSquareText } from "./iconset/generated/MessageSquareText";
 export { Microsoft } from "./iconset/generated/Microsoft";
 export { Minus } from "./iconset/generated/Minus";
 export { Moon } from "./iconset/generated/Moon";
+export { MouseDrag } from "./iconset/generated/MouseDrag";
 export { MousePointer } from "./iconset/generated/MousePointer";
 export { MouseRightClick } from "./iconset/generated/MouseRightClick";
 export { Newspaper } from "./iconset/generated/Newspaper";

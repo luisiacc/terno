@@ -13,6 +13,7 @@ import { setApp, useApp } from "~/state/app";
 import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState, SignaturePreview } from "./inline-draft";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
+import { SnippetsTip } from "./snippets-tip";
 import { RichBody } from "./composer/rich";
 import { warmAutocomplete } from "~/lib/autocomplete";
 import { DraftCommandsHost } from "~/lib/draft-commands";
@@ -146,6 +147,8 @@ export function NewMessage() {
               <Quote d={d} />
             </div>
             <div className="mt-auto shrink-0">
+              {/* plan 331: a line about snippets, when it's time (nothing otherwise) */}
+              <SnippetsTip d={d} />
               <ComposerFormatBar draftKey={key} id={formatId} className="px-2 pt-1.5" />
               {/* wraps: the status can hold a recovery action, and a narrow pane still reaches Discard */}
               <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">

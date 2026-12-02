@@ -2,6 +2,7 @@ import type { Snippet, SnippetFields } from "@terno/core";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { registerUndo, snack, type Undo } from "./snack";
+import { retireTip } from "./tips";
 
 /**
  * Plan 93: the snippets, loaded on first need (the palette, ⌘;, Settings) and
@@ -37,6 +38,16 @@ export function reloadSnippets(): Promise<Snippet[]> {
   return listing;
 }
 
+/** Plan 331: whether there are any, asked quietly (a tip's check: a failure is "don't know", never a snack). */
+export async function hasSnippetsQuietly(): Promise<boolean | null> {
+  const known = useSnippets.getState().list;
+  if (known) return known.length > 0;
+  return reloadSnippets().then(
+    (list) => list.length > 0,
+    () => null,
+  );
+}
+
 /** On opening something that shows them: lists them (a failure keeps what was there, and says so only where nothing was). */
 export function loadSnippets(): void {
   reloadSnippets().catch((error: unknown) => {
@@ -48,6 +59,8 @@ export function loadSnippets(): void {
 }
 
 function put(s: Snippet): void {
+  // plan 331: someone who makes snippets needs no tip about them
+  retireTip("snippets");
   const list = useSnippets.getState().list ?? [];
   useSnippets.setState({ list: [...list.filter((x) => x.id !== s.id), s].sort(byName) });
 }
