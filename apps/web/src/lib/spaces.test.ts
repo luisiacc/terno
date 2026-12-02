@@ -25,7 +25,7 @@ vi.mock("~/rpc/connection", () => ({
 
 window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
-const { getApp, navigate, setApp, EMPTY_COUNTS } = await import("~/state/app");
+const { getApp, navigate, setApp, useApp, EMPTY_COUNTS } = await import("~/state/app");
 const { currentScope, listKey } = await import("~/state/list");
 const { applySpaces, noticeSpace, rememberSpace, restoredSpace, spaceAccounts, switchSpace, switchToNumber, windowAccountList, windowCounts } = await import("./spaces");
 const { effectivePeopleFilter, NO_PEOPLE_FILTER } = await import("./people-filter");
@@ -39,6 +39,7 @@ rememberSpace();
 beforeEach(() => {
   setApp({ ready: true, accounts: [account(1), account(2), account(3)], categories: [{ id: 7 } as never], settings: settings(), spaces: [WORK, HOME], spaceId: null, view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, today: false, query: "", soloAccountId: null, folders: [], selectedId: null });
   localStorage.clear();
+  sessionStorage.clear();
   calls.length = 0;
   for (const k of Object.keys(answers)) delete answers[k];
 });
@@ -219,9 +220,78 @@ it("Codex review of the account drag #1: its Undo takes back only what the move 
   await moveAccountToSpace(2, "h");
   expect(edits).toEqual([{ kind: "moveAccount", accountId: 2, from: "w", to: "h" }]);
   undoLast();
-  await vi.waitFor(() => expect(edits).toHaveLength(3));
-  expect(edits.slice(1)).toEqual([
-    { kind: "account", id: "h", accountId: 2, on: false },
-    { kind: "account", id: "w", accountId: 2, on: true },
-  ]);
+  // (Astra review #3: one edit, back where it was: never out of Home before Work has room for it)
+  await vi.waitFor(() => expect(edits).toHaveLength(2));
+  expect(edits[1]).toEqual({ kind: "moveAccount", accountId: 2, from: "h", to: "w" });
+});
+
+it("Astra review #3, #4: a move's Undo is one edit of what the move changed: back where it was, checked for room first", async () => {
+  const { undoMove } = await import("./spaces");
+  applySpaces({ spaces: [WORK, HOME], revision: 1e14 + 500 });
+  // out of Work into Home: back in one edit (Home's leaving waits on Work's room)
+  expect(undoMove(2, "w", "h", { added: true, removed: true })).toEqual({ kind: "moveAccount", accountId: 2, from: "h", to: "w" });
+  // Home had it already (another window): it stays there
+  expect(undoMove(2, "w", "h", { added: false, removed: true })).toEqual({ kind: "moveAccount", accountId: 2, from: null, to: "w" });
+  // Home deleted since: back to Work all the same
+  expect(undoMove(2, "w", "gone", { added: true, removed: true })).toEqual({ kind: "moveAccount", accountId: 2, from: null, to: "w" });
+  // from every account: only out of Home, and only if this move put it there
+  expect(undoMove(1, null, "h", { added: true, removed: false })).toEqual({ kind: "account", id: "h", accountId: 1, on: false });
+  expect(undoMove(1, null, "h", { added: false, removed: false })).toBeNull();
+});
+
+it("Astra review #1: the active space losing an account ends the checks with the reader (an Archive never reaches its rows)", () => {
+  applySpaces({ spaces: [WORK, HOME], revision: 1e14 + 600 });
+  switchSpace("w");
+  setApp({ checked: new Set([70, 71]), anchorId: 70, scope: { kind: "all" } as never });
+  applySpaces({ spaces: [{ ...WORK, accounts: [1] }, HOME], revision: 1e14 + 601 });
+  expect(getApp().checked.size).toBe(0);
+  expect(getApp()).toMatchObject({ anchorId: null, scope: null });
+});
+
+it("Astra review #11: back in a space, its place comes before its conversation's page (List closes a page when the list under it changes)", () => {
+  applySpaces({ spaces: [WORK, HOME], revision: 1e14 + 700 });
+  switchSpace("w");
+  navigate({ categoryId: 7 });
+  setApp({ selectedId: 40, readerOpen: true });
+  switchSpace("h");
+  const writes: { categoryId: number | null; readerOpen: boolean }[] = [];
+  const off = useApp.subscribe((s, p) => {
+    if (s.categoryId !== p.categoryId) writes.push({ categoryId: s.categoryId, readerOpen: s.readerOpen });
+  });
+  switchSpace("w");
+  off();
+  expect(writes).toEqual([{ categoryId: 7, readerOpen: false }]);
+  expect(getApp()).toMatchObject({ categoryId: 7, selectedId: 40, readerOpen: true });
+});
+
+it("Astra review #12: Search all accounts leaves the space and any account's focus, the query kept", async () => {
+  const { searchEveryAccount } = await import("./spaces");
+  // every account's place was focused on account 3
+  setApp({ soloAccountId: 3, accountId: 3 });
+  switchSpace("w");
+  setApp({ query: "invoice" });
+  searchEveryAccount();
+  expect(getApp()).toMatchObject({ spaceId: null, soloAccountId: null, query: "invoice" });
+});
+
+it("Astra review #2: a reload restores this window's own space, not the one another window chose since", () => {
+  switchSpace("h");
+  // another window went to Work (the device's) …
+  localStorage.setItem("terno:space", "w");
+  expect(restoredSpace(getApp())).toEqual({ spaceId: "h" });
+  // … and this one was on every account
+  switchSpace(null);
+  localStorage.setItem("terno:space", "w");
+  expect(restoredSpace(getApp())).toEqual({});
+  // a new window (nothing of its own yet): the device's
+  sessionStorage.clear();
+  expect(restoredSpace(getApp())).toEqual({ spaceId: "w" });
+});
+
+it("Astra review #5: an account reordered in a space goes into the places its space's accounts hold among all of them", async () => {
+  const { inSlots } = await import("./reorder");
+  expect(inSlots([1, 2, 3], [3, 1])).toEqual([3, 2, 1]);
+  expect(inSlots([5, 1, 2, 3], [3, 2])).toEqual([5, 1, 3, 2]);
+  // every account shown: the order as it is
+  expect(inSlots([1, 2, 3], [2, 1, 3])).toEqual([2, 1, 3]);
 });

@@ -1650,7 +1650,7 @@ export function createHandlers(b: Backend): Handlers {
         if (r.error === "full") throw new RpcError("BAD_REQUEST", L("space.errors.full", { max: SPACE_ACCOUNTS_MAX }));
         throw new RpcError("BAD_REQUEST", r.error === "tooMany" ? L("space.errors.tooMany", { max: SPACES_MAX }) : L(r.error === "nameTaken" ? "space.errors.nameTaken" : "space.errors.nameEmpty"));
       }
-      return { snapshot: r!.snapshot, space: r!.space, index: r!.index };
+      return { snapshot: r!.snapshot, space: r!.space, index: r!.index, ...(r!.moved && { moved: r!.moved }) };
     },
     "folders.exportStart": (p, ctx) => folderExports.start(p.folder !== null ? { accountId: p.accountId, folder: p.folder } : { accountId: p.accountId, view: p.view! }, ctx.clientId, p.requestId),
     "folders.exportNext": (p, ctx) => folderExports.next(p.exportId, ctx.clientId),
@@ -1867,12 +1867,8 @@ export function createHandlers(b: Backend): Handlers {
       const placed = await placedAt(threadId, at);
       // the rule as it was, and off: turned back on (another window), there's nothing to bring back for it
       if (placed.detail.by !== "rule" || !placed.ruleLive || placed.ruleEnabled) throw new RpcError("BAD_REQUEST", L("errors.putAway.changed"));
-      const items = await store.putAway.byRule(placed.detail.filterId, placed.detail.ruleHash, b.now());
-      if (!accounts) return { items };
       // plan 326: from a space, its mail only (the rule is every account's; another space's mail stays put away)
-      const scope = accountScope({ accounts });
-      const owner = new Map((await store.filters.actionFacts(items.map((i) => i.threadId))).map((f) => [f.id, f.accountId]));
-      return { items: items.filter((i) => inAccountScope(scope, owner.get(i.threadId) ?? -1)) };
+      return { items: await store.putAway.byRule(placed.detail.filterId, placed.detail.ruleHash, b.now(), accounts) };
     },
     "putAway.kept": async () => ({ senders: await store.putAway.kept() }),
     "putAway.removeKept": async ({ categoryId, sender }) => ({ removed: await store.putAway.removeKept(categoryId, sender) }),

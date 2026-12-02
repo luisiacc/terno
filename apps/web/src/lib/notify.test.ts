@@ -90,3 +90,27 @@ describe("a notification's click (plan 41)", () => {
     expect(currentPage()).toBe("list");
   });
 });
+
+describe("a notice naming no account, in a space (plan 326)", () => {
+  it("Astra review #7: the user's own move while its account is read wins (another conversation, another space)", async () => {
+    const { markSelectionIntent } = await import("~/state/app");
+    const account = (id: number) => ({ id, kind: "imap", email: `${id}@x.test`, displayName: `A${id}`, color: "brown", unified: true, syncState: {} }) as never;
+    setApp({ accounts: [account(1), account(2)], settings: { useSpaces: true } as never, spaces: [{ id: "w", name: "Work", accounts: [1] }], spaceId: "w" });
+    let land!: (v: unknown) => void;
+    fake.handlers["threads.get"] = () => new Promise((r) => (land = r));
+    openFromNotice(42);
+    // the user opens another conversation meanwhile
+    markSelectionIntent();
+    setApp({ selectedId: 3 });
+    land({ thread: { accountId: 2 } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getApp()).toMatchObject({ spaceId: "w", selectedId: 3 });
+    // untouched, it goes where the mail is
+    openFromNotice(42);
+    land({ thread: { accountId: 2 } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getApp()).toMatchObject({ spaceId: null, selectedId: 42 });
+    delete fake.handlers["threads.get"];
+    setApp({ accounts: [], spaces: [], settings: null as never });
+  });
+});

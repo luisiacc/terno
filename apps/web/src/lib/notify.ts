@@ -11,7 +11,8 @@ import { badgeCount, noticeText, type MailNotice } from "@terno/core";
 import { client } from "~/rpc/connection";
 import { reconcileSettings } from "~/lib/appearance";
 import { closePage, listCovered, openThread } from "~/lib/page";
-import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
+import { getApp, getSelectionWriteRevision, navigate, setApp, useApp, ownList } from "~/state/app";
+import { focusIntent, installFocusIntent } from "~/lib/focus-intent";
 import { noticeSpace, switchSpace } from "~/lib/spaces";
 import { reloadList } from "~/state/list";
 import { openMailLink, supersedeMailLink } from "~/lib/mail-links";
@@ -41,8 +42,13 @@ export function openFromNotice(threadId: number | null, accountId?: number): voi
   // is read first, so it opens in the space that holds it (a newer open meanwhile wins)
   if (accountId === undefined && threadId !== null && threadId !== BRIEF_NOTICE_THREAD && getApp().spaceId !== null) {
     const mine = ++noticeSeq;
+    // the user's own move while it's read wins too (another conversation, another space), as a mail link's does
+    installFocusIntent();
+    const selection = getSelectionWriteRevision();
+    const moved = focusIntent.seq;
+    const space = getApp().spaceId;
     void client.call("threads.get", { threadId }).then((d) => d.thread.accountId, () => undefined).then((owner) => {
-      if (mine === noticeSeq) openNotice(threadId, owner);
+      if (mine === noticeSeq && selection === getSelectionWriteRevision() && moved === focusIntent.seq && space === getApp().spaceId) openNotice(threadId, owner);
     });
     return;
   }

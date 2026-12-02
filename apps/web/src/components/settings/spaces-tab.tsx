@@ -15,7 +15,7 @@ import { ChevronDown, ChevronUp, Plus, Trash2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useId, useRef, useState } from "react";
 import { announce } from "~/lib/announce";
-import { deleteSpace, editSpace } from "~/lib/spaces";
+import { deleteSpace, editSpace, switchableSpaces } from "~/lib/spaces";
 import { useApp } from "~/state/app";
 import { CommitInput, findAttrs, SettingsGroup, SettingsNote, SettingsRow, type SettingsUpdate } from "./parts";
 
@@ -23,6 +23,8 @@ export function SpacesTab({ settings, update }: { settings: AppSettings; update:
   const accounts = useApp((s) => s.accounts);
   // (the window's newest snapshot, never the settings reply's: plan 326)
   const spaces = useApp((s) => s.spaces);
+  // its ⌃ key is its place among those the sidebar shows (one with no account isn't there)
+  const shown = useApp(switchableSpaces);
   return (
     <div data-testid="spaces-tab">
       <SettingsGroup>
@@ -34,7 +36,7 @@ export function SpacesTab({ settings, update }: { settings: AppSettings; update:
         <SettingsGroup title={t("settings.spaces.title")} find="spaces.list" testId="spaces-list" footer={spaces.length >= SPACES_MAX ? t("settings.spaces.max", { max: SPACES_MAX }) : undefined}>
           {spaces.length === 0 && <SettingsNote testId="spaces-none">{t("settings.spaces.none")}</SettingsNote>}
           {spaces.map((space, i) => (
-            <SpaceItem key={space.id} space={space} index={i} count={spaces.length} accounts={accounts} />
+            <SpaceItem key={space.id} space={space} index={i} count={spaces.length} shortcut={shown.findIndex((x) => x.id === space.id)} accounts={accounts} />
           ))}
           {spaces.length < SPACES_MAX && <NewSpace accounts={accounts} first={spaces.length === 0} />}
         </SettingsGroup>
@@ -66,8 +68,9 @@ function AccountChecks({ accounts, chosen, onChange, label, testId }: { accounts
   );
 }
 
-function SpaceItem({ space, index, count, accounts }: { space: Space; index: number; count: number; accounts: readonly Account[] }) {
+function SpaceItem({ space, index, count, shortcut, accounts }: { space: Space; index: number; count: number; shortcut: number; accounts: readonly Account[] }) {
   const name = space.name;
+  const key = shortcut >= 0 && shortcut < 9 ? shortcut + 1 : null;
   const move = async (by: -1 | 1) => {
     const to = index + by;
     if (to < 0 || to >= count) return;
@@ -82,7 +85,7 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
           <span className="block truncate text-sm font-medium" data-testid="space-name">{name}</span>
           <span className="block truncate text-xs text-muted-foreground" data-testid="space-members">{membersLine(space, accounts)}</span>
         </span>
-        {index < 9 && <span className="text-xs text-muted-foreground tabular" aria-hidden>⌃{index + 1}</span>}
+        {key !== null && <span className="text-xs text-muted-foreground tabular" aria-hidden>⌃{key}</span>}
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="hairline-divide pb-1 pl-5" data-testid="space-editor">
@@ -121,7 +124,7 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
             testId="space-account"
             onChange={(accountId, on) => void editSpace({ kind: "account", id: space.id, accountId, on })}
           />
-          <SettingsRow find={false} label={t("settings.categories.order")} hint={t("settings.spaces.order.hint", { position: index + 1, total: count })}>
+          <SettingsRow find={false} label={t("settings.categories.order")} hint={key !== null ? t("settings.spaces.order.hint", { position: index + 1, total: count, key }) : t("settings.spaces.order.hintHidden", { position: index + 1, total: count })}>
             {() => (
               <span className="flex gap-1">
                 <Button variant="outline" size="sm" className="aria-disabled:opacity-50" aria-label={t("settings.spaces.moveUp", { name })} aria-disabled={index === 0 || undefined} data-testid="space-up" onClick={() => void move(-1)}>

@@ -177,9 +177,10 @@ export function placementOf(c: Ctx, threadId: number, now: number): PutAwayDetai
 }
 
 /** A rule's placements that still hold (that rule as it was), newest first */
-export function placementsByRule(c: Ctx, filterId: number, hash: string, now: number): { threadId: number; at: number }[] {
+export function placementsByRule(c: Ctx, filterId: number, hash: string, now: number, accounts?: readonly number[]): { threadId: number; at: number }[] {
+  const inSpace = spaceTest(c, accounts);
   return [...T(c, "placements").all()]
-    .filter((r) => r.by === "rule" && r.at > now - PUT_AWAY_MS)
+    .filter((r) => r.by === "rule" && r.at > now - PUT_AWAY_MS && inSpace(r.thread_id))
     .filter((r) => { const d = toPlacement(r)?.detail; return d?.by === "rule" && d.filterId === filterId && d.ruleHash === hash && holds(c, r); })
     .sort((a, b) => b.at - a.at || b.thread_id - a.thread_id)
     .map((r) => ({ threadId: r.thread_id, at: r.at }));

@@ -9,7 +9,7 @@ import {
 } from "@terno/ai";
 import { AI_PROVIDER_IDS, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
 import type { AiProfile, AiSettings, AppSettings, SettingsPatch } from "@terno/core/rpc";
-import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError } from "@terno/core";
+import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
@@ -386,8 +386,8 @@ export async function readSpaces(store: SettingsStore): Promise<Space[]> {
  * Plan 326: one change to the spaces, read and written in one turn of the stored settings (another window's change made
  * meanwhile stays). Null when it changed nothing (a removed account no space held).
  */
-export async function editStoredSpaces(store: SettingsStore, change: { edit: SpaceEdit; live: ReadonlySet<number>; newId: () => string } | { removedAccount: number }): Promise<{ spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } | null> {
-  return store.settings.update<StoredSettings, { spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } | null>("app", {}, (raw) => {
+export async function editStoredSpaces(store: SettingsStore, change: { edit: SpaceEdit; live: ReadonlySet<number>; newId: () => string } | { removedAccount: number }): Promise<SpaceEditResult | { error: SpaceEditError } | null> {
+  return store.settings.update<StoredSettings, SpaceEditResult | { error: SpaceEditError } | null>("app", {}, (raw) => {
     const s = migrate(raw);
     const list = s.spaces ?? [];
     if ("removedAccount" in change) {

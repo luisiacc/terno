@@ -43,6 +43,14 @@ const DROP = cn(
 
 type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement; pointer: number };
 
+/** One move at a time: a second ⌥→ before the first's answer goes on from where the first left it (it reads the list then). */
+let moves: Promise<unknown> = Promise.resolve();
+function serially(work: () => Promise<void>): Promise<void> {
+  const next = moves.then(work);
+  moves = next.catch(() => {});
+  return next;
+}
+
 export function SpaceSquares() {
   const on = useApp((s) => s.settings?.useSpaces === true);
   const spaces = useApp(switchableSpaces);
@@ -65,7 +73,8 @@ export function SpaceSquares() {
 
   const squares = () => [...(row.current?.querySelectorAll<HTMLElement>("[data-space-square]") ?? [])];
   /** a space to another place among those shown; the keyboard stays on it and its new place is said */
-  const move = async (space: Space, place: (from: number, list: readonly Space[]) => number) => {
+  const move = (space: Space, place: (from: number, list: readonly Space[]) => number) => serially(() => moveNow(space, place));
+  const moveNow = async (space: Space, place: (from: number, list: readonly Space[]) => number) => {
     // read now, not as the row was drawn: a second ⌥→ before the first's answer goes on from where the first left it
     const list = switchableSpaces(getApp());
     const from = list.findIndex((x) => x.id === space.id);
@@ -97,6 +106,12 @@ export function SpaceSquares() {
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.pointer) return;
+    // let go somewhere else before it was a drag (no square heard it): that press is over
+    if ((e.buttons & 1) === 0) {
+      drag.current = null;
+      reset();
+      return;
+    }
     const dx = e.clientX - d.x;
     if (!d.moving && Math.abs(dx) < DRAG_THRESHOLD) return;
     // held only once it's a drag: a press let go off the square is no press at all

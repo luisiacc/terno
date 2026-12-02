@@ -207,15 +207,18 @@ export function placementOf(db: Db, threadId: number, now: number): PutAwayDetai
 }
 
 /** A rule's placements that still hold, newest first (the window is a week: a scan of it, not an index) */
-export function placementsByRule(db: Db, filterId: number, hash: string, now: number): { threadId: number; at: number }[] {
+export function placementsByRule(db: Db, filterId: number, hash: string, now: number, accounts?: readonly number[]): { threadId: number; at: number }[] {
+  // plan 326: a space's, on the thread the join reads anyway
+  const within = accounts === undefined ? null : accountsSql("t", accountScope({ accounts }));
   return db
     .all<{ thread_id: number; at: number }>(
       `SELECT p.thread_id, p.at FROM placements p JOIN threads t ON t.id = p.thread_id
-       WHERE p.by = 'rule' AND p.at > ? AND json_extract(p.detail_json, '$.filterId') = ? AND json_extract(p.detail_json, '$.ruleHash') = ? AND ${HOLDS}
+       WHERE p.by = 'rule' AND p.at > ? AND json_extract(p.detail_json, '$.filterId') = ? AND json_extract(p.detail_json, '$.ruleHash') = ? AND ${HOLDS}${within ? ` AND ${within.where}` : ""}
        ORDER BY p.at DESC, p.thread_id DESC`,
       now - PUT_AWAY_MS,
       filterId,
       hash,
+      ...(within?.params ?? []),
     )
     .map((r) => ({ threadId: r.thread_id, at: r.at }));
 }

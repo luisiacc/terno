@@ -139,7 +139,7 @@ export function definePutAwayConformance(fresh: () => Promise<MailStore>, reopen
     it("plan 326: a space's Put away and its line are its accounts', page by page", async () => {
       const { store, accountId, arrive, rule } = await setup();
       const [other] = (await withAccounts(store, 2)).slice(1);
-      await rule(news.email, [{ type: "archive" }]);
+      const f = await rule(news.email, [{ type: "archive" }]);
       const a = await arrive({ subject: "a" }, NOW + 1);
       await store.sync.ingest([msg({ accountId: other!, providerMsgId: "elsewhere", from: news, date: NOW + 1 })], { applyFilters: true, now: NOW + 2, classifier: null });
       const b = await arrive({ subject: "b" }, NOW + 3);
@@ -156,6 +156,12 @@ export function definePutAwayConformance(fresh: () => Promise<MailStore>, reopen
       expect(ids).toEqual([b, a]);
       expect((await store.putAway.page({ now: NOW + 3, limit: 50, accounts: [] })).items).toEqual([]);
       expect((await store.putAway.needsLook({ now: NOW + 3, after: 0, accounts: [other!] })).count).toBe(0);
+      // Astra review #8: a rule's placements, a space's only, read where they're kept
+      const hash = ((await store.putAway.of(a, NOW + 3))!.detail as { ruleHash: string }).ruleHash;
+      expect((await store.putAway.byRule(f.id, hash, NOW + 3)).map((x) => x.threadId)).toEqual([b, elsewhere, a]);
+      expect((await store.putAway.byRule(f.id, hash, NOW + 3, [accountId])).map((x) => x.threadId)).toEqual([b, a]);
+      expect((await store.putAway.byRule(f.id, hash, NOW + 3, [other!])).map((x) => x.threadId)).toEqual([elsewhere]);
+      expect(await store.putAway.byRule(f.id, hash, NOW + 3, [])).toEqual([]);
     });
 
     it("of two rules on the same mail, what explains it now: a later rule's delete over an earlier archive", async () => {

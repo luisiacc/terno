@@ -1845,7 +1845,7 @@ export class SqlMailStore implements MailStore {
   // plan 282: Put away
   readonly putAway: MailStore["putAway"] = {
     of: async (threadId, now) => placementOf(this.db, threadId, now),
-    byRule: async (filterId, hash, now) => placementsByRule(this.db, filterId, hash, now),
+    byRule: async (filterId, hash, now, accounts) => placementsByRule(this.db, filterId, hash, now, accounts),
     inInbox: async (threadIds) => [...inboxVisible(this.db, threadIds)],
     page: async (p) => placementPage(this.db, p),
     needsLook: async (p) => placementsNeedingLook(this.db, p),

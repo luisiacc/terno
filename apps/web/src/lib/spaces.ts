@@ -4,7 +4,7 @@
  * only they were connected. Switching is the one way in or out (`switchSpace`); each space keeps the place it was left
  * at for this session, and the active one is remembered on this device.
  */
-import type { Space, SpaceEdit, SpacesSnapshot } from "@terno/core";
+import type { Space, SpaceEdit, SpaceMoved, SpacesSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { undoAction } from "~/lib/actions";
@@ -58,7 +58,9 @@ export function switchSpace(id: string | null): void {
   const place = back && !same ? { ...back, selectedId: null, readerOpen: false } : back;
   setApp({ spaceId: id, soloAccountId: null, accountId: null, query: "", checked: new Set(), anchorId: null, scope: null, selectedId: null, readerOpen: false });
   if (place) {
-    setApp({ ...place });
+    // the place first, its conversation's page after: List closes a page when the list under it changes (lib/page)
+    setApp({ ...place, readerOpen: false });
+    if (place.readerOpen) setApp({ readerOpen: true });
     return;
   }
   navigate({ view: "inbox", accountId: null, categoryId: null });
@@ -68,7 +70,8 @@ export function switchSpace(id: string | null): void {
 export function searchEveryAccount(): void {
   const { query } = getApp();
   switchSpace(null);
-  setApp({ query });
+  // every account's place may be focused on one: the search is every account's all the same
+  setApp({ query, soloAccountId: null });
 }
 
 /** The space at a place in the list (⌃1 is the first), or every account for 0. */
@@ -92,10 +95,15 @@ export function noticeSpace(s: Parameters<typeof spaceAccounts>[0], accountId: n
 // ── remembered on this device
 
 const KEY = "terno:space";
+/**
+ * Written for the device (a new window, the next launch) and for this window (its reload, which may bring back the
+ * conversation it had open: that window's space, never the one another window chose since; "" is every account).
+ */
 function remember(id: string | null): void {
   try {
     if (id === null) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, id);
+    sessionStorage.setItem(KEY, id ?? "");
   } catch {
     // private mode: remembered for this session only
   }
@@ -105,11 +113,12 @@ function remember(id: string | null): void {
 export function restoredSpace(s: Pick<AppState, "settings" | "spaces" | "accounts">): Partial<AppState> {
   let id: string | null = null;
   try {
-    id = localStorage.getItem(KEY);
+    // this window's own first (a reload), else the device's
+    id = sessionStorage.getItem(KEY) ?? localStorage.getItem(KEY);
   } catch {
     return {};
   }
-  if (id === null) return {};
+  if (id === null || id === "") return {};
   if (!switchableSpaces(s).some((x) => x.id === id)) {
     remember(null);
     return {};
@@ -144,7 +153,8 @@ export function applySpaces(snapshot: SpacesSnapshot): void {
   // the active space lost an account: what's open may be that account's, so the reader starts again with the new list
   const before = spaceAccounts(s);
   const shrank = before !== null && ids !== null && before.some((id) => !ids.includes(id));
-  setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}), ...(shrank ? { selectedId: null, readerOpen: false } : {}) });
+  // (its checks too: an Archive must never reach rows the window no longer shows)
+  setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}), ...(shrank ? { selectedId: null, readerOpen: false, checked: new Set(), anchorId: null, scope: null } : {}) });
   if (moved) navigate({ view: "inbox", accountId: null, categoryId: null });
   else followSpace();
 }
@@ -169,11 +179,11 @@ export function followSpace(): void {
  * One change to the spaces; what it can't do is said (a snack), or thrown to a field that says it (`inline`). Answers the
  * backend's reply, or null when it failed.
  */
-export async function editSpace(edit: SpaceEdit, o: { inline?: boolean } = {}): Promise<{ space: Space | null; index: number } | null> {
+export async function editSpace(edit: SpaceEdit, o: { inline?: boolean } = {}): Promise<{ space: Space | null; index: number; moved?: SpaceMoved } | null> {
   try {
     const r = await client.call("spaces.edit", { edit: edit as never });
     applySpaces(r.snapshot);
-    return { space: r.space, index: r.index };
+    return { space: r.space, index: r.index, ...(r.moved && { moved: r.moved }) };
   } catch (error) {
     if (o.inline) throw error;
     snack.error(error instanceof Error ? error.message : String(error));
@@ -201,16 +211,24 @@ export async function moveAccountToSpace(accountId: number, spaceId: string): Pr
   if (!takesAccount(s, accountId, spaceId)) return;
   const to = s.spaces.find((x) => x.id === spaceId)!;
   const from = activeSpace(s);
-  const hadIt = to.accounts.includes(accountId);
   const r = await editSpace({ kind: "moveAccount", accountId, from: from?.id ?? null, to: spaceId });
   if (!r) return;
   const account = s.accounts.find((a) => a.id === accountId)?.displayName ?? "";
-  // undone account by account: only what this move changed goes back (another window's edits meanwhile stay)
   const undo = registerUndo(async () => {
-    if (!hadIt) await editSpace({ kind: "account", id: to.id, accountId, on: false });
-    if (from) await editSpace({ kind: "account", id: from.id, accountId, on: true });
+    const edit = undoMove(accountId, from?.id ?? null, to.id, r.moved ?? { added: true, removed: from !== null });
+    if (edit) await editSpace(edit);
   });
   snack.success(t(from ? "space.accountMoved" : "space.accountAdded", { account, space: to.name }), { duration: 6000, action: undoAction(undo, t("common.undo")) });
+}
+
+/**
+ * A move's Undo: only what the backend says it changed goes back (another window's edit meanwhile stays), in one edit
+ * (back into the space it left, checked for room before it leaves the other: never in neither). The space it went to
+ * deleted since: back where it was all the same.
+ */
+export function undoMove(accountId: number, from: string | null, to: string, moved: SpaceMoved): SpaceEdit | null {
+  if (from !== null && moved.removed) return { kind: "moveAccount", accountId, from: moved.added && getApp().spaces.some((x) => x.id === to) ? to : null, to: from };
+  return moved.added ? { kind: "account", id: to, accountId, on: false } : null;
 }
 
 /** Delete a space, with an Undo that puts it back where it was. */
@@ -303,6 +321,13 @@ function installBadges(): () => void {
     // mail moved (another client's Trash, a sync): the space's counts came again, its due numbers with them
     useApp.subscribe((s, prev) => {
       if (s.spaceId !== null && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
+    }),
+    // and a conversation with a reminder or a late follow-up changed (Trash elsewhere), though no total did
+    client.on("changed", ({ threadIds }) => {
+      if (getApp().spaceId === null) return;
+      const reminders = useReminders.getState().byThread;
+      const late = useFollowups.getState().late;
+      if (threadIds.some((id) => reminders.has(id) || late.has(id))) void readBadges();
     }),
   ];
   if (getApp().spaceId !== null) void readBadges();

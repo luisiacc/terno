@@ -218,6 +218,42 @@ Six findings. Fixed (`spaces.spec.ts` holds each a browser can): the row scrolls
 
 Five findings, all fixed with a test: its Undo takes back only what the move changed, account by account (another window's edit meanwhile stays; `spaces.test.ts`); a full space (32 accounts) takes no more and nothing leaves the source (`full`, said in words; `core/spaces.test.ts`); another space under a drag ends the drag, even with the same accounts in the same order; a space's only account can be dragged out (the window then goes to every account); the space where it already is stays at full contrast, a dashed edge instead of a dimmed label (`spaces.spec.ts`).
 
+### Astra review (crashes and bugs, the owner, 2026-12-02)
+
+GPT-6.2 Astra (Codex, high) read the whole series for crashes and bugs: 15 findings; 14 fixed, each with a test that fails
+without its fix.
+
+- **#1** The active space losing an account (another window) ended the reader but not the checks: an Archive could still
+  reach rows it no longer shows. `applySpaces` ends the checks, the anchor and a "select all N" in the same write.
+- **#2** A reload took the device's space (another window's choice since) while page history brought back the
+  conversation this window had open: Personal mail under Work. The space is also kept per window (`sessionStorage`,
+  "" for every account), and a reload takes this window's own before the device's.
+- **#3, #4** A move's Undo was two edits from what the window thought it changed: with the source full meanwhile, the
+  account ended in neither space; with another window's edit, it undid that too. `moveAccount` now answers what it
+  changed (`moved: {added, removed}`), and the Undo is one `moveAccount` back (`undoMove`): room checked before anything
+  leaves. A checked account (`account`, on) into a full space is said (`full`), never dropped silently.
+- **#5** An account reordered in a space (some of the accounts shown) was never saved: `reorder` wants every account.
+  `inSlots` puts the space's new order into the places its accounts hold among all of them.
+- **#6** Not changed: People in a space with a saved choice of accounts outside it shows the space's accounts. The chips
+  People shows there are the space's, none ticked, which is every one of them: what it shows is what it says.
+- **#7** A notice naming no account, in a space, opened after its account was read even if the user had moved meanwhile.
+  It checks the selection's write revision, the user's own input and the space, as a mail link does.
+- **#8** A space's Bring back count read every placement of the rule and the action facts of each, then filtered.
+  `putAway.byRule` takes `accounts` and both stores test them where they read the placements (conformance).
+- **#9** A square pressed and let go off the row before it was a drag kept the press; back over the row with no button,
+  the squares moved. A move with no button held ends it.
+- **#10** A space's due numbers missed a conversation with a reminder or late follow-up going to Trash elsewhere when no
+  total changed: a `changed` event naming one of them reads them again.
+- **#11** In List, back to a space whose place had a conversation open: the place and the page in one write read as
+  another list, and the page closed. The place is written first, its page after.
+- **#12** Search all accounts from an account's focus inside a space (or with every account's place focused on one)
+  stayed narrowed: it leaves the focus too.
+- **#13** Two ⌥→ before the first's answer read the same order and counted as one: moves on the squares run one at a time.
+- **#14** Settings showed a space's ⌃ key by its place among all spaces, while ⌃1–⌃9 go along those the sidebar shows
+  (an empty space isn't): the key and the order hint come from the shown list; an empty one says it shows once it has an
+  account.
+- **#15** A space named "nameTaken" or "nameEmpty" couldn't be made: the name check answers a tagged result.
+
 ## Tests run
 
 - Unit and conformance: `core/spaces`, the store conformance in both engines (spaces, Put away, To sort), backend `scope`, `pins`, `followups`, `spaces`, `today` (space rows, numbers, digest), `today-history` (space grouping), `put-away`; web `lib/spaces`, `state/*`, settings, People. `today-schedule.test.ts` (2) and `categorize.test.ts` (4) fail on main the same way.
@@ -226,3 +262,4 @@ Five findings, all fixed with a test: its Undo takes back only what the move cha
 - Screenshots: the switcher and its menu, Settings → Spaces, the account menu's Add to space, light and dark.
 - `pnpm test:all` (machine load 11 at the time): lint, build, typecheck, web, db-wasm and ui-perf pass. What it found that was this branch's was fixed: the connection's recovery importing UI through `lib/spaces` (reconnect tests), an IndexedDB read touching lazy fields (the expired-Waiting gate), the switcher's focus reveal (source scan), and the Settings baselines (the new section; nothing else moved). Every perf gate it failed passes alone (the space's and What matters' included). The rest fail on main the same way: `dated`, `hand-to` (passes alone), `promise-answers`, `actions`, `categorize`, `today-schedule`, `design-axe`'s Today, `palette`. Smoke and startup need a release build's Google client (`.env`), which this worktree doesn't have: not run.
 - UI rating (plan 158): not run. With spaces off (the default) no rated screen changes; the switcher and Settings → Spaces are new surfaces still to rate.
+- After the Astra review: typecheck, lint, `core/spaces`, web `lib/spaces`, `notify`, `reorder`, backend `spaces` and `put-away`, the Put away conformance in both engines, and e2e `spaces.spec.ts` and `sidebar-reorder.spec.ts` pass.

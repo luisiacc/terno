@@ -139,4 +139,29 @@ describe("an account dragged onto a space (plan 326)", () => {
     const full: Space[] = [{ id: "w", name: "Work", accounts: [1] }, { id: "h", name: "Home", accounts: many }];
     expect(editSpaces(full, { kind: "moveAccount", accountId: 1, from: "w", to: "h" }, new Set([1, ...many]), () => "x")).toEqual({ error: "full" });
   });
+
+  it("Astra review #3, #4: says what it changed (an Undo takes back only that); a full space refuses a check too", () => {
+    const moved = editSpaces(list, { kind: "moveAccount", accountId: 2, from: "w", to: "h" }, live, () => "x");
+    if ("error" in moved) throw new Error(moved.error);
+    expect(moved.moved).toEqual({ added: true, removed: true });
+    // already in the target (another window put it there): only the leaving is this move's
+    const had: Space[] = [{ id: "w", name: "Work", accounts: [1, 2] }, { id: "h", name: "Home", accounts: [3, 2] }];
+    const r = editSpaces(had, { kind: "moveAccount", accountId: 2, from: "w", to: "h" }, live, () => "x");
+    if ("error" in r) throw new Error(r.error);
+    expect(r.moved).toEqual({ added: false, removed: true });
+    const many = Array.from({ length: SPACE_ACCOUNTS_MAX }, (_, i) => 100 + i);
+    const full: Space[] = [{ id: "h", name: "Home", accounts: many }];
+    expect(editSpaces(full, { kind: "account", id: "h", accountId: 1, on: true }, new Set([1, ...many]), () => "x")).toEqual({ error: "full" });
+  });
+});
+
+describe("Astra review #15: a space's name is any name", () => {
+  it("even one that reads like an error", () => {
+    for (const name of ["nameTaken", "nameEmpty"]) {
+      const r = editSpaces([], { kind: "create", name, accounts: [] }, new Set(), () => "x");
+      if ("error" in r) throw new Error(r.error);
+      expect(r.space?.name).toBe(name);
+    }
+    expect(editSpaces([{ id: "a", name: "A", accounts: [] }], { kind: "rename", id: "a", name: "nameTaken" }, new Set(), () => "x")).toMatchObject({ space: { name: "nameTaken" } });
+  });
 });

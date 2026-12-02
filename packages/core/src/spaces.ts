@@ -102,17 +102,32 @@ export type SpaceEdit =
 
 export type SpaceEditError = "nameEmpty" | "nameTaken" | "tooMany" | "notFound" | "full";
 
+/** An account dragged onto a space: whether it went into the target, and whether it left the space it came from. */
+export interface SpaceMoved {
+  added: boolean;
+  removed: boolean;
+}
+
+/** An edit applied: the next list, the space it touched (with its place before, for a delete's Undo), and for a moveAccount what moved. */
+export interface SpaceEditResult {
+  spaces: Space[];
+  space: Space | null;
+  index: number;
+  moved?: SpaceMoved;
+}
+
 /**
  * Plan 326: a change applied to the list. `live`: the accounts that exist now (others are dropped, a removed account's
  * and one a restore names that went meanwhile); `newId`: the id a created space takes. Answers the next list and the
  * space it touched (with its place before, for a delete's Undo), or the reason it can't be done.
  */
-export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: ReadonlySet<number>, newId: () => string): { spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } {
+export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: ReadonlySet<number>, newId: () => string): SpaceEditResult | { error: SpaceEditError } {
   const members = (ids: readonly number[]) => [...new Set(ids)].filter((id) => live.has(id)).slice(0, SPACE_ACCOUNTS_MAX);
-  const named = (name: string, except: string | null): string | SpaceEditError => {
+  // (tagged: a space may be called "nameTaken")
+  const named = (name: string, except: string | null): { name: string } | { error: SpaceEditError } => {
     const trimmed = name.trim().slice(0, SPACE_NAME_MAX);
-    if (!trimmed) return "nameEmpty";
-    return list.some((s) => s.id !== except && sameSpaceName(s.name, trimmed)) ? "nameTaken" : trimmed;
+    if (!trimmed) return { error: "nameEmpty" };
+    return list.some((s) => s.id !== except && sameSpaceName(s.name, trimmed)) ? { error: "nameTaken" } : { name: trimmed };
   };
   const at = "id" in edit ? list.findIndex((s) => s.id === edit.id) : -1;
   if ("id" in edit && at < 0) return { error: "notFound" };
@@ -126,21 +141,23 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
       if (i === to) return { ...s, accounts: members([...s.accounts, edit.accountId]) };
       return s.id === edit.from ? { ...s, accounts: s.accounts.filter((id) => id !== edit.accountId) } : s;
     });
-    return { spaces, space: spaces[to]!, index: to };
+    // what this move changed, as it was applied (an Undo takes back only that, never another window's edit)
+    const moved = { added: !into.accounts.includes(edit.accountId) && spaces[to]!.accounts.includes(edit.accountId), removed: list.some((s) => s.id === edit.from && s.accounts.includes(edit.accountId)) };
+    return { spaces, space: spaces[to]!, index: to, moved };
   }
   const replace = (space: Space) => ({ spaces: list.map((s, i) => (i === at ? space : s)), space, index: at });
   switch (edit.kind) {
     case "create": {
       if (list.length >= SPACES_MAX) return { error: "tooMany" };
-      const name = named(edit.name, null);
-      if (name === "nameEmpty" || name === "nameTaken") return { error: name };
-      const space = { id: newId(), name, accounts: members(edit.accounts) };
+      const n = named(edit.name, null);
+      if ("error" in n) return n;
+      const space = { id: newId(), name: n.name, accounts: members(edit.accounts) };
       return { spaces: [...list, space], space, index: list.length };
     }
     case "rename": {
-      const name = named(edit.name, edit.id);
-      if (name === "nameEmpty" || name === "nameTaken") return { error: name };
-      return replace({ ...list[at]!, name });
+      const n = named(edit.name, edit.id);
+      if ("error" in n) return n;
+      return replace({ ...list[at]!, name: n.name });
     }
     case "mark": {
       const { mark: _was, ...rest } = list[at]!;
@@ -151,6 +168,8 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
       return replace({ ...list[at]!, accounts: members(edit.accounts) });
     case "account": {
       const was = list[at]!;
+      // a full space takes no more (said, never dropped silently)
+      if (edit.on && !was.accounts.includes(edit.accountId) && was.accounts.length >= SPACE_ACCOUNTS_MAX) return { error: "full" };
       const accounts = edit.on ? members([...was.accounts, edit.accountId]) : was.accounts.filter((id) => id !== edit.accountId);
       return replace({ ...was, accounts });
     }

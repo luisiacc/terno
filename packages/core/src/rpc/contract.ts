@@ -8,7 +8,7 @@ import { isValidEmail, MAX_RECIPIENTS } from "../address";
 import { TABS } from "../tabs";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
-import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpacesSnapshot } from "../spaces";
+import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
 import {
   AI_PROVIDER_IDS,
   COMPATIBLE_PRESETS,
@@ -1288,7 +1288,7 @@ export const contract = {
    */
   /** plan 326: the spaces as they are, with the revision the last change was announced at (a window back from a reconnect) */
   "spaces.list": m<SpacesSnapshot>()(empty),
-  "spaces.edit": m<{ snapshot: SpacesSnapshot; space: Space | null; index: number }>()(
+  "spaces.edit": m<{ snapshot: SpacesSnapshot; space: Space | null; index: number; moved?: SpaceMoved }>()(
     z.object({
       edit: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("create"), name: z.string().max(SPACE_NAME_MAX * 4), accounts: spaceAccounts }),

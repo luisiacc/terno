@@ -54,7 +54,8 @@ export interface PutAwayStore {
   /** Undo of keep: only what it did (a kept row made since by another hand stays; a newer decision isn't replaced) */
   unkeep(p: { categoryId: number; sender: string; added: boolean; at: number; withdrawn: PutAwayWithdrawn | null }): Promise<void>;
   /** A rule's placements that still hold (that rule as it was: its id and hash), newest first: what Stop's second step brings back */
-  byRule(filterId: number, ruleHash: string, now: number): Promise<{ threadId: number; at: number }[]>;
+  /** (plan 326: `accounts`, a space's: theirs only, tested where the placements are read) */
+  byRule(filterId: number, ruleHash: string, now: number, accounts?: readonly number[]): Promise<{ threadId: number; at: number }[]>;
   /** Of these conversations, those in the Inbox view now (what a fix says it did) */
   inInbox(threadIds: readonly number[]): Promise<number[]>;
   kept(): Promise<KeptSender[]>;

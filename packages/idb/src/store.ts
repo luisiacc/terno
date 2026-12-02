@@ -2784,7 +2784,7 @@ export class IdbMailStore implements MailStore {
   // plan 282: Put away
   readonly putAway: MailStore["putAway"] = {
     of: (threadId, now) => this.read(() => placementOf(this.c, threadId, now)),
-    byRule: (filterId, hash, now) => this.read(() => placementsByRule(this.c, filterId, hash, now)),
+    byRule: (filterId, hash, now, accounts) => this.read(() => placementsByRule(this.c, filterId, hash, now, accounts)),
     inInbox: (threadIds) => this.read(() => [...inboxVisible(this.c, threadIds)]),
     page: (p) => this.read(() => placementPage(this.c, p)),
     needsLook: (p) => this.read(() => placementsNeedingLook(this.c, p)),

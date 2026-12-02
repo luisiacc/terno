@@ -69,5 +69,17 @@ export function reorderCategories(order: readonly number[]): Promise<void> {
 }
 
 export function reorderAccounts(order: readonly number[]): Promise<void> {
-  return reorder("accounts", order, () => client.call("accounts.reorder", { ids: [...order] }));
+  const whole = inSlots(ids(getApp().accounts), order);
+  return reorder("accounts", whole, () => client.call("accounts.reorder", { ids: [...whole] }));
+}
+
+/**
+ * Plan 326: a space shows some of the accounts: their new order goes into the places they hold among all of them (the
+ * others stay where they are). The whole order is returned as it is.
+ */
+export function inSlots(all: readonly number[], shown: readonly number[]): number[] {
+  const moving = new Set(shown);
+  if (shown.length >= all.length || shown.length !== moving.size || !shown.every((id) => all.includes(id))) return [...shown];
+  let next = 0;
+  return all.map((id) => (moving.has(id) ? shown[next++]! : id));
 }

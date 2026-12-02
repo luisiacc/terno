@@ -11,6 +11,8 @@ type Hooks = { __terno: { getApp(): { spaceId: string | null; counts: { inboxUnr
 /** the square that's where the window is */
 const pressed = (page: Page) => page.getByTestId("space-squares").locator("[aria-pressed=true]");
 const squareNames = (page: Page) => page.getByTestId("space-squares").locator("[data-space-square]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+/** a space's row in Settings */
+const toggle = (page: Page, name: string) => page.locator("[data-testid^=space-item-]", { hasText: name }).getByTestId("space-toggle");
 const app = (page: Page) => page.evaluate(() => (window as unknown as Hooks).__terno.getApp());
 const accountIds = (page: Page) => page.locator('[data-testid^="nav-account-"]').evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-testid")!.slice("nav-account-".length))));
 const rowIds = (page: Page) => rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))));
@@ -45,8 +47,13 @@ test.describe("spaces", () => {
       await page.getByTestId("spaces-use").click();
       await expect(page.getByTestId("spaces-list")).toBeVisible();
       await expect(page.getByTestId("space-new-form")).toBeVisible();
+      // (one with no account first: the sidebar leaves it out, and its ⌃ keys go to those shown: Astra review #14)
+      await makeSpace(page, "Later", []);
       await makeSpace(page, "Work", [a, b]);
       await makeSpace(page, "Home", [c]);
+      await expect(toggle(page, "Later")).not.toContainText("⌃");
+      await expect(toggle(page, "Work")).toContainText("⌃1");
+      await expect(toggle(page, "Home")).toContainText("⌃2");
       await axeBothModes(page, "[data-testid=settings-dialog]");
       await page.keyboard.press("Escape");
       await expect(pressed(page)).toHaveAccessibleName("All accounts");
@@ -58,6 +65,16 @@ test.describe("spaces", () => {
       await expect(pressed(page)).toHaveAccessibleName("Work");
       await expect.poll(async () => (await accountIds(page)).sort()).toEqual([a, b].sort());
       await expect.poll(async () => new Set(accountsOf(server, await rowIds(page))).has(c)).toBe(false);
+      // Astra review #5: its accounts reordered go into their places among all of them (the others stay)
+      const stored = () => sqlDb(server.backend.store).all<{ id: number }>("SELECT id FROM accounts ORDER BY position, id").map((r) => r.id);
+      const before = stored();
+      const shown = await accountIds(page);
+      await page.getByTestId(`nav-account-${shown[0]}`).focus();
+      await page.keyboard.press("Alt+ArrowDown");
+      await expect.poll(() => accountIds(page)).toEqual([shown[1], shown[0]]);
+      await expect.poll(stored).toEqual(before.map((id) => (id === shown[0] ? shown[1] : id === shown[1] ? shown[0] : id)));
+      await page.keyboard.press("Alt+ArrowUp");
+      await expect.poll(stored).toEqual(before);
       await expect.poll(async () => (await app(page)).counts.inboxUnread).toBe(unreadIn(server, a) + unreadIn(server, b));
       expect((await app(page)).wholeCounts.inboxUnread).toBeGreaterThanOrEqual(unreadIn(server, a) + unreadIn(server, b) + unreadIn(server, c));
       await search(page, "the");
@@ -113,13 +130,17 @@ test.describe("spaces", () => {
       await page.mouse.move(other.x + other.width / 2, other.y + 60, { steps: 4 });
       await page.mouse.up();
       await expect(pressed(page)).toHaveAccessibleName("Home");
+      // Astra review #9: and over the row again with no button held, that press moves nothing
+      await page.mouse.move(other.x + other.width / 2 + 40, other.y + other.height / 2, { steps: 6 });
+      await expect(page.locator("[data-space-square][data-lifted]")).toHaveCount(0);
+      expect(await squareNames(page)).toEqual(["Work", "Home"]);
       // ← → go along the toolbar
       await page.getByTestId("space-square-all").focus();
       await page.keyboard.press("ArrowRight");
       await expect(page.locator("[data-space-square]").first()).toBeFocused();
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-spaces").click();
-      await page.locator("[data-testid=space-toggle]").first().click();
+      await toggle(page, "Work").click();
       // more than two characters is said, never cut silently
       await page.getByTestId("space-mark").fill("ABC");
       await page.getByTestId("space-mark").press("Tab");
@@ -141,6 +162,14 @@ test.describe("spaces", () => {
       await expect(pressed(page)).toHaveAccessibleName("Side");
       await expect.poll(() => accountIds(page)).toEqual([b]);
       await axeBothModes(page, "#app-sidebar");
+      // Astra review #13: two ⌥→ before the first's answer are two places
+      await page.locator("[data-space-square]").first().focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      await page.keyboard.press("Alt+ArrowRight");
+      await expect.poll(() => squareNames(page)).toEqual(["Home", "Side", "Work"]);
+      await page.keyboard.press("Alt+ArrowLeft");
+      await page.keyboard.press("Alt+ArrowLeft");
+      await expect.poll(() => squareNames(page)).toEqual(["Work", "Home", "Side"]);
       await page.keyboard.press("Control+0");
     });
 
@@ -196,6 +225,8 @@ test.describe("spaces", () => {
       await expect(pressed(page)).toHaveAccessibleName("All accounts");
       await page.getByRole("button", { name: "Undo" }).first().click();
       await expect.poll(async () => (await server.backend.store.settings.get<{ spaces?: { name: string; accounts: number[] }[] }>("app", {})).spaces?.find((x) => x.name === "Home")?.accounts).toEqual([c]);
+      // (and the window has it: Home is a square again)
+      await expect.poll(() => squareNames(page)).toEqual(["Work", "Home", "Side"]);
       await page.keyboard.press("Control+0");
     });
 
@@ -243,7 +274,7 @@ test.describe("spaces", () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("space-squares")).toHaveCount(0);
       await expect.poll(async () => (await accountIds(page)).length).toBe(all.length);
-      expect((await server.backend.store.settings.get<{ spaces?: unknown[] }>("app", {})).spaces).toHaveLength(3);
+      expect((await server.backend.store.settings.get<{ spaces?: unknown[] }>("app", {})).spaces).toHaveLength(4);
     });
   });
 });
