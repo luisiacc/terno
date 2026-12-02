@@ -21,7 +21,7 @@ One title and one line each, every one a Pro feature that exists today. The orde
 
 | id | title | line | es |
 |---|---|---|---|
-| `whatMatters` | Only see what matters. | “What matters” lists what needs you, and when. | Ve solo lo que importa. / «Lo importante» lista lo que te necesita, y cuándo. |
+| `whatMatters` | Only see what matters. | Pro shows you the emails that actually need your attention, and when. | Ve solo lo que importa. / Pro te muestra los correos que de verdad necesitan tu atención, y cuándo. |
 | `waiting` | Who’s waiting on you? | Pro tracks replies and promises for you. | ¿Quién te espera? / Pro sigue tus respuestas y promesas. |
 | `replies` | Your reply, drafted. | Pro writes it in your voice. You send it. | Tu respuesta, lista. / Pro la escribe a tu manera. Tú la envías. |
 | `followups` | Did they ever reply? | If not, Pro brings it back to your Inbox. | ¿Te respondieron? / Si no, Pro te lo recuerda en Entrada. |
@@ -105,10 +105,16 @@ The hook decided "seen" from React state (`useCovered`, a focus state) and settl
 5. **Leaving the page** (`pagehide`) banks the stretch.
 6. **No replayed entrance**: another window's message clears this window's animation mark, and with motion off (`motionMs()` is 0) a change isn't marked at all.
 7. **A good read is the fallback** if storage fails later.
-8. **What matters' line** no longer says "just": the view also has the newsletters' digest. It's now "“What matters” lists what needs you, and when." / "«Lo importante» lista lo que te necesita, y cuándo."
+8. **What matters' line** no longer says "just": the view also has the newsletters' digest. It's now "Pro shows you the emails that actually need your attention, and when." / "Pro te muestra los correos que de verdad necesitan tu atención, y cuándo."
 9. Not taken: "in your voice" for drafted replies is what the site and the setup's Pro step say; Reply ready is on by default under Pro and learns from sent mail by default.
 10. **The e2e advances two hours with Settings open** and sees nothing change, then the full hour once it's closed.
 11. **The cross-window tests assert what's banked and when the next change comes.** A decision made with it: a stretch counts only for the message it was seen with, so a message another window moved to gets its own hour here.
 12. **The motion e2e checks the keyframes' start** (opacity 0, one spacing unit down, 75 ms) and both the system's reduced motion and Terno's Motion off.
 
 All eight new unit tests fail against the first version of the hook and pass with this one.
+
+## The owner's line for message 1 (2026-12-01)
+
+> lets say 'Pro shows you the emails that actually need your attention, and when' for n1
+
+Taken as written (es: "Pro te muestra los correos que de verdad necesitan tu atención, y cuándo."). It wraps to three lines at the narrowest window in both languages, so the card is one line taller for every message (66 px instead of 50), and the two-line messages leave that line free above Get Pro.

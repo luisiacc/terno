@@ -46,7 +46,7 @@ beforeEach(() => {
 describe("ProOfferCard", () => {
   it("says what Pro does and offers it at its price, opening the checkout on a click", async () => {
     await show();
-    expect(shown()!.textContent).toBe("Only see what matters.“What matters” lists what needs you, and when.");
+    expect(shown()!.textContent).toBe("Only see what matters.Pro shows you the emails that actually need your attention, and when.");
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
     expect(get.textContent).toContain("Get Pro · $15 a month");
     await act(async () => get.click());

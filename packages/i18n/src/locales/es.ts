@@ -701,7 +701,7 @@ const es = {
   "settings.tab.account": "Mi cuenta",
   "settings.find.words.plan": "Pro, Free, gratis, plan, suscripción, mejorar, facturación, precio",
   "pro.box.whatMatters.title": "Ve solo lo que importa.",
-  "pro.box.whatMatters.body": "«Lo importante» lista lo que te necesita, y cuándo.",
+  "pro.box.whatMatters.body": "Pro te muestra los correos que de verdad necesitan tu atención, y cuándo.",
   "pro.box.waiting.title": "¿Quién te espera?",
   "pro.box.waiting.body": "Pro sigue tus respuestas y promesas.",
   "pro.box.replies.title": "Tu respuesta, lista.",
