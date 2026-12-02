@@ -671,24 +671,30 @@ function placeInFolders(accounts: readonly MockAccount[], messages: MockMessage[
 }
 
 /**
- * Plan 289: what only the demo's Spanish account says: its people's names (whole, and every Spanish first name), its
- * subjects and its folders. The site's pictures refuse a frame that paints any of them. `spanish` is that account's index
+ * Plan 289: what only the demo's Spanish account says: its people's names (whole, and every Spanish first name no
+ * English correspondent has), its subjects and its folders. The site's pictures refuse a frame that paints any of them.
+ * `spanish` is that account's index
  * (plan 324: the written demo mailbox's, when the pictures are taken on it).
  */
 export function demoSpanishWords(data: MockDataset = generateDataset(DEMO_DATASET), spanish: number = DEMO_SPANISH_ACCOUNT): string[] {
-  const of = (index: (i: number) => boolean) => {
+  const of = (index: (i: number) => boolean, firstNames = false) => {
     const words = new Set<string>();
     data.accounts.forEach((a, i) => index(i) && a.folders?.forEach((f) => f.path.forEach((part) => words.add(part))));
     for (const m of data.messages) {
       if (!index(m.accountIndex)) continue;
       words.add(m.subject.replace(/^(re|RE): /, ""));
-      for (const a of [m.from, ...m.to, ...m.cc]) if (!data.accounts.some((own) => own.email === a.email)) words.add(a.name);
+      for (const a of [m.from, ...m.to, ...m.cc]) {
+        if (data.accounts.some((own) => own.email === a.email)) continue;
+        words.add(a.name);
+        if (firstNames) words.add(a.name.split(" ")[0]!);
+      }
     }
     return words;
   };
   const said = of((i) => i === spanish);
   for (const name of B.ES_FIRST_NAMES) said.add(name);
-  // what the English accounts say too (Google Calendar, Uber Receipts) isn't Spanish, nor is a word with no letter ("2026")
-  const english = of((i) => i !== spanish);
+  // what the English accounts say too (Google Calendar, Uber Receipts) isn't Spanish, nor is a word with no letter
+  // ("2026"), nor the first name of someone they write with (the written mailbox's Mateo Cordero writes in English)
+  const english = of((i) => i !== spanish, true);
   return [...said].filter((w) => /\p{L}/u.test(w) && !english.has(w));
 }

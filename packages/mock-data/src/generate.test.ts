@@ -156,6 +156,15 @@ describe("the demo edition (plan 289)", () => {
     expect(words.filter((w) => english.has(w))).toEqual([]);
   });
 
+  it("leaves out a Spanish first name someone in the English accounts has (the written mailbox's Mateo Cordero writes in both)", () => {
+    const data = generateDataset(DEMO_DATASET);
+    const english = data.messages.find((m) => m.accountIndex !== DEMO_SPANISH_ACCOUNT && !data.accounts.some((a) => a.email === m.from.email))!;
+    english.from = { ...english.from, name: "Lucía Hart" };
+    const words = demoSpanishWords(data);
+    expect(words).not.toContain("Lucía");
+    expect(words).toContain(B.ES_FIRST_NAMES.find((n) => n !== "Lucía"));
+  });
+
   it("has no adversarial families: they're the fixture's", () => {
     expect(() => generateDataset({ ...DEMO_DATASET, adversarial: true })).toThrow(/adversarial/);
   });
