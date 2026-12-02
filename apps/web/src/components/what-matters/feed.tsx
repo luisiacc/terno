@@ -532,7 +532,8 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
         </span>
         <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "font-medium text-feed-sentence", past === "done" && "line-through decoration-muted-foreground/60")}>
           {sentence}
-          {also && <span className="text-row-preview group-data-open/item:text-row-selected-foreground"> {also}</span>}
+          {/* the sentence's ink at regular weight: a quieter continuation (the preview ink is darker than the sentence in light) */}
+          {also && <span data-testid="wm-also" className="font-normal"> {also}</span>}
         </span>
         {/* who, for a screen reader (after the sentence, before when); the tile shows them */}
         <span className="sr-only">
