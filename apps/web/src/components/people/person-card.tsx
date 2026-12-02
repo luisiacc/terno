@@ -17,13 +17,20 @@ import { itemGlyph, itemParts, itemTone, itemWhen, LaterChoices, personLaterPres
 const SHOWN = 2;
 
 /**
- * A card item's Done and Later: the page's words and glyphs, at the item's side as the page has them (the owner, after
- * round 7), shown while the item is hovered or has the keyboard (one of its rows highlighted), or Later's submenu is open.
+ * A card item's Done and Later: the page's words and glyphs (the owner, after round 7), shown while the item is hovered
+ * or has the keyboard (one of its rows highlighted), or Later's submenu is open. They float over the end of the item's
+ * status line, out of the layout: in it, hidden, they kept their width and a long item wrapped at half the card (owner).
  */
 const ACTION_ITEM = "h-6 w-auto gap-1 px-1.5 text-xs text-foreground-soft data-highlighted:text-foreground";
 // the keyboard on a row is its focus (the menu moves focus with its highlight): never `:has([data-highlighted])`, a
 // selector every highlight in every menu re-matches (2,000 drafts' ArrowDown went from under 33 ms to 85, perf.spec)
 const ON_HOVER = "opacity-0 transition-opacity duration-fast ease-motion group-hover/card-row:opacity-100 group-focus-within/card-row:opacity-100 has-[[data-popup-open]]:opacity-100";
+// the whole row, Done and Later with it, is one highlight (owner): a lighter wash than a menu row's, the action under
+// the pointer or keyboard keeps the full highlight on it; the item itself paints nothing of its own
+const ROW = "group/card-row relative flex rounded-md hover:bg-accent/60 focus-within:bg-accent/60 has-[[data-popup-open]]:bg-accent/60";
+// over the status line's end, on the row's own wash made opaque (the popover beneath it), so a long status fades out under
+// them rather than through them; 2 px in, Later's chevron sits on the menu's chevron column
+const ACTIONS = "absolute end-0.5 bottom-0.5 isolate flex items-center gap-0.5 rounded-e-md bg-popover ps-4 ltr:mask-l-from-[calc(100%-1rem)] rtl:mask-r-from-[calc(100%-1rem)] before:absolute before:inset-0 before:-z-10 before:rounded-e-md before:bg-accent/60";
 
 /**
  * Plan 281 (proposal A): the person card, in the head of a chip's menu: what's open between you (each item opens its
@@ -70,8 +77,8 @@ export function PersonCardHead({ page, threadId }: { page: PersonPage; threadId:
               const parts = itemParts(item);
               const stamp = Date.now();
               return (
-                <div key={personItemId(item)} data-testid="person-card-row" className="group/card-row flex items-start gap-0.5">
-                  <DropdownMenuItem data-testid="person-card-item" onClick={() => go(personItemThread(item).id)} className="h-auto min-w-0 flex-1 items-start py-1.5">
+                <div key={personItemId(item)} data-testid="person-card-row" className={ROW}>
+                  <DropdownMenuItem data-testid="person-card-item" onClick={() => go(personItemThread(item).id)} className="h-auto min-w-0 flex-1 items-start py-1.5 focus:bg-transparent">
                     <Glyph className={cn("mt-0.5", itemTone(item))} />
                     {/* what it is, on two lines at most, then its kind and its when, as the page says them */}
                     <span className="min-w-0 flex-1">
@@ -87,8 +94,7 @@ export function PersonCardHead({ page, threadId }: { page: PersonPage; threadId:
                       </span>
                     </span>
                   </DropdownMenuItem>
-                  {/* (on the item's first line) */}
-                  <div data-testid="person-card-actions" className={cn("flex shrink-0 items-center gap-0.5 pt-1", ON_HOVER)}>
+                  <div data-testid="person-card-actions" className={cn(ACTIONS, ON_HOVER)}>
                     <DropdownMenuItem data-testid="person-card-done" aria-label={t("people.card.done", { text: parts.text })} closeOnClick={false} onClick={() => done(item)} className={ACTION_ITEM}>
                       <Check />
                       {t("dated.done")}
