@@ -112,24 +112,50 @@ test.describe("Pro's offer", () => {
     await expect(prompt).toHaveCount(0);
   });
 
-  test("plan 324: after an hour seen the message changes in view, fading in within the motion cap, and not at all with reduced motion", async ({ app: page }) => {
+  test("plan 324: after an hour seen the message changes in view, fading and rising within the motion cap; Settings over it stops the count; no motion when it's off", async ({ app: page }) => {
     // the suite runs with reduced motion (playwright.config.ts): this test needs motion first
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.clock.install();
     await page.reload();
     const msg = page.getByTestId("pro-offer-message");
     const shown = msg.locator(":scope > div:not(.invisible)");
-    const animation = () => shown.evaluate((el) => `${getComputedStyle(el).animationName} ${getComputedStyle(el).animationDuration}`);
+    const animation = () =>
+      shown.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { name: s.animationName, duration: s.animationDuration, opacity: s.getPropertyValue("--tw-enter-opacity").trim(), rise: s.getPropertyValue("--tw-enter-translate-y").trim() };
+      });
     await expect(msg).toHaveAttribute("data-message", "whatMatters");
-    expect(await animation()).toBe("none 0s");
+    expect((await animation()).name).toBe("none");
     await page.clock.fastForward("59:00");
     await expect(msg).toHaveAttribute("data-message", "whatMatters");
     await page.clock.fastForward("01:01");
     await expect(msg).toHaveAttribute("data-message", "waiting");
-    expect(await animation()).toBe("enter 0.075s");
+    // it fades in from nothing and rises from below, in 75 ms
+    const turned = await animation();
+    expect([turned.name, turned.duration, turned.opacity]).toEqual(["enter", "0.075s", "0"]);
+    // one spacing unit up (slide-in-from-bottom-1)
+    expect(turned.rise.replace(/\s/g, "")).toMatch(/^calc\(1\*0?\.25rem\)$/);
+
+    // Settings over the card: two hours pass and it doesn't count, then the hour runs once it's closed
+    await page.getByTestId("open-settings").click();
+    await page.clock.fastForward("02:00:00");
+    await expect(msg).toHaveAttribute("data-message", "waiting");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("open-settings")).toBeVisible();
+    await page.clock.fastForward("59:00");
+    await expect(msg).toHaveAttribute("data-message", "waiting");
+    await page.clock.fastForward("01:01");
+    await expect(msg).toHaveAttribute("data-message", "replies");
+
+    // the system's reduced motion, then Terno's Motion off: it just changes
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.fastForward("01:00:01");
-    await expect(msg).toHaveAttribute("data-message", "replies");
-    expect(await animation()).toBe("none 0s");
+    await expect(msg).toHaveAttribute("data-message", "followups");
+    expect((await animation()).name).toBe("none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.evaluate(() => (document.documentElement.dataset.motion = "off"));
+    await page.clock.fastForward("01:00:01");
+    await expect(msg).toHaveAttribute("data-message", "ask");
+    expect((await animation()).name).toBe("none");
   });
 });

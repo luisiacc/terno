@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { create } from "zustand";
-import { useCovered } from "./covered";
+import { motionMs } from "./appearance";
+import { unreachable } from "./covered";
 
 /**
  * Plan 324: the sidebar's Pro box says one of these, and moves to the next after it has been seen for an hour, so a
@@ -30,8 +31,7 @@ export function parseRotation(raw: string | null): Rotation {
 }
 
 /**
- * A seen stretch of `ms` added to what's stored now (if another window moved on meanwhile, its message wins and the
- * stretch counts for it). Never more than the hour: a sleep while focused finishes the hour at most, and the change
+ * A seen stretch of `ms` added to what's stored now for the same message. Never more than the hour: a sleep while focused finishes the hour at most, and the change
  * then waits for the user to be back.
  */
 export function bank(stored: Rotation, ms: number): Rotation {
@@ -50,7 +50,8 @@ let memory: Rotation = FIRST;
 function read(): Rotation {
   if (broken) return memory;
   try {
-    return parseRotation(localStorage.getItem(PRO_BOX_MESSAGE_KEY));
+    // each good read is the session's fallback too, should storage fail later
+    return (memory = parseRotation(localStorage.getItem(PRO_BOX_MESSAGE_KEY)));
   } catch {
     broken = true;
     return memory;
@@ -81,71 +82,82 @@ export function resetProBoxRotation(): void {
   useProBoxRotation.setState(read());
 }
 
-function useFocused(): boolean {
-  const [focused, setFocused] = useState(() => document.hasFocus());
-  useEffect(() => {
-    const on = () => setFocused(true);
-    const off = () => setFocused(false);
-    window.addEventListener("focus", on);
-    window.addEventListener("blur", off);
-    setFocused(document.hasFocus());
-    return () => {
-      window.removeEventListener("focus", on);
-      window.removeEventListener("blur", off);
-    };
-  }, []);
-  return focused;
-}
-
 /**
  * The message the card shows, and whether it just changed here, in view (only then does it animate; one that arrives
- * from another window or on a reload doesn't). At most one timer, and only while the card is seen.
+ * from another window or on a reload doesn't). Every event that can change "seen" (focus, blur, visibility, a page or
+ * dialog over the card, another window's progress, leaving the page, the timer) runs one synchronous `sync`: it banks
+ * the stretch so far once, reads "seen" live, changes the message if the hour is in, and arms one timer for what's
+ * left. Nothing is decided from React state that may lag the event, and no timer exists while the card isn't seen.
  */
 export function useProBoxMessage(ref: RefObject<HTMLElement | null>): { id: ProBoxMessage; animate: boolean } {
   const id = useProBoxRotation((s) => s.id);
-  const covered = useCovered(ref);
-  const focused = useFocused();
-  const seen = focused && !covered;
   const [turnedTo, setTurnedTo] = useState<ProBoxMessage | null>(null);
 
   useEffect(() => {
-    if (!seen) return;
+    const el = ref.current;
+    if (!el) return;
     // performance.now() is monotonic: a change of the clock neither credits nor takes time
-    let start = performance.now();
-    let from = read().id;
+    let since: number | null = null;
+    // the message the stretch is for: if another window moved on meanwhile, the stretch was for one no longer shown
+    let from: ProBoxMessage | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // each stretch is settled once: the clock restarts from here
+    const seenNow = () => document.hasFocus() && document.visibilityState === "visible" && el.isConnected && !unreachable(el);
     const settle = (): Rotation => {
-      const now = performance.now();
-      const r = bank(read(), now - start);
-      start = now;
+      const stored = read();
+      const ms = since === null ? 0 : performance.now() - since;
+      const mine = since !== null && stored.id === from;
+      since = null;
+      if (!mine) return stored;
+      const r = bank(stored, ms);
+      write(r);
       return r;
     };
-    const turn = (r: Rotation): Rotation => {
-      const next = rotate(r);
-      write(next);
-      setTurnedTo(next.id);
-      return next;
-    };
-    const arm = (r: Rotation) => {
-      from = r.id;
-      timer = setTimeout(fire, ROTATE_AFTER_MS - r.seen);
-    };
-    function fire() {
-      const movedElsewhere = read().id !== from;
-      const r = settle();
-      // the hour ran out in view; another window that moved on meanwhile has the newer message
-      if (movedElsewhere) write(r);
-      arm(movedElsewhere ? r : turn(r));
-    }
-    // arriving with the hour banked: it changes now, as the user looks
-    const stored = read();
-    arm(due(stored) ? turn(stored) : stored);
-    return () => {
+    const sync = () => {
       clearTimeout(timer);
-      write(settle());
+      timer = undefined;
+      let r = settle();
+      if (!seenNow()) return;
+      if (due(r)) {
+        r = rotate(r);
+        write(r);
+        // with motion off it just changes (and a later switch back on can't replay it)
+        setTurnedTo(motionMs() > 0 ? r.id : null);
+      }
+      since = performance.now();
+      from = r.id;
+      timer = setTimeout(sync, ROTATE_AFTER_MS - r.seen);
     };
-  }, [seen]);
+    const leave = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      settle();
+    };
+    // another window's progress: the deadline is counted again from it (this one's stretch on top, same message)
+    const external = (e: StorageEvent) => {
+      if (e.key !== PRO_BOX_MESSAGE_KEY && e.key !== null) return;
+      setTurnedTo(null);
+      sync();
+    };
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    window.addEventListener("pageshow", sync);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("storage", external);
+    document.addEventListener("visibilitychange", sync);
+    const covers = new MutationObserver(sync);
+    for (let a: Element | null = el; a; a = a.parentElement) covers.observe(a, { attributes: true, attributeFilter: ["inert", "aria-hidden"] });
+    sync();
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("storage", external);
+      document.removeEventListener("visibilitychange", sync);
+      covers.disconnect();
+      leave();
+    };
+  }, [ref]);
 
   return { id, animate: turnedTo === id };
 }

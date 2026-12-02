@@ -711,7 +711,7 @@ const en = {
   "settings.find.words.plan": "Pro, Free, plan, subscription, upgrade, billing, price",
   // plan 324: the box's messages, one an hour of being seen, in this order
   "pro.box.whatMatters.title": "Only see what matters.",
-  "pro.box.whatMatters.body": "“What matters” lists just the emails that need you.",
+  "pro.box.whatMatters.body": "“What matters” lists what needs you, and when.",
   "pro.box.waiting.title": "Who’s waiting on you?",
   "pro.box.waiting.body": "Pro tracks replies and promises for you.",
   "pro.box.replies.title": "Your reply, drafted.",
