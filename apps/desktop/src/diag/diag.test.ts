@@ -170,6 +170,13 @@ describe("reports (plan 78)", () => {
     expect(effectiveDsn({ channel: "test", built, testSink: "http://k@127.0.0.1:9/1" })).toBe("http://k@127.0.0.1:9/1");
   });
 
+  it("a production build reports only over HTTPS, to a DSN that parses (plan 332)", () => {
+    expect(effectiveDsn({ channel: "production", built: "http://k@reports.example.com/1", testSink: undefined })).toBe("");
+    expect(effectiveDsn({ channel: "production", built: "not a dsn", testSink: undefined })).toBe("");
+    expect(effectiveDsn({ channel: "production", built: "", testSink: undefined })).toBe("");
+    expect(effectiveDsn({ channel: "production", built: "https://k@o1.ingest.sentry.io/7", testSink: undefined })).toBe("https://k@o1.ingest.sentry.io/7");
+  });
+
   it("a policy kept before plan 78 with local mode and always reads as ask; a new one is kept as is", () => {
     expect(keptPolicy({ localMode: true, errorReports: "always" }, undefined)).toEqual({ localMode: true, errorReports: "ask" });
     expect(keptPolicy({ localMode: false, errorReports: "always" }, undefined)).toEqual({ localMode: false, errorReports: "always" });

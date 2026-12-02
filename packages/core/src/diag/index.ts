@@ -9,6 +9,7 @@ export * from "./codes";
 export * from "./consent";
 export * from "./diag";
 export * from "./error";
+export * from "./feedback";
 export * from "./fields";
 export * from "./records";
 export * from "./report";

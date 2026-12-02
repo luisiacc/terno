@@ -9,13 +9,15 @@ export function reportRequestAllowed(req: { url: string; method: string }, inges
   return req.method === "POST" && req.url === ingestUrl;
 }
 
+import { parseDsn } from "@terno/core/diag/envelope";
+
 /**
- * Where this run may report: production uses the DSN it was built with; a test
- * run only its loopback sink (never the DSN of the release it copied); demo
- * and dev runs nowhere (a demo mailbox's problems aren't users' bugs).
+ * Where this run may report (and send feedback, plan 332): production uses the DSN it was built with, only over
+ * HTTPS (a build override can't send the user's words in the clear); a test run only its loopback sink (never the DSN
+ * of the release it copied); demo and dev runs nowhere (a demo mailbox's problems aren't users' bugs).
  */
 export function effectiveDsn(o: { channel: "production" | "dev" | "test" | "demo"; built: string; testSink: string | undefined }): string {
-  if (o.channel === "production") return o.built;
+  if (o.channel === "production") return parseDsn(o.built)?.url.startsWith("https://") ? o.built : "";
   return o.channel === "test" ? loopbackDsn(o.testSink) : "";
 }
 

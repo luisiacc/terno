@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createReporter, parseDsn, rateLimitUntil, serializeEnvelope, type ReportFetch } from "./envelope";
+import { createReporter, parseDsn, rateLimits, rateLimitUntil, serializeEnvelope, type ReportFetch } from "./envelope";
+import { buildFeedback } from "./feedback";
 import { buildReport } from "./report";
 import type { ErrorRecord } from "./types";
 
@@ -183,6 +184,50 @@ describe("rate limits", () => {
     expect(await reporter.send(buildReport(record("2".repeat(32)), options))).toEqual({ sent: false, reason: "rate" });
     now += 20_001;
     expect(await reporter.send(buildReport(record("3".repeat(32)), options))).toEqual({ sent: true, status: 200 });
+  });
+});
+
+describe("feedback (plan 332)", () => {
+  const feedback = (id: string) => buildFeedback({ kind: "problem", message: "It froze", email: "me@example.com" }, { id, ts: 1_700_000_000_000, context: record(id).context });
+
+  it("goes as one feedback item, exactly as built, and the policy is asked with its type", async () => {
+    const s = sink();
+    const asked: string[] = [];
+    const event = feedback("7".repeat(32));
+    await expect(reporterFor(s, { allow: (id, type) => (asked.push(`${type}:${id}`), true) }).sendFeedback(event)).resolves.toEqual({ sent: true, status: 200 });
+    expect(asked).toEqual([`feedback:${"7".repeat(32)}`]);
+    expect(s.requests[0]!.header).toMatchObject({ event_id: event.event_id });
+    expect(s.requests[0]!.items).toEqual([{ header: { type: "feedback", length: new TextEncoder().encode(JSON.stringify(event)).length }, payload: event }]);
+  });
+
+  it("each type has its own limit, read from any answer; a limit without categories, or a bare 429, holds both", async () => {
+    let now = 1_000;
+    let answer: { status: number; headers?: Record<string, string> } = { status: 200, headers: { "x-sentry-rate-limits": "30:feedback:organization" } };
+    const s = sink(() => answer);
+    const reporter = reporterFor(s, { now: () => now });
+    // an error report's 200 announces a feedback limit: feedback waits, reports don't
+    expect(await reporter.send(buildReport(record("1".repeat(32)), options))).toEqual({ sent: true, status: 200 });
+    expect(await reporter.sendFeedback(feedback("2".repeat(32)))).toEqual({ sent: false, reason: "rate" });
+    answer = { status: 200 };
+    expect(await reporter.send(buildReport(record("3".repeat(32)), options))).toEqual({ sent: true, status: 200 });
+    now += 30_001;
+    expect(await reporter.sendFeedback(feedback("4".repeat(32)))).toEqual({ sent: true, status: 200 });
+    // and the reverse: an error limit never stops feedback
+    answer = { status: 200, headers: { "x-sentry-rate-limits": "30:error;default:key" } };
+    await reporter.sendFeedback(feedback("5".repeat(32)));
+    answer = { status: 200 };
+    expect(await reporter.send(buildReport(record("6".repeat(32)), options))).toEqual({ sent: false, reason: "rate" });
+    expect(await reporter.sendFeedback(feedback("8".repeat(32)))).toEqual({ sent: true, status: 200 });
+  });
+
+  it("reads the categories and fractions Sentry sends", () => {
+    const now = 1_000_000;
+    const h = (v: Record<string, string>) => ({ get: (n: string) => v[n.toLowerCase()] ?? null });
+    expect(rateLimits(200, h({ "x-sentry-rate-limits": "2.5::organization" }), now)).toEqual({ event: now + 2_500, feedback: now + 2_500 });
+    expect(rateLimits(200, h({ "x-sentry-rate-limits": "10:feedback:key, 40:error:key" }), now)).toEqual({ event: now + 40_000, feedback: now + 10_000 });
+    expect(rateLimits(429, h({ "retry-after": "15" }), now)).toEqual({ event: now + 15_000, feedback: now + 15_000 });
+    expect(rateLimits(429, h({}), now)).toEqual({ event: now + 60_000, feedback: now + 60_000 });
+    expect(rateLimits(503, h({}), now)).toEqual({ event: null, feedback: null });
   });
 });
 

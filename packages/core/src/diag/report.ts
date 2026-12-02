@@ -43,7 +43,7 @@ export interface ReportEvent {
   debug_meta?: { images: { type: "sourcemap"; code_file: string; debug_id: string }[] };
 }
 
-const OS_NAME = { darwin: "macOS", win32: "Windows", linux: "Linux", web: "Web", other: "Other" } as const;
+export const OS_NAME = { darwin: "macOS", win32: "Windows", linux: "Linux", web: "Web", other: "Other" } as const;
 const LEVEL = { info: "info", warn: "warning", error: "error", fatal: "fatal" } as const;
 
 export function buildReport(r: ErrorRecord, o: ReportOptions): ReportEvent {

@@ -46,6 +46,9 @@ export const CODES = {
   "export.failed": c("errno", "errorClass"),
   "report.sent": c("count"),
   "report.dropped": c("reason", "count"),
+  // plan 332: the user's feedback from About (never its words)
+  "feedback.sent": c(),
+  "feedback.dropped": c("reason"),
 
   // main: quitting (drafts, then the backend) and updates
   "shutdown.done": c("outcome", "durationMs", "trigger"),
