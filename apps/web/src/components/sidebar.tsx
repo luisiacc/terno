@@ -33,7 +33,7 @@ import { SignInMarker, SignInNotice } from "./sign-in-notice";
 import { UpdatePill } from "./update-pill";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
-import { SpaceSwitcher } from "./space-switcher";
+import { SpaceSquares } from "./space-squares";
 import { activeSpace, spaceAccounts, useSpaceBadges, windowAccountList } from "~/lib/spaces";
 import { AddFolderButton, FolderMenu, FolderNameRow } from "./folder-rows";
 import { createFolder, renameFolder, siblingsAt, siblingsOf, startCreate, stopEditing, useFolderEdit, type FolderTarget } from "~/lib/folders";
@@ -1506,8 +1506,6 @@ export function Sidebar() {
   }, [soloId]);
   const all = (
     <>
-      {/* plan 326: the window's space, while spaces are on */}
-      <SpaceSwitcher />
       {todayShown && (
         <NavItem
           testId="nav-today"
@@ -1688,7 +1686,10 @@ export function Sidebar() {
     // chrome, as Mail's: nothing here is text to select, and Chromium keeps a selection through clicks on buttons and
     // unselectable panes (nearly every press in the app), so one started here would stay until a click in mail text
     <aside id="app-sidebar" data-testid="sidebar" className="flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none">
-      <div className="drag-region h-(--pane-bar) shrink-0" />
+      {/* plan 326: the spaces as squares, on the title bar's line beside the window's controls (room kept for them) */}
+      <div className="drag-region flex h-(--pane-bar) shrink-0 items-center justify-end pr-(--sidebar-pad) pl-21">
+        <SpaceSquares />
+      </div>
       {/* plan 169: where a moved category or account now is, for a screen reader */}
       <div role="status" aria-live="polite" aria-atomic className="sr-only" data-testid="sidebar-reorder-live" />
       {variant(design.variants.compose, { "list-header": null, "sidebar-outline": <ComposeOutline />, "sidebar-pill": <ComposePill />, "sidebar-row": <ComposeRow /> })}

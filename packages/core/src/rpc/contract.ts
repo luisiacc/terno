@@ -1293,11 +1293,12 @@ export const contract = {
       edit: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("create"), name: z.string().max(SPACE_NAME_MAX * 4), accounts: spaceAccounts }),
         z.object({ kind: z.literal("rename"), id: spaceId, name: z.string().max(SPACE_NAME_MAX * 4) }),
+        z.object({ kind: z.literal("mark"), id: spaceId, mark: z.string().max(64) }),
         z.object({ kind: z.literal("accounts"), id: spaceId, accounts: spaceAccounts }),
         z.object({ kind: z.literal("account"), id: spaceId, accountId: id, on: z.boolean() }),
         z.object({ kind: z.literal("move"), id: spaceId, to: z.number().int().min(0).max(SPACES_MAX) }),
         z.object({ kind: z.literal("delete"), id: spaceId }),
-        z.object({ kind: z.literal("restore"), space: z.object({ id: spaceId, name: z.string().min(1).max(SPACE_NAME_MAX), accounts: spaceAccounts }), index: z.number().int().min(0).max(SPACES_MAX) }),
+        z.object({ kind: z.literal("restore"), space: z.object({ id: spaceId, name: z.string().min(1).max(SPACE_NAME_MAX), accounts: spaceAccounts, mark: z.string().max(64).optional() }), index: z.number().int().min(0).max(SPACES_MAX) }),
       ]),
     }),
   ),

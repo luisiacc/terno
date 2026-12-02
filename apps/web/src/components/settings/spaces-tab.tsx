@@ -2,7 +2,7 @@
  * Plan 326: Settings → Spaces. Use spaces (off by default), and while on: each space (its name, its accounts, its place in
  * the order, delete with an Undo) and a new one. Every change is one edit by id on the backend (lib/spaces).
  */
-import { SPACES_MAX, type Account, type CategoryColor, type Space } from "@terno/core";
+import { SPACES_MAX, spaceMark, type Account, type CategoryColor, type Space } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -11,7 +11,7 @@ import { Checkbox } from "@terno/ui/components/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { Input } from "@terno/ui/components/input";
 import { Switch } from "@terno/ui/components/switch";
-import { ChevronDown, ChevronUp, Layers, Plus, Trash2 } from "@terno/ui/icons";
+import { ChevronDown, ChevronUp, Plus, Trash2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useId, useRef, useState } from "react";
 import { announce } from "~/lib/announce";
@@ -77,7 +77,7 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
   return (
     <Collapsible data-testid={`space-item-${space.id}`} data-setting-scope={`space:${space.id}`}>
       <CollapsibleTrigger data-testid="space-toggle" data-setting-open className="-ml-2 w-full min-w-0 rounded-md py-2.5 pl-2">
-        <Layers className="size-4 shrink-0 text-muted-foreground" />
+        <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-2xs font-semibold text-muted-foreground">{spaceMark(space)}</span>
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate text-sm font-medium" data-testid="space-name">{name}</span>
           <span className="block truncate text-xs text-muted-foreground" data-testid="space-members">{membersLine(space, accounts)}</span>
@@ -96,6 +96,19 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
                 value={name}
                 validate={(v) => (v.trim() ? null : t("space.errors.nameEmpty"))}
                 onCommit={async (v) => void (await editSpace({ kind: "rename", id: space.id, name: v }, { inline: true }))}
+              />
+            )}
+          </SettingsRow>
+          <SettingsRow find={false} labelFor label={t("settings.spaces.mark")} hint={t("settings.spaces.mark.hint")}>
+            {(a) => (
+              <CommitInput
+                a11y={a}
+                className="w-16 text-center"
+                maxLength={16}
+                data-testid="space-mark"
+                placeholder={spaceMark({ name })}
+                value={space.mark ?? ""}
+                onCommit={async (v) => void (await editSpace({ kind: "mark", id: space.id, mark: v }, { inline: true }))}
               />
             )}
           </SettingsRow>
@@ -134,29 +147,36 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
 /** A new space: its name and its accounts, made in one go (the first one starts open). */
 function NewSpace({ accounts, first }: { accounts: readonly Account[]; first: boolean }) {
   const [open, setOpen] = useState(first);
-  const [name, setName] = useState("");
-  const [chosen, setChosen] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const nameId = useId();
   if (!open) {
     return (
       <div className="py-1.5">
-        <Button variant="ghost" size="sm" className="-mx-2" data-testid="space-new" {...findAttrs("spaces.list")} onClick={() => { setOpen(true); requestAnimationFrame(() => field.current?.focus()); }}>
+        <Button variant="ghost" size="sm" className="-mx-2" data-testid="space-new" {...findAttrs("spaces.list")} onClick={() => setOpen(true)}>
           <Plus /> {t("settings.spaces.new")}
         </Button>
       </div>
     );
   }
+  return <NewSpaceForm accounts={accounts} autoFocus={!first} onDone={() => setOpen(false)} onCancel={first ? undefined : () => setOpen(false)} />;
+}
+
+/**
+ * Plan 326: a new space's name and accounts, made in one go: Settings' and the sidebar's + (`onDone` with the space made).
+ */
+export function NewSpaceForm({ accounts, autoFocus, onDone, onCancel }: { accounts: readonly Account[]; autoFocus?: boolean; onDone: (space: Space) => void; onCancel?: () => void }) {
+  const [name, setName] = useState("");
+  const [chosen, setChosen] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const nameId = useId();
   const create = async () => {
     if (busy) return;
     setBusy(true);
     const r = await editSpace({ kind: "create", name, accounts: chosen });
     setBusy(false);
-    if (!r) return field.current?.focus();
+    if (!r?.space) return field.current?.focus();
     setName("");
     setChosen([]);
-    setOpen(false);
+    onDone(r.space);
   };
   return (
     <form
@@ -168,7 +188,7 @@ function NewSpace({ accounts, first }: { accounts: readonly Account[]; first: bo
       }}
     >
       <label htmlFor={nameId} className="text-sm">{t("settings.spaces.new")}</label>
-      <Input ref={field} id={nameId} data-testid="space-new-name" className="mt-1.5 w-56" maxLength={40} placeholder={t("settings.spaces.namePlaceholder")} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      <Input ref={field} id={nameId} autoFocus={autoFocus} data-testid="space-new-name" className="mt-1.5 w-56" maxLength={40} placeholder={t("settings.spaces.namePlaceholder")} value={name} onChange={(e) => setName(e.currentTarget.value)} />
       <AccountChecks
         accounts={accounts}
         chosen={chosen}
@@ -180,8 +200,8 @@ function NewSpace({ accounts, first }: { accounts: readonly Account[]; first: bo
         <Button type="submit" size="sm" data-testid="space-create" disabled={busy || !name.trim()}>
           {t("settings.spaces.create")}
         </Button>
-        {!first && (
-          <Button type="button" variant="ghost" size="sm" data-testid="space-new-cancel" onClick={() => setOpen(false)}>
+        {onCancel && (
+          <Button type="button" variant="ghost" size="sm" data-testid="space-new-cancel" onClick={onCancel}>
             {t("common.cancel")}
           </Button>
         )}

@@ -8,6 +8,9 @@ import { sqlDb, type DevServer } from "../../backend-dev/src/server";
 import { axeBothModes, expect, focusList, rows, scenario, search, test } from "./fixtures";
 
 type Hooks = { __terno: { getApp(): { spaceId: string | null; counts: { inboxUnread: number }; wholeCounts: { inboxUnread: number } }; openFromNotice(id: number | null, accountId?: number): void } };
+/** the square that's where the window is */
+const pressed = (page: Page) => page.getByTestId("space-squares").locator("[aria-pressed=true]");
+const squareNames = (page: Page) => page.getByTestId("space-squares").locator("[data-space-square]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
 const app = (page: Page) => page.evaluate(() => (window as unknown as Hooks).__terno.getApp());
 const accountIds = (page: Page) => page.locator('[data-testid^="nav-account-"]').evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-testid")!.slice("nav-account-".length))));
 const rowIds = (page: Page) => rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))));
@@ -30,7 +33,7 @@ test.describe("spaces", () => {
     const [a, b, c] = all as [number, number, number];
 
     await scenario("off by default: no switcher, Settings says so", async () => {
-      await expect(page.getByTestId("space-switcher")).toHaveCount(0);
+      await expect(page.getByTestId("space-squares")).toHaveCount(0);
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-spaces").click();
       await expect(page.getByTestId("spaces-use")).not.toBeChecked();
@@ -45,13 +48,13 @@ test.describe("spaces", () => {
       await makeSpace(page, "Home", [c]);
       await axeBothModes(page, "[data-testid=settings-dialog]");
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("All accounts");
+      await expect(pressed(page)).toHaveAccessibleName("All accounts");
     });
 
     await scenario("⌃1: the space's sidebar, list and counts; its search finds none of another account's mail", async () => {
       await focusList(page);
       await page.keyboard.press("Control+1");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await expect(pressed(page)).toHaveAccessibleName("Work");
       await expect.poll(async () => (await accountIds(page)).sort()).toEqual([a, b].sort());
       await expect.poll(async () => new Set(accountsOf(server, await rowIds(page))).has(c)).toBe(false);
       await expect.poll(async () => (await app(page)).counts.inboxUnread).toBe(unreadIn(server, a) + unreadIn(server, b));
@@ -63,48 +66,88 @@ test.describe("spaces", () => {
       await axeBothModes(page, "#app-sidebar");
       // widened: every account, the query kept
       await page.getByTestId("solo-search-all").click();
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("All accounts");
+      await expect(pressed(page)).toHaveAccessibleName("All accounts");
       await expect.poll(async () => accountsOf(server, await rowIds(page))).toContain(c);
       await page.keyboard.press("Escape");
       await focusList(page);
       await page.keyboard.press("Control+1");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await expect(pressed(page)).toHaveAccessibleName("Work");
     });
 
-    await scenario("the switcher's menu and ⌃0: every account again; ⌃2 the second space", async () => {
-      await page.getByTestId("space-switcher").click();
-      await expect(page.getByTestId("space-switcher-menu")).toBeVisible();
-      await page.getByTestId("space-switch-all").click();
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("All accounts");
+    await scenario("the squares and ⌃0: every account again; ⌃2 the second space; each square shows its mark", async () => {
+      await expect(page.getByTestId("space-squares").locator("[data-space-square]")).toHaveText(["W", "H"]);
+      await page.getByTestId("space-square-all").click();
+      await expect(pressed(page)).toHaveAccessibleName("All accounts");
       await expect.poll(async () => (await accountIds(page)).length).toBe(all.length);
       await focusList(page);
       await page.keyboard.press("Control+2");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Home");
+      await expect(pressed(page)).toHaveAccessibleName("Home");
       await expect.poll(() => accountIds(page)).toEqual([c]);
       await page.keyboard.press("Control+0");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("All accounts");
+      await expect(pressed(page)).toHaveAccessibleName("All accounts");
+    });
+
+    await scenario("reordered by ⌥→ and by dragging; the ⌃ keys follow; a mark set in Settings shows", async () => {
+      await page.locator("[data-space-square]").first().focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      await expect.poll(() => squareNames(page)).toEqual(["Home", "Work"]);
+      await expect(page.locator("[data-space-square]").last()).toBeFocused();
+      await page.keyboard.press("Control+1");
+      await expect(pressed(page)).toHaveAccessibleName("Home");
+      // dragged back to the front
+      const work = page.locator("[data-space-square]").last();
+      const box = (await work.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 - 14, box.y + box.height / 2, { steps: 3 });
+      await page.mouse.move(box.x + box.width / 2 - 30, box.y + box.height / 2, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(() => squareNames(page)).toEqual(["Work", "Home"]);
+      // the drag went nowhere: still Home
+      await expect(pressed(page)).toHaveAccessibleName("Home");
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-spaces").click();
+      await page.locator("[data-testid=space-toggle]").first().click();
+      await page.getByTestId("space-mark").fill("💼");
+      await page.getByTestId("space-mark").press("Tab");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-space-square]").first()).toHaveText("💼");
+    });
+
+    await scenario("the + makes a space on the spot and goes there", async () => {
+      await page.getByTestId("space-square-new").click();
+      await expect(page.getByTestId("space-new-popover")).toBeVisible();
+      await expect(page.getByTestId("space-new-name")).toBeFocused();
+      await page.getByTestId("space-new-name").fill("Side");
+      await page.getByTestId(`space-new-account-${b}`).click();
+      await page.getByTestId("space-create").click();
+      await expect(page.getByTestId("space-new-popover")).toHaveCount(0);
+      await expect(pressed(page)).toHaveAccessibleName("Side");
+      await expect.poll(() => accountIds(page)).toEqual([b]);
+      await axeBothModes(page, "#app-sidebar");
+      await page.keyboard.press("Control+0");
     });
 
     await scenario("remembered after a reload", async () => {
       await focusList(page);
       await page.keyboard.press("Control+1");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await expect(pressed(page)).toHaveAccessibleName("Work");
       await page.reload();
       await page.locator("[data-ready]").waitFor();
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await expect(pressed(page)).toHaveAccessibleName("Work");
     });
 
     await scenario("a notice of mail outside the space opens it in the space that holds it", async () => {
       const thread = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM threads WHERE account_id = ? AND in_inbox = 1 ORDER BY last_date DESC LIMIT 1", c)!.id;
       await page.evaluate(([id, account]) => (window as unknown as Hooks).__terno.openFromNotice(id!, account), [thread, c]);
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Home");
+      await expect(pressed(page)).toHaveAccessibleName("Home");
       await expect.poll(async () => (await app(page)).spaceId).not.toBeNull();
       // Codex code review #8: a reminder's notice names no account: its conversation's is read, and it opens there too
       await focusList(page);
       await page.keyboard.press("Control+1");
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await expect(pressed(page)).toHaveAccessibleName("Work");
       await page.evaluate((id) => (window as unknown as Hooks).__terno.openFromNotice(id), thread);
-      await expect(page.getByTestId("space-switcher-name")).toHaveText("Home");
+      await expect(pressed(page)).toHaveAccessibleName("Home");
     });
 
     await scenario("turned off: every account, no switcher, the spaces kept", async () => {
@@ -112,9 +155,9 @@ test.describe("spaces", () => {
       await page.getByTestId("tab-spaces").click();
       await page.getByTestId("spaces-use").click();
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("space-switcher")).toHaveCount(0);
+      await expect(page.getByTestId("space-squares")).toHaveCount(0);
       await expect.poll(async () => (await accountIds(page)).length).toBe(all.length);
-      expect((await server.backend.store.settings.get<{ spaces?: unknown[] }>("app", {})).spaces).toHaveLength(2);
+      expect((await server.backend.store.settings.get<{ spaces?: unknown[] }>("app", {})).spaces).toHaveLength(3);
     });
   });
 });

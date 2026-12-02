@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountScope, editSpaces, inAccountScope, sameSpaceName, scopeParams, SPACES_MAX, spacesOffered, withoutAccount, type Space } from "./spaces";
+import { accountScope, cleanMark, editSpaces, spaceMark, inAccountScope, sameSpaceName, scopeParams, SPACES_MAX, spacesOffered, withoutAccount, type Space } from "./spaces";
 
 describe("accountScope (plan 326)", () => {
   it("is every account with neither, one with accountId alone", () => {
@@ -92,5 +92,33 @@ describe("editSpaces (plan 326)", () => {
     expect(withoutAccount(list, 9)).toBeNull();
     expect(withoutAccount(list, 2)).toEqual([{ id: "a", name: "Work", accounts: [1] }, list[1]]);
     expect(spacesOffered(list, [{ id: 1 }])).toEqual([list[0]]);
+  });
+});
+
+describe("a space's mark (plan 326)", () => {
+  it("is its own, else its name's first letter; at most two characters, an emoji whole", () => {
+    expect(spaceMark({ name: " work" })).toBe("W");
+    expect(spaceMark({ name: "Ünas", mark: undefined })).toBe("Ü");
+    expect(spaceMark({ name: "Work", mark: "💼" })).toBe("💼");
+    expect(cleanMark("  ")).toBeUndefined();
+    expect(cleanMark("ABC")).toBe("AB");
+    expect(cleanMark("👩‍💻x")).toBe("👩‍💻x");
+  });
+
+  it("is set, cleared and kept by a restore", () => {
+    const live = new Set([1]);
+    const made = editSpaces([], { kind: "create", name: "Work", accounts: [1] }, live, () => "w");
+    if ("error" in made) throw new Error(made.error);
+    const marked = editSpaces(made.spaces, { kind: "mark", id: "w", mark: " 💼 " }, live, () => "x");
+    if ("error" in marked) throw new Error(marked.error);
+    expect(marked.space).toMatchObject({ mark: "💼" });
+    const cleared = editSpaces(marked.spaces, { kind: "mark", id: "w", mark: "" }, live, () => "x");
+    if ("error" in cleared) throw new Error(cleared.error);
+    expect(cleared.space).not.toHaveProperty("mark");
+    const gone = editSpaces(marked.spaces, { kind: "delete", id: "w" }, live, () => "x");
+    if ("error" in gone) throw new Error(gone.error);
+    const back = editSpaces(gone.spaces, { kind: "restore", space: gone.space!, index: 0 }, live, () => "x");
+    if ("error" in back) throw new Error(back.error);
+    expect(back.space).toMatchObject({ mark: "💼" });
   });
 });

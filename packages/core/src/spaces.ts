@@ -54,6 +54,27 @@ export interface Space {
   id: string;
   name: string;
   accounts: number[];
+  /** what its square in the sidebar shows (one or two characters, an emoji too); absent: its name's first letter */
+  mark?: string;
+}
+
+/** Plan 326: a mark is at most this many characters as a reader counts them (an emoji with its joiners is one). */
+export const SPACE_MARK_MAX = 2;
+
+const graphemes = (text: string): string[] => {
+  const Segmenter = (Intl as { Segmenter?: new (l?: string, o?: { granularity: "grapheme" }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  return Segmenter ? [...new Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map((g) => g.segment) : Array.from(text);
+};
+
+/** A mark as kept: trimmed, at most SPACE_MARK_MAX characters; empty is none (the name's letter). */
+export function cleanMark(mark: string): string | undefined {
+  const kept = graphemes(mark.trim()).slice(0, SPACE_MARK_MAX).join("");
+  return kept || undefined;
+}
+
+/** What a space's square shows: its own mark, else its name's first letter, upper case. */
+export function spaceMark(space: Pick<Space, "name" | "mark">): string {
+  return space.mark || (graphemes(space.name.trim())[0] ?? "").toLocaleUpperCase();
 }
 
 /** One per shortcut (⌃1–⌃9). */
@@ -67,6 +88,8 @@ export const sameSpaceName = (a: string, b: string): boolean => a.trim().toLocal
 export type SpaceEdit =
   | { kind: "create"; name: string; accounts: readonly number[] }
   | { kind: "rename"; id: string; name: string }
+  /** its square's mark; empty: back to its name's letter */
+  | { kind: "mark"; id: string; mark: string }
   | { kind: "accounts"; id: string; accounts: readonly number[] }
   /** the account menu's check: one account in or out, whatever else changed meanwhile */
   | { kind: "account"; id: string; accountId: number; on: boolean }
@@ -105,6 +128,11 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
       if (name === "nameEmpty" || name === "nameTaken") return { error: name };
       return replace({ ...list[at]!, name });
     }
+    case "mark": {
+      const { mark: _was, ...rest } = list[at]!;
+      const mark = cleanMark(edit.mark);
+      return replace(mark ? { ...rest, mark } : rest);
+    }
     case "accounts":
       return replace({ ...list[at]!, accounts: members(edit.accounts) });
     case "account": {
@@ -126,7 +154,8 @@ export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: Readon
       // its name taken meanwhile: the restored one keeps it with a number, never two spaces of one name
       let name = edit.space.name;
       for (let n = 2; list.some((s) => sameSpaceName(s.name, name)); n++) name = `${edit.space.name.slice(0, SPACE_NAME_MAX - 3)} ${n}`;
-      const space = { id: edit.space.id, name, accounts: members(edit.space.accounts) };
+      const mark = edit.space.mark === undefined ? undefined : cleanMark(edit.space.mark);
+      const space: Space = { id: edit.space.id, name, accounts: members(edit.space.accounts), ...(mark && { mark }) };
       const spaces = [...list];
       spaces.splice(Math.max(0, Math.min(list.length, edit.index)), 0, space);
       return { spaces, space, index: spaces.indexOf(space) };

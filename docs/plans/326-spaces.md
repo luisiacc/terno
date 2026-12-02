@@ -163,6 +163,12 @@ What changed from the design above while building it:
 - **⌃1–⌃9, ⌃0** are Control-digit chords; off the Mac a browser keeps them.
 - **The sidebar's due reminders and late follow-ups** in a space are read for its accounts (their snapshots carry thread ids only), only while a space is active and when either list changes.
 
+### The squares (the owner, 2026-12-02)
+
+> "i'd liked it better if instead of that row there, we'd have little squares in here with a + square to add more quickly, it would also allow reorderin, by defaults it just showsthe first later of that space name(can be changed in settings)"
+
+The switcher row is gone. The spaces are squares on the sidebar's title bar line, right of the window's controls (`components/space-squares.tsx`): every account first (the layers), then each space by its mark, then a +. A square is pressed to go there (its name and ⌃ key in its tooltip); dragged sideways, or moved with ⌥← ⌥→, it takes another place (the ⌃ keys follow; the new place is said); right-clicked, Edit spaces… and Delete. The + opens a popover with Settings' own new-space form (`NewSpaceForm`), and the window goes to the space made. A space's `mark` (one or two characters as a reader counts them, an emoji too; `cleanMark`, `spaceMark`) is set in Settings → Spaces; empty, its name's first letter. The squares are a small drag of their own (a short horizontal row, ids that are strings), not plan 169's vertical sortable.
+
 ## Codex code review
 
 ### Round 1
