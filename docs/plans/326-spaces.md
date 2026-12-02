@@ -1,6 +1,6 @@
 # Plan 326: spaces
 
-- **Status:** plan (waiting for the owner's go: it changes the account scope in both stores, §2.4).
+- **Status:** built on `t3/spaces` (the owner's go, 2026-12-01: "implement this in a worktree fully until it's working, using spaces is off by default, it'd be enabled in settings").
 - **Builds on:** plan 108 (focus on one account), plan 238 (an account out of the all-accounts Inbox), plan 211 (per-account What matters switch), plan 287 (People's `accounts` filter), plan 207 (the first screen's one number).
 - **Request (verbatim):** "some people don't want inbox mixed of work and personal, for that we could build a 'spaces' feature, kind of like Arc browser has, but we do ti for email accounts, each one gets their own reminders and 'what matters' sections, shouldn't be a big lift, waht do you think"
 - **Decisions (owner, 2026-12-01):**
@@ -8,6 +8,7 @@
   2. A space holds **one or more accounts**.
   3. **Every space notifies**: mail in a space you aren't in still notifies.
   4. **The digest is built as it is** (one a day) and **filtered** to the space while one is active.
+  5. **Off by default**, turned on in Settings (its own section, Settings → Spaces).
 
 ## 1. What exists
 
@@ -147,3 +148,47 @@ Twelve points. The plan is right in shape but under-scoped: scope is built in mo
 2. Spaces in settings (backend path, import), client `switchSpace`, the switcher, ⌃1–⌃9, Settings → Spaces, sidebar, palette, compose, Review, Put away.
 3. What matters, history, digest and People scoped.
 4. Notices and mail links routing; UI rating.
+
+
+## As built
+
+What changed from the design above while building it:
+
+- **Counts.** Rather than every push carrying per-account breakdowns (work for every window, spaces on or not), `threads.counts` and `counts.get` take `accounts`: a window in a space asks for its own counts when the backend says counts moved (`lib/spaces` `windowCounts`), What matters' number from its own scoped projection. The push stays whole, kept as `wholeCounts` for Settings and the web's badge; the Dock's is the backend's, whole.
+- **SQLite** reads a space as each account's own page (the per-account indexes it already has) merged in `@terno/store` (`mergeAccountPages`, `mergeAccountIds`); **IndexedDB** tests the set in the walk it already makes (its per-account reads walk the same order). Folders and Gmail tabs stay single-account.
+- **Spaces in the window** are their own slot (`AppState.spaces`), written only from the backend's revisioned snapshots (`spaces` events, `spaces.list` on a reconnect), never from a settings reply.
+- **Switching** is `switchSpace` (lib/spaces); the app state's `keepSpaceValid` ends a space only when a write names an account outside it. A place left in a space keeps its conversation only while the space's accounts are as they were.
+- **Settings → Spaces** is a section of its own beside Accounts (searchable), with Use spaces, each space (name, accounts, order with an announced position, Delete with an Undo) and a new one.
+- **Import** leaves spaces out, as it does folder favorites: their account ids are another mailbox's.
+- **⌃1–⌃9, ⌃0** are Control-digit chords; off the Mac a browser keeps them.
+- **The sidebar's due reminders and late follow-ups** in a space are read for its accounts (their snapshots carry thread ids only), only while a space is active and when either list changes.
+
+## Codex code review
+
+### Round 1
+
+Twelve findings. Fixed, each with a test that fails without the fix:
+
+2. A search from an account's place in a space (its Inbox or a folder) looked everywhere; the palette's mail too. Both are the space's (`spaces.test.ts`).
+3. Bring back (Put away's rule) brought back every account's mail; from a space only its own (`put-away.test.ts`).
+6. A settings reply captured before a membership change could put the old list back; a reconnect missed changes. The spaces are their own revisioned slot; a reconnect reads `spaces.list` (`spaces.test.ts`).
+7. A space whose accounts changed since it was left reopened the conversation it held, perhaps another account's (`spaces.test.ts`).
+8. A notice naming no account (a reminder's) went to every account; its conversation's account is read first (`spaces.spec.ts`).
+9. The sidebar's Archive, Spam, due and late numbers counted every account; a count read still on its way could overwrite a newer push (`spaces.test.ts`, the badges in `lib/spaces`).
+
+Left, and why:
+
+1. Done, Later, Remove on a What matters item also act on its linked twin in another account: the twin is the same thing (one invitation to both addresses), and finishing it once is right in every space.
+4. The digest page's picks are kept per day, kind and space in one slot: going to another space's digest starts its picks again. A rare, harmless loss; the digest re-reads on a space change.
+5. Rule previews and applying a rule to existing mail stay every account's: rules are shared (decision 1).
+10. A filter over a small space beside a huge account walks the filter's index as a single account's filter already does (plan 12's design, held by its per-account perf gates); the space gates hold at 50k.
+11. Import leaves spaces out (above).
+12. A Changed line deduplicated across linked copies in two accounts can hide the space's older one: rare, and the item itself shows in the open part.
+3 (second half). Put away's "seen" mark is one moment for every space: dismissing the line in one space can count another's older placements as seen. Rare; noted.
+
+## Tests run
+
+- Unit and conformance: `core/spaces`, the store conformance in both engines (spaces, Put away, To sort), backend `scope`, `pins`, `followups`, `spaces`, `today` (space rows, numbers, digest), `today-history` (space grouping), `put-away`; web `lib/spaces`, `state/*`, settings, People. `today-schedule.test.ts` (2) and `categorize.test.ts` (4) fail on main the same way.
+- e2e: `spaces.spec.ts`, and with spaces off account-focus, account-menu, notifications, palette, People, Put away, review rows, search everywhere, settings (all four), today, What matters' feed. `palette.spec.ts` (2) and `what-matters-feed.spec.ts` (1) fail on main the same way.
+- Perf: the space gates in `perf.perf.test.ts` (SQLite: about 1 ms a page, counts 1.1 ms) and `idb.perf.test.ts` (worst page 6.7 ms, counts 4.6 ms).
+- Screenshots: the switcher and its menu, Settings → Spaces, the account menu's Add to space, light and dark.
