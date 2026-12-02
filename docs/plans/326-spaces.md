@@ -186,9 +186,23 @@ Left, and why:
 12. A Changed line deduplicated across linked copies in two accounts can hide the space's older one: rare, and the item itself shows in the open part.
 3 (second half). Put away's "seen" mark is one moment for every space: dismissing the line in one space can count another's older placements as seen. Rare; noted.
 
+### Round 2 (the fixes)
+
+Six findings. Fixed, each with a test where a unit can catch it:
+
+1. The active space losing an account kept a conversation open that may be that account's: it closes in the same write as the new list (`spaces.test.ts`).
+2. A change announced while a window was starting was missed: the window reads `spaces.list` as it installs (`spaces.test.ts`).
+4. A notice still reading its conversation's account could override a newer mail link or email link: those supersede it.
+5. The space's due number stayed after mail moved elsewhere (another client's Trash): it's read again when the space's counts come.
+6. Put away's "Bring back all N" said the rule's whole count in a space where only the space's mail comes back: the box reads the space's count.
+
+Left: 3, a backend restarted after the clock moved back starts below a window's last revision, so that window ignores spaces changes until the revisions catch up (rare; a reload fixes it). The review stopped here (bounded rounds).
+
 ## Tests run
 
 - Unit and conformance: `core/spaces`, the store conformance in both engines (spaces, Put away, To sort), backend `scope`, `pins`, `followups`, `spaces`, `today` (space rows, numbers, digest), `today-history` (space grouping), `put-away`; web `lib/spaces`, `state/*`, settings, People. `today-schedule.test.ts` (2) and `categorize.test.ts` (4) fail on main the same way.
 - e2e: `spaces.spec.ts`, and with spaces off account-focus, account-menu, notifications, palette, People, Put away, review rows, search everywhere, settings (all four), today, What matters' feed. `palette.spec.ts` (2) and `what-matters-feed.spec.ts` (1) fail on main the same way.
 - Perf: the space gates in `perf.perf.test.ts` (SQLite: about 1 ms a page, counts 1.1 ms) and `idb.perf.test.ts` (worst page 6.7 ms, counts 4.6 ms).
 - Screenshots: the switcher and its menu, Settings → Spaces, the account menu's Add to space, light and dark.
+- `pnpm test:all` (machine load 11 at the time): lint, build, typecheck, web, db-wasm and ui-perf pass. What it found that was this branch's was fixed: the connection's recovery importing UI through `lib/spaces` (reconnect tests), an IndexedDB read touching lazy fields (the expired-Waiting gate), the switcher's focus reveal (source scan), and the Settings baselines (the new section; nothing else moved). Every perf gate it failed passes alone (the space's and What matters' included). The rest fail on main the same way: `dated`, `hand-to` (passes alone), `promise-answers`, `actions`, `categorize`, `today-schedule`, `design-axe`'s Today, `palette`. Smoke and startup need a release build's Google client (`.env`), which this worktree doesn't have: not run.
+- UI rating (plan 158): not run. With spaces off (the default) no rated screen changes; the switcher and Settings → Spaces are new surfaces still to rate.

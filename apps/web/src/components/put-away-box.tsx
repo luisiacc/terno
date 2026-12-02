@@ -2,11 +2,13 @@ import type { PutAwayDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { dayDate } from "~/lib/format";
 import { richT } from "~/lib/i18n";
 import { backToInbox, bringBackRule, categoryName, keepFocusThrough, editRule, folderName, keepSenderOut, notCategory, senderOf, stillPutAway, stopRule, whyOf, type PlacementNames } from "~/lib/put-away";
-import { useApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
+import { spaceKey, windowAccounts } from "~/state/space-scope";
+import { client } from "~/rpc/connection";
 
 const strong = (s: ReactNode) => <strong className="font-medium text-foreground">{s}</strong>;
 
@@ -18,6 +20,28 @@ function useNames(): PlacementNames {
 }
 
 /**
+ * What Bring back would bring back: the rule's count, or plan 326 in a space its own (Bring back takes only the space's
+ * mail): read for it while the box offers it there.
+ */
+function useHolding(threadId: number, placed: PutAwayDetail | null | undefined): number {
+  const whole = placed?.ruleHolding ?? 0;
+  const space = useApp(spaceKey);
+  const [scoped, setScoped] = useState<{ key: string; n: number } | null>(null);
+  const key = `${threadId}@${placed?.at}|${space}|${whole}`;
+  useEffect(() => {
+    if (!space || whole < 2 || !placed) return;
+    let alive = true;
+    const accounts = windowAccounts(getApp());
+    void client.call("putAway.byRule", { threadId, at: placed.at, ...(accounts && { accounts: [...accounts] }) }).then((r) => alive && setScoped({ key, n: r.items.length }), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [key, space, whole, placed, threadId]);
+  if (!space) return whole;
+  return scoped?.key === key ? scoped.n : 0;
+}
+
+/**
  * Plan 282: why this conversation is out of the Inbox, and its one-step fixes, in a hairline box under the subject (the
  * owner's box B): who did it, what, and why, from the user's own past actions. Shown while it's put away (7 days); each
  * fix acts on the placement shown here (its `at`), never on one that replaced it. Back to Inbox leads every box.
@@ -25,6 +49,7 @@ function useNames(): PlacementNames {
 export function PutAwayBox({ threadId, placed }: { threadId: number; placed: PutAwayDetail | null | undefined }) {
   const names = useNames();
   const box = useRef<HTMLElement>(null);
+  const holding = useHolding(threadId, placed);
   if (!placed || !stillPutAway(placed.at)) return null;
   const d = placed.detail;
   const at = placed.at;
@@ -50,7 +75,7 @@ export function PutAwayBox({ threadId, placed }: { threadId: number; placed: Put
     sentence = !placed.ruleLive ? richT("putAway.box.changed", { name: d.name, b: strong }) : d.auto ? richT(`putAway.box.auto.${d.action}`, values) : richT(`putAway.box.rule.${d.action}`, values);
     if (placed.ruleLive && !placed.ruleEnabled) notes.push(t("putAway.box.ruleOff"));
     // Stop's second step (the owner): what the rule still keeps away, when that's more than this one
-    if ((placed.ruleHolding ?? 0) > 1) actions.push({ label: t("putAway.action.bringBack", { count: placed.ruleHolding! }), testId: "put-away-bring-back", run: () => bringBackRule(threadId, at) });
+    if (holding > 1) actions.push({ label: t("putAway.action.bringBack", { count: holding }), testId: "put-away-bring-back", run: () => bringBackRule(threadId, at) });
     // Terno's own rule can be stopped while it's on; the user's own is theirs to edit
     if (placed.ruleLive && d.auto && placed.ruleEnabled) actions.push({ label: t("putAway.action.stop"), testId: "put-away-stop", run: () => stopRule(threadId, at, d.name) });
     else if (placed.ruleLive && !d.auto) actions.push({ label: t("putAway.action.edit"), testId: "put-away-edit", run: () => editRule(threadId, d.filterId) });

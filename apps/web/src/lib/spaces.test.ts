@@ -19,6 +19,7 @@ vi.mock("~/rpc/connection", () => ({
       return answer ? Promise.resolve(answer(params)) : new Promise(() => {});
     },
     on: () => () => {},
+    onAttach: () => () => {},
   },
 }));
 
@@ -182,4 +183,24 @@ it("Codex code review #9: a push while a space's read was on its way wins; the r
   land({ ...EMPTY_COUNTS, inboxUnread: 2 } as Counts);
   await late;
   expect(getApp().counts.inboxUnread).toBe(11);
+});
+
+it("Codex code review round 2 #1: the active space losing an account closes what's open (it may be that account's)", () => {
+  applySpaces({ spaces: [WORK, HOME], revision: 300 });
+  switchSpace("w");
+  setApp({ selectedId: 55, readerOpen: true });
+  applySpaces({ spaces: [{ ...WORK, accounts: [1] }, HOME], revision: 301 });
+  expect(getApp()).toMatchObject({ spaceId: "w", selectedId: null, readerOpen: false });
+  // gaining one closes nothing
+  setApp({ selectedId: 56 });
+  applySpaces({ spaces: [{ ...WORK, accounts: [1, 2] }, HOME], revision: 302 });
+  expect(getApp().selectedId).toBe(56);
+});
+
+it("Codex code review round 2 #2: installed, it reads the spaces at once (a change announced while the window started isn't missed)", async () => {
+  const { installSpaces } = await import("./spaces");
+  answers["spaces.list"] = () => ({ spaces: [{ ...WORK, name: "Office" }, HOME], revision: 9_999_999_999_999 });
+  const off = installSpaces();
+  await vi.waitFor(() => expect(getApp().spaces[0]!.name).toBe("Office"));
+  off();
 });

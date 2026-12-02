@@ -141,7 +141,10 @@ export function applySpaces(snapshot: SpacesSnapshot): void {
   const ids = spaceAccounts({ ...s, spaces });
   const outside = (id: number | null) => ids !== null && id !== null && !ids.includes(id);
   const moved = outside(s.accountId) || outside(s.soloAccountId);
-  setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}) });
+  // the active space lost an account: what's open may be that account's, so the reader starts again with the new list
+  const before = spaceAccounts(s);
+  const shrank = before !== null && ids !== null && before.some((id) => !ids.includes(id));
+  setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}), ...(shrank ? { selectedId: null, readerOpen: false } : {}) });
   if (moved) navigate({ view: "inbox", accountId: null, categoryId: null });
   else followSpace();
 }
@@ -199,6 +202,8 @@ export function installSpaces(): () => void {
   const offSpaces = client.on("spaces", applySpaces);
   // a window that was away (a reconnect) missed what changed: the backend's list, if it's newer
   const offAttach = client.onAttach(() => void client.call("spaces.list", {}).then(applySpaces, () => {}));
+  // and one now: a change announced while this window was starting (before this listened) isn't missed
+  void client.call("spaces.list", {}).then(applySpaces, () => {});
   const offRemember = rememberSpace();
   const offFollow = useApp.subscribe((s, prev) => {
     // turned off, or the accounts changed under the space: the window follows
@@ -262,6 +267,10 @@ function installBadges(): () => void {
     }),
     useFollowups.subscribe((s, prev) => {
       if (getApp().spaceId !== null && s.late !== prev.late) void readBadges();
+    }),
+    // mail moved (another client's Trash, a sync): the space's counts came again, its due numbers with them
+    useApp.subscribe((s, prev) => {
+      if (s.spaceId !== null && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
     }),
   ];
   if (getApp().spaceId !== null) void readBadges();

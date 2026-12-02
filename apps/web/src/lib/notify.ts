@@ -158,6 +158,8 @@ export function startAttention(): void {
   if (desktop()) {
     // plan 201: or a link to an email; whichever came last wins
     window.ternoDesktop?.onOpen?.((target) => {
+      // plan 326: a notice still reading its conversation's account gives way to anything newer
+      if (target.kind !== "thread") noticeSeq++;
       // plan 313: an email link still waiting (no account yet) gives way to anything newer
       if (target.kind !== "mailto") supersedeMailto();
       if (target.kind === "link") return void openMailLink(target.id);
