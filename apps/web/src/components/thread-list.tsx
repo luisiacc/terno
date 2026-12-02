@@ -429,7 +429,7 @@ function searchScopeName(s: Pick<AppState, "settings" | "spaces" | "spaceId" | "
 }
 
 /**
- * Plan 331: search's last help row hands the question to Ask, only where Ask reads the same mail (a search through
+ * Plan 333: search's last help row hands the question to Ask, only where Ask reads the same mail (a search through
  * everything: Ask reads every account) and only where Ask can answer (plan 147).
  */
 function useAskRow(question: string): { label: string; open: () => void } | undefined {

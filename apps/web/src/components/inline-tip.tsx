@@ -6,7 +6,7 @@ import { admit, dismissTip, markTipShown, onTipRetired, onTipsReset, tipShown, t
 import { useApp } from "~/state/app";
 
 /**
- * Plan 331: a tip that's a line in the page rather than a popover (Apple's TipKit: inline before overlay): it covers
+ * Plan 333: a tip that's a line in the page rather than a popover (Apple's TipKit: inline before overlay): it covers
  * nothing, takes no focus, and stays put until its × or until what holds it goes, so typing never moves what's around it.
  * Once `due`, it opens only when admitted (Tips on, none shown today), and from then on it's been seen. It goes for good
  * when its feature is used, the tips are reset or Tips is turned off. `said`: its words, read once as it opens.

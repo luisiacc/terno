@@ -4,7 +4,7 @@ import { getApp } from "~/state/app";
 import { admit, onTipsReset, tipsOn } from "./tips";
 
 /**
- * Plan 331: the key, after the mouse (Superhuman's way, and JetBrains' Key Promoter): the third time a button or a
+ * Plan 333: the key, after the mouse (Superhuman's way, and JetBrains' Key Promoter): the third time a button or a
  * sidebar row with a key (`data-shortcut`, set by IconButton and NavItem) is clicked, a small hint under it names the key
  * for next time. Once per command, never for a command already run from its key, and under the tips' rules (Settings →
  * Tips, one hint a day). A keyboard activation of the button isn't the slow way, so only pointer clicks count.

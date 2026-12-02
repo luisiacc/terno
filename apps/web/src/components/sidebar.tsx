@@ -84,7 +84,7 @@ function CategoryTip() {
 }
 
 /**
- * Plan 331: the tips a category's moments bring (lib/category-tips counts them): dragging onto it, and its note for the
+ * Plan 333: the tips a category's moments bring (lib/category-tips counts them): dragging onto it, and its note for the
  * AI. Each beside its row, only when the row is already in view.
  */
 function CategoryMomentTips() {
@@ -254,7 +254,7 @@ function NavItem({
       type="button"
       aria-describedby={countHelp?.id ?? (said ? saidId : undefined)}
       data-testid={testId}
-      // plan 331: its key, said after the mouse (lib/shortcut-nudge)
+      // plan 333: its key, said after the mouse (lib/shortcut-nudge)
       data-shortcut={shortcut}
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}

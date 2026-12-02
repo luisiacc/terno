@@ -22,7 +22,7 @@ afterEach(() => {
   setApp({ settings: null });
 });
 
-describe("the category tips' moments (plan 331)", () => {
+describe("the category tips' moments (plan 333)", () => {
   it("offers the drag tip on the third Move to… that changed something, at the category it went to", () => {
     for (let i = 1; i < DRAG_AFTER; i++) countFiled(move(5, []), "picker");
     // nothing moved (it was there already): not a moment

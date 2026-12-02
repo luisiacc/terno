@@ -183,7 +183,7 @@ export function App() {
   );
   // plan 310: and a filing's rows that stay on screen say its category for a moment
   useEffect(() => installFiledPills(), []);
-  // plan 331: the category tips' moments, wherever the move was made
+  // plan 333: the category tips' moments, wherever the move was made
   useEffect(() => installCategoryTips(), []);
   useEffect(() => installSnippetsTip(), []);
   useEffect(() => installShortcutNudges(), []);
@@ -278,7 +278,7 @@ export function App() {
       </div>
       <CommandPalette />
       <CategoryPicker />
-      {/* plan 331: a key's hint after the mouse (nothing rendered unless one is up) */}
+      {/* plan 333: a key's hint after the mouse (nothing rendered unless one is up) */}
       <ShortcutNudge />
       {dialog === "filters" && <FiltersDialog />}
       {dialog === "settings" && <SettingsDialog />}

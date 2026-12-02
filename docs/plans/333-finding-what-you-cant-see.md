@@ -1,6 +1,6 @@
-# Plan 331: finding what you can't see
+# Plan 333: finding what you can't see
 
-- **Status:** built (branch `t3/feature-discovery`).
+- **Status:** landed on main. Written as 331; renumbered 333 when it landed, since plan 331 (palette match marks) and 332 (feedback) landed first.
 - **Request (verbatim):** "what features do we have, specially with ai, that people might not be able to discover on their own without us guiding them and giving tips on how to use them, in a way that doesn't get in their way. i'm thinkin cmd+k they might not know exists, either the 'ask ai' with cmd+shift+K. and also, how do we let them know of these features in a simple way, not in the middle of their way or interrupting them. lets see what we can do here and investigate apps that have done these succesfully and users likedit"
 - **Then:** "ok lets do those, i want to see pictures of all the places we changed and added them when you're done" (the four-part proposal below: quiet places, hints after the slow way, tips at the moment, rules for tips).
 
@@ -32,7 +32,7 @@ It's a row, not a banner: same height, same muted text as the operators. One new
 
 **1.3 ⌘⇧K always answers.** Today it does nothing when Ask can't run. Pressed with AI allowed (`aiAllowed`) but Ask not ready, a snack says why: "Ask needs an AI to answer. Choose one in Settings → AI." with **Open Settings** (Settings → AI); with Ask turned off in Settings: "Ask is turned off." with the same action. A reply to a key the person pressed, not an offer on screen, so plan 147 holds. On a local build with Dev mode's AI off it stays silent (it's a developer's switch).
 
-**1.4 The desktop Help menu.** Before the diagnostics: **Command Palette** (⌘K shown: an accelerator, with the renderer's key and the menu's echo deduplicated as Back/Forward are: `TOGGLES` in `keyboard.ts`, in either order; see the packaged smoke below), **Keyboard Shortcuts** (opens the dialog; no accelerator: `?` belongs to the renderer and is a character key Settings can turn off), a separator, **Show Tips Again**. macOS's Help search then finds them by name. Three menu commands join `MENU_COMMANDS` (the preload's allowlist): `palette.open`, `help.shortcuts`, `tips.reset`.
+**1.4 The desktop Help menu.** After Send Feedback… (plan 332, which landed first and keeps the top) and before the diagnostics: **Command Palette** (⌘K shown: an accelerator, with the renderer's key and the menu's echo deduplicated as Back/Forward are: `TOGGLES` in `keyboard.ts`, in either order; see the packaged smoke below), **Keyboard Shortcuts** (opens the dialog; no accelerator: `?` belongs to the renderer and is a character key Settings can turn off), a separator, **Show Tips Again**. macOS's Help search then finds them by name. Three menu commands join `MENU_COMMANDS` (the preload's allowlist): `palette.open`, `help.shortcuts`, `tips.reset`.
 
 **1.5 The shortcuts dialog lists what it missed.** y / n ("Accept or reject a suggestion") move from `UNLISTED` into Actions as one row showing both keys. ⌘⇧Enter ("Send later") is listed in Compose from a small `COMPOSE_KEYS` list (keys, not commands, like `FORMATTING`), so the send button's own handling stays where it is.
 

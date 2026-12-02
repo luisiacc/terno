@@ -1,5 +1,5 @@
 /**
- * Plan 331 on the desktop: Help holds Command Palette (⌘K shown; the renderer takes the key and drops the menu's echo of
+ * Plan 333 on the desktop: Help holds Command Palette (⌘K shown; the renderer takes the key and drops the menu's echo of
  * it), Keyboard Shortcuts and Show Tips Again. ⌘K still opens and closes the palette, from the list and
  * from a draft; each item reaches the window. Runs against the packaged app (`pnpm dist:mac`).
  */

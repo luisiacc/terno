@@ -312,7 +312,7 @@ describe("⌘G with the find bar open (plan 317, Codex code review)", () => {
   });
 });
 
-describe("Help's commands (plan 331)", () => {
+describe("Help's commands (plan 333)", () => {
   it("takes ⌘K itself and drops the menu's echo of it, in either order; Keyboard Shortcuts and Show Tips Again act", async () => {
     const { useTips } = await import("~/lib/tips");
     let now = 1000;

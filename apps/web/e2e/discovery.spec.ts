@@ -1,5 +1,5 @@
 /**
- * Plan 331: finding what you can't see. The quiet places that name Ask and the palette (the empty reader, search's last
+ * Plan 333: finding what you can't see. The quiet places that name Ask and the palette (the empty reader, search's last
  * row, ⌘⇧K's answer, the shortcuts sheet), the key after the mouse, and the tips at their moments under one set of rules.
  * DISCOVERY_SHOTS=<dir> also saves each place in light and dark.
  */
@@ -45,7 +45,7 @@ const categoryId = (server: DevServerFixture, name: string): number => sqlDb(ser
 /** a new day for the tips (one a day): what the next scenario shows isn't held back by the last one's */
 const newDay = (page: Page) => page.evaluate(() => localStorage.removeItem("terno:tips-last"));
 
-test.describe("the quiet places (plan 331)", () => {
+test.describe("the quiet places (plan 333)", () => {
   test("the empty reader, search's Ask row, ⌘⇧K's answer and the shortcuts sheet name what has no button", async ({ app: page, server }) => {
     await scenario("without AI: the empty reader's six keys, no Ask anywhere; ⌘⇧K says what Ask needs and leads to Settings → AI", async () => {
       await settingUp(page, server, { ai: { provider: "none" } });
@@ -140,7 +140,7 @@ test.describe("the quiet places (plan 331)", () => {
   });
 });
 
-test.describe("hints at their moments (plan 331)", () => {
+test.describe("hints at their moments (plan 333)", () => {
   // these hints are seen already (or Tips off) in every other spec (fixtures)
   test.use({ tips: true });
 

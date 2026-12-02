@@ -8,7 +8,7 @@ export type PrintCommand = (typeof PRINT_COMMANDS)[number];
 /** plan 317: Edit → Find; the menu is the one owner of these keys on the desktop (the renderer leaves them to it) */
 export const FIND_COMMANDS = ["reader.find", "reader.findNext", "reader.findPrevious"] as const;
 export type FindCommand = (typeof FIND_COMMANDS)[number];
-/** plan 331: Help's Command Palette (the menu holds ⌘K on the desktop), Keyboard Shortcuts and Show Tips Again */
+/** plan 333: Help's Command Palette (⌘K shown; the renderer takes the key and drops the menu's echo), Keyboard Shortcuts and Show Tips Again */
 export const HELP_COMMANDS = ["palette.open", "help.shortcuts", "tips.reset"] as const;
 export type HelpCommand = (typeof HELP_COMMANDS)[number];
 export const MENU_COMMANDS = [...PRINT_COMMANDS, "list.toggleUnread", "updates.check", "nav.back", "nav.forward", ...FIND_COMMANDS, ...HELP_COMMANDS] as const;

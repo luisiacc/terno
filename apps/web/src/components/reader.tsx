@@ -955,7 +955,7 @@ function SearchReaderEmpty() {
   );
 }
 
-/** The keys the empty reader names; plan 331: Ask and snippets too while Ask can answer (two even columns). */
+/** The keys the empty reader names; plan 333: Ask and snippets too while Ask can answer (two even columns). */
 const WELCOME_KEYS = [
   ["j k", "reader.welcome.navigate"],
   ["e", "reader.welcome.archive"],

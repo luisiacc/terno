@@ -114,7 +114,7 @@ describe("main: the menu bar", () => {
     expect(template[5]!.role).toBe("help");
   });
 
-  it("plan 331: Help holds Terno's own help after Send Feedback…, ⌘K shown on the palette, each sent to the window", () => {
+  it("plan 333: Help holds Terno's own help after Send Feedback…, ⌘K shown on the palette, each sent to the window", () => {
     const sent: string[] = [];
     const help = sub(menuTemplate({ ...actions, send: (c) => void sent.push(c) })[5]!).slice(2);
     expect(help.slice(0, 4).map((i) => i.id ?? i.type)).toEqual(["command-palette", "keyboard-shortcuts", "show-tips-again", "separator"]);

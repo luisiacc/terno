@@ -240,7 +240,7 @@ export function GeneralTab({ settings, update }: { settings: AppSettings; update
             </Button>
           )}
         </SettingsRow>
-        {/* plan 331: the hints about what hasn't been tried yet (Help → Show Tips Again brings the seen ones back) */}
+        {/* plan 333: the hints about what hasn't been tried yet (Help → Show Tips Again brings the seen ones back) */}
         <SettingsRow find="general.tips" label={t("settings.general.tips")} hint={t("settings.general.tips.hint")} testId="tips-row">
           {(a) => <Switch {...a} data-testid="tips-switch" checked={settings.tips} onCheckedChange={(on) => void update({ tips: on })} />}
         </SettingsRow>

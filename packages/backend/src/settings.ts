@@ -225,7 +225,7 @@ export const DEFAULT_SETTINGS: General = {
   characterKeys: true,
   // plan 170: like Mail's, on until turned off
   sendSound: true,
-  // plan 331: on until turned off (Settings → General)
+  // plan 333: on until turned off (Settings → General)
   tips: true,
   // plan 22: website icons are on in either mode until turned off
   senderIcons: true,

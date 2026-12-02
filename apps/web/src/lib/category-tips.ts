@@ -4,13 +4,13 @@ import { categoryNoteRead } from "./ai";
 import { onFiled, onUnfiled, type Filed } from "./categorize";
 import { retireTip, tipMoment } from "./tips";
 
-/** Plan 331: Move to… a third time, and a drag would have done it. */
+/** Plan 333: Move to… a third time, and a drag would have done it. */
 export const DRAG_AFTER = 3;
-/** Plan 331: mail taken out of a category a second time, and a line for the AI would help it file. */
+/** Plan 333: mail taken out of a category a second time, and a line for the AI would help it file. */
 export const NOTE_AFTER = 2;
 
 /**
- * Plan 331: what the UI filed (only what the server changed) as the two category tips' moments. A gesture counts once. A
+ * Plan 333: what the UI filed (only what the server changed) as the two category tips' moments. A gesture counts once. A
  * move that's both (Move to… out of another category) offers the AI note's last, so it's the one that waits: the newest
  * offer wins.
  */

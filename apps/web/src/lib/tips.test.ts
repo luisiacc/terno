@@ -41,7 +41,7 @@ describe("education tips (plan 113)", () => {
   });
 });
 
-describe("the rules every tip follows (plan 331)", () => {
+describe("the rules every tip follows (plan 333)", () => {
   it("offers nothing with Tips off, or before settings are known", () => {
     tips(false);
     offerTip("category-inbox", 1);

@@ -7,7 +7,7 @@ import { usePendingTip } from "~/lib/tips";
 import { InlineTip } from "./inline-tip";
 
 /**
- * Plan 331: in a draft that opened empty, once five messages have gone and there are no snippets yet: snippets, and ⌘;
+ * Plan 333: in a draft that opened empty, once five messages have gone and there are no snippets yet: snippets, and ⌘;
  * to insert one. Above the draft's foot, so it moves nothing as you type. Its composers key it by the draft (another
  * draft in the same composer is another moment).
  */

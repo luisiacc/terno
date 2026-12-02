@@ -26,7 +26,7 @@ afterEach(() => {
   setApp({ settings: null });
 });
 
-describe("the key after the mouse (plan 331)", () => {
+describe("the key after the mouse (plan 333)", () => {
   it("names the key on the third click of the same command, once", () => {
     const star = button("s");
     clicks(star, NUDGE_AFTER - 1);

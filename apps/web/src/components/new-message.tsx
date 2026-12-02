@@ -147,7 +147,7 @@ export function NewMessage() {
               <Quote d={d} />
             </div>
             <div className="mt-auto shrink-0">
-              {/* plan 331: a line about snippets, when it's time (nothing otherwise) */}
+              {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
               <SnippetsTip key={key} d={d} />
               <ComposerFormatBar draftKey={key} id={formatId} className="px-2 pt-1.5" />
               {/* wraps: the status can hold a recovery action, and a narrow pane still reaches Discard */}

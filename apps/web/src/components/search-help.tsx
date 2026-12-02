@@ -8,7 +8,7 @@ type Hint = { example: Extract<TextKey, `search.help.${string}.example`>; text: 
 /**
  * What parseSearch understands, the way a person would use it. A click types up to the colon; `whole`: it's complete by
  * itself; `quote`: the opening quote; `value`: only its own values follow the colon (a place, a date), so words go beside
- * it; `negate`: the minus, after whatever is typed (plan 331).
+ * it; `negate`: the minus, after whatever is typed (plan 333).
  */
 const HINTS: readonly Hint[] = [
   { example: "search.help.from.example", text: "search.help.from.text" },
@@ -39,7 +39,7 @@ export function picked(shown: string, types: Hint["types"], around: string): str
 /**
  * Plan 158: what a search can do, said before it's needed: under the field while it's empty, and in the list when a
  * search found nothing. A row types itself into the field (`around`: the query that found nothing, put to use). The rows
- * are one Tab stop, a list the arrows go through: seven stops in the list's header was a lot for a hint. Plan 331: `ask`,
+ * are one Tab stop, a list the arrows go through: seven stops in the list's header was a lot for a hint. Plan 333: `ask`,
  * a last row after a hairline that takes the question to Ask (only where Ask reads the same mail: the caller decides).
  */
 export function SearchHelp({ onPick, scope, around = "", ask }: { onPick?: (text: string) => void; scope?: string; around?: string; ask?: { label: string; open: () => void } }) {

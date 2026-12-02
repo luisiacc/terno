@@ -45,7 +45,7 @@ export const paletteReturn = (): HTMLElement | true => (paletteFrom.focus?.isCon
 
 /**
  * Plan 141: what the root's last row asked, for the page to take up when it's there. Esc on the page stops an answer first.
- * Plan 331: `draft`, words for a new question's field that wait for Enter (search's Ask row: nothing is sent by opening).
+ * Plan 333: `draft`, words for a new question's field that wait for Enter (search's Ask row: nothing is sent by opening).
  */
 export const askFrom: { question: string | null; draft: string | null } = { question: null, draft: null };
 export const paletteKeys: { escape: (() => boolean) | null; /** ⌘⇧K on Ask: a step back inside it first (a shown source) */ toggle: (() => boolean) | null } = { escape: null, toggle: null };
@@ -104,7 +104,7 @@ export function toggleAsk(): void {
 }
 
 /**
- * Plan 331: Ask opened from a place that names it (search's last row): as ⌘⇧K, or with `draft` in a new question's field,
+ * Plan 333: Ask opened from a place that names it (search's last row): as ⌘⇧K, or with `draft` in a new question's field,
  * waiting for Enter. Never over another dialog.
  */
 export function openAsk(draft?: string, returnTo?: HTMLElement | null): void {
@@ -116,7 +116,7 @@ export function openAsk(draft?: string, returnTo?: HTMLElement | null): void {
 }
 
 /**
- * Plan 331: ⌘⇧K always answers. Where Ask can't open, one snack says why and where to change it (pressing again replaces
+ * Plan 333: ⌘⇧K always answers. Where Ask can't open, one snack says why and where to change it (pressing again replaces
  * it). Not over a dialog, not before settings are known, and not on a local build with Dev mode's AI off (a developer's
  * switch, plan 147).
  */

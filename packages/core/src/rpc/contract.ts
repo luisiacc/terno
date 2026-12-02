@@ -276,7 +276,7 @@ export interface AppSettings {
   characterKeys: boolean;
   /** plan 170: a soft whoosh once a message goes (Send now or held; never Send later) */
   sendSound: boolean;
-  /** plan 331: short hints about what hasn't been tried yet (tips, the key after the mouse), at most one a day */
+  /** plan 333: short hints about what hasn't been tried yet (tips, the key after the mouse), at most one a day */
   tips: boolean;
   /**
    * Plan 22: website icons for senders, loaded from each sender's own site. Unset it follows the

@@ -1040,7 +1040,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
     if (asked) {
       newQuestion();
       askQuestion(asked);
-      // plan 331: search's row only fills in a new question (Enter asks); an answer underway is left to finish
+      // plan 333: search's row only fills in a new question (Enter asks); an answer underway is left to finish
     } else if (draft && !useAsk.getState().running) {
       newQuestion();
       setValue(draft);

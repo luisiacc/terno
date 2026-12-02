@@ -9,7 +9,7 @@ import { strong, Tip } from "./tip";
 import { TipMenu, TipMenuItem, TipPicture, TipRightClick, TipRow } from "./tip-picture";
 
 /**
- * Plan 331: mail taken out of a category a second time, while the AI files mail: beside that category, its note for the
+ * Plan 333: mail taken out of a category a second time, while the AI files mail: beside that category, its note for the
  * AI (plan 319). The picture: the row, a right-click, and its menu with the note's item under the pointer.
  */
 export default function CategoryAiNoteTip({ category }: { category: Category }) {

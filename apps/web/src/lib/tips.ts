@@ -9,7 +9,7 @@ export { TIPS, tipKey, type TipId };
 /**
  * Plan 113: education tips, each shown once per install beside the thing it teaches (components/tip.tsx draws them).
  * A new tip is an id here, an `offerTip` (or `tipMoment`) where the moment happens, and a component built on `Tip` or
- * `InlineTip`. Plan 331: they follow one set of rules: the Tips setting, at most one a day (`admit`, at display), a moment
+ * `InlineTip`. Plan 333: they follow one set of rules: the Tips setting, at most one a day (`admit`, at display), a moment
  * counted before it's offered, and retired once the feature is used another way.
  */
 
@@ -25,7 +25,7 @@ export const TIP_GAP_MS = 24 * 60 * 60 * 1000;
  */
 export const useTips = create<{ pending: { id: TipId; target: number } | null }>(() => ({ pending: null }));
 
-/** Plan 331: Settings → General → Tips (on until turned off; unknown while settings load, so nothing yet). */
+/** Plan 333: Settings → General → Tips (on until turned off; unknown while settings load, so nothing yet). */
 export const tipsOn = (): boolean => {
   const settings = getApp().settings;
   return settings != null && settings.tips !== false;
@@ -63,7 +63,7 @@ export function dayFree(now = Date.now()): boolean {
 }
 
 /**
- * Plan 331: the one admission, at display time, for every kind of hint (a tip beside its row, a line in a draft, a key
+ * Plan 333: the one admission, at display time, for every kind of hint (a tip beside its row, a line in a draft, a key
  * after the mouse): tips on and nothing shown today. Admitted, it takes the day.
  */
 export function admit(now = Date.now()): boolean {
@@ -86,7 +86,7 @@ function moments(): Partial<Record<TipId, number>> {
   }
 }
 
-/** Plan 331: the tip's moment came; from the `after`-th time on it's offered (interest first). */
+/** Plan 333: the tip's moment came; from the `after`-th time on it's offered (interest first). */
 export function tipMoment(id: TipId, target: number, after: number): void {
   if (!tipsOn() || tipShown(id)) return;
   const all = moments();
@@ -107,7 +107,7 @@ export function onTipRetired(listener: (id: TipId) => void): () => void {
   return () => retired.delete(listener);
 }
 
-/** Plan 331: the feature was used another way: its tip never comes (and goes, if it's up). */
+/** Plan 333: the feature was used another way: its tip never comes (and goes, if it's up). */
 export function retireTip(id: TipId): void {
   if (!tipShown(id)) markTipShown(id);
   dismissTip(id);
@@ -125,7 +125,7 @@ export function onTipsReset(listener: () => void): () => void {
   return () => resets.delete(listener);
 }
 
-/** Plan 331: Help → Show Tips Again: every tip, its moments, the key hints and the day's mark, forgotten. */
+/** Plan 333: Help → Show Tips Again: every tip, its moments, the key hints and the day's mark, forgotten. */
 export function resetTips(): void {
   for (const id of TIPS) write(tipKey(id), null);
   write(MOMENTS_KEY, null);

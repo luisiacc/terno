@@ -28,7 +28,7 @@ function IconButton({ label, shortcut, variant = "ghost", size = "icon-sm", tool
             variant={variant === "secondary" ? "outline" : "ghost"}
             size={size}
             aria-label={label}
-            // plan 331: the app may say this key after a click (its shortcut hint)
+            // plan 333: the app may say this key after a click (its shortcut hint)
             data-shortcut={shortcut}
             className={cn(variant === "ghost" && "text-muted-foreground hover:text-foreground", className)}
             {...props}

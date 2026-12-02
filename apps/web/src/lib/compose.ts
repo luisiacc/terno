@@ -1188,7 +1188,7 @@ export async function bodyParts(d: Pick<LocalDraft, "bodyText" | "bodyHtml" | "c
 /** Sends in flight, per draft: a second send of the same draft (a remounted pane, a double ⌘↩) gets the first one's outcome. */
 const pendingSends = new Map<string, Promise<boolean>>();
 
-/** Plan 331: each draft that went (sent, held for Undo, or scheduled), once: what the snippets tip counts. */
+/** Plan 333: each draft that went (sent, held for Undo, or scheduled), once: what the snippets tip counts. */
 const sentListeners = new Set<() => void>();
 export function onDraftSent(listener: () => void): () => void {
   sentListeners.add(listener);

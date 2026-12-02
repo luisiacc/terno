@@ -79,7 +79,7 @@ export const SETTINGS_INDEX = [
   { id: "general.sendSound", tab: "general", group: "settings.general.writing", label: "settings.general.sendSound", hint: "settings.general.sendSound.hint" },
   { id: "general.characterKeys", tab: "general", group: "settings.general.keyboard", label: "settings.general.characterKeys", hint: "settings.general.characterKeys.hint" },
   { id: "general.shortcuts", tab: "general", group: "settings.general.keyboard", label: "settings.general.shortcuts", hint: "settings.general.shortcuts.hint", words: "settings.find.words.shortcuts" },
-  // plan 331
+  // plan 333
   { id: "general.tips", tab: "general", group: "settings.general.keyboard", label: "settings.general.tips", hint: "settings.general.tips.hint", words: "settings.find.words.tips" },
 
   // Accounts (plan 294: the accounts first, then what holds for all of them, then the Terno account)

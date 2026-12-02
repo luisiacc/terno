@@ -40,7 +40,7 @@ export function onFiled(l: Listener): () => void {
   return () => listeners.delete(l);
 }
 
-/** Plan 331: mail the user took out of a category (the server removed some), for the tips that teach about it. */
+/** Plan 333: mail the user took out of a category (the server removed some), for the tips that teach about it. */
 const unfiledListeners = new Set<(categoryId: number) => void>();
 export function onUnfiled(l: (categoryId: number) => void): () => void {
   unfiledListeners.add(l);

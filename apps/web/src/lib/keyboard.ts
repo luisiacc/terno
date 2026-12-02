@@ -44,7 +44,7 @@ import { stopSummary, useSummaries } from "~/lib/summaries";
 import { openFind, stepMatches } from "~/lib/reader-find";
 
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
-// (plan 331: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack; Help → Command Palette shows
+// (plan 333: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack; Help → Command Palette shows
 // ⌘K as its accelerator, so the menu may echo the key, in either order: the second within ECHO_MS is dropped)
 const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "palette.open"]);
 const ECHO_MS = 300;
@@ -442,13 +442,13 @@ export function installKeyboard(): () => void {
     e.preventDefault();
     if (TOGGLES.has(result.command)) {
       if (e.repeat) return;
-      // the menu's echo came first (plan 331): the key is the same press
+      // the menu's echo came first (plan 333): the key is the same press
       if (performance.now() - (lastMenu.get(result.command) ?? -Infinity) < ECHO_MS) return;
       lastKey.set(result.command, performance.now());
     }
     performance.mark(`key:${result.command}`);
     handler();
-    // plan 331: someone who uses the key never gets its hint
+    // plan 333: someone who uses the key never gets its hint
     keyUsed(result.command);
   };
   document.addEventListener("keydown", onKeyDown);
@@ -457,7 +457,7 @@ export function installKeyboard(): () => void {
   const offMenu = window.ternoDesktop?.onCommand?.((command) => {
     // Terno → Check for Updates…: not a key, answered with a snack
     if (command === "updates.check") return void checkForUpdates();
-    // plan 331: Help → Show Tips Again
+    // plan 333: Help → Show Tips Again
     if (command === "tips.reset") return showTipsAgain();
     // Help → Keyboard Shortcuts: as `?`, only over nothing (Settings may hold an edit it would close; Codex code review #1)
     if (command === "help.shortcuts") return void (getApp().dialog === null && setApp({ dialog: "shortcuts" }));

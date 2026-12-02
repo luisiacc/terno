@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { closeNudge, NUDGE_MS, useNudge } from "~/lib/shortcut-nudge";
 
 /**
- * Plan 331: the key hint after the mouse (lib/shortcut-nudge): "Next time, press E" under the button (beside a sidebar
+ * Plan 333: the key hint after the mouse (lib/shortcut-nudge): "Next time, press E" under the button (beside a sidebar
  * row), on the tooltip's surface. It never takes focus and goes after a few seconds, on any key, on a click anywhere,
  * or when the button goes. Rendered only while one is up.
  */

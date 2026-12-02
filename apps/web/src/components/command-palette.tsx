@@ -384,7 +384,7 @@ export function CommandPalette() {
   useEffect(() => {
     if (open) loadSnippets();
   }, [open]);
-  // plan 331: snippets found (⌘; or the palette's page): their tip has nothing left to teach
+  // plan 333: snippets found (⌘; or the palette's page): their tip has nothing left to teach
   useEffect(() => {
     if (open && page === "snippets") retireTip("snippets");
   }, [open, page]);
@@ -740,7 +740,7 @@ export function CommandPalette() {
       });
     }
     add({ id: "settings.newSnippet", group: "settings", label: t("palette.newSnippet"), icon: <Plus />, testId: "palette-settings-new-snippet", keywords: english("palette.newSnippet"), run: newSnippet });
-    // plan 331: as Help → Show Tips Again (the web has no menu bar)
+    // plan 333: as Help → Show Tips Again (the web has no menu bar)
     add({ id: "tips.reset", group: "settings", label: t("palette.showTipsAgain"), icon: <Info />, testId: "palette-tips-reset", ...synonyms("palette.alias.tips", english("palette.showTipsAgain")), run: showTipsAgain });
   }
 

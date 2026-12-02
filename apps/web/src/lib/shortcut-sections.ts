@@ -6,7 +6,7 @@ type Label = { [K in TextKey]: ParamsArg<K> extends [] ? K : never }[TextKey];
 
 /**
  * Every command the help lists, by section; each row shows all of its keys. Titles and labels are catalog keys (t() at
- * render). `keys`: a section's keys that aren't app commands (plan 331: ⌘⇧Enter is the send button's own), after its rows.
+ * render). `keys`: a section's keys that aren't app commands (plan 333: ⌘⇧Enter is the send button's own), after its rows.
  */
 export const SECTIONS: { title: Label; rows: [Command, Label][]; keys?: [keys: string, label: Label][] }[] = [
   {
@@ -72,7 +72,7 @@ export const SECTIONS: { title: Label; rows: [Command, Label][]; keys?: [keys: s
       ["thread.category", "shortcuts.categories"],
       ["thread.move", "shortcuts.move"],
       ["thread.remind", "shortcuts.remind"],
-      // plan 331: the keys the suggestion chip's y names, and its n
+      // plan 333: the keys the suggestion chip's y names, and its n
       ["suggestion.accept", "shortcuts.suggestionAccept"],
       ["suggestion.reject", "shortcuts.suggestionReject"],
       ["today.done", "shortcuts.todayDone"],

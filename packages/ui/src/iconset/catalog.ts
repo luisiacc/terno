@@ -104,7 +104,7 @@ export const ICONS = {
   // plan 125: a checkbox's indeterminate dash
   Minus: "MinusSignIcon",
   Moon: "MoonIcon",
-  // plan 331: the drag tip's gesture (a hand holding what it drags)
+  // plan 333: the drag tip's gesture (a hand holding what it drags)
   MouseDrag: "CursorHold01Icon",
   // plan 114: the category tip's picture of a right-click (the right button shaded) and the pointer on the menu
   MousePointer: "Cursor01Icon",

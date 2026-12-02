@@ -13,7 +13,7 @@ import { useApp } from "~/state/app";
  * It waits for a clear stage (no dialog, menu or modal) and for its anchor to be in the page, scrolls it into view and
  * only then counts as shown. It never takes focus, on open or close, so it interrupts nothing; a polite live region reads
  * it. Got it, Escape (the tip's alone while it's up), a click anywhere, anything modal opening, its anchor leaving or
- * `ended` close it. Plan 331: it opens only when admitted (Tips on, none shown today), and `reveal={false}` opens it only
+ * `ended` close it. Plan 333: it opens only when admitted (Tips on, none shown today), and `reveal={false}` opens it only
  * beside a row already in view: the place it teaches is never scrolled to, and a row that isn't there drops it.
  */
 export function Tip({
@@ -40,7 +40,7 @@ export function Tip({
 }) {
   const modal = useModalHost();
   const busy = useApp((s) => s.dialog !== null || s.menuOpen) || modal !== null;
-  // plan 331: Settings → Tips turned off closes one that's up
+  // plan 333: Settings → Tips turned off closes one that's up
   const off = useApp((s) => s.settings?.tips === false);
   const [target, setTarget] = useState<HTMLElement | null>(null);
 
@@ -59,7 +59,7 @@ export function Tip({
     if (tipShown(id)) return dismissTip(id);
     const el = document.querySelector<HTMLElement>(anchor);
     if (!el) {
-      // plan 331: a moment's tip isn't kept waiting for a row that isn't there (a focused account's sidebar)
+      // plan 333: a moment's tip isn't kept waiting for a row that isn't there (a focused account's sidebar)
       if (!reveal) dismissTip(id);
       return;
     }

@@ -7,7 +7,7 @@ import { strong, Tip } from "./tip";
 import { TipDrag, TipPicture, TipRow } from "./tip-picture";
 
 /**
- * Plan 331: after a third Move to…, beside the category it went to: conversations can be dragged there. The picture: a
+ * Plan 333: after a third Move to…, beside the category it went to: conversations can be dragged there. The picture: a
  * conversation lifted from the list onto the category's row, under the pointer.
  */
 export default function CategoryDragTip({ category }: { category: Category }) {

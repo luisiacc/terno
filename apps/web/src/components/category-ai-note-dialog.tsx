@@ -51,7 +51,7 @@ export function CategoryAiNoteDialog({ category, open, onOpenChange }: { categor
       setBusy(false);
     }
     snack.success(t(note ? "category.aiNote.saved" : "category.aiNote.removed", { category: category.name }));
-    // plan 331: a note written: its tip has nothing left to teach
+    // plan 333: a note written: its tip has nothing left to teach
     if (note) retireTip("category-ai-note");
     return true;
   };

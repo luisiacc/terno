@@ -22,7 +22,7 @@ describe("a search help row put to use (plan 158)", () => {
   });
 });
 
-describe("the minus row (plan 331)", () => {
+describe("the minus row (plan 333)", () => {
   it("types a minus alone, or after whatever is typed: the words are never turned around", () => {
     expect(picked("-word", "negate", "")).toBe("-");
     expect(picked("-word", "negate", "pago")).toBe("pago -");

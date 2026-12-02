@@ -38,7 +38,7 @@ export function reloadSnippets(): Promise<Snippet[]> {
   return listing;
 }
 
-/** Plan 331: whether there are any, asked quietly (a tip's check: a failure is "don't know", never a snack). */
+/** Plan 333: whether there are any, asked quietly (a tip's check: a failure is "don't know", never a snack). */
 export async function hasSnippetsQuietly(): Promise<boolean | null> {
   const known = useSnippets.getState().list;
   if (known) return known.length > 0;
@@ -59,7 +59,7 @@ export function loadSnippets(): void {
 }
 
 function put(s: Snippet): void {
-  // plan 331: someone who makes snippets needs no tip about them
+  // plan 333: someone who makes snippets needs no tip about them
   retireTip("snippets");
   const list = useSnippets.getState().list ?? [];
   useSnippets.setState({ list: [...list.filter((x) => x.id !== s.id), s].sort(byName) });

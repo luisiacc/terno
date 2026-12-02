@@ -55,5 +55,5 @@ export function TipMenuItem({ icon, label, pointer }: { icon: ReactNode; label: 
   );
 }
 
-/** Plan 331: a drag, as a chip beside what it's dropped on. */
+/** Plan 333: a drag, as a chip beside what it's dropped on. */
 export const TipDrag = () => <TipGesture icon={<MouseDrag className="size-3.5" />} label={t("tip.drag")} />;
