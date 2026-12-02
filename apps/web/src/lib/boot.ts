@@ -36,6 +36,7 @@ import { acceptNextFavorites, applyFavoriteFolders, applyFolderRenames } from "~
 import { installNativeReload } from "~/lib/native-reload";
 import { openFromNotice, startAttention } from "~/lib/notify";
 import { setDefaultMailBridgeForTests, startDefaultMail } from "~/lib/default-mail";
+import { setAgentAppsBridgeForTests } from "~/lib/agent-apps";
 import { openMailto } from "~/lib/write-to";
 import { applyFollowups, loadFollowups } from "~/lib/followups";
 import { applyReminders, loadReminders } from "~/lib/reminders";
@@ -109,6 +110,8 @@ export async function boot(): Promise<void> {
       mailboxBridge: setMailboxBridgeForTests,
       // plan 313: Default email app's stand-in for main, and an email link from another app as main hands it over
       defaultMailBridge: setDefaultMailBridgeForTests,
+      // plan 330: Settings → Agents' one-click rows against a stand-in for main
+      agentAppsBridge: setAgentAppsBridgeForTests,
       openMailto,
       // the perf gate times the switch itself (no save, no font wait)
       setDesign: (design: DesignId) => {
