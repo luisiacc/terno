@@ -2,6 +2,7 @@ import { isKeptSender, keptSenderKeys } from "./put-away";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import {
+  platformSender,
   BULK_CONTENT_CAP,
   candidateCategories,
   CONSUMER_DOMAINS,
@@ -16,7 +17,11 @@ import {
   fnv1a,
   normalizeText,
   POLICY,
+  senderHash,
+  senderNegatives,
   senderVetoed,
+  subjectKind,
+  type SenderHistory,
   SOURCE_WEIGHT,
   suggestedByAi,
   valvePaused,
@@ -62,6 +67,7 @@ export function ownAddresses(c: Ctx): OwnAddresses {
 export interface RootRef {
   threadId: number;
   messageId: number;
+  fromEmail: string;
   date: number;
   inInbox: boolean;
   spam: boolean;
@@ -79,7 +85,7 @@ export function rootRefs(c: Ctx, threadIds: Iterable<number>, own: OwnAddresses 
       if (m.is_sent || own.emails.has(m.from_email)) continue;
       if (!root || m.date < root.date || (m.date === root.date && m.id < root.id)) root = m;
     }
-    if (root) out.push({ threadId, messageId: root.id, date: root.date, inInbox: root.in_inbox === 1, spam: root.is_spam === 1, trash: root.is_trash === 1, draft: root.is_draft === 1 });
+    if (root) out.push({ threadId, messageId: root.id, fromEmail: root.from_email as string, date: root.date, inInbox: root.in_inbox === 1, spam: root.is_spam === 1, trash: root.is_trash === 1, draft: root.is_draft === 1 });
   }
   return out;
 }
@@ -670,6 +676,10 @@ export function loadSnapshot(c: Ctx): { featuresV: number; builtAt: number; fing
   return r ? { featuresV: r.features_v, builtAt: r.built_at, fingerprint: r.fingerprint, blob: r.blob } : null;
 }
 
+export function dropSnapshot(c: Ctx): void {
+  T(c, "cls_snapshot").delete(1);
+}
+
 export function saveSnapshot(c: Ctx, s: { featuresV: number; builtAt: number; fingerprint: string; blob: Uint8Array }): void {
   T(c, "cls_snapshot").put({ id: 1, features_v: s.featuresV, built_at: s.builtAt, fingerprint: s.fingerprint, blob: s.blob });
 }
@@ -708,50 +718,83 @@ function valveStats(c: Ctx): Map<number, { kept: number; reverted: number }> {
   return out;
 }
 
-function policyContext(c: Ctx, withValve = true): Map<number, CategoryPolicy & { name: string }> {
-  const valve = withValve ? valveStats(c) : new Map<number, { kept: number; reverted: number }>();
-  return new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name, autoApply: r.auto_apply === 1, kept: valve.get(r.id)?.kept ?? 0, reverted: valve.get(r.id)?.reverted ?? 0 }]));
+/** Plan 323: as SQLite's `senderBound` (packages/db). */
+export function senderBound(c: Ctx, now: number): Set<number> {
+  const examples = T(c, "cls_examples");
+  const since = now - POLICY.senderVetoDays * DAY;
+  const strangers = new Map<number, Set<string>>();
+  for (const e of examples.by("source", "reject")) {
+    if (e.label >= 0 || e.at < since) continue;
+    if (examples.by("sender", e.category_id, e.sender).some((p) => p.label > 0)) continue;
+    let set = strangers.get(e.category_id);
+    if (!set) strangers.set(e.category_id, (set = new Set()));
+    set.add(e.sender);
+  }
+  const out = new Set<number>();
+  for (const [categoryId, senders] of strangers) {
+    if (senders.size < POLICY.senderBoundStrangers) continue;
+    const taken = new Set(examples.by("fk_category_id", categoryId).filter((e) => e.label > 0 && e.source === "suggestion").map((e) => e.sender));
+    if (senders.size > POLICY.senderBoundRatio * taken.size) out.add(categoryId);
+  }
+  return out;
 }
 
-/** Removals and rejected suggestions in the sender-veto window, per "category:sender": what `vetoesFor` counts (plan 323). */
-function recentNegatives(c: Ctx, now: number): Map<string, number> {
-  const out = new Map<string, number>();
+function policyContext(c: Ctx, now: number, withValve = true): Map<number, CategoryPolicy & { name: string }> {
+  const valve = withValve ? valveStats(c) : new Map<number, { kept: number; reverted: number }>();
+  const bound = senderBound(c, now);
+  return new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name, autoApply: r.auto_apply === 1, kept: valve.get(r.id)?.kept ?? 0, reverted: valve.get(r.id)?.reverted ?? 0, bySender: bound.has(r.id) }]));
+}
+
+/** Removals and (by kind of mail) rejected suggestions in the sender-veto window, per "category:sender" (plan 323). */
+function recentNegatives(c: Ctx, now: number): Map<string, SenderHistory> {
+  const out = new Map<string, { positives: number; removals: number; rejected: Map<string, number> }>();
   const examples = T(c, "cls_examples");
+  const threads = T(c, "threads");
   for (const source of ["removal", "reject"] satisfies ExampleSource[]) {
     for (const e of examples.by("source", source)) {
-      if (e.label < 0 && e.at >= now - POLICY.senderVetoDays * DAY) {
-        const k = `${e.category_id}:${e.sender}`;
-        out.set(k, (out.get(k) ?? 0) + 1);
-      }
+      if (e.label >= 0 || e.at < now - POLICY.senderVetoDays * DAY) continue;
+      const k = `${e.category_id}:${e.sender}`;
+      let h = out.get(k);
+      if (!h) out.set(k, (h = { positives: 0, removals: 0, rejected: new Map() }));
+      if (source === "reject") {
+        const kind = subjectKind((threads.get(e.thread_id)?.subject as string | undefined) ?? "");
+        h.rejected.set(kind, (h.rejected.get(kind) ?? 0) + 1);
+      } else h.removals++;
     }
   }
   return out;
 }
 
-function senderHistory(c: Ctx, categoryId: number, sender: string, since: number): { rem: number; pos: number } {
-  let rem = 0;
-  let pos = 0;
+function senderHistory(c: Ctx, categoryId: number, sender: string, since: number): SenderHistory {
+  const h = { positives: 0, removals: 0, rejected: new Map<string, number>() };
+  const threads = T(c, "threads");
+  // positives ever, removals and (by kind) rejections in the window (plan 323)
   for (const e of T(c, "cls_examples").by("sender", categoryId, sender)) {
-    if (e.at < since) continue;
-    if (e.label < 0) rem++;
-    if (e.label > 0) pos++;
+    if (e.label > 0) h.positives++;
+    else if (e.at < since) continue;
+    else if (e.source === "reject") {
+      const kind = subjectKind((threads.get(e.thread_id)?.subject as string | undefined) ?? "");
+      h.rejected.set(kind, (h.rejected.get(kind) ?? 0) + 1);
+    } else h.removals++;
   }
-  return { rem, pos };
+  return h;
 }
 
-export function vetoesFor(c: Ctx, threadId: number, sender: string, categoryIds: readonly number[], now: number, senderCache = new Map<string, { rem: number; pos: number }>()): Map<number, Vetoes> {
+export function vetoesFor(c: Ctx, threadId: number, sender: string, categoryIds: readonly number[], now: number, senderCache = new Map<string, SenderHistory>()): Map<number, Vetoes> {
   const since = now - POLICY.senderVetoDays * DAY;
   const examples = T(c, "cls_examples");
   const decisions = T(c, "cls_decisions");
+  const kind = subjectKind((T(c, "threads").get(threadId)?.subject as string | undefined) ?? "");
   const out = new Map<number, Vetoes>();
   for (const categoryId of categoryIds) {
     const e = examples.get(threadId, categoryId);
     const d = decisions.get(threadId, categoryId);
     const hard = (!!e && e.label < 0) || (!!d && (d.outcome === "reverted" || d.outcome === "rejected"));
     const key = `${categoryId}:${sender}`;
-    let s = senderCache.get(key);
-    if (!s) senderCache.set(key, (s = senderHistory(c, categoryId, sender, since)));
-    out.set(categoryId, { hard, senderRemovals: s.rem, senderPositives: s.pos });
+    let h = senderCache.get(key);
+    if (!h) senderCache.set(key, (h = senderHistory(c, categoryId, sender, since)));
+    const negatives = senderNegatives(h, kind);
+    out.set(categoryId, { hard, senderRemovals: negatives.count, senderNegativeWeight: negatives.weight, senderPositives: h.positives });
   }
   return out;
 }
@@ -835,7 +878,7 @@ export function suggestionKeys(c: Ctx, o: { categoryId: number; after: Suggestio
 /** Plan 323: as SQLite's (`recheckSuggestions` in packages/db). */
 export function recheckSuggestions(
   c: Ctx,
-  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean },
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean; senders?: readonly number[] },
 ): { withdrawn: number[]; refreshed: number[]; stale?: boolean } {
   const withdrawn = new Set<number>();
   const refreshed = new Set<number>();
@@ -849,10 +892,17 @@ export function recheckSuggestions(
       return row && row.kind === "suggest" && row.outcome === null ? [{ ...pair, row, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
     });
     if (live.length === 0) return;
-    const features = threadFeatures(c, live.map((p) => p.threadId));
+    const own = ownAddresses(c);
+    let ids = live.map((p) => p.threadId);
+    if (req.senders) {
+      // one sender's rows: the roots' addresses first, then only theirs are read and scored
+      const wanted = new Set(req.senders);
+      ids = rootRefs(c, ids, own).filter((r) => wanted.has(senderHash(r.fromEmail))).map((r) => r.threadId);
+    }
+    const features = threadFeatures(c, ids, own);
     // nothing is filed here: the safety valve's history needn't be read
-    const policies = policyContext(c, false);
-    const senders = new Map<string, { rem: number; pos: number }>();
+    const policies = policyContext(c, req.now, false);
+    const senders = new Map<string, SenderHistory>();
     for (const pair of live) {
       const set = features.get(pair.threadId);
       if (!set) continue;
@@ -878,6 +928,7 @@ export function recheckSuggestions(
         vetoes,
         lookAlike,
         senderSupport: req.model.senderSupport(set.encoded),
+        automatedSender: platformSender(set.features.sender),
       }).find((x) => x.categoryId === pair.categoryId);
       if (!d || d.decision === "none") {
         withdraw();
@@ -917,7 +968,7 @@ export function backfillCandidates(c: Ctx, now: number, limit = 5000): number[] 
 
 function decideThreads(c: Ctx, roots: Map<number, RootMessage>, req: { now: number; mode: AutoCategorize; model: CategorizerModel; autoEligible: boolean }, own: OwnAddresses, out: ClassifyResult): void {
   let policies: Map<number, CategoryPolicy & { name: string }> | null = null;
-  let removals: Map<string, number> | null = null;
+  let removals: Map<string, SenderHistory> | null = null;
   let kept: Set<string> | null = null;
   const memberships = T(c, "thread_categories");
   const decisionsT = T(c, "cls_decisions");
@@ -931,13 +982,21 @@ function decideThreads(c: Ctx, roots: Map<number, RootMessage>, req: { now: numb
       withdrawSuggestions(c, threadId, []);
       continue;
     }
-    policies ??= policyContext(c);
+    policies ??= policyContext(c, req.now);
     removals ??= recentNegatives(c, req.now);
     kept ??= keptSenderKeys(c);
     const vetoes = new Map<number, Vetoes>();
     for (const categoryId of likely) {
-      const rem = removals.get(`${categoryId}:${set.features.sender}`) ?? 0;
-      vetoes.set(categoryId, { hard: false, senderRemovals: rem, senderPositives: rem >= POLICY.senderVetoRemovals ? senderHistory(c, categoryId, set.features.sender, req.now - POLICY.senderVetoDays * DAY).pos : 0, kept: kept.has(`${categoryId}:${set.features.sender}`) });
+      const history = removals.get(`${categoryId}:${set.features.sender}`);
+      const negatives = history ? senderNegatives(history, subjectKind(root.source.subject)) : { count: 0, weight: 0 };
+      const rem = negatives.count;
+      vetoes.set(categoryId, {
+        hard: false,
+        senderRemovals: rem,
+        senderNegativeWeight: negatives.weight,
+        senderPositives: rem >= POLICY.senderVetoRemovals ? senderHistory(c, categoryId, set.features.sender, req.now - POLICY.senderVetoDays * DAY).positives : 0,
+        kept: kept.has(`${categoryId}:${set.features.sender}`),
+      });
     }
     const decisions = decide({
       mode: req.mode,
@@ -947,6 +1006,7 @@ function decideThreads(c: Ctx, roots: Map<number, RootMessage>, req: { now: numb
       vetoes,
       lookAlike: req.model.lookAlike(set.encoded),
       senderSupport: req.model.senderSupport(set.encoded),
+      automatedSender: platformSender(set.features.sender),
     });
     withdrawSuggestions(c, threadId, decisions.filter((d) => d.decision !== "none").map((d) => d.categoryId));
     for (const d of decisions) {
@@ -1076,8 +1136,7 @@ export function predictThread(c: Ctx, threadId: number, model: CategorizerModel,
   const set = threadFeatures(c, [threadId]).get(threadId);
   if (!set) return [];
   const scores = model.score(set.encoded);
-  const valve = valveStats(c);
-  const categories = new Map([...T(c, "categories").all()].map((r) => [r.id as number, { name: r.name as string, autoApply: r.auto_apply === 1, ...(valve.get(r.id) ?? { kept: 0, reverted: 0 }) }]));
+  const categories = policyContext(c, now);
   const decisions = decide({
     mode,
     autoEligible: true,
@@ -1086,6 +1145,7 @@ export function predictThread(c: Ctx, threadId: number, model: CategorizerModel,
     vetoes: vetoesFor(c, threadId, set.features.sender, scores.map((s) => s.categoryId), now),
     lookAlike: model.lookAlike(set.encoded),
     senderSupport: model.senderSupport(set.encoded),
+    automatedSender: platformSender(set.features.sender),
   });
   return decisions
     .map((d) => ({ categoryId: d.categoryId, p: d.p, decision: d.decision, reasons: explain(model, set.features, d.categoryId, categories.get(d.categoryId)?.name ?? "", set.root.source.fromName || set.features.sender) }))

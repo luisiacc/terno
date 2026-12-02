@@ -67,6 +67,7 @@ import { applyMessageAction, applyThreadAction, restoreMessages, untabThreads, t
 import {
   addToCategory,
   backfillCandidates,
+  dropSnapshot,
   recheckSuggestions,
   suggestionKeys,
   backfillExamples,
@@ -1703,6 +1704,7 @@ export class SqlMailStore implements MailStore {
     stats: async () => categoryStats(this.db),
     loadSnapshot: async () => ({ snapshot: loadSnapshot(this.db), fingerprint: examplesFingerprint(this.db) }),
     saveSnapshot: async (s) => saveSnapshot(this.db, { ...s, fingerprint: examplesFingerprint(this.db) }),
+    dropSnapshot: async () => dropSnapshot(this.db),
     backfillExamples: async (limit) => backfillExamples(this.db, limit),
     examples: async () => loadExamples(this.db),
     examplesPage: async (after, limit) => loadExamplesPage(this.db, after, limit),

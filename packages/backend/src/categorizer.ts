@@ -1,4 +1,4 @@
-import { CategorizerModel, FEATURES_V } from "@terno/core";
+import { CategorizerModel, decodeFeatures, FEATURES_V } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import type { ExampleKey, MailStore, ModelDelta, Platform, SuggestionKey } from "@terno/store";
 import { readAutoCategorize } from "./settings";
@@ -21,7 +21,7 @@ const SLICE_MS = 8;
 /** quiet time after the last backfill slice before the background is rebuilt */
 const BACKFILL_SETTLE_MS = 20_000;
 /** pending suggestions looked at again per store command (plan 323) */
-const RECHECK_SLICE = 50;
+export const RECHECK_SLICE = 50;
 
 function scanned(d: ModelDelta, readTo: ExampleKey | "all" | null): boolean {
   if (d.op !== "train" && d.op !== "untrain") return true;
@@ -65,12 +65,18 @@ export class Categorizer {
   /** old mail that arrived since the last build (its background counts are missing) */
   private backfilled = 0;
   private backfillTimer: ReturnType<typeof setTimeout> | null = null;
-  /** plan 323: the categories whose pending suggestions want a re-check ("all": every one), and the run doing it */
-  private recheckWanted: Set<number> | "all" | null = null;
-  private rechecking: Promise<void> | null = null;
   /**
-   * The model in RAM has had every pending suggestion checked against it. False from a rebuild until that pass ends:
-   * its snapshot isn't saved meanwhile, so an update's pass cut short (quit, an error) runs again on the next start.
+   * Plan 323: the pending suggestions that want a re-check: every one ("all"), or per category all its rows (null) or
+   * those of some senders (their model keys). And the run doing it.
+   */
+  private recheckWanted: Map<number, Set<number> | null> | "all" | null = null;
+  private rechecking: Promise<void> | null = null;
+  /** categories a "no" re-checked for its sender only: the rest of their rows are looked at when idle */
+  private owed = new Set<number>();
+  /**
+   * The model in RAM has had every pending suggestion checked against it. False while a full pass is owed (a rebuild,
+   * categorizing turned on again, a pass that failed): no snapshot is saved, and the one on disk is dropped, so a quit
+   * before it ends rebuilds and checks again on the next start.
    */
   private checkedAll = true;
 
@@ -108,20 +114,35 @@ export class Categorizer {
     if (!m) return;
     for (const d of deltas) applyDelta(m, d);
     this.dirty = true;
-    // plan 323: "not this category" (a rejection, a removal, a move) may leave other suggestions there unsupported
-    const told = deltas.flatMap((d) => (d.op === "train" && d.example.label < 0 ? [d.example.categoryId] : []));
-    if (told.length) void this.recheck(told);
+    // plan 323: "not this category" (a rejection, a removal, a move): that sender's other suggestions there at once (a
+    // veto may now hold), the category's other rows when idle (the model moved a little for all of them)
+    const told = new Map<number, number[]>();
+    for (const d of deltas) {
+      if (d.op !== "train" || d.example.label >= 0) continue;
+      told.set(d.example.categoryId, [...(told.get(d.example.categoryId) ?? []), decodeFeatures(d.example.features).sender]);
+    }
+    for (const [categoryId, senders] of told) {
+      this.owed.add(categoryId);
+      void this.recheck([categoryId], senders);
+    }
   }
 
   /**
-   * Plan 323: the pending suggestions of these categories (null: all of them) looked at again with the model of now,
-   * in the background, a slice at a time. One run at a time: what's asked meanwhile joins the next round.
+   * Plan 323: the pending suggestions of these categories (null: all of them; `senders`: only those senders' rows)
+   * looked at again with the model of now, in the background, a slice at a time. One run at a time: what's asked
+   * meanwhile joins the next round.
    */
-  recheck(categoryIds: Iterable<number> | null): Promise<void> {
-    if (categoryIds === null) this.recheckWanted = "all";
-    else if (this.recheckWanted !== "all") {
-      const wanted: Set<number> = this.recheckWanted ?? new Set();
-      for (const id of categoryIds) wanted.add(id);
+  recheck(categoryIds: Iterable<number> | null, senders?: readonly number[]): Promise<void> {
+    if (categoryIds === null) {
+      this.recheckWanted = "all";
+      this.owe();
+    } else if (this.recheckWanted !== "all") {
+      const wanted = this.recheckWanted ?? new Map<number, Set<number> | null>();
+      for (const id of categoryIds) {
+        const had = wanted.get(id);
+        // a whole category (wanted now or before) covers any sender of it
+        wanted.set(id, !senders || had === null ? null : new Set([...(had ?? []), ...senders]));
+      }
       this.recheckWanted = wanted;
     }
     this.rechecking ??= this.runRechecks().finally(() => {
@@ -141,9 +162,9 @@ export class Categorizer {
         const m = this.current;
         // no model yet: its build ends with a re-check of everything
         if (!m || !store.isOpen) return;
-        const categories = wanted === "all" ? (await store.categories.list()).map((c) => c.id) : [...wanted];
+        const categories: [number, Set<number> | null][] = wanted === "all" ? (await store.categories.list()).map((c) => [c.id, null]) : [...wanted];
         let done = true;
-        for (const categoryId of categories) {
+        for (const [categoryId, senders] of categories) {
           let after: SuggestionKey | null = null;
           for (;;) {
             const keys: SuggestionKey[] = await store.categorize.suggestionKeys({ categoryId, after, limit: RECHECK_SLICE });
@@ -165,7 +186,14 @@ export class Categorizer {
               return;
             }
             // checked again inside the store command: IndexedDB may queue it behind a rebuild's swap
-            const r = await store.categorize.recheckSuggestions({ pairs: keys, now: this.host.now(), mode, model: m, valid: () => this.current === m });
+            const r = await store.categorize.recheckSuggestions({
+              pairs: keys,
+              now: this.host.now(),
+              mode,
+              model: m,
+              valid: () => this.current === m,
+              ...(senders ? { senders: [...senders] } : {}),
+            });
             const changed = [...r.withdrawn, ...r.refreshed];
             if (changed.length) this.host.notifyChanged(changed, false);
             if (r.stale) {
@@ -178,16 +206,27 @@ export class Categorizer {
           }
           if (!done) break;
         }
-        if (done && wanted === "all" && this.current === m) this.checkedAll = true;
+        if (done && wanted === "all" && this.current === m) {
+          this.checkedAll = true;
+          this.owed.clear();
+        }
       }
     } catch (error) {
-      // the work is lost with this run: no snapshot this session, so the next start rebuilds and checks everything
-      this.checkedAll = false;
+      // the work is lost with this run: a full pass is owed (idle retries it; a quit first rebuilds on the next start)
+      this.owe();
       if (store.isOpen) {
         captureError(error, { code: "categorize.recheck_failed" });
         this.host.log("warn", "categorizer recheck failed", error instanceof Error ? error.message : error);
       }
     }
+  }
+
+  /** A full pass is owed from now: nothing saved meanwhile, and the saved model can't stand in for it on the next start. */
+  private owe(): void {
+    if (!this.checkedAll) return;
+    this.checkedAll = false;
+    const store = this.host.store;
+    if (store.isOpen) void store.categorize.dropSnapshot().catch(() => {});
   }
 
   /**
@@ -275,7 +314,7 @@ export class Categorizer {
         this.current = m;
         this.dirty = true;
         this.pending = null;
-        this.checkedAll = false;
+        this.owe();
         await this.suggestBackfill(m);
         // plan 323: what's waiting was decided by the old model (and an update's new scoring)
         void this.recheck(null);
@@ -324,6 +363,13 @@ export class Categorizer {
     await this.host.store.categorize.matureDecisions(this.host.now());
     const m = this.current;
     if (!m || this.host.now() - m.decayRef > REBUILD_EVERY_MS) await this.rebuild();
+    // plan 323: a full pass a failure owes, else the categories a "no" re-checked for one sender only
+    else if (!this.checkedAll) await this.recheck(null);
+    else if (this.owed.size) {
+      const owed = [...this.owed];
+      this.owed.clear();
+      await this.recheck(owed);
+    }
     await this.persist();
   }
 }

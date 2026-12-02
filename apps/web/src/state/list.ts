@@ -676,7 +676,15 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     const s = getApp();
     if (!options.keepSelection && !sameView && mine === seq && key === listKey() && selectionRevision === getSelectionWriteRevision()) setListAutoSelection(openedOn(place, page.items));
     else if (s.selectedId !== null && !page.items.some((t) => t.id === s.selectedId)) {
-      // selected thread left this view (archived elsewhere): keep reader stable by not auto-jumping
+      // selected thread left this view (archived elsewhere): keep reader stable by not auto-jumping. Review is the
+      // exception (plan 323): its open suggestion was withdrawn (the user's "no" to its sender a moment ago), so it moves
+      // on to the next one as an answer does, unless the user picked another meanwhile
+      const start = s.reviewCategoryId !== null && sameView && s.selectedId === openAtStart && selectionRevision === getSelectionWriteRevision() ? current.index.get(s.selectedId) : undefined;
+      if (start !== undefined) {
+        const present = new Set(page.items.map((t) => t.id));
+        const next = current.items.slice(start + 1).find((t) => present.has(t.id)) ?? current.items.slice(0, start).reverse().find((t) => present.has(t.id));
+        setListAutoSelection(next?.id ?? null);
+      }
     }
   } catch (error) {
     if (error instanceof RpcError && error.code === "CANCELLED") return;

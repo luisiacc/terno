@@ -2,6 +2,7 @@ import { decodeFeatures, featureKey, FEATURES_V, fnv1a, NUMBER_SHAPES, ROLE_NAME
 
 /** number shapes in subjects and bodies: content, but not words that speak for a category (plan 323) */
 const SHAPES: ReadonlySet<number> = new Set(["s:", "b:"].flatMap((at) => NUMBER_SHAPES.map((n) => fnv1a(at + n))));
+const CONSUMER = fnv1a(featureKey.intent("consumer"));
 /** role-only names ("billing"): never a look-alike (plan 323) */
 const ROLE_NAME_HASHES: ReadonlySet<number> = new Set([...ROLE_NAMES].map((n) => fnv1a(featureKey.name(n))));
 
@@ -74,6 +75,10 @@ export interface CategoryScore {
   positiveSenders: number;
   /** plan 323: words (not number shapes) this category has seen that speak for it here: the content it can stand on */
   words: number;
+  /** plan 323: `words` over all the mail's words: how much of the mail reads like the category */
+  coverage: number;
+  /** plan 323: the sender writes from a consumer address (gmail.com…): a person, filed by who they are, not their words */
+  consumer: boolean;
 }
 
 interface Entry {
@@ -630,6 +635,8 @@ export class CategorizerModel {
       }
     }
 
+    const k = f.tokens.length;
+    const consumer = f.intents.includes(CONSUMER);
     const out: CategoryScore[] = [];
     for (let ci = 0; ci < nc; ci++) {
       const c = cats[ci]!;
@@ -661,7 +668,6 @@ export class CategorizerModel {
       }
 
       // over every word of the mail, known or not: length dilutes evidence the same whatever the model has seen (plan 323)
-      const k = f.tokens.length;
       const C = k ? clip(sums[ci]! / Math.sqrt(k), 4) : 0;
 
       let nint = 0;
@@ -687,6 +693,8 @@ export class CategorizerModel {
         positives: c.nPos,
         positiveSenders: c.senders.size,
         words: words[ci]!,
+        coverage: k ? words[ci]! / k : 0,
+        consumer,
       });
     }
     return out;

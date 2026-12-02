@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { platformSender, subjectKind } from "./features";
 import {
   contentTokens,
   decodeFeatures,
@@ -105,5 +106,20 @@ describe("categorize features", () => {
 
   it("never hashes to 0 (reserved for absent features)", () => {
     for (let i = 0; i < 10_000; i++) expect(fnv1a(`t${i}`)).not.toBe(0);
+  });
+});
+
+describe("what a veto and a domain know about a mail (plan 323)", () => {
+  it("a subject's kind: its first two words, numbers as #, reply prefixes off", () => {
+    expect(subjectKind("Enviado: 2 “SKIN1004 Hyalu-Cica” y 4 productos")).toBe(subjectKind("Enviado: 3 “BSIDE Oscilloscope” y 1 producto"));
+    expect(subjectKind("Enviado: 2 productos")).not.toBe(subjectKind("Tu factura 1001"));
+    expect(subjectKind("Your receipt from Vercel Inc. #2161-6089")).toBe(subjectKind("Re: Your receipt from Vercel Inc. #2996-8660"));
+  });
+
+  it("a platform's sender: a plus tag or a role or machine address, never a person", () => {
+    expect(platformSender("receipts+acct_1abc@stripe.com")).toBe(true);
+    expect(platformSender("notifications@stripe.com")).toBe(true);
+    expect(platformSender("no-reply@vercel.com")).toBe(true);
+    expect(platformSender("pedro@acme.mx")).toBe(false);
   });
 });

@@ -81,6 +81,7 @@ import {
   categoryEvidence,
   autoReasons,
   backfillCandidates,
+  dropSnapshot,
   recheckSuggestions,
   suggestionKeys,
   backfillExamples,
@@ -2583,6 +2584,7 @@ export class IdbMailStore implements MailStore {
     stats: () => this.early(() => categoryStats(this.c)),
     loadSnapshot: () => this.early(() => ({ snapshot: loadSnapshot(this.c), fingerprint: examplesFingerprint(this.c) })),
     saveSnapshot: (s) => this.command(() => saveSnapshot(this.c, { ...s, fingerprint: examplesFingerprint(this.c) })),
+    dropSnapshot: () => this.command(() => dropSnapshot(this.c)),
     backfillExamples: async (limit) => {
       await this.settled();
       let rows: R[] = [];

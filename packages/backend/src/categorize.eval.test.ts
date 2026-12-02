@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
-import { decide, POLICY } from "@terno/core";
+import { decide, platformSender, POLICY } from "@terno/core";
 import { createAccount, createCategory, threadFeatures, vetoesFor, type IncomingMessage, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { generateDataset, MOCK_CATEGORIES, type MockMessage } from "@terno/mock-data";
@@ -198,6 +198,7 @@ async function run(s: Scenario): Promise<Report> {
           vetoes: vetoesFor(sqlDb(backend.store), id, set.features.sender, scores.map((x) => x.categoryId), clock),
           lookAlike: model.lookAlike(set.encoded),
           senderSupport: model.senderSupport(set.encoded),
+          automatedSender: platformSender(set.features.sender),
         });
         for (const d of ds) {
           const name = nameOf.get(d.categoryId)!;

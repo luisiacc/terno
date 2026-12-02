@@ -1,5 +1,6 @@
 import { subjectSql } from "./similar";
 import {
+  platformSender,
   CONSUMER_DOMAINS,
   COUNT_CAP,
   decide,
@@ -17,7 +18,7 @@ import {
   type Prediction,
   type QuickActions,
 } from "@terno/core";
-import { ownAddresses, threadFeatures, vetoesFor } from "./categorize";
+import { ownAddresses, senderBound, threadFeatures, vetoesFor } from "./categorize";
 import { pendingSuggestionCounts } from "./queries";
 import { searchThreadIds } from "./search";
 import type { PendingSuggestion } from "@terno/store";
@@ -169,8 +170,9 @@ export function predictThread(db: Db, threadId: number, model: CategorizerModel,
   const set = threadFeatures(db, [threadId]).get(threadId);
   if (!set) return [];
   const scores = model.score(set.encoded);
+  const bound = senderBound(db, now);
   const categories = new Map(
-    db.all<{ id: number; name: string; auto_apply: number }>("SELECT id, name, auto_apply FROM categories").map((c) => [c.id, { name: c.name, autoApply: c.auto_apply === 1, ...valveStats(db).get(c.id) ?? { kept: 0, reverted: 0 } }]),
+    db.all<{ id: number; name: string; auto_apply: number }>("SELECT id, name, auto_apply FROM categories").map((c) => [c.id, { name: c.name, autoApply: c.auto_apply === 1, ...valveStats(db).get(c.id) ?? { kept: 0, reverted: 0 }, bySender: bound.has(c.id) }]),
   );
   const decisions = decide({
     mode,
@@ -180,6 +182,7 @@ export function predictThread(db: Db, threadId: number, model: CategorizerModel,
     vetoes: vetoesFor(db, threadId, set.features.sender, scores.map((s) => s.categoryId), now),
     lookAlike: model.lookAlike(set.encoded),
     senderSupport: model.senderSupport(set.encoded),
+    automatedSender: platformSender(set.features.sender),
   });
   return decisions
     .map((d) => ({

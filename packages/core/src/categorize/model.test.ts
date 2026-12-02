@@ -292,7 +292,7 @@ describe("evidence the category has never seen (plan 323)", () => {
     const [s] = m.score(newsletter(), [FACTURAS]);
     expect(s!.C).toBeLessThanOrEqual(0);
     expect(s!.p).toBeLessThan(POLICY.suggestP);
-    expect(decide({ mode: "suggest", autoEligible: false, scores: [s!], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0 })[0]!.decision).toBe("none");
+    expect(decide({ mode: "suggest", autoEligible: false, scores: [s!], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0, automatedSender: false })[0]!.decision).toBe("none");
     // a known invoice word still counts for it
     expect(m.featureStats(fnv1a("b:invoice"), FACTURAS).llr).toBeGreaterThan(1);
     expect(m.featureStats(fnv1a(`b:${RARE[0]}`), FACTURAS).llr).toBeLessThanOrEqual(0);
@@ -408,7 +408,7 @@ describe("what can't speak for a category on its own (plan 323)", () => {
     const long = facturas(m, { fromEmail: "editor@weekly.example", fromName: "Weekly", subject: "This week", bodyText: `receipt payment method ${prose}` });
     expect(long.words).toBe(short.words);
     expect(long.C).toBeLessThan(short.C / 3);
-    expect(decide({ mode: "suggest", autoEligible: false, scores: [long], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0 })[0]!.gate).toBe("weak-content");
+    expect(decide({ mode: "suggest", autoEligible: false, scores: [long], categories: new Map([[FACTURAS, { autoApply: true, kept: 0, reverted: 0 }]]), vetoes: new Map(), lookAlike: false, senderSupport: 0, automatedSender: false })[0]!.gate).toBe("weak-content");
   });
 
   it("a role-only name reused elsewhere isn't a look-alike; a brand still is", () => {

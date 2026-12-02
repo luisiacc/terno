@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CategoryScore } from "./model";
-import { betaCdf, betaQuantile, candidateCategories, decide, POLICY, valvePaused, type CategoryPolicy, type PolicyInput, type Vetoes } from "./policy";
+import { betaCdf, betaQuantile, candidateCategories, decide, POLICY, senderVetoed, valvePaused, type CategoryPolicy, type PolicyInput, type Vetoes } from "./policy";
 
 const score = (over: Partial<CategoryScore> = {}): CategoryScore => ({
   categoryId: 1,
@@ -17,6 +17,8 @@ const score = (over: Partial<CategoryScore> = {}): CategoryScore => ({
   positives: 40,
   positiveSenders: 6,
   words: 5,
+  coverage: 0.5,
+  consumer: false,
   ...over,
 });
 const cats = (over: Partial<CategoryPolicy> = {}) => new Map([[1, { autoApply: true, kept: 0, reverted: 0, ...over }], [2, { autoApply: true, kept: 0, reverted: 0 }], [3, { autoApply: true, kept: 0, reverted: 0 }]]);
@@ -28,6 +30,7 @@ const input = (over: Partial<PolicyInput> = {}): PolicyInput => ({
   vetoes: new Map(),
   lookAlike: false,
   senderSupport: 12,
+  automatedSender: false,
   ...over,
 });
 const one = (over: Partial<PolicyInput> = {}) => decide(input(over))[0]!;
@@ -95,10 +98,44 @@ describe("categorization policy", () => {
     const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3 } as const;
     expect(one({ senderSupport: 0, scores: [score({ ...content, words: 3 })] })).toMatchObject({ decision: "auto", gate: "auto:content" });
     expect(one({ senderSupport: 0, scores: [score({ ...content, words: 2 })] })).toMatchObject({ decision: "suggest" });
-    // stripe.com's receipts make it a strong domain; its security alerts read like none of them
+    // stripe.com's receipts make it a strong domain: its terms update shares no word with them, a new person at a client
+    // company files, the platform's own machine mail (receipts+acct_…@) only asks
     const domain = { identity: "domain", domainSenders: 3 } as const;
-    expect(one({ scores: [score({ ...domain, words: 0, C: -3 })] })).toMatchObject({ decision: "suggest", gate: "suggest" });
+    expect(one({ scores: [score({ ...domain, words: 0, C: -3 })] })).toMatchObject({ decision: "none", gate: "no-evidence" });
+    expect(one({ scores: [score({ ...domain, words: 1, C: -1 })] })).toMatchObject({ decision: "suggest", gate: "suggest" });
     expect(one({ scores: [score({ ...domain, words: 3 })] })).toMatchObject({ decision: "auto", gate: "auto:identity" });
+    expect(one({ automatedSender: true, scores: [score({ ...domain, words: 3 })] })).toMatchObject({ decision: "suggest" });
+  });
+
+  it("filing on content needs two kinds of evidence, a good share of the mail, and no person at a consumer address (plan 323)", () => {
+    const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3, words: 4, coverage: 0.5 } as const;
+    const decision = (over: Partial<CategoryScore>) => one({ senderSupport: 0, scores: [score({ ...content, ...over })] }).decision;
+    expect(decision({})).toBe("auto");
+    // a SaaS "trial ends" mail: the receipts' words, none of their intents
+    expect(decision({ Nint: 0 })).toBe("suggest");
+    // intents carry it, the words barely
+    expect(decision({ C: 1.5, Nint: 3 })).toBe("suggest");
+    // a promo whose footer ("questions? contact support") is all it shares: a small part of the mail
+    expect(decision({ coverage: 0.2 })).toBe("suggest");
+    // a stranger at gmail.com writing like the family
+    expect(decision({ consumer: true })).toBe("suggest");
+  });
+
+  it("a category kept to its senders asks only about senders, lists and companies already filed there (plan 323)", () => {
+    const bound = new Map([[1, { autoApply: true, kept: 0, reverted: 0, bySender: true }]]);
+    const content = { I: 0, identity: null, identityFit: 0, identitySupport: 0, C: 4, Nint: 3, words: 4 } as const;
+    expect(one({ categories: bound, senderSupport: 0, scores: [score(content)] })).toMatchObject({ decision: "none", gate: "by-sender" });
+    expect(one({ categories: bound, scores: [score()] })).toMatchObject({ decision: "auto", gate: "auto:identity" });
+    const domain = { identity: "domain", domainSenders: 3, I: 3 } as const;
+    expect(one({ mode: "suggest", categories: bound, scores: [score(domain)] })).toMatchObject({ decision: "suggest" });
+    // a platform's domain isn't a company already filed: stripe.com's other merchants are newcomers
+    expect(one({ mode: "suggest", categories: bound, automatedSender: true, scores: [score(domain)] })).toMatchObject({ decision: "none", gate: "by-sender" });
+  });
+
+  it("a veto weighs the user's no's as the model does: two rejections don't outweigh three filings, two removals do (plan 323)", () => {
+    expect(senderVetoed({ hard: false, senderRemovals: 2, senderNegativeWeight: 2, senderPositives: 3 })).toBe(false);
+    expect(senderVetoed({ hard: false, senderRemovals: 2, senderNegativeWeight: 6, senderPositives: 6 })).toBe(true);
+    expect(senderVetoed({ hard: false, senderRemovals: 1, senderNegativeWeight: 3, senderPositives: 0 })).toBe(false);
   });
 
   it("two categories filing the same mail on content alone ask instead; identity still files (plan 323)", () => {

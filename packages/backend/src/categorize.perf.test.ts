@@ -10,13 +10,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
-import { CategorizerModel, encodeFeatures, extractFeatures, FEATURES_V, type TrainExample } from "@terno/core";
+import { CategorizerModel, encodeFeatures, extractFeatures, FEATURES_V, senderHash, type TrainExample } from "@terno/core";
 import { addToCategory, countScope, createAccount, createCategory, ingestMessages, openDatabase, ownAddresses, quickActions, rootMessages, type IncomingMessage, sqlDb, type SqlMailStore } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { generateDataset } from "@terno/mock-data";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { SuggestionKey } from "@terno/store";
 import { Backend, plaintextCipher } from "./backend";
+import { RECHECK_SLICE } from "./categorizer";
 import { BUDGET_MULTIPLIER, report, type Stat } from "../../db/src/test/perf";
 import { copyMailbox, PERF_MAILBOX } from "../../db/src/test/perf-mailbox";
 import { SLICE_MAILBOX } from "./test/slice-mailbox";
@@ -103,6 +105,46 @@ it("classifies a thread against 20 categories in ≤ 50 µs p95 (featurizing its
   const full = percentiles("featurize 2 KB + classify per thread, µs", 150, sample((i) => model.score(encodeFeatures(extractFeatures(roots[i % roots.length]!.source, ctx)))));
   expect(classify.p95).toBeLessThanOrEqual(50 * BUDGET_MULTIPLIER);
   expect(full.p95).toBeLessThanOrEqual(150 * BUDGET_MULTIPLIER);
+});
+
+it("plan 323: a re-check page of 5 000 waiting suggestions fits a slice; a sender's own pass reads no bodies of others", async () => {
+  if (!backend.categorizer.ready) await backend.categorizer.rebuildNow();
+  const db = sqlDb(backend.store);
+  const model = backend.categorizer.model!;
+  const cat = model.categoryIds[0]!;
+  const threads = db.all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 ORDER BY id LIMIT 5000").map((r) => r.id);
+  const waiting = () =>
+    db.tx(() => {
+      for (const t of threads) db.run("INSERT OR IGNORE INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.9, '[]', ?)", t, cat, NOW);
+    });
+  const sender = db.get<{ from_email: string }>("SELECT from_email FROM messages WHERE thread_id = ? LIMIT 1", threads[0]!)!.from_email;
+  const walk = async (senders?: number[]) => {
+    const pages: number[] = [];
+    let after: SuggestionKey | null = null;
+    for (;;) {
+      const t = performance.now();
+      const keys: SuggestionKey[] = await backend.store.categorize.suggestionKeys({ categoryId: cat, after, limit: RECHECK_SLICE });
+      if (keys.length === 0) break;
+      after = keys[keys.length - 1]!;
+      await backend.store.categorize.recheckSuggestions({ pairs: keys, now: NOW, mode: "suggest", model, valid: () => true, ...(senders ? { senders } : {}) });
+      pages.push(performance.now() - t);
+      if (keys.length < RECHECK_SLICE) break;
+    }
+    return pages;
+  };
+  try {
+    waiting();
+    const scoped = await walk([senderHash(sender)]);
+    // what the scoped pass withdrew is waiting again: the full pass reads all 5 000
+    waiting();
+    const full = await walk();
+    const a = percentiles(`re-check page (${RECHECK_SLICE} of ${threads.length} waiting), ms`, 8, full.slice(2));
+    const b = percentiles("re-check page for one sender, ms", 2, scoped.slice(2));
+    expect(a.p95).toBeLessThanOrEqual(8 * BUDGET_MULTIPLIER);
+    expect(b.p95).toBeLessThanOrEqual(2 * BUDGET_MULTIPLIER);
+  } finally {
+    db.run("DELETE FROM cls_decisions WHERE category_id = ? AND kind = 'suggest' AND outcome IS NULL", cat);
+  }
 });
 
 it("trains and untrains one example in ≤ 200 µs", async () => {

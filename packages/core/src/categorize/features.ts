@@ -1,9 +1,16 @@
 import { tokenize } from "../rules/evaluate";
+import { addressOnly, automatedLevel } from "../people";
+import { subjectKey } from "../rules/pattern";
 import { normalizeText } from "../text";
 
 /** The classifier's key for a sender (its features, its vetoes; plan 282's kept senders) */
 export function classifierSender(email: string): string {
   return normalizeText(email.trim());
+}
+
+/** The model's key of a sender (the hash `encodeFeatures` stores): what a re-check for one sender compares (plan 323). */
+export function senderHash(email: string): number {
+  return fnv1a(featureKey.sender(classifierSender(email)));
 }
 
 /** Bump when the featurization changes: stored examples and snapshots are rebuilt. */
@@ -196,6 +203,29 @@ for (const [phrase, intent] of [
 const WEEKDAY = /@ (lun|mar|mie|jue|vie|sab|dom|mon|tue|wed|thu|fri)\b/;
 
 export const BULK_LOCAL = /^(no-?reply|noreply|do-?not-?reply|notifications?|notificaciones|alertas?|automated|mailer|newsletter|boletin|news|info|updates|marketing|promo(ciones)?)\b/;
+
+/**
+ * Plan 323: a machine's or a role's address (`automatedLevel` of the address alone, or a plus tag: one per merchant or
+ * account), not a person. Its domain is a platform's (stripe.com), so the domain says nothing about which merchant.
+ */
+export function platformSender(email: string): boolean {
+  const at = email.lastIndexOf("@");
+  return email.slice(0, Math.max(0, at)).includes("+") || automatedLevel(addressOnly(email)) > 0;
+}
+
+const REPLY_PREFIX = /^((re|fw|fwd|rv|reenv|aw|tr)\s*:\s*)+/i;
+
+/**
+ * Plan 323: what kind of mail a subject is, for a "not this category": its first two words, numbers as `#`, reply
+ * prefixes off. Amazon's "Enviado: 2 …" and "Tu factura …" are two kinds; Vercel's "Your receipt from Vercel #2161…" one.
+ */
+export function subjectKind(subject: string): string {
+  return subjectKey(normalizeText(subject.replace(REPLY_PREFIX, "")))
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" ");
+}
 
 function normalizeName(name: string): string {
   const folded = foldLatin(name);

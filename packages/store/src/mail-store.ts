@@ -930,6 +930,8 @@ export interface MailStore {
     // model upkeep
     loadSnapshot(): Promise<{ snapshot: { featuresV: number; builtAt: number; fingerprint: string; blob: Uint8Array } | null; fingerprint: string }>;
     saveSnapshot(s: { featuresV: number; builtAt: number; blob: Uint8Array }): Promise<void>;
+    /** plan 323: a full re-check is owed: no saved model may be adopted until one ends (a quit midway rebuilds next start) */
+    dropSnapshot(): Promise<void>;
     backfillExamples(limit: number): Promise<number>;
     examples(): Promise<TrainExample[]>;
     examplesPage(after: ExampleKey | null, limit: number): Promise<{ example: TrainExample; key: ExampleKey }[]>;
@@ -952,6 +954,8 @@ export interface MailStore {
       model: CategorizerModel;
       /** asked inside the command, before anything is read or written: false (the model was replaced) → `stale`, nothing done */
       valid?: () => boolean;
+      /** only the rows whose root sender has one of these model keys (`senderHash`): a "no" re-checks its sender's at once */
+      senders?: readonly number[];
     }): Promise<{ withdrawn: number[]; refreshed: number[]; stale?: boolean }>;
     matureDecisions(now: number): Promise<number>;
     /** the AI assist may look at it: a new-mail-like thread nobody decided on */

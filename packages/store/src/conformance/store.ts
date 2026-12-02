@@ -1,4 +1,4 @@
-import { CategorizerModel, categoryRule, encodeFeatures, extractFeatures, evaluateRule, normalizeText, subjectGeneralizes, subjectPattern, termsQuery, tokenize, VIEWS, waitingCutoff, type FilterRule, type RuleMessage, type SimilarAction, type SimilarScope, type ThreadAction, type CategoryColor } from "@terno/core";
+import { CategorizerModel, categoryRule, encodeFeatures, extractFeatures, senderHash, evaluateRule, normalizeText, subjectGeneralizes, subjectPattern, termsQuery, tokenize, VIEWS, waitingCutoff, type FilterRule, type RuleMessage, type SimilarAction, type SimilarScope, type ThreadAction, type CategoryColor } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { MailStore, SnapshotMessage, StoreSnapshot } from "../mail-store";
@@ -1680,7 +1680,8 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           // a suggestion an older scoring wrote (no AI reason: the engine's): the mail shares nothing with the category
           const stale = await thread({ from: { name: "Carlo", email: "carlo@newsletter.example" }, subject: "como ganarle a tu competencia", bodyText: "atardeceres playa amigo", date: NOW - 3_600_000 });
           const ai = await thread({ from: { name: "Nueva", email: "hola@nueva.example" }, ...newMail });
-          const aiVetoed = await thread({ from: { name: "Vercel", email: "billing@vercel.com" }, ...newMail });
+          // the kind of mail the two "no" were about (a receipt): a rejection speaks for that kind only
+          const aiVetoed = await thread({ from: { name: "Vercel", email: "billing@vercel.com" }, ...newMail, subject: RECEIPT.subject });
           expect(await write(stale, "carlo@newsletter.example", [{ k: "reason.newSender" }])).toBe(true);
           expect(await write(ai, "hola@nueva.example", cloud)).toBe(true);
           expect(await write(aiVetoed, "billing@vercel.com", cloud)).toBe(true);
@@ -1729,6 +1730,66 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           // one more everyday mail: the score moves less than a percent, the reasons not at all
           model.addBackground(995_000, enc("amigo@gmail.com"));
           expect((await recheck()).refreshed).toEqual([both]);
+        });
+
+        it("a \"no\" speaks for its kind of mail: two to Amazon's shipping notices leave its invoices (Fable)", async () => {
+          const { arrive, pending, reject, recheck } = await engine();
+          const amazon = "pedidos@amazon.example";
+          const shipped = [await arrive(amazon, { subject: "Enviado: 2 productos" }), await arrive(amazon, { subject: "Enviado: 3 productos" })];
+          const invoice = await arrive(amazon, { subject: "Tu factura 1001" });
+          await reject(shipped[0]!);
+          await reject(shipped[1]!);
+          expect(await recheck()).toEqual([]);
+          expect(await pending()).toEqual([invoice]);
+          // arriving: the next notice isn't asked about, the next invoice is
+          const nextShipped = await arrive(amazon, { subject: "Enviado: 1 producto" });
+          const nextInvoice = await arrive(amazon, { subject: "Tu factura 1002" });
+          expect(await pending()).toEqual([invoice, nextInvoice].sort((a, b) => a - b));
+          expect(await pending()).not.toContain(nextShipped);
+        });
+
+        it("filings however old outweigh two fresh rejections; removals weigh as the model weighs them (Fable)", async () => {
+          const { store, cat, thread, arrive, pending, reject } = await engine();
+          const sender = "billing@longtime.example";
+          const old: number[] = [];
+          for (let i = 0; i < 3; i++) old.push(await thread({ from: { name: "Longtime", email: sender }, ...RECEIPT, date: NOW - 200 * DAY }));
+          await store.categories.add({ categoryId: cat, threadIds: old, addedBy: "user", now: NOW - 200 * DAY });
+          await reject(await arrive(sender));
+          await reject(await arrive(sender));
+          // 2 "no" (weight 1 each) against 3 filings: still asked
+          const next = await arrive(sender);
+          expect(await pending()).toContain(next);
+        });
+
+        it("rejecting three newcomers keeps a category to its senders; a filed sender is still asked about (Fable)", async () => {
+          const { store, cat, thread, arrive, pending, reject } = await engine();
+          const filed = await thread({ from: { name: "Vendor", email: "billing@vendor0.com" }, ...RECEIPT, date: NOW - 10 * DAY });
+          await store.categories.add({ categoryId: cat, threadIds: [filed], addedBy: "user", now: NOW - 10 * DAY });
+          for (const stranger of ["billing@one.example", "billing@two.example"]) await reject(await arrive(stranger));
+          // two newcomers turned down: a third still comes
+          const third = await arrive("billing@three.example");
+          expect(await pending()).toContain(third);
+          await reject(third);
+          // arrive first: `expect(await pending())` would read the list before the mail came
+          const newcomer = await arrive("billing@four.example");
+          const known = await arrive("billing@vendor0.com");
+          expect(await pending()).not.toContain(newcomer);
+          expect(await pending()).toContain(known);
+        });
+
+        it("a re-check for one sender looks only at that sender's rows (Fable)", async () => {
+          const { store, cat, model, thread, pending } = await engine();
+          const write = (threadId: number, sender: string) =>
+            store.categorize.recordAiSuggestion({ threadId, categoryId: cat, p: 0.95, explain: [{ k: "reason.newSender" }], sender, encoded: new Uint32Array(), model, now: NOW });
+          const mail = { subject: "como ganarle a tu competencia", bodyText: "atardeceres playa amigo", date: NOW - 3_600_000 };
+          const a = await thread({ from: { name: "A", email: "a@newsletter.example" }, ...mail });
+          const b = await thread({ from: { name: "B", email: "b@newsletter.example" }, ...mail });
+          await write(a, "a@newsletter.example");
+          await write(b, "b@newsletter.example");
+          const pairs = await store.categorize.suggestionKeys({ categoryId: cat, after: null, limit: 50 });
+          const r = await store.categorize.recheckSuggestions({ pairs, now: NOW, mode: "suggest", model, senders: [senderHash("A@newsletter.example")] });
+          expect(r.withdrawn).toEqual([a]);
+          expect(await pending()).toEqual([b]);
         });
 
         it("suggestion keys page through a category's pending suggestions, oldest first", async () => {

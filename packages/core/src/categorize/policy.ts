@@ -1,4 +1,4 @@
-import { DOMAIN_MIN_SENDERS, type CategoryScore } from "./model";
+import { DOMAIN_MIN_SENDERS, SOURCE_WEIGHT, type CategoryScore } from "./model";
 
 export type AutoCategorize = "off" | "suggest" | "auto";
 export type DecisionKind = "auto" | "suggest" | "none";
@@ -20,10 +20,20 @@ export const POLICY = {
   /** to suggest against the sender's own history, content and intents must both nearly max out */
   counterContentEvidence: 5,
   contentMinPositives: 30,
+  /**
+   * Plan 323: a category is kept to its senders once the user said "not this category" to this many senders never filed
+   * there, more than `senderBoundRatio` times those they took a suggestion from (in the sender-veto window)
+   */
+  senderBoundStrangers: 3,
+  senderBoundRatio: 2,
   /** plan 323: content evidence a suggestion needs when the sender (list, domain) doesn't speak for the category */
   contentMinSuggest: 1,
-  /** plan 323: filing on content (or a domain) needs this many of the category's own words, not formats and intents */
+  /** plan 323: filing on content needs this many of the category's own words, not formats and intents */
   contentMinWords: 3,
+  /** plan 323: … making up this share of the mail's words (a promo's footer "questions? contact support" is not a receipt) */
+  contentMinCoverage: 1 / 4,
+  /** plan 323: … and its content evidence on its own, beside an intent of the category's agreeing */
+  contentMinC: 2,
   contentMinSenders: 5,
   /** below this many examples/background threads a sender is unknown */
   knownSenderSupport: 3,
@@ -45,19 +55,46 @@ export interface Vetoes {
   hard: boolean;
   /** removals of this sender's threads from the category in the last POLICY.senderVetoDays */
   senderRemovals: number;
-  /** this sender's threads the user put in the category in the same window */
+  /** this sender's threads the user put in the category, however long ago (plan 323) */
   senderPositives: number;
+  /**
+   * Plan 323: those negatives weighed as the model weighs them (a removal 3, a rejection 1): what has to reach the
+   * positives. Absent: the count.
+   */
+  senderNegativeWeight?: number;
   /** plan 282: the user said "Don't file {sender} automatically" here: a suggestion at most */
   kept?: boolean;
 }
 
 export const NO_VETOES: Vetoes = { hard: false, senderRemovals: 0, senderPositives: 0 };
 
+/**
+ * Plan 323: a sender's history in a category, for its veto. Removals (in the window) speak for all its mail; a rejected
+ * suggestion only for mail of the same kind (`subjectKind`): two "no" to Amazon's shipping notices leave its invoices.
+ * Positives count however old.
+ */
+export interface SenderHistory {
+  positives: number;
+  removals: number;
+  rejected: ReadonlyMap<string, number>;
+}
+
+/** The negatives that count against mail of this kind from the sender: how many, and their weight against its positives. */
+export function senderNegatives(h: SenderHistory, kind: string): { count: number; weight: number } {
+  const rejected = h.rejected.get(kind) ?? 0;
+  return { count: h.removals + rejected, weight: h.removals * SOURCE_WEIGHT.removal + rejected * SOURCE_WEIGHT.reject };
+}
+
 export interface CategoryPolicy {
   autoApply: boolean;
   /** outcomes of this category's past auto decisions */
   kept: number;
   reverted: number;
+  /**
+   * Plan 323: the user keeps it to certain senders (`senderBound`): no suggesting or filing a newcomer on its words alone,
+   * only senders, lists and companies already filed there.
+   */
+  bySender?: boolean;
 }
 
 export interface PolicyInput {
@@ -70,6 +107,8 @@ export interface PolicyInput {
   lookAlike: boolean;
   /** examples + background threads from this sender */
   senderSupport: number;
+  /** plan 323: the sender is a machine's or a role's address (`automatedSender`): its domain is a platform, not a company */
+  automatedSender: boolean;
 }
 
 export type Gate =
@@ -81,6 +120,7 @@ export type Gate =
   | "few-examples"
   | "no-evidence"
   | "weak-content"
+  | "by-sender"
   | "veto:hard"
   | "veto:sender"
   | "veto:look-alike"
@@ -107,7 +147,7 @@ export function candidateCategories(scores: readonly CategoryScore[]): number[] 
 }
 
 export function senderVetoed(v: Vetoes): boolean {
-  return v.senderRemovals >= POLICY.senderVetoRemovals && v.senderRemovals >= v.senderPositives;
+  return v.senderRemovals >= POLICY.senderVetoRemovals && (v.senderNegativeWeight ?? v.senderRemovals) >= v.senderPositives;
 }
 
 /**
@@ -130,16 +170,23 @@ function autoGate(s: CategoryScore, input: PolicyInput, policy: CategoryPolicy):
   if (s.positives < POLICY.autoMinPositives) return "few-examples";
   if (s.p < POLICY.autoP) return "low";
   if (s.identity && s.identityShare <= POLICY.counterIdentityShare) return "counter-identity";
+  // plan 323: a domain files a new person at a company, never a platform's machine mail (stripe.com sends every merchant's
+  // receipts and its own notices from receipts+acct_…@, notifications@), and only what reads like the rest
   const identity =
     s.identityFit >= POLICY.identityMinFit &&
     s.identitySupport >= POLICY.identityMinSupport &&
-    // a domain holds many kinds of mail (stripe.com: receipts and security alerts): it files only what reads like the rest
-    (s.identity !== "domain" || (s.domainSenders >= POLICY.domainMinSenders && s.words >= POLICY.contentMinWords));
+    (s.identity !== "domain" || (s.domainSenders >= POLICY.domainMinSenders && !input.automatedSender && s.words >= POLICY.contentMinWords));
   if (identity) return "auto:identity";
+  // plan 323: two kinds of evidence agree (words, and an intent of the category's), the words are a good part of the mail,
+  // and the sender isn't a person at a consumer address (their words are anyone's)
   const content =
     input.senderSupport < POLICY.knownSenderSupport &&
+    !s.consumer &&
     s.C + s.Nint >= POLICY.contentMinEvidence &&
+    s.C >= POLICY.contentMinC &&
+    s.Nint > 0 &&
     s.words >= POLICY.contentMinWords &&
+    s.coverage >= POLICY.contentMinCoverage &&
     s.positives >= POLICY.contentMinPositives &&
     s.positiveSenders >= POLICY.contentMinSenders;
   return content ? "auto:content" : "weak-identity";
@@ -165,13 +212,19 @@ export function decide(input: PolicyInput): Decision[] {
     }
     // plan 323: the mail must give the category something of its own: its sender (list, domain), or words it has seen.
     // The prior, an intent (an amount, a PDF) or a number's shape is what mail of every kind has
-    if (s.I <= 0 && s.words === 0) {
+    // a domain alone vouches for nothing: Stripe's terms update shares no word with its merchants' receipts
+    if ((s.I <= 0 || s.identity === "domain") && s.words === 0) {
       out.push(d("none", "no-evidence"));
       continue;
     }
     // without the sender's support the words must carry it: intents repeat them ("receipt" is a word and an intent)
     if (s.I <= 0 && s.C < POLICY.contentMinSuggest) {
       out.push(d("none", "weak-content"));
+      continue;
+    }
+    // a category kept to its senders takes no newcomer: a platform's domain (stripe.com) is no company already filed
+    if (policy.bySender && !(s.I > 0 && (s.identity === "sender" || s.identity === "list" || (s.identity === "domain" && !input.automatedSender)))) {
+      out.push(d("none", "by-sender"));
       continue;
     }
     const v = input.vetoes.get(s.categoryId) ?? NO_VETOES;

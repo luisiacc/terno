@@ -2,6 +2,7 @@ import { isKeptSender, keptSenderKeys } from "./put-away";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import {
+  platformSender,
   BULK_CONTENT_CAP,
   candidateCategories,
   decide,
@@ -9,7 +10,11 @@ import {
   explain,
   extractFeatures,
   parseReasons,
+  senderHash,
+  senderNegatives,
   senderVetoed,
+  subjectKind,
+  type SenderHistory,
   suggestedByAi,
   featuresFromBlob,
   featuresToBlob,
@@ -80,6 +85,7 @@ export function rootMessages(db: Db, threadIds: Iterable<number>, own: OwnAddres
 export interface RootRef {
   threadId: number;
   messageId: number;
+  fromEmail: string;
   date: number;
   inInbox: boolean;
   spam: boolean;
@@ -92,8 +98,8 @@ export function rootRefs(db: Db, threadIds: Iterable<number>, own: OwnAddresses 
   const ids = [...new Set(threadIds)];
   if (ids.length === 0) return [];
   return db
-    .all<{ thread_id: number; id: number; date: number; in_inbox: number; is_spam: number; is_trash: number; is_draft: number }>(
-      `SELECT m.thread_id, m.id, m.date, m.in_inbox, m.is_spam, m.is_trash, m.is_draft
+    .all<{ thread_id: number; id: number; from_email: string; date: number; in_inbox: number; is_spam: number; is_trash: number; is_draft: number }>(
+      `SELECT m.thread_id, m.id, m.from_email, m.date, m.in_inbox, m.is_spam, m.is_trash, m.is_draft
        FROM json_each(?) t JOIN messages m ON m.id = (
          SELECT r.id FROM messages r INDEXED BY messages_thread
          WHERE r.thread_id = t.value AND r.is_sent = 0 AND r.from_email NOT IN (SELECT value FROM json_each(?))
@@ -101,7 +107,7 @@ export function rootRefs(db: Db, threadIds: Iterable<number>, own: OwnAddresses 
       JSON.stringify(ids),
       JSON.stringify([...own.emails]),
     )
-    .map((r) => ({ threadId: r.thread_id, messageId: r.id, date: r.date, inInbox: r.in_inbox === 1, spam: r.is_spam === 1, trash: r.is_trash === 1, draft: r.is_draft === 1 }));
+    .map((r) => ({ threadId: r.thread_id, messageId: r.id, fromEmail: r.from_email, date: r.date, inInbox: r.in_inbox === 1, spam: r.is_spam === 1, trash: r.is_trash === 1, draft: r.is_draft === 1 }));
 }
 
 /** The featurizer's input for the given roots, in one read. */
@@ -865,6 +871,10 @@ export function loadSnapshot(db: Db): { featuresV: number; builtAt: number; fing
   return r ? { featuresV: r.features_v, builtAt: r.built_at, fingerprint: r.fingerprint, blob: r.blob } : null;
 }
 
+export function dropSnapshot(db: Db): void {
+  db.run("DELETE FROM cls_snapshot WHERE id = 1");
+}
+
 export function saveSnapshot(db: Db, s: { featuresV: number; builtAt: number; fingerprint: string; blob: Uint8Array }): void {
   db.run("INSERT OR REPLACE INTO cls_snapshot (id, features_v, built_at, fingerprint, blob) VALUES (1, ?, ?, ?, ?)", s.featuresV, s.builtAt, s.fingerprint, s.blob);
 }
@@ -891,8 +901,34 @@ export interface ClassifyRequest {
 }
 
 
+/**
+ * Plan 323: the categories the user keeps to certain senders: in the sender-veto window they said "not this category" to
+ * at least `senderBoundStrangers` senders never filed there, more than `senderBoundRatio` times the senders they took a
+ * suggestion from. A few rows of the removals index; the second count only for a category that qualifies.
+ */
+export function senderBound(db: Db, now: number): Set<number> {
+  const out = new Set<number>();
+  const rejected = db.all<{ category_id: number; n: number }>(
+    `SELECT e.category_id, count(DISTINCT e.sender) AS n FROM cls_examples e INDEXED BY cls_examples_removals
+     WHERE e.label < 0 AND e.at >= ? AND e.source = 'reject'
+       AND NOT EXISTS (SELECT 1 FROM cls_examples p INDEXED BY cls_examples_sender WHERE p.category_id = e.category_id AND p.sender = e.sender AND p.label > 0)
+     GROUP BY e.category_id`,
+    now - POLICY.senderVetoDays * 86_400_000,
+  );
+  for (const r of rejected) {
+    if (r.n < POLICY.senderBoundStrangers) continue;
+    const taken = db.get<{ n: number }>(
+      "SELECT count(DISTINCT sender) AS n FROM cls_examples INDEXED BY cls_examples_sender WHERE category_id = ? AND label > 0 AND source = 'suggestion'",
+      r.category_id,
+    )!.n;
+    if (r.n > POLICY.senderBoundRatio * taken) out.add(r.category_id);
+  }
+  return out;
+}
+
 /** What the policy needs from the database: one batch of reads per store command. */
-function policyContext(db: Db, withValve = true): Map<number, CategoryPolicy & { name: string }> {
+function policyContext(db: Db, now: number, withValve = true): Map<number, CategoryPolicy & { name: string }> {
+  const bound = senderBound(db, now);
   const valve = new Map(
     withValve
       ? db
@@ -906,33 +942,51 @@ function policyContext(db: Db, withValve = true): Map<number, CategoryPolicy & {
   return new Map(
     db.all<{ id: number; name: string; auto_apply: number }>("SELECT id, name, auto_apply FROM categories").map((c) => [
       c.id,
-      { name: c.name, autoApply: c.auto_apply === 1, kept: valve.get(c.id)?.kept ?? 0, reverted: valve.get(c.id)?.reverted ?? 0 },
+      { name: c.name, autoApply: c.auto_apply === 1, kept: valve.get(c.id)?.kept ?? 0, reverted: valve.get(c.id)?.reverted ?? 0, bySender: bound.has(c.id) },
     ]),
   );
 }
 
 /**
- * The user's "not this category" in the sender-veto window, per "category:sender" (a small set): removals and rejected
- * suggestions alike, the negatives `vetoesFor` counts too (plan 323).
+ * The user's "not this category" in the sender-veto window, per "category:sender" (a small set): removals, and rejected
+ * suggestions by the kind of mail they were (plan 323). Positives aren't here: read per sender only when it may matter.
  */
-function recentNegatives(db: Db, now: number): Map<string, number> {
-  return new Map(
-    db
-      .all<{ category_id: number; sender: string; n: number }>(
-        "SELECT category_id, sender, count(*) AS n FROM cls_examples INDEXED BY cls_examples_removals WHERE label < 0 AND at >= ? GROUP BY category_id, sender",
-        now - POLICY.senderVetoDays * 86_400_000,
-      )
-      .map((r) => [`${r.category_id}:${r.sender}`, r.n]),
-  );
+function recentNegatives(db: Db, now: number): Map<string, SenderHistory> {
+  const out = new Map<string, { positives: number; removals: number; rejected: Map<string, number> }>();
+  for (const r of db.all<{ category_id: number; sender: string; source: string; subject: string }>(
+    `SELECT e.category_id, e.sender, e.source, t.subject FROM cls_examples e INDEXED BY cls_examples_removals JOIN threads t ON t.id = e.thread_id
+     WHERE e.label < 0 AND e.at >= ?`,
+    now - POLICY.senderVetoDays * 86_400_000,
+  )) {
+    const key = `${r.category_id}:${r.sender}`;
+    let h = out.get(key);
+    if (!h) out.set(key, (h = { positives: 0, removals: 0, rejected: new Map() }));
+    if (r.source === "reject") h.rejected.set(subjectKind(r.subject), (h.rejected.get(subjectKind(r.subject)) ?? 0) + 1);
+    else h.removals++;
+  }
+  return out;
 }
 
-function senderPositives(db: Db, categoryId: number, sender: string, now: number): number {
-  return db.get<{ n: number }>(
-    "SELECT count(*) AS n FROM cls_examples INDEXED BY cls_examples_sender WHERE category_id = ? AND sender = ? AND at >= ? AND label > 0",
+/** Plan 323: every filing of the sender there, however old: years of invoices outweigh two fresh "no"s (those expire). */
+function senderPositives(db: Db, categoryId: number, sender: string): number {
+  return db.get<{ n: number }>("SELECT count(*) AS n FROM cls_examples INDEXED BY cls_examples_sender WHERE category_id = ? AND sender = ? AND label > 0", categoryId, sender)!.n;
+}
+
+/** Plan 323: a sender's whole history in a category: positives ever, removals and (by kind) rejections in the window. */
+function senderHistory(db: Db, categoryId: number, sender: string, since: number): SenderHistory {
+  const h = { positives: 0, removals: 0, rejected: new Map<string, number>() };
+  for (const r of db.all<{ label: number; source: string; at: number; subject: string }>(
+    `SELECT e.label, e.source, e.at, t.subject FROM cls_examples e INDEXED BY cls_examples_sender JOIN threads t ON t.id = e.thread_id
+     WHERE e.category_id = ? AND e.sender = ?`,
     categoryId,
     sender,
-    now - POLICY.senderVetoDays * 86_400_000,
-  )!.n;
+  )) {
+    if (r.label > 0) h.positives++;
+    else if (r.at < since) continue;
+    else if (r.source === "reject") h.rejected.set(subjectKind(r.subject), (h.rejected.get(subjectKind(r.subject)) ?? 0) + 1);
+    else h.removals++;
+  }
+  return h;
 }
 
 export function vetoesFor(
@@ -942,9 +996,10 @@ export function vetoesFor(
   categoryIds: readonly number[],
   now: number,
   /** per-store-command cache of sender histories ("category:sender") */
-  senderCache: Map<string, { rem: number; pos: number }> = new Map(),
+  senderCache: Map<string, SenderHistory> = new Map(),
 ): Map<number, Vetoes> {
   const since = now - POLICY.senderVetoDays * 86_400_000;
+  const kind = subjectKind(db.get<{ subject: string }>("SELECT subject FROM threads WHERE id = ?", threadId)?.subject ?? "");
   const out = new Map<number, Vetoes>();
   for (const categoryId of categoryIds) {
     const hard =
@@ -957,18 +1012,10 @@ export function vetoesFor(
         categoryId,
       ) !== undefined;
     const key = `${categoryId}:${sender}`;
-    let s = senderCache.get(key);
-    if (!s) {
-      s = db.get<{ rem: number; pos: number }>(
-        `SELECT coalesce(sum(label < 0), 0) AS rem, coalesce(sum(label > 0), 0) AS pos
-         FROM cls_examples INDEXED BY cls_examples_sender WHERE category_id = ? AND sender = ? AND at >= ?`,
-        categoryId,
-        sender,
-        since,
-      )!;
-      senderCache.set(key, s);
-    }
-    out.set(categoryId, { hard, senderRemovals: s.rem, senderPositives: s.pos });
+    let h = senderCache.get(key);
+    if (!h) senderCache.set(key, (h = senderHistory(db, categoryId, sender, since)));
+    const negatives = senderNegatives(h, kind);
+    out.set(categoryId, { hard, senderRemovals: negatives.count, senderNegativeWeight: negatives.weight, senderPositives: h.positives });
   }
   return out;
 }
@@ -1067,7 +1114,7 @@ export function suggestionKeys(db: Db, o: { categoryId: number; after: Suggestio
  */
 export function recheckSuggestions(
   db: Db,
-  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean },
+  req: { pairs: readonly { threadId: number; categoryId: number }[]; now: number; mode: AutoCategorize; model: CategorizerModel; valid?: () => boolean; senders?: readonly number[] },
 ): { withdrawn: number[]; refreshed: number[]; stale?: boolean } {
   const withdrawn = new Set<number>();
   const refreshed = new Set<number>();
@@ -1083,10 +1130,17 @@ export function recheckSuggestions(
       return row ? [{ ...pair, explain: row.explain_json, p: row.p, ai: suggestedByAi(parseReasons(row.explain_json)) }] : [];
     });
     if (live.length === 0) return;
-    const features = threadFeatures(db, live.map((p) => p.threadId));
+    const own = ownAddresses(db);
+    let ids = live.map((p) => p.threadId);
+    if (req.senders) {
+      // one sender's rows: the roots' addresses first (no bodies), then only theirs are read and scored
+      const wanted = new Set(req.senders);
+      ids = rootRefs(db, ids, own).filter((r) => wanted.has(senderHash(r.fromEmail))).map((r) => r.threadId);
+    }
+    const features = threadFeatures(db, ids, own);
     // nothing is filed here: the safety valve's history needn't be read
-    const policies = policyContext(db, false);
-    const senders = new Map<string, { rem: number; pos: number }>();
+    const policies = policyContext(db, req.now, false);
+    const senders = new Map<string, SenderHistory>();
     for (const pair of live) {
       const set = features.get(pair.threadId);
       if (!set) continue;
@@ -1112,6 +1166,7 @@ export function recheckSuggestions(
         vetoes,
         lookAlike,
         senderSupport: req.model.senderSupport(set.encoded),
+        automatedSender: platformSender(set.features.sender),
       }).find((x) => x.categoryId === pair.categoryId);
       if (!d || d.decision === "none") {
         withdraw();
@@ -1226,7 +1281,7 @@ function decideThreads(
   out: ClassifyResult,
 ): void {
   let policies: Map<number, CategoryPolicy & { name: string }> | null = null;
-  let removals: Map<string, number> | null = null;
+  let removals: Map<string, SenderHistory> | null = null;
   let kept: Set<string> | null = null;
   for (const [threadId, root] of roots) {
     const features = extractFeatures(root.source, { ownDomains: own.domains });
@@ -1239,14 +1294,22 @@ function decideThreads(
       withdrawSuggestions(db, threadId, []);
       continue;
     }
-    policies ??= policyContext(db);
+    policies ??= policyContext(db, req.now);
     removals ??= recentNegatives(db, req.now);
     kept ??= keptSenderKeys(db);
     const vetoes = new Map<number, Vetoes>();
     for (const categoryId of likely) {
       // undecided threads have no examples or settled decisions: no hard veto is possible here
-      const rem = removals.get(`${categoryId}:${set.features.sender}`) ?? 0;
-      vetoes.set(categoryId, { hard: false, senderRemovals: rem, senderPositives: rem >= POLICY.senderVetoRemovals ? senderPositives(db, categoryId, set.features.sender, req.now) : 0, kept: kept.has(`${categoryId}:${set.features.sender}`) });
+      const history = removals.get(`${categoryId}:${set.features.sender}`);
+      const negatives = history ? senderNegatives(history, subjectKind(root.source.subject)) : { count: 0, weight: 0 };
+      const rem = negatives.count;
+      vetoes.set(categoryId, {
+        hard: false,
+        senderRemovals: rem,
+        senderNegativeWeight: negatives.weight,
+        senderPositives: rem >= POLICY.senderVetoRemovals ? senderPositives(db, categoryId, set.features.sender) : 0,
+        kept: kept.has(`${categoryId}:${set.features.sender}`),
+      });
     }
     const decisions = decide({
       mode: req.mode,
@@ -1256,6 +1319,7 @@ function decideThreads(
       vetoes,
       lookAlike: req.model.lookAlike(set.encoded),
       senderSupport: req.model.senderSupport(set.encoded),
+      automatedSender: platformSender(set.features.sender),
     });
     // the pending suggestions are replaced as a set: what the new evidence doesn't support goes
     withdrawSuggestions(db, threadId, decisions.filter((d) => d.decision !== "none").map((d) => d.categoryId));

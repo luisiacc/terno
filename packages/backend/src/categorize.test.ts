@@ -245,6 +245,35 @@ describe("categorizer: training hooks", () => {
     expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
   });
 
+  it("plan 323: a \"no\" re-checks its sender's rows at once, the rest of the category when idle; idle retries a failed pass", async () => {
+    const { backend, client } = await setup();
+    const db = sqlDb(backend.store);
+    const acct = createAccount(db, { kind: "imap", email: "me@example.com", displayName: "Me", color: "brown" }).id;
+    const cat = createCategory(db, "Facturas", "amber").id;
+    const filed = [...ingestMessages(db, [incoming(acct), incoming(acct), incoming(acct)]).touchedThreads];
+    for (const t of filed) addToCategory(db, { categoryId: cat, threadIds: [t], addedBy: "user", now: NOW });
+    // mail nothing in Facturas looks like, from two newsletters, waiting as an older scoring left it
+    const letter = (email: string) => incoming(acct, { from: { name: "News", email }, subject: "Como ganarle a tu competencia", bodyText: "atardeceres playa amigo" });
+    const waiting = [...ingestMessages(db, [letter("a@news.example"), letter("a@news.example"), letter("b@news.example")]).touchedThreads];
+    const [a1, , b] = waiting;
+    await backend.categorizer.rebuildNow();
+    for (const t of waiting) db.run("INSERT INTO cls_decisions (thread_id, category_id, kind, p, explain_json, at) VALUES (?, ?, 'suggest', 0.95, '[]', ?)", t, cat, NOW);
+    const pending = () => db.all<{ thread_id: number }>("SELECT thread_id FROM cls_decisions WHERE kind = 'suggest' AND outcome IS NULL ORDER BY thread_id").map((r) => r.thread_id);
+    await client.call("categorize.feedback", { threadId: a1!, categoryId: cat, verdict: "reject" });
+    await backend.categorizer.recheck([]);
+    // at once: only a@news.example's other row was looked at
+    expect(pending()).toEqual([b!]);
+    const failing = vi.spyOn(backend.store.categorize, "recheckSuggestions").mockRejectedValueOnce(new Error("disk full"));
+    await backend.categorizer.idle();
+    // idle's pass for the rest failed: no snapshot, and the next idle checks everything
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).toBeNull();
+    expect(pending()).toEqual([b!]);
+    failing.mockRestore();
+    await backend.categorizer.idle();
+    expect(pending()).toEqual([]);
+    expect((await backend.store.categorize.loadSnapshot()).snapshot).not.toBeNull();
+  });
+
   it("plan 323: a re-check gives the event loop a turn after every store command, however small the categories", async () => {
     const { backend } = await setup();
     const db = sqlDb(backend.store);
