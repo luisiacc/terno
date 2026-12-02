@@ -1,5 +1,5 @@
 import { AiError, fitTheirMail, theirsBudget, THEIRS_ANSWERING_CHARS, THEIRS_OWED_MAX, THEIRS_PROMPT_VERSION, THEIRS_TEXT_CHARS, FOLLOWUP_ANSWERING_CHARS, FOLLOWUP_OPEN_MAX, FOLLOWUP_OWN_CHARS, FOLLOWUP_PROMPT_VERSION, FOLLOWUP_REQUESTS_MAX, fitSentMail, followupBudget, type AiTasks, type SentMailResult } from "@terno/ai";
-import { addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
+import { inAccountScope, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
@@ -1275,7 +1275,8 @@ export class FollowupWorker {
   }
 
   /** One row a thread, its most urgent first: the Inbox's top, or the whole list (revision 10). */
-  async threads(onTop: boolean, accountId?: number): Promise<ThreadSummary[]> {
+  /** `scope` (plan 326): the window's accounts (one, a space's or all) */
+  async threads(onTop: boolean, scope: AccountScope = { kind: "all" }): Promise<ThreadSummary[]> {
     // plan 280 (the code review): the same rows that speak for its line (`lineRows`)
     const rows = lineRows(await this.host.store.followups.active(), onTop);
     // the row's own order (`byUrgency`, as its line picks), so a thread is placed by the promise it shows
@@ -1285,7 +1286,7 @@ export class FollowupWorker {
       const t = threads.get(id);
       // plans 218, 277: in Trash or Spam it shows nowhere, and comes back with its conversation (archived, it shows); by the
       // summary read now, so a move between two reads can't slip a hidden one through (Codex code review)
-      return t && !t.inTrash && !t.inSpam && (accountId === undefined || t.accountId === accountId) ? [t] : [];
+      return t && !t.inTrash && !t.inSpam && inAccountScope(scope, t.accountId) ? [t] : [];
     });
   }
 

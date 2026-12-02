@@ -7,7 +7,7 @@
  * then goes through runSliced: one store command per slice, each its own
  * transaction with one provider op per account.
  */
-import { hasTab, listFilterOf, searchWithFilter, type Tab } from "@terno/core";
+import { accountScope, hasTab, listFilterOf, searchWithFilter, type Tab } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { ThreadScope } from "@terno/core/rpc";
@@ -31,7 +31,10 @@ export async function checkTab(b: BackendCore, p: { accountId?: number; tab?: Ta
 
 export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap = SCOPE_CAP): Promise<{ ids: number[]; capped: boolean }> {
   const ids: number[] = [];
-  const { accountId, categoryId } = scope;
+  const { accountId, accounts, categoryId } = scope;
+  // plan 326: a space's scope: the same accounts its list and search read (an empty one acts on nothing)
+  const reach = accountScope(scope);
+  if (reach.kind === "none") return { ids: [], capped: false };
   const filter = listFilterOf(scope);
   // one clock for every page: the Waiting filter's window doesn't move under the walk
   const now = b.now();
@@ -43,7 +46,7 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
       const limit = sizer.size;
       const started = performance.now();
       // the tab too (plan 275, Codex critique #1: without it a select all in a tab acted on the account's Inbox)
-      const page = await b.store.threads.scopeIds({ view: scope.view, accountId, categoryId, folder: scope.folder, tab: scope.tab, filter, now, after, limit });
+      const page = await b.store.threads.scopeIds({ view: scope.view, accountId, accounts, categoryId, folder: scope.folder, tab: scope.tab, filter, now, after, limit });
       sizer.record(Math.max(1, page.length), performance.now() - started);
       for (const id of page) ids.push(id);
       if (page.length < limit) break;
@@ -60,7 +63,7 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
       try {
         let cursor: Parameters<BackendCore["store"]["threads"]["searchText"]>[0]["cursor"];
         for (;;) {
-          const page = await b.store.threads.searchText({ query, accountId, categoryId, threadFilter, cursor, limit: PAGE, now });
+          const page = await b.store.threads.searchText({ query, ...(reach.kind === "one" ? { accountId: reach.id } : reach.kind === "set" ? { accountIds: reach.ids } : {}), categoryId, threadFilter, cursor, limit: PAGE, now });
           for (const t of page.items) ids.push(t.id);
           if (!page.nextCursor || ids.length > cap) break;
           cursor = page.nextCursor;
@@ -81,7 +84,7 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
 export async function countThreadScope(b: BackendCore, scope: ThreadScope, cap = SCOPE_CAP): Promise<{ count: number; capped: boolean }> {
   if (scope.kind === "view") {
     await checkTab(b, scope);
-    const n = await b.store.threads.scopeCount({ view: scope.view, accountId: scope.accountId, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, filter: listFilterOf(scope), now: b.now(), limit: cap + 1 });
+    const n = await b.store.threads.scopeCount({ view: scope.view, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, filter: listFilterOf(scope), now: b.now(), limit: cap + 1 });
     return { count: Math.min(n, cap), capped: n > cap };
   }
   const { ids, capped } = await resolveThreadScope(b, scope, cap);

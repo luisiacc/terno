@@ -8,6 +8,7 @@ import { isValidEmail, MAX_RECIPIENTS } from "../address";
 import { TABS } from "../tabs";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
+import { SPACE_ACCOUNTS_MAX } from "../spaces";
 import {
   AI_PROVIDER_IDS,
   COMPATIBLE_PRESETS,
@@ -702,9 +703,11 @@ const tabScope = <T extends { view?: string; accountId?: number; categoryId?: nu
 };
 
 /** Every thread of a view (account/category optional) or of a search: "select all N" acts on it on the backend. `filter`: the list's quick filter (`unreadOnly`: plan 12's name for "unread", still accepted). */
+/** plan 326: a space's accounts (`accountScope`: with accountId, its intersection; empty, none) */
+const spaceAccounts = z.array(id).max(SPACE_ACCOUNTS_MAX);
 const threadScope = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("view"), view: z.enum(VIEWS), accountId: id.optional(), categoryId: id.optional(), folder: folderKey.optional(), tab: z.enum(TABS).optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).superRefine(tabScope),
-  z.object({ kind: z.literal("search"), query: z.string().trim().min(1).max(2000), accountId: id.optional(), categoryId: id.optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }),
+  z.object({ kind: z.literal("view"), view: z.enum(VIEWS), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), folder: folderKey.optional(), tab: z.enum(TABS).optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).superRefine(tabScope),
+  z.object({ kind: z.literal("search"), query: z.string().trim().min(1).max(2000), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }),
 ]);
 export type ThreadScope = z.output<typeof threadScope>;
 
@@ -835,6 +838,7 @@ export const contract = {
     z.object({
       view: z.enum(VIEWS),
       accountId: id.optional(),
+      accounts: spaceAccounts.optional(),
       categoryId: id.optional(),
       /** plan 68: one of the account's own folders (with accountId, view "all") */
       folder: folderKey.optional(),
@@ -854,6 +858,7 @@ export const contract = {
     z.object({
       query: z.string().max(2000),
       accountId: id.optional(),
+      accounts: spaceAccounts.optional(),
       categoryId: id.optional(),
       /** the unread filter, ANDed with the query (plan 12; `filter: "unread"` since plan 15) */
       unreadOnly: z.boolean().optional(),
@@ -924,7 +929,7 @@ export const contract = {
   /** plan 87: Undo: drops these rows if they are still exactly these, and puts those back */
   "reminders.restore": m<{ ok: true }>()(z.object({ drop: z.array(reminderSchema).max(REMINDERS_MAX), put: z.array(reminderSchema).max(REMINDERS_MAX) })),
   /** plan 87: the reminders' conversations, none in Trash or Spam. `dueOnly`: the due ones (newest due first, the Inbox's top); otherwise all (soonest first) */
-  "reminders.threads": m<{ items: ThreadSummary[] }>()(z.object({ dueOnly: z.boolean(), accountId: id.optional() })),
+  "reminders.threads": m<{ items: ThreadSummary[] }>()(z.object({ dueOnly: z.boolean(), accountId: id.optional(), accounts: spaceAccounts.optional() })),
 
   /** plan 179: every pinned conversation */
   "pins.list": m<PinsSnapshot>()(empty),
@@ -935,7 +940,7 @@ export const contract = {
   /** plan 179: Undo: drops these pins if they are still exactly these, and puts those back where nothing is pinned since */
   "pins.restore": m<{ ok: true }>()(z.object({ drop: z.array(pinSchema).max(PINS_MAX), put: z.array(pinSchema).max(PINS_MAX) })),
   /** plan 179: the pinned conversations, newest pin first, none in Trash or Spam (the Inbox's top) */
-  "pins.threads": m<{ items: ThreadSummary[] }>()(z.object({ accountId: id.optional() })),
+  "pins.threads": m<{ items: ThreadSummary[] }>()(z.object({ accountId: id.optional(), accounts: spaceAccounts.optional() })),
 
   /** Plan 93: snippets, by name. */
   "snippets.list": m<Snippet[]>()(empty),
@@ -1065,7 +1070,8 @@ export const contract = {
   "categorize.reject": m<{ ok: true }>()(z.object({ categoryId: id, threadIds: z.array(id).min(1).max(200) })),
   "categorize.stats": m<CategoryModelStats[]>()(empty),
 
-  "counts.get": m<Counts>()(empty),
+  /** plan 326: `accounts`, a space's counts (What matters' number included); the Dock's stay whole */
+  "counts.get": m<Counts>()(z.object({ accounts: spaceAccounts.optional() }).default({})),
 
   "filters.list": m<Filter[]>()(empty),
   "filters.save": m<Filter>()(
@@ -1366,7 +1372,7 @@ export const contract = {
   // plan 142. All renderer-only: none of these is in MCP_ALLOWED.
   "followups.list": m<FollowupsSnapshot>()(empty),
   /** the threads of these rows, for the list and the Inbox's top: one a thread (revision 10) */
-  "followups.threads": m<{ items: ThreadSummary[] }>()(z.object({ onTop: z.boolean(), accountId: id.optional() })),
+  "followups.threads": m<{ items: ThreadSummary[] }>()(z.object({ onTop: z.boolean(), accountId: id.optional(), accounts: spaceAccounts.optional() })),
   /**
    * plan 210 (iteration 4): `with`, the other promises a reply's row shows (`TodayWhy.with`), acted on with it, all or none;
    * a promise acted on alone (the reader's line) names none

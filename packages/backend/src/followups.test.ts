@@ -459,6 +459,10 @@ describe("when they come due", () => {
     const threadId = (await backend.store.debug.snapshot()).messages.find((x) => x.providerMsgId === m.providerMsgId)!.threadId;
     const [before] = await backend.store.followups.active();
     expect((await client.call("followups.threads", { onTop: true })).items.map((t) => t.id)).toEqual([threadId]);
+    // plan 326: a space without its account doesn't hold it
+    const accountId = (await backend.store.threads.summaries([threadId]))[0]!.accountId;
+    expect((await client.call("followups.threads", { onTop: true, accounts: [accountId] })).items.map((t) => t.id)).toEqual([threadId]);
+    expect((await client.call("followups.threads", { onTop: true, accounts: [accountId + 1, accountId + 2] })).items).toEqual([]);
     const { undoId } = await client.call("threads.act", { threadIds: [threadId], action: "archive" });
     expect((await client.call("followups.threads", { onTop: true })).items).toEqual([]);
     expect((await client.call("followups.threads", { onTop: false })).items.map((t) => t.id)).toEqual([threadId]);

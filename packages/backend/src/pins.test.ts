@@ -134,6 +134,10 @@ describe("pins (plan 179)", () => {
     await client.call("threads.act", { threadIds: [c], action: "spam" });
     expect((await client.call("pins.threads", { accountId: account })).items.map((t) => t.id)).toEqual([b, a]);
     expect((await client.call("pins.threads", { accountId: account + 1 })).items).toEqual([]);
+    // plan 326: a space's top holds its accounts' pins; an empty space none
+    expect((await client.call("pins.threads", { accounts: [account, account + 1] })).items.map((t) => t.id)).toEqual([b, a]);
+    expect((await client.call("pins.threads", { accounts: [account + 1, account + 2] })).items).toEqual([]);
+    expect((await client.call("pins.threads", { accounts: [] })).items).toEqual([]);
   });
 
   it("archiving, trashing or marking as spam ends a pin; starring doesn't; the Undo brings it back", async () => {

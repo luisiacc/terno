@@ -332,3 +332,42 @@ describe("the attachments filter in a search (plan 15)", () => {
     expect((await client.call("threads.search", { query: "zanahoria -has:attachment", filter: "attachments", limit: 50 })).items).toEqual([]);
   });
 });
+
+describe("a space's scope (plan 326)", () => {
+  it("a list, its count, a search and an action over a space reach its accounts only, the same threads each time", async () => {
+    const { db, client, accountIds } = await setup();
+    const [a, b, c] = accountIds as [number, number, number];
+    const space = [a, b];
+    const inSpace = ids(db.all<{ id: number }>(`SELECT id FROM threads WHERE in_inbox = 1 AND account_id IN (${a}, ${b})`));
+    const listed: number[] = [];
+    for (let cursor: { lastDate: number; id: number } | undefined, i = 0; i < 50; i++) {
+      const page = await client.call("threads.list", { view: "inbox", accounts: space, limit: 37, ...(cursor && { cursor }) });
+      listed.push(...page.items.map((t) => t.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect([...listed].sort((x, y) => x - y)).toEqual(inSpace);
+    expect(await client.call("threads.scopeCount", { scope: { kind: "view", view: "inbox", accounts: space } })).toEqual({ count: inSpace.length, capped: false });
+    // a search in the space never finds the other account's mail
+    const found = await client.call("threads.search", { query: "a", accounts: space, limit: 500 });
+    expect(found.items.every((t) => space.includes(t.accountId))).toBe(true);
+    // none: an empty space, and an account named outside it
+    expect((await client.call("threads.search", { query: "a", accounts: [], limit: 50 })).items).toEqual([]);
+    expect((await client.call("threads.search", { query: "a", accountId: c, accounts: space, limit: 50 })).items).toEqual([]);
+    expect(await client.call("threads.scopeCount", { scope: { kind: "view", view: "inbox", accounts: [] } })).toEqual({ count: 0, capped: false });
+    // the action takes what the list showed, and the other account's Inbox is untouched
+    const before = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND account_id = ${c}`)!.c;
+    const r = await client.call("threads.actScope", { scope: { kind: "view", view: "inbox", accounts: space }, action: "archive" });
+    expect(r).toMatchObject({ affected: inSpace.length });
+    expect(db.get(`SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND account_id IN (${a}, ${b})`)).toEqual({ c: 0 });
+    expect(db.get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND account_id = ${c}`)!.c).toBe(before);
+  });
+
+  it("a space's counts are its accounts'", async () => {
+    const { db, client, accountIds } = await setup();
+    const [a, b] = accountIds as [number, number, number];
+    const unread = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND unread_count > 0 AND account_id IN (${a}, ${b})`)!.c;
+    expect((await client.call("counts.get", { accounts: [a, b] })).inboxUnread).toBe(unread);
+    expect((await client.call("counts.get", {})).inboxUnread).toBeGreaterThan(unread);
+  });
+});

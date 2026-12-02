@@ -1,7 +1,7 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type ContactsAccess, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf } from "@terno/core/rpc";
-import { hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, inAccountScope, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -94,8 +94,12 @@ const PUT_AWAY_SEEN = "putAway.seen";
 export function createHandlers(b: Backend): Handlers {
   const store = b.store;
   /** One search, its query read with the quick filter, stopped by `abort` on the slow paths that honour it. */
-  const searchThreads = async ({ unreadOnly, filter: asked, ...p }: ParsedParamsOf<"threads.search">, ctx: CallContext, abort: AbortController) => {
+  const searchThreads = async ({ unreadOnly, filter: asked, accountId: oneAccount, accounts, ...p }: ParsedParamsOf<"threads.search">, ctx: CallContext, abort: AbortController) => {
     const started = performance.now();
+    // plan 326: a space's search is in its accounts (an account named inside it, that one; outside it, none)
+    const scope = accountScope({ accountId: oneAccount, accounts });
+    if (scope.kind === "none") return { items: [], nextCursor: null, strategy: "none", tookMs: performance.now() - started, complete: true };
+    const within = scope.kind === "one" ? { accountId: scope.id } : scope.kind === "set" ? { accountIds: scope.ids } : {};
     // the quick filter is part of the query (cursors and the instant engine see one query); asking for its opposite too matches nothing
     const filter = listFilterOf({ filter: asked, unreadOnly });
     const { query, threadFilter } = filter ? searchWithFilter(p.query, filter, b.now()) : { query: p.query, threadFilter: undefined };
@@ -103,7 +107,7 @@ export function createHandlers(b: Backend): Handlers {
     try {
       // attachments, people, waiting are the conversation's: the engine keeps those threads before paging
       // plan 185 (the owner's call): an agent's search leaves Spam and Trash out unless it names them (in:spam, in:trash)
-      const page = await store.threads.searchText({ ...p, query, threadFilter, ...(ctx.origin === "mcp" ? { place: "all" as const } : {}), now: b.now(), signal: abort.signal });
+      const page = await store.threads.searchText({ ...p, ...within, query, threadFilter, ...(ctx.origin === "mcp" ? { place: "all" as const } : {}), now: b.now(), signal: abort.signal });
       return {
         items: page.items,
         nextCursor: page.nextCursor,
@@ -686,11 +690,12 @@ export function createHandlers(b: Backend): Handlers {
       if (!(await b.reminders.restore(drop, put))) throw new RpcError("BAD_REQUEST", L("errors.remindersFull", { max: REMINDERS_MAX }));
       return { ok: true as const };
     },
-    "reminders.threads": async ({ dueOnly, accountId }) => {
+    "reminders.threads": async ({ dueOnly, accountId, accounts }) => {
       const now = b.now();
+      const scope = accountScope({ accountId, accounts });
       const rows = (await b.reminders.refresh()).reminders.filter((r) => !dueOnly || r.dueAt <= now);
       const at = new Map(rows.map((r) => [r.threadId, r.dueAt]));
-      const items = (await store.threads.summaries([...at.keys()])).filter((t) => !t.inTrash && !t.inSpam && (accountId === undefined || t.accountId === accountId));
+      const items = (await store.threads.summaries([...at.keys()])).filter((t) => !t.inTrash && !t.inSpam && inAccountScope(scope, t.accountId));
       // the Inbox's top: the newest due first; the Reminders list: the soonest first
       items.sort((x, y) => (dueOnly ? at.get(y.id)! - at.get(x.id)! : at.get(x.id)! - at.get(y.id)!) || y.id - x.id);
       return { items };
@@ -707,10 +712,11 @@ export function createHandlers(b: Backend): Handlers {
       if (!(await b.pins.restore(drop, put))) throw new RpcError("BAD_REQUEST", L("errors.pinsFull", { max: PINS_MAX }));
       return { ok: true as const };
     },
-    "pins.threads": async ({ accountId }) => {
+    "pins.threads": async ({ accountId, accounts }) => {
+      const scope = accountScope({ accountId, accounts });
       const at = new Map((await b.pins.refresh()).pins.map((p) => [p.threadId, p.pinnedAt]));
       // spam reaches nothing, and the trash is put away: neither shows on the top (they come back with their conversation)
-      const items = (await store.threads.summaries([...at.keys()])).filter((t) => !t.inTrash && !t.inSpam && (accountId === undefined || t.accountId === accountId));
+      const items = (await store.threads.summaries([...at.keys()])).filter((t) => !t.inTrash && !t.inSpam && inAccountScope(scope, t.accountId));
       // the newest pin first
       items.sort((x, y) => at.get(y.id)! - at.get(x.id)! || y.id - x.id);
       return { items };
@@ -1085,7 +1091,7 @@ export function createHandlers(b: Backend): Handlers {
         return { removed };
       }),
 
-    "counts.get": async () => b.today.withCount(await store.threads.counts(b.now())),
+    "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts)),
 
     "snippets.list": () => listSnippets(store),
     "snippets.save": (p) => saveSnippet(store, p, b.now()),
@@ -1866,7 +1872,7 @@ export function createHandlers(b: Backend): Handlers {
     "people.lastEmails": ({ emails, filter }) => b.people.lastEmails(emails, filter),
     "people.person": ({ email, conversations, except, filter }) => b.people.person(email, conversations, except, filter),
     "followups.list": () => b.followups.look(),
-    "followups.threads": async ({ onTop, accountId }) => ({ items: await b.followups.threads(onTop, accountId) }),
+    "followups.threads": async ({ onTop, accountId, accounts }) => ({ items: await b.followups.threads(onTop, accountScope({ accountId, accounts })) }),
     // plan 210 (iteration 2): a promise of yours is acted on with every item it's the same thing as (What matters' one act);
     // a wait, as plan 142's
     // (iteration 4) a reply's row names its other promises (`with`): one act, all or none
