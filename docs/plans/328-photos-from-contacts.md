@@ -102,3 +102,14 @@ The owner chose, from three options (2026-12-01): "lets do 1 and 3". Option 1 wa
 10. **Turning it off or losing access purges at once:** refs, snapshots and bytes, and late replies are refused. `icons.data` answers a photo id only while the store holds it. Tested with website icons on and a second window open.
 11. **The demo's source is chosen on each launch from the profile's recorded edition**, not from the corpus path. So a reopened written demo has its faces, a generated or packaged demo has no Contacts source and never reads the Mac's address book, and the faces cover `world.people`.
 12. **The pictures** need the written demo's source and must show decoded photos in What matters' and People's frames, or the capture fails. Follow-ups keeps its crop. Plan 158's UI rating applies to the changed main screens.
+
+## Faces
+
+The written demo's 98 faces in `packages/mock-data/demo-corpus/faces/` were made on 2026-12-02 by `scripts/demo-corpus/faces.ts`.
+
+- **Model.** OpenAI's `gpt-image-2`, at 1024 × 1024 and low quality. `gpt-image-1`, which §4 named, is no longer served by the API.
+- **Prompts.** Each prompt comes from the person's world entry: age, origin and job. A `CAST` table in the script fixes what the facts leave open (apparent gender, an age band, a look) so the faces stay varied, and the account a person writes to sets the clothes and setting. A prompt never holds a name or an address.
+- **Output.** Each face is resized to 256 × 256 with ImageMagick and saved as JPEG at quality 82 with no metadata, about 12–20 KB each and 1.4 MB in all.
+- **Spend.** About US$0.69, worked out from the responses' token usage: the 98 faces plus 8 remade after a look at the contact sheet. Two pairs were near-twins, two looked alike, one looked too old for the facts, and one clashed with its clothes.
+- **To regenerate.** `pnpm --filter @terno/backend-dev exec tsx ../../scripts/demo-corpus/faces.ts` makes only the missing faces. Add `--only=<email,…>` to remake some, or `--dry-run` to print the prompts. The key is `OPENAI_API_KEY` from the repo's `.env`; a worktree reads the main checkout's.
+- **Test.** `faces.test.ts` checks that every person in `world.people` has a face and that no other file is there, and that each face is a 256 px JPEG under 40 KB with no EXIF, XMP, ICC or comment segments.
