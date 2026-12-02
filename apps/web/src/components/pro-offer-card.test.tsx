@@ -205,7 +205,7 @@ const animated = () => shown()!.classList.contains("animate-in");
 const stored = () => JSON.parse(localStorage.getItem(PRO_BOX_MESSAGE_KEY) ?? "null") as { id: string; seen: number } | null;
 const MIN = 60_000;
 
-describe("ProOfferCard's rotation (plan 324)", () => {
+describe("ProOfferCard's rotation (plan 334)", () => {
   let focused = true;
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });

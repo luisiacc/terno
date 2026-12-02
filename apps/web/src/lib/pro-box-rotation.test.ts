@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Plan 324: the Pro box's rotation, its stored state and the hour of being seen. */
+/** Plan 334: the Pro box's rotation, its stored state and the hour of being seen. */
 import { describe, expect, it, vi } from "vitest";
 
 // the module reads motion settings (appearance), which look at the system's preferences as they load
@@ -9,7 +9,7 @@ const { bank, due, nextShown, parseRotation, PRO_BOX_MESSAGES, rotate, ROTATE_AF
 
 const HOUR = ROTATE_AFTER_MS;
 
-describe("the Pro box's rotation (plan 324)", () => {
+describe("the Pro box's rotation (plan 334)", () => {
   it("starts on the user's unread count, then the owner's lead, “What matters”, goes in order and wraps", () => {
     expect(PRO_BOX_MESSAGES.slice(0, 2)).toEqual(["unread", "whatMatters"]);
     let r = parseRotation(null);

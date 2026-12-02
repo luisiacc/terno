@@ -709,7 +709,7 @@ const en = {
   "account.renameFailed": "Couldn’t rename the account: {error}",
   "settings.tab.account": "My Account",
   "settings.find.words.plan": "Pro, Free, plan, subscription, upgrade, billing, price",
-  // plan 324: the box's messages, one an hour of being seen, in this order
+  // plan 334: the box's messages, one an hour of being seen, in this order
   "pro.box.unread.title": "{count} unread.",
   "pro.box.unread.body": "Pro shows you the few that need you, and when.",
   "pro.box.whatMatters.title": "Only see what matters.",

@@ -4,7 +4,7 @@ import { motionMs } from "./appearance";
 import { unreachable } from "./covered";
 
 /**
- * Plan 324: the sidebar's Pro box says one of these, and moves to the next after it has been seen for an hour, so a
+ * Plan 334: the sidebar's Pro box says one of these, and moves to the next after it has been seen for an hour, so a
  * message the user never looked at isn't skipped. Seen = this window has focus and nothing covers the card. The
  * change happens while it's seen (when the user comes back with the hour banked, or when the hour ends in view), so
  * it's noticed. Progress is shared by every window through localStorage; only the focused window adds time.
