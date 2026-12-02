@@ -4,7 +4,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -281,7 +281,7 @@ test("the bundled terno-mcp bridge answers MCP requests against the running app 
   // plan 330: a demo on a test's profile never changes the user's agent apps: no one-click rows (and main says so),
   // only the by-hand blocks, bound to this profile
   await expect(page.getByTestId("agent-app-claude-code")).toHaveCount(0);
-  await expect(page.getByTestId("mcp-claude")).toContainText(`claude mcp add --scope user terno -e TERNO_USER_DATA='${userData}' -- '${wrapper}'`);
+  await expect(page.getByTestId("mcp-claude")).toContainText(`claude mcp add --scope user terno -e TERNO_USER_DATA='${userData}' -- '${realpathSync(wrapper)}'`);
   const answers = await page.evaluate(async () => {
     const aa = (window as unknown as { ternoDesktop: { agentApps: { read(id: string): Promise<unknown>; add(id: string, seen: string): Promise<unknown> } } }).ternoDesktop.agentApps;
     return { good: await aa.read("claude-code"), badId: await aa.read("cursor"), badSeen: await aa.add("codex", "whatever"), refused: await aa.add("codex", "absent") };
