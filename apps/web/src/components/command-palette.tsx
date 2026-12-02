@@ -2,7 +2,7 @@ import { DIGEST_ROW_ID, shortcutsFor, type Command as KeyCommand, type ThreadSum
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
-import { switchableSpaces, switchSpace, windowAccountList } from "~/lib/spaces";
+import { spaceKey, switchableSpaces, switchSpace, windowAccountList, windowAccounts } from "~/lib/spaces";
 import { normalizeText, remindPresets, separatesTabs, snippetPreview, tabsOf, type CategoryColor, type ReminderKind, type Snippet, type Space } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { CategoryDot } from "@terno/ui/components/category-dot";
@@ -132,7 +132,9 @@ const MAIL_ROWS = 5;
 const NO_IDS: ReadonlySet<number> = new Set();
 
 function useFoundMail(query: string, on: boolean, accountId: number | null, filter: ReturnType<typeof activeFilter>): { query: string; rows: readonly ThreadSummary[] } | null {
-  const [found, setFound] = useState<{ query: string; rows: readonly ThreadSummary[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; space: string; rows: readonly ThreadSummary[] } | null>(null);
+  // plan 326: in a space, its mail only (another space is another answer: what was found goes)
+  const space = useApp(spaceKey);
   const asks = on && query.length >= 2;
   useEffect(() => {
     if (!asks) {
@@ -141,8 +143,9 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
     }
     let alive = true;
     const timer = setTimeout(() => {
-      void client.call("threads.search", { query, limit: MAIL_ROWS * 2, accountId: accountId ?? undefined, filter }).then(
-        (page) => alive && setFound({ query, rows: page.items.filter((r) => !r.inSpam && !r.inTrash).slice(0, MAIL_ROWS) }),
+      const accounts = accountId === null ? windowAccounts(getApp()) : undefined;
+      void client.call("threads.search", { query, limit: MAIL_ROWS * 2, accountId: accountId ?? undefined, ...(accounts && { accounts: [...accounts] }), filter }).then(
+        (page) => alive && setFound({ query, space, rows: page.items.filter((r) => !r.inSpam && !r.inTrash).slice(0, MAIL_ROWS) }),
         () => alive && setFound(null),
       );
     }, MAIL_MS);
@@ -150,8 +153,8 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
       alive = false;
       clearTimeout(timer);
     };
-  }, [query, asks, accountId, filter]);
-  return found;
+  }, [query, asks, accountId, filter, space]);
+  return found?.space === space ? found : null;
 }
 
 /** The conversation the actions under it change: its subject in the ink, who it's from muted (one line, the subject first to go) */

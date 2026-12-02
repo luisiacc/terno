@@ -37,6 +37,22 @@ export const pageNotificationsSupported = (): boolean => !desktop() && typeof No
  * of an account out of the all-accounts Inbox opens that account's Inbox instead.
  */
 export function openFromNotice(threadId: number | null, accountId?: number): void {
+  // plan 326: a notice of one conversation that names no account (a reminder's, a follow-up's), in a space: its account
+  // is read first, so it opens in the space that holds it (a newer open meanwhile wins)
+  if (accountId === undefined && threadId !== null && threadId !== BRIEF_NOTICE_THREAD && getApp().spaceId !== null) {
+    const mine = ++noticeSeq;
+    void client.call("threads.get", { threadId }).then((d) => d.thread.accountId, () => undefined).then((owner) => {
+      if (mine === noticeSeq) openNotice(threadId, owner);
+    });
+    return;
+  }
+  noticeSeq++;
+  openNotice(threadId, accountId);
+}
+
+let noticeSeq = 0;
+
+function openNotice(threadId: number | null, accountId?: number): void {
   // plan 326: every space notifies; a notice of mail outside the window's space opens it where it is: the first space
   // holding its account, else every account (a notice for several accounts, or the brief, is every account's)
   const to = noticeSpace(getApp(), threadId === BRIEF_NOTICE_THREAD ? undefined : accountId);

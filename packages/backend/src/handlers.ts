@@ -1640,6 +1640,7 @@ export function createHandlers(b: Backend): Handlers {
     "folders.delete": ({ accountId, key }) => deleteFolder(b, accountId, key),
     "folders.count": ({ accountId, key }) => countFolder(b, accountId, key),
     "folders.favorite": ({ accountId, folder, view, on }) => favoriteFolder(b, { accountId, folder, view }, on),
+    "spaces.list": () => b.spacesSnapshot(),
     // plan 326: one change by id, alone among the spaces' writes; what it can't do says why
     "spaces.edit": async ({ edit }) => {
       const live = new Set((await store.accounts.list()).map((a) => a.id));
@@ -1861,11 +1862,16 @@ export function createHandlers(b: Backend): Handlers {
       await rulesChanged();
       return { filterUndo: r.filterUndo };
     },
-    "putAway.byRule": async ({ threadId, at }) => {
+    "putAway.byRule": async ({ threadId, at, accounts }) => {
       const placed = await placedAt(threadId, at);
       // the rule as it was, and off: turned back on (another window), there's nothing to bring back for it
       if (placed.detail.by !== "rule" || !placed.ruleLive || placed.ruleEnabled) throw new RpcError("BAD_REQUEST", L("errors.putAway.changed"));
-      return { items: await store.putAway.byRule(placed.detail.filterId, placed.detail.ruleHash, b.now()) };
+      const items = await store.putAway.byRule(placed.detail.filterId, placed.detail.ruleHash, b.now());
+      if (!accounts) return { items };
+      // plan 326: from a space, its mail only (the rule is every account's; another space's mail stays put away)
+      const scope = accountScope({ accounts });
+      const owner = new Map((await store.filters.actionFacts(items.map((i) => i.threadId))).map((f) => [f.id, f.accountId]));
+      return { items: items.filter((i) => inAccountScope(scope, owner.get(i.threadId) ?? -1)) };
     },
     "putAway.kept": async () => ({ senders: await store.putAway.kept() }),
     "putAway.removeKept": async ({ categoryId, sender }) => ({ removed: await store.putAway.removeKept(categoryId, sender) }),

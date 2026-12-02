@@ -99,6 +99,12 @@ test.describe("spaces", () => {
       await page.evaluate(([id, account]) => (window as unknown as Hooks).__terno.openFromNotice(id!, account), [thread, c]);
       await expect(page.getByTestId("space-switcher-name")).toHaveText("Home");
       await expect.poll(async () => (await app(page)).spaceId).not.toBeNull();
+      // Codex code review #8: a reminder's notice names no account: its conversation's is read, and it opens there too
+      await focusList(page);
+      await page.keyboard.press("Control+1");
+      await expect(page.getByTestId("space-switcher-name")).toHaveText("Work");
+      await page.evaluate((id) => (window as unknown as Hooks).__terno.openFromNotice(id), thread);
+      await expect(page.getByTestId("space-switcher-name")).toHaveText("Home");
     });
 
     await scenario("turned off: every account, no switcher, the spaces kept", async () => {

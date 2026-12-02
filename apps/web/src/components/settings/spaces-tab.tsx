@@ -21,7 +21,8 @@ import { CommitInput, findAttrs, SettingsGroup, SettingsNote, SettingsRow, type 
 
 export function SpacesTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const accounts = useApp((s) => s.accounts);
-  const spaces = settings.spaces;
+  // (the window's newest snapshot, never the settings reply's: plan 326)
+  const spaces = useApp((s) => s.spaces);
   return (
     <div data-testid="spaces-tab">
       <SettingsGroup>

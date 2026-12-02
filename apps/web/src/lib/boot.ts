@@ -67,9 +67,9 @@ export async function boot(): Promise<void> {
     // next launch on the Inbox (What matters is every account's)
     const launch = leadScreen(settings.firstScreen, todayOffered({ settings, devAi: b.devAi ?? null })) === "whatMatters" && !reloadsConversation();
     // plan 326: the remembered space first (a remembered focus outside it isn't taken: the space wins)
-    const space = restoredSpace({ settings, accounts: b.accounts });
+    const space = restoredSpace({ settings, spaces: settings.spaces, accounts: b.accounts });
     const place: Partial<AppState> = launch ? { today: true, view: "all", accountId: null } : restoredFocus(b.accounts);
-    setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
+    setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
@@ -238,7 +238,7 @@ export async function boot(): Promise<void> {
 
 /** Plan 326: a restored place inside the restored space, or its Inbox (a remembered focus on another account isn't taken). */
 function withinSpace(place: Partial<AppState>, spaceId: string, settings: AppState["settings"], accounts: AppState["accounts"]): Partial<AppState> {
-  const ids = spaceAccounts({ settings, spaceId, accounts }) ?? [];
+  const ids = spaceAccounts({ settings, spaces: settings?.spaces ?? [], spaceId, accounts }) ?? [];
   const outside = (id: number | null | undefined) => id != null && !ids.includes(id);
   return outside(place.accountId) || outside(place.soloAccountId) ? { ...place, accountId: null, soloAccountId: null } : place;
 }

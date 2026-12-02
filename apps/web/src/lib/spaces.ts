@@ -10,6 +10,9 @@ import { client } from "~/rpc/connection";
 import { undoAction } from "~/lib/actions";
 import { registerUndo, snack } from "~/lib/snack";
 import { refreshNotice } from "~/lib/put-away";
+import { useReminders } from "~/lib/reminders";
+import { useFollowups } from "~/state/followups";
+import { create } from "zustand";
 import { getApp, navigate, publishCounts, setApp, useApp, type AppState } from "~/state/app";
 import { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccounts as scopeAccounts } from "~/state/space-scope";
 
@@ -22,7 +25,8 @@ export const windowAccounts = (s: Parameters<typeof spaceAccounts>[0] = getApp()
 
 /** Where a space was left: enough to go back there (the reader's conversation too), for this session. */
 type Place = Pick<AppState, "view" | "accountId" | "categoryId" | "folder" | "gmailTab" | "reviewCategoryId" | "reminders" | "followups" | "putAway" | "today" | "people" | "soloAccountId" | "selectedId" | "readerOpen">;
-const places = new Map<string, Place>();
+/** (with the accounts the space had then: another membership since, and the conversation it held may be another's) */
+const places = new Map<string, { place: Place; members: string }>();
 const placeOf = (s: AppState): Place => ({ view: s.view, accountId: s.accountId, categoryId: s.categoryId, folder: s.folder, gmailTab: s.gmailTab, reviewCategoryId: s.reviewCategoryId, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today, people: s.people, soloAccountId: s.soloAccountId, selectedId: s.selectedId, readerOpen: s.readerOpen });
 
 /** A place still valid in a space: its account in it, its category and folder still there. */
@@ -43,10 +47,13 @@ export function switchSpace(id: string | null): void {
   const s = getApp();
   if (id !== null && !switchableSpaces(s).some((x) => x.id === id)) return;
   if (s.spaceId === id) return;
-  places.set(s.spaceId ?? "", placeOf(s));
+  places.set(s.spaceId ?? "", { place: placeOf(s), members: spaceKey(s) });
   const ids = id === null ? null : spaceAccounts({ ...s, spaceId: id });
-  const back = places.get(id ?? "");
-  const place = back && validIn(back, s, ids) ? back : null;
+  const saved = places.get(id ?? "");
+  const back = saved && validIn(saved.place, s, ids) ? saved.place : null;
+  // its accounts changed since it was left: the place stands, but not the conversation it had open
+  const same = saved?.members === spaceKey({ ...s, spaceId: id });
+  const place = back && !same ? { ...back, selectedId: null, readerOpen: false } : back;
   setApp({ spaceId: id, soloAccountId: null, accountId: null, query: "", checked: new Set(), anchorId: null, scope: null, selectedId: null, readerOpen: false });
   if (place) {
     setApp({ ...place });
@@ -93,7 +100,7 @@ function remember(id: string | null): void {
 }
 
 /** At start: the remembered space, if spaces are on and it's still there with an account. */
-export function restoredSpace(s: Pick<AppState, "settings" | "accounts">): Partial<AppState> {
+export function restoredSpace(s: Pick<AppState, "settings" | "spaces" | "accounts">): Partial<AppState> {
   let id: string | null = null;
   try {
     id = localStorage.getItem(KEY);
@@ -127,13 +134,12 @@ export function applySpaces(snapshot: SpacesSnapshot): void {
   if (snapshot.revision <= applied.revision) return;
   applied.revision = snapshot.revision;
   const s = getApp();
-  if (!s.settings) return;
-  const settings = { ...s.settings, spaces: snapshot.spaces };
+  const spaces = snapshot.spaces;
   // a place the new list leaves outside the space goes in the same write (the app state would otherwise read it as leaving)
-  const ids = spaceAccounts({ settings, spaceId: s.spaceId, accounts: s.accounts });
+  const ids = spaceAccounts({ ...s, spaces });
   const outside = (id: number | null) => ids !== null && id !== null && !ids.includes(id);
   const moved = outside(s.accountId) || outside(s.soloAccountId);
-  setApp({ settings, ...(moved ? { accountId: null, soloAccountId: null } : {}) });
+  setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}) });
   if (moved) navigate({ view: "inbox", accountId: null, categoryId: null });
   else followSpace();
 }
@@ -192,6 +198,8 @@ export function windowCounts(pushed?: Counts): Promise<void> {
   if (pushed) setApp((s) => (s.wholeCounts === pushed ? {} : { wholeCounts: pushed }));
   const accounts = windowAccounts(getApp());
   if (!accounts && pushed) {
+    // a push is newer than any read still on its way (that one is dropped when it lands)
+    asked++;
     publishCounts(pushed);
     return Promise.resolve();
   }
@@ -217,6 +225,8 @@ async function refetch(accounts: readonly number[] | undefined): Promise<void> {
  */
 export function installSpaces(): () => void {
   const offSpaces = client.on("spaces", applySpaces);
+  // a window that was away (a reconnect) missed what changed: the backend's list, if it's newer
+  const offAttach = client.onAttach(() => void client.call("spaces.list", {}).then(applySpaces, () => {}));
   const offRemember = rememberSpace();
   const offFollow = useApp.subscribe((s, prev) => {
     // turned off, or the accounts changed under the space: the window follows
@@ -228,9 +238,60 @@ export function installSpaces(): () => void {
     }
   });
   if (getApp().spaceId !== null) windowCounts();
+  const offBadges = installBadges();
   return () => {
+    offBadges();
     offSpaces();
+    offAttach();
     offRemember();
     offFollow();
   };
+}
+
+// ── the sidebar's due numbers in a space
+
+/**
+ * Plan 326: a space's due reminders and late follow-ups. Their snapshots carry thread ids only, so in a space the two
+ * numbers are read for its accounts, when a space is entered and whenever either list changes; nothing while there's none.
+ */
+const useBadges = create<{ key: string; reminders: number; followups: number } | null>(() => null);
+let badgeAsk = 0;
+async function readBadges(): Promise<void> {
+  const mine = ++badgeAsk;
+  const s = getApp();
+  const accounts = windowAccounts(s);
+  if (!accounts) return useBadges.setState(null, true);
+  const key = spaceKey(s);
+  try {
+    const [due, followups] = await Promise.all([
+      useReminders.getState().due ? client.call("reminders.threads", { dueOnly: true, accounts: [...accounts] }).then((r) => r.items.length) : 0,
+      useFollowups.getState().late.size ? client.call("followups.threads", { onTop: false, accounts: [...accounts] }).then((r) => r.items.filter((t) => useFollowups.getState().late.has(t.id)).length) : 0,
+    ]);
+    if (mine === badgeAsk && spaceKey(getApp()) === key) useBadges.setState({ key, reminders: due, followups }, true);
+  } catch {
+    // the next change asks again
+  }
+}
+
+/** The space's numbers (null: no space, the lists' own numbers stand). */
+export function useSpaceBadges(): { reminders: number; followups: number } | null {
+  const key = useApp(spaceKey);
+  const b = useBadges();
+  return key && b?.key === key ? b : key ? { reminders: 0, followups: 0 } : null;
+}
+
+function installBadges(): () => void {
+  const offs = [
+    useApp.subscribe((s, prev) => {
+      if (spaceKey(s) !== spaceKey(prev)) void readBadges();
+    }),
+    useReminders.subscribe((s, prev) => {
+      if (getApp().spaceId !== null && (s.due !== prev.due || s.byThread !== prev.byThread)) void readBadges();
+    }),
+    useFollowups.subscribe((s, prev) => {
+      if (getApp().spaceId !== null && s.late !== prev.late) void readBadges();
+    }),
+  ];
+  if (getApp().spaceId !== null) void readBadges();
+  return () => offs.forEach((off) => off());
 }

@@ -1,4 +1,4 @@
-import { inAllInbox, separatesTabs, type Account, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
+import { inAllInbox, separatesTabs, type Space, type Account, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
@@ -76,6 +76,8 @@ export interface AppState {
   soloAccountId: number | null;
   /** plan 326: the window's space (lib/spaces); null: every account. While set, "every account" is the space's */
   spaceId: string | null;
+  /** plan 326: the spaces, as the backend's newest snapshot has them (lib/spaces `applySpaces`; never from a settings reply) */
+  spaces: readonly Space[];
   query: string;
   /** mailboxes with the unread filter on (lib/unread-filter: the current list's flag is derived from this) */
   /** each mailbox's quick filter (plan 12's unread filter, generalized in plan 15) */
@@ -176,6 +178,7 @@ export const useApp = create<AppState>(() => ({
   actionPreview: null,
   soloAccountId: null,
   spaceId: null,
+  spaces: [],
   query: "",
   listFilters: loadListFilters(),
   supportedFilters: LEGACY_FILTERS,

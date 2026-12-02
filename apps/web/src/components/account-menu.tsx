@@ -44,7 +44,7 @@ export function AccountMenu({ account, unread, onRename, solo = false, children 
   // plan 238: in the all-accounts Inbox or only under its row (offered with several accounts, or while it's out)
   const allInbox = useApp((s) => !solo && allInboxOffered(account, s.accounts.length));
   // plan 326: the spaces, while they're on (every one, an empty one too: this account may be its first)
-  const spaces = useApp((s) => (s.settings?.useSpaces ? s.settings.spaces : null));
+  const spaces = useApp((s) => (s.settings?.useSpaces ? s.spaces : null));
   // mounted from the first Remove… on, so the dialog can animate out after
   const [removing, setRemoving] = useState<boolean | null>(null);
   // an item that moves focus itself (the rename field, the composer, a dialog, the sign-in panel) keeps the

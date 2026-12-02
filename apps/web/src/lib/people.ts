@@ -796,7 +796,7 @@ export function installPeople(): void {
   if (getApp().ready) pruneFilter(getApp().accounts);
   useApp.subscribe((s, prev) => {
     if (s.ready && (s.accounts !== prev.accounts || !prev.ready)) pruneFilter(s.accounts);
-    if (s.people && (s.accounts !== prev.accounts || s.soloAccountId !== prev.soloAccountId || s.accountId !== prev.accountId || s.spaceId !== prev.spaceId || s.settings?.spaces !== prev.settings?.spaces) && prev.people && JSON.stringify(peopleFilter()) !== scope.key) refreshPeople();
+    if (s.people && (s.accounts !== prev.accounts || s.soloAccountId !== prev.soloAccountId || s.accountId !== prev.accountId || s.spaceId !== prev.spaceId || s.spaces !== prev.spaces) && prev.people && JSON.stringify(peopleFilter()) !== scope.key) refreshPeople();
   });
   // AI features no longer offered: People goes (its row too), back to the Inbox; the cards read go with it
   useApp.subscribe((s, prev) => {

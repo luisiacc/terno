@@ -32,11 +32,11 @@ const { effectivePeopleFilter, NO_PEOPLE_FILTER } = await import("./people-filte
 const account = (id: number) => ({ id, displayName: `A${id}`, email: `a${id}@x.test` }) as Account;
 const WORK: Space = { id: "w", name: "Work", accounts: [1, 2] };
 const HOME: Space = { id: "h", name: "Home", accounts: [3] };
-const settings = (over: Partial<AppSettings> = {}) => ({ useSpaces: true, spaces: [WORK, HOME], ...over }) as AppSettings;
+const settings = (over: Partial<AppSettings> = {}) => ({ useSpaces: true, ...over }) as AppSettings;
 rememberSpace();
 
 beforeEach(() => {
-  setApp({ ready: true, accounts: [account(1), account(2), account(3)], categories: [{ id: 7 } as never], settings: settings(), spaceId: null, view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, today: false, query: "", soloAccountId: null, folders: [], selectedId: null });
+  setApp({ ready: true, accounts: [account(1), account(2), account(3)], categories: [{ id: 7 } as never], settings: settings(), spaces: [WORK, HOME], spaceId: null, view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, today: false, query: "", soloAccountId: null, folders: [], selectedId: null });
   localStorage.clear();
   calls.length = 0;
   for (const k of Object.keys(answers)) delete answers[k];
@@ -98,7 +98,7 @@ it("the spaces changing under the window: its space gone or emptied ends it; a p
   expect(getApp()).toMatchObject({ spaceId: "w", accountId: null, view: "inbox" });
   // an older list never undoes a newer one
   applySpaces({ spaces: [WORK, HOME], revision: 4 });
-  expect(getApp().settings!.spaces[0]!.accounts).toEqual([1]);
+  expect(getApp().spaces[0]!.accounts).toEqual([1]);
   applySpaces({ spaces: [HOME], revision: 6 });
   expect(getApp().spaceId).toBeNull();
 });
@@ -127,7 +127,7 @@ it("remembered on this device: restored while it's there with an account, forgot
   switchSpace("h");
   expect(localStorage.getItem("terno:space")).toBe("h");
   expect(restoredSpace(getApp())).toEqual({ spaceId: "h" });
-  expect(restoredSpace({ ...getApp(), settings: settings({ spaces: [WORK] }) })).toEqual({});
+  expect(restoredSpace({ ...getApp(), spaces: [WORK] })).toEqual({});
   expect(localStorage.getItem("terno:space")).toBeNull();
   switchSpace(null);
   expect(localStorage.getItem("terno:space")).toBeNull();
@@ -143,4 +143,43 @@ it("counts: a space asks for its own; every account's push is kept whole for the
   await windowCounts(pushed);
   expect(calls.filter((c) => c.method === "counts.get").at(-1)!.params).toEqual({ accounts: [1, 2] });
   expect([getApp().counts.inboxUnread, getApp().wholeCounts.inboxUnread]).toEqual([4, 9]);
+});
+
+it("Codex code review #2: a search from an account's place in a space is the space's, never every account's", () => {
+  switchSpace("w");
+  navigate({ accountId: 2, view: "archive" });
+  setApp({ query: "invoice" });
+  expect(currentScope()).toMatchObject({ kind: "search", accounts: [1, 2] });
+  expect(currentScope()).not.toHaveProperty("accountId");
+});
+
+it("Codex code review #6: a settings reply never brings an older list of spaces back", () => {
+  switchSpace("w");
+  applySpaces({ spaces: [{ ...WORK, accounts: [1] }, HOME], revision: 100 });
+  // a reply captured before that change, with the old list in it
+  setApp({ settings: { ...settings(), spaces: [WORK, HOME] } as AppSettings });
+  expect(spaceAccounts(getApp())).toEqual([1]);
+});
+
+it("Codex code review #7: a space whose accounts changed since it was left opens where it was, without the conversation it held", () => {
+  applySpaces({ spaces: [WORK, HOME], revision: 200 });
+  switchSpace("w");
+  navigate({ categoryId: 7 });
+  setApp({ selectedId: 40, readerOpen: true });
+  switchSpace("h");
+  applySpaces({ spaces: [{ ...WORK, accounts: [1] }, HOME], revision: 201 });
+  switchSpace("w");
+  expect(getApp()).toMatchObject({ spaceId: "w", categoryId: 7, selectedId: null, readerOpen: false });
+});
+
+it("Codex code review #9: a push while a space's read was on its way wins; the read that lands late changes nothing", async () => {
+  let land!: (c: Counts) => void;
+  answers["counts.get"] = () => new Promise<Counts>((r) => (land = r));
+  switchSpace("w");
+  const late = windowCounts();
+  switchSpace(null);
+  await windowCounts({ ...EMPTY_COUNTS, inboxUnread: 11 } as Counts);
+  land({ ...EMPTY_COUNTS, inboxUnread: 2 } as Counts);
+  await late;
+  expect(getApp().counts.inboxUnread).toBe(11);
 });

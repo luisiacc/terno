@@ -99,6 +99,10 @@ describe("Put away (plan 282)", () => {
     await client.call("putAway.stopRule", { threadId: a, at: NOW });
     expect((await client.call("threads.get", { threadId: a })).putAway).toMatchObject({ ruleEnabled: false, ruleHolding: 2 });
     expect((await client.call("putAway.byRule", { threadId: a, at: NOW })).items.map((i) => i.threadId).sort()).toEqual([a, b].sort());
+    // plan 326 (Codex code review #3): from a space without its account, none of its mail is brought back
+    const acct = (await client.call("threads.get", { threadId: a })).thread.accountId;
+    expect((await client.call("putAway.byRule", { threadId: a, at: NOW, accounts: [acct] })).items).toHaveLength(2);
+    expect((await client.call("putAway.byRule", { threadId: a, at: NOW, accounts: [acct + 1, acct + 2] })).items).toEqual([]);
     await client.call("filters.setEnabled", { ids: [f.id], enabled: true });
     await expect(client.call("putAway.byRule", { threadId: a, at: NOW })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });

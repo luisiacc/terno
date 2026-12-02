@@ -5,12 +5,13 @@
 import { spacesOffered, type Space } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 
-export type SpaceInput = { settings: Pick<AppSettings, "useSpaces" | "spaces"> | null; spaceId: string | null; accounts: readonly { id: number }[] };
+/** (the spaces are the window's own slot, `spaces`, kept by their revision: a settings reply never brings an older list back) */
+export type SpaceInput = { settings: Pick<AppSettings, "useSpaces"> | null; spaces: readonly Space[]; spaceId: string | null; accounts: readonly { id: number }[] };
 
 /** The active space, when spaces are on and it has an account here; else null (every account). */
 export function activeSpace(s: SpaceInput): Space | null {
   if (!s.settings?.useSpaces || s.spaceId === null) return null;
-  const space = s.settings.spaces.find((x) => x.id === s.spaceId);
+  const space = s.spaces.find((x) => x.id === s.spaceId);
   return space && spacesOffered([space], s.accounts).length ? space : null;
 }
 
@@ -57,12 +58,12 @@ export function windowAccountList<A extends { id: number }>(s: Omit<SpaceInput, 
 const NONE: Space[] = [];
 const offered: { spaces: readonly Space[] | null; accounts: readonly { id: number }[] | null; list: Space[] } = { spaces: null, accounts: null, list: NONE };
 /** The spaces a switch may go to: on, with an account here (the same array while neither changes: a selector's answer). */
-export function switchableSpaces(s: Pick<SpaceInput, "settings" | "accounts">): Space[] {
+export function switchableSpaces(s: Pick<SpaceInput, "settings" | "spaces" | "accounts">): Space[] {
   if (!s.settings?.useSpaces) return NONE;
-  if (offered.spaces !== s.settings.spaces || offered.accounts !== s.accounts) {
-    offered.spaces = s.settings.spaces;
+  if (offered.spaces !== s.spaces || offered.accounts !== s.accounts) {
+    offered.spaces = s.spaces;
     offered.accounts = s.accounts;
-    offered.list = spacesOffered(s.settings.spaces, s.accounts);
+    offered.list = spacesOffered(s.spaces, s.accounts);
   }
   return offered.list;
 }

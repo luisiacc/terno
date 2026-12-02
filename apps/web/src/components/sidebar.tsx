@@ -34,7 +34,7 @@ import { UpdatePill } from "./update-pill";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSwitcher } from "./space-switcher";
-import { activeSpace, windowAccountList } from "~/lib/spaces";
+import { activeSpace, spaceAccounts, useSpaceBadges, windowAccountList } from "~/lib/spaces";
 import { AddFolderButton, FolderMenu, FolderNameRow } from "./folder-rows";
 import { createFolder, renameFolder, siblingsAt, siblingsOf, startCreate, stopEditing, useFolderEdit, type FolderTarget } from "~/lib/folders";
 import { accountLabels } from "~/lib/account-labels";
@@ -1078,15 +1078,18 @@ const isCounted = (v: View): v is CountedView => (COUNTED_VIEWS as readonly View
 const isFolderView = (v: View): v is FolderView => (FOLDER_VIEWS as readonly View[]).includes(v);
 
 /** Every account's Archive and Spam unread together, for the folders above the accounts. */
-function useViewUnreadTotals(all: Record<string, number> | undefined): Record<CountedView, number> {
+/** `within` (plan 326): a space's accounts, whose Archive and Spam alone the top rows count; null: every account's */
+function useViewUnreadTotals(all: Record<string, number> | undefined, within: readonly number[] | null): Record<CountedView, number> {
   return useMemo(() => {
     const out: Record<CountedView, number> = { archive: 0, spam: 0 };
     for (const [ref, n] of Object.entries(all ?? {})) {
-      const v = ref.slice(ref.lastIndexOf(":") + 1);
+      const at = ref.lastIndexOf(":");
+      const v = ref.slice(at + 1);
+      if (within && !within.includes(Number(ref.slice(0, at)))) continue;
       if (isCounted(v as View)) out[v as CountedView] += n;
     }
     return out;
-  }, [all]);
+  }, [all, within]);
 }
 
 function useFolderUnreadByAccount(all: Record<string, number> | undefined): ReadonlyMap<number, Record<string, number>> {
@@ -1366,7 +1369,10 @@ export function Sidebar() {
   const categoryId = useApp((s) => s.categoryId);
   const reviewCategoryId = useApp((s) => s.reviewCategoryId);
   const inReminders = useApp((s) => s.reminders);
+  // plan 326: in a space, its own due reminders and late follow-ups (the lists' rows carry no account: read for it)
+  const spaceDue = useSpaceBadges();
   const dueReminders = useReminders((s) => s.due);
+  const remindersShown = spaceDue ? spaceDue.reminders : dueReminders;
   const inFollowups = useApp((s) => s.followups);
   const inToday = useApp((s) => s.today);
   // plan 281: People, below the Inbox, while AI features are offered (its lines are What matters' and follow-ups')
@@ -1382,6 +1388,7 @@ export function Sidebar() {
   // a due reminder is What matters' to do, counted there, unless its account is out of What matters (plan 211)
   const remindersInFeed = useApp((s) => s.accounts.every((a) => a.feed !== false));
   const dueFollowups = useFollowups((s) => s.due);
+  const followupsShown = spaceDue ? spaceDue.followups : dueFollowups;
   const followupsOn = useApp(followupsOffered);
   // plan 326: a space's sidebar lists its accounts alone
   const accounts = useApp(windowAccountList);
@@ -1406,7 +1413,7 @@ export function Sidebar() {
 
   const openAccount = useOpenAccount((s) => s.id);
   const unreadByAccount = useFolderUnreadByAccount(counts.folderUnread);
-  const viewTotals = useViewUnreadTotals(counts.viewUnread);
+  const viewTotals = useViewUnreadTotals(counts.viewUnread, useApp(spaceAccounts));
   // a focused account that's removed hands focus to the row now in its place (or Add account), not to the document
   const accountsRef = useRef<HTMLDivElement | null>(null);
   // plan 169: the same element is the accounts' sortable group (bound once, as it mounts)
@@ -1533,8 +1540,8 @@ export function Sidebar() {
             onClick={() => navigate({ reminders: true })}
             icon={<AlarmClock className="size-(--icon-nav)" />}
             label={t("view.reminders")}
-            count={dueReminders}
-            countSaid={dueReminders ? t("sidebar.count.due", { count: dueReminders }) : undefined}
+            count={remindersShown}
+            countSaid={remindersShown ? t("sidebar.count.due", { count: remindersShown }) : undefined}
             countTone={lead === "whatMatters" && remindersInFeed ? "hidden" : design.surfaces.inboxCount}
             shortcut="g r"
           />
@@ -1547,11 +1554,11 @@ export function Sidebar() {
               onClick={() => navigate({ followups: true })}
               icon={<ListChecks className="size-(--icon-nav)" />}
               label={t("followups.title")}
-              count={dueFollowups}
+              count={followupsShown}
               // plan 280 (the QA panel): what the count counts, said and shown on hover: the late ones (its red rows),
               // never everything the list holds
-              countSaid={dueFollowups ? t("sidebar.count.late", { count: dueFollowups }) : undefined}
-              tip={dueFollowups ? t("sidebar.count.late", { count: dueFollowups }) : undefined}
+              countSaid={followupsShown ? t("sidebar.count.late", { count: followupsShown }) : undefined}
+              tip={followupsShown ? t("sidebar.count.late", { count: followupsShown }) : undefined}
               countTone={design.surfaces.inboxCount}
             />
           ) : null

@@ -236,7 +236,7 @@ export async function stopRule(threadId: number, at: number, name: string): Prom
 /** Stop's second step: everything a rule that's off now still keeps put away, back in the Inbox (one Undo) */
 export async function bringBackRule(threadId: number, at: number): Promise<void> {
   try {
-    const { items } = await client.call("putAway.byRule", { threadId, at });
+    const { items } = await client.call("putAway.byRule", { threadId, at, ...spaceAsked() });
     if (items.length) return backToInbox(items);
     refresh([threadId]);
   } catch (error) {

@@ -56,7 +56,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readContactPhotos, readPolicy, readSettings, readSiteIcons, setContactPhotos } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
 import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
@@ -280,7 +280,8 @@ export class BackendCore {
   private favoritesRevision = 0;
   /** plan 326: the spaces written one at a time, numbered and announced as favorites are */
   private spaceWrites: Promise<unknown> = Promise.resolve();
-  private spacesRevision = 0;
+  /** (from the clock at start, so a window's newest never outranks a list read after a restart) */
+  private spacesRevision = Date.now();
   /** plan 107: what talks to an account's provider now (sync passes, ops, body reads, copy repairs): a folder change waits for it */
   private readonly providerWork = new Map<number, Set<Promise<unknown>>>();
   /** accounts waiting for Google to admit them again: refused for capacity, or a pass asked for while it wasn't ready (plan 263) */
@@ -2901,6 +2902,12 @@ export class BackendCore {
     })();
     this.favoriteWrites = mine.catch(() => {});
     return mine;
+  }
+
+  /** Plan 326: the spaces as they are now, numbered as the last write announced them (a window reconnecting asks). */
+  async spacesSnapshot(): Promise<SpacesSnapshot> {
+    await this.spaceWrites;
+    return { spaces: await readSpaces(this.store), revision: this.spacesRevision };
   }
 
   /**

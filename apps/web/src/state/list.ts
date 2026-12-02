@@ -422,8 +422,9 @@ export function currentScope(): ThreadScope | null {
   const q = s.query.trim();
   // plan 64: a search looks everywhere (every account, category and place, Spam and Trash too); in:, account:, category: narrow it
   // plan 108: focused on an account, a search looks only in it
-  // plan 326: in a space, everywhere is its accounts (focused, the account alone)
-  if (q) return { kind: "search", query: q, ...(s.soloAccountId !== null ? { accountId: s.soloAccountId } : within(s)), ...(filter ? { filter } : {}) };
+  // plan 326: in a space, everywhere is its accounts (focused, the account alone), from any of its places (an account's
+  // Inbox or folder too: a search there looks everywhere, which is the space)
+  if (q) return { kind: "search", query: q, ...(s.soloAccountId !== null ? { accountId: s.soloAccountId } : within({ ...s, accountId: null })), ...(filter ? { filter } : {}) };
   // plan 68: a folder's list is its own (a search from it looks everywhere, as any search does)
   return { kind: "view", view: s.view, accountId: s.accountId ?? undefined, ...within(s), categoryId: s.categoryId ?? undefined, ...(filter ? { filter } : {}), ...(s.folder ? { folder: s.folder } : {}), ...(s.gmailTab ? { tab: s.gmailTab } : {}) };
 }

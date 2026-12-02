@@ -1286,6 +1286,8 @@ export const contract = {
    * Plan 326: one change to the spaces, by id, applied alone on the backend and announced (`spaces`); `space` is the one it
    * touched (a delete's, with its `index`, is what its Undo restores).
    */
+  /** plan 326: the spaces as they are, with the revision the last change was announced at (a window back from a reconnect) */
+  "spaces.list": m<SpacesSnapshot>()(empty),
   "spaces.edit": m<{ snapshot: SpacesSnapshot; space: Space | null; index: number }>()(
     z.object({
       edit: z.discriminatedUnion("kind", [
@@ -1374,7 +1376,7 @@ export const contract = {
   /** Stop the rule that put this conversation away (only while it's unchanged): filters.setEnabled's answer, its Undo there */
   "putAway.stopRule": m<{ filterUndo: number | null }>()(z.object({ threadId: id, at: z.number().int() })),
   /** Stop's second step, from this conversation's placement: what its rule (off now, unchanged) still keeps put away, as putAway.back takes it */
-  "putAway.byRule": m<{ items: { threadId: number; at: number }[] }>()(z.object({ threadId: id, at: z.number().int() })),
+  "putAway.byRule": m<{ items: { threadId: number; at: number }[] }>()(z.object({ threadId: id, at: z.number().int(), accounts: spaceAccounts.optional() })),
   /** Settings → Categories: the senders kept out of a category's automatic filing, and taking one back */
   "putAway.kept": m<{ senders: { categoryId: number; sender: string; at: number }[] }>()(empty),
   "putAway.removeKept": m<{ removed: boolean }>()(z.object({ categoryId: id, sender: z.string().min(1).max(400) })),

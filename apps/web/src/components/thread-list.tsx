@@ -421,7 +421,7 @@ function leaveSearch(field: HTMLInputElement): void {
 }
 
 /** plan 108: whose mail a search looks in (the focused account's), or plan 326 the space's; null: every account's */
-function searchScopeName(s: Pick<AppState, "settings" | "spaceId" | "soloAccountId" | "accounts">): string | null {
+function searchScopeName(s: Pick<AppState, "settings" | "spaces" | "spaceId" | "soloAccountId" | "accounts">): string | null {
   if (s.soloAccountId !== null) return s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null;
   return activeSpace(s)?.name ?? null;
 }
