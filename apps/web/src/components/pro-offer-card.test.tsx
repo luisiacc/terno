@@ -2,7 +2,7 @@
 /** Plan 297: the sidebar's Pro box: shown only where the offer applies, gone for good once dismissed, in every window. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -15,6 +15,7 @@ vi.mock("~/lib/settings-place", async (orig) => ({ ...(await orig<object>()), op
 const { ProOfferCard, ProUpgradePrompt } = await import("./pro-offer-card");
 const { PRO_BOX_KEY, useProBox } = await import("~/lib/pro-offer");
 const { useApp } = await import("~/state/app");
+const { PRO_BOX_MESSAGE_KEY, ROTATE_AFTER_MS, resetProBoxRotation } = await import("~/lib/pro-box-rotation");
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -38,13 +39,14 @@ async function show(state: Record<string, unknown> = {}) {
 beforeEach(() => {
   localStorage.clear();
   useProBox.setState({ dismissed: false });
+  resetProBoxRotation();
   call.mockClear();
 });
 
 describe("ProOfferCard", () => {
-  it("asks the question and offers Pro at its price, opening the checkout on a click", async () => {
+  it("says what Pro does and offers it at its price, opening the checkout on a click", async () => {
     await show();
-    expect(card()!.textContent).toContain("Who’s still waiting on you?");
+    expect(shown()!.textContent).toBe("Only see what matters.“What matters” lists just the emails that need you.");
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
     expect(get.textContent).toContain("Get Pro · $15 a month");
     await act(async () => get.click());
@@ -187,5 +189,116 @@ describe("ProUpgradePrompt (plan 308)", () => {
     // another pause shows again
     await showPrompt({ upgrade: PLUS }, { state: "paused", pausedUntil: until + 30 * 24 * 60 * 60_000 });
     expect(prompt()!.dataset.state).toBe("paused");
+  });
+});
+
+/** the message the card shows (the others sit invisible in the same cell, holding its height) */
+function shown() {
+  const all = [...host.querySelectorAll<HTMLElement>("[data-testid=pro-offer-message] > div")];
+  const visible = all.filter((el) => !el.classList.contains("invisible"));
+  expect(visible).toHaveLength(1);
+  return visible[0];
+}
+const animated = () => shown()!.classList.contains("animate-in");
+const stored = () => JSON.parse(localStorage.getItem(PRO_BOX_MESSAGE_KEY) ?? "null") as { id: string; seen: number } | null;
+const MIN = 60_000;
+
+describe("ProOfferCard's rotation (plan 324)", () => {
+  let focused = true;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    focused = true;
+    vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+    host.removeAttribute("aria-hidden");
+  });
+  afterEach(async () => {
+    await act(async () => root.render(<></>));
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const advance = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  const focus = (on: boolean) =>
+    act(async () => {
+      focused = on;
+      window.dispatchEvent(new Event(on ? "focus" : "blur"));
+    });
+
+  it("first shows “What matters”, without motion, and moves on after an hour seen, in view, with it", async () => {
+    await show();
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    expect(animated()).toBe(false);
+    await advance(ROTATE_AFTER_MS - 1);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await advance(1);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+    expect(animated()).toBe(true);
+    expect(stored()).toEqual({ id: "waiting", seen: 0 });
+  });
+
+  it("counts only seen time: 59 minutes then away keeps it, and the last minute runs when the user is back", async () => {
+    await show();
+    await advance(59 * MIN);
+    await focus(false);
+    expect(stored()).toEqual({ id: "whatMatters", seen: 59 * MIN });
+    // nothing runs while away
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(5 * ROTATE_AFTER_MS);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await focus(true);
+    await advance(MIN - 1);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await advance(1);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+    expect(animated()).toBe(true);
+  });
+
+  it("with the hour already banked, it changes the moment the card is seen again", async () => {
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "replies", seen: ROTATE_AFTER_MS }));
+    resetProBoxRotation();
+    focused = false;
+    await show();
+    expect(shown()!.textContent).toContain("Your reply, drafted.");
+    await focus(true);
+    expect(shown()!.textContent).toContain("Did they ever reply?");
+    expect(animated()).toBe(true);
+  });
+
+  it("a card covered by a page or dialog isn't seen: no time counts and no timer runs", async () => {
+    await show();
+    await advance(10 * MIN);
+    await act(async () => host.setAttribute("aria-hidden", "true"));
+    expect(stored()).toEqual({ id: "whatMatters", seen: 10 * MIN });
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(3 * ROTATE_AFTER_MS);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await act(async () => host.removeAttribute("aria-hidden"));
+    await advance(50 * MIN);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+  });
+
+  it("another window's rotation shows here without motion, and this window's time counts for it", async () => {
+    await show();
+    await advance(20 * MIN);
+    await act(async () => {
+      localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: 0 }));
+      window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY }));
+    });
+    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(animated()).toBe(false);
+    // this window's timer ends: the other window's message is newer, so it's kept, not skipped
+    await advance(40 * MIN);
+    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(stored()!.id).toBe("ask");
+  });
+
+  it("with storage refusing writes, it still rotates for the session", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    await show();
+    await advance(ROTATE_AFTER_MS);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+    await advance(ROTATE_AFTER_MS);
+    expect(shown()!.textContent).toContain("Your reply, drafted.");
   });
 });
