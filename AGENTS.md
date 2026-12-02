@@ -25,7 +25,7 @@ Terno is a minimalist, fast email client: Electron (macOS first) plus a web buil
 
 ## Non-negotiables
 
-- **Privacy.** Mail content, addresses, names, subjects, tokens and keys never leave the machine except to the user's own mail servers and the AI provider they chose (plan 97). Everything else that uses the internet does so by its own setting or the user's explicit choice: updates (plan 11), website icons (22), remote mail content (37), cloud AI, error reports with consent (78), unsubscribe on click (96); diagnostics follow plan 10. The desktop renderer reaches nothing beyond loopback and approved mail images. The old `localMode` setting decides nothing and is never shown.
+- **Privacy.** Mail content, addresses, names, subjects, tokens and keys never leave the machine except to the user's own mail servers and the AI provider they chose (plan 97). Everything else that uses the internet does so by its own setting or the user's explicit choice: updates (plan 11), website icons (22), remote mail content (37), cloud AI, error reports with consent (78), unsubscribe on click (96), feedback the user writes and sends (332); diagnostics follow plan 10. The desktop renderer reaches nothing beyond loopback and approved mail images. The old `localMode` setting decides nothing and is never shown.
 - **Never** read or print the user's real secrets, and never touch real profiles (`~/Library/Application Support/Terno*`): use temp profiles and copies.
 - **Process safety.** Only kill processes you started, by the PID you captured. Ports 5173/5174 and other vite/node processes may belong to the user. Unset `ELECTRON_RUN_AS_NODE` when launching Electron.
 
