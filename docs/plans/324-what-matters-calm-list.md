@@ -72,13 +72,13 @@ rows and the history. Each item (`Item`):
 - **No hairline.** The fill is the only shape: `rounded-xl`, `row-hover` on hover, `row-selected` on the open item, the
   cursor's as now. **Rows stand 1 px apart** (the slot's `py-px`, kept and asserted): two fills never touch, so a hovered row
   over the open one reads as two (the owner's note).
-- **Done is the tile.** On hover, focus within or Later's menu open, a task's tile becomes a ring button (BoardUI's
-  checkbox shape, `CheckboxMark`'s ring at 20 px, inside a 24 px target): "Done" with its D tooltip, described by the
-  sentence. **Later is an icon button** (ghost, `icon-sm`, `Clock`) at the row's end, in the row's own end padding (the fill
-  is wider than the text; plan 214's rule that when stays in sight holds, and nothing reflows under the pointer: the padding
-  is there at rest too). Its menu is `BriefTaskControls`' Later menu, unchanged. Rows with no task (waiting, a reminder, a
-  held row, history, the digest) show neither. Both are `focus-reveal:` controls, Tab-reachable. `measureControls` and the
-  `--wm-controls` room go.
+- **Done and Later in words** (the owner, after landing: "the 'done' and 'later' buttons on hover, not these checkbox and
+  clock icons"; first built as a ring over the tile and a clock icon). On hover, focus within or Later's menu open, a
+  task's row shows Done (the secondary button, D in its tooltip) and Later ▾ (the quiet one, B, its presets menu) at its
+  end, on the first line, in place of when (the row's title still says when). They sit on the row's own fill, faded in over
+  the words before them, so a long sentence tucks under them and nothing rewraps under the pointer. Rows with no task
+  (waiting, a reminder, a held row, history, the digest) show neither. Both are `focus-reveal:` controls, Tab-reachable,
+  described by the sentence. `measureControls` and the `--wm-controls` room go.
 - The right-click menu, D, B, j/k, Enter, the cursor row, held rows, plan 271's moves: unchanged (they key on rows, not
   headings).
 

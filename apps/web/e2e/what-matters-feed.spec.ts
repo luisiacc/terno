@@ -257,15 +257,19 @@ test("an item: one sentence led by its tile, when at its end, who read with it; 
     const [sentence, when] = [(await it.getByTestId("wm-sentence").boundingBox())!, (await it.getByTestId("wm-when").boundingBox())!];
     expect(when.x).toBeGreaterThan(sentence.x + sentence.width - 1);
     expect(Math.abs(when.y + when.height / 2 - (sentence.y + sentence.height / 2))).toBeLessThanOrEqual(3);
-    // Done (the tile's ring) and Later (an icon), out of sight until the item is hovered or focused
-    const places = [it.getByTestId("wm-done-place"), it.getByTestId("wm-later-place")];
-    // unseen, they take no pointer (Codex code review, 2: a tap on the face never lands on an unseen Done)
-    for (const p of places) await expect(p).toHaveCSS("opacity", "0");
-    for (const p of places) await expect(p).toHaveCSS("pointer-events", "none");
+    // Done and Later in words (the owner), out of sight until the item is hovered or focused
+    const controls = it.getByTestId("wm-controls");
+    // unseen, they take no pointer (Codex code review, 2: a tap never lands on an unseen Done)
+    await expect(controls).toHaveCSS("opacity", "0");
+    await expect(controls).toHaveCSS("pointer-events", "none");
     await it.hover();
-    for (const p of places) await expect(p).toHaveCSS("opacity", "1");
-    for (const p of places) await expect(p).toHaveCSS("pointer-events", "auto");
-    await expect(it.getByTestId("wm-tile")).toHaveCSS("opacity", "0");
+    await expect(controls).toHaveCSS("opacity", "1");
+    await expect(controls).toHaveCSS("pointer-events", "auto");
+    // in place of when (the row's title still says it); the face stays
+    await expect(it.getByTestId("wm-when").locator("..")).toHaveCSS("opacity", "0");
+    await expect(it.getByTestId("wm-tile")).toHaveCSS("opacity", "1");
+    await expect(it.getByTestId("wm-done")).toHaveText("Done");
+    await expect(it.getByTestId("wm-later")).toHaveText("Later");
     await expect(it.getByTestId("wm-done")).toHaveAccessibleName("Done");
     await expect(it.getByTestId("wm-done")).toHaveAccessibleDescription("Wire payroll.");
     await expect(it.getByTestId("wm-later")).toHaveAccessibleName("Later");
@@ -273,7 +277,7 @@ test("an item: one sentence led by its tile, when at its end, who read with it; 
     expect((await it.getByTestId("wm-sentence").boundingBox())!).toEqual(sentence);
     expect((await it.getByTestId("wm-when").boundingBox())!).toEqual(when);
     await page.mouse.move(0, 0);
-    for (const p of places) await expect(p).toHaveCSS("opacity", "0");
+    await expect(controls).toHaveCSS("opacity", "0");
     await expect(feed(page).getByTestId("wm-heading")).toHaveCount(0);
     // plan 324 (the owner): no hairline, and rows stand apart, so two fills never touch
     const rows = feed(page).locator("[data-testid=wm-item]");
@@ -292,9 +296,9 @@ test("an item: one sentence led by its tile, when at its end, who read with it; 
     // under the pointer, Done and Later; at rest, none (plan 214, after the second rating: the reader beside it has them;
     // the open button's aria-expanded isn't Later's)
     await it.hover();
-    await expect(it.getByTestId("wm-later-place")).toHaveCSS("opacity", "1");
+    await expect(it.getByTestId("wm-controls")).toHaveCSS("opacity", "1");
     await page.mouse.move(0, 0);
-    await expect(it.getByTestId("wm-later-place")).toHaveCSS("opacity", "0");
+    await expect(it.getByTestId("wm-controls")).toHaveCSS("opacity", "0");
     // plan 324: beside the reader the feed is narrow, and when goes under the sentence
     const [sentence, when] = [(await it.getByTestId("wm-sentence").boundingBox())!, (await it.getByTestId("wm-when").boundingBox())!];
     expect(when.y).toBeGreaterThanOrEqual(sentence.y + sentence.height - 1);
@@ -620,18 +624,19 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     await expect(openLine(page, "Pay the deposit")).toBeVisible();
   });
 
-  await scenario("plan 324: the words and when end before Later, never under it, nothing moving under the pointer: wide, beside the open email, in Spanish", async () => {
+  await scenario("plan 324: Done and Later in words at the row's end, on its first line, over the row's fill, nothing moving under the pointer: wide, beside the open email, in Spanish", async () => {
     const clear = async (beside: boolean) => {
       const deposit = openLine(page, "Pay the deposit");
-      const later = (await deposit.getByTestId("wm-later").boundingBox())!;
-      const words = await deposit.getByTestId("wm-sentence").evaluate((el) => el.getBoundingClientRect().right);
-      expect(words).toBeLessThanOrEqual(later.x);
-      const when = deposit.getByTestId("wm-when");
-      if (await when.count()) expect((await when.boundingBox())!.x + (await when.boundingBox())!.width).toBeLessThanOrEqual(later.x);
-      // Done over the tile, on the sentence's first line, beside its words
-      const [done, sentence] = [(await deposit.getByTestId("wm-done").boundingBox())!, (await deposit.getByTestId("wm-sentence").boundingBox())!];
-      expect(done.x + done.width).toBeLessThanOrEqual(sentence.x);
-      expect(done.y).toBeLessThan(sentence.y + (beside ? sentence.height : sentence.height));
+      const [row, done, later, sentence] = [(await deposit.boundingBox())!, (await deposit.getByTestId("wm-done").boundingBox())!, (await deposit.getByTestId("wm-later").boundingBox())!, (await deposit.getByTestId("wm-sentence").boundingBox())!];
+      const line = await deposit.getByTestId("wm-sentence").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+      // Done, then Later, inside the row, at its end
+      expect(done.x + done.width).toBeLessThanOrEqual(later.x);
+      expect(later.x + later.width).toBeLessThanOrEqual(row.x + row.width);
+      expect(done.x).toBeGreaterThan(row.x + row.width / (beside ? 3 : 2));
+      // centred on the sentence's first line
+      for (const b of [done, later]) expect(Math.abs(b.y + b.height / 2 - (sentence.y + line / 2))).toBeLessThanOrEqual(2);
+      // over the row's own fill, faded in over the words before them
+      expect(await deposit.getByTestId("wm-controls").evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("linear-gradient");
     };
     for (const language of ["en", "es"] as const) {
       await server.backend.server.invoke("settings.update", { language }, dev);
@@ -646,7 +651,7 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
       // (Codex code review) its Later menu open, the pointer on it: still clear, and its controls still shown
       await openLine(page, "Pay the deposit").getByTestId("wm-later").click();
       await page.getByTestId("wm-later-menu").hover();
-      await expect(openLine(page, "Pay the deposit").getByTestId("wm-later-place")).toHaveCSS("opacity", "1");
+      await expect(openLine(page, "Pay the deposit").getByTestId("wm-controls")).toHaveCSS("opacity", "1");
       await clear(false);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("wm-later-menu")).toHaveCount(0);
@@ -1658,7 +1663,7 @@ test("plan 216: Remove on Waiting on you's rows (the right-click menu, ⇧D), th
     await expect(card.getByTestId("thread-dated-text")).toHaveText(/^Lucas Fajardo Gutiérrez is waiting on your reply · since /u);
     await expect(card.getByTestId("thread-dated-controls").getByRole("button")).toHaveText(["Done", "Later", "Remove"]);
     await page.mouse.move(5, 5);
-    for (const id of ["wm-done-place", "wm-later-place"]) await expect(row(lucas).getByTestId(id)).toHaveCSS("opacity", "0");
+    await expect(row(lucas).getByTestId("wm-controls")).toHaveCSS("opacity", "0");
     await shoot("reader");
     await axeBothModes(page, '[data-testid="thread-dated"]');
   });

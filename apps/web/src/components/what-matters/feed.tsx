@@ -25,7 +25,7 @@ import { EmptyState } from "../empty-state";
 import { listScroller } from "~/lib/list-scroller";
 import { ThreadMenu } from "../thread-menu";
 import { saveFinished, WhatMattersOptions } from "./options";
-import { DoneRing, LaterControl } from "./task-menus";
+import { DoneButton, LaterButton } from "./task-menus";
 import { SenderAvatar } from "../sender-avatar";
 import { TodayLine } from "./today-line";
 import { ClearSky } from "./clear-sky";
@@ -488,7 +488,9 @@ const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
  */
 const SHOWN =
   "pointer-events-none group-hover/item:pointer-events-auto group-hover/item:opacity-100 group-has-focus-reveal/item:pointer-events-auto group-has-focus-reveal/item:opacity-100 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:pointer-events-auto group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-100";
-/** ...and the tile they replace goes then */
+/** The controls' backdrop: the row's fill (the hover's, or the open row's selection), faded in over the words before them. */
+const CONTROLS_FILL = "bg-linear-to-r from-transparent via-row-hover via-[1.5rem] to-row-hover group-data-open/item:via-row-selected group-data-open/item:to-row-selected";
+/** ...and the when they stand in place of goes then (the row's title still says it) */
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 
 /**
@@ -522,9 +524,9 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
     <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
-      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
         {/* the tile, centred on the first line; a task's goes while its Done ring is over it */}
-        <span aria-hidden data-testid="wm-tile" className={cn("flex h-[1lh] w-6 items-center justify-center transition-opacity duration-fast", task && HIDDEN)}>
+        <span aria-hidden data-testid="wm-tile" className="flex h-[1lh] w-6 items-center justify-center">
           {tile}
         </span>
         <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-(--row-read)", past === "done" && "line-through decoration-muted-foreground/60")}>
@@ -537,7 +539,7 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
           <span data-testid="wm-meta">{meta}</span>
         </span>
         {when && (
-          <span className="flex h-[1lh] items-center @max-md:col-start-2 @max-md:h-auto">
+          <span className={cn("flex h-[1lh] items-center transition-opacity duration-fast @max-md:col-start-2 @max-md:h-auto", task && HIDDEN)}>
             <span data-testid="wm-when" className={cn("text-sm tabular", whenInk)}>
               {when}
             </span>
@@ -546,13 +548,12 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
       </button>
       {task && (
         <>
-          {/* plan 324: Done over the tile, Later in the row's end padding: siblings of the open button in the row, so D and B
-              find their row from the focus (Codex's critique, 7) */}
-          <span data-testid="wm-done-place" className={cn("absolute start-3 top-2.5 flex h-[1lh] w-6 items-center justify-center text-base opacity-0 transition-opacity duration-fast", SHOWN)}>
-            <DoneRing rowId={row.id} task={task} describedBy={textId} />
-          </span>
-          <span data-testid="wm-later-place" className={cn("absolute end-2 top-2.5 flex h-[1lh] items-center text-base opacity-0 transition-opacity duration-fast", SHOWN)}>
-            <LaterControl rowId={row.id} task={task} describedBy={textId} />
+          {/* plan 324 (the owner, after landing): Done and Later in words at the row's end, on the first line, in place of
+              when, over the row's own fill (a long sentence tucks under them, never rewrapping under the pointer); siblings
+              of the open button in the row, so D and B find their row from the focus (Codex's critique, 7) */}
+          <span data-testid="wm-controls" className={cn("absolute end-0 top-2.5 flex h-[1lh] items-center gap-1 rounded-e-xl ps-8 pe-2 text-base opacity-0 transition-opacity duration-fast", CONTROLS_FILL, SHOWN)}>
+            <DoneButton rowId={row.id} task={task} describedBy={textId} />
+            <LaterButton rowId={row.id} task={task} describedBy={textId} />
           </span>
         </>
       )}

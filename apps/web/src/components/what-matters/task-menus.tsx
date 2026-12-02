@@ -4,8 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { CalendarClock, Circle, CircleCheck, Clock } from "@terno/ui/icons";
-import { cn } from "@terno/ui/lib/utils";
+import { CalendarClock, ChevronDown } from "@terno/ui/icons";
 import { useEffect } from "react";
 import { laterChoices, type TodayTask } from "~/lib/dated";
 import { presetLabel, presetWhen } from "~/lib/reminders";
@@ -14,7 +13,7 @@ import { useToday } from "~/state/today";
 
 /**
  * Plan 204, the UI experiment: a feed item's Done and Later, the row menu's own (thread-menu's `TaskItems`): the same
- * acts, the same Undo, the same presets in Later's window. Here on the item, so they're a Tab away (plan 324: icons).
+ * acts, the same Undo, the same presets in Later's window. Here on the item, so they're a Tab away.
  */
 
 /** Later's presets that apply now, then a moment of your own, for the task as it was when the menu opened. */
@@ -45,28 +44,15 @@ const DONE_KEY = shortcutFor("today.done") ?? "d";
 const LATER_KEY = shortcutFor("today.later") ?? "b";
 
 /**
- * Plan 324: a task's Done (D), its row's tile while the row is hovered, focused within or its Later menu is open: a ring
- * that fills with its check under the pointer. Described by the item's sentence, so a screen reader hears which Done it is.
+ * Plan 324 (the owner, after landing: words, not a ring and a clock): a task's Done (D) on its row's hover or focus, the
+ * secondary button, in words ("I wouldn't press a button I can't read", plan 210's panel). Described by the item's sentence,
+ * so a screen reader hears which Done it is; its tooltip says its key.
  */
-export function DoneRing({ rowId, task, describedBy, className }: { rowId: FeedRowId; task: TodayTask; describedBy: string; className?: string }) {
+export function DoneButton({ rowId, task, describedBy }: { rowId: FeedRowId; task: TodayTask; describedBy: string }) {
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-testid="wm-done"
-            aria-label={t("dated.done")}
-            aria-describedby={describedBy}
-            aria-keyshortcuts={DONE_KEY}
-            className={cn("group/done rounded-full text-muted-foreground hover:bg-transparent hover:text-foreground", className)}
-            onClick={() => void actOnTodayRow(rowId, task, "done")}
-          />
-        }
-      >
-        <Circle aria-hidden className="size-5 group-hover/done:hidden" />
-        <CircleCheck aria-hidden className="hidden size-5 group-hover/done:block" />
+      <TooltipTrigger render={<Button variant="outline" size="xs" data-testid="wm-done" aria-describedby={describedBy} aria-keyshortcuts={DONE_KEY} onClick={() => void actOnTodayRow(rowId, task, "done")} />}>
+        {t("dated.done")}
       </TooltipTrigger>
       <TooltipContent>
         {t("dated.done")} <Shortcut keys={DONE_KEY} />
@@ -76,10 +62,11 @@ export function DoneRing({ rowId, task, describedBy, className }: { rowId: FeedR
 }
 
 /**
- * Plan 324: a task's Later (B), an icon at its row's end, with its presets: the app's Later menu (`laterMenu`), which its
- * button and b open alike, for the task as it was then. Plan 210 (iteration 1): its tooltip says its key.
+ * Plan 324: a task's Later (B) beside its Done, the quiet button in words with its presets: the app's Later menu
+ * (`laterMenu`), which its button and b open alike, for the task as it was then. Plan 210 (iteration 1): its tooltip says
+ * its key.
  */
-export function LaterControl({ rowId, task, describedBy, className }: { rowId: FeedRowId; task: TodayTask; describedBy: string; className?: string }) {
+export function LaterButton({ rowId, task, describedBy }: { rowId: FeedRowId; task: TodayTask; describedBy: string }) {
   const menu = useToday((s) => (s.laterMenu?.rowId === rowId ? s.laterMenu : null));
   // an item that goes (a reload, the feed scrolled) takes its open menu with it, and the app's keys come back
   useEffect(
@@ -94,11 +81,12 @@ export function LaterControl({ rowId, task, describedBy, className }: { rowId: F
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-sm" data-testid="wm-later" aria-label={t("dated.later")} aria-describedby={describedBy} aria-keyshortcuts={LATER_KEY} className={cn("text-muted-foreground hover:text-foreground aria-expanded:text-foreground", className)} />}
+              render={<Button variant="ghost" size="xs" data-testid="wm-later" aria-describedby={describedBy} aria-keyshortcuts={LATER_KEY} className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground" />}
             />
           }
         >
-          <Clock aria-hidden />
+          {t("dated.later")}
+          <ChevronDown data-icon="inline-end" />
         </TooltipTrigger>
         <TooltipContent>
           {t("dated.later")} <Shortcut keys={LATER_KEY} />
