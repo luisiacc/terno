@@ -565,6 +565,7 @@ const en = {
   "settings.spaces.max": "Up to {max} spaces",
   "settings.spaces.mark": "Mark",
   "settings.spaces.mark.hint": "What its square at the top of the sidebar shows: one or two characters, an emoji too. Empty: its name's first letter.",
+  "settings.spaces.mark.tooLong": "Use one or two characters (an emoji counts as one).",
   "space.squares": "Spaces",
   "settings.spaces.deleteButton": "Delete",
   "settings.spaces.order.hint": "{position} of {total} at the top of the sidebar (⌃{position})",

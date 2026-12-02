@@ -105,9 +105,24 @@ test.describe("spaces", () => {
       await expect.poll(() => squareNames(page)).toEqual(["Work", "Home"]);
       // the drag went nowhere: still Home
       await expect(pressed(page)).toHaveAccessibleName("Home");
+      // a press let go off the square (straight down) is no press: still Home
+      const other = (await page.locator("[data-space-square]").first().boundingBox())!;
+      await page.mouse.move(other.x + other.width / 2, other.y + other.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(other.x + other.width / 2, other.y + 60, { steps: 4 });
+      await page.mouse.up();
+      await expect(pressed(page)).toHaveAccessibleName("Home");
+      // ← → go along the toolbar
+      await page.getByTestId("space-square-all").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.locator("[data-space-square]").first()).toBeFocused();
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-spaces").click();
       await page.locator("[data-testid=space-toggle]").first().click();
+      // more than two characters is said, never cut silently
+      await page.getByTestId("space-mark").fill("ABC");
+      await page.getByTestId("space-mark").press("Tab");
+      await expect(page.getByTestId("space-mark")).toHaveAttribute("aria-invalid", "true");
       await page.getByTestId("space-mark").fill("💼");
       await page.getByTestId("space-mark").press("Tab");
       await page.keyboard.press("Escape");

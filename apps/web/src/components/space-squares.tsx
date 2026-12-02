@@ -12,7 +12,7 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { Layers, Plus } from "@terno/ui/icons";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { announce } from "~/lib/announce";
 import { DRAG_THRESHOLD } from "~/lib/drag";
 import { openSettings } from "~/lib/settings-place";
@@ -30,7 +30,7 @@ const SQUARE = cn(
   "data-lifted:z-10 data-lifted:transition-none",
 );
 
-type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement };
+type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement; pointer: number };
 
 export function SpaceSquares() {
   const on = useApp((s) => s.settings?.useSpaces === true);
@@ -40,20 +40,38 @@ export function SpaceSquares() {
   const [adding, setAdding] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  // the list changed under a drag (another window): the drag is over, nothing left moved
+  const order = spaces.map((x) => x.id).join();
+  useLayoutEffect(() => {
+    if (!drag.current) return;
+    drag.current = null;
+    for (const el of row.current?.querySelectorAll<HTMLElement>("[data-space-square]") ?? []) {
+      el.style.transform = "";
+      el.removeAttribute("data-lifted");
+    }
+  }, [order]);
   if (!on) return null;
 
   const squares = () => [...(row.current?.querySelectorAll<HTMLElement>("[data-space-square]") ?? [])];
   /** a space to another place among those shown; the keyboard stays on it and its new place is said */
-  const move = async (space: Space, to: number) => {
-    const total = spaces.length;
-    const at = Math.max(0, Math.min(total - 1, to));
-    if (at === spaces.indexOf(space)) return;
+  const move = async (space: Space, place: (from: number, list: readonly Space[]) => number) => {
+    // read now, not as the row was drawn: a second ⌥→ before the first's answer goes on from where the first left it
+    const list = switchableSpaces(getApp());
+    const from = list.findIndex((x) => x.id === space.id);
+    if (from < 0) return;
+    const at = Math.max(0, Math.min(list.length - 1, place(from, list)));
+    if (at === from) return;
     // the place among every space (Settings' order), where the one now there stands
-    const target = spaces[at]!;
-    const r = await editSpace({ kind: "move", id: space.id, to: getApp().spaces.findIndex((s) => s.id === target.id) });
+    const target = list[at]!;
+    const had = document.activeElement;
+    const r = await editSpace({ kind: "move", id: space.id, to: getApp().spaces.findIndex((x) => x.id === target.id) });
     if (!r) return;
-    announce(t("settings.spaces.moved", { name: space.name, position: at + 1, total }));
-    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(`[data-space-square="${space.id}"]`)?.focus());
+    announce(t("settings.spaces.moved", { name: space.name, position: at + 1, total: list.length }));
+    // the keyboard follows the square only if it was on it (the reorder moved the element under it)
+    requestAnimationFrame(() => {
+      const el = row.current?.querySelector<HTMLElement>(`[data-space-square="${space.id}"]`);
+      if (el && (document.activeElement === had || document.activeElement === document.body)) el.focus();
+    });
   };
   const reset = () => {
     for (const el of squares()) {
@@ -63,14 +81,15 @@ export function SpaceSquares() {
   };
   const press = (e: React.PointerEvent<HTMLButtonElement>, space: Space, index: number) => {
     if (e.button !== 0) return;
-    drag.current = { id: space.id, from: index, x: e.clientX, to: index, moving: false, el: e.currentTarget };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: space.id, from: index, x: e.clientX, to: index, moving: false, el: e.currentTarget, pointer: e.pointerId };
   };
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d || e.pointerId !== d.pointer) return;
     const dx = e.clientX - d.x;
     if (!d.moving && Math.abs(dx) < DRAG_THRESHOLD) return;
+    // held only once it's a drag: a press let go off the square is no press at all
+    if (!d.moving) d.el.setPointerCapture(d.pointer);
     d.moving = true;
     d.to = Math.max(0, Math.min(spaces.length - 1, d.from + Math.round(dx / PITCH)));
     d.el.setAttribute("data-lifted", "");
@@ -90,7 +109,9 @@ export function SpaceSquares() {
       return;
     }
     reset();
-    void move(space, d.to);
+    // where it was let go: the square now in that place (by id, as the list is now)
+    const target = spaces[d.to]?.id;
+    void move(space, (from, list) => (target === undefined ? from : list.findIndex((x) => x.id === target)));
     // the click that ends a drag isn't a press: it reads the drag, then lets it go
     requestAnimationFrame(() => {
       drag.current = null;
@@ -98,7 +119,22 @@ export function SpaceSquares() {
   };
 
   return (
-    <div ref={row} role="toolbar" aria-label={t("space.squares")} data-testid="space-squares" className="no-drag flex min-w-0 items-center gap-1">
+    // a toolbar: ← → go along it; a narrow sidebar scrolls the row within its room, never over the window's controls
+    <div
+      ref={row}
+      role="toolbar"
+      aria-label={t("space.squares")}
+      data-testid="space-squares"
+      className="no-drag flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+      onKeyDown={(e) => {
+        if (e.altKey || e.metaKey || e.ctrlKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        const all = [...(row.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        if (at < 0) return;
+        e.preventDefault();
+        all[Math.max(0, Math.min(all.length - 1, at + (e.key === "ArrowLeft" ? -1 : 1)))]?.focus();
+      }}
+    >
       {spaces.length > 0 && (
         <Square label={t("space.all")} shortcut="ctrl+0" pressed={current === null} testId="space-square-all" onClick={() => switchSpace(null)}>
           <Layers className="size-3.5" />
@@ -130,19 +166,31 @@ export function SpaceSquares() {
                 onKeyDown={(e) => {
                   if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
                   e.preventDefault();
-                  void move(space, i + (e.key === "ArrowLeft" ? -1 : 1));
+                  e.stopPropagation();
+                  const by = e.key === "ArrowLeft" ? -1 : 1;
+                  void move(space, (from) => from + by);
                 }}
               >
                 {spaceMark(space)}
               </Square>
             }
           />
-          <ContextMenuContent className="w-52" data-testid={`space-square-menu-${space.id}`}>
+          <ContextMenuContent className="w-52" aria-label={space.name} data-testid={`space-square-menu-${space.id}`}>
             <ContextMenuItem data-testid="space-square-edit" onClick={() => openSettings("spaces")}>
               <span className="flex-1">{t("space.edit")}</span>
             </ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem data-testid="space-square-delete" onClick={() => void deleteSpace(space)}>
+            <ContextMenuItem
+              data-testid="space-square-delete"
+              onClick={() =>
+                void deleteSpace(space).then(() =>
+                  // its square went: the keyboard goes on to every account's square, or the +
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body || !document.activeElement) (row.current?.querySelector<HTMLElement>("[data-testid=space-square-all]") ?? row.current?.querySelector<HTMLElement>("[data-testid=space-square-new]"))?.focus();
+                  }),
+                )
+              }
+            >
               <span className="flex-1">{t("settings.spaces.delete", { name: space.name })}</span>
             </ContextMenuItem>
           </ContextMenuContent>

@@ -557,6 +557,7 @@ const es = {
   "settings.spaces.max": "Hasta {max} espacios",
   "settings.spaces.mark": "Marca",
   "settings.spaces.mark.hint": "Lo que muestra su cuadro arriba en la barra lateral: uno o dos caracteres, también un emoji. Vacío: la primera letra de su nombre.",
+  "settings.spaces.mark.tooLong": "Usa uno o dos caracteres (un emoji cuenta como uno).",
   "space.squares": "Espacios",
   "settings.spaces.deleteButton": "Eliminar",
   "settings.spaces.order.hint": "{position} de {total} arriba en la barra lateral (⌃{position})",

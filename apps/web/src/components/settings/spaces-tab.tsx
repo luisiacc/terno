@@ -2,7 +2,7 @@
  * Plan 326: Settings → Spaces. Use spaces (off by default), and while on: each space (its name, its accounts, its place in
  * the order, delete with an Undo) and a new one. Every change is one edit by id on the backend (lib/spaces).
  */
-import { SPACES_MAX, spaceMark, type Account, type CategoryColor, type Space } from "@terno/core";
+import { cleanMark, SPACES_MAX, spaceMark, type Account, type CategoryColor, type Space } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -104,10 +104,12 @@ function SpaceItem({ space, index, count, accounts }: { space: Space; index: num
               <CommitInput
                 a11y={a}
                 className="w-16 text-center"
-                maxLength={16}
+                maxLength={64}
                 data-testid="space-mark"
                 placeholder={spaceMark({ name })}
                 value={space.mark ?? ""}
+                // what's kept is what's shown: more than two characters is said, never cut silently
+                validate={(v) => (v.trim() && cleanMark(v) !== v.trim() ? t("settings.spaces.mark.tooLong") : null)}
                 onCommit={async (v) => void (await editSpace({ kind: "mark", id: space.id, mark: v }, { inline: true }))}
               />
             )}
