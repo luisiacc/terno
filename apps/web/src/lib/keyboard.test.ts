@@ -311,3 +311,35 @@ describe("⌘G with the find bar open (plan 317, Codex code review)", () => {
     matchSteps.current = null;
   });
 });
+
+describe("Help's commands (plan 331)", () => {
+  it("leaves ⌘K to the desktop menu, whose command toggles the palette; Keyboard Shortcuts and Show Tips Again act", async () => {
+    const { useTips } = await import("~/lib/tips");
+    const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    let onKey!: (e: unknown) => void;
+    doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
+    doc.removeEventListener = () => {};
+    let command!: (c: string) => void;
+    const w = window as unknown as { ternoDesktop?: unknown };
+    w.ternoDesktop = { menuOwnsPalette: true, onCommand: (f: (c: string) => void) => ((command = f), () => {}) };
+    const uninstall = installKeyboard();
+    setApp({ compose: null, dialog: null, menuOpen: false });
+    const e = { key: "k", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+    onKey(e);
+    // the key goes on to the menu's accelerator
+    expect(e.defaultPrevented).toBe(false);
+    expect(getApp().dialog).toBeNull();
+    command("palette.open");
+    expect(getApp().dialog).toBe("palette");
+    command("palette.open");
+    expect(getApp().dialog).toBeNull();
+    command("help.shortcuts");
+    expect(getApp().dialog).toBe("shortcuts");
+    setApp({ dialog: null });
+    useTips.setState({ pending: { id: "category-drag", target: 1 } });
+    command("tips.reset");
+    expect(useTips.getState().pending).toBeNull();
+    delete w.ternoDesktop;
+    uninstall();
+  });
+});

@@ -13,6 +13,8 @@ import { onFiled, undoFiled } from "~/lib/categorize";
 import { installFiledPills, withdrawFiledPills } from "~/lib/filed-pill";
 import { registerUndo } from "~/lib/snack";
 import { installKeyboard } from "~/lib/keyboard";
+import { installCategoryTips } from "~/lib/category-tips";
+import { installSnippetsTip } from "~/lib/snippets-tip";
 import { useApp } from "~/state/app";
 import { CategoryPicker } from "./components/category-picker";
 import { showCategorySnackbar } from "./components/category-snackbar";
@@ -54,6 +56,7 @@ import { FiltersDialog } from "./components/filters-dialog";
 import { SettingsDialog } from "./components/settings-dialog";
 import { AddAccountDialog } from "./components/add-account-dialog";
 import { ShortcutsDialog } from "./components/shortcuts-dialog";
+import { ShortcutNudge } from "./components/shortcut-nudge";
 import { FirstRun } from "./components/first-run";
 import { FirstScreenAsk, FirstScreenDialog } from "./components/first-screen-dialog";
 import { PrintSheet } from "./components/print-sheet";
@@ -179,6 +182,9 @@ export function App() {
   );
   // plan 310: and a filing's rows that stay on screen say its category for a moment
   useEffect(() => installFiledPills(), []);
+  // plan 331: the category tips' moments, wherever the move was made
+  useEffect(() => installCategoryTips(), []);
+  useEffect(() => installSnippetsTip(), []);
 
   const recovering = useDraftRecovery((s) => s.open);
   if (recovering) return <RecoveryBoundary><RecoveryWorkspace /></RecoveryBoundary>;
@@ -270,6 +276,8 @@ export function App() {
       </div>
       <CommandPalette />
       <CategoryPicker />
+      {/* plan 331: a key's hint after the mouse (nothing rendered unless one is up) */}
+      <ShortcutNudge />
       {dialog === "filters" && <FiltersDialog />}
       {dialog === "settings" && <SettingsDialog />}
       {dialog === "addAccount" && <AddAccountDialog />}

@@ -41,6 +41,8 @@ import { accountLabels } from "~/lib/account-labels";
 import { patchAccount } from "~/lib/accounts";
 import { snack } from "~/lib/snack";
 import CategoryInboxTip from "./category-inbox-tip";
+import CategoryDragTip from "./category-drag-tip";
+import CategoryAiNoteTip from "./category-ai-note-tip";
 
 const VIEWS: { view: View; icon: typeof Inbox; keys?: string }[] = [
   { view: "inbox", icon: Inbox, keys: "g i" },
@@ -79,6 +81,20 @@ function CategoryTip() {
   return (
     <CategoryInboxTip key={category.id} category={category} />
   );
+}
+
+/**
+ * Plan 331: the tips a category's moments bring (lib/category-tips counts them): dragging onto it, and its note for the
+ * AI. Each beside its row, only when the row is already in view.
+ */
+function CategoryMomentTips() {
+  const dragId = usePendingTip("category-drag");
+  const noteId = usePendingTip("category-ai-note");
+  const drag = useApp((s) => (dragId === null ? undefined : s.categories.find((c) => c.id === dragId)));
+  const note = useApp((s) => (noteId === null ? undefined : s.categories.find((c) => c.id === noteId)));
+  if (drag) return <CategoryDragTip key={drag.id} category={drag} />;
+  if (note) return <CategoryAiNoteTip key={note.id} category={note} />;
+  return null;
 }
 
 const ROW_SEAM = "border-y-[0.5px] border-transparent bg-clip-padding";
@@ -238,6 +254,8 @@ function NavItem({
       type="button"
       aria-describedby={countHelp?.id ?? (said ? saidId : undefined)}
       data-testid={testId}
+      // plan 331: its key, said after the mouse (lib/shortcut-nudge)
+      data-shortcut={shortcut}
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
       aria-expanded={expanded}
@@ -1653,6 +1671,7 @@ export function Sidebar() {
         )}
         {categories.length === 0 && !creating && <p className="px-2 py-1 text-xs text-muted-foreground">{t("sidebar.categoriesEmpty")}</p>}
       <CategoryTip />
+      <CategoryMomentTips />
 
         <SectionTitle>{t("sidebar.accounts")}</SectionTitle>
         <div ref={accountsGroupRef} role="group" aria-label={t("sidebar.accounts")} data-sort-group onFocus={rememberFocus} onBlur={forgetFocus}>

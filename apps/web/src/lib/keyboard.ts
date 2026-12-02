@@ -36,13 +36,16 @@ import { t } from "@terno/i18n";
 import { snack } from "~/lib/snack";
 import { noteOpen, openRemind } from "~/lib/reminders";
 import { toggleAsk, togglePalette, toggleSnippets } from "~/lib/palette-open";
+import { showTipsAgain } from "~/lib/tips";
+import { installShortcutNudges, keyUsed } from "~/lib/shortcut-nudge";
 import { openAiDraft } from "~/lib/ai-draft";
 import { draftCommands, draftKeyOf } from "~/lib/draft-commands";
 import { stopSummary, useSummaries } from "~/lib/summaries";
 import { openFind, stepMatches } from "~/lib/reader-find";
 
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
-const TOGGLES = new Set<Command>(["nav.back", "nav.forward"]);
+// (plan 331: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack)
+const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open"]);
 const ECHO_MS = 300;
 const lastKey = new Map<Command, number>();
 
@@ -362,6 +365,8 @@ const DECIDES: Partial<Record<Command, () => boolean>> = {
 
 /** Plan 317: keys the desktop's menu holds (Edit → Find): its accelerators fire wherever focus is, so the renderer leaves them. */
 const MENU_OWNED = new Set<Command>(["reader.find", "reader.findNext", "reader.findPrevious"]);
+/** Plan 331: and Help → Command Palette's ⌘K (on the web, the renderer's own) */
+const menuOwns = (command: Command): boolean => (MENU_OWNED.has(command) && window.ternoDesktop?.menuOwnsFind === true) || (command === "palette.open" && window.ternoDesktop?.menuOwnsPalette === true);
 
 const hasTargets = () => keyThread() !== null || getApp().checked.size > 0;
 
@@ -420,10 +425,13 @@ export function installKeyboard(): () => void {
     );
     if (result.pending !== s.pendingKeys) setApp({ pendingKeys: result.pending });
     if (!result.command) return;
-    if (MENU_OWNED.has(result.command) && window.ternoDesktop?.menuOwnsFind) return;
+    if (menuOwns(result.command)) return;
     const decides = DECIDES[result.command];
     if (decides) {
-      if (decides()) e.preventDefault();
+      if (decides()) {
+        e.preventDefault();
+        keyUsed(result.command);
+      }
       return;
     }
     const handler = HANDLERS[result.command];
@@ -437,20 +445,28 @@ export function installKeyboard(): () => void {
     }
     performance.mark(`key:${result.command}`);
     handler();
+    // plan 331: someone who uses the key never gets its hint
+    keyUsed(result.command);
   };
   document.addEventListener("keydown", onKeyDown);
+  const offNudges = installShortcutNudges();
   // Archivo → Imprimir… / Exportar como PDF…, Ver → Filtrar por no leídos: the handler decides like it does for the key
   // (the accelerator may have fired from a mail's frame); a toggle's menu echo of a key just handled is dropped
   const offMenu = window.ternoDesktop?.onCommand?.((command) => {
     // Terno → Check for Updates…: not a key, answered with a snack
     if (command === "updates.check") return void checkForUpdates();
+    // plan 331: Help → Show Tips Again
+    if (command === "tips.reset") return showTipsAgain();
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
+    // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)
+    keyUsed(command);
     // (Edit → Find's: the same check as their keys)
     if (DECIDES[command]) return void DECIDES[command]();
     HANDLERS[command]?.();
   });
   return () => {
     document.removeEventListener("keydown", onKeyDown);
+    offNudges();
     offMenu?.();
   };
 }
