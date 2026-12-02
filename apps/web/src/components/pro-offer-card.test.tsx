@@ -392,4 +392,33 @@ describe("ProOfferCard's rotation (plan 324)", () => {
     await advance(ROTATE_AFTER_MS);
     expect(shown()!.textContent).toContain("Your reply, drafted.");
   });
+
+  const unread = (n: number) => act(async () => useApp.setState((s) => ({ counts: { ...s.counts, inboxUnread: n } })));
+
+  it("with enough unread mail it leads with the user's own count, live, and gives way quietly when the pile is gone", async () => {
+    await show({ counts: { inboxUnread: 47, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} } });
+    expect(shown()!.textContent).toBe("47 unread emails.Pro shows you the few that need you, and when.");
+    await unread(1204);
+    expect(shown()!.textContent).toContain("1,204 unread emails.");
+    // read down to a handful while it's seen: the next message, without motion, with its own hour
+    await unread(5);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    expect(animated()).toBe(false);
+    await advance(MIN);
+    expect(stored()).toEqual({ id: "whatMatters", seen: 0 });
+  });
+
+  it("the rotation comes back to the count only while there's enough unread", async () => {
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "digest", seen: 59 * MIN }));
+    resetProBoxRotation();
+    await show({ counts: { inboxUnread: 3, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} } });
+    await advance(MIN);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "digest", seen: 59 * MIN }));
+    await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY })));
+    await unread(20);
+    await advance(MIN);
+    expect(shown()!.textContent).toContain("20 unread emails.");
+    expect(animated()).toBe(true);
+  });
 });

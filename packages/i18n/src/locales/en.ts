@@ -710,6 +710,8 @@ const en = {
   "settings.tab.account": "My Account",
   "settings.find.words.plan": "Pro, Free, plan, subscription, upgrade, billing, price",
   // plan 324: the box's messages, one an hour of being seen, in this order
+  "pro.box.unread.title": "{count} unread emails.",
+  "pro.box.unread.body": "Pro shows you the few that need you, and when.",
   "pro.box.whatMatters.title": "Only see what matters.",
   "pro.box.whatMatters.body": "Pro shows you the emails that actually need your attention, and when.",
   "pro.box.waiting.title": "Who’s waiting on you?",

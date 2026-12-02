@@ -700,6 +700,8 @@ const es = {
   "account.renameFailed": "No se pudo cambiar el nombre de la cuenta: {error}",
   "settings.tab.account": "Mi cuenta",
   "settings.find.words.plan": "Pro, Free, gratis, plan, suscripción, mejorar, facturación, precio",
+  "pro.box.unread.title": "{count} correos sin leer.",
+  "pro.box.unread.body": "Pro te muestra los pocos que te necesitan, y cuándo.",
   "pro.box.whatMatters.title": "Ve solo lo que importa.",
   "pro.box.whatMatters.body": "Pro te muestra los correos que de verdad necesitan tu atención, y cuándo.",
   "pro.box.waiting.title": "¿Quién te espera?",
