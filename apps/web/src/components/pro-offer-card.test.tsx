@@ -46,7 +46,7 @@ beforeEach(() => {
 describe("ProOfferCard", () => {
   it("says what Pro does and offers it at its price, opening the checkout on a click", async () => {
     await show();
-    expect(shown()!.textContent).toBe("Only see what matters.“What matters” lists just the emails that need you.");
+    expect(shown()!.textContent).toBe("Only see what matters.“What matters” lists what needs you, and when.");
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
     expect(get.textContent).toContain("Get Pro · $15 a month");
     await act(async () => get.click());
@@ -276,7 +276,7 @@ describe("ProOfferCard's rotation (plan 324)", () => {
     expect(shown()!.textContent).toContain("Who’s waiting on you?");
   });
 
-  it("another window's rotation shows here without motion, and this window's time counts for it", async () => {
+  it("another window's rotation shows here without motion, and gets its own hour here", async () => {
     await show();
     await advance(20 * MIN);
     await act(async () => {
@@ -285,10 +285,99 @@ describe("ProOfferCard's rotation (plan 324)", () => {
     });
     expect(shown()!.textContent).toContain("Ask your mail.");
     expect(animated()).toBe(false);
-    // this window's timer ends: the other window's message is newer, so it's kept, not skipped
-    await advance(40 * MIN);
+    // the 20 minutes were for the message no longer shown: they don't count for this one
+    expect(stored()).toEqual({ id: "ask", seen: 0 });
+    await advance(ROTATE_AFTER_MS - 1);
     expect(shown()!.textContent).toContain("Ask your mail.");
-    expect(stored()!.id).toBe("ask");
+    await advance(1);
+    expect(shown()!.textContent).toContain("Newsletters, in brief.");
+  });
+
+  it("Codex review #2: progress banked by another window as this one takes focus brings the change forward", async () => {
+    await show();
+    await advance(MIN);
+    // the window left behind banks 58 minutes of the same message
+    await act(async () => {
+      localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "whatMatters", seen: 58 * MIN }));
+      window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY }));
+    });
+    // this window's minute goes on top of theirs, once, and the last minute is counted from there, not a new hour
+    expect(stored()).toEqual({ id: "whatMatters", seen: 59 * MIN });
+    await advance(MIN - 1);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    expect(stored()).toEqual({ id: "whatMatters", seen: 59 * MIN });
+    await advance(1);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+  });
+
+  it("Codex review #3: progress cleared elsewhere starts the hour again", async () => {
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "whatMatters", seen: 59 * MIN }));
+    resetProBoxRotation();
+    await show();
+    await act(async () => {
+      localStorage.clear();
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    });
+    await advance(2 * MIN);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await advance(58 * MIN);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+  });
+
+  it("Codex review #1: the timer reads focus itself, so an hour ending just as focus goes doesn't change it unseen", async () => {
+    await show();
+    await advance(59 * MIN);
+    // focus is gone before the blur event is handled
+    focused = false;
+    await advance(MIN);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(stored()).toEqual({ id: "whatMatters", seen: ROTATE_AFTER_MS });
+    // it changes when the user is back
+    await focus(true);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+  });
+
+  it("Codex review #4: a card mounted under a page with the hour banked waits for the page to close", async () => {
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: ROTATE_AFTER_MS }));
+    resetProBoxRotation();
+    host.setAttribute("aria-hidden", "true");
+    await show();
+    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => host.removeAttribute("aria-hidden"));
+    expect(shown()!.textContent).toContain("Newsletters, in brief.");
+  });
+
+  it("Codex review #5: leaving the page banks the stretch so far", async () => {
+    await show();
+    await advance(30 * MIN);
+    await act(async () => void window.dispatchEvent(new Event("pagehide")));
+    expect(stored()).toEqual({ id: "whatMatters", seen: 30 * MIN });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("Codex review #6: a message this window turned to doesn't animate again when another window cycles back to it", async () => {
+    await show();
+    await advance(ROTATE_AFTER_MS);
+    expect(animated()).toBe(true);
+    await act(async () => {
+      localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "waiting", seen: 0 }));
+      window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY }));
+    });
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
+    expect(animated()).toBe(false);
+  });
+
+  it("Codex review #7: a good read stays the fallback when storage fails later", async () => {
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: 40 * MIN }));
+    resetProBoxRotation();
+    await show();
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("gone");
+    });
+    await advance(20 * MIN);
+    expect(shown()!.textContent).toContain("Newsletters, in brief.");
   });
 
   it("with storage refusing writes, it still rotates for the session", async () => {

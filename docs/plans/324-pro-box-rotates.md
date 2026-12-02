@@ -21,7 +21,7 @@ One title and one line each, every one a Pro feature that exists today. The orde
 
 | id | title | line | es |
 |---|---|---|---|
-| `whatMatters` | Only see what matters. | “What matters” lists just the emails that need you. | Ve solo lo que importa. / «Lo importante» lista solo lo que te necesita. |
+| `whatMatters` | Only see what matters. | “What matters” lists what needs you, and when. | Ve solo lo que importa. / «Lo importante» lista lo que te necesita, y cuándo. |
 | `waiting` | Who’s waiting on you? | Pro tracks replies and promises for you. | ¿Quién te espera? / Pro sigue tus respuestas y promesas. |
 | `replies` | Your reply, drafted. | Pro writes it in your voice. You send it. | Tu respuesta, lista. / Pro la escribe a tu manera. Tú la envías. |
 | `followups` | Did they ever reply? | If not, Pro brings it back to your Inbox. | ¿Te respondieron? / Si no, Pro te lo recuerda en Entrada. |
@@ -93,3 +93,22 @@ Codex's 12 points, all taken (copy in the table above is already the revised one
 - The first copy left a gap above Get Pro under the short messages (the card holds the tallest), and Spanish titles wrapped. All twelve were cut to one title line and two body lines, measured in the browser.
 - The e2e suite runs with reduced motion (`playwright.config.ts`); the motion test opts out for its first rotation, then back in to check none.
 - Seen in passing, not changed here: in Spanish, Get Pro's "Obtener Pro · desde USD 12 al mes" is cut off at the card's edge at the narrowest width (plan 307's string, before this plan).
+
+## What the Codex code review changed
+
+The hook decided "seen" from React state (`useCovered`, a focus state) and settled time in effect cleanups, which run after the event. Every timing finding came from that lag, so the hook now has one synchronous `sync()` that every event runs (focus, blur, `visibilitychange`, an `inert` / `aria-hidden` change on an ancestor, another window's `storage`, `pageshow`, and the timer; `pagehide` banks without re-arming). It banks the stretch once, reads "seen" live (`document.hasFocus()`, visibility, `isConnected`, `unreachable(el)`), changes the message if the hour is in, and arms what's left.
+
+1. **An hour ending as focus goes no longer changes it unseen**: the timer reads focus itself.
+2. **A window handoff counts the deadline again** from the shared progress (this window's stretch on top, once), instead of leaving an hour-long timer.
+3. **Progress cleared elsewhere restarts the hour**; nothing turns without `due`.
+4. **A card mounted under a page** reads it live and waits.
+5. **Leaving the page** (`pagehide`) banks the stretch.
+6. **No replayed entrance**: another window's message clears this window's animation mark, and with motion off (`motionMs()` is 0) a change isn't marked at all.
+7. **A good read is the fallback** if storage fails later.
+8. **What matters' line** no longer says "just": the view also has the newsletters' digest. It's now "“What matters” lists what needs you, and when." / "«Lo importante» lista lo que te necesita, y cuándo."
+9. Not taken: "in your voice" for drafted replies is what the site and the setup's Pro step say; Reply ready is on by default under Pro and learns from sent mail by default.
+10. **The e2e advances two hours with Settings open** and sees nothing change, then the full hour once it's closed.
+11. **The cross-window tests assert what's banked and when the next change comes.** A decision made with it: a stretch counts only for the message it was seen with, so a message another window moved to gets its own hour here.
+12. **The motion e2e checks the keyframes' start** (opacity 0, one spacing unit down, 75 ms) and both the system's reduced motion and Terno's Motion off.
+
+All eight new unit tests fail against the first version of the hook and pass with this one.

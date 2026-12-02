@@ -1,6 +1,11 @@
+// @vitest-environment jsdom
 /** Plan 324: the Pro box's rotation, its stored state and the hour of being seen. */
-import { describe, expect, it } from "vitest";
-import { bank, due, parseRotation, PRO_BOX_MESSAGES, rotate, ROTATE_AFTER_MS } from "./pro-box-rotation";
+import { describe, expect, it, vi } from "vitest";
+
+// the module reads motion settings (appearance), which look at the system's preferences as they load
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
+const { bank, due, parseRotation, PRO_BOX_MESSAGES, rotate, ROTATE_AFTER_MS } = await import("./pro-box-rotation");
 
 const HOUR = ROTATE_AFTER_MS;
 
