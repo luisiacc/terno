@@ -19,6 +19,8 @@ export interface MenuActions {
   exportDiagnostics: () => void;
   showLogs: () => void;
   checkForUpdates: () => void;
+  /** plan 332: About's feedback form, in a window (one comes back if none is open) */
+  sendFeedback: () => void;
 }
 
 /** The app menu as macOS draws it, with "Check for Updates…" under About (as in every Mac app). */
@@ -153,11 +155,13 @@ export function windowMenu(): MenuItemConstructorOptions {
 }
 
 /**
- * Help: diagnostics for a problem report (macOS puts the menu's search field here too). Off macOS it also holds
- * what the app menu would: Check for Updates… first, About last.
+ * Help: Send Feedback… (plan 332), then diagnostics for a problem report (macOS puts the menu's search field here too).
+ * Off macOS it also holds what the app menu would: Check for Updates… first, About last.
  */
-export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
-  const diagnostics: MenuItemConstructorOptions[] = [
+export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
+  const help: MenuItemConstructorOptions[] = [
+    { id: "send-feedback", label: t("menu.sendFeedback"), click: o.sendFeedback },
+    { type: "separator" },
     { id: "export-diagnostics", label: t("menu.exportDiagnostics"), click: o.exportDiagnostics },
     { id: "show-logs", label: t("menu.showLogs"), click: o.showLogs },
   ];
@@ -168,11 +172,11 @@ export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => voi
       ? [
           { id: "check-for-updates", label: t("menu.checkForUpdates"), click: app.checkForUpdates },
           { type: "separator" },
-          ...diagnostics,
+          ...help,
           { type: "separator" },
           { role: "about", label: t("menu.about", { app: app.appName }) },
         ]
-      : diagnostics,
+      : help,
   };
 }
 

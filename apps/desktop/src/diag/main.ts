@@ -21,6 +21,7 @@ import {
   buildReport,
   captureError,
   CLOSED_POLICY,
+  createFeedbackSender,
   diagContext,
   diagSession,
   installDiag,
@@ -49,6 +50,7 @@ import {
   type ReportPolicy,
 } from "@terno/core/diag";
 import type { Reporter, SendResult } from "@terno/core/diag/envelope";
+import type { FeedbackResult } from "@terno/core/diag";
 import { t } from "@terno/i18n";
 import { BUILD_DSN, BUILD_ID, BUILD_SHA, BUILD_VERSION, channelOf } from "./build-info";
 import { collectExport, zip } from "./export";
@@ -105,8 +107,10 @@ class MainDiag implements DiagSink {
   private limits = new Map<number, RateLimit>();
   private reloads = new Map<number, number[]>();
   private backendFatalAt = new Map<number, number>();
-  /** at the transport: what the policy let through and what it refused (the smoke test reads these) */
-  readonly counters = { allowed: 0, refused: 0, sent: 0, failed: 0 };
+  /** at the transport: what the policy let through and what it refused (the smoke test reads these); reports only */
+  readonly counters = { allowed: 0, refused: 0, sent: 0, failed: 0, feedback: 0 };
+  /** plan 332: what the user writes in About, through the same pipe; its consent is their click */
+  private readonly feedback = createFeedbackSender({ reporter: () => this.pipe(), context: () => diagContext(), newId });
   private sessionStartedAt = Date.now();
   private recent = new Map<string, ErrorRecord>();
   private testHooks = false;
@@ -303,26 +307,35 @@ class MainDiag implements DiagSink {
     return buildReport(record, { installId: this.state?.get().installId ?? "unknown" });
   }
 
-  private async send(record: ErrorRecord): Promise<SendResult> {
-    if (!this.dsn) return { sent: false, reason: "policy" };
-    if (this.state?.get().sent.includes(record.id)) return { sent: true, status: 200 };
+  /** The reports pipe, made on the first send in a build with a DSN. */
+  private pipe(): Reporter | null {
+    if (!this.dsn) return null;
     this.reporter ??= createMainReporter({
       dsn: this.dsn,
       client: `terno/${BUILD_VERSION}`,
-      // the consent boundary: asked for every report, at send time
-      allow: (eventId) => {
+      // the consent boundary: asked for every report and feedback, at send time
+      allow: (eventId, type) => {
+        if (type === "feedback") return this.feedback.allows(eventId);
         const ok = mayReport(this.policy, this.approved.has(eventId));
         this.approved.delete(eventId);
         if (ok) this.counters.allowed++;
         else this.counters.refused++;
         return ok;
       },
-      onResult: (_id, r) => {
-        if (r.sent) this.counters.sent++;
+      onResult: (_id, r, type) => {
+        if (type === "feedback") {
+          if (r.sent) this.counters.feedback++;
+        } else if (r.sent) this.counters.sent++;
         else if (r.reason === "error" || r.reason === "timeout") this.counters.failed++;
       },
     });
-    const result = await this.reporter.send(this.reportFor(record));
+    return this.reporter;
+  }
+
+  private async send(record: ErrorRecord): Promise<SendResult> {
+    if (!this.dsn) return { sent: false, reason: "policy" };
+    if (this.state?.get().sent.includes(record.id)) return { sent: true, status: 200 };
+    const result = await this.pipe()!.send(this.reportFor(record));
     if (result.sent) this.failed.delete(record.id);
     else if (result.reason !== "policy") this.failed.add(record.id);
     if (result.sent) {
@@ -375,6 +388,14 @@ class MainDiag implements DiagSink {
     this.state?.update((s) => s.seen.push(...ids.filter((id) => /^[0-9a-f]{32}$/.test(id) && !failed.has(id) && !s.seen.includes(id))));
     this.changed();
     return { sent };
+  }
+
+  /** Plan 332: the user's feedback from About (validated here: the renderer's word is input, not trusted). */
+  async sendFeedback(raw: unknown): Promise<FeedbackResult> {
+    const result = await this.feedback.send(raw);
+    if (result.status === "sent") log.info("feedback.sent");
+    else log.info("feedback.dropped", { reason: ({ failed: "error", rate: "rate", invalid: "schema", unavailable: "policy" } as const)[result.status] });
+    return result;
   }
 
   /** The exact event a record would send (or, for "sample", a synthetic one built the same way). */
@@ -514,6 +535,7 @@ class MainDiag implements DiagSink {
       if (!deps.trusted(e) || !Array.isArray(ids) || (decision !== "send" && decision !== "dismiss")) return { sent: 0 };
       return this.decide(ids.filter((x): x is string => typeof x === "string"), decision);
     });
+    ipcMain.handle("terno:diag-feedback", (e, input: unknown) => (deps.trusted(e) ? this.sendFeedback(input) : { status: "unavailable" }));
     ipcMain.handle("terno:diag-preview", (e, target: unknown) => (deps.trusted(e) && typeof target === "string" ? this.preview(target) : null));
     ipcMain.handle("terno:diag-export", (e) => (deps.trusted(e) ? this.exportInteractive(BrowserWindow.fromWebContents(e.sender)) : { status: "failed" }));
     ipcMain.handle("terno:diag-show-logs", (e) => {
@@ -636,6 +658,7 @@ class MainDiag implements DiagSink {
       dsn: () => this.dsn,
       preview: (id: string) => this.preview(id),
       decide: (ids: string[], d: "send" | "dismiss") => this.decide(ids, d),
+      feedback: (input: unknown) => this.sendFeedback(input),
       exportTo: (path: string, native: boolean) => this.exportTo(path, native),
       flush: () => this.flush(),
       /** a known exception from a known line of this file: the symbolication test resolves it through the archived maps */

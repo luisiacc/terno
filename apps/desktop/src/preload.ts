@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     state: () => ipcRenderer.invoke("terno:diag-state"),
     decide: (ids: string[], decision: "send" | "dismiss") => ipcRenderer.invoke("terno:diag-decide", Array.isArray(ids) ? ids.map(String) : [], String(decision)),
     preview: (target: string) => ipcRenderer.invoke("terno:diag-preview", String(target)),
+    // plan 332: the user's feedback, as plain strings (main validates it again)
+    feedback: (input: { kind: string; message: string; email?: string }) => ipcRenderer.invoke("terno:diag-feedback", { kind: String(input?.kind), message: String(input?.message), email: typeof input?.email === "string" ? input.email : undefined }),
     export: () => ipcRenderer.invoke("terno:diag-export"),
     showLogs: () => ipcRenderer.invoke("terno:diag-show-logs"),
     resetInstall: () => ipcRenderer.invoke("terno:diag-reset-install"),
@@ -154,6 +156,8 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     const relay = (_e: unknown, target: unknown) => {
       const t = target as { kind?: unknown; threadId?: unknown; id?: unknown; accountId?: unknown } | null;
       if (t?.kind === "link") return isMailLinkId(t.id) ? listener({ kind: "link", id: t.id }) : undefined;
+      // plan 332: Help → Send Feedback…
+      if (t?.kind === "feedback") return listener({ kind: "feedback" });
       // plan 313: a new message from a mailto main read (null: one it couldn't), its shape checked again
       if (t?.kind === "mailto") {
         const draft = (t as { draft?: unknown }).draft;

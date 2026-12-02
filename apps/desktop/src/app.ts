@@ -859,6 +859,8 @@ function buildMenu() {
     exportDiagnostics: () => void mainDiag.exportInteractive(BrowserWindow.getFocusedWindow()),
     showLogs: () => mainDiag.showLogs(),
     checkForUpdates,
+    // plan 332: a window comes back for it when none is open, and gets it once its page listens
+    sendFeedback: () => openInWindow({ kind: "feedback" }),
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   enableReload(quitState === "running");

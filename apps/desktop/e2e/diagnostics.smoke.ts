@@ -37,7 +37,7 @@ let dsn: string;
 type Hooks = {
   view(): { pending: { id: string; kind: string; code: string }[]; reporting: { offer: string; localMode: boolean; errorReports: string }; build: { id: string } };
   records(): { id: string; kind: string; code: string; fatal: boolean; error?: { frames: { file: string; line?: number; col?: number }[] }; context: { build: string } }[];
-  counters(): { allowed: number; refused: number; sent: number; failed: number };
+  counters(): { allowed: number; refused: number; sent: number; failed: number; feedback: number };
   preview(id: string): { event: Record<string, unknown> } | null;
   decide(ids: string[], d: "send" | "dismiss"): Promise<{ sent: number }>;
   exportTo(path: string, native: boolean): Promise<{ status: string }>;
@@ -193,6 +193,38 @@ test("never sends nothing, even when asked; ask sends exactly what was approved"
   await page.getByTestId("report-send").click();
   await expect.poll(() => envelopes.map((e) => e.header.event_id)).toContain(asked);
   await expect(page.getByTestId("report-row")).toHaveCount(0);
+});
+
+test("plan 332: with every window closed, Help → Send Feedback… brings one back on the form; Never doesn't stop it; one feedback item goes", async () => {
+  await setReports("never");
+  const before = await hooks((h) => h.counters());
+  envelopes = [];
+  // macOS keeps Terno running with no window: the menu brings one back, and it gets the form once its page listens
+  await page.close();
+  const next = app.waitForEvent("window");
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("send-feedback")!.click());
+  page = await next;
+  const message = page.getByTestId("feedback-message");
+  await expect(message).toBeFocused({ timeout: 60_000 });
+  await page.getByTestId("feedback-kind-feature").click();
+  await message.fill("Snooze to a date, please");
+  await page.getByTestId("feedback-send").click();
+  await expect(page.getByTestId("feedback-sent")).toContainText("Thanks for your feedback");
+  await expect.poll(() => envelopes.length).toBe(1);
+  const env = envelopes[0]!;
+  expect(env.items).toHaveLength(1);
+  expect(env.items[0]!.header.type).toBe("feedback");
+  const payload = env.items[0]!.payload as { event_id: string; tags: Record<string, string>; contexts: { feedback: unknown; os: { name: string; version?: string } } };
+  expect(env.header.event_id).toBe(payload.event_id);
+  expect(payload.tags).toMatchObject({ type: "feature", channel: "test" });
+  expect(payload.contexts.feedback).toEqual({ message: "Snooze to a date, please", source: "settings" });
+  // main fills the system's version, as it does for reports
+  expect(payload.contexts.os).toMatchObject({ name: "macOS", version: expect.stringMatching(/^\d+\.\d+/) });
+  expect(payload).not.toHaveProperty("user");
+  // the error-report counters didn't move: "never" is about reports, and none went
+  expect(await hooks((h) => h.counters())).toMatchObject({ allowed: before.allowed, sent: before.sent, feedback: before.feedback + 1 });
+  await page.keyboard.press("Escape");
+  await setReports("ask");
 });
 
 test("a known minified exception resolves to its source line through the archived maps", async () => {

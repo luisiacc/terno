@@ -11,7 +11,7 @@ import { FIND_COMMANDS, MENU_COMMANDS, PRINT_COMMANDS } from "./print-commands";
 
 afterEach(() => setLocale("en", en));
 
-const actions = { appName: "Terno", platform: "darwin" as NodeJS.Platform, dev: false, send: () => {}, reload: () => {}, exportDiagnostics: () => {}, showLogs: () => {}, checkForUpdates: () => {} };
+const actions = { appName: "Terno", platform: "darwin" as NodeJS.Platform, dev: false, send: () => {}, reload: () => {}, exportDiagnostics: () => {}, showLogs: () => {}, checkForUpdates: () => {}, sendFeedback: () => {} };
 const sub = (item: MenuItemConstructorOptions) => item.submenu as MenuItemConstructorOptions[];
 /** every label in the menu bar, nested items included */
 const labels = (items: MenuItemConstructorOptions[]): string[] => items.flatMap((i) => [...(i.label ? [i.label] : []), ...(Array.isArray(i.submenu) ? labels(i.submenu) : [])]);
@@ -125,6 +125,20 @@ describe("main: the menu bar", () => {
   });
 });
 
+describe("plan 332: Help → Send Feedback…", () => {
+  it("is Help's first item on macOS and asks for the feedback form, in English and Spanish", async () => {
+    let asked = 0;
+    const help = sub(menuTemplate({ ...actions, sendFeedback: () => asked++ })[5]!);
+    expect([help[0]!.id, help[0]!.label]).toEqual(["send-feedback", "Send Feedback…"]);
+    expect(help[1]!.type).toBe("separator");
+    (help[0]!.click as () => void)();
+    expect(asked).toBe(1);
+    await switchLanguage("es", []);
+    expect(sub(menuTemplate(actions)[5]!)[0]!.label).toBe("Enviar comentarios…");
+    setLocale("en", en);
+  });
+});
+
 describe("plan 189: the menu bar on Linux, drawn inside the window", () => {
   const linux = { ...actions, platform: "linux" as NodeJS.Platform };
   /** every role in a menu, nested ones included */
@@ -148,7 +162,7 @@ describe("plan 189: the menu bar on Linux, drawn inside the window", () => {
     expect(help[0]!.label).toBe("Check for Updates…");
     (help[0]!.click as () => void)();
     expect(checked).toBe(1);
-    expect(help.map((i) => i.id).filter(Boolean)).toEqual(["check-for-updates", "export-diagnostics", "show-logs"]);
+    expect(help.map((i) => i.id).filter(Boolean)).toEqual(["check-for-updates", "send-feedback", "export-diagnostics", "show-logs"]);
     expect([help.at(-1)!.role, help.at(-1)!.label]).toEqual(["about", "About Terno"]);
     const walk = (items: MenuItemConstructorOptions[]) => {
       for (const i of items) {

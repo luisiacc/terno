@@ -82,9 +82,11 @@ export function isMailtoDraft(d: unknown): d is MailtoDraft {
 
 /**
  * What main asks a window to open (plan 41's notification: a conversation, null for the Inbox; plan 201: a link's message;
- * plan 313: a new message from a mailto another app handed over, null when Terno couldn't make one from it).
+ * plan 313: a new message from a mailto another app handed over, null when Terno couldn't make one from it; plan 332:
+ * Help → Send Feedback…, About's feedback form).
  */
 export type OpenTarget =
   | { kind: "thread"; threadId: number | null; /** plan 238: the one account its mail is in */ accountId?: number }
   | { kind: "link"; id: string }
-  | { kind: "mailto"; draft: MailtoDraft | null };
+  | { kind: "mailto"; draft: MailtoDraft | null }
+  | { kind: "feedback" };
