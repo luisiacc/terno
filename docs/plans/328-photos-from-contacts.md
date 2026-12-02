@@ -113,3 +113,43 @@ The written demo's 98 faces in `packages/mock-data/demo-corpus/faces/` were made
 - **Spend.** About US$0.69, worked out from the responses' token usage: the 98 faces plus 8 remade after a look at the contact sheet. Two pairs were near-twins, two looked alike, one looked too old for the facts, and one clashed with its clothes.
 - **To regenerate.** `pnpm --filter @terno/backend-dev exec tsx ../../scripts/demo-corpus/faces.ts` makes only the missing faces. Add `--only=<email,…>` to remake some, or `--dry-run` to print the prompts. The key is `OPENAI_API_KEY` from the repo's `.env`; a worktree reads the main checkout's.
 - **Test.** `faces.test.ts` checks that every person in `world.people` has a face and that no other file is there, and that each face is a 256 px JPEG under 40 KB with no EXIF, XMP, ICC or comment segments.
+
+
+## Implementation notes
+
+Built on `t3/mac-contacts-photos` (base `2423c50db`). Where it differs from the sections above:
+
+- **Two lookups, not pairs in one.** A person's avatar asks `icons.people` (memory only, answered at once: a photo or null), and a sender's asks `icons.lookup` (a photo first, then a website icon as before). The renderer keys a person apart from a sender (`iconKey`), so pending batches, snapshots and holds are per key (revision 9's effect), and one frame's misses still go out together.
+- **The reader** (`apps/desktop/native/terno-contacts.swift`) lists in two passes: who has an address and a picture (`CNContactImageDataAvailableKey`), then the thumbnails a hundred at a time, stopping at the store's bounds, which main passes on. Contacts has no documented creation date, so "newest first" reverses the store's enumeration order: a heuristic that, if wrong, changes only which 2,000 are kept. `watch` prints `ready` once it listens; main holds a listing until then (5 s at most), so no change falls between the two.
+- **Main** (`contacts.ts`) runs it for the backend over the parent port (`contacts`, `contacts-lines`, `contacts-ack`, `contacts-result`, `contacts-watch`, `contacts-changed`, `contacts-cancel`). A listing's batches are acknowledged; with two waiting, the reader's output is paused. Changes are debounced (500 ms); a watcher that dies is started again up to five times a session. The demo mailbox never gets a reader.
+- **A refresh holds what changed twice, not everything.** An unchanged photo keeps the string already held (its id is a hash of its bytes). A refresh in which every thumbnail changed holds both sets until it lands (32 MB at most); nothing is buffered beyond the batches in flight.
+- **The row.** A denial says so in the row and offers "Open Contacts settings"; a restriction (a managed Mac) says who decides, with nothing to open; a failure says try again. The switch isn't marked invalid: macOS said no, not the switch. The Messages group's footer says photos from Contacts are never saved, where the capability exists.
+- **The prompt's reason** comes from the i18n catalog (`macos.contactsUsage`, en and es). The packager writes it into Info.plist and a generated `es.lproj/InfoPlist.strings`, and its check reads both back.
+- **Builds.** `scripts/contacts-helper.mjs` compiles the reader with `swiftc -O -target arm64-apple-macos12.0`. The packager stages it beside the agents' bridge (`Resources/bin/terno-contacts`, signed with the app), and `assertMacContacts` checks the signature, that `status` prints a known word, the reason in both languages, and, on a Developer ID build, the address-book entitlement. A dev build copies a compiled reader from `node_modules/.cache/terno-native/` (once per version of the source) into `dist/native/`.
+- **The demo.** Seeding the written mailbox turns the switch on. Each launch of a demo profile whose recorded edition is the written one uses `DemoContactPhotos` over `packages/mock-data/demo-corpus/faces/` (a dev build only; a missing folder is no faces). `corpus.test.ts` checks one 256 px JPEG under 40 KB per person in `world.people` once the folder exists; until the faces land it's skipped.
+- **Diagnostics** say only that a listing failed, or how long one took: never how many contacts or bytes.
+- **Settings in a second window** don't hear the switch change (settings have no broadcast). Its avatars follow anyway: the backend answers no photo once it's off.
+
+## Code review
+
+Codex reviewed `git diff 2423c50db..579419be8` and raised 12 points. Each fix (1 to 8, and 10) has a test that fails without it.
+
+1. **Purged photos stayed drawn.** A reset held what was on screen until its next answer, so a photo could stay while a website icon was fetched (or forever if that failed), and its bytes stayed in the renderer. A purge now sends `photosGone`: every window drops its photo refs and bytes at once. A window also asks again when it reattaches to a new engine, which may have listed before it was back. (`sender-icons.test.ts`)
+2. **A batch that waited on disk could return a photo purged meanwhile.** `icons.lookup` and `icons.data` now read the photo store after their awaits. (`service.test.ts`, both calls)
+3. **The prompt outlived the call's 30 s deadline.** `contactPhotos.enable` gets ten minutes. A prompt left longer still commits if granted; the row then shows the switch off until the window reads its settings again. (`contact-photos.test.ts`)
+4. **Forget purged the photos only after the website cache's disk work**, and not at all if that failed. Now it purges first. (`service.test.ts`)
+5. **A website icon fetched while a photo arrived replaced the photo.** When the fetch settles, each waiting address gets its current photo, if it has one. (`service.test.ts`)
+6. **A change between the first listing and the watcher's start was missed**, and a `changed` split across chunks was too. The watcher says `ready`, a listing waits for it, and its output is read in lines. (`contacts.test.ts`)
+7. **A listing had no backpressure.** Batches are acknowledged, and main pauses the reader while two wait. A cancelled or stopped run is resumed first, so it can close. (`contacts.test.ts`, `contacts-port.test.ts`) The second half, that a refresh may hold two full sets when every photo changed, is taken as is: see the implementation notes (bounded at 32 MB, and rare).
+8. **An old engine's run could remove a new engine's run with the same id.** Runs are kept per engine (`EngineRuns`). (`contacts.test.ts`)
+9. **"Newest first" rests on enumeration order.** Not changed: Contacts documents no recency, and the order only decides which 2,000 are kept. Said in the implementation notes and the reader's comments.
+10. **Diagnostics kept how many photos and bytes a listing had.** `icons.contacts` now carries only its duration. (`contact-photos.test.ts`)
+11. **Consent on the signed build** isn't checked by any automated test. It's still owed (below).
+12. **The site's privacy policy and pictures.** Out of this branch, by its scope (apps/site isn't touched here). Still owed (below).
+
+## Still owed
+
+- **Consent on the signed build, by hand**, on a spare macOS user with synthetic contacts. Check that the prompt names Terno and shows the reason in English and in Spanish. Check that granting shows the photos, and that denying shows the row's message with "Open Contacts settings", which opens Privacy & Security → Contacts. Check that revoking access while Terno runs purges the photos when a window comes back to the front. Check too that `CNContactStoreDidChange` reaches the reader when a contact's photo changes in Contacts. None of this was run here: the owner's Contacts and macOS's real prompt were never touched.
+- **The faces** (`packages/mock-data/demo-corpus/faces/`), by the other task. `corpus.test.ts` binds once the folder exists.
+- **The site** (§12 of the revisions): the privacy policy's on-your-computer section naming Photos from Contacts, in English and Spanish, and the pictures retaken from the written demo with decoded photos in What matters and People.
+- **Plan 158's UI rating** of the changed main screens, once the faces land.

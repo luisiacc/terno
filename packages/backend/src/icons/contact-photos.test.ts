@@ -3,7 +3,8 @@
  * switch's lifecycle against a fake source: one watcher subscribed before the first listing, coalesced refreshes, stale
  * results dropped, purges on turning off and on lost access, and an enable that commits only while it is current.
  */
-import type { ContactsAccess } from "@terno/core/rpc";
+import { CODES } from "@terno/core/diag";
+import { contract, type ContactsAccess } from "@terno/core/rpc";
 import { describe, expect, it, vi } from "vitest";
 import { contactLine, FACE_JPEG, facePng } from "../test/contacts-fixtures";
 import { pngBytes } from "../test/icons-fixtures";
@@ -304,5 +305,20 @@ describe("the lifecycle", () => {
     await second.photos.settled();
     expect(src.log).toEqual(["watch", "list"]);
     expect(second.photos.store.size).toBe(1);
+  });
+});
+
+describe("Codex code review", () => {
+  it("macOS's prompt has ten minutes, not a call's usual deadline (#3)", () => {
+    expect(contract["contactPhotos.enable"].timeoutMs).toBeGreaterThanOrEqual(600_000);
+  });
+
+  it("diagnostics say how long a listing took, never how many contacts or bytes (#10)", async () => {
+    expect([...CODES["icons.contacts"].fields]).toEqual(["durationMs"]);
+    const listed = vi.fn();
+    const photos = new ContactPhotos(fakeSource(), { on: async () => true, turnOff: async () => {}, changed: () => {}, yieldTurn: async () => {}, listed, now: () => 5 });
+    await photos.start();
+    await photos.settled();
+    expect(listed.mock.calls).toEqual([[0]]);
   });
 });
