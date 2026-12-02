@@ -43,11 +43,43 @@ export interface DefaultMailState {
   current: string | null;
 }
 
+/** Plan 330: an agent app's standing, as main reads it (apps/desktop/src/agent-apps.ts). */
+export type AgentAppId = "claude-code" | "codex" | "claude-desktop";
+export type AgentAppStatus = "set-up" | "absent" | "other" | "conflict" | "elsewhere" | "unknown" | "missing";
+export type AgentSkillStatus = "current" | "missing" | "old" | "user";
+export type AgentAppError = "not-found" | "timed-out" | "failed" | "unreadable" | "changed" | "bridge-missing" | "elsewhere" | "conflict" | "unavailable";
+export interface AgentAppState {
+  id: AgentAppId;
+  status: AgentAppStatus;
+  skill?: AgentSkillStatus;
+}
+export interface AgentAppsRead {
+  can: boolean;
+  seq: number;
+  app: AgentAppState | null;
+}
+export interface AgentAppsResult {
+  ok: boolean;
+  error?: AgentAppError;
+  skillError?: AgentAppError;
+  seq: number;
+  app: AgentAppState | null;
+}
+
 export interface DesktopBridge {
   platform: string;
   version: string;
   openExternal(url: string): void;
-  agentInfo(): Promise<{ mcpCommand: string; socketPath: string; skillPath: string }>;
+  /** `profile`: the folder every agent entry is bound to (older shells don't say) */
+  agentInfo(): Promise<{ mcpCommand: string; socketPath: string; skillPath: string; profile?: string }>;
+  /** plan 330: Terno in Claude Code's, Codex's and Claude Desktop's settings (null: an untrusted caller); older shells don't have it */
+  agentApps?: {
+    read(id: AgentAppId): Promise<AgentAppsRead | null>;
+    add(id: AgentAppId, seen: AgentAppStatus): Promise<AgentAppsResult | null>;
+    remove(id: AgentAppId, seen: AgentAppStatus): Promise<AgentAppsResult | null>;
+    addSkill(): Promise<AgentAppsResult | null>;
+    onChanged(listener: () => void): () => void;
+  };
   /** native theme source, window background (#rrggbb) and sidebar vibrancy; older shells don't have it */
   setAppearance?(appearance: { themeSource: "system" | "light" | "dark"; background: string; vibrancy: boolean }): void;
   /** prints in a hidden window (the system dialog) or exports a PDF after a save panel */

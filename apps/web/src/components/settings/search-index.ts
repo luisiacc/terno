@@ -193,6 +193,7 @@ export const SETTINGS_INDEX = [
   { id: "agents.token", tab: "agents", group: "settings.agents.access", label: "settings.agents.token", under: "agents.enabled", when: (c) => c.agents },
   { id: "agents.claude", tab: "agents", group: "common.connect", label: { text: "Claude Code" }, when: (c) => c.agents },
   { id: "agents.codex", tab: "agents", group: "common.connect", label: { text: "Codex" }, when: (c) => c.agents },
+  { id: "agents.claudeDesktop", tab: "agents", group: "common.connect", label: { text: "Claude Desktop" }, when: (c) => c.agents && c.desktop },
   { id: "agents.other", tab: "agents", group: "common.connect", label: "settings.agents.other", hint: "settings.agents.other.hint", when: (c) => c.agents },
   { id: "agents.skill", tab: "agents", group: "common.connect", label: "settings.agents.skill", when: (c) => c.agents && c.desktop },
 
