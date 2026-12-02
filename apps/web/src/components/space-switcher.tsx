@@ -33,7 +33,7 @@ export function SpaceSwitcher() {
             <Layers className="size-(--icon-nav)" />
           </span>
           <span className="min-w-0 flex-1 truncate" data-testid="space-switcher-name">{name}</span>
-          <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-visible:opacity-100 group-data-popup-open:opacity-100" />
+          <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-reveal:opacity-100 group-data-popup-open:opacity-100" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={4} className="w-60" data-testid="space-switcher-menu">
           <DropdownMenuRadioGroup value={current?.id ?? ALL} onValueChange={(id: string) => switchSpace(id === ALL ? null : id)}>

@@ -1,6 +1,6 @@
 import { client } from "./connection";
 import { getApp } from "~/state/app";
-import { windowCounts } from "~/lib/spaces";
+import { windowCounts } from "~/state/window-counts";
 import { invalidateListConnection, refreshList } from "~/state/list";
 import { invalidateThreadConnection, loadThread } from "~/state/threads";
 

@@ -4,7 +4,7 @@
  * only they were connected. Switching is the one way in or out (`switchSpace`); each space keeps the place it was left
  * at for this session, and the active one is remembered on this device.
  */
-import type { Counts, Space, SpaceEdit, SpacesSnapshot } from "@terno/core";
+import type { Space, SpaceEdit, SpacesSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { undoAction } from "~/lib/actions";
@@ -13,10 +13,12 @@ import { refreshNotice } from "~/lib/put-away";
 import { useReminders } from "~/lib/reminders";
 import { useFollowups } from "~/state/followups";
 import { create } from "zustand";
-import { getApp, navigate, publishCounts, setApp, useApp, type AppState } from "~/state/app";
+import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccounts as scopeAccounts } from "~/state/space-scope";
 
 export { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccountList } from "~/state/space-scope";
+export { windowCounts } from "~/state/window-counts";
+import { windowCounts } from "~/state/window-counts";
 
 /** A read's accounts when it names none: the space's, or nothing (every account). */
 export const windowAccounts = (s: Parameters<typeof spaceAccounts>[0] = getApp()): readonly number[] | undefined => scopeAccounts(s);
@@ -187,37 +189,7 @@ export async function deleteSpace(space: Space): Promise<void> {
   snack.success(t("settings.spaces.deleted", { name: gone.name }), { duration: 6000, action: undoAction(undo, t("common.undo")) });
 }
 
-// ── counts
-
-let asked = 0;
-/**
- * The window's counts: the backend's push as it is with no space; in a space, its own (asked now, the latest answer
- * wins). `pushed` keeps every account's (Settings and the web's badge read them).
- */
-export function windowCounts(pushed?: Counts): Promise<void> {
-  if (pushed) setApp((s) => (s.wholeCounts === pushed ? {} : { wholeCounts: pushed }));
-  const accounts = windowAccounts(getApp());
-  if (!accounts && pushed) {
-    // a push is newer than any read still on its way (that one is dropped when it lands)
-    asked++;
-    publishCounts(pushed);
-    return Promise.resolve();
-  }
-  return refetch(accounts);
-}
-
-async function refetch(accounts: readonly number[] | undefined): Promise<void> {
-  const mine = ++asked;
-  const key = spaceKey(getApp());
-  try {
-    const counts = await client.call("counts.get", accounts ? { accounts: [...accounts] } : {});
-    if (mine !== asked || spaceKey(getApp()) !== key) return;
-    if (!accounts) setApp({ wholeCounts: counts });
-    publishCounts(counts);
-  } catch {
-    // the next push or reattachment brings them
-  }
-}
+// ── counts: the window's (state/window-counts, light enough for the connection's own recovery to import)
 
 /**
  * Installed once the window is ready: the backend's spaces as they change, the active one remembered, and the counts

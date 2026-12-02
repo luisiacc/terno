@@ -1387,7 +1387,8 @@ export function toSummary(c: Ctx, t: R): ThreadSummary {
 function scoped<P extends ScopeParams>(asked: P): { p: P; scope: AccountScope; reaches: (accountId: number) => boolean } | null {
   const scope = accountScope(asked);
   if (scope.kind === "none") return null;
-  const p = { ...asked, accountId: scope.kind === "one" ? scope.id : undefined, accounts: scope.kind === "set" ? scope.ids : undefined };
+  // no space asked: the parameters as they came (a read's lazy fields stay unread: expired-waiting's gate)
+  const p = asked.accounts === undefined ? asked : { ...asked, accountId: scope.kind === "one" ? scope.id : undefined, accounts: scope.kind === "set" ? scope.ids : undefined };
   return { p, scope, reaches: (accountId) => inAccountScope(scope, accountId) };
 }
 
