@@ -35,7 +35,14 @@ export function parseDsn(dsn: string): Ingest | null {
   const project = parts.pop();
   if (!project || !/^\d+$/.test(project)) return null;
   const prefix = parts.length ? `/${parts.join("/")}` : "";
-  return { url: `${u.protocol}//${u.host}${prefix}/api/${project}/envelope/`, key: decodeURIComponent(u.username), dsn: `${u.protocol}//${u.username}@${u.host}${prefix}/${project}` };
+  let key: string;
+  try {
+    key = decodeURIComponent(u.username);
+  } catch {
+    // a malformed escape in an override: no DSN, never a throw at startup
+    return null;
+  }
+  return { url: `${u.protocol}//${u.host}${prefix}/api/${project}/envelope/`, key, dsn: `${u.protocol}//${u.username}@${u.host}${prefix}/${project}` };
 }
 
 function utf8Length(s: string): number {

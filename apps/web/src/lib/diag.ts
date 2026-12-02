@@ -12,6 +12,7 @@
  * they were bugs, already captured there: here they are breadcrumbs only.
  */
 import { breadcrumb, captureError, installDiag, log, type Channel, type Crumb, type DiagContext, type DiagEntry, type DiagSink, type ErrorRecord } from "@terno/core/diag";
+import { parseDsn } from "@terno/core/diag/envelope";
 import type { RpcError } from "@terno/core/rpc";
 import { IGNORED, windowError } from "./window-error";
 
@@ -26,7 +27,7 @@ export const BUILD = { version: VERSION, sha: SHA, channel: CHANNEL, id: info?.b
 export const WEB = import.meta.env.VITE_TARGET === "web";
 export const DESKTOP_DIAG = bridge ?? null;
 /** plan 332: this build has somewhere to send feedback (main's DSN on desktop, the page's on the web); known at boot */
-export const FEEDBACK_AVAILABLE = info ? info.dsn : Boolean(import.meta.env.VITE_SENTRY_DSN);
+export const FEEDBACK_AVAILABLE = info ? info.dsn : Boolean(parseDsn(String(import.meta.env.VITE_SENTRY_DSN ?? ""))?.url.startsWith("https://"));
 
 function context(): Partial<DiagContext> {
   if (!hasDom) return {};

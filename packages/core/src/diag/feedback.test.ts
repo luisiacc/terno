@@ -39,6 +39,9 @@ describe("feedbackRoom", () => {
     expect(feedbackRoom("")).toBe(FEEDBACK_MAX_CHARS);
     expect(feedbackRoom("hello")).toBe(FEEDBACK_MAX_CHARS - 5);
     expect(feedbackRoom("a".repeat(FEEDBACK_MAX_CHARS + 12))).toBe(-12);
+    // over by bytes, it counts characters of this text's width: 2,000 emoji are 134 emoji too many (review: not 534)
+    expect(feedbackRoom("😀".repeat(2000))).toBe(-134);
+    expect(feedbackRoom("😀".repeat(1866))).toBeGreaterThanOrEqual(0);
     const long = "é".repeat(3700);
     expect(feedbackRoom(long, "")).toBeGreaterThan(feedbackRoom(long, "someone@example.com"));
   });
@@ -126,6 +129,22 @@ describe("createFeedbackSender", () => {
     expect(await h.gate.send({ kind: "problem", message: "x" })).toEqual({ status: "rate" });
     const throwing = createFeedbackSender({ reporter: () => ({ sendFeedback: () => Promise.reject(new Error("ipc")) }), context: () => context, newId: () => "1".repeat(32) });
     expect(await throwing.send({ kind: "problem", message: "x" })).toEqual({ status: "failed" });
+  });
+
+  it("one at a time: a send while another is on its way never reaches the pipe (review: overlapping sends passed the cap)", async () => {
+    let release!: () => void;
+    const h = host(() => ({ sent: true }));
+    const held = createFeedbackSender({
+      reporter: () => ({ sendFeedback: async (e: FeedbackEvent) => (h.sent.push(e), await new Promise<void>((r) => (release = r)), { sent: true as const }) }),
+      context: () => context,
+      newId: () => "a".repeat(32),
+    });
+    const first = held.send({ kind: "comment", message: "one" });
+    const results = await Promise.all(Array.from({ length: 11 }, (_, i) => held.send({ kind: "comment", message: `m${i}` })));
+    expect(results.every((r) => r.status === "rate")).toBe(true);
+    release();
+    expect(await first).toEqual({ status: "sent" });
+    expect(h.sent).toHaveLength(1);
   });
 
   it(`sends at most ${FEEDBACK_PER_HOUR} an hour; failed sends don't count`, async () => {

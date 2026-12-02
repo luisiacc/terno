@@ -117,6 +117,68 @@ describe("plan 332: About → Feedback", () => {
     expect(sent).toEqual([{ kind: "comment", message: "Love it" }]);
   });
 
+  it("a plain Enter in the address sends nothing (review: the browser's implicit submit did)", async () => {
+    render();
+    type(q("feedback-message")!, "Half written");
+    type(q("feedback-email")!, "me@example.com");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => void q("feedback-email")!.dispatchEvent(enter));
+    await settle();
+    expect(enter.defaultPrevented).toBe(true);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a slow send leaves focus where the user took it meanwhile (review)", async () => {
+    let release!: (r: FeedbackResult) => void;
+    answer = () => new Promise((r) => (release = r));
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    render();
+    type(q("feedback-message")!, "Slow");
+    sendButton().focus();
+    act(() => sendButton().click());
+    await settle();
+    elsewhere.focus();
+    release({ status: "sent" });
+    await settle();
+    expect(q("feedback-sent")).not.toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it("a second ⌘↩ while one is on its way sends nothing more and still hands focus to the thank-you (review)", async () => {
+    let release!: (r: FeedbackResult) => void;
+    answer = () => new Promise((r) => (release = r));
+    render();
+    type(q("feedback-message")!, "Twice");
+    q("feedback-message")!.focus();
+    const cmdEnter = () => act(() => void q("feedback-message")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })));
+    cmdEnter();
+    await settle();
+    cmdEnter();
+    await settle();
+    release({ status: "sent" });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
+  });
+
+  it("a failed send catches up with what another window wrote meanwhile, so the next edit can't write the old draft back (review)", async () => {
+    let release!: (r: FeedbackResult) => void;
+    answer = () => new Promise((r) => (release = r));
+    render();
+    type(q("feedback-message")!, "X");
+    act(() => sendButton().click());
+    await settle();
+    localStorage.setItem(KEY, JSON.stringify({ kind: "feature", message: "Y", email: "" }));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: KEY })));
+    release({ status: "failed" });
+    await settle();
+    expect(q<HTMLTextAreaElement>("feedback-message")!.value).toBe("Y");
+    type(q("feedback-email")!, "a@b.co");
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ kind: "feature", message: "Y", email: "a@b.co" });
+  });
+
   it("an address that isn't one stops Send with its own error and focus on the field; nothing goes", async () => {
     render();
     type(q("feedback-message")!, "Hi");

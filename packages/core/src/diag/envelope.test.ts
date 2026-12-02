@@ -51,6 +51,8 @@ describe("parseDsn", () => {
   });
 
   it("refuses what isn't a DSN", () => {
+    // a malformed escape in the key: no DSN, never a throw (review: it would stop main at startup)
+    expect(parseDsn("https://%ZZ@o1.ingest.sentry.io/1")).toBeNull();
     for (const bad of ["", "nope", "https://o1.ingest.sentry.io/1", "https://k@host/", "https://k@host/abc", "ftp://k@host/1", "https://k:secret@host/1"]) expect(parseDsn(bad)).toBeNull();
   });
 });

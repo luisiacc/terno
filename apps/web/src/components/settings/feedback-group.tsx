@@ -65,8 +65,11 @@ function FeedbackForm() {
 
   useEffect(() => {
     const next = focusNext.current;
-    if (next === "sent" && status === "sent") sentRef.current?.focus({ preventScroll: true });
-    else if (next === "message" && status === "idle") messageRef.current?.focus({ preventScroll: true });
+    // the thank-you takes focus only from the form it replaced (focus left on the page), never from wherever the user went meanwhile
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (next === "sent" && status === "sent") {
+      if (lost) sentRef.current?.focus({ preventScroll: true });
+    } else if (next === "message" && status === "idle") messageRef.current?.focus({ preventScroll: true });
     else return;
     focusNext.current = null;
   }, [status]);
@@ -105,6 +108,8 @@ function FeedbackForm() {
   const error = status === "failed" ? t("about.feedback.failed") : status === "rate" ? t("about.feedback.rate") : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    // a second ⌘↩ while one is on its way changes nothing
+    if (useFeedback.getState().status === "sending") return;
     // sent from the form, focus follows to the thank-you (Send, now busy, can't hold it)
     focusNext.current = formRef.current?.contains(document.activeElement) ? "sent" : null;
     void submitFeedback().then((s) => {
@@ -113,7 +118,12 @@ function FeedbackForm() {
   };
   // ⌘↩ (Ctrl+Enter off macOS) sends from either field, through the same submit; never mid-composition (an IME's Enter)
   const sendKey = (e: React.KeyboardEvent) => {
-    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    // a plain Enter in the address isn't a Send (the browser's implicit submit would be): only Send or ⌘↩ send
+    if (!(e.metaKey || e.ctrlKey)) {
+      if (e.currentTarget instanceof HTMLInputElement) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     formRef.current?.requestSubmit();

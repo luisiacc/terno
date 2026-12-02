@@ -134,3 +134,21 @@ The critique (12 points) is in the session scratchpad (`plan-critique.txt`). Wha
 10. **Help works with no window open.** Help → Send Feedback… goes through main's `openInWindow` (a window comes back, is brought forward, and gets it once its page listens): a new `OpenTarget` kind, `{ kind: "feedback" }`, validated in the preload and handled beside notifications' clicks. Not a menu command.
 11. **A stable anchor.** `about.feedback` marks whichever primary control the group shows (the message field, Send More, Open an Issue); the group is `busy` until the diagnostics view says whether there is a DSN, so a search waits for it.
 12. **Axe where the form is.** The DSN-backed web e2e runs axe on About in light and dark with the form showing, and checks focus after a refused email, a send, and Send More.
+
+## What the Codex code review changed (4720daff4..)
+
+The review (7 findings) is in the session scratchpad (`code-review.txt`). Each fix has a regression test that fails without it.
+
+1. **A plain Enter in the address sent the message** (the browser's implicit submit). Only Send and ⌘↩ send now.
+2. **A failed send could later write an old draft over another window's newer one** (the window stopped following the shared draft while it sent). Every answer, not only a success, catches up with the shared draft first.
+3. **Overlapping sends all passed the hourly cap** (a slot was counted only once a send succeeded). A slot is taken before the request and given back only if it didn't go; one send at a time across windows.
+4. **A malformed DSN override could throw at startup** (`decodeURIComponent` in `parseDsn`), and the web build showed a form for any non-empty DSN. `parseDsn` returns null instead; the web offers the form only for a DSN that parses, over HTTPS.
+5. **A slow send could take focus back** from wherever the user had gone, and a second ⌘↩ meanwhile lost the hand-off. The thank-you takes focus only when the form it replaced had it; a repeat submit while sending does nothing.
+6. **The counter overstated what to cut** for wide text (bytes counted as characters: 2,000 emoji read "534 too many"). Bytes over are turned into characters at the text's own width (134).
+7. The web e2e uses `ControlOrMeta`, so it runs off macOS too.
+
+## Verified
+
+- **Packaged smoke** (`diagnostics.smoke.ts`, 11 of 11): with error reports on Never and every window closed, Help → Send Feedback… brought a window back with the message field focused; one `feedback` envelope reached the loopback sink with the kind, the message and main's OS version, and no other counter moved.
+- **Sentry, for real (2026-12-02)**: one feedback through `createReporter`/`buildFeedback` to the production DSN became feedback issue TERNO-A in `luisiaccorg/terno`: message, `contact_email` (not scrubbed by the project's sensitive-field rule; Sentry also shows it as the user's email), tags `type`, `channel`, `locale`, OS and release kept; no IP and no geo. Sentry's spam detection (an AI check, `spamDetectionEnabled: true`) marked that test message as spam and archived it, so real feedback can land in the Spam box: the project's User Feedback settings decide whether it runs.
+- Pre-existing failures seen while testing, not from this series: `diagnostics.web.spec.ts` "Always: an ordinary error…" (the web e2e build has no `__terno` test hooks) and `design-axe.spec.ts` "Today, the digest, an AI rule and Writing style" (it waits for an archived digest row, which plan 312 removes).

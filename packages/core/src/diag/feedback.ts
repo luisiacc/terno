@@ -60,12 +60,17 @@ export function emailOk(email: string): boolean {
 }
 
 /**
- * How many characters are left before the message no longer fits (negative: over by that many). The smaller of the
- * two limits: the code points Sentry counts, and the bytes the serialized context takes (so emoji and escapes cost more).
+ * How many characters are left before the message no longer fits (negative: how many to take out). The smaller of the
+ * two limits: the code points Sentry counts, and the bytes the serialized context takes, turned into characters at
+ * this text's own width (2,000 emoji over by 534 bytes are 134 emoji too many, not 534).
  */
 export function feedbackRoom(message: string, email = ""): number {
   const text = message.trim();
-  return Math.min(FEEDBACK_MAX_CHARS - codePoints(text), FEEDBACK_MAX_BYTES - contextBytes(text, email.trim()));
+  const chars = codePoints(text);
+  const perChar = chars ? Math.max(1, (utf8(JSON.stringify(text)) - 2) / chars) : 1;
+  const bytes = FEEDBACK_MAX_BYTES - contextBytes(text, email.trim());
+  const fromBytes = bytes >= 0 ? Math.floor(bytes / perChar) : -Math.ceil(-bytes / perChar);
+  return Math.min(FEEDBACK_MAX_CHARS - chars, fromBytes);
 }
 
 /** What the renderer handed over, checked: a known kind, a message that's there and fits, an address or nothing. Null otherwise. */
@@ -132,7 +137,9 @@ export interface FeedbackSender {
 /** Both hosts' feedback: validate, build, approve that one id, send, and say what happened. */
 export function createFeedbackSender(host: FeedbackHost): FeedbackSender {
   const approved = new Set<string>();
+  /** the hour's slots, taken before a request goes (so overlapping sends can't all pass the check) */
   const sentAt: number[] = [];
+  let inFlight = false;
   const now = () => host.now?.() ?? Date.now();
   return {
     async send(raw) {
@@ -140,22 +147,28 @@ export function createFeedbackSender(host: FeedbackHost): FeedbackSender {
       if (!input) return { status: "invalid" };
       const reporter = host.reporter();
       if (!reporter) return { status: "unavailable" };
+      // one at a time, from every window: a second while one is on its way waits for the user to try again
+      if (inFlight) return { status: "rate" };
       const t = now();
       while (sentAt.length && sentAt[0]! <= t - HOUR_MS) sentAt.shift();
       if (sentAt.length >= FEEDBACK_PER_HOUR) return { status: "rate" };
       const event = buildFeedback(input, { id: host.newId(), ts: t, context: host.context() });
       approved.add(event.event_id);
+      sentAt.push(t);
+      inFlight = true;
+      let sent = false;
       try {
         const r = await reporter.sendFeedback(event);
-        if (r.sent) {
-          sentAt.push(t);
-          return { status: "sent" };
-        }
+        sent = r.sent;
+        if (r.sent) return { status: "sent" };
         return { status: r.reason === "rate" ? "rate" : r.reason === "policy" ? "unavailable" : "failed" };
       } catch {
         return { status: "failed" };
       } finally {
         approved.delete(event.event_id);
+        inFlight = false;
+        // a send that didn't go gives its slot back (offline retries don't use up the hour)
+        if (!sent) sentAt.splice(sentAt.lastIndexOf(t), 1);
       }
     },
     allows(eventId) {

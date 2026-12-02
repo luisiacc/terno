@@ -144,7 +144,7 @@ test("feedback: ⌘K lands on the message; a problem goes as one feedback item, 
   let status = 200;
   const net = ingest(page, () => status);
   await boot(page);
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByTestId("palette-input").fill("send feedback");
   await page.getByTestId("palette-feedback").click();
   const message = page.getByTestId("feedback-message");
@@ -173,7 +173,7 @@ test("feedback: ⌘K lands on the message; a problem goes as one feedback item, 
   // the ingest refuses: the words stay, the error says what to do
   status = 503;
   await message.focus();
-  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByTestId("feedback-error")).toHaveText("Couldn’t send your feedback. Check your connection and try again.");
   await expect(message).toHaveValue("Search froze after I pasted a long query");
   expect(net.sent).toHaveLength(1);

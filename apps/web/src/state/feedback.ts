@@ -106,9 +106,10 @@ export async function submitFeedback(): Promise<FeedbackStatus> {
     result = { status: "failed" };
   }
   if (result.status !== "sent") {
-    // the text stays exactly as it was; "unavailable" and "invalid" can't be fixed by trying again either, so they read as a failure
+    // the text stays as it was, unless another window wrote since (this one stopped following while it sent: catch up,
+    // or its next edit would write the old draft over the newer one); "unavailable" and "invalid" read as a failure
     const status = result.status === "rate" ? "rate" : "failed";
-    useFeedback.setState({ status });
+    useFeedback.setState({ ...(readDraft() ?? draftOf(useFeedback.getState())), status });
     return status;
   }
   // the message goes only if it still says what was sent: another window may have written since (read from the shared
