@@ -1,4 +1,6 @@
-import type { DemoMailbox } from "@terno/backend";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { DemoMailbox, FaceFiles } from "@terno/backend";
 import { demoCorpusDataset } from "@terno/mock-data";
 import { readCorpusSources } from "@terno/mock-data/corpus-node";
 
@@ -21,4 +23,21 @@ export function readDemoCorpus(dir: string): DemoMailbox {
   const { sources, manifest, revision } = readCorpusSources(dir);
   if (!manifest) throw new Error(`${dir} has no demo.json: the corpus isn't complete`);
   return { dataset: demoCorpusDataset(sources), rule: manifest.rule, learningSender: manifest.learningSender, revision };
+}
+
+/**
+ * Plan 328 §4: the written demo mailbox's faces' folder, `faces/<address>.jpg` beside its sources, for the demo mailbox
+ * of a dev build (main's bundle sits in apps/desktop/dist). Whether it's used is the profile's to say (its recorded
+ * edition, revision 11), not this path's; a packaged app has none.
+ */
+export function demoFacesDir(mainDir: string, demo: boolean, packaged: boolean): string | null {
+  return demo && !packaged ? join(mainDir, "..", "..", "..", "packages/mock-data/demo-corpus/faces") : null;
+}
+
+/** The faces' folder as the backend's demo source reads it: a missing folder is no faces. */
+export function faceFiles(dir: string): FaceFiles {
+  return {
+    list: async () => readdir(dir).catch(() => []),
+    read: async (name) => readFile(join(dir, name)).catch(() => null),
+  };
 }

@@ -4,7 +4,7 @@
  * mail data never hops through the main process.
  */
 import { dirname } from "node:path";
-import { Backend, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { Backend, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -15,7 +15,8 @@ import { serveMcp } from "@terno/mcp";
 import { loopbackInsecure } from "./imap-seam";
 import type { BackendToMain, MainToBackend } from "./ipc";
 import { demoCodeWanted, demoSinceWanted, netRecorder, offsetClock } from "./test-hooks";
-import { readDemoCorpus } from "./demo-corpus";
+import { faceFiles, readDemoCorpus } from "./demo-corpus";
+import { MainContactPhotos } from "./contacts-port";
 
 type PortMain = {
   on(event: "message", l: (e: { data: unknown }) => void): void;
@@ -127,9 +128,15 @@ let online = true;
 /** the focus main reports isn't a renderer's: one name for it among the clients (quick-checks.ts) */
 const MAIN_CLIENT = "main";
 let opening: { abort: AbortController; done: Promise<void> } | null = null;
+/** plan 328: the Mac's Contacts through main's reader (not for the demo mailbox); main's answers are routed here */
+let contacts: MainContactPhotos | null = null;
 
 parentPort.on("message", async (event) => {
   const msg = event.data;
+  if (msg.type === "contacts-lines" || msg.type === "contacts-result" || msg.type === "contacts-changed") {
+    contacts?.receive(msg);
+    return;
+  }
   if (msg.type === "secret-result") {
     const p = pendingSecrets.get(msg.id);
     pendingSecrets.delete(msg.id);
@@ -179,6 +186,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
   if (signal.aborted) { await mailbox?.close(); mailbox = null; return; }
   try {
     const registry = createRegistry(msg.demo && msg.testSmtpPort ? { demoSmtpPort: msg.testSmtpPort } : {});
+    // plan 328: the demo's source is chosen below, from the profile's edition (revision 11); it never reads the Mac's
+    contacts = msg.contacts && !msg.demo ? new MainContactPhotos(send) : null;
     backend = new Backend({
       dbPath: msg.dbPath,
       version: msg.version,
@@ -206,6 +215,7 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       attention: { badge: (count) => send({ type: "badge", count }), notify: (notice) => send({ type: "notify", notice }) },
       log: storeLog(msg.dev),
       store: mailbox ?? undefined,
+      contactPhotos: contacts,
     });
     mailbox = null;
     if (signal.aborted) return;
@@ -215,8 +225,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     if (msg.demo && (await seedDemo(backend.store, corpus ? { mailbox: () => readDemoCorpus(corpus) } : { threads: 3000, accounts: 4, edition: "demo" }))) {
       if (signal.aborted) return;
       // AI off, as on a real install: the AI features show only once a real model is set up (the demo model is still
-      // in the AI tab to try them)
-      await backend.store.settings.set("app", { ai: { provider: "none" } });
+      // in the AI tab to try them); plan 328: the written mailbox's people show their faces, as Photos from Contacts
+      await backend.store.settings.set("app", { ai: { provider: "none" }, ...(corpus ? { contactPhotos: true } : {}) });
     }
     if (signal.aborted) return;
     // plan 292 (Codex code review): a seed that stopped part way never starts as if it were a mailbox; a dev run's
@@ -231,6 +241,10 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     if (signal.aborted) return;
     // plan 279's hand-written conversations belong to the generated mailbox; the written one has its own (plan 292)
     if (demoSinceWanted(msg) && (await demoEditionOf(backend.store)) !== "corpus") await seedDemoSince(backend.store);
+    if (signal.aborted) return;
+    // plan 328 revision 11: the written mailbox's faces on each launch of that profile (a generated or packaged demo has
+    // no Contacts source at all)
+    if (msg.demo) backend.useContactPhotos(msg.demoFaces && (await demoEditionOf(backend.store)) === "corpus" ? new DemoContactPhotos(faceFiles(msg.demoFaces)) : null);
     if (signal.aborted) return;
     await backend.publishPolicy();
     if (signal.aborted) return;

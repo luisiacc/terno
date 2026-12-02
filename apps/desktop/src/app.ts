@@ -49,7 +49,9 @@ import { registerMboxExport } from "./mbox-export";
 import { registerAttachmentOpen } from "./attachment-open";
 import { isTrustedSender, testImapInsecure, testPdfDir, testSmtpPort } from "./print-policy";
 import { testClock, testDevAi, testNetLog } from "./test-hooks";
-import { takeDemoCorpus } from "./demo-corpus";
+import { demoFacesDir, takeDemoCorpus } from "./demo-corpus";
+import { ContactsReader } from "./contacts";
+import { CONTACTS_SETTINGS_URL } from "./contacts-settings";
 import { clockArgs } from "./window-clock";
 import { menuTemplate } from "./menu";
 import { readLanguage, switchLanguage, writeLanguage } from "./locale";
@@ -84,6 +86,8 @@ const devTools = devToolsAllowed(packaged);
 const demo = process.env.TERNO_DEMO === "1" || process.argv.includes("--demo");
 /** plan 292: the written demo mailbox's folder, a dev build's demo only; out of the environment the backend inherits */
 const demoCorpus = takeDemoCorpus(process.env, demo, packaged);
+/** plan 328: the written demo's faces (a dev build's demo; the backend uses them when the profile is the written one) */
+const demoFaces = demoFacesDir(__dirname, demo, packaged);
 // plan 146's keys, out of main's environment before anything is spawned: only the backend gets them, in Dev mode
 const devAiEnv = takeDevAiEnv(process.env);
 /** plan 146: a local build, whose keys Dev mode may read; plan 161: the rating's frozen build too (test-hooks.ts) */
@@ -254,6 +258,44 @@ function log(level: "info" | "warn" | "error", message: string) {
   if (!app.isPackaged) process.stderr.write(`[main:${level}] ${message}\n`);
 }
 
+// ───────────────────────────── plan 328: the Mac's Contacts reader, run for the backend ─────────────────────────────
+
+/** the packaged app's reader, or a dev build's own (build.mjs); none for the demo mailbox, which never reads the Mac's */
+const contactsPath = process.platform !== "darwin" || demo ? null : packaged ? join(process.resourcesPath, "bin", "terno-contacts") : join(__dirname, "native", "terno-contacts");
+const contactsReader =
+  contactsPath && existsSync(contactsPath)
+    ? new ContactsReader({
+        path: contactsPath,
+        spawn: (command, args, options) => spawn(command, args, options),
+        onChange: () => backend?.postMessage({ type: "contacts-changed" } satisfies MainToBackend),
+        onFailure: (exitCode) => diagLog.warn("contacts.helper_failed", { exitCode: exitCode ?? -1 }),
+      })
+    : null;
+/** listings under way, by the backend's id (a cancel stops the reader's run) */
+const contactsRuns = new Map<number, AbortController>();
+
+/** Runs what the backend asked of the reader and answers that backend (a restarted one never gets an old answer). */
+async function answerContacts(child: UtilityProcess, msg: Extract<BackendToMain, { type: "contacts" }>): Promise<void> {
+  const post = (m: MainToBackend) => {
+    if (backend === child) child.postMessage(m);
+  };
+  if (!contactsReader) return post({ type: "contacts-result", id: msg.id, ok: false });
+  try {
+    if (msg.op !== "list") return post({ type: "contacts-result", id: msg.id, ok: true, access: await contactsReader[msg.op]() });
+    const run = new AbortController();
+    contactsRuns.set(msg.id, run);
+    try {
+      await contactsReader.list((lines) => post({ type: "contacts-lines", id: msg.id, lines }), run.signal);
+    } finally {
+      contactsRuns.delete(msg.id);
+    }
+    post({ type: "contacts-result", id: msg.id, ok: true });
+  } catch {
+    // never its text: the backend keeps what it shows
+    post({ type: "contacts-result", id: msg.id, ok: false });
+  }
+}
+
 function startBackend() {
   if (backend || quitState !== "running") return;
   const userData = app.getPath("userData");
@@ -325,6 +367,15 @@ function startBackend() {
       case "open-external":
         if (/^https:\/\//i.test(msg.url)) void shell.openExternal(msg.url);
         break;
+      case "contacts":
+        void answerContacts(child, msg);
+        break;
+      case "contacts-cancel":
+        contactsRuns.get(msg.id)?.abort();
+        break;
+      case "contacts-watch":
+        contactsReader?.watch(msg.on);
+        break;
       case "secret":
         // plan 293 (CASA 4.1.4): a failure crosses with no text, and is logged by its operation and category only
         void secretReply(msg, safeStorage, (op) => diagLog.warn("keychain.secret_failed", { op, errorCategory: "secret_storage_failed" })).then((reply) => child.postMessage(reply satisfies MainToBackend));
@@ -338,6 +389,8 @@ function startBackend() {
   child.on("exit", (code) => {
     if (backend !== child) return;
     backend = null;
+    // plan 328: its watcher and listings go with it (a restarted backend asks again while the switch is on)
+    contactsReader?.stop();
     backendRetirement = null;
     resolveReady();
     // nothing is sending any more, and a shutdown it didn't answer won't be
@@ -388,6 +441,8 @@ function startBackend() {
     testNow: clockShift === null ? undefined : Date.now() + clockShift,
     testNetLog: testNetLog(process.env, demo) ?? undefined,
     demoCorpus: demoCorpus ?? undefined,
+    contacts: contactsReader !== null,
+    demoFaces: demoFaces ?? undefined,
     // a restarted backend starts from what the network is now
     online: net.isOnline(),
     // a restarted backend starts from whether a window has focus now; later changes are told as they happen
@@ -830,6 +885,12 @@ ipcMain.on("terno:version", (e) => {
 ipcMain.on("terno:open-external", (_e, url: string) => {
   if (typeof url === "string" && /^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
 });
+// plan 328: "Open Contacts settings" opens System Settings at Privacy & Security → Contacts, and nothing else
+ipcMain.handle("terno:open-contacts-settings", (e) => {
+  if (!trusted(e) || process.platform !== "darwin") return false;
+  void shell.openExternal(CONTACTS_SETTINGS_URL);
+  return true;
+});
 // plan 313: Terno as the default email app; the page asks, main answers from LaunchServices
 const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) });
 ipcMain.handle("terno:default-mail", (e, action: unknown) => {
@@ -913,7 +974,11 @@ if (!app.requestSingleInstanceLock()) {
   // at once; a send in flight may hold the process for up to SEND_DEADLINE_MS. With an update ready,
   // Squirrel installs it as the app exits (updates.quitting records it for the next run's check).
   // the watcher's child goes with us (it would also exit on its own when its stdin closes)
-  app.on("will-quit", () => networkWatch.stop());
+  app.on("will-quit", () => {
+    networkWatch.stop();
+    // plan 328: the watcher would exit on its own when its stdin closes; it's stopped here first
+    contactsReader?.stop();
+  });
   app.on("before-quit", (event) => {
     if (quitState === "stopped") return;
     event.preventDefault();

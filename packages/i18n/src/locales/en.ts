@@ -324,6 +324,7 @@ const en = {
   "settings.find.words.theme": "theme, colors, palette, colours",
   "settings.find.words.motion": "animation, reduce motion, speed",
   "settings.find.words.siteIcons": "logos, avatars, favicons, company icons",
+  "settings.find.words.contactPhotos": "contacts, photos, pictures, faces, address book, profile pictures",
   "settings.find.words.customThemes": "import, JSON, colors",
   "settings.find.words.owner": "billing, sign in, license, Pro",
   "settings.find.words.addAccount": "new account, connect, Gmail, Outlook, Hotmail, Microsoft, IMAP",
@@ -388,6 +389,12 @@ const en = {
   "settings.appearance.siteIcons": "Website icons",
   "settings.appearance.siteIcons.hint": "A company’s icon, loaded from its own website (netflix.com, github.com…). That site sees your IP address and nothing else.",
   "settings.appearance.siteIcons.hintWeb": "Website icons need the Mac app: a browser can’t read other sites’ icons.",
+  "settings.appearance.contactPhotos": "Photos from Contacts",
+  "settings.appearance.contactPhotos.hint": "Your contacts’ photos, from the Contacts app on this Mac.",
+  "settings.appearance.contactPhotos.denied": "Terno can’t see your Contacts. Turn it on in System Settings → Privacy & Security → Contacts.",
+  "settings.appearance.contactPhotos.restricted": "This Mac doesn’t let apps see Contacts. Its administrator decides this.",
+  "settings.appearance.contactPhotos.failed": "Terno couldn’t ask for access to Contacts. Try again.",
+  "settings.appearance.contactPhotos.open": "Open Contacts settings",
   "settings.appearance.forgetIcons": "Forget saved icons",
   "settings.appearance.forgetIcons.done": "Saved icons forgotten",
   "settings.general.remoteImages": "Always load remote images",
@@ -2649,6 +2656,7 @@ It contains none of your mail, contacts, settings or keys.
 
   // ── desktop menus (title case in English, macOS HIG)
   "menu.about": "About {app}",
+  "macos.contactsUsage": "Terno shows your contacts’ photos beside their mail. They stay on this Mac.",
   "menu.checkForUpdates": "Check for Updates…",
   "menu.services": "Services",
   "menu.hide": "Hide {app}",

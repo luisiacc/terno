@@ -315,6 +315,7 @@ const es = {
   "settings.find.words.theme": "tema, colores, paleta",
   "settings.find.words.motion": "animación, reducir movimiento, velocidad",
   "settings.find.words.siteIcons": "logotipos, avatares, favicons, iconos de empresas",
+  "settings.find.words.contactPhotos": "contactos, fotos, imágenes, caras, libreta de direcciones, fotos de perfil",
   "settings.find.words.customThemes": "importar, JSON, colores",
   "settings.find.words.owner": "facturación, iniciar sesión, licencia, Pro",
   "settings.find.words.addAccount": "cuenta nueva, conectar, Gmail, Outlook, Hotmail, Microsoft, IMAP",
@@ -380,6 +381,12 @@ const es = {
   "settings.appearance.siteIcons": "Íconos de sitios web",
   "settings.appearance.siteIcons.hint": "El ícono de una empresa, cargado desde su propio sitio web (netflix.com, github.com…). Ese sitio ve tu dirección IP y nada más.",
   "settings.appearance.siteIcons.hintWeb": "Los íconos de sitios web necesitan la app para Mac: un navegador no puede leer los íconos de otros sitios.",
+  "settings.appearance.contactPhotos": "Fotos de Contactos",
+  "settings.appearance.contactPhotos.hint": "Las fotos de tus contactos, de la app Contactos de esta Mac.",
+  "settings.appearance.contactPhotos.denied": "Terno no puede ver tus Contactos. Actívalo en Configuración del Sistema → Privacidad y seguridad → Contactos.",
+  "settings.appearance.contactPhotos.restricted": "Esta Mac no permite que las apps vean Contactos. Lo decide su administrador.",
+  "settings.appearance.contactPhotos.failed": "Terno no pudo pedir acceso a Contactos. Inténtalo de nuevo.",
+  "settings.appearance.contactPhotos.open": "Abrir la configuración de Contactos",
   "settings.appearance.forgetIcons": "Olvidar íconos guardados",
   "settings.appearance.forgetIcons.done": "Íconos guardados olvidados",
   "settings.general.remoteImages": "Cargar imágenes remotas siempre",
@@ -2621,6 +2628,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
 
   // ── desktop menus (title case in English, macOS HIG)
   "menu.about": "Acerca de {app}",
+  "macos.contactsUsage": "Terno muestra las fotos de tus contactos junto a su correo. Se quedan en esta Mac.",
   "menu.checkForUpdates": "Buscar actualizaciones…",
   "menu.services": "Servicios",
   "menu.hide": "Ocultar {app}",

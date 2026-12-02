@@ -1,8 +1,9 @@
 import type { MailboxGate } from "@terno/core/mailbox";
+import type { ContactsAccess } from "@terno/core/rpc";
 
 /** Messages between main and the backend utility process (parent port). */
 export type MainToBackend =
-  | { type: "init"; dbPath: string; demo: boolean; dev: boolean; /** plan 146: a local build, whose environment Dev mode may read */ devMode: boolean; socketPath: string; tokenPath: string; version: string; diag: { session: string; build: string; channel: "production" | "dev" | "test" | "demo" }; testSmtpPort?: number; testImapInsecure?: boolean; /** plan 161, the demo mailbox only (test-hooks.ts) */ testNow?: number; testNetLog?: string; /** plan 292: the written demo mailbox's folder (a dev build's demo only, demo-corpus.ts) */ demoCorpus?: string; online: boolean; /** plan 176: a Terno window has focus now */ focused: boolean }
+  | { type: "init"; dbPath: string; demo: boolean; dev: boolean; /** plan 146: a local build, whose environment Dev mode may read */ devMode: boolean; socketPath: string; tokenPath: string; version: string; diag: { session: string; build: string; channel: "production" | "dev" | "test" | "demo" }; testSmtpPort?: number; testImapInsecure?: boolean; /** plan 161, the demo mailbox only (test-hooks.ts) */ testNow?: number; testNetLog?: string; /** plan 292: the written demo mailbox's folder (a dev build's demo only, demo-corpus.ts) */ demoCorpus?: string; /** plan 328: main can run the Mac's Contacts reader (never for the demo mailbox) */ contacts: boolean; /** plan 328: the written demo's faces' folder (a dev build's demo only; used when the profile's edition is the written one) */ demoFaces?: string; online: boolean; /** plan 176: a Terno window has focus now */ focused: boolean }
   | { type: "port"; clientId: string }
   /** plan 20: the network changed (network-watch.ts), or the Mac woke up */
   | { type: "network"; online: boolean; reason: "network" | "wake" | "online" | "offline" }
@@ -16,7 +17,13 @@ export type MainToBackend =
    */
   | { type: "shutdown"; id: number; deadlineMs: number; force: boolean }
   /** plan 293 (CASA 4.1.4): a failure carries no text, only ok: false */
-  | { type: "secret-result"; id: number; ok: boolean; value?: string | number[] | (string | null)[] };
+  | { type: "secret-result"; id: number; ok: boolean; value?: string | number[] | (string | null)[] }
+  /** plan 328: a batch of a listing's lines, in order, before its result */
+  | { type: "contacts-lines"; id: number; lines: string[] }
+  /** plan 328: a reader's run ended: the access it printed (status, request), or only whether a listing finished */
+  | { type: "contacts-result"; id: number; ok: boolean; access?: ContactsAccess }
+  /** plan 328: something changed in Contacts while the backend watches */
+  | { type: "contacts-changed" };
 
 export type BackendToMain =
   | { type: "ready" }
@@ -40,4 +47,10 @@ export type BackendToMain =
   | { type: "diag-record"; record: unknown }
   /** plan 41: the Inbox's unread count for the Dock, and a notice for important new mail (main validates both) */
   | { type: "badge"; count: number }
-  | { type: "notify"; notice: unknown };
+  | { type: "notify"; notice: unknown }
+  /** plan 328: run the Contacts reader (status, request or list) and answer with `contacts-result` */
+  | { type: "contacts"; id: number; op: "status" | "request" | "list" }
+  /** plan 328: the listing `id` isn't wanted any more (turned off, a newer one) */
+  | { type: "contacts-cancel"; id: number }
+  /** plan 328: watch Contacts for changes while the switch is on */
+  | { type: "contacts-watch"; on: boolean };

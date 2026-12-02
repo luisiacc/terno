@@ -1,0 +1,83 @@
+// Plan 328: the Mac's Contacts reader, Resources/bin/terno-contacts, is native/terno-contacts.swift: main runs it, so
+// macOS credits Terno when it asks. macOS only, arm64, at the app's minimum macOS. The packager compiles it beside the
+// agents' bridge (electron-builder signs both with the app); a dev build compiles it into dist/native/ when swiftc
+// exists (a cached copy per source, so a rebuild doesn't wait on swiftc), and otherwise has no Contacts source.
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assertMacExecutable, MACOS_MIN } from "./mcp-bridge.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+export const CONTACTS_SOURCE = join(root, "native/terno-contacts.swift");
+/** the key macOS shows the prompt's reason from (and Spanish's es.lproj/InfoPlist.strings) */
+export const USAGE_KEY = "NSContactsUsageDescription";
+/** what `status` may print */
+export const ACCESS = ["notDetermined", "denied", "restricted", "authorized"];
+
+/** swiftc's arguments for the reader (`out`: the executable). */
+export function contactsCompiler(out) {
+  return ["-O", "-target", `arm64-apple-macos${MACOS_MIN}`, "-o", out, CONTACTS_SOURCE];
+}
+
+/** Compiles the reader to `out` (stripped); returns `out`. */
+export function buildContactsHelper(out) {
+  mkdirSync(dirname(out), { recursive: true });
+  execFileSync("swiftc", contactsCompiler(out), { stdio: "inherit" });
+  execFileSync("strip", ["-x", out]);
+  return out;
+}
+
+/**
+ * A dev build's reader in `dist/native/terno-contacts`: compiled once per version of the source into node_modules'
+ * cache and copied from there; null (no Contacts source in that run) off macOS or without swiftc.
+ */
+export function devContactsHelper(dist, { platform = process.platform } = {}) {
+  if (platform !== "darwin") return null;
+  if (spawnSync("swiftc", ["--version"], { stdio: "ignore" }).status !== 0) return null;
+  const hash = createHash("sha256").update(readFileSync(CONTACTS_SOURCE)).update(MACOS_MIN).digest("hex").slice(0, 16);
+  const cached = join(root, "node_modules/.cache/terno-native", `terno-contacts-${hash}`);
+  if (!existsSync(cached)) buildContactsHelper(cached);
+  const out = join(dist, "native/terno-contacts");
+  mkdirSync(dirname(out), { recursive: true });
+  copyFileSync(cached, out);
+  return out;
+}
+
+/** Where an .app keeps the reader. */
+export const macContactsPath = (app) => join(app, "Contents/Resources/bin/terno-contacts");
+
+/** The prompt's reason in each language Terno ships, from the i18n catalog. */
+export async function contactsUsage() {
+  const repo = join(root, "../..");
+  const en = (await import(join(repo, "packages/i18n/src/locales/en.ts"))).default;
+  const es = (await import(join(repo, "packages/i18n/src/locales/es.ts"))).default;
+  return { en: en["macos.contactsUsage"], es: es["macos.contactsUsage"] };
+}
+
+/** An InfoPlist.strings that translates the reason. */
+export function infoPlistStrings(text) {
+  return `"${USAGE_KEY}" = "${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}";\n`;
+}
+
+/**
+ * Throws unless the .app's reader is signed like the bridge, runs (`status` prints a known word, which never asks
+ * anything), and the app names why it asks in English and Spanish. On a Developer ID build (`hardened`) the app's
+ * entitlements include the address book, which the hardened runtime needs for Contacts.
+ */
+export function assertMacContacts(app, { signed, hardened, usage }) {
+  const reader = macContactsPath(app);
+  assertMacExecutable(app, reader, { signed, hardened });
+  const status = execFileSync(reader, ["status"], { encoding: "utf8", timeout: 15_000 }).trim();
+  if (!ACCESS.includes(status)) throw new Error(`${reader} status printed ${JSON.stringify(status)}`);
+  const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }));
+  if (info[USAGE_KEY] !== usage.en) throw new Error(`Info.plist's ${USAGE_KEY} isn't the catalog's: ${JSON.stringify(info[USAGE_KEY])}`);
+  const es = join(app, "Contents/Resources/es.lproj/InfoPlist.strings");
+  if (!existsSync(es) || !readFileSync(es, "utf8").includes(usage.es)) throw new Error(`${es} doesn't translate ${USAGE_KEY}`);
+  if (hardened) {
+    const entitlements = execFileSync("codesign", ["-d", "--entitlements", "-", "--xml", app], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (!entitlements.includes("com.apple.security.personal-information.addressbook")) throw new Error(`${app} lacks the address-book entitlement`);
+  }
+  console.log(`✓ ${reader}: runs (${status}), the reason in English and Spanish${hardened ? ", the address-book entitlement" : ""}`);
+}

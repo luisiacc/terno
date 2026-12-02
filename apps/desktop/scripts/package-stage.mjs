@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fuseTable } from "./fuses.mjs";
 import { bridgeDir, buildBridge, readManifest } from "./mcp-bridge.mjs";
+import { buildContactsHelper, infoPlistStrings } from "./contacts-helper.mjs";
 import { publishConfig } from "./release-assets.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,6 +63,20 @@ export function stageBridges(os, arches) {
     const out = buildBridge({ manifest, target: { os, arch }, out: join(bridgeDir(stage, os, arch), "terno-mcp") });
     console.log(`✓ the agents' bridge for ${os} ${arch}: ${out}`);
   }
+}
+
+/**
+ * Plan 328: the Mac's Contacts reader, compiled into the same folder as the bridge (so Resources/bin/terno-contacts),
+ * and the Spanish reason for its prompt (es.lproj/InfoPlist.strings; Info.plist holds the English). macOS arm64 only.
+ * Returns the extraResources entry for the strings.
+ */
+export function stageContacts(usage) {
+  const out = buildContactsHelper(join(bridgeDir(stage, "darwin", "arm64"), "terno-contacts"));
+  console.log(`✓ the Contacts reader for darwin arm64: ${out}`);
+  const strings = join(stage, "InfoPlist", "es.lproj", "InfoPlist.strings");
+  mkdirSync(dirname(strings), { recursive: true });
+  writeFileSync(strings, infoPlistStrings(usage.es));
+  return { from: strings, to: "es.lproj/InfoPlist.strings" };
 }
 
 /**

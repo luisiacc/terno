@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
   version: ipcRenderer.sendSync("terno:version") as string,
   openExternal: (url: string) => ipcRenderer.send("terno:open-external", String(url)),
   agentInfo: () => ipcRenderer.invoke("terno:agent-info"),
+  // plan 328: System Settings at Privacy & Security → Contacts (main opens that one page and nothing else)
+  openContactsSettings: () => ipcRenderer.invoke("terno:open-contacts-settings"),
   // plan 313: whether Terno is the default email app, and making it so (main reads and asks LaunchServices)
   defaultMail: {
     state: () => ipcRenderer.invoke("terno:default-mail", "state"),

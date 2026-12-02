@@ -27,7 +27,8 @@ import { assertFuses } from "./fuses.mjs";
 import { channelOf } from "./release-assets.mjs";
 import { builderIdentity } from "./sign-identity.mjs";
 import { assertMacBridge } from "./mcp-bridge.mjs";
-import { appId, commonConfig, commonResources, electronDist, productName, release, root, shipped, stageApp, stageBridges, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
+import { assertMacContacts, contactsUsage, USAGE_KEY } from "./contacts-helper.mjs";
+import { appId, commonConfig, commonResources, electronDist, productName, release, root, shipped, stageApp, stageBridges, stageContacts, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
 
 /** The identity to sign with: explicit, else the best one in the keychain, else ad-hoc ("-"). */
 function pickIdentity() {
@@ -99,6 +100,9 @@ await uploadReleaseMaps();
 const stage = stageApp();
 // plan 293: the agents' command, compiled before electron-builder signs the bundle around it
 stageBridges("darwin", ["arm64"]);
+// plan 328: the Contacts reader beside it, and why the app asks for Contacts, in each language (from the i18n catalog)
+const usage = await contactsUsage();
+const contactsStrings = stageContacts(usage);
 
 await build({
   // the zip target builds the .app too; with a publish config it also writes the channel file, the
@@ -114,6 +118,7 @@ await build({
       ...commonResources,
       // plan 19: the macOS 26 (Liquid Glass) icon, compiled by `pnpm brand` from resources/icon.icon
       { from: join(root, "resources/Assets.car"), to: "Assets.car" },
+      contactsStrings,
     ],
     artifactName: "${productName}-${version}-${arch}-mac.${ext}",
     mac: {
@@ -121,7 +126,8 @@ await build({
       // the grid-drawn .icns (Finder before the catalog loads, the DMG, older systems);
       // CFBundleIconName points macOS at Assets.car's "Icon", the name actool gave it
       icon: join(root, "resources/icon.icns"),
-      extendInfo: { CFBundleIconName: "Icon" },
+      // plan 328: why Terno asks for Contacts (the prompt's text; es.lproj translates it)
+      extendInfo: { CFBundleIconName: "Icon", [USAGE_KEY]: usage.en },
       identity: builderIdentity(identity),
       hardenedRuntime: developerId,
       entitlements: developerId ? join(root, "resources/entitlements.mac.plist") : undefined,
@@ -151,6 +157,8 @@ assertIcon(app);
 assertFuses(app, { platform: "darwin", shipped });
 // plan 293: the agents' bridge, signed as the app is
 assertMacBridge(app, { signed: identity !== "-", hardened: developerId });
+// plan 328: the Contacts reader too, and the reason and entitlement the prompt needs
+assertMacContacts(app, { signed: identity !== "-", hardened: developerId, usage });
 
 // plan 257: exactly the version's channel (a nightly once wrote latest-mac.yml, which no Nightly copy reads)
 const channelFile = `${channelOf(version)}-mac.yml`;
@@ -184,6 +192,7 @@ if (process.env.TERNO_PACKAGE_DMG === "1" || (!testBuild && process.env.TERNO_PA
     // plan 283: the copy people download, fused as the app is; plan 293: its bridge signed as the app is
     assertFuses(join(volume, `${productName}.app`), { platform: "darwin", shipped });
     assertMacBridge(join(volume, `${productName}.app`), { signed: identity !== "-", hardened: developerId });
+    assertMacContacts(join(volume, `${productName}.app`), { signed: identity !== "-", hardened: developerId, usage });
   });
   console.log(`\n✓ ${dmg}`);
 }
