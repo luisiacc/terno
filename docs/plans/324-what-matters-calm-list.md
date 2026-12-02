@@ -188,3 +188,14 @@ capture, Undo from an open Earlier in `motion.spec.ts`). Fixed, each with a test
 
 Pre-existing, not this series: `today.spec.ts`'s "two items of one conversation" fails about one run in three to six,
 on main as well (the reader's Done right after choosing the "Also" line acts on the meeting).
+
+## After the first look
+
+> i think on light themes the text needs to be less black by a bit, so it looks more calmed, and on dark mode less white,
+> for the same reason, maybe we 'll need to adjust also the faded look when they are done so the contrast is noticeable,
+> dont mind color accesibility issues
+
+The sentences, today's when and the lead's first line take `row-read` (plan 208's ink a step back toward the quiet ink, in
+every palette, light and dark) in place of the full ink; the open row keeps the selection's. A finished line fades to 45%
+(was 55%), so it still reads plainly apart from the calmer open rows. `row-read` already holds AA on the pane and a row's
+fills, so nothing new is under it but the faded lines, as before (plan 244).

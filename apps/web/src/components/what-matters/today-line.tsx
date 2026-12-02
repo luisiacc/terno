@@ -4,9 +4,10 @@ import { useToday } from "~/state/today";
 
 /**
  * Plan 324: What matters' numbers said as its lead, two sentences at most. What's due ("1 missed and 3 to do today."), in the
- * ink; who is waiting ("5 waiting on you, 1 overdue."), quieter under it, or in the ink on its own. The same disjoint parts
- * as plan 210's line (iteration 3: missed, to do today, waiting; iteration 5: the broken promises needed ahead beside
- * waiting, never added again), so the sidebar's badge still reads as their sum; a part that's nothing isn't said.
+ * rows' calmer ink (`row-read`, the owner); who is waiting ("5 waiting on you, 1 overdue."), quieter under it, or in that
+ * ink on its own. The same disjoint parts as plan 210's line (iteration 3: missed, to do today, waiting; iteration 5:
+ * the broken promises needed ahead beside waiting, never added again), so the sidebar's badge still reads as their sum; a
+ * part that's nothing isn't said.
  */
 export function todayLead(c: TodayCounts): { due: string | null; waiting: string | null } {
   const missed = c.missed > 0 ? t("today.line.missed", { count: c.missed }) : null;
@@ -25,12 +26,12 @@ export function TodayLine() {
   return (
     <p data-testid="today-line" className="text-lg leading-snug tracking-tight text-pretty tabular">
       {due && (
-        <span data-testid="today-due" className="block text-foreground">
+        <span data-testid="today-due" className="block text-(--row-read)">
           {due}
         </span>
       )}
       {waiting && (
-        <span data-testid="today-waiting" className={due ? "block text-muted-foreground" : "block text-foreground"}>
+        <span data-testid="today-waiting" className={due ? "block text-muted-foreground" : "block text-(--row-read)"}>
           {waiting}
         </span>
       )}

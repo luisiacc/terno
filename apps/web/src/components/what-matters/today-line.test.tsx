@@ -36,7 +36,8 @@ it("plan 324: what's due, then who is waiting; each unsaid at zero; no cap, neve
   expect(part("today-due")!.textContent).toBe("1 missed and 3 to do today.");
   expect(part("today-waiting")!.textContent).toBe("5 waiting on you.");
   // the second sentence is the quieter one
-  expect(part("today-due")!.className).toContain("text-foreground");
+  // the rows' calmer ink (the owner), the second quieter still
+  expect(part("today-due")!.className).toContain("text-(--row-read)");
   expect(part("today-waiting")!.className).toContain("text-muted-foreground");
   expect(line()).not.toMatch(/165|99|this week|newest|See all/);
   expect(toggle()).toBeNull();
@@ -47,7 +48,7 @@ it("plan 324: what's due, then who is waiting; each unsaid at zero; no cap, neve
   // waiting alone leads, in the ink
   await show(0, { waiting: 1 });
   expect(part("today-due")).toBeNull();
-  expect(part("today-waiting")!.className).toContain("text-foreground");
+  expect(part("today-waiting")!.className).toContain("text-(--row-read)");
   expect(part("today-waiting")!.className).not.toContain("text-muted-foreground");
   expect(line()).toBe("1 waiting on you.");
   // nothing to say, no paragraph at all

@@ -717,7 +717,7 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
       await page.waitForTimeout(60);
     }
     await expect(finished.getByTestId("sender-avatar")).toHaveCSS("filter", "grayscale(1)");
-    await expect(finished.getByTestId("wm-sentence")).toHaveCSS("opacity", "0.55");
+    await expect(finished.getByTestId("wm-sentence")).toHaveCSS("opacity", "0.45");
     // removed, not done: no check, no line through
     await expect(finished.getByTestId("wm-done-mark")).toHaveCount(0);
     await expect(finished.getByTestId("wm-sentence")).not.toHaveCSS("text-decoration-line", "line-through");

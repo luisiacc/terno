@@ -473,12 +473,13 @@ interface Face {
 }
 
 /**
- * Plan 324: every sentence in the ink at one weight; what's pressing is said at the end. Missed's when in the destructive
- * ink, medium (CONTRAST_PAIRS: on the pane and a row's hover); today's in the ink; the rest in the row's preview ink, held
+ * Plan 324: every sentence at one weight, in the ink a step back (`row-read`: the owner, calmer than the full ink in light
+ * and dark); what's pressing is said at the end. Missed's when in the destructive ink, medium (CONTRAST_PAIRS: on the pane
+ * and a row's hover); today's in the sentence's ink; the rest in the row's preview ink, held
  * to AA on every fill a row has. On the open item, every word is the selection's (red on the selection fails AA in every
  * palette).
  */
-const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "text-foreground", later: "text-row-preview", none: "text-row-preview" };
+const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "text-(--row-read)", later: "text-row-preview", none: "text-row-preview" };
 const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
 
 /**
@@ -522,12 +523,12 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
     <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
-      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-55 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
         {/* the tile, centred on the first line; a task's goes while its Done ring is over it */}
         <span aria-hidden data-testid="wm-tile" className={cn("flex h-[1lh] w-6 items-center justify-center transition-opacity duration-fast", task && HIDDEN)}>
           {tile}
         </span>
-        <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-foreground", past === "done" && "line-through decoration-muted-foreground/60")}>
+        <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-(--row-read)", past === "done" && "line-through decoration-muted-foreground/60")}>
           {sentence}
           {also && <span className="text-row-preview group-data-open/item:text-row-selected-foreground"> {also}</span>}
         </span>
