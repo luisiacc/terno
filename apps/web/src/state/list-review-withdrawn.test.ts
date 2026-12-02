@@ -8,7 +8,8 @@ vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEven
 const { useAppearance } = await import("~/lib/appearance");
 const { setApp, getApp } = await import("~/state/app");
 const { reloadList } = await import("~/state/list");
-const row = (id: number) => ({ id, lastDate: 1000 - id, categoryIds: [], unread: false }) as unknown as ThreadSummary;
+// distinct senders and subjects: Review folds look-alike mail into one row (plan 323), these stay rows of their own
+const row = (id: number) => ({ id, accountId: 1, fromEmail: `vendor${id}@example.com`, subject: `Receipt from vendor ${id}`, lastDate: 1000 - id, categoryIds: [], unread: false }) as unknown as ThreadSummary;
 const pageOf = (ids: number[]) => ({ items: ids.map(row), nextCursor: null });
 
 beforeEach(async () => {
