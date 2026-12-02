@@ -492,7 +492,8 @@ const SHOWN =
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 
 /**
- * Plan 324: an item. A 24 px tile on its first line (the face where the design's rows have avatars; a done line's check),
+ * Plan 324: an item. A 24 px tile on its first line (the face in every design, the classic ones too: the owner; a done
+ * line's check),
  * one plain sentence (two lines at most, the open one whole, the rest in its title), when at its end. No hairline: the fill
  * is the shape (the hover's, the open item's, the cursor's), rounded and wider than the words, and the slots stand a pixel
  * apart so two fills never touch (the owner). The whole item opens its conversation. A task's Done is its tile on hover
@@ -501,8 +502,6 @@ const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0
  */
 function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face }: ItemProps) {
   const textId = useId();
-  // the design's lists have avatars, so the feed has them too (Graphite, Relief and macOS have none: their rows are Mail's classic)
-  const faces = useDesign().variants.row !== "classic";
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,
   // nothing else. The open one, as every open row, in the selection's ink and in full
@@ -516,7 +515,7 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
     <span className="flex size-6 items-center justify-center rounded-md bg-muted text-muted-foreground">
       <Newspaper className="size-3.5" />
     </span>
-  ) : faces && face ? (
+  ) : face ? (
     <SenderAvatar name={face.name} email={face.email} icon={face.icon} person={face.person} drawn className={cn("size-6 text-[length:calc(var(--spacing)*6*0.42)]", faded && "grayscale")} />
   ) : null;
   return (

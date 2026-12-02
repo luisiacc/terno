@@ -664,7 +664,7 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     await expect(page.getByTestId("list-title")).toHaveText("What matters");
   });
 
-  await scenario("plan 324: who wrote, their face in the row's tile where the design's lists have avatars, on the first line; the words on the title's line", async () => {
+  await scenario("plan 324: who wrote, their face in the row's tile in every design, on the first line; the words on the title's line", async () => {
     // the project's design, put back after (the e2e project's is macOS)
     const was = (test.info().project.use as { design?: "lumen" | "atelier" | "luma" | "graphite" | "relief" }).design ?? "macos";
     const design = async (d: typeof was | "lumen" | "macos") => {
@@ -674,10 +674,11 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
       await expect(page.getByTestId("list-title")).toHaveText("What matters");
     };
     const box = (el: ReturnType<typeof page.locator>) => el.evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect);
-    // macOS's rows are Mail's classic ones: no avatars there, nor here; the words still start on the title's line
+    // macOS's list rows are Mail's classic ones, with no avatars; What matters shows its faces there too (the owner), and the
+    // words still start on the title's line
     await design("macos");
     await expect(feed(page).getByTestId("wm-item").first()).toBeVisible();
-    await expect(feed(page).getByTestId("wm-tile").getByTestId("sender-avatar")).toHaveCount(0);
+    await expect(feed(page).getByTestId("wm-tile").getByTestId("sender-avatar").first()).toBeVisible();
     expect(Math.abs((await box(feed(page).getByTestId("wm-sentence").first())).left - (await box(page.getByTestId("list-title"))).left)).toBeLessThanOrEqual(1);
     await design("lumen");
     await reach(page, "Pay the deposit");

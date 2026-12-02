@@ -44,8 +44,7 @@ shown. Off, the list asks `today.list` for no history and pages none (`state/lis
 ### The header
 
 The title row stays (title, gear, drag region): every pane has its title, and the tests and the palette name it. The title,
-the lead and the pills start on the rows' text line (`TEXT_LINE`), the tiles hanging in the gutter before it, so the
-classic designs (no faces, an empty tile slot) line up as the others do. Under the title, `TodayLine` becomes **the counts
+the lead and the pills start on the rows' text line (`TEXT_LINE`), the tiles hanging in the gutter before it. Under the title, `TodayLine` becomes **the counts
 in sentences**, at `text-lg`, two lines at most:
 
 - the first, in the ink: what's due. "1 missed and 3 to do today." / "3 to do today." / "1 missed."
@@ -61,8 +60,9 @@ One list, no headings. `drawn()` keeps the order the groups already give (`feedG
 entry and Coming up's disclosure entry, and gains one `pills` entry after the open part and the digest, before Coming up's
 rows and the history. Each item (`Item`):
 
-- **Leading tile, 24 px**, on the text's first line: the face (`SenderAvatar`, as now, `size-6`) where the design's rows have
-  avatars; in the classic designs (Graphite, Relief, macOS) no face, only the slot. The digest's tile is its newspaper mark.
+- **Leading tile, 24 px**, on the text's first line: the face (`SenderAvatar`, `size-6`) in every design, the classic ones
+  (Graphite, Relief, macOS) too, though their list rows have none (the owner, after landing). The digest's tile is its
+  newspaper mark.
   A history line's tile: a grey check in a circle for a done item, the face greyed for the rest (plan 244's fade stays).
 - **One sentence**, `text-base`, the ink, at most two lines (`line-clamp-2`; the open item whole), its full words and who in
   the button's title and accessible name ("…, from Javier Ortiz").
