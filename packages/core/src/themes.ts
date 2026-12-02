@@ -81,6 +81,8 @@ export const THEME_TOKENS = [
   "row-read",
   // plan 324: What matters' sentences, calmer than a read row's words, above the one-line preview
   "feed-ink",
+  // plan 324: What matters' sentences, in medium weight, a step lighter than feed-ink
+  "feed-sentence",
   // plan 181: the AI colour (an AI card's spinner and task glyph), the accent where it has colour
   "ai",
   "sidebar-glyph",

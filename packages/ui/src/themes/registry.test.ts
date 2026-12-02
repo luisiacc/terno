@@ -131,6 +131,14 @@ describe("plan 07 tokens", () => {
     }
   });
 
+  it("plan 324 (the owner: \"the heavier lighter design\"): the medium-weight sentences a step lighter than feed-ink, still AA", () => {
+    for (const t of THEMES) {
+      const on = (k: "feed-ink" | "feed-sentence") => contrast(t.tokens[k], t.tokens.pane, t.tokens.background);
+      expect(on("feed-sentence"), t.id).toBeLessThan(on("feed-ink"));
+      expect(on("feed-sentence"), t.id).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("plan 208 (after relief-r03): a read row's words hold AA where a blend of two passing inks wouldn't (Codex code review)", () => {
     const custom = customThemeSchema.parse({ id: "azul", name: "Azul", mode: "light", extends: "terno-light", tokens: { background: "#ffffff", pane: "#ffffff", "row-hover": "#ffffff", foreground: "#1e6efa", "muted-foreground": "#767676" } });
     const t = resolveCustomTheme(custom);

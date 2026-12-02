@@ -473,8 +473,8 @@ interface Face {
 }
 
 /**
- * Plan 324: every sentence at one weight, in What matters' calmer ink (`feed-ink`, the owner: halfway to the quiet ink, in
- * every palette, light and dark); what's pressing is said at the end. Missed's when in the destructive ink, medium (CONTRAST_PAIRS: on the pane
+ * Plan 324: every sentence at one weight, medium, in What matters' own ink (`feed-sentence`, the owner, from a side-by-side:
+ * "the heavier lighter design"; lighter than `feed-ink`, in every palette, light and dark); what's pressing is said at the end. Missed's when in the destructive ink, medium (CONTRAST_PAIRS: on the pane
  * and a row's hover); today's in the sentence's ink; the rest in the row's preview ink, held
  * to AA on every fill a row has. On the open item, every word is the selection's (red on the selection fails AA in every
  * palette).
@@ -530,7 +530,7 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
         <span aria-hidden data-testid="wm-tile" className="flex min-h-[1lh] w-6 items-center justify-center self-center @max-md:row-span-2">
           {tile}
         </span>
-        <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "text-feed-ink", past === "done" && "line-through decoration-muted-foreground/60")}>
+        <span id={textId} data-testid="wm-sentence" className={cn("min-w-0 line-clamp-2 text-pretty group-data-open/item:line-clamp-none group-data-open/item:text-row-selected-foreground", past ? "text-muted-foreground" : "font-medium text-feed-sentence", past === "done" && "line-through decoration-muted-foreground/60")}>
           {sentence}
           {also && <span className="text-row-preview group-data-open/item:text-row-selected-foreground"> {also}</span>}
         </span>

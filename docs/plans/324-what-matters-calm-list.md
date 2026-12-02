@@ -214,3 +214,7 @@ first line take it (`row-read` before).
 ### The lead on one line (the owner, 2026-12-01: "here we have 2 lines, lets make it one line")
 
 The lead's two sentences now run on as one line ("2 to do today. 41 waiting on you."), no longer stacked: what's due stays in `feed-ink` and who's waiting stays quieter after it, so the due count still leads. It wraps only when the feed is too narrow for it. `today-line.test.tsx` checks the joined text and that neither part is a block; the faces scenario in `what-matters-feed.spec.ts` checks the lead is one line tall.
+
+### Heavier and lighter (the owner, 2026-12-01: "something in here can be improved to make it look more pro and clean … maybe its a font with a bit more weight, and a bit less opacity"; after a side-by-side: "lets apply the heavier lighter design")
+
+The sentences are medium weight (500) in a new token, `feed-sentence`: the ink mixed 78% toward the quiet ink (half again past `feed-ink`), less where that would fall under AA on a row's unselected fills (`CONTRAST_PAIRS`, `registry.test.ts`). It's lighter than the one-line preview's ink in some palettes; the weight, not the ink, keeps the words above the when. The lead is medium too and keeps its two inks (`feed-ink`, then the quiet ink), so what's due still leads. Today's when stays in `feed-ink`, and finished lines stay regular weight in the quiet ink. The faces scenario in `what-matters-feed.spec.ts` checks the weight and the ink.

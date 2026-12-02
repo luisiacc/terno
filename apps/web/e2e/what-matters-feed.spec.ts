@@ -709,6 +709,9 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     const line = await row.getByTestId("wm-sentence").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
     // before the words, no taller than their line and centred on them (the owner: on a sentence of two lines too); the faces,
     // the title, the lead and the pills on one edge (the owner: "not aligned" while the title stood on the words' line)
+    // the owner's "heavier lighter design": medium words in What matters' own ink, a step lighter than feed-ink
+    await expect(row.getByTestId("wm-sentence")).toHaveCSS("font-weight", "500");
+    expect(await row.getByTestId("wm-sentence").evaluate((e) => { const p = document.createElement("span"); p.style.color = "var(--feed-sentence)"; e.parentElement!.append(p); const c = getComputedStyle(p).color; p.remove(); return getComputedStyle(e).color === c; })).toBe(true);
     expect(face.right).toBeLessThanOrEqual(words.left);
     expect(face.height).toBeLessThanOrEqual(line);
     expect(Math.abs(face.top + face.height / 2 - (words.top + words.height / 2))).toBeLessThanOrEqual(1.5);
@@ -716,6 +719,7 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     const lead = page.getByTestId("today-line");
     if (await lead.count()) {
       expect(Math.abs((await box(lead)).left - face.left)).toBeLessThanOrEqual(1);
+      await expect(lead).toHaveCSS("font-weight", "500");
       // one line (the owner): what's due and who is waiting run on, not stacked
       expect(await lead.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))).toBe(1);
     }
