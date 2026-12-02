@@ -3631,10 +3631,10 @@
     },
     {
       "id": "forkful",
-      "name": "DoorDash",
-      "domain": "doordash.com",
-      "fromName": "DoorDash",
-      "fromEmail": "no-reply@doordash.com",
+      "name": "Deliveroo",
+      "domain": "deliveroo.co.uk",
+      "fromName": "Deliveroo",
+      "fromEmail": "no-reply@deliveroo.co.uk",
       "kind": "receipt",
       "lang": "en",
       "accounts": [

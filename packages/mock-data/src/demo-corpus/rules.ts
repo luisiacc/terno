@@ -75,7 +75,7 @@ export const REAL_BRANDS: Readonly<Record<string, RealBrand>> = {
   vellum: { name: "Figma", domain: "figma.com", sender: "no-reply@figma.com" },
   agendo: { name: "Calendly", domain: "calendly.com", sender: "notifications@calendly.com" },
   kerbside: { name: "Uber", domain: "uber.com", sender: "noreply@uber.com" },
-  forkful: { name: "DoorDash", domain: "doordash.com", sender: "no-reply@doordash.com" },
+  forkful: { name: "Deliveroo", domain: "deliveroo.co.uk", sender: "no-reply@deliveroo.co.uk" },
   "nightjar-stays": { name: "Airbnb", domain: "airbnb.com", sender: "automated@airbnb.com" },
   "stride-log": { name: "Strava", domain: "strava.com", sender: "no-reply@strava.com" },
   stripe: { name: "Stripe", domain: "stripe.com", sender: "notifications@stripe.com" },

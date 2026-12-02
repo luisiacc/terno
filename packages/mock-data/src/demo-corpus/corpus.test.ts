@@ -98,7 +98,7 @@ describe("real app brands in the written mailbox (plan 329)", () => {
 
   it("makes nine app brands real and leaves the rest fictional, 1Password among them", () => {
     const real = sources.world.brands.filter((b) => REAL_BRANDS[b.id]);
-    expect(real.map((b) => b.name).sort()).toEqual(["Airbnb", "Calendly", "DoorDash", "Figma", "GitHub", "Linear", "Strava", "Stripe", "Uber"]);
+    expect(real.map((b) => b.name).sort()).toEqual(["Airbnb", "Calendly", "Deliveroo", "Figma", "GitHub", "Linear", "Strava", "Stripe", "Uber"]);
     for (const b of real) expect(b).toMatchObject({ name: REAL_BRANDS[b.id]!.name, domain: REAL_BRANDS[b.id]!.domain, fromEmail: REAL_BRANDS[b.id]!.sender });
     expect(sources.world.brands.find((b) => b.id === "lockstep")!.domain).toMatch(/\.example$/);
   });
