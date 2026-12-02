@@ -86,6 +86,7 @@ export function SettingsRow({
   labelFor,
   errorTestId,
   errorAction,
+  errorMarksControl = true,
   find,
 }: {
   /**
@@ -106,11 +107,13 @@ export function SettingsRow({
   errorTestId?: string;
   /** what to do about the error, under it (plan 328: "Open Contacts settings") */
   errorAction?: React.ReactNode;
+  /** false: the error is about the world, not the control's value (plan 328: macOS said no), so the control isn't marked invalid */
+  errorMarksControl?: boolean;
 }) {
   const base = useId();
   const ids = { control: `${base}-control`, label: `${base}-label`, hint: `${base}-hint`, error: `${base}-error` };
   const describedBy = [hint ? ids.hint : null, error ? ids.error : null].filter(Boolean).join(" ") || undefined;
-  const a11y: RowA11y = { id: ids.control, "aria-labelledby": ids.label, "aria-describedby": describedBy, ...(error ? { "aria-invalid": true as const } : {}) };
+  const a11y: RowA11y = { id: ids.control, "aria-labelledby": ids.label, "aria-describedby": describedBy, ...(error && errorMarksControl ? { "aria-invalid": true as const } : {}) };
   const Label = labelFor ? "label" : "p";
   const text = (
     <div className="min-w-0">

@@ -87,6 +87,8 @@ export function ContactPhotosRow({ settings, update }: { settings: AppSettings; 
       label={t("settings.appearance.contactPhotos")}
       hint={t("settings.appearance.contactPhotos.hint")}
       error={problem ? PROBLEM[problem]() : null}
+      // macOS said no: the switch is fine, it just can't go on (no red ring on it)
+      errorMarksControl={false}
       errorAction={
         problem === "denied" && open ? (
           <Button variant="link" size="sm" className="text-xs" data-testid="contact-photos-open" onClick={() => void open()}>

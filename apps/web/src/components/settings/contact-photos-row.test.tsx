@@ -69,6 +69,9 @@ it("denied: the switch stays off, the row says what happened and opens the one p
   expect(useApp.getState().settings!.contactPhotos).toBe(false);
   expect(q("contact-photos-row-error")!.textContent).toBe(t("settings.appearance.contactPhotos.denied"));
   expect(q("contact-photos-row-error")!.getAttribute("role")).toBe("alert");
+  // announced with the switch, which isn't marked invalid: macOS said no, not the switch
+  expect(q("contact-photos-switch")!.getAttribute("aria-describedby")).toContain(q("contact-photos-row-error")!.id);
+  expect(q("contact-photos-switch")!.getAttribute("aria-invalid")).toBeNull();
   await act(async () => q("contact-photos-open")!.click());
   expect(open).toHaveBeenCalledTimes(1);
 });
