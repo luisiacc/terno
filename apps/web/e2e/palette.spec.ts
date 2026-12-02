@@ -20,13 +20,13 @@ async function palette(page: Page, query?: string) {
   if (query !== undefined) await input(page).fill(query);
 }
 
-/** A conversation from Zzisabel, its subject and its body each with words nothing else has (plan 331: one only in its body) */
+/** A conversation from Zzisabel, its subject and its body each with words nothing else has (plan 331: one only in its body, past its snippet) */
 async function ingestConcert(server: DevServer) {
   const accountId = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts ORDER BY id LIMIT 1")!.id;
   await server.backend.store.sync.ingest([{
     accountId, providerMsgId: "pal-1", providerThreadId: "pal", rfcMessageId: "<pal-1@e2e.test>", inReplyTo: null, references: [],
     from: { name: "Zzisabel Quintana", email: "zzisabel@else.example" }, to: [{ name: "Luis", email: "luis@else.example" }], cc: [], bcc: [],
-    subject: "Sobre el concierto", date: 1, snippet: "", bodyText: "Hola. Las entradas ya están zzlistas para recoger en taquilla.", bodyHtml: null, bodyState: "full", listId: null,
+    subject: "Sobre el concierto", date: 1, snippet: "Hola, ¿qué tal?", bodyText: "Hola, ¿qué tal? Te escribo por lo del sábado. Las entradas ya están zzlistas para recoger en taquilla.", bodyHtml: null, bodyState: "full", listId: null,
     isRead: true, isStarred: false, inInbox: false, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
   }], { applyFilters: false, now: 1, classifier: null });
 }
@@ -82,6 +82,22 @@ test.describe("palette", () => {
       await expect(found.getByTestId("palette-match")).toHaveText(["zzlistas"]);
       await input(page).fill("zzisabel");
       await expect(found.getByTestId("palette-mail-body")).toHaveCount(0);
+      // a long sender, subject, account and date beside a body line: nothing runs out of the row, and the mark is in view
+      const accountId = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts ORDER BY length(display_name) DESC LIMIT 1")!.id;
+      await server.backend.store.sync.ingest([{
+        accountId, providerMsgId: "pal-2", providerThreadId: "pal-2", rfcMessageId: "<pal-2@e2e.test>", inReplyTo: null, references: [],
+        from: { name: "Asociación de Vecinos del Barrio de la Esperanza Norte y Sur", email: "vecinos@else.example" }, to: [{ name: "Luis", email: "luis@else.example" }], cc: [], bcc: [],
+        subject: "Convocatoria de la asamblea general ordinaria del mes de diciembre", date: Date.UTC(2024, 10, 30), snippet: "Estimados vecinos:", bodyText: "Estimados vecinos: la reunión será en el zzsalón de actos.", bodyHtml: null, bodyState: "full", listId: null,
+        isRead: true, isStarred: false, inInbox: false, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+      }], { applyFilters: false, now: 2, classifier: null });
+      await input(page).fill("zzsalón");
+      const mark = found.getByTestId("palette-mail-body").getByTestId("palette-match");
+      await expect(mark).toHaveText("zzsalón");
+      expect(await found.evaluate((row) => row.scrollWidth - row.clientWidth)).toBe(0);
+      const [body, word] = await Promise.all([found.getByTestId("palette-mail-body").boundingBox(), mark.boundingBox()]);
+      expect(word!.x + word!.width).toBeLessThanOrEqual(body!.x + body!.width);
+      await input(page).fill("zzisabel");
+      await expect(found).toContainText("Sobre el concierto");
       // a row still on screen under what's typed next opens among its own results, and leaves no selection to act on instead
       await page.evaluate(() => {
         const field = document.querySelector<HTMLInputElement>("[data-testid=palette-input]")!;

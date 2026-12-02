@@ -80,3 +80,21 @@ lands; cmdk keeps the chosen row by value.
 Pre-existing, not this plan's: `palette.spec.ts`'s first two scenarios fail on main since plan 317 (the word "search"
 now chooses Find in conversation, alias "search text"), and the third cascades from them. The new checks were run with
 those two scenarios skipped locally.
+
+## What the Codex code review changed
+
+Five findings on `bff9b9be3`:
+
+- **#3, the date pushed out (fixed).** With a body line the sender stayed `shrink-0` at up to 30 %: a long sender beside
+  the longest account name and a date from another year ran the row 17 px past its edge, clipping the date. The sender
+  now shrinks with the subject; the account and the date never give way. e2e: that row, `scrollWidth == clientWidth`,
+  and the mark inside the body line's box (fails without the fix).
+- **#5, the excerpt path untested (fixed).** The fixture's snippet was filled from its body and already held the word,
+  so the checks passed with the palette's excerpt call removed. The fixture now has a snippet without it; the check
+  fails without the call.
+- **#1, not taken:** a row's snippet is its newest message's, which the list shows for every row too (a trashed reply in
+  an inbox conversation included); the palette shows the same words, marked.
+- **#2, not taken:** the body line's floor (35 % of a 640 px panel, about 30 characters) holds the 20-character lead and
+  a word; only a single word longer than the floor could hide the mark.
+- **#4, not taken:** a palette excerpt read still running when the palette closes is the store's bounded read for at most
+  five conversations; the next palette ask replaces it.

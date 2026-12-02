@@ -189,8 +189,9 @@ function FoundMailWords({ row, match, excerpt }: { row: ThreadSummary; match: Ro
   const body = bodyLine(match, row, excerpt);
   return (
     <>
-      {/* with a body line, the sender gives up room to it (the line's own floor keeps its mark in view) */}
-      <span className={cn("shrink-0 truncate", body ? "max-w-[30%]" : "max-w-[40%]")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
+      {/* with a body line, the sender gives up room to it and shrinks with the subject (the line's own floor keeps its
+          mark in view; the account and the date never give way) */}
+      <span className={cn("truncate", body ? "min-w-0 max-w-[30%]" : "max-w-[40%] shrink-0")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
       <span className="min-w-0 truncate font-normal text-muted-foreground">{row.subject ? <Marked text={row.subject} needles={match?.subject} testId="palette-match" className={PALETTE_MARK} /> : t("common.noSubject")}</span>
       {body && match && (
         <span data-testid="palette-mail-body" className="min-w-[35%] flex-1 truncate font-normal text-muted-foreground">
