@@ -906,7 +906,8 @@ useApp.subscribe((s, prev) => {
     pageSeq++;
     pendingMore = null;
     leaveHistory();
-    const items = useList.getState().items.filter((t) => useToday.getState().rows.some((r) => r.threadId === t.id));
+    const left = new Set(useToday.getState().rows.map((r) => r.threadId));
+    const items = useList.getState().items.filter((t) => left.has(t.id));
     useList.setState({ items, index: indexOf(items), nextCursor: null, loadingMore: false });
   }
   void reloadList({ keepSelection: true });

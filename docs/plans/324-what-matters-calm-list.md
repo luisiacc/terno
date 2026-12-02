@@ -163,3 +163,28 @@ Codex read the plan against the code (12 points). What changed:
     hidden span, "To Tom Reed" for a promise, as the second line said it. The pills control the feed's rows (`FEED_ROWS_ID`);
     a target per pill isn't possible in one virtualized list.
 12. The e2e rewrites assert positively: the lead's words, row order across the pills, every history row once.
+
+## What the Codex code review changed
+
+Twelve findings on the first two commits; the e2e rewrite (its own commit) already covered three (the specs, the rating's
+capture, Undo from an open Earlier in `motion.spec.ts`). Fixed, each with a test that fails without it:
+
+1. Closing Earlier on a line whose conversation still has a row in the feed left a cursor on another conversation's row,
+   which D and B would have acted on: the open row moves to that conversation's own row and the cursor clears
+   (`today.test.tsx`).
+2. Done and Later took the pointer while unseen, so a tap on the face could mark a task done: they take it only while
+   shown (`what-matters-feed.spec.ts`, `pointer-events`).
+5. A pill's scroll went to the first rows under the pills, Coming up's when Earlier was pressed, and waited forever for rows
+   that never came: it targets the pressed pill's own rows and settles on the next answer either way (e2e: Earlier's first
+   line in view after Enter).
+6. A pill pressed by the keys could lose the focus when the feed was drawn anew: it has it again (e2e: still focused).
+7. A long when was cut at 12 rem: no cap now, and the row's title says when too.
+8. A held Coming up row put back by its old neighbour could put a live row that arrived meanwhile under the pills: the
+   answer's rows keep their parts (a stable sort, `today.test.tsx`).
+9. Closing a deep history filtered the list with a scan per conversation: one set.
+11. The backend's history test asked for an empty page: it now pages a finished item from a cursor that reaches it, open,
+    closed and open again.
+12. The heading aliases in `feed-moves` went (tested with the feed's own projection), and the unused `today.line.waiting`.
+
+Pre-existing, not this series: `today.spec.ts`'s "two items of one conversation" fails about one run in three to six,
+on main as well (the reader's Done right after choosing the "Also" line acts on the meeting).

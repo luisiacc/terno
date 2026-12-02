@@ -112,9 +112,13 @@ test("the open part, the automated section, the pills and the history under Earl
     await toPills(page);
     await expect(feed(page).getByTestId("wm-earlier")).toHaveAttribute("aria-expanded", "false");
     await expect(feed(page).getByTestId("wm-earlier")).toHaveAccessibleName("Earlier");
-    await feed(page).getByTestId("wm-earlier").click();
+    // by the keys (Codex code review, 5 and 6): the pill keeps the focus as Earlier's rows arrive, and they come into view
+    await feed(page).getByTestId("wm-earlier").focus();
+    await page.keyboard.press("Enter");
     await expect(feed(page).getByTestId("wm-earlier")).toHaveAttribute("aria-expanded", "true");
     await expect(feed(page).locator("[data-history]").first()).toBeVisible({ timeout: 15_000 });
+    await expect(feed(page).locator("[data-history]").first()).toBeInViewport();
+    await expect(feed(page).getByTestId("wm-earlier")).toBeFocused();
   });
 
   await scenario("the open part first, then the automated row, then the pills and Earlier, newest first, every line once, paged in as it's scrolled; only what's near the view is drawn", async () => {
@@ -255,9 +259,12 @@ test("an item: one sentence led by its tile, when at its end, who read with it; 
     expect(Math.abs(when.y + when.height / 2 - (sentence.y + sentence.height / 2))).toBeLessThanOrEqual(3);
     // Done (the tile's ring) and Later (an icon), out of sight until the item is hovered or focused
     const places = [it.getByTestId("wm-done-place"), it.getByTestId("wm-later-place")];
+    // unseen, they take no pointer (Codex code review, 2: a tap on the face never lands on an unseen Done)
     for (const p of places) await expect(p).toHaveCSS("opacity", "0");
+    for (const p of places) await expect(p).toHaveCSS("pointer-events", "none");
     await it.hover();
     for (const p of places) await expect(p).toHaveCSS("opacity", "1");
+    for (const p of places) await expect(p).toHaveCSS("pointer-events", "auto");
     await expect(it.getByTestId("wm-tile")).toHaveCSS("opacity", "0");
     await expect(it.getByTestId("wm-done")).toHaveAccessibleName("Done");
     await expect(it.getByTestId("wm-done")).toHaveAccessibleDescription("Wire payroll.");
@@ -677,9 +684,10 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
     const row = openLine(page, "Pay the deposit");
     const avatar = row.getByTestId("wm-tile").getByTestId("sender-avatar");
     await expect(avatar).toBeVisible();
-    // never the row's words: who is read from its own hidden span, which the row's title has too
+    // never the row's words: who is read from its own hidden span; the row's title has it too, with when (Codex code review, 7)
     const title = (await row.getByTestId("wm-item-open").getAttribute("title"))!;
-    await expect(row.getByTestId("wm-meta")).toHaveText(title.split("\n")[1]!);
+    const [who, when] = [await row.getByTestId("wm-meta").innerText(), await row.getByTestId("wm-when").innerText()];
+    expect(title.split("\n")[1]).toBe(`${who} · ${when}`);
     const [face, words, heading] = [await box(avatar), await box(row.getByTestId("wm-sentence")), await box(page.getByTestId("list-title"))];
     const line = await row.getByTestId("wm-sentence").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
     // before the words, no taller than their line and centred on the first; the words on the title's (and the lead's) line

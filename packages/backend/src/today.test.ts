@@ -894,6 +894,17 @@ describe("plan 211: an account's switches in What matters", () => {
     expect(await shown()).toEqual({ kinds: ["dated", "promise", "reminder", "waiting"], history: 1, count: 4 });
   });
 
+  it("plan 324 (Codex code review, 11): Earlier closed, a finished item is neither in the answer nor in a page from a cursor that reaches it; opened, it is", async () => {
+    const { client, clock } = await feed();
+    const before = { at: clock.now + 86_400_000, src: 0 as const, id: 1 };
+    expect((await client.call("today.history", { after: before, held: [] })).items).toHaveLength(1);
+    await client.call("settings.update", { today: { finished: false } });
+    expect((await client.call("today.list", { held: [], history: { through: null } })).history).toBeUndefined();
+    expect((await client.call("today.history", { after: before, held: [] })).items).toEqual([]);
+    await client.call("settings.update", { today: { finished: true } });
+    expect((await client.call("today.history", { after: before, held: [] })).items).toHaveLength(1);
+  });
+
   it("Use AI off: what the AI made goes (a summary line too), what's local stays", async () => {
     const { client, account, shown } = await feed();
     await client.call("accounts.update", { id: account.id, ai: false });

@@ -54,8 +54,14 @@ type Drawn =
 /** Plan 324: the pills' entry, one per feed, its key stable whatever's under it. */
 const PILLS_KEY = "pills";
 
-/** Plan 324: a pill was just pressed open: once what it opens is drawn under it, a few of those rows come into view. */
-const opening = { pending: false };
+/**
+ * Plan 324: a pill just pressed open (`which`): once its own rows are drawn under the pills, a few of them come into view
+ * (Codex code review, 5: Earlier's, not Coming up's above them). The next answer settles it either way, rows or none.
+ */
+const opening: { which: "coming" | "earlier" | null } = { which: null };
+/** Plan 324 (Codex code review, 6): the pill that had the focus when pressed, to have it again once the feed is redrawn. */
+const pillFocus: { which: "coming" | "earlier" | null } = { which: null };
+const opensHere = (which: "coming" | "earlier", d: Drawn) => d.type === "item" && (which === "earlier" ? d.row.group === "history" : comingBucket(d.row.group) !== null);
 
 /**
  * The rows in order and the digest's, no headings (plan 324). The pills after the open part and the automated row, before
@@ -234,14 +240,15 @@ export function WhatMattersFeed() {
   );
 
   // plan 324: what a pill opened comes up into view (the least scroll that shows its third row), never moved past by more
+  const firstRows = useRef(rows);
   useEffect(() => {
-    if (!opening.pending) return;
-    const p = rows.findIndex((r) => r.type === "pills");
-    if (p < 0 || p === rows.length - 1) return;
-    opening.pending = false;
-    virtualizer.scrollToIndex(Math.min(p + 3, rows.length - 1), { align: "auto" });
+    const which = opening.which;
+    if (!which || rows === firstRows.current) return;
+    opening.which = null;
+    const first = rows.findIndex((d) => opensHere(which, d));
+    if (first >= 0) virtualizer.scrollToIndex(Math.min(first + 2, rows.length - 1), { align: "auto" });
   }, [rows, virtualizer]);
-  useEffect(() => () => void (opening.pending = false), []);
+  useEffect(() => () => void (opening.which = null), []);
 
   // plan 271: a change that moves the feed arms its slots before it's drawn, by the keys of what it draws
   useEffect(() => installFeedMoves((s) => drawn(s.rows, clearOf(s)).map((d) => ({ key: d.key }))), []);
@@ -375,14 +382,25 @@ function FeedPills({ centred = false }: { centred?: boolean }) {
   const count = useToday((s) => s.comingUp);
   const comingOpen = useToday((s) => s.comingUpOpen);
   const earlierOpen = useApp((s) => showsFinished(s.settings?.today));
+  const ref = useRef<HTMLDivElement>(null);
+  // drawn anew (the empty feed's become the list's, or back) while its pill had the focus: it has it again
+  useLayoutEffect(() => {
+    const which = pillFocus.which;
+    pillFocus.which = null;
+    if (which && (document.activeElement === null || document.activeElement === document.body)) ref.current?.querySelector<HTMLElement>(`[data-testid=${which === "earlier" ? "wm-earlier" : "wm-coming-up"}]`)?.focus();
+  }, []);
+  const press = (which: "coming" | "earlier", opens: boolean, el: HTMLElement) => {
+    opening.which = opens ? which : null;
+    pillFocus.which = document.activeElement === el ? which : null;
+  };
   return (
-    <div data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-12 pt-4 pb-3")}>
-      <Button variant="outline" size="xs" data-testid="wm-earlier" aria-expanded={earlierOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={() => ((opening.pending = !earlierOpen), void saveFinished(!earlierOpen))}>
+    <div ref={ref} data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-12 pt-4 pb-3")}>
+      <Button variant="outline" size="xs" data-testid="wm-earlier" aria-expanded={earlierOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={(e) => (press("earlier", !earlierOpen, e.currentTarget), void saveFinished(!earlierOpen))}>
         <ChevronDown data-icon="inline-start" aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
         {t("today.history")}
       </Button>
       {count > 0 && (
-        <Button variant="outline" size="xs" data-testid="wm-coming-up" aria-expanded={comingOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={() => ((opening.pending = !comingOpen), setComingUpOpen(!comingOpen))}>
+        <Button variant="outline" size="xs" data-testid="wm-coming-up" aria-expanded={comingOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={(e) => (press("coming", !comingOpen, e.currentTarget), setComingUpOpen(!comingOpen))}>
           <CalendarClock data-icon="inline-start" aria-hidden />
           {t("whatMatters.comingUpPill", { count })}
         </Button>
@@ -463,8 +481,12 @@ interface Face {
 const WHEN_INK: Record<TodayTone, string> = { missed: "font-medium text-destructive-ink", today: "text-foreground", later: "text-row-preview", none: "text-row-preview" };
 const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
 
-/** A task's controls show on the row's hover, while one is focused (Tab, plan 54) and while Later's menu is open. */
-const SHOWN = "group-hover/item:opacity-100 group-has-focus-reveal/item:opacity-100 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-100";
+/**
+ * A task's controls show on the row's hover, while one is focused (Tab, plan 54) and while Later's menu is open, and only
+ * then take the pointer (Codex code review, 2: a tap on the face never lands on an unseen Done).
+ */
+const SHOWN =
+  "pointer-events-none group-hover/item:pointer-events-auto group-hover/item:opacity-100 group-has-focus-reveal/item:pointer-events-auto group-has-focus-reveal/item:opacity-100 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:pointer-events-auto group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-100";
 /** ...and the tile they replace goes then */
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 
@@ -500,7 +522,7 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
     <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className="group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected">
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
-      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-55 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className="relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-11 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-55 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]">
         {/* the tile, centred on the first line; a task's goes while its Done ring is over it */}
         <span aria-hidden data-testid="wm-tile" className={cn("flex h-[1lh] w-6 items-center justify-center transition-opacity duration-fast", task && HIDDEN)}>
           {tile}
@@ -516,7 +538,7 @@ function Item({ row, sentence, also, meta, when, tone, task, open, cursor = fals
         </span>
         {when && (
           <span className="flex h-[1lh] items-center @max-md:col-start-2 @max-md:h-auto">
-            <span data-testid="wm-when" className={cn("max-w-[12rem] truncate text-sm tabular", whenInk)}>
+            <span data-testid="wm-when" className={cn("text-sm tabular", whenInk)}>
               {when}
             </span>
           </span>

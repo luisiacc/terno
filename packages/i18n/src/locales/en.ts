@@ -3043,7 +3043,6 @@ It contains none of your mail, contacts, settings or keys.
   "today.line.missed": { one: "# missed", other: "# missed" },
   // plan 210 (iteration 4, revision 8): what it counts is what's to do (your reminders too), not Today's plans
   "today.line.today": { one: "# to do today", other: "# to do today" },
-  "today.line.waiting": { one: "# waiting", other: "# waiting" },
   // plan 324: What matters' lead, its numbers in sentences ("1 missed and 3 to do today." / "5 waiting on you, 1 overdue.")
   "today.lead.and": "{a} and {b}",
   "today.lead.waiting": { one: "# waiting on you", other: "# waiting on you" },

@@ -2992,7 +2992,6 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "whatMatters.say.reminder": "Tu recordatorio de «{subject}».",
   "today.line.missed": { one: "# se te pasó", other: "# se te pasaron" },
   "today.line.today": { one: "# por hacer hoy", other: "# por hacer hoy" },
-  "today.line.waiting": { one: "# te espera", other: "# te esperan" },
   "today.lead.and": "{a} y {b}",
   "today.lead.waiting": { one: "# te espera", other: "# te esperan" },
   "today.lead.sentence": "{text}.",

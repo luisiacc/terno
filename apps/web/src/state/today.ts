@@ -310,8 +310,9 @@ function leaveComingUp(): void {
 
 /**
  * Plan 324 (Codex's critique, 3): closing Earlier. The history's rows leave at once; the feed's place on one of them moves to
- * the last row above the history, and a conversation open from one is put away, as closing Coming up does. A history line
- * whose conversation also has a row still in the feed leaves that row as it is.
+ * the last row above the history, and a conversation open from one is put away, as closing Coming up does. One whose
+ * conversation still has a row in the feed stays open on that row (Codex code review, 1: never a cursor on another
+ * conversation's row while this one is read, which D and B would act on).
  */
 export function leaveHistory(): void {
   const { rows } = useToday.getState();
@@ -323,9 +324,14 @@ export function leaveHistory(): void {
   const left = rows.filter((r) => r.group !== "history");
   if (left.length !== rows.length) useToday.setState({ rows: left });
   if (!place || place.group !== "history") return;
+  const still = shown ? left.find((r) => r.threadId === open.threadId) : undefined;
+  if (still) {
+    useFeedRow.setState(({ moves }) => ({ opened: still.id, cursor: null, moves: moves + 1 }));
+    return;
+  }
   const above = left.filter((r) => r.threadId !== DIGEST_ROW_ID).at(-1);
   useFeedRow.setState(({ moves }) => ({ opened: shown ? null : opened, cursor: above?.id ?? null, moves: moves + 1 }));
-  if (shown && !left.some((r) => r.threadId === open.threadId)) setApp({ selectedId: null });
+  if (shown) setApp({ selectedId: null });
 }
 
 /** Plan 166: an item's sender, as the list of senders that aren't newsletters keys it. */
@@ -577,6 +583,9 @@ export function todayAnswer(list: TodayList, before: readonly ThreadSummary[]): 
     rows.splice(at, 0, { ...words, held: true });
     here.add(was.id);
   });
+  // plan 324 (Codex code review, 8): a held row put back by its old neighbour stays in its own part: the open part above
+  // Coming up, whatever arrived meanwhile, so no live row lands under the pills (a stable sort keeps each part's order)
+  rows.sort((a, b) => (comingBucket(a.group) !== null ? 1 : 0) - (comingBucket(b.group) !== null ? 1 : 0));
   // plan 204 (after the panel, revision 10): the digest is the open part's last row, under no heading of its own; plan 210
   // (iteration 4): Coming up's buckets come after it, the feed's last part before the history
   if (list.digest) {

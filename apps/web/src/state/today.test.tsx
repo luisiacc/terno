@@ -397,6 +397,20 @@ describe("plan 204: Missed, Today, a day ahead and Coming up (plan 210: by day, 
     expect(getApp().selectedId).toBe(4);
   });
 
+  it("plan 324 (Codex code review, 8): a held Coming up row put back by its old neighbour stays below a live row that arrived meanwhile", () => {
+    useToday.setState({ comingUpOpen: true });
+    const before = flattenToday(full(), []);
+    // its conversation open beside the feed: held while it leaves the answer (settled), as a new row comes for the 13th
+    useFeedRow.setState({ opened: "dated:100", cursor: null });
+    setApp({ selectedId: 10 });
+    const next = full();
+    const sections = next.sections.filter((x) => x.kind !== "comingUp").map((x) => (x.kind === "day" && x.day === day(13) ? { ...x, items: [...x.items, dated(11, "pay", "Pay the water bill", 13)] as never } : x));
+    flattenToday({ ...next, sections }, before);
+    const order = useToday.getState().rows.map((r) => r.id);
+    expect(order.indexOf("dated:110")).toBeLessThan(order.indexOf("dated:100"));
+    expect(useToday.getState().rows.find((r) => r.id === "dated:100")).toMatchObject({ held: true, group: `coming:${day(20)}` });
+  });
+
   it("plan 210 (iteration 5, revision 5): Ahead is one heading after the days, before the digest and Coming up, its rows by their own days, each its date in its column; closing Coming up on its row falls back to Ahead's last", async () => {
     const { setComingUpOpen } = await import("./today");
     const { todayWhen } = await import("~/lib/today-sentence");
@@ -474,6 +488,30 @@ describe("plan 210: the history below the open part and the automated section, a
     publishHistory([line(5, 600), line(3, 800)]);
     expect(feed().filter(([, , g]) => g === "history").map(([id]) => id)).toEqual(["dated:20", "dated:30", "dated:40", "dated:50"]);
     expect(historyThrough()).toEqual({ at: 600, src: 0, id: 50 });
+  });
+
+  it("plan 324 (Codex's critique 3, code review 1): closing Earlier on a line keeps a conversation that has a row still open on that row, with no cursor elsewhere; one with none is put away, the place on the last row above", async () => {
+    const { leaveHistory } = await import("./today");
+    const list: TodayList = {
+      now: 0,
+      counts: NO_COUNTS,
+      digest: null,
+      sections: [{ kind: "today", items: [{ id: "waiting:1", thread: thread(1), why: { kind: "waiting", wrote: true } }, { id: "waiting:5", thread: thread(5), why: { kind: "waiting", wrote: true } }] }],
+      history: { items: [line(4, 700, 1), line(3, 800)], next: null },
+    };
+    flattenToday(list, []);
+    useFeedRow.setState({ opened: "dated:40", cursor: null });
+    setApp({ selectedId: 1 });
+    leaveHistory();
+    expect(feed().map(([id]) => id)).toEqual(["waiting:1", "waiting:5"]);
+    expect(useFeedRow.getState()).toMatchObject({ opened: "waiting:1", cursor: null });
+    expect(getApp().selectedId).toBe(1);
+    flattenToday(list, []);
+    useFeedRow.setState({ opened: "dated:30", cursor: null });
+    setApp({ selectedId: 3 });
+    leaveHistory();
+    expect(useFeedRow.getState()).toMatchObject({ opened: null, cursor: "waiting:5" });
+    expect(getApp().selectedId).toBeNull();
   });
 
   it("Codex code review: an answer's rows change nothing until the list publishes them with its conversations", () => {

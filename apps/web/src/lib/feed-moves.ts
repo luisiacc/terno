@@ -12,10 +12,9 @@ import { useToday } from "~/state/today";
 
 type TodayState = ReturnType<typeof useToday.getState>;
 type Row = TodayState["rows"][number];
-/** A drawn slot's key, and what it is whatever its key (a heading is its group's, keyed by the row it stands above). */
+/** A drawn slot's key (plan 324: a row's, the pills', the clear sky's: each stable for its life). */
 export interface DrawnKey {
   key: string;
-  same?: string;
 }
 
 const moving = { came: new Set<string>(), went: new Set<string>(), moved: new Set<string>() };
@@ -58,14 +57,6 @@ export function installFeedMoves(keysOf: (s: TodayState) => readonly DrawnKey[])
     const after = new Set(now.map((d) => d.key));
     const came = now.filter((d) => !before.has(d.key));
     const went = was.filter((d) => !after.has(d.key));
-    // a heading keyed anew by its group's first row is still its group's heading: neither leaves nor arrives (Codex code
-    // review #7: Done on Today's first item faded one heading out under another fading in)
-    for (const d of went.slice()) {
-      const again = d.same === undefined ? -1 : came.findIndex((c) => c.same === d.same);
-      if (again < 0) continue;
-      came.splice(again, 1);
-      went.splice(went.indexOf(d), 1);
-    }
     // a row that changed part (Earlier back to Today) is the same row, by the same key; one only pushed along isn't moved
     // (Codex code review #4: an unrelated row arriving above it isn't an Undo's)
     const parts = new Map(p.rows.map((r) => [r.id, partOf(r)]));

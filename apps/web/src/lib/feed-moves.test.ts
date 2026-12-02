@@ -85,14 +85,15 @@ it("Codex code review #4: an Undo's row only pushed along by another arriving is
   expect(feed().hasAttribute("data-reflow")).toBe(false);
 });
 
-it("Codex code review #7: a heading keyed anew by its group's next row neither leaves nor arrives", () => {
+it("plan 324: with the feed's own projection, the pills' slot neither leaves nor arrives as rows go around it", async () => {
+  const { drawn: project } = await import("~/components/what-matters/feed");
   useToday.setState({ rows: [row("a", 1), row("b", 2)] });
   document.body.innerHTML = `<div data-feed-rows></div>`;
-  stop = installFeedMoves((s) => [{ key: `h-today-${s.rows[0]!.id}`, same: "h-today" }, ...s.rows.map((r) => ({ key: r.id }))]);
+  stop = installFeedMoves((s) => project(s.rows, false).map((d) => ({ key: d.key })));
   movingFeed(() => useToday.setState({ rows: [row("b", 2)] }));
   expect(slotGoes("a")).toBe(true);
-  expect(slotGoes("h-today-a")).toBe(false);
-  expect(slotComes("h-today-b")).toBe(false);
+  expect(slotGoes("pills")).toBe(false);
+  expect(slotComes("pills")).toBe(false);
 });
 
 it("Codex code review #5: Coming up's motion is for its own rows, and doesn't take an Undo's place", () => {
