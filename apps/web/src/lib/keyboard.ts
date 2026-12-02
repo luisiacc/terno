@@ -44,10 +44,12 @@ import { stopSummary, useSummaries } from "~/lib/summaries";
 import { openFind, stepMatches } from "~/lib/reader-find";
 
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
-// (plan 331: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack)
-const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open"]);
+// (plan 331: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack; Help → Command Palette shows
+// ⌘K as its accelerator, so the menu may echo the key, in either order: the second within ECHO_MS is dropped)
+const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "palette.open"]);
 const ECHO_MS = 300;
 const lastKey = new Map<Command, number>();
+const lastMenu = new Map<Command, number>();
 
 /** a next page asked for by j at the end of the loaded rows (one at a time) */
 let stepping = false;
@@ -365,8 +367,7 @@ const DECIDES: Partial<Record<Command, () => boolean>> = {
 
 /** Plan 317: keys the desktop's menu holds (Edit → Find): its accelerators fire wherever focus is, so the renderer leaves them. */
 const MENU_OWNED = new Set<Command>(["reader.find", "reader.findNext", "reader.findPrevious"]);
-/** Plan 331: and Help → Command Palette's ⌘K (on the web, the renderer's own) */
-const menuOwns = (command: Command): boolean => (MENU_OWNED.has(command) && window.ternoDesktop?.menuOwnsFind === true) || (command === "palette.open" && window.ternoDesktop?.menuOwnsPalette === true);
+const menuOwns = (command: Command): boolean => MENU_OWNED.has(command) && window.ternoDesktop?.menuOwnsFind === true;
 
 const hasTargets = () => keyThread() !== null || getApp().checked.size > 0;
 
@@ -441,6 +442,8 @@ export function installKeyboard(): () => void {
     e.preventDefault();
     if (TOGGLES.has(result.command)) {
       if (e.repeat) return;
+      // the menu's echo came first (plan 331): the key is the same press
+      if (performance.now() - (lastMenu.get(result.command) ?? -Infinity) < ECHO_MS) return;
       lastKey.set(result.command, performance.now());
     }
     performance.mark(`key:${result.command}`);
@@ -459,6 +462,7 @@ export function installKeyboard(): () => void {
     // Help → Keyboard Shortcuts: as `?`, only over nothing (Settings may hold an edit it would close; Codex code review #1)
     if (command === "help.shortcuts") return void (getApp().dialog === null && setApp({ dialog: "shortcuts" }));
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
+    if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)
     keyUsed(command);
     // (Edit → Find's: the same check as their keys)

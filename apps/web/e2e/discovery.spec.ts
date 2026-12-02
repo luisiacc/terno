@@ -58,7 +58,7 @@ test.describe("the quiet places (plan 331)", () => {
       await focusList(page);
       await page.keyboard.press("ControlOrMeta+Shift+k");
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(page.getByTestId("snack-message")).toHaveText("Ask needs an AI to answer. Choose one in Settings → AI.");
+      await expect(page.getByTestId("snack-message")).toHaveText("Ask needs an AI. Choose one in Settings → AI.");
       await shots(page, "ask-unavailable-snack");
       // pressed again: the same snack, not two
       await page.keyboard.press("ControlOrMeta+Shift+k");
@@ -133,6 +133,7 @@ test.describe("the quiet places (plan 331)", () => {
       await expect(sheet.getByTestId("shortcut-suggestion.accept")).toContainText("Accept a category suggestion");
       await expect(sheet.getByTestId("shortcut-suggestion.reject")).toContainText("Turn down a category suggestion");
       await expect(sheet.getByTestId("shortcut-keys-shortcuts.sendLater")).toContainText("Send later");
+      await sheet.getByTestId("shortcut-suggestion.accept").scrollIntoViewIfNeeded();
       await shots(page, "shortcuts-sheet", sheet);
       await page.keyboard.press("Escape");
     });
@@ -191,6 +192,8 @@ test.describe("hints at their moments (plan 331)", () => {
       await page.evaluate(() => localStorage.clear());
       await fresh(page);
       await page.getByTestId("open-settings").click();
+      await page.getByTestId("tips-row").scrollIntoViewIfNeeded();
+      await shots(page, "settings-tips", page.getByRole("dialog"));
       await page.getByTestId("tips-switch").click();
       await expect(page.getByTestId("tips-switch")).toHaveAttribute("aria-checked", "false");
       await page.keyboard.press("Escape");
@@ -255,7 +258,7 @@ test.describe("hints at their moments (plan 331)", () => {
       await out();
       await expect(note).toBeVisible();
       await expect(note.getByRole("heading")).toHaveText("Help the AI with Lecturas");
-      await expect(note).toContainText("choose Tell AI what goes here…");
+      await expect(note).toContainText("choose Tell AI what goes here… and say in one line what belongs there");
       await shots(page, "tip-ai-note");
       // a right-click on its row closes it and opens the real menu, with the item it named
       await page.getByTestId(`nav-category-${lecturas}`).click({ button: "right" });

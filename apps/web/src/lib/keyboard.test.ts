@@ -313,26 +313,41 @@ describe("⌘G with the find bar open (plan 317, Codex code review)", () => {
 });
 
 describe("Help's commands (plan 331)", () => {
-  it("leaves ⌘K to the desktop menu, whose command toggles the palette; Keyboard Shortcuts and Show Tips Again act", async () => {
+  it("takes ⌘K itself and drops the menu's echo of it, in either order; Keyboard Shortcuts and Show Tips Again act", async () => {
     const { useTips } = await import("~/lib/tips");
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     const doc = document as unknown as { addEventListener: unknown; removeEventListener: unknown };
     let onKey!: (e: unknown) => void;
     doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
     doc.removeEventListener = () => {};
     let command!: (c: string) => void;
     const w = window as unknown as { ternoDesktop?: unknown };
-    w.ternoDesktop = { menuOwnsPalette: true, onCommand: (f: (c: string) => void) => ((command = f), () => {}) };
+    w.ternoDesktop = { menuOwnsFind: true, onCommand: (f: (c: string) => void) => ((command = f), () => {}) };
     const uninstall = installKeyboard();
     setApp({ compose: null, dialog: null, menuOpen: false });
-    const e = { key: "k", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
-    onKey(e);
-    // the key goes on to the menu's accelerator
-    expect(e.defaultPrevented).toBe(false);
-    expect(getApp().dialog).toBeNull();
-    command("palette.open");
+    const press = () => {
+      const e = { key: "k", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      onKey(e);
+      return e.defaultPrevented;
+    };
+    // the key, then the menu's echo of the same press: one toggle
+    expect(press()).toBe(true);
     expect(getApp().dialog).toBe("palette");
     command("palette.open");
+    expect(getApp().dialog).toBe("palette");
+    // the echo first, then the key: still one
+    now += 1000;
+    command("palette.open");
     expect(getApp().dialog).toBeNull();
+    expect(press()).toBe(true);
+    expect(getApp().dialog).toBeNull();
+    // a click on the item, later, is its own
+    now += 1000;
+    command("palette.open");
+    expect(getApp().dialog).toBe("palette");
+    setApp({ dialog: null });
+    clock.mockRestore();
     command("help.shortcuts");
     expect(getApp().dialog).toBe("shortcuts");
     // over Settings (which may hold an edit) it does nothing, as `?` there does (Codex code review #1)

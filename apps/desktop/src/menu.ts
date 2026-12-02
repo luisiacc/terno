@@ -156,9 +156,9 @@ export function windowMenu(): MenuItemConstructorOptions {
 
 /**
  * Help: Send Feedback… (plan 332); then plan 331, where Terno's own help is (macOS's search field here finds them by
- * name): the palette, whose ⌘K the menu holds on the desktop (as Edit → Find's, plan 317: the renderer leaves the key
- * to it), the shortcuts, and the tips seen so far brought back; then diagnostics for a problem report. Off macOS it also holds
- * what the app menu would: Check for Updates… first, About last.
+ * name): the palette, its ⌘K shown (the renderer still takes the key, and drops the menu's echo of it, as Back and
+ * Forward's), the shortcuts, and the tips seen so far brought back; then diagnostics for a problem report. Off macOS it
+ * also holds what the app menu would: Check for Updates… first, About last.
  */
 export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void; send: (command: HelpCommand) => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
   const help: MenuItemConstructorOptions[] = [

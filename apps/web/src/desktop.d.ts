@@ -96,8 +96,6 @@ export interface DesktopBridge {
   onCommand?(listener: (command: "thread.print" | "thread.exportPdf" | "list.toggleUnread" | "updates.check" | "nav.back" | "nav.forward" | "reader.find" | "reader.findNext" | "reader.findPrevious" | "palette.open" | "help.shortcuts" | "tips.reset") => void): () => void;
   /** plan 317: Edit → Find holds ⌘F, ⌘G and ⇧⌘G (older shells don't: the renderer takes the keys itself) */
   menuOwnsFind?: boolean;
-  /** plan 331: Help → Command Palette holds ⌘K */
-  menuOwnsPalette?: boolean;
   /** plan 41: a notification's click opens its conversation (null: the Inbox); plan 201: a link opens its message */
   onOpen?(listener: (target: OpenTarget) => void): () => void;
   /** plan 328: System Settings at Privacy & Security → Contacts (false: an untrusted caller or not a Mac); older shells don't have it */

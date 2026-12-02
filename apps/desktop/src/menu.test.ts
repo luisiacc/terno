@@ -119,7 +119,7 @@ describe("main: the menu bar", () => {
     const help = sub(menuTemplate({ ...actions, send: (c) => void sent.push(c) })[5]!).slice(2);
     expect(help.slice(0, 4).map((i) => i.id ?? i.type)).toEqual(["command-palette", "keyboard-shortcuts", "show-tips-again", "separator"]);
     expect(help.slice(0, 3).map((i) => i.label)).toEqual(["Command Palette", "Keyboard Shortcuts", "Show Tips Again"]);
-    // the menu holds ⌘K (the renderer leaves it, menuOwnsPalette); `?` stays the renderer's: no accelerator
+    // ⌘K shown (the renderer takes the key and drops the menu's echo); `?` stays the renderer's: no accelerator
     expect(help[0]!.accelerator).toBe("CmdOrCtrl+K");
     expect(help[1]!.accelerator).toBeUndefined();
     for (const i of help.slice(0, 3)) (i.click as () => void)();

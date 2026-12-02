@@ -1,6 +1,6 @@
 # Plan 331: finding what you can't see
 
-- **Status:** in progress.
+- **Status:** built (branch `t3/feature-discovery`).
 - **Request (verbatim):** "what features do we have, specially with ai, that people might not be able to discover on their own without us guiding them and giving tips on how to use them, in a way that doesn't get in their way. i'm thinkin cmd+k they might not know exists, either the 'ask ai' with cmd+shift+K. and also, how do we let them know of these features in a simple way, not in the middle of their way or interrupting them. lets see what we can do here and investigate apps that have done these succesfully and users likedit"
 - **Then:** "ok lets do those, i want to see pictures of all the places we changed and added them when you're done" (the four-part proposal below: quiet places, hints after the slow way, tips at the moment, rules for tips).
 
@@ -32,7 +32,7 @@ It's a row, not a banner: same height, same muted text as the operators. One new
 
 **1.3 ⌘⇧K always answers.** Today it does nothing when Ask can't run. Pressed with AI allowed (`aiAllowed`) but Ask not ready, a snack says why: "Ask needs an AI to answer. Choose one in Settings → AI." with **Open Settings** (Settings → AI); with Ask turned off in Settings: "Ask is turned off." with the same action. A reply to a key the person pressed, not an offer on screen, so plan 147 holds. On a local build with Dev mode's AI off it stays silent (it's a developer's switch).
 
-**1.4 The desktop Help menu.** Before the diagnostics: **Command Palette** (⌘K shown: an accelerator, with the renderer's key and the menu's echo deduplicated as Back/Forward are: `TOGGLES` in `keyboard.ts`), **Keyboard Shortcuts** (opens the dialog; no accelerator: `?` belongs to the renderer and is a character key Settings can turn off), a separator, **Show Tips Again**. macOS's Help search then finds them by name. Three menu commands join `MENU_COMMANDS` (the preload's allowlist): `palette.open`, `help.shortcuts`, `tips.reset`.
+**1.4 The desktop Help menu.** Before the diagnostics: **Command Palette** (⌘K shown: an accelerator, with the renderer's key and the menu's echo deduplicated as Back/Forward are: `TOGGLES` in `keyboard.ts`, in either order; see the packaged smoke below), **Keyboard Shortcuts** (opens the dialog; no accelerator: `?` belongs to the renderer and is a character key Settings can turn off), a separator, **Show Tips Again**. macOS's Help search then finds them by name. Three menu commands join `MENU_COMMANDS` (the preload's allowlist): `palette.open`, `help.shortcuts`, `tips.reset`.
 
 **1.5 The shortcuts dialog lists what it missed.** y / n ("Accept or reject a suggestion") move from `UNLISTED` into Actions as one row showing both keys. ⌘⇧Enter ("Send later") is listed in Compose from a small `COMPOSE_KEYS` list (keys, not commands, like `FORMATTING`), so the send button's own handling stays where it is.
 
@@ -94,4 +94,39 @@ The hint is the tooltip's surface (`bg-popover`, `shadow-menu`, `text-xs`, `<Sho
 9. *The AI-note tip only where the note does something:* `categoryNoteOffered` and AI categorizing turned on (`settings.aiCategorize`), the same test the note's dialog uses to say it's off. The tip names the item with the menu's own string. Retired by a successful save of a non-empty note.
 10. *Sends counted once each:* the moment is counted inside the one send operation (not per caller of the shared promise), once per draft key, when it resolves as sent or scheduled. Undo of a send doesn't uncount it (it was still written).
 11. *Snippets checked quietly:* a quiet `hasSnippets()` (no error snack; a failure means "don't know", so no tip), checked again for the same empty draft when it answers. The line stays for that draft until its × or the draft closes, so typing never moves the footer.
-12. *Negation and the listbox:* `-word` prefixes only a single plain word (no `-`, `:`, `"` or `,` of its own); anything else keeps the query and adds ` -` after it. The roving tab stop counts the rows actually rendered (the Ask row included) and clamps when one goes.
+12. *Negation and the listbox:* the minus row never puts a minus before the words typed (that would turn the search around, and losing the words loses work): it types ` -` after them, ready for the word to leave out, or `-` alone. The roving tab stop counts the rows actually rendered (the Ask row included) and clamps when one goes.
+
+### Code review (15 findings)
+
+1. *Help → Keyboard Shortcuts over Settings closed it (and an edit in it).* It opens only over nothing, as `?` does (`keyboard.test.ts`).
+2. *The AI-note tip could show after AI categorizing was turned off while it waited.* It ends when the AI stops reading notes (`ended`).
+3. *Search's Ask row with every account's AI off.* It shows only while some account lets the AI read it.
+4. *Enter on the Ask row lost the keys' way back* (the row is gone once Ask opens). The search field is where they return (e2e).
+5. *A moment's tip could open over a field being written in* (and take its Escape). It's dropped when the keys are in a field or a draft.
+6. *Tips turned off in one window go unheard in another.* Declined here: no setting reaches other open windows today (there's no settings event); that's its own change, for every setting.
+7. *Another window's hint history.* The key hints read their counts again on a `storage` event, never writing a stale copy over them (unit).
+8. *The snippets line could carry over to another draft in the same composer.* It's keyed by the draft.
+9. *The snippets check could pass on a draft typed in but not saved yet.* It reads the editor's live text.
+10. *A snippets line that's up ignored ⌘;, a reset and Tips off.* An inline tip goes on its retire, on Show Tips Again and on Tips off, for good (e2e).
+11. *A move counted from rows on screen that another window changed.* A move counts what it left only when the server moved something (unit).
+12. *Words longer than an Ask question.* They aren't offered to Ask (e2e).
+13. *The minus row types ` -` after a word.* Declined: kept on purpose (revision 12).
+14. *The snippets line was silent to a screen reader.* A polite live region reads it once as it opens (e2e).
+15. *The test that opening Ask asks nothing counted saved conversations.* It now watches the page's requests: no `ai.ask` (e2e).
+
+No regression test for 2, 5, 8 and 9: each needs a race between two things the user does (a setting changed while a tip waits, a draft switched in place, a keystroke before an answer), which no fixture stages reliably; their code is the guard (`ended`, `writing()`, the key, the live read).
+
+### Polish after looking at the screenshots
+
+- The drag tip's picture: the lifted conversation covered the Drag chip; it sits under the row now.
+- The AI-note tip's body ended "here…." (the item's ellipsis and a period): reworded around the item.
+- ⌘⇧K's snack wrapped "→ AI." onto a second line: shorter ("Ask needs an AI. Choose one in Settings → AI.").
+
+### Tests run
+
+- Unit: `tips`, `shortcut-nudge`, `category-tips`, `keyboard`, `search-help`, `shortcut-sections`, `menu` (desktop), the i18n and source scans, `architecture`, settings; pass. `apps/web/src/lib/categorize.test.ts` has 4 failures that main has too (checked on a clean worktree at a4b5dc6be).
+- e2e (`e2e` project): `discovery`, `search`, `ask`, `category-inbox-tip`, `followups`, `snippets`, `settings`, `settings-toggles`, `i18n`, `visual`, `controls`, `brand`, `composer-send`, `selection`, `dnd`; pass. `palette.spec`'s two failures happen on main too. `designs`, `design-axe` and `visual` in every style: pass, but `design-axe`'s "Today, the digest, an AI rule and Writing style", which times out on main too.
+
+### The packaged smoke (`apps/desktop/e2e/help.smoke.ts`)
+
+Revision 4 had the menu own ⌘K on the desktop (as Edit → Find does, plan 317), the renderer leaving the key to it. The packaged app showed that the key then never opened the palette (a key the renderer leaves alone didn't reach the menu's accelerator in the test's window, and plan 317 never had this smoke either). ⌘K is too central to rest on that path: the renderer takes the key again, the menu still shows ⌘K, and the second of the two within `ECHO_MS` is dropped whichever comes first (`lastKey` and now `lastMenu`; `keyboard.test.ts`). The smoke, in the background: Help's three items in order with ⌘K on the first; ⌘K opens and closes the palette from the list and from a draft's text; each item reaches the window. `unread.smoke.ts` (the other menu toggle) passes too. Not done: a picture of the native menu (it would take the screen's focus).
