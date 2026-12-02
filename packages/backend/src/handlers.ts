@@ -568,10 +568,12 @@ export function createHandlers(b: Backend): Handlers {
 
     // plan 158: the matching sentence of the rows on screen, after the search answered (it never waits for this). The
     // store's own bounded read for Ask, in both engines: never Spam or Trash, whose rows keep their own line
-    "threads.excerpts": async ({ query, threadIds }, ctx) => {
-      b.excerptAborts.get(ctx.clientId)?.abort();
+    "threads.excerpts": async ({ query, threadIds, lane }, ctx) => {
+      // plan 331: the list's and the palette's asks are each latest-wins, apart
+      const key = lane ? `${ctx.clientId}\u0000${lane}` : ctx.clientId;
+      b.excerptAborts.get(key)?.abort();
       const abort = new AbortController();
-      b.excerptAborts.set(ctx.clientId, abort);
+      b.excerptAborts.set(key, abort);
       try {
         const parsed = parseSearch(query, b.now());
         const needles = rowMatchOf(parsed)?.body ?? [];
@@ -588,7 +590,7 @@ export function createHandlers(b: Backend): Handlers {
         }
         return { excerpts: [...excerpts].map(([threadId, text]) => ({ threadId, text })) };
       } finally {
-        if (b.excerptAborts.get(ctx.clientId) === abort) b.excerptAborts.delete(ctx.clientId);
+        if (b.excerptAborts.get(key) === abort) b.excerptAborts.delete(key);
       }
     },
 

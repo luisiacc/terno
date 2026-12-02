@@ -6,7 +6,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { sqlDb } from "../../backend-dev/src/server";
+import { sqlDb, type DevServer } from "../../backend-dev/src/server";
 import { expect, focusList, openRow, rows, selectedRow, test, fresh, scenario } from "./fixtures";
 
 const input = (page: Page) => page.getByTestId("palette-input");
@@ -20,15 +20,20 @@ async function palette(page: Page, query?: string) {
   if (query !== undefined) await input(page).fill(query);
 }
 
+/** A conversation from Zzisabel, its subject and its body each with words nothing else has (plan 331: one only in its body) */
+async function ingestConcert(server: DevServer) {
+  const accountId = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts ORDER BY id LIMIT 1")!.id;
+  await server.backend.store.sync.ingest([{
+    accountId, providerMsgId: "pal-1", providerThreadId: "pal", rfcMessageId: "<pal-1@e2e.test>", inReplyTo: null, references: [],
+    from: { name: "Zzisabel Quintana", email: "zzisabel@else.example" }, to: [{ name: "Luis", email: "luis@else.example" }], cc: [], bcc: [],
+    subject: "Sobre el concierto", date: 1, snippet: "", bodyText: "Hola. Las entradas ya están zzlistas para recoger en taquilla.", bodyHtml: null, bodyState: "full", listId: null,
+    isRead: true, isStarred: false, inInbox: false, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+  }], { applyFilters: false, now: 1, classifier: null });
+}
+
 test.describe("palette", () => {
   test("it finds actions by the app's own words, hugs what it holds, and a name or subject offers mail (plan 158)", async ({ app: page, server }) => {
-    const accountId = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts ORDER BY id LIMIT 1")!.id;
-    await server.backend.store.sync.ingest([{
-      accountId, providerMsgId: "pal-1", providerThreadId: "pal", rfcMessageId: "<pal-1@e2e.test>", inReplyTo: null, references: [],
-      from: { name: "Zzisabel Quintana", email: "zzisabel@else.example" }, to: [{ name: "Luis", email: "luis@else.example" }], cc: [], bcc: [],
-      subject: "Sobre el concierto", date: 1, snippet: "", bodyText: "Hola.", bodyHtml: null, bodyState: "full", listId: null,
-      isRead: true, isStarred: false, inInbox: false, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
-    }], { applyFilters: false, now: 1, classifier: null });
+    await ingestConcert(server);
     await openRow(page, 0);
     await focusList(page);
     await scenario("compose finds New message, said why; new finds it by name, with nothing after it; the rest of the main words", async () => {
@@ -67,6 +72,16 @@ test.describe("palette", () => {
       const found = page.getByTestId("palette-mail");
       await expect(found).toHaveCount(1);
       await expect(found).toContainText("Sobre el concierto");
+      // plan 331: the sender says why it's here, marked; no body line
+      await expect(found.getByTestId("palette-match")).toHaveText(["Zzisabel"]);
+      await expect(found.getByTestId("palette-mail-body")).toHaveCount(0);
+      // a word only its body holds: the sentence it's in follows the subject, the word marked
+      await input(page).fill("zzlistas");
+      // (cut so the word stands near its start: the line shares the row)
+      await expect(found.getByTestId("palette-mail-body")).toHaveText(/^…\S.* zzlistas para recoger en taquilla\.$/);
+      await expect(found.getByTestId("palette-match")).toHaveText(["zzlistas"]);
+      await input(page).fill("zzisabel");
+      await expect(found.getByTestId("palette-mail-body")).toHaveCount(0);
       // a row still on screen under what's typed next opens among its own results, and leaves no selection to act on instead
       await page.evaluate(() => {
         const field = document.querySelector<HTMLInputElement>("[data-testid=palette-input]")!;
@@ -415,7 +430,8 @@ test.describe("palette", () => {
     });
   });
 
-  test("a page and the draft group are axe-clean, in light and dark", async ({ app: page }) => {
+  test("a page, the draft group and found mail's marks are axe-clean, in light and dark", async ({ app: page, server }) => {
+    await ingestConcert(server);
     for (const mode of ["light", "dark"] as const) {
       await scenario(mode, async () => {
         await fresh(page);
@@ -433,6 +449,15 @@ test.describe("palette", () => {
         await page.getByTestId("compose-to").focus();
         await palette(page);
         await expect(group(page, "draft")).toBeVisible();
+        expect((await wcag().analyze()).violations.map((v) => v.id)).toEqual([]);
+        // plan 331: found mail's marks, on the panel and on the chosen row
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await focusList(page);
+        await palette(page, "zzlistas");
+        await expect(page.getByTestId("palette-mail-body")).toBeVisible();
+        await page.keyboard.press("ArrowDown");
+        await expect(selected(page)).toHaveAttribute("data-testid", "palette-mail");
         expect((await wcag().analyze()).violations.map((v) => v.id)).toEqual([]);
       });
     }

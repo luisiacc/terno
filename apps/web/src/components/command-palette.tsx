@@ -1,4 +1,4 @@
-import { DIGEST_ROW_ID, shortcutsFor, type Command as KeyCommand, type ThreadSummary } from "@terno/core";
+import { DIGEST_ROW_ID, matchFocus, rowMatchOf, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
@@ -30,6 +30,7 @@ import { useCanDraft } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
 import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib/updates";
 import { englishWords as english } from "~/lib/palette-words";
+import { bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
 import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { openRemind, presetLabel, presetWhen, setReminder, clearReminder, useReminders } from "~/lib/reminders";
@@ -60,6 +61,7 @@ import { createCategory } from "./category-picker";
 import { snack } from "~/lib/snack";
 import { settingsTabs } from "./settings/tabs";
 import AskPages from "./ask-page";
+import { Marked } from "./match-mark";
 
 const NONE: readonly never[] = [];
 const NO_SPACES: Space[] = [];
@@ -131,8 +133,11 @@ const MAIL_ROWS = 5;
  */
 const NO_IDS: ReadonlySet<number> = new Set();
 
-function useFoundMail(query: string, on: boolean, accountId: number | null, filter: ReturnType<typeof activeFilter>): { query: string; rows: readonly ThreadSummary[] } | null {
-  const [found, setFound] = useState<{ query: string; space: string; rows: readonly ThreadSummary[] } | null>(null);
+type FoundMail = { query: string; match: RowMatch | null; rows: readonly ThreadSummary[]; excerpts: ReadonlyMap<number, string> };
+const NO_EXCERPTS: ReadonlyMap<number, string> = new Map();
+
+function useFoundMail(query: string, on: boolean, accountId: number | null, filter: ReturnType<typeof activeFilter>): FoundMail | null {
+  const [found, setFound] = useState<(FoundMail & { space: string }) | null>(null);
   // plan 326: in a space, its mail only (another space is another answer: what was found goes)
   const space = useApp(spaceKey);
   const asks = on && query.length >= 2;
@@ -145,7 +150,20 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
     const timer = setTimeout(() => {
       const accounts = accountId === null ? windowAccounts(getApp()) : undefined;
       void client.call("threads.search", { query, limit: MAIL_ROWS * 2, accountId: accountId ?? undefined, ...(accounts && { accounts: [...accounts] }), filter }).then(
-        (page) => alive && setFound({ query, space, rows: page.items.filter((r) => !r.inSpam && !r.inTrash).slice(0, MAIL_ROWS) }),
+        (page) => {
+          if (!alive) return;
+          const rows = page.items.filter((r) => !r.inSpam && !r.inTrash).slice(0, MAIL_ROWS);
+          const match = rowMatchOf(query);
+          setFound({ query, space, match, rows, excerpts: NO_EXCERPTS });
+          // plan 331: the rows show at once; the sentence a row's body matched in follows, for the rows that can't say why
+          const threadIds = excerptsWanted(match, rows);
+          if (threadIds.length)
+            void client.call("threads.excerpts", { query, threadIds, lane: "palette" }).then(
+              ({ excerpts }) => alive && excerpts.length > 0 && setFound((f) => (f?.rows === rows ? { ...f, excerpts: new Map(excerpts.map((e) => [e.threadId, e.text])) } : f)),
+              // nothing lost: the row keeps its snippet's words, or none
+              () => {},
+            );
+        },
         () => alive && setFound(null),
       );
     }, MAIL_MS);
@@ -155,6 +173,32 @@ function useFoundMail(query: string, on: boolean, accountId: number | null, filt
     };
   }, [query, asks, accountId, filter, space]);
   return found?.space === space ? found : null;
+}
+
+/** The list's mark, its wash a step lighter on the panel (25% fails AA on a dark one) and lighter still on the chosen row (contrast.ts) */
+const PALETTE_MARK = "bg-star/20 group-data-selected/command-item:bg-star/14";
+
+/** How far into the body line its first match may stand: it shares the row with the sender and the subject. */
+const BODY_LEAD = 20;
+
+/**
+ * Plan 331: a found conversation, marked where it matched: its sender, its subject, and when neither says why, the body's
+ * words that do (muted, as the subject, the match in the list's mark).
+ */
+function FoundMailWords({ row, match, excerpt }: { row: ThreadSummary; match: RowMatch | null; excerpt: string | undefined }) {
+  const body = bodyLine(match, row, excerpt);
+  return (
+    <>
+      {/* with a body line, the sender gives up room to it (the line's own floor keeps its mark in view) */}
+      <span className={cn("shrink-0 truncate", body ? "max-w-[30%]" : "max-w-[40%]")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
+      <span className="min-w-0 truncate font-normal text-muted-foreground">{row.subject ? <Marked text={row.subject} needles={match?.subject} testId="palette-match" className={PALETTE_MARK} /> : t("common.noSubject")}</span>
+      {body && match && (
+        <span data-testid="palette-mail-body" className="min-w-[35%] flex-1 truncate font-normal text-muted-foreground">
+          <Marked text={matchFocus(body, match.body, BODY_LEAD)} needles={match.body} testId="palette-match" className={PALETTE_MARK} />
+        </span>
+      )}
+    </>
+  );
 }
 
 /** The conversation the actions under it change: its subject in the ink, who it's from muted (one line, the subject first to go) */
@@ -697,8 +741,7 @@ export function CommandPalette() {
           {mail.rows.map((r) => (
             <CommandItem key={r.id} forceMount value={`mail\u0000${r.id}`} data-testid="palette-mail" data-thread-id={r.id} onSelect={() => openFound(r.id, mail.query)}>
               <Mail />
-              <span className="max-w-[40%] shrink-0 truncate">{r.fromName || r.fromEmail}</span>
-              <span className="min-w-0 truncate font-normal text-muted-foreground">{r.subject || t("common.noSubject")}</span>
+              <FoundMailWords row={r} match={mail.match} excerpt={mail.excerpts.get(r.id)} />
               {/* plan 158: what tells two alike apart, as their rows in the list do: a draft, and the account */}
               {drafted.has(r.id) && <span data-testid="palette-mail-draft" className="shrink-0 text-xs font-medium text-draft-foreground">{t("list.draft")}</span>}
               {/* the account bounded, so a long one never takes the subject's room */}

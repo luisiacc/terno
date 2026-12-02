@@ -334,7 +334,7 @@ export class BackendCore {
   readonly searchAborts = new Map<string, AbortController>();
   /** plan 299: agents' searches, side by side, a few at once per session */
   readonly agentSearches = new AgentSearches();
-  /** the excerpts being read for each client: its next ask replaces them (plan 158) */
+  /** the excerpts being read for each client (and lane, plan 331): its next ask replaces them (plan 158) */
   readonly excerptAborts = new Map<string, AbortController>();
   readonly abort = new AbortController();
   readonly platform: Platform;

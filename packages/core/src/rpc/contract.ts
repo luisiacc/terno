@@ -874,8 +874,11 @@ export const contract = {
       limit: z.number().int().min(1).max(500).default(100),
     }),
   ),
-  /** plan 158: for results whose row doesn't show why they matched, the sentence that does; a few at a time, the rows on screen */
-  "threads.excerpts": m<{ excerpts: { threadId: number; text: string }[] }>()(z.object({ query: z.string().max(2000), threadIds: z.array(id).max(10) })),
+  /**
+   * plan 158: for results whose row doesn't show why they matched, the sentence that does; a few at a time, the rows on
+   * screen. Plan 331: the palette's found mail asks on a lane of its own, so it never cuts the list's ask short.
+   */
+  "threads.excerpts": m<{ excerpts: { threadId: number; text: string }[] }>()(z.object({ query: z.string().max(2000), threadIds: z.array(id).max(10), lane: z.literal("palette").optional() })),
   "threads.get": m<ThreadDetail>()(z.object({ threadId: id, bodyFormat: z.literal("parts").optional() })),
   /** Plan 201: the message a link names (its canonical Message-ID), in the conversation it's in now; null: not here. */
   "links.resolve": m<{ threadId: number; messageId: number } | null>()(z.object({ id: z.string().min(1).max(MESSAGE_ID_MAX) })),
