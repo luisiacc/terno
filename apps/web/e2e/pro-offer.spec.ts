@@ -13,7 +13,9 @@ test.describe("Pro's offer", () => {
     // plan 324: the messages share one cell, the ones not shown invisible
     // the sample mailbox has 100 unread in its Inbox: the user's own count leads (from 20 unread)
     await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "unread");
-    await expect(box.getByText("100 unread emails.")).toBeVisible();
+    await expect(box.getByText("100 unread.")).toBeVisible();
+    // the others are there, invisible, holding the card's height (Codex: toBeHidden alone passes with none)
+    await expect(box.getByText("Only see what matters.")).toHaveCount(1);
     await expect(box.getByText("Only see what matters.")).toBeHidden();
     const [boxBottom, rulesTop] = await Promise.all([box.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-filters").boundingBox().then((b) => b!.y)]);
     expect(rulesTop).toBeGreaterThanOrEqual(boxBottom);

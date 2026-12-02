@@ -397,28 +397,37 @@ describe("ProOfferCard's rotation (plan 324)", () => {
 
   it("with enough unread mail it leads with the user's own count, live, and gives way quietly when the pile is gone", async () => {
     await show({ counts: { inboxUnread: 47, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} } });
-    expect(shown()!.textContent).toBe("47 unread emails.Pro shows you the few that need you, and when.");
+    expect(shown()!.textContent).toBe("47 unread.Pro shows you the few that need you, and when.");
     await unread(1204);
-    expect(shown()!.textContent).toContain("1,204 unread emails.");
-    // read down to a handful while it's seen: the next message, without motion, with its own hour
+    expect(shown()!.textContent).toContain("1,204 unread.");
+    // 59 minutes on it, then read down to a handful while it's seen: the next message, without motion, with its own
+    // hour (Codex: not the 59 minutes the count had)
+    await advance(59 * MIN);
     await unread(5);
     expect(shown()!.textContent).toContain("Only see what matters.");
     expect(animated()).toBe(false);
-    await advance(MIN);
     expect(stored()).toEqual({ id: "whatMatters", seen: 0 });
+    await advance(ROTATE_AFTER_MS - 1);
+    expect(shown()!.textContent).toContain("Only see what matters.");
+    await advance(1);
+    expect(shown()!.textContent).toContain("Who’s waiting on you?");
   });
 
-  it("the rotation comes back to the count only while there's enough unread", async () => {
+  it("the rotation comes back to the count only while there's enough unread, and only at the hour", async () => {
     localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "digest", seen: 59 * MIN }));
     resetProBoxRotation();
     await show({ counts: { inboxUnread: 3, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} } });
     await advance(MIN);
     expect(shown()!.textContent).toContain("Only see what matters.");
-    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "digest", seen: 59 * MIN }));
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "digest", seen: 58 * MIN }));
     await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY })));
+    // the pile grows: the digest keeps its place until its hour is in (Codex: not the count a minute early)
     await unread(20);
-    await advance(MIN);
-    expect(shown()!.textContent).toContain("20 unread emails.");
+    expect(shown()!.textContent).toContain("Newsletters, in brief.");
+    await advance(2 * MIN - 1);
+    expect(shown()!.textContent).toContain("Newsletters, in brief.");
+    await advance(1);
+    expect(shown()!.textContent).toContain("20 unread.");
     expect(animated()).toBe(true);
   });
 });
