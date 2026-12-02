@@ -142,7 +142,7 @@ Cursor, VS Code and Windsurf rows (until their docs can be read), `.mcpb` packag
 
 Codex's plan critique raised 11 points. Each is answered here, and these answers replace the sections above where they differ.
 
-1. **The entry names its profile.** `terno-mcp` resolves its socket in the agent's process, where `XDG_CONFIG_HOME` (Linux) or a stray `TERNO_*` variable may differ from Terno's. Every entry Terno writes therefore carries `TERNO_USER_DATA=<this profile>` (`claude mcp add -e`, `codex mcp add --env`, Claude Desktop's `env`). That variable comes first in `terno-mcp`'s lookup, so `TERNO_SOCKET` and `TERNO_TOKEN_FILE` can't override it. No token is ever written. "Ours and current" means this command, no args, and exactly that env. Before writing, main checks that the bundled `terno-mcp` exists and is executable; if not, the row says "Terno's agent bridge is missing. Reinstall Terno." The profile guard (`can`) stays on every call.
+1. **The entry names its profile.** `terno-mcp` resolves its socket in the agent's process, where `XDG_CONFIG_HOME` (Linux) or a stray `TERNO_*` variable may differ from Terno's. Every entry Terno writes therefore carries `TERNO_USER_DATA=<this profile>` (`claude mcp add -e`, `codex mcp add --env`, Claude Desktop's `env`). It replaces the default profile in `terno-mcp`'s lookup (`HOME`, `XDG_CONFIG_HOME`). Only `TERNO_SOCKET` and `TERNO_TOKEN_FILE`, which only tests set, still come before it. No token is ever written. "Ours and current" means this command, no args, and exactly that env. Before writing, main checks that the bundled `terno-mcp` exists and is executable; if not, the row says "Terno's agent bridge is missing. Reinstall Terno." The profile guard (`can`) stays on every call.
 2. **Allow agents stays the user's.** Add turns Allow agents on only when it's off, and says so with the level: "…, and Allow agents is on (Read only)." Updating or removing an entry never touches it. After turning it on, the row reads `agents.status` and says plainly when the socket didn't start (the existing `startFailed` text).
 3. **Ownership before any change.** A `terno` entry whose command isn't a `terno-mcp` (a user's own server, a remote URL) is `conflict`. Its hint is "Another server named terno is set up here" and it has no button; it's left for by-hand setup. An entry that is a `terno-mcp` with another path or env is `other` and gets Update. The state is read again inside the queued call, right before writing, and a call that no longer matches what the row showed ends with "Changed elsewhere. Look again." Remove deletes only an entry that is a `terno-mcp`.
 4. **No destructive gap.** Updating an entry means remove, then add. When the add fails, the entry read just before is put back exactly: `claude mcp add-json --scope user terno '<previous>'`, or `codex mcp add` with its previous command, args and env. A unit test makes the add fail after the remove.
@@ -184,3 +184,16 @@ Codex's plan critique raised 11 points. Each is answered here, and these answers
     - sends a malformed action and gets null
 
     "A test build shows no rows without the seam" stays as its own check.
+
+## Changed while building
+
+- **Codex's state comes from `codex mcp list --json`**, not `codex mcp get terno --json`. `get` exits non-zero both for "no such server" and for a broken config, so it can't tell `absent` from `unknown`. `list` answers the whole list, or fails as a whole (`unknown`).
+- **Claude Code is written with `claude mcp add-json --scope user terno '<json>'`.** `claude mcp add -e` takes several values, so the server's name would have to come before it. The JSON form is documented and has no such trap, and it's also how an update puts the old entry back.
+- **The packaged smoke runs a release build**, and a release ignores `TERNO_AGENT_APPS_HOME` by design, so the enabled path can't run there. The smoke checks instead:
+  - this run (demo, a test's profile) shows no one-click rows and main answers `can: false`
+  - a bad app id or status is refused with null
+  - the by-hand command is bound to the profile
+  - `terno-mcp` started with only what an entry holds (`TERNO_USER_DATA`, a bare `PATH` and a foreign `HOME`) reaches this Terno
+
+  The enabled path is covered against real executables by the unit tests (fake `claude` and `codex` acting on files) and through the page by `e2e/agent-apps.spec.ts` (a stand-in for main, light and dark, with axe).
+- **The site keeps its terminal demo.** Its setup line is the real by-hand command. Turning it into "one click" is a copy change for the owner to choose.

@@ -277,7 +277,27 @@ test("the bundled terno-mcp bridge answers MCP requests against the running app 
   expect(refused.content[0]!.text).toMatch(/Settings → Agents → Allow agents/);
   await allow.click();
   await expect(page.getByTestId("agents-token-row")).toBeVisible();
+
+  // plan 330: a demo on a test's profile never changes the user's agent apps: no one-click rows (and main says so),
+  // only the by-hand blocks, bound to this profile
+  await expect(page.getByTestId("agent-app-claude-code")).toHaveCount(0);
+  await expect(page.getByTestId("mcp-claude")).toContainText(`claude mcp add --scope user terno -e TERNO_USER_DATA='${userData}' -- '${wrapper}'`);
+  const answers = await page.evaluate(async () => {
+    const aa = (window as unknown as { ternoDesktop: { agentApps: { read(id: string): Promise<unknown>; add(id: string, seen: string): Promise<unknown> } } }).ternoDesktop.agentApps;
+    return { good: await aa.read("claude-code"), badId: await aa.read("cursor"), badSeen: await aa.add("codex", "whatever"), refused: await aa.add("codex", "absent") };
+  });
+  expect(answers).toEqual({ good: { can: false, seq: 0, app: null }, badId: null, badSeen: null, refused: { ok: false, error: "unavailable", seq: 0, app: null } });
   await page.keyboard.press("Escape");
+
+  // what a one-click entry holds (this command, TERNO_USER_DATA and nothing else) reaches this Terno from a bare env
+  const bare = spawnSync(wrapper, [], {
+    env: { PATH: "/usr/bin:/bin", HOME: workdir, TERNO_USER_DATA: userData },
+    input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } })}\n${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_accounts", arguments: {} } })}\n`,
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  const reply = bare.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { id?: number; result?: { content: { text: string }[] } }).find((m) => m.id === 2);
+  expect(JSON.parse(reply!.result!.content[0]!.text).accounts).toHaveLength(4);
 });
 
 test("plan 293 (CASA 6.6.1): the renderer's browser storage, inventoried: preferences in localStorage and sessionStorage only; no IndexedDB, Cache Storage, service worker, cookie, WebSQL or file system; no credential anywhere", async () => {

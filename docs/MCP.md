@@ -4,10 +4,12 @@ Terno ships an MCP server so **Claude Code** and **Codex** get one access point 
 
 ## Setup
 
-With Terno running:
+**In one click** (plan 330): Settings → Agents → Connect lists Claude Code, Codex and Claude Desktop when they're on this computer, each with **Add**. Terno changes each app only the way that app documents: Claude Code through `claude mcp add-json --scope user` (and its skill in `~/.claude/skills/terno/`), Codex through `codex mcp add`, and Claude Desktop through `claude_desktop_config.json`. Each entry names Terno's profile (`TERNO_USER_DATA`) and never holds a token. **Update** fixes an entry left by another copy of Terno, and **Remove** takes Terno's entry out again. A server named `terno` that isn't Terno's is never touched.
+
+**By hand** (any other app, or under "Set up by hand"):
 
 ```bash
-claude mcp add terno -- /Applications/Terno.app/Contents/Resources/bin/terno-mcp
+claude mcp add --scope user terno -e TERNO_USER_DATA="$HOME/Library/Application Support/Terno" -- /Applications/Terno.app/Contents/Resources/bin/terno-mcp
 ```
 
 For Codex, add this to `~/.codex/config.toml`:
@@ -15,7 +17,12 @@ For Codex, add this to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.terno]
 command = "/Applications/Terno.app/Contents/Resources/bin/terno-mcp"
+
+[mcp_servers.terno.env]
+TERNO_USER_DATA = "/Users/you/Library/Application Support/Terno"
 ```
+
+Without `TERNO_USER_DATA`, `terno-mcp` reaches the default profile (`~/Library/Application Support/Terno`, or `~/.config/Terno` on Linux).
 
 ## Tools
 
