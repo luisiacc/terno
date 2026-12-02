@@ -208,14 +208,17 @@ export function partialVerdict(missing: readonly string[], attempt: number): "do
 }
 
 /**
- * Plan 329 (revision 6): what's wrong with the rule made with AI, judged by its preview's rows (each row's text: sender,
- * subject, date), or null. The written mailbox's ride-share mails receipts, offers and rating requests from one address:
- * the rule must take a receipt (`include`) and none of the others (`exclude`), each matched in a row's subject.
+ * Plan 329 (revision 6): what's wrong with the rule made with AI, judged by its preview, or null: `rows`, the newest
+ * matches' text (sender, subject, date); `count`, all it matches. The written mailbox's ride-share mails receipts, offers
+ * and rating requests from one address: the rule must take receipts (`include`) and none of the others (`exclude`) in
+ * the sample, and match exactly the mailbox's `count` receipts, so an older offer can't hide behind the newest rows.
  */
-export function rulePreviewProblem(rows: readonly string[], check: { include: string; exclude: readonly string[] }): string | null {
+export function rulePreviewProblem(preview: { rows: readonly string[]; count: number | null }, check: { include: string; exclude: readonly string[]; count: number }): string | null {
+  const { rows, count } = preview;
   if (!rows.some((r) => r.includes(check.include))) return `the rule's preview shows no "${check.include}" (it should take the receipts)`;
   const wrong = check.exclude.find((x) => rows.some((r) => r.includes(x)));
-  return wrong ? `the rule's preview takes in "${wrong}" too (it should leave out everything but the receipts)` : null;
+  if (wrong) return `the rule's preview takes in "${wrong}" too (it should leave out everything but the receipts)`;
+  return count === check.count ? null : `the rule matches ${count ?? "an unknown number of"} messages, not the ${check.count} receipts`;
 }
 
 /**

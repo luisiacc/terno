@@ -490,7 +490,10 @@ const STEPS = {
     // plan 329 (revision 6): the receipts in, the same sender's offers and rating requests out; a rule that misses is
     // never saved, and the step runs again on the next launch
     if (d.targets.ruleCheck) {
-      const problem = rulePreviewProblem(await page.locator("[data-testid=filter-preview][data-ready] li").allInnerTexts(), d.targets.ruleCheck);
+      const preview = page.locator("[data-testid=filter-preview][data-ready]").first();
+      const shown = await preview.getByTestId("preview-count").innerText().catch(() => "");
+      const count = /^\d[\d,]*$/.test(shown.trim()) ? Number(shown.trim().replace(/,/g, "")) : null;
+      const problem = rulePreviewProblem({ rows: await preview.locator("li").allInnerTexts(), count }, d.targets.ruleCheck);
       if (problem) throw new Error(problem);
     }
     const name = (await page.getByTestId("filter-name").first().inputValue().catch(() => "")).trim();

@@ -197,14 +197,17 @@ describe("the written demo mailbox's loader (plan 292)", () => {
   it("checks a real brand's mail as it was built: its own generic links pass, a bad path or query fails (plan 329)", () => {
     const w = world();
     w.brands = [{ ...w.brands[0]!, id: "stripe", name: "Stripe", domain: "stripe.com", fromName: "Stripe", fromEmail: "notifications@stripe.com", kind: "receipt", tag: "receipt", listId: undefined }];
-    const build = (url: string) =>
-      demoCorpusDataset(sources({ world: w, bulk: [{ brand: "stripe", account: "personal", schedule: { every: "daily", zone: "Europe/London", from: "2026-10-20" }, templates: [{ subject: "Payout", text: "see {url}", html: '<a href="{url}">{label}</a>', slots: { url: [url], label: ["Open the Dashboard"] } }] }] }));
-    const ok = build("https://stripe.com/dashboard").messages.filter((m) => m.bulk);
+    // the URL in one place at a time: the text's check and the HTML's each hold alone (Codex code review)
+    const build = (url: string, where: "text" | "html" = "text") =>
+      demoCorpusDataset(sources({ world: w, bulk: [{ brand: "stripe", account: "personal", schedule: { every: "daily", zone: "Europe/London", from: "2026-10-20" }, templates: [{ subject: "Payout", text: where === "text" ? "see {url}" : "see Stripe", html: where === "html" ? '<a href="{url}">Open Stripe</a>' : "<p>see Stripe</p>", slots: { url: [url] } }] }] }));
+    const ok = [...build("https://stripe.com/dashboard").messages, ...build("https://stripe.com/", "html").messages].filter((m) => m.bulk);
     expect(ok.length).toBeGreaterThan(0);
     // what the loader makes itself stays on .example (revision 4)
     expect(ok.every((m) => m.from.email === "notifications@stripe.com" && m.rfcMessageId.endsWith("@stripe.example"))).toBe(true);
-    expect(() => build("https://stripe.com/payouts/po_1N3")).toThrow(/a link to stripe.com opens a generic page/);
-    expect(() => build("https://stripe.com/dashboard?account=acme")).toThrow(/no credentials, port, query or fragment/);
+    for (const where of ["text", "html"] as const) {
+      expect(() => build("https://stripe.com/payouts/po_1N3", where), where).toThrow(/a link to stripe.com opens a generic page/);
+      expect(() => build("https://stripe.com/dashboard?account=acme", where), where).toThrow(/no credentials, port, query or fragment/);
+    }
     // the same URL from another brand is refused
     const other = world();
     other.brands = [{ ...other.brands[0]!, kind: "receipt", tag: "receipt" }];

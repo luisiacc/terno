@@ -273,9 +273,10 @@ export interface DemoManifest {
     ruleRequest: string;
     /**
      * Plan 329 (revision 6): what the rule's preview must show: a subject with `include` (a receipt), none with any of
-     * `exclude` (the same sender's offers and rating requests)
+     * `exclude` (the same sender's offers and rating requests), and `count` matches in all, the mailbox's receipts (its
+     * sample is the newest few: the count holds the rest to it)
      */
-    ruleCheck?: { include: string; exclude: string[] };
+    ruleCheck?: { include: string; exclude: string[]; count: number };
     /** sent only if the follow-up scan found nothing (`to` is a name the composer suggests) */
     followup?: { to: string; subject: string; body: string };
   };

@@ -93,6 +93,9 @@ export const transportDomain = (brand: { id: string; domain: string }) => (REAL_
 
 /** A URL's parts as written: scheme, authority (credentials, host, port), path, and whatever follows (query, fragment). */
 const URL_PARTS = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(.*)$/i;
+/** the host an authority names, as a browser reads it: after any credentials, before any port */
+const hostOf = (authority: string) => authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "").toLowerCase();
+
 /** What's wrong with a link to a real brand's host (revision 3), or null: https, that host exactly, a generic page, nothing more. */
 function realLinkProblem(raw: string, real: RealBrand): string | null {
   const [, scheme = "", authority = "", path = "", rest = ""] = URL_PARTS.exec(raw) ?? [];
@@ -104,7 +107,13 @@ function realLinkProblem(raw: string, real: RealBrand): string | null {
 }
 
 /** One link's problem in mail from `brand` (a brand id, or none for people and spam), or null. */
-function linkProblem(raw: string, host: string, brand: string | undefined): string | null {
+function linkProblem(raw: string, brand: string | undefined): string | null {
+  // a backslash reads as a slash in a browser: "https://x.example\@github.com" would go to github.com
+  if (/\\/.test(raw)) return `${raw}: a backslash in a link`;
+  const parts = URL_PARTS.exec(raw);
+  const host = parts ? hostOf(parts[2]!) : "";
+  // "https:///github.com/" names no host here, but a browser opens github.com
+  if (!host) return `${raw}: a link names its host`;
   if (host.endsWith(".example")) return null;
   const real = brand ? REAL_BRANDS[brand] : undefined;
   if (real && host === real.domain) return realLinkProblem(raw, real);
@@ -112,30 +121,52 @@ function linkProblem(raw: string, host: string, brand: string | undefined): stri
   return owner ? `link to ${host}: only ${REAL_BRANDS[owner]!.name}'s own mail links there` : `link to ${host}: links go to .example hosts only`;
 }
 
-const TEXT_URL = /\bhttps?:\/\/([a-z0-9.-]+)[^\s<>"'\])]*/gi;
-/** Every link in plain text (a subject, a body, an HTML text node) that may not be there, as problems. */
+/** the reserved second-level names (RFC 2606) a written address may use besides `.example` */
+const RESERVED = ["example.com", "example.org", "example.net"];
+const ADDRESS = /[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi;
+/** Every address written in text (a signature, a forward's headers, a mailto:) that isn't webmail or reserved: no one writes to a real company. */
+export function addressProblems(text: string): string[] {
+  return [...text.matchAll(ADDRESS)].filter((m) => !inertDomain(m[1]!.toLowerCase()) && !RESERVED.includes(m[1]!.toLowerCase())).map((m) => `address ${m[0]}: written addresses are webmail or .example`);
+}
+
+/** a link as the reader makes one of plain text (apps/web's mail-body URL_RE): the whole run, a trailing "." or "?" too */
+const TEXT_URL = /\bhttps?:\/\/[^\s<>"')]+/gi;
+/** Every link and address in plain text (a subject, a body, an HTML text node) that may not be there, as problems. */
 export function textLinkProblems(text: string, brand?: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(TEXT_URL)) {
-    // a sentence's full stop or comma isn't part of the link
-    const p = linkProblem(m[0].replace(/[.,;:!?]+$/, ""), m[1]!.toLowerCase(), brand);
+    const p = linkProblem(m[0], brand);
     if (p) out.push(p);
   }
-  return out;
+  return [...out, ...addressProblems(text)];
 }
 
-const RESOURCE_HOST = /(?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi;
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", period: ".", colon: ":", sol: "/", bsol: "\\", commat: "@", num: "#", quest: "?", lpar: "(", rpar: ")" };
+/** HTML character references as a browser decodes them (numeric, and the named ones a URL could hide behind) */
+const decodeEntities = (s: string) =>
+  s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));?/gi, (whole, hex?: string, dec?: string, name?: string) =>
+    hex ? String.fromCodePoint(parseInt(hex, 16)) : dec ? String.fromCodePoint(Number(dec)) : (NAMED[name!.toLowerCase()] ?? whole),
+  );
+/** CSS escapes as a browser decodes them ("\2e" is ".") */
+const decodeCss = (s: string) => s.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (_, hex?: string, char?: string) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : char!));
+
+const RESOURCE_HOST = /(?:[a-z][a-z0-9+.-]*:)?\/\/([^/\s"'()<>?#]*)/gi;
 const TAG = /<([a-z][a-z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
 /**
- * Every link or resource in HTML that may not be there (revision 3): an anchor's `href` is a link (the policy above),
- * and so is a URL in the text; anything else that names a host (src, srcset, a style's url(), any other attribute, a
- * style or script block) loads by itself, so it is on `.example` only.
+ * Every link or resource in HTML that may not be there (revision 3), read as a browser reads it (character references
+ * and CSS escapes decoded): an anchor's `href` is a link (the policy above), a `mailto:` there an address, and a URL in
+ * the text a link too; anything else that names a host (src, srcset, a style's url(), any other attribute, a style or
+ * script block) loads by itself, so it is on `.example` only.
  */
 export function htmlLinkProblems(html: string, brand?: string): string[] {
   const out: string[] = [];
   const resource = (where: string, value: string) => {
-    for (const m of value.matchAll(RESOURCE_HOST)) if (!m[1]!.toLowerCase().endsWith(".example")) out.push(`${where} loads ${m[1]!.toLowerCase()}: only .example hosts load`);
+    for (const m of decodeCss(value).matchAll(RESOURCE_HOST)) {
+      const host = hostOf(m[1]!);
+      if (!host.endsWith(".example")) out.push(`${where} loads ${host || m[0]}: only .example hosts load`);
+    }
+    out.push(...addressProblems(value));
   };
   const blocks = /<(style|script)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
   for (const m of html.matchAll(blocks)) resource(`a <${m[1]!.toLowerCase()}> block`, m[2]!);
@@ -144,15 +175,19 @@ export function htmlLinkProblems(html: string, brand?: string): string[] {
     const tag = t[1]!.toLowerCase();
     for (const a of t[2]!.matchAll(ATTR)) {
       const name = a[1]!.toLowerCase();
-      const value = (a[2] ?? a[3] ?? a[4] ?? "").trim();
-      if (tag === "a" && name === "href" && /^https?:\/\//i.test(value)) {
-        const host = /^https?:\/\/([^/?#:]+)/i.exec(value)![1]!.toLowerCase();
-        const p = linkProblem(value, host, brand);
-        if (p) out.push(p);
+      const value = decodeEntities(a[2] ?? a[3] ?? a[4] ?? "").trim();
+      if (tag === "a" && name === "href") {
+        const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value)?.[1]?.toLowerCase();
+        if (scheme === "http" || scheme === "https") {
+          const p = linkProblem(value, brand);
+          if (p) out.push(p);
+        } else if (scheme === "mailto") out.push(...addressProblems(value));
+        else if (scheme) out.push(`a link to ${scheme}: links are http(s) or mailto`);
+        else resource(`href on <a>`, value);
       } else resource(`${name} on <${tag}>`, value);
     }
   }
-  out.push(...textLinkProblems(rest.replace(TAG, " "), brand));
+  out.push(...textLinkProblems(decodeEntities(rest.replace(TAG, " ")), brand));
   return out;
 }
 
@@ -218,6 +253,9 @@ function checkPerson(p: Person, where: string, world: World, out: Issue[]) {
   if (!EMAIL.test(p.email)) err(`address "${p.email}" isn't a lower-case address`);
   const domain = p.email.split("@")[1] ?? "";
   if (!inertDomain(domain)) err(`address "${p.email}": outside webmail (${WEBMAIL.join(", ")}) every domain ends in .example`);
+  // plan 329 (Codex code review): a real company's name is its own brand's alone, never a sender's display name
+  const r = realName(p.name);
+  if (r) err(`"${r}" is a real company: a person's name is invented`);
   if (p.lang !== "en" && p.lang !== "es") err(`lang "${p.lang}"`);
   if (!p.timezone.includes("/") && p.timezone !== "UTC") err(`timezone "${p.timezone}" isn't an IANA zone`);
   for (const a of p.accounts ?? []) if (!world.accounts.some((x) => x.key === a)) err(`account "${a}" doesn't exist`);
@@ -242,6 +280,7 @@ export function validateWorld(world: World): Issue[] {
     if (!EMAIL.test(a.email ?? "")) err(where, `address "${a.email}"`);
     else if (!inertDomain(a.email.split("@")[1]!)) err(where, `address "${a.email}": the demo's own addresses are webmail or .example`);
     if (!a.displayName || !a.ownerName || !a.color) err(where, "needs displayName, ownerName and color");
+    else if (realName(a.ownerName)) err(where, `owner name "${a.ownerName}" names a real company`);
     if (!Array.isArray(a.folders)) err(where, "folders");
   }
   if (!world.accounts?.length) err("accounts", "none");
@@ -343,6 +382,10 @@ export function validateThreads(world: World, threads: ThreadRecord[], seeds: Se
   const seedOf = new Map(seeds.map((s) => [s.id, s]));
   const threadIds = new Set<string>();
   const oneOff = new Map<string, string>();
+  for (const l of lists ?? []) {
+    if (realName(l.name)) err(`lists/${l.id}`, `"${l.name}" names a real company`);
+    if (!inertDomain(l.address.split("@")[1] ?? "")) err(`lists/${l.id}`, `address ${l.address} isn't on .example`);
+  }
   for (const t of threads) {
     const where = t.id ?? "?";
     if (threadIds.has(t.id)) err(where, "duplicate thread id");
@@ -438,6 +481,8 @@ export function validateBulk(world: World, bulk: BulkSource[], spam: SpamSource[
     if (!world.accounts.some((a) => a.key === s.account)) err(where, `account "${s.account}"`);
     const domain = s.fromEmail.split("@")[1] ?? "";
     if (!domain.endsWith(".example")) err(where, `sender ${s.fromEmail}: spam comes from .example domains`);
+    const r = realName(s.fromName);
+    if (r) err(where, `"${r}" is a real company: spam imitates invented ones`);
     for (const p of linkProblems(s.text, s.html)) err(where, p);
     if (!(s.daysAgo >= 0 && s.daysAgo <= 730)) err(where, "daysAgo");
   });

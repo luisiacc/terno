@@ -13,7 +13,7 @@
       { "q": "Which newsletters came in this week, and what were they about?", "cites": [], "facts": [] }
     ],
     "ruleRequest": "archive ride receipts from uber.com",
-    "ruleCheck": { "include": "trip with Uber", "exclude": ["your next ride", "How was your ride"] },
+    "ruleCheck": { "include": "trip with Uber", "exclude": ["your next ride", "How was your ride"], "count": 34 },
     "followup": { "to": "Tom Ashworth", "subject": "Thursday shirts", "body": "Tom,\n\nhave you still got the spare bibs from last season? Need two for Thursday.\n\nL" }
   }
 }

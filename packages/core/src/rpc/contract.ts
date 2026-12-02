@@ -357,6 +357,11 @@ export interface Bootstrap {
   owner: OwnerIdentity | null;
   /** demo builds have no owner (and say so) */
   demo: boolean;
+  /**
+   * plan 329 (revision 7): the written demo mailbox's revision a demo profile was seeded from, so the site's pictures
+   * can refuse an older one; null elsewhere (and to agents)
+   */
+  demoCorpus?: string | null;
   /** plan 146: which of Dev mode's variables are set; null, and no section, outside a local build. Never a value. */
   devAi?: Record<DevAiProvider, boolean> | null;
   /** plan 17: the quick filters this backend knows (absent from an older one: plan 15's unread, attachments, starred) */

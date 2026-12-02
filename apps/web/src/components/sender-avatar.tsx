@@ -30,7 +30,8 @@ const TINT: Record<ReturnType<typeof avatarColor>, string> = {
 export function SenderAvatar({ name, email, className, icon = false, person = false, drawn = false }: { name: string; email: string; className?: string; icon?: boolean; person?: boolean; drawn?: boolean }) {
   const letters = initials(name || email);
   return (
-    <span aria-hidden data-testid="sender-avatar" className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-medium select-none", TINT[avatarColor(email)], className)}>
+    // whose avatar, by domain (plan 329: the site's pictures wait for a real brand's icon, and refuse its initials)
+    <span aria-hidden data-testid="sender-avatar" data-domain={email.split("@")[1]?.toLowerCase()} className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-medium select-none", TINT[avatarColor(email)], className)}>
       {drawn ? <span data-initials={letters} className="leading-none before:content-[attr(data-initials)]" /> : letters}
       {icon && !person && <SenderIcon email={email} />}
     </span>
@@ -82,8 +83,6 @@ const SenderIcon = memo(function SenderIcon({ email }: { email: string }) {
   return (
     <span
       ref={ref}
-      // whose icon this layer is for, by domain (plan 329: the site's pictures wait for a real brand's to load)
-      data-domain={email.split("@")[1]?.toLowerCase()}
       data-testid={icon ? "sender-icon" : undefined}
       data-icon-fit={icon ? (fill ? "fill" : "mark") : undefined}
       className={cn(

@@ -6,6 +6,7 @@ import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
 import { BackendCore as Backend } from "./core";
+import { DEMO_CORPUS_REVISION_KEY } from "./demo";
 import { forgetSignInVersion, signInVersion, admitBrowserGoogle, beginSignIn, endSignIn, oauthAdmission, changeOwnerTo, gmailClaim, googleFlowActive, imapClaim, loginFailed, microsoftClaim, microsoftFlowActive, reconnectAccount, validateGoogleConnection, validateMicrosoftConnection } from "./identity";
 import { accountLabel } from "./account-label";
 import { agentNeeds } from "./agent-needs";
@@ -524,6 +525,7 @@ export function createHandlers(b: Backend): Handlers {
         settings,
         owner,
         demo: b.demo,
+        demoCorpus: b.demo && ctx.origin !== "mcp" ? await store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null) : null,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
         version: b.options.version,
         now: b.now(),

@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { demoCorpusDataset } from "@terno/mock-data";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
@@ -37,6 +38,19 @@ it("seeds as the demo does: its rule, its record and revision (plan 329), and hi
   expect(await seedDemo(b.store, { mailbox: () => ({ dataset, rule: manifest!.rule, learningSender: manifest!.learningSender, revision }) })).toBe(true);
   expect(await demoEditionOf(b.store)).toBe("corpus");
   expect(await b.store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null)).toBe(revision);
+  // the window hears it from its own backend (the site's pictures check it there), an agent never does
+  const heard = async (origin: "renderer" | "mcp") => {
+    const [c, server] = createMemoryTransportPair();
+    b.connect(server, { clientId: origin, origin });
+    const client = new RpcClient(c);
+    try {
+      return (await client.call("app.bootstrap", {})).demoCorpus;
+    } finally {
+      client.close();
+    }
+  };
+  expect(await heard("renderer")).toBe(revision);
+  expect(await heard("mcp")).toBeNull();
   expect((await b.store.filters.list()).map((f) => f.name)).toEqual([manifest!.rule.name]);
   for (const a of await b.store.accounts.list()) {
     const sent = await b.store.threads.list({ view: "sent", accountId: a.id, limit: 5 });

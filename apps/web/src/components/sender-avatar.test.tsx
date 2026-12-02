@@ -26,8 +26,8 @@ describe("SenderAvatar's icon (plans 22, 158, 258)", () => {
     const host = await render(<SenderAvatar name="Netflix" email="info@netflix.com" icon />);
     expect(host.querySelector("[data-testid=sender-avatar] > span")).not.toBeNull();
     expect(asked).toEqual(["info@netflix.com"]);
-    // plan 329: the layer says whose icon it waits for, before one arrives (the site's pictures wait on it)
-    expect(host.querySelector<HTMLElement>("[data-testid=sender-avatar] > span")?.dataset.domain).toBe("netflix.com");
+    // plan 329: the avatar says whose it is, before an icon arrives (the site's pictures wait on it)
+    expect(host.querySelector<HTMLElement>("[data-testid=sender-avatar]")?.dataset.domain).toBe("netflix.com");
   });
 
   it("a person's avatar is their initials and looks nothing up (plan 258: no photos)", async () => {
@@ -35,5 +35,7 @@ describe("SenderAvatar's icon (plans 22, 158, 258)", () => {
     expect(host.querySelector("[data-testid=sender-avatar]")?.textContent).toBe("AR");
     expect(host.querySelector("[data-testid=sender-avatar] > span")).toBeNull();
     expect(asked).toEqual([]);
+    // …and still says whose, with no icon layer
+    expect(host.querySelector<HTMLElement>("[data-testid=sender-avatar]")?.dataset.domain).toBe("acme.studio");
   });
 });

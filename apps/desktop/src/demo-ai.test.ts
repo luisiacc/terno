@@ -198,11 +198,18 @@ describe("plan 167: pnpm dev:demo-ai", () => {
 });
 
 describe("plan 329: the rule made with AI, judged by its preview", () => {
-  const check = { include: "trip with Uber", exclude: ["your next ride", "How was your ride"] };
+  const check = { include: "trip with Uber", exclude: ["your next ride", "How was your ride"], count: 35 };
+  const receipts = ["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\tYour Monday trip with Uber\tOct 19"];
   it("passes receipts alone, and fails an empty preview, an offer or a rating request among them", () => {
-    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\tYour Monday trip with Uber\tOct 19"], check)).toBeNull();
-    expect(rulePreviewProblem([], check)).toMatch(/no "trip with Uber"/);
-    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\t20% off your next ride\tOct 20"], check)).toMatch(/"your next ride"/);
-    expect(rulePreviewProblem(["Uber\tYour Thursday trip with Uber\tOct 21", "Uber\tHow was your ride with Kofi?\tOct 20"], check)).toMatch(/"How was your ride"/);
+    expect(rulePreviewProblem({ rows: receipts, count: 35 }, check)).toBeNull();
+    expect(rulePreviewProblem({ rows: [], count: 0 }, check)).toMatch(/no "trip with Uber"/);
+    expect(rulePreviewProblem({ rows: [receipts[0]!, "Uber\t20% off your next ride\tOct 20"], count: 36 }, check)).toMatch(/"your next ride"/);
+    expect(rulePreviewProblem({ rows: [receipts[0]!, "Uber\tHow was your ride with Kofi?\tOct 20"], count: 36 }, check)).toMatch(/"How was your ride"/);
+  });
+
+  it("fails a rule whose newest matches are receipts but that takes an older offer too (Codex code review)", () => {
+    // everything from uber.com but the rating requests: the six newest are receipts, an offer three weeks back isn't
+    expect(rulePreviewProblem({ rows: receipts, count: 38 }, check)).toMatch(/matches 38 messages, not the 35 receipts/);
+    expect(rulePreviewProblem({ rows: receipts, count: null }, check)).toMatch(/unknown number/);
   });
 });

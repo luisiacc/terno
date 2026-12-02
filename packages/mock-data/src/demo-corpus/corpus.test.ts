@@ -146,9 +146,12 @@ describe("real app brands in the written mailbox (plan 329)", () => {
   it("names GitHub in the starter rule and Uber in the rule demo, whose sender mails receipts, offers and rating requests", () => {
     expect(manifest!.rule).toEqual({ name: "GitHub → Dev", from: "notifications@github.com", category: "Dev" });
     expect(manifest!.prepare.ruleRequest).toBe("archive ride receipts from uber.com");
-    expect(manifest!.prepare.ruleCheck).toEqual({ include: "trip with Uber", exclude: ["your next ride", "How was your ride"] });
     const uber = data.messages.filter((m) => m.from.email === "noreply@uber.com").map((m) => m.subject);
-    for (const phrase of [manifest!.prepare.ruleCheck!.include, ...manifest!.prepare.ruleCheck!.exclude]) expect(uber.some((s) => s.includes(phrase)), phrase).toBe(true);
+    // the count is every receipt in the mailbox: a rule that also takes an older offer matches more (Codex code review)
+    const receipts = uber.filter((s) => s.includes("trip with Uber")).length;
+    expect(manifest!.prepare.ruleCheck).toEqual({ include: "trip with Uber", exclude: ["your next ride", "How was your ride"], count: receipts });
+    for (const phrase of manifest!.prepare.ruleCheck!.exclude) expect(uber.some((s) => s.includes(phrase)), phrase).toBe(true);
+    expect(uber.filter((s) => manifest!.prepare.ruleCheck!.exclude.some((x) => s.includes(x))).length).toBe(uber.length - receipts);
   });
 
   it("lands Stripe's payouts and paid invoices on Acme Studio, in English, about weekly", () => {
@@ -156,7 +159,10 @@ describe("real app brands in the written mailbox (plan 329)", () => {
     const stripe = data.messages.filter((m) => m.from.email === "notifications@stripe.com");
     expect(new Set(stripe.map((m) => m.accountIndex))).toEqual(new Set([acme]));
     expect(stripe.filter((m) => /^Your payout of £\d{1,2},\d{3}\.\d\d is on the way$/.test(m.subject)).length).toBeGreaterThan(20);
-    expect(stripe.filter((m) => /^Invoice ACME-\d{4} was paid by /.test(m.subject)).length).toBeGreaterThan(20);
+    const invoices = stripe.filter((m) => /^Invoice ACME-\d{6} was paid by /.test(m.subject)).map((m) => m.subject.split(" ")[1]);
+    expect(invoices.length).toBeGreaterThan(20);
+    // an invoice is paid once (Codex code review: four digits drew the same number for two clients)
+    expect(new Set(invoices).size).toBe(invoices.length);
     const weeks = (anchor - Math.min(...stripe.map((m) => m.date))) / (7 * DAY);
     expect(stripe.length / weeks).toBeGreaterThan(0.7);
     expect(stripe.length / weeks).toBeLessThan(1.5);
