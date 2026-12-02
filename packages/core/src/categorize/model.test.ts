@@ -372,3 +372,39 @@ describe("evidence the category has never seen (plan 323)", () => {
     expect(CategorizerModel.deserialize(patched(field, `"scoring":${SCORING_V + 1},`.slice(0, field.length)))).toBeNull();
   });
 });
+
+describe("what can't speak for a category on its own (plan 323)", () => {
+  const RECEIPT = (i: number, from: string, name: string): Partial<FeatureSource> => ({
+    fromEmail: from,
+    fromName: name,
+    subject: `Your receipt from ${name} #${1000 + i}`,
+    bodyText: `Receipt ${1000 + i}. Amount paid $${20 + i}.00. Date paid Oct ${1 + (i % 27)}, 2026. Payment method Visa 4242. Questions? Contact support.`,
+    attachmentNames: [`Invoice-${i}.pdf`],
+  });
+  const VENDORS = [["receipts+acct_a@stripe.com", "PostHog"], ["receipts+acct_b@stripe.com", "Linear"], ["receipts+acct_c@stripe.com", "Notion"], ["invoice@anthropic.com", "Anthropic"], ["no_reply@apple.com", "Billing"]] as const;
+  const EVERYDAY = ["Hola, vamos a comer el sabado? Un abrazo", "Meeting notes from yesterday, see you Monday", "New comment on your pull request", "Photos from the trip are up"];
+  function receipts(): CategorizerModel {
+    const m = new CategorizerModel({ decayRef: NOW });
+    for (let i = 0; i < 30; i++) m.train(ex(FACTURAS, enc(RECEIPT(i, VENDORS[i % 5]![0], VENDORS[i % 5]![1]))));
+    for (let i = 0; i < 400; i++) m.addBackground(10_000 + i, enc({ fromEmail: `friend${i % 40}@gmail.com`, fromName: `Friend ${i % 40}`, subject: "Hola", bodyText: EVERYDAY[i % 4] }));
+    return m;
+  }
+  const facturas = (m: CategorizerModel, over: Partial<FeatureSource>) => m.score(enc(over), [FACTURAS])[0]!;
+
+  it("counts the category's own words, never a number's shape or an intent", () => {
+    const m = receipts();
+    // an amount and a year: the receipts' shapes, none of their words
+    const promo = facturas(m, { fromEmail: "news@bookshop.example", fromName: "Bookshop", subject: "Summer reading 2026", bodyText: "Special offer $45.00 today only on summer reading." });
+    expect(promo.Nint).toBeGreaterThan(0);
+    expect(promo.words).toBe(0);
+    const vercel = facturas(m, RECEIPT(77, "billing@vercel.com", "Vercel"));
+    expect(vercel.words).toBeGreaterThanOrEqual(POLICY.contentMinWords);
+  });
+
+  it("a role-only name reused elsewhere isn't a look-alike; a brand still is", () => {
+    const m = receipts();
+    expect(m.lookAlike(enc(RECEIPT(80, "billing@acme.example", "Acme Billing")))).toBe(false);
+    expect(m.lookAlike(enc(RECEIPT(81, "billing@other.example", "Billing")))).toBe(false);
+    expect(m.lookAlike(enc(RECEIPT(82, "receipts@anthropic-billing.example", "Anthropic")))).toBe(true);
+  });
+});

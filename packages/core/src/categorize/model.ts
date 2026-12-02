@@ -1,4 +1,9 @@
-import { decodeFeatures, FEATURES_V, type HashedFeatures } from "./features";
+import { decodeFeatures, featureKey, FEATURES_V, fnv1a, NUMBER_SHAPES, ROLE_NAMES, type HashedFeatures } from "./features";
+
+/** number shapes in subjects and bodies: content, but not words that speak for a category (plan 323) */
+const SHAPES: ReadonlySet<number> = new Set(["s:", "b:"].flatMap((at) => NUMBER_SHAPES.map((n) => fnv1a(at + n))));
+/** role-only names ("billing"): never a look-alike (plan 323) */
+const ROLE_NAME_HASHES: ReadonlySet<number> = new Set([...ROLE_NAMES].map((n) => fnv1a(featureKey.name(n))));
 
 /** Where a labeled example came from; the source decides its weight. */
 export type ExampleSource = "user" | "suggestion" | "bulk" | "agent" | "removal" | "reject";
@@ -67,6 +72,8 @@ export interface CategoryScore {
   positives: number;
   /** distinct senders among the positives */
   positiveSenders: number;
+  /** plan 323: words (not number shapes) this category has seen that speak for it here: the content it can stand on */
+  words: number;
 }
 
 interface Entry {
@@ -88,6 +95,7 @@ interface ScoringPlan {
   K: Float64Array;
   sums: Float64Array;
   ks: Int32Array;
+  words: Int32Array;
 }
 
 interface Totals {
@@ -353,6 +361,7 @@ export class CategorizerModel {
     const f = decodeFeatures(features);
     if (!f.rawDomain) return false;
     for (const n of f.names) {
+      if (ROLE_NAME_HASHES.has(n)) continue;
       const domains = this.names.get(n);
       if (domains && !domains.has(f.rawDomain)) return true;
     }
@@ -555,6 +564,7 @@ export class CategorizerModel {
       K: Float64Array.from(totals, (t) => LN_SMOOTH - t.lnP + t.lnN),
       sums: new Float64Array(cats.length),
       ks: new Int32Array(cats.length),
+      words: new Int32Array(cats.length),
     };
     if (!categoryIds) this.scoring = plan;
     return plan;
@@ -569,21 +579,24 @@ export class CategorizerModel {
     const domain = f.domain ? this.entries.get(f.domain) : undefined;
     const tokens: Entry[] = [];
     const tokenL: number[] = [];
+    const shape: boolean[] = [];
     for (const t of f.tokens) {
       const e = this.entries.get(t);
       if (!e) continue;
       tokens.push(e);
       tokenL.push(e.bg < 2 ? 0 : Math.log(this.alpha * e.bg + 0.1));
+      shape.push(SHAPES.has(t));
     }
     const intents: Entry[] = [];
     for (const t of f.intents) {
       const e = this.entries.get(t);
       if (e) intents.push(e);
     }
-    const { cats, totals, index, K, sums, ks } = this.plan(categoryIds);
+    const { cats, totals, index, K, sums, ks, words } = this.plan(categoryIds);
     const nc = cats.length;
     sums.fill(0);
     ks.fill(0);
+    words.fill(0);
 
     // Content: every token first as if the category had never seen it (K − L, arithmetic
     // only), then the few (token, category) pairs with examples are corrected in place.
@@ -618,6 +631,7 @@ export class CategorizerModel {
         if (llr !== llr) c[o + G - 1] = llr = this.statsAt(e, o, totals[i]!).llr;
         sums[i] = sums[i]! + (llr > 3 ? 3 : llr < -3 ? -3 : llr);
         ks[i] = ks[i]! + 1;
+        if (llr > 0 && !shape[j]) words[i] = words[i]! + 1;
       }
     }
 
@@ -675,6 +689,7 @@ export class CategorizerModel {
         domainSenders: f.domain ? (c.domainSenders.get(f.domain)?.size ?? 0) : 0,
         positives: c.nPos,
         positiveSenders: c.senders.size,
+        words: words[ci]!,
       });
     }
     return out;

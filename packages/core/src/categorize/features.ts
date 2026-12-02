@@ -63,6 +63,21 @@ export interface ThreadFeatures {
 }
 
 export const MAX_TOKENS = 120;
+
+/** contentForm's number buckets: a format, never a word a category is about (plan 323) */
+export const NUMBER_SHAPES: readonly string[] = ["#n", "#n4", "#a"];
+
+/**
+ * Display names made only of a role ("Billing", "Support", "Facturación"): many companies use them, so one reused from
+ * another domain is no look-alike of a trained sender (plan 323). Normalized, as `nameGrams` makes them.
+ */
+export const ROLE_NAMES: ReadonlySet<string> = new Set(
+  (
+    "billing|support|receipts|receipt|invoices|invoice|invoicing|payments|payment|accounts|accounting|notifications|notification|" +
+    "team|info|hello|sales|admin|noreply|no reply|customer support|customer service|customer care|help|service|orders|order|security|" +
+    "facturacion|facturas|factura|soporte|notificaciones|pagos|cobros|ventas|equipo|cuentas|atencion al cliente|servicio al cliente|pedidos|seguridad"
+  ).split("|"),
+);
 const BODY_BYTES = 2048;
 const MAX_TOKEN_LENGTH = 32;
 

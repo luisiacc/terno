@@ -21,7 +21,7 @@ function verify(m: CategorizerModel) {
     const N = m.alpha * Math.max(0, m.backgroundSize - 3 * (inv - 1));
     const prior = Math.log((P + 1) / (N + 1));
     const C = Math.max(-3, Math.min(3, m.featureStats(query[7]!, categoryId).llr));
-    return { categoryId, p: 1 / (1 + Math.exp(-(prior + C))), prior, I: 0, identityShare: 0, identityFit: 0, C, Nint: 0, identity: null, identitySupport: 0, domainSenders: 0, positives: 3, positiveSenders: 1 };
+    return { categoryId, p: 1 / (1 + Math.exp(-(prior + C))), prior, I: 0, identityShare: 0, identityFit: 0, C, Nint: 0, identity: null, identitySupport: 0, domainSenders: 0, positives: 3, positiveSenders: 1, words: C > 0 ? 1 : 0 };
   });
   expect(m.score(query)).toEqual(expected);
   const ids = m.categoryIds.slice().reverse().slice(0, 7);

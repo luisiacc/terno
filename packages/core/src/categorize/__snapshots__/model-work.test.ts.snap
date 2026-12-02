@@ -16,6 +16,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 2,
     "prior": 0.8362480242006185,
+    "words": 4,
   },
   {
     "C": -1.3449537457961227,
@@ -31,6 +32,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 3,
     "prior": 1.1239300966523995,
+    "words": 2,
   },
   {
     "C": 0.07303338481454025,
@@ -46,6 +48,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 4,
     "prior": 1.3470736479666092,
+    "words": 4,
   },
   {
     "C": -1.3307155809529263,
@@ -61,6 +64,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 5,
     "prior": 1.529395204760564,
+    "words": 2,
   },
   {
     "C": -3.7513952792699494,
@@ -76,6 +80,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 1,
     "prior": 0.43078291609245417,
+    "words": 0,
   },
 ]
 `;
@@ -96,6 +101,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 2,
     "prior": 0.8362480242006185,
+    "words": 3,
   },
   {
     "C": NaN,
@@ -111,6 +117,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 3,
     "prior": 1.1239300966523995,
+    "words": 2,
   },
   {
     "C": NaN,
@@ -126,6 +133,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 4,
     "prior": 1.3470736479666092,
+    "words": 3,
   },
   {
     "C": NaN,
@@ -141,6 +149,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 5,
     "prior": 1.529395204760564,
+    "words": 2,
   },
   {
     "C": NaN,
@@ -156,6 +165,7 @@ exports[`matches unchanged-source full mixed-token records, including non-finite
     "positiveSenders": 1,
     "positives": 1,
     "prior": 0.43078291609245417,
+    "words": 0,
   },
 ]
 `;

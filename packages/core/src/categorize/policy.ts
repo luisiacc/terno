@@ -20,6 +20,8 @@ export const POLICY = {
   /** to suggest against the sender's own history, content and intents must both nearly max out */
   counterContentEvidence: 5,
   contentMinPositives: 30,
+  /** plan 323: filing on content (or a domain) needs this many of the category's own words, not formats and intents */
+  contentMinWords: 3,
   contentMinSenders: 5,
   /** below this many examples/background threads a sender is unknown */
   knownSenderSupport: 3,
@@ -86,6 +88,7 @@ export type Gate =
   | "mode-suggest"
   | "weak-identity"
   | "counter-identity"
+  | "content-shared"
   | "suggestion-limit";
 
 export interface Decision {
@@ -127,11 +130,13 @@ function autoGate(s: CategoryScore, input: PolicyInput, policy: CategoryPolicy):
   const identity =
     s.identityFit >= POLICY.identityMinFit &&
     s.identitySupport >= POLICY.identityMinSupport &&
-    (s.identity !== "domain" || s.domainSenders >= POLICY.domainMinSenders);
+    // a domain holds many kinds of mail (stripe.com: receipts and security alerts): it files only what reads like the rest
+    (s.identity !== "domain" || (s.domainSenders >= POLICY.domainMinSenders && s.words >= POLICY.contentMinWords));
   if (identity) return "auto:identity";
   const content =
     input.senderSupport < POLICY.knownSenderSupport &&
     s.C + s.Nint >= POLICY.contentMinEvidence &&
+    s.words >= POLICY.contentMinWords &&
     s.positives >= POLICY.contentMinPositives &&
     s.positiveSenders >= POLICY.contentMinSenders;
   return content ? "auto:content" : "weak-identity";
@@ -155,8 +160,9 @@ export function decide(input: PolicyInput): Decision[] {
       out.push(d("none", "few-examples"));
       continue;
     }
-    // plan 323: the prior alone (a big category, little background) says nothing about this mail
-    if (s.I <= 0 && s.C <= 0 && s.Nint <= 0) {
+    // plan 323: the mail must give the category something of its own: its sender (list, domain), or words it has seen.
+    // The prior, an intent (an amount, a PDF) or a number's shape is what mail of every kind has
+    if (s.I <= 0 && s.words === 0) {
       out.push(d("none", "no-evidence"));
       continue;
     }
@@ -183,6 +189,9 @@ export function decide(input: PolicyInput): Decision[] {
     if ((gate === "auto:identity" || gate === "auto:content") && v.kept) out.push(d("suggest", "veto:kept"));
     else out.push(gate === "auto:identity" || gate === "auto:content" ? d("auto", gate) : d("suggest", "suggest"));
   }
+  // plan 323: two categories filing the same mail on content alone is the same generic evidence twice: ask instead
+  const byContent = out.filter((x) => x.gate === "auto:content");
+  if (byContent.length > 1) for (const x of byContent) Object.assign(x, { decision: "suggest", gate: "content-shared" });
   // at most two suggestions per thread, the most likely ones
   const suggestions = out.filter((x) => x.decision === "suggest").sort((a, b) => b.p - a.p || a.categoryId - b.categoryId);
   for (const extra of suggestions.slice(POLICY.maxSuggestionsPerThread)) {
