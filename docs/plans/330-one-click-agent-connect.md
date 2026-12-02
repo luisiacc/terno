@@ -1,6 +1,6 @@
 # Plan 330: connect an agent app in one click
 
-- **Status:** planned.
+- **Status:** built. The sections after "Design" (the Codex revisions, what changed while building, both review rounds) override it where they differ.
 - **Builds on:** plan 183 (Allow agents), plan 293 (`terno-mcp`, the native bridge), plan 299 (the MCP surface and its skill), plan 313 (a desktop-only Settings row over a main module, guarded to the user's own profile).
 
 ## The request (verbatim)
