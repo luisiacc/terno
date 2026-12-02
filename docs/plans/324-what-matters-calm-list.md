@@ -44,7 +44,8 @@ shown. Off, the list asks `today.list` for no history and pages none (`state/lis
 ### The header
 
 The title row stays (title, gear, drag region): every pane has its title, and the tests and the palette name it. The title,
-the lead and the pills start on the rows' text line (`TEXT_LINE`), the tiles hanging in the gutter before it. Under the title, `TodayLine` becomes **the counts
+the lead and the pills start on the rows' tiles' edge (`LEFT_EDGE`; first on the words' line with the tiles in the gutter,
+until faces were in every design and the owner found the top "not aligned"). Under the title, `TodayLine` becomes **the counts
 in sentences**, at `text-lg`, two lines at most:
 
 - the first, in the ink: what's due. "1 missed and 3 to do today." / "3 to do today." / "1 missed."
@@ -85,7 +86,7 @@ rows and the history. Each item (`Item`):
 
 ### The pills
 
-A row of two pills under the open part, on the rows' text line (`ms-` the tile's start): `Button variant="outline" size="xs"`
+A row of two pills under the open part, on the rows' tiles' edge: `Button variant="outline" size="xs"`
 with `rounded-full`, icon first (the catalog's icons, `1.15em`, muted):
 
 - **Earlier** (`ChevronDown`, turned when open): the history. It *is* `settings.today.finished`: pressing it saves the switch

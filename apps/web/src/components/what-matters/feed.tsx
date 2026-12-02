@@ -132,10 +132,10 @@ const menuId = (id: number): number | undefined => (id === DIGEST_ROW_ID ? undef
 export const COLUMN = "mx-auto w-full max-w-[44rem] px-5";
 
 /**
- * Plan 324: where a row's words start in the column (its padding, the tile, the gap): the title, the lead and the pills
- * start there too, the tiles in the gutter before it.
+ * Plan 324: where a row's tile starts in the column (the row's padding): the title, the lead and the pills start there too,
+ * so the faces, the title and the counts stand on one edge (the owner, once every design had faces: "not aligned").
  */
-const TEXT_LINE = "pl-17";
+const LEFT_EDGE = "pl-8";
 
 /** Plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one). */
 const clearOf = (s: Pick<ReturnType<typeof useToday.getState>, "answered" | "counts">): boolean => s.answered && todayBadge(s.counts) === 0;
@@ -286,8 +286,8 @@ export function WhatMattersFeed() {
       {/* the header keeps the list's scrollbar gutter, so a wide feed's centered column is the same column above and below
           (plan 214: the list's alone was half a scrollbar to the left), as the reader's toolbar and body do */}
       <header ref={headerRef} className="drag-region scroll-hairline shrink-0 overflow-y-hidden pb-2 [scrollbar-gutter:stable]">
-        {/* (the title and the lead on the rows' text line, the tiles in the gutter before it: plan 324) */}
-        <div className={cn(COLUMN, TEXT_LINE)}>
+        {/* (the title and the lead on the rows' tiles' edge: plan 324) */}
+        <div className={cn(COLUMN, LEFT_EDGE)}>
           <div className="flex h-(--pane-bar) items-center">
             <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])} data-testid="list-title">
               {t("today.title")}
@@ -394,7 +394,7 @@ function FeedPills({ centred = false }: { centred?: boolean }) {
     pillFocus.which = document.activeElement === el ? which : null;
   };
   return (
-    <div ref={ref} data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-12 pt-4 pb-3")}>
+    <div ref={ref} data-testid="wm-pills" className={cn("flex flex-wrap items-center gap-2", centred ? "mt-5 justify-center" : "ms-3 pt-4 pb-3")}>
       <Button variant="outline" size="xs" data-testid="wm-earlier" aria-expanded={earlierOpen} aria-controls={FEED_ROWS_ID} className="rounded-full font-normal text-muted-foreground hover:text-foreground aria-expanded:text-foreground" onClick={(e) => (press("earlier", !earlierOpen, e.currentTarget), void saveFinished(!earlierOpen))}>
         <ChevronDown data-icon="inline-start" aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
         {t("today.history")}

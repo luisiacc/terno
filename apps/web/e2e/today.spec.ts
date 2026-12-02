@@ -211,12 +211,12 @@ test.describe("What matters and its digest (plan 145)", () => {
     // (the owner, 2026-11-19)
     expect(await groupOf(page, server, "Lunch on Friday?")).toBe("waiting");
     expect(await groupOf(page, server, "Can you make the 19th")).toBe("waiting");
-    // plan 324: the rows' words on the title's and the lead's line
+    // plan 324: the rows' faces on the title's and the lead's edge (the owner)
     await show(page, "Lunch on Friday?");
     const textLeft = async (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-    const words = await textLeft(item(page, "Lunch on Friday?").getByTestId("wm-sentence"));
-    expect(Math.abs((await textLeft(page.getByTestId("list-title"))) - words)).toBeLessThanOrEqual(1);
-    expect(Math.abs((await textLeft(page.getByTestId("today-line"))) - words)).toBeLessThanOrEqual(1);
+    const face = await textLeft(item(page, "Lunch on Friday?").getByTestId("wm-tile"));
+    expect(Math.abs((await textLeft(page.getByTestId("list-title"))) - face)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await textLeft(page.getByTestId("today-line"))) - face)).toBeLessThanOrEqual(1);
     await show(page, "Lunch on Friday?");
     const lunch = item(page, "Lunch on Friday?");
     await expect(lunch.getByTestId("wm-sentence")).toContainText("Lunch on Friday?");
@@ -1094,10 +1094,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       expect(rows.slice(0, pills).some((r) => r.ahead)).toBe(false);
       expect(rows.findIndex((r) => r.text.startsWith("Domain renewal"))).toBeGreaterThan(pills);
       expect(rows.findIndex((r) => r.text.startsWith("Club dues"))).toBeGreaterThan(rows.findIndex((r) => r.text.startsWith("Domain renewal")));
-      // its words on the rows' text line, as every row's
+      // its face on the title's edge, as every row's
       await expect.poll(async () => (await toEnd(page), await item(page, "Domain renewal").count())).toBe(1);
       const left = async (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-      expect(Math.abs((await left(page.getByTestId("list-title"))) - (await left(renewal.getByTestId("wm-sentence"))))).toBeLessThanOrEqual(1);
+      expect(Math.abs((await left(page.getByTestId("list-title"))) - (await left(renewal.getByTestId("wm-tile"))))).toBeLessThanOrEqual(1);
       // plan 324: the pill in the quiet ink at rest, the ink once open; its words never larger than the page's own title
       const themeInk = (cls: string) => page.locator(FEED).evaluate((feed, c) => {
         const probe = feed.appendChild(document.createElement("span"));
