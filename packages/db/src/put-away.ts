@@ -1,7 +1,7 @@
-import { classifierSender, parsePlacementDetail, parseReasons, PUT_AWAY_MS, ruleHash, type Placement, type PlacementDetail, type PutAwayDetail } from "@terno/core";
+import { accountScope, classifierSender, parsePlacementDetail, parseReasons, PUT_AWAY_MS, ruleHash, type Placement, type PlacementDetail, type PutAwayDetail } from "@terno/core";
 import { clipText, explainingNote, type KeptSender, type PlacementNote, type PutAwayCursor, type PutAwayMembership, type PutAwayPage, type PutAwayWithdrawn } from "@terno/store";
 import { hidingSql, inboxHiding } from "./inbox-hiding";
-import { getSummaries } from "./queries";
+import { accountsSql, getSummaries } from "./queries";
 import type { Db } from "./sqlite";
 
 /**
@@ -221,14 +221,17 @@ export function placementsByRule(db: Db, filterId: number, hash: string, now: nu
 }
 
 /** Needs a look first, then the newest; the cursor carries all three keys, so pages only ever append. */
-export function placementPage(db: Db, p: { now: number; after?: PutAwayCursor | null; limit: number }): PutAwayPage {
+export function placementPage(db: Db, p: { now: number; after?: PutAwayCursor | null; limit: number; accounts?: readonly number[] }): PutAwayPage {
   const a = p.after;
+  // plan 326: a space's placements, tested on the thread the join reads anyway, before the limit
+  const within = p.accounts === undefined ? null : accountsSql("t", accountScope({ accounts: p.accounts }));
   const rows = db.all<PlacementRow>(
     `SELECT p.thread_id, p.at, p.needs_look, p.detail_json FROM placements p INDEXED BY placements_order JOIN threads t ON t.id = p.thread_id
-     WHERE p.at > ? AND ${HOLDS} ${a ? "AND (p.needs_look, p.at, p.thread_id) < (?, ?, ?)" : ""}
+     WHERE p.at > ? AND ${HOLDS} ${a ? "AND (p.needs_look, p.at, p.thread_id) < (?, ?, ?)" : ""}${within ? ` AND ${within.where}` : ""}
      ORDER BY p.needs_look DESC, p.at DESC, p.thread_id DESC LIMIT ?`,
     p.now - PUT_AWAY_MS,
     ...(a ? [a.needsLook ? 1 : 0, a.at, a.threadId] : []),
+    ...(within?.params ?? []),
     p.limit + 1,
   );
   const more = rows.length > p.limit;
@@ -243,14 +246,16 @@ export function placementPage(db: Db, p: { now: number; after?: PutAwayCursor | 
 }
 
 /** The Inbox's line: conversations that need a look, put away after `after` (and inside the window), as the page lists them. */
-export function placementsNeedingLook(db: Db, p: { now: number; after: number }): { count: number; first: { threadId: number; name: string } | null; through: number } {
+export function placementsNeedingLook(db: Db, p: { now: number; after: number; accounts?: readonly number[] }): { count: number; first: { threadId: number; name: string } | null; through: number } {
   const since = Math.max(p.after, p.now - PUT_AWAY_MS);
+  const within = p.accounts === undefined ? null : accountsSql("t", accountScope({ accounts: p.accounts }));
   const rows = db
     .all<PlacementRow>(
       `SELECT p.thread_id, p.at, p.needs_look, p.detail_json FROM placements p INDEXED BY placements_order JOIN threads t ON t.id = p.thread_id
-       WHERE p.needs_look = 1 AND p.at > ? AND ${HOLDS}
+       WHERE p.needs_look = 1 AND p.at > ? AND ${HOLDS}${within ? ` AND ${within.where}` : ""}
        ORDER BY p.needs_look DESC, p.at DESC, p.thread_id DESC`,
       since,
+      ...(within?.params ?? []),
     )
     .flatMap((r) => toPlacement(r) ?? []);
   const first = rows[0];

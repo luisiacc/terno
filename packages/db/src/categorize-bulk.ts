@@ -19,7 +19,8 @@ import {
   type QuickActions,
 } from "@terno/core";
 import { ownAddresses, senderBound, threadFeatures, vetoesFor } from "./categorize";
-import { pendingSuggestionCounts } from "./queries";
+import { accountsSql, pendingSuggestionCounts } from "./queries";
+import { accountScope } from "@terno/core";
 import { searchThreadIds } from "./search";
 import type { PendingSuggestion } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
@@ -210,10 +211,18 @@ function valveStats(db: Db): Map<number, { kept: number; reverted: number }> {
  * Suggestions waiting for an answer (threads still outside the category, not in trash or spam). `inAllInbox` (plan 323):
  * only threads of accounts in the all-accounts Inbox, as To sort lists them.
  */
-export function pendingSuggestions(db: Db, options: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean }): PendingSuggestion[] {
+export function pendingSuggestions(db: Db, options: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean; accounts?: readonly number[] }): PendingSuggestion[] {
   const where = ["d.kind = 'suggest'", "d.outcome IS NULL", "t.in_trash = 0", "t.in_spam = 0"];
   const params: Param[] = [];
-  const off = options.inAllInbox ? inboxHiding(db).accountsOff : [];
+  // plan 326: a space's To sort: its accounts before the limit (one out of the all-accounts Inbox too)
+  const space = options.accounts === undefined ? null : accountScope({ accounts: options.accounts });
+  if (space?.kind === "none") return [];
+  const off = !space && options.inAllInbox ? inboxHiding(db).accountsOff : [];
+  if (space) {
+    const within = accountsSql("t", space);
+    where.push(within.where);
+    params.push(...within.params);
+  }
   if (off.length) {
     where.push(`t.account_id NOT IN (${placeholders(off.length)})`);
     params.push(...off);

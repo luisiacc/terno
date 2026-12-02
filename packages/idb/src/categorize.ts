@@ -1,5 +1,6 @@
 import { isKeptSender, keptSenderKeys } from "./put-away";
 import { RpcError } from "@terno/core/rpc";
+import { accountScope, inAccountScope } from "@terno/core";
 import { L } from "@terno/i18n";
 import {
   platformSender,
@@ -1153,9 +1154,11 @@ export function predictThread(c: Ctx, threadId: number, model: CategorizerModel,
 }
 
 /** `inAllInbox` (plan 323): only threads of accounts in the all-accounts Inbox, as To sort lists them. */
-export function pendingSuggestions(c: Ctx, o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean }): PendingSuggestion[] {
+export function pendingSuggestions(c: Ctx, o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean; accounts?: readonly number[] }): PendingSuggestion[] {
   const threads = T(c, "threads");
-  const off = o.inAllInbox ? accountsOutOfInbox(c.db) : null;
+  // plan 326: a space's To sort, its accounts' before the limit (one out of the all-accounts Inbox too)
+  const space = o.accounts === undefined ? null : accountScope({ accounts: o.accounts });
+  const off = !space && o.inAllInbox ? accountsOutOfInbox(c.db) : null;
   const memberships = T(c, "thread_categories");
   const decisions = T(c, "cls_decisions");
   const pool = o.threadId !== undefined ? decisions.by("fk_thread_id", o.threadId) : o.categoryId !== undefined ? decisions.by("fk_category_id", o.categoryId) : [...decisions.all()];
@@ -1165,7 +1168,7 @@ export function pendingSuggestions(c: Ctx, o: { categoryId?: number; threadId?: 
       if (o.categoryId !== undefined && d.category_id !== o.categoryId) return false;
       if (o.threadId !== undefined && d.thread_id !== o.threadId) return false;
       const t = threads.get(d.thread_id);
-      return !!t && !t.in_trash && !t.in_spam && !off?.has(t.account_id) && !memberships.has(d.thread_id, d.category_id);
+      return !!t && !t.in_trash && !t.in_spam && !off?.has(t.account_id) && (!space || inAccountScope(space, t.account_id)) && !memberships.has(d.thread_id, d.category_id);
     })
     .sort((x, y) => {
       const tx = threads.get(x.thread_id)!;

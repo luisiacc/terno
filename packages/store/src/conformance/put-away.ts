@@ -136,6 +136,28 @@ export function definePutAwayConformance(fresh: () => Promise<MailStore>, reopen
       expect(ids).toEqual([look, b, a]);
     });
 
+    it("plan 326: a space's Put away and its line are its accounts', page by page", async () => {
+      const { store, accountId, arrive, rule } = await setup();
+      const [other] = (await withAccounts(store, 2)).slice(1);
+      await rule(news.email, [{ type: "archive" }]);
+      const a = await arrive({ subject: "a" }, NOW + 1);
+      await store.sync.ingest([msg({ accountId: other!, providerMsgId: "elsewhere", from: news, date: NOW + 1 })], { applyFilters: true, now: NOW + 2, classifier: null });
+      const b = await arrive({ subject: "b" }, NOW + 3);
+      const elsewhere = await threadOf(store, "elsewhere");
+      expect((await store.putAway.page({ now: NOW + 3, limit: 50 })).items.map((i) => i.thread.id)).toEqual([b, elsewhere, a]);
+      const ids: number[] = [];
+      let after = null;
+      for (;;) {
+        const page = await store.putAway.page({ now: NOW + 3, after, limit: 1, accounts: [accountId] });
+        ids.push(...page.items.map((i) => i.thread.id));
+        if (!page.next) break;
+        after = page.next;
+      }
+      expect(ids).toEqual([b, a]);
+      expect((await store.putAway.page({ now: NOW + 3, limit: 50, accounts: [] })).items).toEqual([]);
+      expect((await store.putAway.needsLook({ now: NOW + 3, after: 0, accounts: [other!] })).count).toBe(0);
+    });
+
     it("of two rules on the same mail, what explains it now: a later rule's delete over an earlier archive", async () => {
       const { store, arrive, rule } = await setup();
       const hidden = await store.categories.create("Lecturas", "violet", { showInInbox: false });

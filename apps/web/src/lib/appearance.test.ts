@@ -57,6 +57,8 @@ const SERVER: AppSettings = {
   senderIcons: false,
   contactPhotos: false,
   favoriteFolders: [],
+  useSpaces: false,
+  spaces: [],
   dockBadge: true,
   firstScreen: null,
   keepInboxCount: false,

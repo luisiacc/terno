@@ -8,7 +8,7 @@ import { isValidEmail, MAX_RECIPIENTS } from "../address";
 import { TABS } from "../tabs";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
-import { SPACE_ACCOUNTS_MAX } from "../spaces";
+import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpacesSnapshot } from "../spaces";
 import {
   AI_PROVIDER_IDS,
   COMPATIBLE_PRESETS,
@@ -300,6 +300,10 @@ export interface AppSettings {
   notificationPreview: boolean;
   /** plan 107: folders below Starred, in the order added (set through folders.favorite, never settings.update) */
   favoriteFolders: FavoriteFolder[];
+  /** plan 326: spaces offered (Settings → Spaces); off by default */
+  useSpaces: boolean;
+  /** plan 326: the spaces, in their order (set through spaces.edit, never settings.update) */
+  spaces: Space[];
 }
 
 /** Plan 22: an icon the backend has for an address: `id` names its bytes (icons.data), `v` changes when they do. */
@@ -608,6 +612,7 @@ const settingsPatch = z.object({
   firstScreen: z.enum(["inbox", "whatMatters"]).nullable().optional(),
   keepInboxCount: z.boolean().optional(),
   accountCounts: z.boolean().optional(),
+  useSpaces: z.boolean().optional(),
   notifications: z.boolean().optional(),
   notificationPreview: z.boolean().optional(),
 });
@@ -705,6 +710,7 @@ const tabScope = <T extends { view?: string; accountId?: number; categoryId?: nu
 /** Every thread of a view (account/category optional) or of a search: "select all N" acts on it on the backend. `filter`: the list's quick filter (`unreadOnly`: plan 12's name for "unread", still accepted). */
 /** plan 326: a space's accounts (`accountScope`: with accountId, its intersection; empty, none) */
 const spaceAccounts = z.array(id).max(SPACE_ACCOUNTS_MAX);
+const spaceId = z.string().min(1).max(64);
 const threadScope = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("view"), view: z.enum(VIEWS), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), folder: folderKey.optional(), tab: z.enum(TABS).optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).superRefine(tabScope),
   z.object({ kind: z.literal("search"), query: z.string().trim().min(1).max(2000), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }),
@@ -1062,7 +1068,7 @@ export const contract = {
   "categorize.undo": m<{ removed: number; restored?: number }>()(z.object({ batchId: id }), { timeoutMs: 300_000 }),
   "categorize.predict": m<Prediction[]>()(z.object({ threadId: id })),
   "categorize.suggestions": m<{ items: (ThreadSummary & { prediction: Prediction })[] }>()(
-    z.object({ categoryId: id.optional(), limit: z.number().int().min(1).max(200).default(100) }),
+    z.object({ categoryId: id.optional(), limit: z.number().int().min(1).max(200).default(100), accounts: spaceAccounts.optional() }),
   ),
   /** Answer to a suggestion: accept files it (as a suggestion), reject is a negative example. */
   "categorize.feedback": m<{ ok: true }>()(z.object({ threadId: id, categoryId: id, verdict: z.enum(["accept", "reject"]) })),
@@ -1276,6 +1282,23 @@ export const contract = {
   /** Plan 107: what a delete takes with it, for its confirmation (messages in the folder and its subfolders, here) */
   "folders.count": m<{ messages: number; folders: number }>()(z.object({ accountId: id, key: folderKey })),
   /** Plan 107: a folder (or a standard row) below Starred, or not: the list kept, with its revision (as `favoriteFolders`) */
+  /**
+   * Plan 326: one change to the spaces, by id, applied alone on the backend and announced (`spaces`); `space` is the one it
+   * touched (a delete's, with its `index`, is what its Undo restores).
+   */
+  "spaces.edit": m<{ snapshot: SpacesSnapshot; space: Space | null; index: number }>()(
+    z.object({
+      edit: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("create"), name: z.string().max(SPACE_NAME_MAX * 4), accounts: spaceAccounts }),
+        z.object({ kind: z.literal("rename"), id: spaceId, name: z.string().max(SPACE_NAME_MAX * 4) }),
+        z.object({ kind: z.literal("accounts"), id: spaceId, accounts: spaceAccounts }),
+        z.object({ kind: z.literal("account"), id: spaceId, accountId: id, on: z.boolean() }),
+        z.object({ kind: z.literal("move"), id: spaceId, to: z.number().int().min(0).max(SPACES_MAX) }),
+        z.object({ kind: z.literal("delete"), id: spaceId }),
+        z.object({ kind: z.literal("restore"), space: z.object({ id: spaceId, name: z.string().min(1).max(SPACE_NAME_MAX), accounts: spaceAccounts }), index: z.number().int().min(0).max(SPACES_MAX) }),
+      ]),
+    }),
+  ),
   "folders.favorite": m<FavoriteFoldersSnapshot>()(folderTarget.extend({ on: z.boolean() }).superRefine(oneTarget)),
   /**
    * Plan 107: an .mbox of a folder's messages from this computer's copy, as a session: `start` fixes the messages
@@ -1335,10 +1358,10 @@ export const contract = {
   // plan 282: Put away. All renderer-only: none of these is in MCP_ALLOWED.
   /** what Terno and the user's rules took out of the Inbox in the last 7 days, Needs a look first, then newest */
   "putAway.page": m<{ items: ThreadSummary[]; placements: Placement[]; next: { needsLook: boolean; at: number; threadId: number } | null }>()(
-    z.object({ after: z.object({ needsLook: z.boolean(), at: z.number().int(), threadId: id }).optional(), limit: z.number().int().min(1).max(200).default(100) }),
+    z.object({ after: z.object({ needsLook: z.boolean(), at: z.number().int(), threadId: id }).optional(), limit: z.number().int().min(1).max(200).default(100), accounts: spaceAccounts.optional() }),
   ),
   /** the Inbox's line: conversations that need a look, put away since the user last saw them; `through`, what `seen` takes */
-  "putAway.needsLook": m<{ count: number; first: { threadId: number; name: string } | null; through: number }>()(empty),
+  "putAway.needsLook": m<{ count: number; first: { threadId: number; name: string } | null; through: number }>()(z.object({ accounts: spaceAccounts.optional() }).default({})),
   /** the line was dismissed or Put away opened: what was counted up to `through` is seen */
   "putAway.seen": m<{ ok: true }>()(z.object({ through: z.number().int().min(0) })),
   /** Back to Inbox: whatever keeps each conversation out (archived, deleted, moved, a rule's hidden filing); one exact Undo (threads.undo) */
@@ -1739,6 +1762,8 @@ export interface Events {
   foldersRenamed: FolderRename[];
   /** plan 107: the favorites below Starred, as the backend now keeps them, whenever it changed them (every window follows a newer revision) */
   favoriteFolders: FavoriteFoldersSnapshot;
+  /** plan 326: the spaces, whenever they changed (every window follows a newer revision) */
+  spaces: SpacesSnapshot;
   op: OpInfo;
   recipientReceiptRetired: { opId: string };
   owner: OwnerIdentity | null;

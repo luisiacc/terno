@@ -9,7 +9,7 @@ import {
 } from "@terno/ai";
 import { AI_PROVIDER_IDS, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
 import type { AiProfile, AiSettings, AppSettings, SettingsPatch } from "@terno/core/rpc";
-import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, type AgentsSetting, type FavoriteFolder } from "@terno/core";
+import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
@@ -231,6 +231,9 @@ export const DEFAULT_SETTINGS: General = {
   contactPhotos: false,
   // plan 107: folders below Starred
   favoriteFolders: [],
+  // plan 326: off until turned on (Settings → Spaces)
+  useSpaces: false,
+  spaces: [],
   // plan 41: like Mail, the count and the notifications are on until turned off
   dockBadge: true,
   // plan 207: asked once What matters is offered; until then the Inbox
@@ -372,6 +375,28 @@ export async function setContactPhotos(store: SettingsStore, on: boolean): Promi
 /** Plan 107: the folders below Starred, in the order added. */
 export async function readFavoriteFolders(store: SettingsStore): Promise<FavoriteFolder[]> {
   return (await stored(store)).favoriteFolders ?? [];
+}
+
+/** Plan 326: the spaces, in their order. */
+export async function readSpaces(store: SettingsStore): Promise<Space[]> {
+  return (await stored(store)).spaces ?? [];
+}
+
+/**
+ * Plan 326: one change to the spaces, read and written in one turn of the stored settings (another window's change made
+ * meanwhile stays). Null when it changed nothing (a removed account no space held).
+ */
+export async function editStoredSpaces(store: SettingsStore, change: { edit: SpaceEdit; live: ReadonlySet<number>; newId: () => string } | { removedAccount: number }): Promise<{ spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } | null> {
+  return store.settings.update<StoredSettings, { spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } | null>("app", {}, (raw) => {
+    const s = migrate(raw);
+    const list = s.spaces ?? [];
+    if ("removedAccount" in change) {
+      const next = withoutAccount(list, change.removedAccount);
+      return next ? { value: { ...s, spaces: next }, result: { spaces: next, space: null, index: -1 } } : { value: s, result: null };
+    }
+    const r = editSpaces(list, change.edit, change.live, change.newId);
+    return "error" in r ? { value: s, result: r } : { value: { ...s, spaces: r.spaces }, result: r };
+  });
 }
 
 const sameFavorite = (a: FavoriteFolder, b: FavoriteFolder) => a.accountId === b.accountId && a.folder === b.folder && a.view === b.view;

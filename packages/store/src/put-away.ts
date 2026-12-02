@@ -41,9 +41,10 @@ export interface PutAwayMembership {
 export interface PutAwayStore {
   /** The conversation's placement while its effect holds (in the window, not in Spam), with whether its rule is unchanged. */
   of(threadId: number, now: number): Promise<PutAwayDetail | null>;
-  page(p: { now: number; after?: PutAwayCursor | null; limit: number }): Promise<PutAwayPage>;
+  /** `accounts` (plan 326): a space's, before the page's boundary */
+  page(p: { now: number; after?: PutAwayCursor | null; limit: number; accounts?: readonly number[] }): Promise<PutAwayPage>;
   /** The Inbox's line: conversations needing a look placed after `after`; the newest one's sender; the newest `at` counted. */
-  needsLook(p: { now: number; after: number }): Promise<{ count: number; first: { threadId: number; name: string } | null; through: number }>;
+  needsLook(p: { now: number; after: number; accounts?: readonly number[] }): Promise<{ count: number; first: { threadId: number; name: string } | null; through: number }>;
   /** Back to Inbox's half a thread action can't do: out of every category hidden from the Inbox (no example, no decision touched), the rows whole. */
   release(threadIds: readonly number[]): Promise<PutAwayMembership[]>;
   /** Undo of release: those rows back as they were (a conversation or category gone since stays gone) */

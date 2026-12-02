@@ -1,4 +1,4 @@
-import { addressKey, classifierSender, parsePlacementDetail, parseReasons, PUT_AWAY_MS, ruleHash, type Placement, type PutAwayDetail } from "@terno/core";
+import { accountScope, inAccountScope, addressKey, classifierSender, parsePlacementDetail, parseReasons, PUT_AWAY_MS, ruleHash, type Placement, type PutAwayDetail } from "@terno/core";
 import { clipText, explainingNote, type KeptSender, type PlacementNote, type PutAwayCursor, type PutAwayMembership, type PutAwayPage, type PutAwayWithdrawn } from "@terno/store";
 import { hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { summariesInOrder, T, type Ctx, type R } from "./mail";
@@ -185,10 +185,11 @@ export function placementsByRule(c: Ctx, filterId: number, hash: string, now: nu
     .map((r) => ({ threadId: r.thread_id, at: r.at }));
 }
 
-export function placementPage(c: Ctx, p: { now: number; after?: PutAwayCursor | null; limit: number }): PutAwayPage {
+export function placementPage(c: Ctx, p: { now: number; after?: PutAwayCursor | null; limit: number; accounts?: readonly number[] }): PutAwayPage {
   const after = p.after;
+  const inSpace = spaceTest(c, p.accounts);
   const rows = [...T(c, "placements").all()]
-    .filter((r) => r.at > p.now - PUT_AWAY_MS && (!after || before(r, after)) && holds(c, r))
+    .filter((r) => r.at > p.now - PUT_AWAY_MS && (!after || before(r, after)) && inSpace(r.thread_id) && holds(c, r))
     .sort(order)
     .slice(0, p.limit + 1);
   const more = rows.length > p.limit;
@@ -203,10 +204,22 @@ export function placementPage(c: Ctx, p: { now: number; after?: PutAwayCursor | 
   return { items, next: more && last ? { needsLook: last.needs_look === 1, at: last.at, threadId: last.thread_id } : null };
 }
 
-export function placementsNeedingLook(c: Ctx, p: { now: number; after: number }): { count: number; first: { threadId: number; name: string } | null; through: number } {
+/** Plan 326: does a placement's thread belong to the space (every one, with none asked)? */
+function spaceTest(c: Ctx, accounts: readonly number[] | undefined): (threadId: number) => boolean {
+  if (accounts === undefined) return () => true;
+  const scope = accountScope({ accounts });
+  const threads = T(c, "threads");
+  return (threadId) => {
+    const t = threads.get(threadId);
+    return !!t && inAccountScope(scope, t.account_id as number);
+  };
+}
+
+export function placementsNeedingLook(c: Ctx, p: { now: number; after: number; accounts?: readonly number[] }): { count: number; first: { threadId: number; name: string } | null; through: number } {
   const since = Math.max(p.after, p.now - PUT_AWAY_MS);
+  const inSpace = spaceTest(c, p.accounts);
   const rows = [...T(c, "placements").all()]
-    .filter((r) => r.needs_look === 1 && r.at > since && holds(c, r))
+    .filter((r) => r.needs_look === 1 && r.at > since && inSpace(r.thread_id) && holds(c, r))
     .sort(order)
     .flatMap((r) => toPlacement(r) ?? []);
   const first = rows[0];

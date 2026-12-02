@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
+import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -278,6 +278,9 @@ export class BackendCore {
   private favoriteWrites: Promise<unknown> = Promise.resolve();
   /** the last favorites write's number (writeFavorites) */
   private favoritesRevision = 0;
+  /** plan 326: the spaces written one at a time, numbered and announced as favorites are */
+  private spaceWrites: Promise<unknown> = Promise.resolve();
+  private spacesRevision = 0;
   /** plan 107: what talks to an account's provider now (sync passes, ops, body reads, copy repairs): a folder change waits for it */
   private readonly providerWork = new Map<number, Set<Promise<unknown>>>();
   /** accounts waiting for Google to admit them again: refused for capacity, or a pass asked for while it wasn't ready (plan 263) */
@@ -2897,6 +2900,24 @@ export class BackendCore {
       return snapshot;
     })();
     this.favoriteWrites = mine.catch(() => {});
+    return mine;
+  }
+
+  /**
+   * Plan 326: the spaces written one at a time, each write announced (`spaces`) before the next, numbered so a window
+   * never applies an older list after a newer one (as `writeFavorites`). `write` answers null when nothing changed.
+   */
+  async writeSpaces<R extends { spaces: Space[] }>(write: () => Promise<R | { error: SpaceEditError } | null>): Promise<(R & { snapshot: SpacesSnapshot }) | { error: SpaceEditError } | null> {
+    const mine = (async () => {
+      await this.spaceWrites;
+      const r = await write();
+      if (!r || "error" in r) return r;
+      this.spacesRevision = Math.max(this.spacesRevision + 1, Date.now());
+      const snapshot = { spaces: r.spaces, revision: this.spacesRevision };
+      this.server.emit("spaces", snapshot);
+      return { ...r, snapshot };
+    })();
+    this.spaceWrites = mine.catch(() => {});
     return mine;
   }
 

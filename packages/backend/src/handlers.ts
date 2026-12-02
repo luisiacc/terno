@@ -1,7 +1,7 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
-import { RpcError, type CallContext, type ContactsAccess, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf } from "@terno/core/rpc";
-import { accountScope, inAccountScope, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
+import { accountScope, inAccountScope, SPACES_MAX, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -22,7 +22,7 @@ import { AGENT_ATTACHMENT, AgentFileCancelled, locateForAgent } from "./agent-at
 import { FolderExports } from "./folder-export";
 import { deleteSnippet, listSnippets, saveSnippet } from "./snippets";
 import { linksOf, resolveLink } from "./links";
-import { followFavoriteFolders, readAgents, readAutoCategorize, readSettings, setContactPhotos, SettingsError, updateSettings } from "./settings";
+import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readSettings, SettingsError, updateSettings, setContactPhotos } from "./settings";
 import { NoContactsSource } from "./icons/contact-photos";
 import { countFolder, createFolder, deleteFolder, favoriteFolder, renameFolder } from "./folders";
 import { oauthClientFor } from "./oauth-clients";
@@ -495,6 +495,8 @@ export function createHandlers(b: Backend): Handlers {
     b.accountRemoved(id);
     // plan 141: what questions drew on it goes, and what's asking on it stops
     await b.ask.accountRemoved(id);
+    // plan 326: it leaves every space (announced: each window's space loses it at once)
+    await b.writeSpaces(() => editStoredSpaces(store, { removedAccount: id }));
     b.actions.invalidate(id);
     await b.today.purgeGone();
     forgetSignInVersion(b, id);
@@ -1034,9 +1036,10 @@ export function createHandlers(b: Backend): Handlers {
       const model = b.categorizer.model;
       return model ? store.categorize.predict(threadId, model, await readAutoCategorize(store), b.now()) : [];
     },
-    "categorize.suggestions": async ({ categoryId, limit }) => {
-      // plan 323: To sort is an all-accounts list: an account out of that Inbox stays out of it
-      const pending = await store.categorize.pendingSuggestions({ categoryId, limit, inAllInbox: true });
+    "categorize.suggestions": async ({ categoryId, limit, accounts }) => {
+      // plan 323: To sort is an all-accounts list: an account out of that Inbox stays out of it; plan 326: a space's is its
+      // accounts' (one out of the all-accounts Inbox too)
+      const pending = await store.categorize.pendingSuggestions({ categoryId, limit, inAllInbox: true, ...(accounts && { accounts }) });
       const summaries = new Map((await store.threads.summaries([...new Set(pending.map((s) => s.threadId))])).map((t) => [t.id, t]));
       return {
         items: pending.flatMap((s) => {
@@ -1637,6 +1640,16 @@ export function createHandlers(b: Backend): Handlers {
     "folders.delete": ({ accountId, key }) => deleteFolder(b, accountId, key),
     "folders.count": ({ accountId, key }) => countFolder(b, accountId, key),
     "folders.favorite": ({ accountId, folder, view, on }) => favoriteFolder(b, { accountId, folder, view }, on),
+    // plan 326: one change by id, alone among the spaces' writes; what it can't do says why
+    "spaces.edit": async ({ edit }) => {
+      const live = new Set((await store.accounts.list()).map((a) => a.id));
+      const r = await b.writeSpaces(() => editStoredSpaces(store, { edit, live, newId: () => b.platform.uuid() }));
+      if (r && "error" in r) {
+        if (r.error === "notFound") throw new RpcError("NOT_FOUND", L("space.errors.gone"));
+        throw new RpcError("BAD_REQUEST", r.error === "tooMany" ? L("space.errors.tooMany", { max: SPACES_MAX }) : L(r.error === "nameTaken" ? "space.errors.nameTaken" : "space.errors.nameEmpty"));
+      }
+      return { snapshot: r!.snapshot, space: r!.space, index: r!.index };
+    },
     "folders.exportStart": (p, ctx) => folderExports.start(p.folder !== null ? { accountId: p.accountId, folder: p.folder } : { accountId: p.accountId, view: p.view! }, ctx.clientId, p.requestId),
     "folders.exportNext": (p, ctx) => folderExports.next(p.exportId, ctx.clientId),
     "folders.exportCancel": (p, ctx) => folderExports.cancel(p.exportId, ctx.clientId),
@@ -1763,11 +1776,11 @@ export function createHandlers(b: Backend): Handlers {
     },
     // plan 142: renderer only; none of these is in MCP_ALLOWED
     // plan 282: Put away
-    "putAway.page": async ({ after, limit }) => {
-      const page = await store.putAway.page({ now: b.now(), after: after ?? null, limit });
+    "putAway.page": async ({ after, limit, accounts }) => {
+      const page = await store.putAway.page({ now: b.now(), after: after ?? null, limit, ...(accounts && { accounts }) });
       return { items: page.items.map((i) => i.thread), placements: page.items.map((i) => i.placement), next: page.next };
     },
-    "putAway.needsLook": async () => store.putAway.needsLook({ now: b.now(), after: await store.settings.get<number>(PUT_AWAY_SEEN, 0) }),
+    "putAway.needsLook": async ({ accounts }) => store.putAway.needsLook({ now: b.now(), after: await store.settings.get<number>(PUT_AWAY_SEEN, 0), ...(accounts && { accounts }) }),
     "putAway.seen": async ({ through }) => {
       const write = seenWrites.then(async () => {
         if (through <= (await store.settings.get<number>(PUT_AWAY_SEEN, 0))) return false;

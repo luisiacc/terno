@@ -62,3 +62,92 @@ export const SPACE_NAME_MAX = 40;
 
 /** Two names are the same space's name when they read the same, whatever their case. */
 export const sameSpaceName = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+
+/** Plan 326: one change to the spaces, by id (never the whole list written back: another window's change stays). */
+export type SpaceEdit =
+  | { kind: "create"; name: string; accounts: readonly number[] }
+  | { kind: "rename"; id: string; name: string }
+  | { kind: "accounts"; id: string; accounts: readonly number[] }
+  /** the account menu's check: one account in or out, whatever else changed meanwhile */
+  | { kind: "account"; id: string; accountId: number; on: boolean }
+  | { kind: "move"; id: string; to: number }
+  | { kind: "delete"; id: string }
+  /** Undo of a delete: the space as it was, at its place */
+  | { kind: "restore"; space: Space; index: number };
+
+export type SpaceEditError = "nameEmpty" | "nameTaken" | "tooMany" | "notFound";
+
+/**
+ * Plan 326: a change applied to the list. `live`: the accounts that exist now (others are dropped, a removed account's
+ * and one a restore names that went meanwhile); `newId`: the id a created space takes. Answers the next list and the
+ * space it touched (with its place before, for a delete's Undo), or the reason it can't be done.
+ */
+export function editSpaces(list: readonly Space[], edit: SpaceEdit, live: ReadonlySet<number>, newId: () => string): { spaces: Space[]; space: Space | null; index: number } | { error: SpaceEditError } {
+  const members = (ids: readonly number[]) => [...new Set(ids)].filter((id) => live.has(id)).slice(0, SPACE_ACCOUNTS_MAX);
+  const named = (name: string, except: string | null): string | SpaceEditError => {
+    const trimmed = name.trim().slice(0, SPACE_NAME_MAX);
+    if (!trimmed) return "nameEmpty";
+    return list.some((s) => s.id !== except && sameSpaceName(s.name, trimmed)) ? "nameTaken" : trimmed;
+  };
+  const at = "id" in edit ? list.findIndex((s) => s.id === edit.id) : -1;
+  if ("id" in edit && at < 0) return { error: "notFound" };
+  const replace = (space: Space) => ({ spaces: list.map((s, i) => (i === at ? space : s)), space, index: at });
+  switch (edit.kind) {
+    case "create": {
+      if (list.length >= SPACES_MAX) return { error: "tooMany" };
+      const name = named(edit.name, null);
+      if (name === "nameEmpty" || name === "nameTaken") return { error: name };
+      const space = { id: newId(), name, accounts: members(edit.accounts) };
+      return { spaces: [...list, space], space, index: list.length };
+    }
+    case "rename": {
+      const name = named(edit.name, edit.id);
+      if (name === "nameEmpty" || name === "nameTaken") return { error: name };
+      return replace({ ...list[at]!, name });
+    }
+    case "accounts":
+      return replace({ ...list[at]!, accounts: members(edit.accounts) });
+    case "account": {
+      const was = list[at]!;
+      const accounts = edit.on ? members([...was.accounts, edit.accountId]) : was.accounts.filter((id) => id !== edit.accountId);
+      return replace({ ...was, accounts });
+    }
+    case "move": {
+      const to = Math.max(0, Math.min(list.length - 1, edit.to));
+      const spaces = list.filter((_, i) => i !== at);
+      spaces.splice(to, 0, list[at]!);
+      return { spaces, space: list[at]!, index: at };
+    }
+    case "delete":
+      return { spaces: list.filter((_, i) => i !== at), space: list[at]!, index: at };
+    case "restore": {
+      if (list.some((s) => s.id === edit.space.id)) return { spaces: [...list], space: list.find((s) => s.id === edit.space.id)!, index: list.findIndex((s) => s.id === edit.space.id) };
+      if (list.length >= SPACES_MAX) return { error: "tooMany" };
+      // its name taken meanwhile: the restored one keeps it with a number, never two spaces of one name
+      let name = edit.space.name;
+      for (let n = 2; list.some((s) => sameSpaceName(s.name, name)); n++) name = `${edit.space.name.slice(0, SPACE_NAME_MAX - 3)} ${n}`;
+      const space = { id: edit.space.id, name, accounts: members(edit.space.accounts) };
+      const spaces = [...list];
+      spaces.splice(Math.max(0, Math.min(list.length, edit.index)), 0, space);
+      return { spaces, space, index: spaces.indexOf(space) };
+    }
+  }
+}
+
+/** Plan 326: a removed account leaves every space; null when none held it. */
+export function withoutAccount(list: readonly Space[], accountId: number): Space[] | null {
+  if (!list.some((s) => s.accounts.includes(accountId))) return null;
+  return list.map((s) => (s.accounts.includes(accountId) ? { ...s, accounts: s.accounts.filter((id) => id !== accountId) } : s));
+}
+
+/** Plan 326: the spaces as the backend kept them, numbered as favorites are: a window applies only a newer list. */
+export interface SpacesSnapshot {
+  spaces: Space[];
+  revision: number;
+}
+
+/** Plan 326: the spaces a window may switch to: those with at least one account it has. */
+export function spacesOffered(list: readonly Space[], accounts: readonly { id: number }[]): Space[] {
+  const have = new Set(accounts.map((a) => a.id));
+  return list.filter((s) => s.accounts.some((id) => have.has(id)));
+}

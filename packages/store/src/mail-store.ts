@@ -925,7 +925,8 @@ export interface MailStore {
     resolveScope(categoryId: number, scope: CategorizeScope, now: number, limit?: number): Promise<number[]>;
     predict(threadId: number, model: CategorizerModel, mode: AutoCategorize, now: number): Promise<Prediction[]>;
     /** inAllInbox (plan 323): only threads of accounts in the all-accounts Inbox (To sort's list); its counts always are */
-    pendingSuggestions(o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean }): Promise<PendingSuggestion[]>;
+    /** `accounts` (plan 326): a space's To sort, its accounts' (wins over inAllInbox: the space names them) */
+    pendingSuggestions(o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean; accounts?: readonly number[] }): Promise<PendingSuggestion[]>;
     reject(threadId: number, categoryId: number, now: number): Promise<ModelDelta[]>;
     stats(): Promise<CategoryModelStats[]>;
     // model upkeep

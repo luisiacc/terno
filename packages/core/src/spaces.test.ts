@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountScope, inAccountScope, sameSpaceName, scopeParams } from "./spaces";
+import { accountScope, editSpaces, inAccountScope, sameSpaceName, scopeParams, SPACES_MAX, spacesOffered, withoutAccount, type Space } from "./spaces";
 
 describe("accountScope (plan 326)", () => {
   it("is every account with neither, one with accountId alone", () => {
@@ -36,5 +36,61 @@ describe("accountScope (plan 326)", () => {
   it("compares names whatever their case and edges", () => {
     expect(sameSpaceName(" Work", "work ")).toBe(true);
     expect(sameSpaceName("Work", "Home")).toBe(false);
+  });
+});
+
+describe("editSpaces (plan 326)", () => {
+  const live = new Set([1, 2, 3]);
+  let n = 0;
+  const newId = () => `s${++n}`;
+  const ok = (r: ReturnType<typeof editSpaces>) => {
+    if ("error" in r) throw new Error(r.error);
+    return r;
+  };
+
+  it("creates with a trimmed, unique name and the live accounts it names, once each", () => {
+    const r = ok(editSpaces([], { kind: "create", name: "  Work ", accounts: [2, 9, 2, 1] }, live, newId));
+    expect(r.space).toEqual({ id: expect.any(String), name: "Work", accounts: [2, 1] });
+    expect(editSpaces(r.spaces, { kind: "create", name: "work", accounts: [] }, live, newId)).toEqual({ error: "nameTaken" });
+    expect(editSpaces(r.spaces, { kind: "create", name: "   ", accounts: [] }, live, newId)).toEqual({ error: "nameEmpty" });
+  });
+
+  it("holds at most nine", () => {
+    let list: Space[] = [];
+    for (let i = 0; i < SPACES_MAX; i++) list = ok(editSpaces(list, { kind: "create", name: `S${i}`, accounts: [] }, live, newId)).spaces;
+    expect(editSpaces(list, { kind: "create", name: "One more", accounts: [] }, live, newId)).toEqual({ error: "tooMany" });
+  });
+
+  it("renames, sets accounts, toggles one account, moves; an unknown id is refused", () => {
+    const a = ok(editSpaces([], { kind: "create", name: "Work", accounts: [1] }, live, newId));
+    const b = ok(editSpaces(a.spaces, { kind: "create", name: "Home", accounts: [2] }, live, newId));
+    const [work, home] = b.spaces as [Space, Space];
+    expect(editSpaces(b.spaces, { kind: "rename", id: work.id, name: "home" }, live, newId)).toEqual({ error: "nameTaken" });
+    expect(ok(editSpaces(b.spaces, { kind: "rename", id: work.id, name: "WORK" }, live, newId)).space!.name).toBe("WORK");
+    expect(ok(editSpaces(b.spaces, { kind: "accounts", id: work.id, accounts: [3, 1] }, live, newId)).space!.accounts).toEqual([3, 1]);
+    expect(ok(editSpaces(b.spaces, { kind: "account", id: home.id, accountId: 3, on: true }, live, newId)).space!.accounts).toEqual([2, 3]);
+    expect(ok(editSpaces(b.spaces, { kind: "account", id: home.id, accountId: 2, on: false }, live, newId)).space!.accounts).toEqual([]);
+    expect(ok(editSpaces(b.spaces, { kind: "move", id: home.id, to: 0 }, live, newId)).spaces.map((s) => s.name)).toEqual(["Home", "Work"]);
+    expect(editSpaces(b.spaces, { kind: "delete", id: "nope" }, live, newId)).toEqual({ error: "notFound" });
+  });
+
+  it("a delete's Undo puts the space back at its place; a name taken meanwhile gets a number; a gone account is dropped", () => {
+    const a = ok(editSpaces([], { kind: "create", name: "Work", accounts: [1, 3] }, live, newId));
+    const b = ok(editSpaces(a.spaces, { kind: "create", name: "Home", accounts: [2] }, live, newId));
+    const removed = ok(editSpaces(b.spaces, { kind: "delete", id: b.spaces[0]!.id }, live, newId));
+    expect(removed.index).toBe(0);
+    const taken = ok(editSpaces(removed.spaces, { kind: "create", name: "Work", accounts: [] }, live, newId));
+    const back = ok(editSpaces(taken.spaces, { kind: "restore", space: removed.space!, index: removed.index }, new Set([1, 2]), newId));
+    expect(back.spaces.map((s) => s.name)).toEqual(["Work 2", "Home", "Work"]);
+    expect(back.space!.accounts).toEqual([1]);
+    // twice: the same space, never two
+    expect(ok(editSpaces(back.spaces, { kind: "restore", space: removed.space!, index: 0 }, live, newId)).spaces).toHaveLength(3);
+  });
+
+  it("a removed account leaves every space; offered spaces have an account", () => {
+    const list: Space[] = [{ id: "a", name: "Work", accounts: [1, 2] }, { id: "b", name: "Home", accounts: [3] }];
+    expect(withoutAccount(list, 9)).toBeNull();
+    expect(withoutAccount(list, 2)).toEqual([{ id: "a", name: "Work", accounts: [1] }, list[1]]);
+    expect(spacesOffered(list, [{ id: 1 }])).toEqual([list[0]]);
   });
 });

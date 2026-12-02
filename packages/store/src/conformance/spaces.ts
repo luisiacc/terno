@@ -119,6 +119,20 @@ export function defineSpacesConformance(fresh: () => Promise<MailStore>): void {
       expect((await store.threads.counts(NOW, [])).inboxUnread).toBe(0);
     });
 
+    it("To sort in a space lists its accounts' suggestions, before the limit, an account out of the all-accounts Inbox too", async () => {
+      const { store, a, b, c, a1, b2, c1, c2, c3, c4 } = await setup();
+      const cat = (await store.categories.create("Receipts", "emerald")).id;
+      const model = new CategorizerModel({ decayRef: NOW });
+      for (const threadId of [a1, b2, c1, c2, c3, c4]) await store.categorize.recordAiSuggestion({ threadId, categoryId: cat, p: 0.9, explain: [], sender: "x@corp.io", encoded: new Uint32Array(), model, now: NOW });
+      await store.accounts.update(b, { unified: false });
+      const listed = async (accounts?: number[], limit = 2) => (await store.categorize.pendingSuggestions({ categoryId: cat, limit, inAllInbox: true, ...(accounts && { accounts }) })).map((p) => p.threadId);
+      // the newest two of every account are the big account's; the space's come anyway
+      expect(await listed()).toEqual([c4, c3]);
+      expect(await listed([a, b])).toEqual([b2, a1]);
+      expect(await listed([])).toEqual([]);
+      expect(await listed([c], 10)).toEqual([c4, c3, c2, c1]);
+    });
+
     it("an account out of the all-accounts Inbox is in its space's Inbox, pages and counts", async () => {
       const { store, a, b, a1, a2, a3, b1, b2 } = await setup();
       await store.accounts.update(b, { unified: false });
