@@ -130,7 +130,7 @@ export const itemWho = (thread: ThreadSummary, task: TodayTask | undefined, entr
  * shows it (plan 22: never on spam). Plan 158's `person` (their photo or initials, never their company's logo): the one you
  * promised something to is a person; another sender is one when the list knows it of the conversation's sender.
  */
-const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): Face => {
+export const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): Face => {
   const icon = !thread.inSpam && !thread.hasSpam && !thread.spamHeld;
   const own = (email: string) => email.toLowerCase() === thread.fromEmail.toLowerCase() && thread.person === true;
   if (task?.kind === "promise" && task.person) return { name: task.person.name, email: task.person.email, icon, person: true };
@@ -148,7 +148,7 @@ export const COLUMN = "mx-auto w-full max-w-[44rem] px-5";
  * Plan 324: where a row's tile starts in the column (the row's padding): the title, the lead and the pills start there too,
  * so the faces, the title and the counts stand on one edge (the owner, once every design had faces: "not aligned").
  */
-const LEFT_EDGE = "pl-8";
+export const LEFT_EDGE = "pl-8";
 
 /** Plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one). */
 const clearOf = (s: Pick<ReturnType<typeof useToday.getState>, "answered" | "counts">): boolean => s.answered && todayBadge(s.counts) === 0;

@@ -15,7 +15,7 @@ vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} discon
 const call = vi.fn(async () => ({}));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
 
-const { Heading: FeedHeading, HeadingCount, Item, hasFaces, sectionTitle } = await import("./what-matters/feed");
+const { Item } = await import("./what-matters/feed");
 const { Heading: PeopleHeading, PersonRow } = await import("./people/people-list");
 const { SummaryCardView } = await import("./thread-summary");
 const { ReplyReadyView } = await import("./reply-ready");
@@ -23,7 +23,6 @@ const { FollowupCardView } = await import("./thread-followups");
 const { ThreadRowView } = await import("./thread-row");
 const { AnswerTextView } = await import("./ask-page");
 const { SourceButtonView } = await import("./pinned-ask");
-const { designById } = await import("@terno/ui/designs/index");
 
 let host: HTMLDivElement;
 let root: Root;
@@ -47,42 +46,27 @@ const HOUR = 3_600_000;
 const message = (id: number, name: string, email: string, date: number): MessageDetail =>
   ({ id, threadId: -3, accountId: 1, from: { name, email }, replyTo: [], to: [], cc: [], subject: "Halden renewal", date, snippet: "", bodyText: null, bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, isSent: false, hasAttachments: false, rfcMessageId: null, references: [], listId: null, attachments: [] }) as MessageDetail;
 
-describe("What matters' Item, Heading and HeadingCount", () => {
-  it("draw a heading with its count and an item with its face, and no Done or Later without a task", async () => {
-    const lumen = designById("lumen");
+describe("What matters' Item", () => {
+  it("draws its tile, its sentence and what follows it, and no Done or Later without a task (plan 324's calm list: no headings)", async () => {
     await draw(
-      <>
-        <FeedHeading kind="today" count={2} title={sectionTitle(lumen)} />
-        <HeadingCount count={3} part />
-        <Item
-          row={{ id: "-1" as never, threadId: -1, group: "today" }}
-          sentence="Reply to Maya about Friday's dinner"
-          meta="Maya Lind"
-          when="Today"
-          tone="today"
-          task={undefined}
-          open={false}
-          later={false}
-          face={{ name: "Maya Lind", email: "maya@example.com", icon: false, person: true }}
-          faces={hasFaces(lumen)}
-        />
-      </>,
+      <Item
+        row={{ id: "-1" as never, threadId: -1, group: "today" }}
+        sentence="Reply to Maya about Friday's dinner"
+        also="Bring the wine"
+        meta="Maya Lind"
+        when="Today"
+        tone="today"
+        task={undefined}
+        open={false}
+        later={false}
+        face={{ name: "Maya Lind", email: "maya@example.com", icon: false, person: true }}
+      />,
     );
-    expect(host.querySelector("[data-testid=wm-heading]")!.textContent).toBe("Today");
-    expect(host.querySelector("[data-testid=wm-heading]")!.className).toBe(sectionTitle(lumen));
-    expect(text()).toContain("Reply to Maya about Friday's dinner");
+    expect(host.querySelector("[data-testid=wm-sentence]")!.textContent).toBe("Reply to Maya about Friday's dinner Bring the wine");
     expect(host.querySelector("[data-testid=wm-meta]")!.textContent).toBe("Maya Lind");
     expect(host.querySelector("[data-testid=wm-when]")!.textContent).toBe("Today");
-    expect(host.querySelector("[data-testid=wm-face]")).not.toBeNull();
-    expect(host.querySelector("[data-testid=wm-mark]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=wm-tile]")!.childElementCount).toBe(1);
     expect(host.querySelector("[data-testid=wm-controls]")).toBeNull();
-    expect([...host.querySelectorAll("[data-testid=wm-heading-count]")].map((c) => c.textContent)).toEqual(["2", "3"]);
-  });
-
-  it("draw no face in a design whose rows are Mail's classic", async () => {
-    await draw(<Item row={{ id: "-2" as never, threadId: -2 }} sentence="Pay Lumio" meta="Lumio Energy" when={null} tone="none" task={undefined} open={false} later={false} face={{ name: "Lumio", email: "bills@lumio.example", icon: false, person: false }} faces={hasFaces(designById("macos"))} />);
-    expect(host.querySelector("[data-testid=wm-face]")).toBeNull();
-    expect(text()).toContain("Pay Lumio");
   });
 });
 

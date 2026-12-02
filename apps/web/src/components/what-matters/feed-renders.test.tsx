@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Plan 297's Codex review: a font changed renders no What matters item (only whether the design draws faces does). */
+/** Plan 297's Codex review: an appearance changed renders no What matters item (plan 324: the face is drawn in every design). */
 import type { ThreadSummary } from "@terno/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,7 +25,7 @@ const { useAppearance } = await import("~/lib/appearance");
 
 const thread: ThreadSummary = { id: 7, accountId: 1, subject: "Dinner on Friday?", snippet: "", lastDate: Date.now() - 3_600_000, fromName: "Maya Chen", fromEmail: "maya@example.com", messageCount: 1, unread: true, starred: false, hasAttachments: false, categoryIds: [] };
 
-it("a font changed renders no item; a design whose rows have no faces does", async () => {
+it("a font or a design changed renders no item, and the face stays in every design", async () => {
   useAppearance.setState({ design: "lumen", font: null });
   useList.setState({ items: [thread], index: new Map([[7, 0]]), loading: false });
   const entry = { id: "dated:1", thread, why: { kind: "dated" as const, text: "Reply to Maya", came: thread.lastDate, item: { id: 1, revision: 1, kind: "ask" as const, dueDay: "2026-11-27", timed: false, dated: false } } };
@@ -34,15 +34,16 @@ it("a font changed renders no item; a design whose rows have no faces does", asy
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(<WhatMattersFeed />));
-  expect(host.querySelector("[data-testid=wm-face]")).not.toBeNull();
+  const face = () => host.querySelector("[data-testid=wm-tile]")!.childElementCount;
+  expect(face()).toBe(1);
   const before = renders.FeedItem ?? 0;
   expect(before).toBeGreaterThan(0);
   await act(async () => useAppearance.setState({ font: "system" as never }));
   expect(renders.FeedItem ?? 0).toBe(before);
-  // macOS's rows are Mail's classic: the faces go, so the items draw again
+  // macOS's rows are Mail's classic, and the feed keeps its faces there too (plan 324, the owner)
   await act(async () => useAppearance.setState({ design: "macos" }));
-  expect(renders.FeedItem).toBeGreaterThan(before);
-  expect(host.querySelector("[data-testid=wm-face]")).toBeNull();
+  expect(renders.FeedItem ?? 0).toBe(before);
+  expect(face()).toBe(1);
   act(() => root.unmount());
   host.remove();
 });
