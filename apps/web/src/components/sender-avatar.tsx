@@ -82,6 +82,8 @@ const SenderIcon = memo(function SenderIcon({ email }: { email: string }) {
   return (
     <span
       ref={ref}
+      // whose icon this layer is for, by domain (plan 329: the site's pictures wait for a real brand's to load)
+      data-domain={email.split("@")[1]?.toLowerCase()}
       data-testid={icon ? "sender-icon" : undefined}
       data-icon-fit={icon ? (fill ? "fill" : "mark") : undefined}
       className={cn(

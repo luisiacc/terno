@@ -12,8 +12,9 @@
  * command seeds by default, whose conversations read as real mail; the pictures are taken on either, each window checked
  * against its own mailbox's accounts, categories and Spanish account.)
  *
- * then run this (`--port=9333` by default; `--only=ai-people` takes just the pictures named). It sets the pictures' appearance in that window (Lumen, the GitHub palettes,
- * no motion, as shots/lib.ts's `pictureSettings`) and takes each picture light, then dark, at 2×, into .shots-raw-ai/,
+ * then run this (`--port=9333` by default; `--only=ai-people` takes just the pictures named; `--profile=<copy>`, or the
+ * same TERNO_USER_DATA, on the written mailbox). It sets the pictures' appearance in that window (Lumen, the GitHub palettes,
+ * no motion, as shots/lib.ts's `pictureSettings`, but sender icons on) and takes each picture light, then dark, at 2×, into .shots-raw-ai/,
  * then encodes them as the other scripts do. The window's own zoom (the app's 120 %) is undone in the capture, so a
  * picture is exactly its CSS size at 2×.
  *
@@ -28,7 +29,12 @@
  *   only address painted is that person's own, in their page's head.
  *
  * Nothing is changed or taken until the window shows the demo's mailbox: every account in it is one of the mock
- * mailbox's (`@terno/mock-data`), so a window on real mail is refused. Each run writes its captures to a folder of its
+ * mailbox's (`@terno/mock-data`), so a window on real mail is refused. On the written mailbox the profile must also be
+ * seeded from these sources' revision (plan 329, revision 7: its real brands came after), read from the copy's database.
+ *
+ * Plan 329: sender icons are on, so the real app brands show their own (the icon service fetches them, revision 8). A
+ * picture is taken only once every avatar in its frame has its image loaded, up to 15 s, and never while a real brand's
+ * avatar still shows initials (revisions 9 and 10). Each run writes its captures to a folder of its
  * own and encodes only those, so a run that fails halfway never pairs its frame with an older run's.
  *
  * Plan 289: the pictures are English throughout. The demo mailbox is English but for one account (Freelance, in Spanish,
@@ -39,11 +45,12 @@
  * account is passed over. The window's language is set to English in the copy, and its categories must be the demo
  * edition's (a profile seeded before plan 289 has the same addresses but Spanish throughout).
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { chromium, expect, type CDPSession, type Page } from "@playwright/test";
-import { DEMO_SINCE } from "@terno/backend";
-import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, type MockDataset } from "@terno/mock-data";
+import { corpusRevisionProblem, DEMO_CORPUS_REVISION_KEY, DEMO_SINCE } from "@terno/backend";
+import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, REAL_BRANDS, type MockDataset } from "@terno/mock-data";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
 import { encode, site } from "./lib";
 
@@ -54,6 +61,10 @@ const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split("
 const unknown = only.filter((n) => !(PICTURES as readonly string[]).includes(n));
 if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (these are ${PICTURES.join(", ")})`);
 const wanted = (name: (typeof PICTURES)[number]) => only.includes(name);
+/** the copy's folder, on the written mailbox: its database says which revision of the sources seeded it */
+const profile = process.argv.find((a) => a.startsWith("--profile="))?.slice(10) ?? process.env.TERNO_USER_DATA ?? null;
+/** a real brand's avatar must show its icon, never initials (plan 329) */
+const REAL_DOMAINS = Object.values(REAL_BRANDS).map((b) => b.domain);
 type Mode = "light" | "dark";
 type Box = { x: number; y: number; width: number; height: number };
 /**
@@ -63,6 +74,8 @@ type Box = { x: number; y: number; width: number; height: number };
  */
 interface Mailbox {
   name: string;
+  /** what's wrong with the profile for this mailbox's pictures, or null */
+  problem: () => string | null;
   accounts: Set<string>;
   categories: string[];
   spanish: { email: string; label: string; words: () => string[] };
@@ -71,23 +84,38 @@ function generatedMailbox(): Mailbox {
   const { email, displayName } = generateDataset({ threads: 0, edition: "demo" }).accounts[DEMO_SPANISH_ACCOUNT]!;
   return {
     name: "the generated demo mailbox",
+    problem: () => null,
     accounts: new Set([...generateDataset({ threads: 0, accounts: Number.MAX_SAFE_INTEGER }).accounts, CONTACTS_ACCOUNT].map((a) => a.email.toLowerCase())),
     categories: DEMO_CATEGORIES.map((c) => c.name),
     spanish: { email, label: displayName, words: () => [...demoSpanishWords(), ...DEMO_SINCE.filter((c) => c.account === email).flatMap((c) => [c.subject, ...c.with.map((p) => p.name)])] },
   };
 }
 function writtenMailbox(): Mailbox | null {
-  const { sources, manifest } = readCorpusSources(DEMO_CORPUS_DIR);
+  const { sources, manifest, revision } = readCorpusSources(DEMO_CORPUS_DIR);
   if (!manifest) return null;
   const index = sources.world.accounts.findIndex((a) => a.lang === "es");
   const account = sources.world.accounts[index]!;
   let data: MockDataset | null = null;
   return {
     name: "the written demo mailbox",
+    problem: () => (profile ? corpusRevisionProblem(seededRevision(profile), revision) : "on the written mailbox, pass --profile=<the copy's folder> (the TERNO_USER_DATA the demo runs on) so its revision can be checked"),
     accounts: new Set(sources.world.accounts.map((a) => a.email.toLowerCase())),
     categories: sources.world.categories.map((c) => c.name),
     spanish: { email: account.email.toLowerCase(), label: account.displayName, words: () => demoSpanishWords((data ??= demoCorpusDataset(sources)), index) },
   };
+}
+/** The revision of the written mailbox a profile was seeded from (read only, beside the running window), or null. */
+function seededRevision(folder: string): string | null {
+  // the desktop profile's database (apps/desktop's DB_FILE)
+  const path = join(folder, "terno.db");
+  if (!existsSync(path)) throw new Error(`${folder} has no terno.db: --profile names the copy the demo runs on`);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(DEMO_CORPUS_REVISION_KEY) as { value_json: string } | undefined;
+    return row ? (JSON.parse(row.value_json) as string) : null;
+  } finally {
+    db.close();
+  }
 }
 /** each as a whole word (so "Ana" never matches "Analytics"), matched in the page */
 const whole = (w: string) => String.raw`(^|[^\p{L}\p{N}])` + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + String.raw`($|[^\p{L}\p{N}])`;
@@ -110,6 +138,8 @@ try {
   });
   const mailbox = [generatedMailbox(), writtenMailbox()].find((m) => m && accounts.length && accounts.every((a) => m.accounts.has(a)));
   if (!mailbox) throw new Error(`the window on port ${port} isn't a demo mailbox (an account isn't one of @terno/mock-data's): nothing changed or taken`);
+  const problem = mailbox.problem();
+  if (problem) throw new Error(`${problem}: nothing changed or taken`);
   console.log(`  on ${mailbox.name}`);
   ({ email: SPANISH_ACCOUNT, label: SPANISH_LABEL } = mailbox.spanish);
   SPANISH_PATTERNS = [...[...new Set(mailbox.spanish.words())].map(whole), ...SPANISH_ONLY.map((w) => `(?i)${whole(w)}`)];
@@ -167,12 +197,14 @@ try {
       const b = await frame();
       const spanish = await spanishIn(page, b);
       if (spanish) throw new Error(`${name} (${mode}): ${spanish}: nothing taken`);
+      await iconsLoaded(page, b, `${name} (${mode})`);
       writeFileSync(join(raw, `${name}-${mode}.png`), await capture(cdp, b, zoom));
     }
     console.log(`✓ ${name}`);
   };
 
-  await appearance({ design: "lumen", senderIcons: false, motionMs: 0, lightTheme: "github-light", darkTheme: "github-dark" });
+  // plan 329: sender icons on, explicitly, so the real brands show their own whatever the copy had
+  await appearance({ design: "lumen", senderIcons: true, motionMs: 0, lightTheme: "github-light", darkTheme: "github-dark" });
 
   // --- What matters: the window, sidebar and feed ---
   if (wanted("ai-what-matters")) {
@@ -411,6 +443,34 @@ async function spanishIn(page: Page, box: Box): Promise<string | null> {
     },
     { box, words: SPANISH_PATTERNS },
   );
+}
+
+/**
+ * Plan 329 (revisions 9, 10): every avatar image in `box` loaded, and no real brand's avatar left on its initials,
+ * within 15 s; otherwise nothing is taken. Says how many, never whose.
+ */
+async function iconsLoaded(page: Page, box: Box, what: string) {
+  const until = Date.now() + 15_000;
+  for (;;) {
+    const left = await page.evaluate(
+      ({ box, domains }) => {
+        let loading = 0;
+        let initials = 0;
+        for (const avatar of document.querySelectorAll("[data-testid=sender-avatar]")) {
+          const r = avatar.getBoundingClientRect();
+          if (!(r.width > 0 && r.right > box.x && r.x < box.x + box.width && r.bottom > box.y && r.y < box.y + box.height)) continue;
+          const img = avatar.querySelector<HTMLImageElement>("[data-testid=sender-icon] img");
+          if (img) loading += img.complete && img.naturalWidth > 0 ? 0 : 1;
+          else if (domains.includes(avatar.querySelector<HTMLElement>("[data-domain]")?.dataset.domain ?? "")) initials++;
+        }
+        return { loading, initials };
+      },
+      { box, domains: REAL_DOMAINS },
+    );
+    if (!left.loading && !left.initials) return;
+    if (Date.now() > until) throw new Error(`${what}: after 15 s, ${left.loading} avatar image(s) still loading and ${left.initials} real brand(s) still on initials: nothing taken`);
+    await page.waitForTimeout(250);
+  }
 }
 
 /** The mouse to a corner, focus dropped, a moment for anything still settling. */
