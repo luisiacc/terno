@@ -22,7 +22,7 @@ import { ReplyReadyView } from "./reply-ready";
 import { FollowupCardView } from "./thread-followups";
 import { debtorOf, owedOf, ThreadRowView } from "./thread-row";
 import { SummaryCardView } from "./thread-summary";
-import { COLUMN, drawn, faceOf, Heading as FeedHeading, hasFaces, Item, itemWho, sectionTitle } from "./what-matters/feed";
+import { COLUMN, drawn, faceOf, Item, itemWho, LEFT_EDGE } from "./what-matters/feed";
 import { TodayLineView } from "./what-matters/today-line";
 
 /**
@@ -37,28 +37,24 @@ function PaneTitle({ design, children }: { design: DesignDefinition; children: R
   return <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])}>{children}</h1>;
 }
 
-/** What matters' feed (what-matters/feed.tsx): its header, then each heading and item on the feed's column. */
+/** What matters' feed (what-matters/feed.tsx): its header, then each item on the feed's column (no headings: plan 324's calm list; no pills, which read the stores). */
 const WhatMatters: ProExample = ({ sample, design }) => {
   const { now, feed } = sample;
-  const faces = hasFaces(design);
-  const title = sectionTitle(design);
   return (
     <section className="flex flex-col pb-4">
       <header className="shrink-0 pb-2">
-        <div className={cn(COLUMN, "pl-9")}>
+        <div className={cn(COLUMN, LEFT_EDGE)}>
           <div className="flex h-(--pane-bar) items-center">
             <PaneTitle design={design}>{t("today.title")}</PaneTitle>
           </div>
-          <div className="-mt-1.5">
+          <div className="pt-1 pb-3">
             <TodayLineView counts={feed.counts} />
           </div>
         </div>
       </header>
-      {drawn(feed.rows, 0, false).map((d) => (
+      {drawn(feed.rows, false).map((d) => (
         <div key={d.key} className={cn(COLUMN, "@container py-px")}>
-          {d.type === "heading" ? (
-            <FeedHeading kind={d.kind} count={d.count} part={d.part} title={title} />
-          ) : d.type === "item" && d.row.entry ? (
+          {d.type === "item" && d.row.entry ? (
             (() => {
               const { row } = d;
               const entry = row.entry!;
@@ -66,7 +62,7 @@ const WhatMatters: ProExample = ({ sample, design }) => {
               const task = taskOf(entry.why, now, thread) ?? undefined;
               const when = todayWhen(entry, now, row.group);
               // no sender icons: nothing is asked of the network
-              return <Item row={row} sentence={todaySentence(entry)} meta={itemWho(thread, task, entry)} when={when.text} tone={when.tone} task={undefined} open={false} later={false} face={{ ...faceOf(thread, task, entry), icon: false }} faces={faces} />;
+              return <Item row={row} sentence={todaySentence(entry)} also={task?.also} meta={itemWho(thread, task, entry)} when={when.text} tone={when.tone} task={undefined} open={false} later={false} face={{ ...faceOf(thread, task, entry), icon: false }} />;
             })()
           ) : null}
         </div>
