@@ -327,13 +327,57 @@ export function* plainTokens(text: string, size = PLAIN_SEGMENT): Generator<stri
   }
 }
 
+/** Any of Outlook's conditional-comment markers: the cheap test before the walk. */
+const CONDITIONAL_HINT = /<!(?:--)?\[(?:if\s|endif\])/i;
+/**
+ * One marker: `<!--[if …]>` opens a block only Outlook renders, unless `<!-->` or `<!-- -->` follows (`revealed`: a
+ * block for everyone else); `<![endif]-->` closes an Outlook-only block; `<!--<![endif]-->` a revealed one; and the
+ * bare `<![if …]>` / `<![endif]>`. A condition is short and on one line. The longer closer is listed first.
+ */
+const CONDITIONAL_MARKER = /(?<open><!--\[if\s[^\]\n]{0,200}\](?<revealed>><!--(?:[ \t]*--)?)?>)|<!--<!\[endif\]-->|(?<close><!\[endif\]-->)|<!\[if\s[^\]\n]{0,200}\]>|<!\[endif\]>/gi;
+
+/**
+ * Plan 327: a plain part made from an HTML template (Google's account mail, Amazon's) can carry Outlook's conditional
+ * comments as text, and they'd lead the snippet a list row and a notification show. Every marker goes; a block only
+ * Outlook renders (`<!--[if mso]>…<![endif]-->`: its VML button, its layout table) goes whole, nested ones matched as
+ * a stack; an opener with no closer loses only itself. One pass over the markers, the kept text joined once.
+ */
+export function withoutConditionalComments(text: string): string {
+  if (!CONDITIONAL_HINT.test(text)) return text;
+  const cuts: [number, number][] = [];
+  const open: number[] = [];
+  CONDITIONAL_MARKER.lastIndex = 0;
+  for (let m; (m = CONDITIONAL_MARKER.exec(text)); ) {
+    const end = m.index + m[0].length;
+    cuts.push([m.index, end]);
+    if (m.groups!.open && !m.groups!.revealed) open.push(m.index);
+    else if (m.groups!.close) {
+      const start = open.pop();
+      if (start !== undefined) cuts.push([start, end]);
+    }
+  }
+  cuts.sort((a, b) => a[0] - b[0]);
+  const kept: string[] = [];
+  let at = 0;
+  for (const [start, end] of cuts) {
+    if (start > at) kept.push(text.slice(at, start));
+    at = Math.max(at, end);
+  }
+  kept.push(text.slice(at));
+  return kept.join("");
+}
+
 /**
  * A message's text, which everything but the reader uses (search, filters, AI, agents). The plain part, as sent, when
  * it carries what the HTML shows; when it leaves out part of it (Cal.com's plain part has no date), the HTML's visible
- * text in lines (plan 322). No plain part: the HTML's text as plan 36 has it.
+ * text in lines (plan 322). No plain part: the HTML's text as plan 36 has it. Either way without Outlook's
+ * conditional comments, which a plain part can carry as text (plan 327).
  */
-export async function messageText(plain: string | undefined, html: string | undefined): Promise<string | null> {
-  if (plain === undefined) return html ? htmlToText(html) : null;
+export async function messageText(source: string | undefined, html: string | undefined): Promise<string | null> {
+  if (source === undefined) return html ? htmlToText(html) : null;
+  const plain = withoutConditionalComments(source);
+  // a plain part that was only Outlook's markup has nothing to say: read the HTML as if it had none
+  if (html && plain !== source && !/\S/.test(plain)) return htmlToText(html);
   if (!html || html.length > COMPARED_HTML_MAX) return plain;
   const shown = await htmlToText(html, { lines: true });
   // what's held is the HTML's words (bounded above), never the plain part's: it is crossed off them as it's read

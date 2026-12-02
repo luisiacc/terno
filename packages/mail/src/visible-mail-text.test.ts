@@ -2,7 +2,8 @@ import { expect, it, vi } from "vitest";
 import PostalMime from "postal-mime";
 import { parseRaw } from "./mime";
 import { iterateBodyTokens, withoutQuotes } from "@terno/core";
-import { htmlToText, messageText, plainTokens } from "./visible-mail-text";
+import { prepareBodySnippet } from "@terno/store";
+import { htmlToText, messageText, plainTokens, withoutConditionalComments } from "./visible-mail-text";
 import { visiblePolicyCases, visibleReviewCases } from "./test/visible-review-cases";
 import { visibleSource } from "./test/visible-store";
 
@@ -110,6 +111,36 @@ it("in lines, the quote under a forward's introduction is the forward itself, as
   expect(withoutQuotes(text!)).toBe(text);
   expect(await htmlToText(`<p>See below</p>${html}<blockquote>Reply history</blockquote>`, { lines: true })).toBe("See below\nBegin forwarded message:\nBooking confirmed\nThursday 3 December\nReply history");
   expect(await htmlToText('<p>Ana wrote:</p><blockquote>Old</blockquote>', { lines: true })).toBe("Ana wrote:\n> Old");
+});
+
+it("a plain part's Outlook conditional comments never reach the text, and the snippet made from it (plan 327)", async () => {
+  // Google's account mail: openers with no closers, between real lines
+  const google = "Keep track of your Google Account data\n\n<!--[if !mso]><!-->\n\n<!--[if false]><!-->\nYou're receiving this email\n<!--[if mso]>\n<v:roundrect href=\"https://example.com\" fillcolor=\"#0b57d0\">\n<w:anchorlock/>\n<![endif]-->\nGo to your Google Account";
+  const text = await messageText(google, "<p>Keep track of your Google Account data</p><p>You're receiving this email</p><p>Go to your Google Account</p>");
+  expect(text).toBe("Keep track of your Google Account data\n\n\n\n\nYou're receiving this email\n\nGo to your Google Account");
+  expect(await prepareBodySnippet(text, async () => {})).toBe("Keep track of your Google Account data You're receiving this email Go to your Google Account");
+  // every marker form, in any case; a block for everyone else keeps its text
+  expect(withoutConditionalComments('A<!--[IF (gte mso 9)|(IE)]><table><tr><td><![ENDIF]-->B<!--[if !mso]><!-->C<!--<![endif]-->D<![if !vml]>E<![endif]>F')).toBe("ABCDEF");
+  // an Outlook-only block with no end loses only its marker; an ordinary comment and the text around stay
+  expect(withoutConditionalComments("Hi <!--[if mso]> there <!-- note --> <a> b")).toBe("Hi  there <!-- note --> <a> b");
+  expect(withoutConditionalComments("plain <!-- note --> text")).toBe("plain <!-- note --> text");
+  // many unclosed blocks: one search for an end, not one per block
+  const unclosed = "<!--[if mso]>x".repeat(20_000);
+  expect(withoutConditionalComments(unclosed)).toBe("x".repeat(20_000));
+});
+
+it("Outlook-only blocks pair with their own closers, never a revealed block's (plan 327, Codex review)", async () => {
+  // an unclosed Outlook-only block keeps its text; a revealed block's closer doesn't end it
+  expect(withoutConditionalComments("A<!--[if mso]>Keep<!--[if !mso]><!-->Visible<!--<![endif]-->Z")).toBe("AKeepVisibleZ");
+  // nested Outlook-only blocks go whole, the outer one's tail too
+  expect(withoutConditionalComments("A<!--[if mso]>x<!--[if gte mso 9]>y<![endif]-->tail<![endif]-->Z")).toBe("AZ");
+  // a revealed opener written `<!-- -->` keeps its block
+  expect(withoutConditionalComments("A<!--[if !mso]><!-- -->Visible<!--<![endif]-->Z")).toBe("AVisibleZ");
+  // `if` is a word: a comment that only starts like an opener hides nothing (the stray closer still goes)
+  expect(withoutConditionalComments("A<!--[iffy]>literal<![endif]-->Z")).toBe("A<!--[iffy]>literalZ");
+  // a plain part that was only Outlook's markup gives way to the HTML's text
+  expect(await messageText("<!--[if mso]>\n<v:roundrect/>\n<![endif]-->\n", "<p>Open settings</p>")).toBe("Open settings");
+  expect(await messageText("", "<p>Open settings</p>")).toBe("");
 });
 
 it("the plain part's words, a segment at a time, are exactly the words folded whole (plan 322)", () => {
