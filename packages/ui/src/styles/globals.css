@@ -156,6 +156,8 @@
   /* plan 118: the filled field, a wash of ink so it reads on white and on grey groups alike */
   /* plan 118's filled field: a wash of ink; plan 160: the palette's `field`, deep enough to stand off the list */
   --color-field: var(--field);
+  /* a field's placeholder, a step lighter than secondary text so a hint never reads as typed (contrast.ts PLACEHOLDER) */
+  --color-placeholder: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
 
   /* shadows take the theme's shadow color (deeper in dark themes) */
   --shadow-2xs: 0 1px color-mix(in oklab, var(--shadow-color) 50%, transparent);

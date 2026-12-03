@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, withAlpha } from "./color";
-import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep } from "./contrast";
+import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep } from "./contrast";
 import { DESIGNS } from "../designs/index";
 import { AI_MIN_CHROMA, resolveCustomTheme, THEMES } from "./registry";
 
@@ -110,6 +110,21 @@ describe("boundaries as drawn (plan 160)", () => {
       // a track, faint: never read as the time left
       expect(track, theme.id).toBeLessThanOrEqual(ring / 2);
     }
+  });
+
+  it("a field's placeholder is what globals.css draws, at its floor and a clear step lighter than secondary text, in every palette", () => {
+    const globals = readFileSync(join(import.meta.dirname, "../styles/globals.css"), "utf8");
+    const layer = PLACEHOLDER as { token: string; alpha: number };
+    expect(/--color-placeholder: ([^;]+);/.exec(globals)?.[1]).toBe(`color-mix(in oklab, var(--${layer.token}) ${Math.round(layer.alpha * 100)}%, transparent)`);
+    for (const theme of THEMES)
+      for (const over of ["background", "pane", "card", "popover", "tint"] as const) {
+        const field = [over, "field"] as const;
+        const hint = boundaryStep(theme, { edge: [...field, PLACEHOLDER], behind: field });
+        const secondary = boundaryStep(theme, { edge: [...field, "muted-foreground"], behind: field });
+        expect(hint, `${theme.id} on ${over}`).toBeGreaterThanOrEqual(PLACEHOLDER_FLOOR);
+        // a hint, never read as typed: well under the secondary ink
+        expect(hint, `${theme.id} on ${over}`).toBeLessThanOrEqual(secondary * 0.75);
+      }
   });
 
   it("composites translucent layers in order, over the background", () => {

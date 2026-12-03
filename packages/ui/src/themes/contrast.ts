@@ -82,7 +82,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...ui("destructive", ["card"]),
   // plan 120: the date picker's chosen day, its text on the primary's 15% wash in the popover
   { fg: "foreground", bg: "primary", tint: true, min: 4.5, overToken: "popover" },
-  // plan 118: a field's text and placeholder on its wash of ink (globals.css --color-field: the `field` token, plan 160), on
+  // plan 118: a field's text and secondary text (its placeholder is PLACEHOLDER's, lighter) on its wash of ink (globals.css --color-field: the `field` token, plan 160), on
   // the surfaces fields sit on (panes, the list's header, cards, menus and dialogs, Settings' tint groups)
   ...(["foreground", "muted-foreground"] as const).flatMap((fg) =>
     (["background", "pane", "card", "popover", "tint"] as const).map((over): ContrastPair => ({ fg, bg: "field", min: 4.5, overToken: over })),
@@ -262,6 +262,13 @@ export const SNACK_TRACK: Layer = { token: "muted-foreground", alpha: 0.4 };
 /** the floor it holds, and the ring's own step above it (a track never reads as the time left) */
 export const SNACK_TRACK_FLOOR = 1.8;
 export const SNACK_PILL: readonly Layer[] = ["popover", "card"];
+/**
+ * Owner's request (2026-12-03): a field's placeholder in the secondary ink read as typed text ("these placeholders kind of
+ * look like text"), so it is that ink at 60 % (globals.css `--color-placeholder`), on the field's wash. The owner accepts the
+ * lower step for a hint: about 2.4:1 at its faintest (Graphite light on a tint group), never as dark as secondary text; what's typed holds 4.5:1 (CONTRAST_PAIRS).
+ */
+export const PLACEHOLDER: Layer = { token: "muted-foreground", alpha: 0.6 };
+export const PLACEHOLDER_FLOOR = 2.3;
 /** Plan 160: the row under the pointer; the selection a step above it */
 export const HOVER_FLOOR = 1.15;
 /**

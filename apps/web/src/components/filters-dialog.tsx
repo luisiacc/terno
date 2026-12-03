@@ -310,7 +310,7 @@ function ForwardTo({ to, onChange, paused }: { to: readonly Address[]; onChange:
         }}
         accountId={accountId}
         others={[]}
-        className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
       />
       </div>
       {invalid && <p role="alert" className="text-xs text-destructive-ink">{t("category.forward.invalid", { address: invalid.email })}</p>}

@@ -79,7 +79,7 @@
   content: attr(data-placeholder);
   position: absolute;
   pointer-events: none;
-  color: var(--muted-foreground);
+  color: var(--color-placeholder);
 }
 .rt-body[contenteditable="false"] {
   opacity: 0.7;

@@ -143,7 +143,7 @@ function NumberField({
             })
           }}
           className={cn(
-            "h-full w-full min-w-0 flex-1 bg-transparent px-2.5 text-base tabular-nums outline-none placeholder:text-muted-foreground disabled:text-muted-foreground md:text-sm",
+            "h-full w-full min-w-0 flex-1 bg-transparent px-2.5 text-base tabular-nums outline-none placeholder:text-placeholder disabled:text-muted-foreground md:text-sm",
             steppers && "pe-1",
             inputClassName
           )}

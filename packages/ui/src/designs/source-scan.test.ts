@@ -93,6 +93,17 @@ describe("focus styles (plan 54)", () => {
   });
 });
 
+describe("placeholders", () => {
+  it("a field's placeholder takes the placeholder ink, never the secondary text's", () => {
+    const hits = SCANNED.flatMap((dir) =>
+      files(dir).flatMap((file) =>
+        readFileSync(join(ROOT, file), "utf8").split("\n").flatMap((line, i) => (/placeholder:text-(?!placeholder\b)/.test(line) ? [`${file}:${i + 1}`] : [])),
+      ),
+    );
+    expect(hits).toEqual([]);
+  });
+});
+
 describe("designs reach every surface (plan 15)", () => {
   it("no raw pixel radii above 4 px, font families or unlisted pixel text sizes outside designs", () => {
     expect(scan()).toEqual([]);

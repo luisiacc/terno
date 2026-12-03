@@ -568,7 +568,7 @@ function CategorySnackbar({ id, filed, undo, source }: { id: string; filed: File
                               setCustom(null);
                             }
                           }}
-                          className="h-5 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                          className="h-5 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-placeholder"
                         />
                       )}
                     </div>

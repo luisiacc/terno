@@ -722,7 +722,7 @@ export function LinkPopover({ view, draft, onClose, canEdit, palette = true }: {
       onClose();
     }
   };
-  const field = "h-8 w-full rounded-md bg-background px-2.5 text-sm outline-none shadow-hairline placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-invalid:ring-2 aria-invalid:ring-destructive/40";
+  const field = "h-8 w-full rounded-md bg-background px-2.5 text-sm outline-none shadow-hairline placeholder:text-placeholder focus-visible:ring-2 focus-visible:ring-ring aria-invalid:ring-2 aria-invalid:ring-destructive/40";
 
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>

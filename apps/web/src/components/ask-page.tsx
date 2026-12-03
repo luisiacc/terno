@@ -720,7 +720,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref }: { disabled: boolean; onWa
           askQuestion(value);
           setValue("");
         }}
-        className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
+        className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
       />
     </div>
   );
