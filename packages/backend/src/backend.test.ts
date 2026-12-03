@@ -462,6 +462,30 @@ describe("sending", () => {
     expect(sqlDb(backend.store).get("SELECT count(*) c FROM messages")).toEqual({ c: 0 });
   });
 
+  it("plan 335: a code copied from its notification reads its conversation, unless newer mail came after it (Codex critique #10)", async () => {
+    const { backend, accountId } = await setup();
+    const code = (o: Partial<IncomingMessage> = {}) => incoming(accountId, { listId: null, from: { name: "GitHub", email: "noreply@github.com" }, subject: "Your sign-in code", bodyText: "Your code is 482913.", ...o });
+    // a conversation's unread count, by one of its messages' subjects
+    const unread = async (subject: string) => sqlDb(backend.store).get<{ n: number }>("SELECT t.unread_count n FROM threads t JOIN messages m ON m.thread_id = t.id WHERE m.subject = ?", subject)!.n > 0;
+    const idOf = (subject: string) => sqlDb(backend.store).get<{ id: number }>("SELECT id FROM messages WHERE subject = ?", subject)!.id;
+
+    await backend.ingestSliced([code({ rfcMessageId: "<a@x>" })]);
+    await backend.codeCopied(idOf("Your sign-in code"));
+    expect(await unread("Your sign-in code")).toBe(false);
+
+    // a reply came after the code: copying the older code leaves it unread
+    await backend.ingestSliced([code({ rfcMessageId: "<b@x>", subject: "Login code", date: NOW - 120_000 })]);
+    await backend.ingestSliced([code({ rfcMessageId: "<c@x>", subject: "Re: Login code", inReplyTo: "<b@x>", references: ["<b@x>"], bodyText: "Did it work?", date: NOW - 60_000 })]);
+    const thread = (subject: string) => sqlDb(backend.store).get<{ t: number }>("SELECT thread_id t FROM messages WHERE subject = ?", subject)!.t;
+    expect(thread("Re: Login code")).toBe(thread("Login code"));
+    await backend.codeCopied(idOf("Login code"));
+    expect(await unread("Re: Login code")).toBe(true);
+    // no such message, or none with a code: nothing, and nothing thrown
+    await backend.codeCopied(999_999);
+    await backend.codeCopied(idOf("Re: Login code"));
+    expect(await unread("Re: Login code")).toBe(true);
+  });
+
   it("an op superseded while its batch runs is skipped and the rest of the batch still runs", async () => {
     const { backend, client, providers, accountId } = await setup();
     await backend.ingestSliced([incoming(accountId, { listId: null, from: { name: "A", email: "a@x.io" } })]);

@@ -14,8 +14,11 @@
  * does. With What matters first and shown, it's mail What matters counts
  * (`whatMatters`); mail its reader hasn't read yet waits for that reading.
  * Otherwise plan 41's importance.
+ *
+ * Plan 335: mail carrying a verification code is said at once in a notice of its own (no gather, no gap), whatever
+ * either rule says, and never as mail too.
  */
-import { badgeCount, importance, ruleAwaitsBody, redact, stillNew, summarize, type ArrivalRow, type Counts, type FirstScreen, type MailNotice } from "@terno/core";
+import { badgeCount, codeArrival, codeNotice, importance, ruleAwaitsBody, redact, stillNew, summarize, type ArrivalRow, type Counts, type FirstScreen, type MailNotice } from "@terno/core";
 import { captureError, log } from "@terno/core/diag";
 import type { MailStore } from "@terno/store";
 import { readAttention } from "./settings";
@@ -24,7 +27,8 @@ import { readAttention } from "./settings";
 export interface AttentionHost {
   /** the Inbox's unread count to show (0: none) */
   badge(count: number): void;
-  notify(notice: MailNotice): void;
+  /** plan 335: a code's notice comes with its digits for Copy, even when the notice's text may not show them */
+  notify(notice: MailNotice, code?: string): void;
 }
 
 /** after a pass ends: other accounts' passes that end meanwhile join the same notice */
@@ -45,6 +49,10 @@ export const READING_WAIT_MS = 5 * 60_000;
 export const LOOKS_KEPT = 1000;
 /** plan 273: a judgement the reader or a setting overtook is made again, at most this many times */
 const JUDGE_TRIES = 3;
+/** plan 335: code notices said at once at most; more than this together is a flood, not sign-ins */
+export const MAX_CODES = 3;
+/** plan 335: messages whose code was said, remembered so none is said twice */
+const CODES_KEPT = 200;
 
 /** Plan 273: with What matters first, of these arrivals those it counts and those its reader has still to read; null: it isn't shown */
 export type WhatMattersVerdict = (arrivals: readonly { id: number; threadId: number }[]) => Promise<{ counted: ReadonlySet<number>; reading: ReadonlySet<number> } | null>;
@@ -66,8 +74,8 @@ export interface AttentionOptions {
   whatMatters?: WhatMattersVerdict;
 }
 
-/** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing). */
-type Verdict = "say" | "body" | "reading";
+/** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing); plan 335: said as a code. */
+type Verdict = "say" | "body" | "reading" | "code";
 /** mail on its way to a notice: whose, the account's life it came in, its date */
 interface Held {
   accountId: number;
@@ -118,6 +126,8 @@ export class Attention {
   private lastNoticeAt = -Infinity;
   private flushing: Promise<void> | null = null;
   private seq = 0;
+  /** plan 335: codes said (by message, oldest first, bounded) */
+  private readonly codesSaid = new Set<number>();
   private stopped = false;
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
@@ -239,7 +249,9 @@ export class Attention {
    */
   private async judge(rows: readonly ArrivalRow[], bodyFilters: boolean, now: number, waited: (id: number) => boolean): Promise<{ verdicts: Map<number, Verdict>; seq: number }> {
     const verdicts = new Map<number, Verdict>();
-    const fresh = rows.filter((m) => stillNew(m, now));
+    // plan 335: a code is its own notice whatever the rule (a body filter may still archive it first); one said is done
+    for (const m of rows) if (codeArrival(m, now)) verdicts.set(m.id, bodyFilters && m.bodyPending ? "body" : "code");
+    const fresh = rows.filter((m) => !verdicts.has(m.id) && !this.codesSaid.has(m.id) && stillNew(m, now));
     let seq = this.looks;
     if (fresh.length === 0) return { verdicts, seq };
     let whatMatters: Awaited<ReturnType<WhatMattersVerdict>> = null;
@@ -324,8 +336,9 @@ export class Attention {
       if (h.epoch !== this.epochOf(h.accountId)) continue;
       if (verdict === "say") this.important.set(id, h);
       else if (verdict === "reading") this.waitReading(id, h);
-      else this.wait(id, h.accountId, 0, h.until);
+      else if (verdict === "body") this.wait(id, h.accountId, 0, h.until);
     }
+    this.sayCodes(rows.filter((m) => held.get(m.id)?.epoch === this.epochOf(m.accountId)), verdicts);
     this.trimImportant();
     this.trimReading(seq);
     this.schedule();
@@ -378,8 +391,9 @@ export class Attention {
       if (verdict === "say") this.important.set(id, held);
       else if (verdict === "reading") this.waitReading(id, held);
       // a filter may still archive or read it once its body is here
-      else this.wait(id, accountId, retry?.waits ?? 0, held.until);
+      else if (verdict === "body") this.wait(id, accountId, retry?.waits ?? 0, held.until);
     }
+    this.sayCodes(fresh, verdicts);
     this.trimImportant();
     this.trimReading(seq);
     this.schedule();
@@ -423,6 +437,8 @@ export class Attention {
       else if (verdict === "reading") this.waitReading(m.id, q);
       return verdict === "say";
     });
+    // plan 335: its code came while it waited for the gap: said as a code, not as mail
+    this.sayCodes(rows.filter((m) => { const q = queued.get(m.id); return q !== undefined && q.epoch === this.epochOf(q.accountId); }), verdicts);
     this.trimReading(seq);
     const notice = summarize(news, `mail-${now.toString(36)}-${++this.seq}`);
     if (!notice) return;
@@ -433,6 +449,30 @@ export class Attention {
     // desktop main records it when the banner shows; here it's the page's to show
     log.info("notify.shown", { count: out.count });
     this.o.emit(out);
+  }
+
+  /**
+   * Plan 335: the rows judged codes, said now, each in its own notice (newest first, at most MAX_CODES): no gather and no
+   * gap, which mail notices keep to themselves. A message's code is said once.
+   */
+  private sayCodes(rows: readonly ArrivalRow[], verdicts: ReadonlyMap<number, Verdict>): void {
+    if (this.stopped) return;
+    const codes = rows
+      .filter((m): m is ArrivalRow & { code: string } => verdicts.get(m.id) === "code" && m.code !== null && !this.codesSaid.has(m.id))
+      .sort((a, b) => b.date - a.date || b.id - a.id)
+      .slice(0, MAX_CODES);
+    for (const m of codes) {
+      this.codesSaid.add(m.id);
+      if (this.codesSaid.size > CODES_KEPT) this.codesSaid.delete(this.codesSaid.values().next().value!);
+      const notice = codeNotice(m);
+      const out = this.preview ? notice : redact(notice);
+      if (this.o.host) {
+        this.o.host.notify(out, m.code);
+        continue;
+      }
+      log.info("notify.shown", { count: 1 });
+      this.o.emit(out);
+    }
   }
 
   /** Plan 87: reminders that came due, said now (no gather or gap: the user asked for this moment), if notifications are on. */

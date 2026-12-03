@@ -1,6 +1,6 @@
 import type { ArrivalRow, Counts, MailNotice } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { Attention, BODY_WAITS, GATHER_MS, MAX_PENDING, NOTICE_GAP_MS, READ_CHUNK, READING_WAIT_MS } from "./attention";
+import { Attention, BODY_WAITS, GATHER_MS, MAX_CODES, MAX_PENDING, NOTICE_GAP_MS, READ_CHUNK, READING_WAIT_MS } from "./attention";
 
 const NOW = Date.UTC(2026, 9, 26, 12);
 const counts = (inboxUnread: number): Counts => ({ inboxUnread, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} });
@@ -8,7 +8,7 @@ const counts = (inboxUnread: number): Counts => ({ inboxUnread, inboxUnreadByAcc
 function person(id: number, o: Partial<ArrivalRow> = {}): ArrivalRow {
   return {
     id, threadId: 100 + id, accountId: 1, date: NOW - 1000, fromName: `Person ${id}`, fromEmail: `p${id}@example.com`, subject: `Subject ${id}`, snippet: `Snippet ${id}`,
-    isRead: false, isSent: false, isDraft: false, inInbox: true, isTrash: false, isSpam: false, listId: null, isBulk: false, gmailLabels: null, own: false, written: true, yourConversation: false, bodyPending: false,
+    isRead: false, isSent: false, isDraft: false, inInbox: true, isTrash: false, isSpam: false, listId: null, isBulk: false, gmailLabels: null, own: false, written: true, yourConversation: false, bodyPending: false, code: null,
     ...o,
   };
 }
@@ -27,6 +27,8 @@ function setup(o: { settings?: Record<string, unknown>; host?: boolean; rows?: M
   let hold: Promise<void> | null = null;
   const badges: number[] = [];
   const notices: MailNotice[] = [];
+  /** plan 335: the digits the host got beside each code notice */
+  const copies: string[] = [];
   const emitted: MailNotice[] = [];
   let published = 0, filterReads = 0;
   const attention = new Attention({
@@ -42,7 +44,7 @@ function setup(o: { settings?: Record<string, unknown>; host?: boolean; rows?: M
         },
       },
     } as never,
-    host: o.host === false ? null : { badge: (n) => badges.push(n), notify: (n) => notices.push(n) },
+    host: o.host === false ? null : { badge: (n) => badges.push(n), notify: (n, code) => void (notices.push(n), code !== undefined && copies.push(code)) },
     emit: (n) => emitted.push(n),
     publishCounts: () => void published++,
     now: () => now,
@@ -82,7 +84,7 @@ function setup(o: { settings?: Record<string, unknown>; host?: boolean; rows?: M
     await settle();
   };
   return {
-    attention, app, rows, reads, badges, notices, emitted, advance, filters, whatMatters,
+    attention, app, rows, reads, badges, notices, copies, emitted, advance, filters, whatMatters,
     timers: () => timers.length,
     published: () => published,
     filterReads: () => filterReads,
@@ -775,5 +777,117 @@ describe("plan 273: with What matters first, a notice is for what it counts", ()
     await t.advance(GATHER_MS);
     expect(t.whatMatters.asked).toEqual([[1]]);
     expect(t.notices).toEqual([]);
+  });
+});
+
+describe("plan 335: a verification code is said at once, in a notice of its own", () => {
+  /** a sign-in code from a no-reply sender: plan 41's rule would say nothing of it */
+  const code = (id: number, o: Partial<ArrivalRow> = {}) => person(id, { fromName: "GitHub", fromEmail: "noreply@github.com", written: false, code: `48291${id % 10}`, ...o });
+
+  function arrive(t: ReturnType<typeof setup>, ids: number[]) {
+    const pass = t.attention.beginPass(1);
+    pass.add(ids);
+    pass.end();
+  }
+
+  it("no gather and no gap, never merged into mail, and the mail notice keeps its own gap", async () => {
+    const t = setup({ rows: new Map([[1, person(1)], [2, code(2)], [3, code(3)], [4, person(4)]]) });
+    await primed(t);
+    arrive(t, [1, 2]);
+    await t.advance(0);
+    expect(t.notices).toEqual([expect.objectContaining({ kind: "code", id: "code-2", messageId: 2, threadId: 102, accountId: 1, code: "482912", senders: ["GitHub"] })]);
+    expect(t.copies).toEqual(["482912"]);
+    await t.advance(GATHER_MS);
+    expect(t.notices).toHaveLength(2);
+    expect(t.notices[1]).toMatchObject({ count: 1, threadId: 101 });
+    expect(t.notices[1]!.kind).toBeUndefined();
+    // inside the mail notices' gap: a code still goes at once, and mail still waits for the gap
+    arrive(t, [3, 4]);
+    await t.advance(0);
+    expect(t.notices.map((n) => n.id)).toEqual(["code-2", expect.any(String), "code-3"]);
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices).toHaveLength(4);
+    expect(t.notices[3]).toMatchObject({ count: 1, threadId: 104 });
+  });
+
+  it("with What matters first, still said (What matters never counts code mail), and it isn't asked about it", async () => {
+    const t = setup({ settings: { firstScreen: "whatMatters" }, rows: new Map([[1, code(1)]]) });
+    await primed(t);
+    arrive(t, [1]);
+    await t.advance(GATHER_MS);
+    expect(t.notices.map((n) => n.kind)).toEqual(["code"]);
+    expect(t.whatMatters.asked).toEqual([]);
+  });
+
+  it("spam, read, put away or past its two hours: nothing; said once, never again", async () => {
+    const t = setup({ rows: new Map([[1, code(1, { isSpam: true })], [2, code(2, { isRead: true })], [3, code(3, { inInbox: false })], [4, code(4, { date: NOW - 3 * 3_600_000 })], [5, code(5)]]) });
+    await primed(t);
+    arrive(t, [1, 2, 3, 4, 5]);
+    await t.advance(GATHER_MS);
+    expect(t.notices.map((n) => n.id)).toEqual(["code-5"]);
+    // seen again (a later pass, a body wait): not said twice, and not as mail either
+    arrive(t, [5]);
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices).toHaveLength(1);
+  });
+
+  it("a filter that reads bodies may still archive it: it waits for its body, then is said", async () => {
+    const t = setup({ rows: new Map([[1, code(1, { bodyPending: true })]]), bodyFilter: true });
+    await primed(t);
+    arrive(t, [1]);
+    await t.advance(GATHER_MS);
+    expect(t.notices).toEqual([]);
+    t.rows.set(1, code(1));
+    arrive(t, []);
+    await t.advance(0);
+    expect(t.notices.map((n) => n.id)).toEqual(["code-1"]);
+  });
+
+  it("a code found while its mail waited for the gap is said as a code, not as mail (Codex critique #4)", async () => {
+    const t = setup({ rows: new Map([[1, person(1)], [2, person(2)]]) });
+    await primed(t);
+    arrive(t, [1]);
+    await t.advance(GATHER_MS);
+    arrive(t, [2]);
+    await t.advance(1000);
+    expect(t.notices).toHaveLength(1);
+    // its body came during the gap, with a code
+    t.rows.set(2, person(2, { code: "123456" }));
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices.map((n) => n.kind)).toEqual([undefined, "code"]);
+  });
+
+  it("preview off: the notice has no digits or sender, the desktop host still gets the digits for Copy; the web's event has none", async () => {
+    const t = setup({ settings: { notificationPreview: false }, rows: new Map([[1, code(1)]]) });
+    await primed(t);
+    arrive(t, [1]);
+    await t.advance(0);
+    expect(t.notices[0]).toMatchObject({ kind: "code", senders: [], subject: "", snippet: "" });
+    expect(t.notices[0]).not.toHaveProperty("code");
+    expect(t.copies).toEqual(["482911"]);
+
+    const web = setup({ host: false, settings: { notificationPreview: false }, rows: new Map([[1, code(1)]]) });
+    await primed(web);
+    arrive(web, [1]);
+    await web.advance(0);
+    expect(web.emitted).toHaveLength(1);
+    expect(JSON.stringify(web.emitted[0])).not.toContain("48291");
+    expect(web.emitted[0]!.senders).toEqual([]);
+  });
+
+  it("notifications off: nothing; a burst says only the newest MAX_CODES", async () => {
+    const off = setup({ settings: { notifications: false }, rows: new Map([[1, code(1)]]) });
+    await primed(off);
+    arrive(off, [1]);
+    await off.advance(GATHER_MS);
+    expect(off.notices).toEqual([]);
+    expect(off.reads).toEqual([]);
+
+    const ids = Array.from({ length: MAX_CODES + 2 }, (_, i) => i + 1);
+    const t = setup({ rows: new Map(ids.map((id) => [id, code(id, { date: NOW - 10_000 + id })])) });
+    await primed(t);
+    arrive(t, ids);
+    await t.advance(GATHER_MS);
+    expect(t.notices.map((n) => n.messageId)).toEqual(ids.slice(-MAX_CODES).reverse());
   });
 });

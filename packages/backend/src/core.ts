@@ -1027,6 +1027,18 @@ export class BackendCore {
     if (focused) void this.photos.recheck();
   }
 
+  /** Plan 335: how a copied code's conversation is read (the handlers' own read: the reader's journal and undo). */
+  private readCopied: ((messageId: number) => Promise<void>) | null = null;
+
+  bindCodeCopy(read: (messageId: number) => Promise<void>): void {
+    this.readCopied = read;
+  }
+
+  /** Plan 335: a code was copied from its notification: read, as copying it in the app reads it. Never says the code. */
+  async codeCopied(messageId: number): Promise<void> {
+    await this.readCopied?.(messageId).catch((error: unknown) => void captureError(error, { code: "notify.code_read_failed" }));
+  }
+
   /** Plan 328 revision 11: the source the profile's demo edition chose, set before start() (the desktop's demo). */
   useContactPhotos(source: ContactPhotoSource | null): void {
     this.photos.use(source);

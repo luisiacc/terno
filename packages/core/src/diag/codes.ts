@@ -131,6 +131,9 @@ export const CODES = {
   // notifications (plan 41): how many messages a notice stood for, never a name or a subject
   "notify.shown": c("count"),
   "notify.failed": c("errorClass"),
+  // plan 335: a code's notification: copied from it, and its read that failed (never the code)
+  "notify.code_copied": c(),
+  "notify.code_read_failed": c("errorClass"),
   // reminders (plan 87): a failed read, never a thread or a time
   "reminders.failed": c("errorClass"),
   // pins (plan 179): a failed read, never a thread

@@ -4,6 +4,7 @@
  * of it is worded. Pure: the backend decides when, main and the page show.
  */
 import { t } from "@terno/i18n";
+import { codeExpiry, codeFresh } from "./codes";
 import { addressKey, automatedLevel } from "./people";
 import { leadScreen, type FirstScreen } from "./first-screen";
 import type { Counts } from "./types";
@@ -57,6 +58,8 @@ export interface ArrivalRow {
   yourConversation: boolean;
   /** its body is still to come (a filter that reads bodies hasn't seen it yet) */
   bodyPending: boolean;
+  /** plan 335: the verification code the store found in it (plans 72, 261), null for none */
+  code: string | null;
 }
 
 /** Still news when looked at: recent, someone else's, unread, in the Inbox (not spam, trash or a filter's archive). */
@@ -64,6 +67,14 @@ export function stillNew(m: ArrivalRow, now: number): boolean {
   if (m.date < now - ARRIVAL_WINDOW_MS) return false;
   if (m.isSent || m.isDraft || m.own) return false;
   return !m.isRead && m.inInbox && !m.isTrash && !m.isSpam;
+}
+
+/**
+ * Plan 335: still news and carrying a code that is still offered: said at once in a notification of its own, with Copy,
+ * whatever the rule for mail (a code comes from no-reply addresses, and What matters never counts it, plan 243).
+ */
+export function codeArrival(m: ArrivalRow, now: number): m is ArrivalRow & { code: string } {
+  return m.code !== null && codeFresh(m.date, now) && stillNew(m, now);
 }
 
 const GMAIL_STRONG = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
@@ -102,10 +113,16 @@ export interface MailNotice {
   subject: string;
   /** only for a single message */
   snippet: string;
-  /** plan 87: what it says: reminders that came due, plan 142: promises that came due (absent: new mail) */
-  kind?: "reminder" | "followup" | "brief";
+  /** plan 87: what it says: reminders that came due, plan 142: promises that came due, plan 335: a code (absent: new mail) */
+  kind?: "reminder" | "followup" | "brief" | "code";
   /** plan 238: new mail all in one account: a click on an account out of the all-accounts Inbox opens its own */
   accountId?: number;
+  /** plan 335, a code's: the message it came in */
+  messageId?: number;
+  /** plan 335, a code's: when it stops being offered (the notification goes then) */
+  expiresAt?: number;
+  /** plan 335, a code's digits to show; redaction takes them away (desktop main gets them for Copy beside the notice) */
+  code?: string;
 }
 
 export const NOTICE_SENDERS = 3;
@@ -118,9 +135,28 @@ const clip = (s: string, n: number) => {
 };
 const senderOf = (m: Pick<ArrivalRow, "fromName" | "fromEmail">) => clip(m.fromName || m.fromEmail, MAX_FIELD);
 
-/** "Show sender and subject" off: nothing about the mail leaves the backend but how many there are. */
+/** "Show sender and subject" off: nothing about the mail leaves the backend but how many there are (plan 335: nor a code's digits). */
 export function redact(n: MailNotice): MailNotice {
-  return { ...n, senders: [], subject: "", snippet: "" };
+  const { code: _digits, ...rest } = n;
+  return { ...rest, senders: [], subject: "", snippet: "" };
+}
+
+/** Plan 335: a code's own notice (one message: its sender, and the digits, which `redact` takes away). */
+export function codeNotice(m: ArrivalRow & { code: string }): MailNotice {
+  return {
+    id: `code-${m.id}`,
+    kind: "code",
+    count: 1,
+    threadId: m.threadId,
+    senders: [senderOf(m)],
+    senderCount: 1,
+    subject: "",
+    snippet: "",
+    accountId: m.accountId,
+    messageId: m.id,
+    expiresAt: codeExpiry(m.date),
+    code: m.code,
+  };
 }
 
 /** Plan 87: one notice for the reminders that came due together (soonest first in, the latest due leads); null for none. */
@@ -190,6 +226,8 @@ export function noticeText(n: MailNotice): { title: string; subtitle: string; bo
     const from = n.senderCount <= 1 ? a : n.senderCount === 2 ? t("notify.from.two", { a, b }) : t("notify.from.many", { a, b, count: n.senderCount - 2 });
     return { title, subtitle: "", body: from };
   }
+  // plan 335: the digits lead (they're what it's for), then who sent them; redacted, only that a code came
+  if (n.kind === "code") return n.code ? { title: n.code, subtitle: n.senders[0] ?? "", body: t("notify.code") } : { title: t("notify.code"), subtitle: "", body: "" };
   // plan 145: how many, and never who or what
   if (n.kind === "brief") return { title: t("notify.brief", { count: n.count }), subtitle: "", body: "" };
   // plan 142: a promise that came due; with "Show sender and subject" off, that one is

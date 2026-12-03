@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { ARRIVAL_WINDOW_MS, badgeText, importance, noticeText, redact, reminderNotice, stillNew, summarize, type ArrivalRow } from "./attention";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
+import { afterEach, describe, expect, it } from "vitest";
+import { ARRIVAL_WINDOW_MS, badgeText, codeArrival, codeNotice, importance, noticeText, redact, reminderNotice, stillNew, summarize, type ArrivalRow } from "./attention";
+import { CODE_MAX_AGE } from "./codes";
 import { followupNotice } from "./attention";
 
 const NOW = Date.UTC(2026, 9, 26, 12);
@@ -27,6 +31,7 @@ function row(o: Partial<ArrivalRow> = {}): ArrivalRow {
     written: false,
     yourConversation: false,
     bodyPending: false,
+    code: null,
     ...o,
   };
 }
@@ -164,5 +169,31 @@ describe("follow-ups (plan 142)", () => {
     expect(two.threadId).toBe(1);
     expect(noticeText(two).title).toBe("2 promises are due");
     expect(followupNotice([], "z")).toBeNull();
+  });
+});
+
+describe("verification codes (plan 335)", () => {
+  afterEach(() => setLocale("en", en));
+
+  it("a code still offered on mail still news is said; stale, read, put away, spam, trash, yours or none is not", () => {
+    const code = (o: Partial<ArrivalRow> = {}) => row({ code: "482913", fromEmail: "noreply@github.com", ...o });
+    expect(codeArrival(code(), NOW)).toBe(true);
+    // no importance asked: a no-reply sender, list mail and bulk headers all count
+    expect(codeArrival(code({ listId: "x", isBulk: true }), NOW)).toBe(true);
+    for (const o of [{ code: null }, { date: NOW - CODE_MAX_AGE - 1 }, { isRead: true }, { inInbox: false }, { isSpam: true }, { isTrash: true }, { own: true }, { isSent: true }, { isDraft: true }])
+      expect(codeArrival(code(o), NOW)).toBe(false);
+  });
+
+  it("its notice: its message, thread, account and expiry; the digits lead, then who sent them; redacted, no digits and no sender", () => {
+    const m = row({ id: 7, threadId: 70, accountId: 2, code: "482913", fromName: "GitHub" }) as ArrivalRow & { code: string };
+    const n = codeNotice(m);
+    expect(n).toMatchObject({ id: "code-7", kind: "code", count: 1, threadId: 70, accountId: 2, messageId: 7, expiresAt: m.date + CODE_MAX_AGE, code: "482913", senders: ["GitHub"], subject: "", snippet: "" });
+    expect(noticeText(n)).toEqual({ title: "482913", subtitle: "GitHub", body: "Verification code" });
+    const hidden = redact(n);
+    expect(hidden).not.toHaveProperty("code");
+    expect(hidden.senders).toEqual([]);
+    expect(noticeText(hidden)).toEqual({ title: "Verification code", subtitle: "", body: "" });
+    setLocale("es", es);
+    expect(noticeText(n).body).toBe("Código de verificación");
   });
 });

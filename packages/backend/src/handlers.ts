@@ -416,6 +416,15 @@ export function createHandlers(b: Backend): Handlers {
       return { undoId: r.undoId };
     },
   });
+  // plan 335: a code copied from its notification reads its conversation as the reader's copy does (plan 225), but only
+  // while that code is still the one it offers: a newer message stays unread (Codex critique #10)
+  b.bindCodeCopy(async (messageId) => {
+    const [m] = await store.sync.arrivals([messageId]);
+    if (!m?.code || m.isRead) return;
+    const [thread] = await store.threads.summaries([m.threadId]);
+    if (!thread?.unread || thread.code !== m.code || thread.lastDate !== m.date) return;
+    await actOn([m.threadId], "markRead", null);
+  });
   // plan 143: its steps go through these same journals; nothing about a sentence gets its own way of moving mail
   b.actions.bind({
     act: async (ids, action, narrow, progress) => {

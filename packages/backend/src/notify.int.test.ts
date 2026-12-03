@@ -60,6 +60,8 @@ const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME },
 async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
+  /** plan 335: the digits beside each code notice */
+  const codes: string[] = [];
   // plan 273: a scripted model, for What matters
   const aiFactory = ai && ((config: ProviderConfig, options: AiOptions) => createAi(config, { ...options, transport: { complete: (req) => ai.answer(req) } }));
   const backend = new Backend({
@@ -68,7 +70,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     cipher: plaintextCipher,
     providers: scripted(passes),
     autoSync: false,
-    attention: { badge: (c) => badges.push(c), notify: (x) => notices.push(x) },
+    attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
   noGather(backend);
@@ -82,7 +84,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     await backend.stop().catch(() => {});
     if (!keep) rmSync(dir, { recursive: true, force: true });
   });
-  return { backend, client, badges, notices, pageNotices, dir };
+  return { backend, client, badges, notices, codes, pageNotices, dir };
 }
 
 type Looking = { timers: unknown; screening: Promise<void>; timer: unknown; flushing: Promise<void> | null };
@@ -221,6 +223,30 @@ describe("notifications through the backend (plan 41)", () => {
     await settle(t.backend);
     expect(reads).toBe(0);
     expect(t.notices).toEqual([]);
+  });
+});
+
+describe("plan 335: a verification code through a real pass", () => {
+  it("a code far into the body is stored with its message and said as a code, with its digits, never as mail; in Spam, nothing", async () => {
+    const filler = "Thanks for signing up. ".repeat(40);
+    const sender = { name: "Microsoft", email: "token@microsoft.onmicrosoft.com" };
+    const t = await setup([
+      { messages: (a) => [mail(a)], live: true },
+      {
+        live: true,
+        messages: (a) => [
+          mail(a, { from: sender, subject: "Verify your email address", snippet: filler.slice(0, 200), bodyText: `${filler}Please verify your email address by entering this code: 391372` }),
+          mail(a, { from: sender, subject: "Verify again", isSpam: true, inInbox: false, bodyText: "Your code: 555123" }),
+        ],
+      },
+    ]);
+    const accountId = createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await t.backend.start();
+    await t.backend.syncAccount(accountId);
+    await t.backend.syncAccount(accountId);
+    await settle(t.backend);
+    expect(t.notices).toEqual([expect.objectContaining({ kind: "code", code: "391372", senders: ["Microsoft"], accountId })]);
+    expect(t.codes).toEqual(["391372"]);
   });
 });
 
