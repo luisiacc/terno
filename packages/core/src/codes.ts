@@ -4,7 +4,7 @@ import { baseSubject, normalizeText } from "./text";
 /** A code is offered only on mail at most this old (plan 72). */
 export const CODE_MAX_AGE = 2 * 3_600_000;
 /** Mail dated a little ahead (the sender's clock) still counts as fresh. */
-const CLOCK_SKEW = 5 * 60_000;
+export const CODE_CLOCK_SKEW = 5 * 60_000;
 const SUBJECT_CAP = 1_000;
 /** How much of a body findCode reads: a caller holding the body in parts needs no more than this (plan 261). */
 export const CODE_TEXT_MAX = 20_000;
@@ -109,7 +109,7 @@ export function namesCode(text: string, code: string): boolean {
 /** Whether a message is recent enough to offer its code. */
 export function codeFresh(date: number, now: number): boolean {
   const age = now - date;
-  return Number.isFinite(age) && age >= -CLOCK_SKEW && age <= CODE_MAX_AGE;
+  return Number.isFinite(age) && age >= -CODE_CLOCK_SKEW && age <= CODE_MAX_AGE;
 }
 
 /** When a fresh message's code stops being offered. */

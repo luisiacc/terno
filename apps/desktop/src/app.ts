@@ -649,6 +649,13 @@ function openInWindow(target: OpenTarget): void {
 const links = new LinkReceiver(openInWindow);
 receiveLinks(app, process.argv, links);
 
+/**
+ * Plan 335: a code notice was shown in this profile at some point. A launch sweeps an earlier run's only then: asking
+ * Notification Center for them starts Electron's notifications, which asks for permission (Codex code review #7).
+ */
+const codeNoticesMarker = () => join(app.getPath("userData"), "code-notices");
+let codeNoticesShown = false;
+
 const attention = new DesktopAttention({
   setBadge: (text) => app.dock?.setBadge(text),
   supported: () => Notification.isSupported(),
@@ -665,6 +672,15 @@ const attention = new DesktopAttention({
     if (backend && !backendRetirement?.retiring) backend.postMessage({ type: "code-copied", messageId } satisfies MainToBackend);
   },
   remove: (id) => Notification.remove(id),
+  codeShown: () => {
+    if (codeNoticesShown) return;
+    codeNoticesShown = true;
+    try {
+      writeFileSync(codeNoticesMarker(), "");
+    } catch {
+      // only the next launch's sweep is lost
+    }
+  },
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -1002,8 +1018,10 @@ if (!app.requestSingleInstanceLock()) {
     if (await offerInstall({ demo, background, linkWaiting: () => links.holding, quitting: (on) => void (quitState = on ? "stopped" : "running") })) return;
     buildMenu();
     startBackend();
-    // plan 335: code notices a last run left behind have no Copy handler now: they go (macOS only, signed builds)
-    if (process.platform === "darwin") void Notification.getHistory().then((delivered) => attention.sweepCodes(delivered.map((n) => n.id)), () => {});
+    // plan 335: code notices a last run left behind have no Copy handler now: they go (macOS only, and only once a code
+    // notice was ever shown here, so a first launch never asks for permission before Terno has anything to say)
+    codeNoticesShown = existsSync(codeNoticesMarker());
+    if (process.platform === "darwin" && codeNoticesShown) void Notification.getHistory().then((delivered) => attention.sweepCodes(delivered.map((n) => n.id)), () => {});
     networkWatch.start();
     // sockets from before a sleep are suspect, whatever the network does next
     powerMonitor.on("resume", () => networkWatch.wake());

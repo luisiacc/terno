@@ -10,19 +10,19 @@ const fake = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
   g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   g.requestAnimationFrame = () => 0;
-  return { handlers: {} as Record<string, (params: unknown) => Promise<unknown>> };
+  return { handlers: {} as Record<string, (params: unknown) => Promise<unknown>>, events: {} as Record<string, (payload: unknown) => void> };
 });
 
 vi.mock("~/rpc/connection", () => ({
   client: {
     call: (method: string, params: unknown) => fake.handlers[method]?.(params) ?? Promise.resolve({ items: [], nextCursor: null, undoId: null }),
-    on: () => () => {},
+    on: (name: string, fn: (payload: unknown) => void) => ((fake.events[name] = fn), () => {}),
   },
 }));
 
 const { useAppearance } = await import("~/lib/appearance");
 const { currentPage } = await import("./page");
-const { openFromNotice } = await import("./notify");
+const { closePageNotifications, openFromNotice, startAttention } = await import("./notify");
 const { getApp, setApp } = await import("~/state/app");
 const { listKey, useList } = await import("~/state/list");
 
@@ -112,5 +112,56 @@ describe("a notice naming no account, in a space (plan 326)", () => {
     expect(getApp()).toMatchObject({ spaceId: null, selectedId: 42 });
     delete fake.handlers["threads.get"];
     setApp({ accounts: [], spaces: [], settings: null as never });
+  });
+});
+
+describe("plan 335: a code's notice in the page", () => {
+  class FakeNotification {
+    static permission = "granted";
+    static made: FakeNotification[] = [];
+    closes = 0;
+    onshow: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    constructor(readonly title: string) {
+      FakeNotification.made.push(this);
+    }
+    close() {
+      this.closes++;
+    }
+  }
+  const code = (expiresAt: number) => ({ id: "code-7", kind: "code", count: 1, threadId: 77, senders: ["GitHub"], senderCount: 1, subject: "", snippet: "", accountId: 2, messageId: 7, expiresAt, code: "482913" });
+
+  it("hidden tab: shown with its digits, closed at its expiry; one already expired, never; a takeover lets go at once, and one that shows after closes (Codex code review #6)", () => {
+    vi.useFakeTimers();
+    const g = globalThis as Record<string, unknown>;
+    const before = g.Notification;
+    g.Notification = FakeNotification;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    setApp({ settings: { notifications: true } as never });
+    try {
+      startAttention();
+      const notify = fake.events.notify!;
+      notify(code(Date.now() - 1));
+      expect(FakeNotification.made).toEqual([]);
+      notify(code(Date.now() + 60_000));
+      const [n] = FakeNotification.made;
+      expect(n!.title).toBe("482913");
+      vi.advanceTimersByTime(60_000);
+      expect(n!.closes).toBe(1);
+
+      notify(code(Date.now() + 60_000));
+      const late = FakeNotification.made[1]!;
+      // the browser ignored this close (still loading): it shows afterwards, and closes itself
+      closePageNotifications();
+      vi.advanceTimersByTime(60_000);
+      expect(late.closes).toBe(1);
+      late.onshow?.();
+      expect(late.closes).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      g.Notification = before;
+      delete (document as { visibilityState?: unknown }).visibilityState;
+      setApp({ settings: null as never });
+    }
   });
 });

@@ -92,12 +92,23 @@ function openNotice(threadId: number | null, accountId?: number): void {
   void reloadList({ keepSelection: true });
 }
 
-/** The page's notifications, closed when it loses its backend (a takeover): a click must never drive a page without one. */
-const live = new Set<Notification>();
+/**
+ * The page's notifications, closed when it loses its backend (a takeover): a click must never drive a page without one.
+ * Plan 335: with a code's expiry timer, let go of at once (a browser ignores close() on one still loading: when it shows
+ * after, it closes itself; Codex code review #6).
+ */
+const live = new Map<Notification, ReturnType<typeof setTimeout> | undefined>();
+
+function letGo(n: Notification): void {
+  clearTimeout(live.get(n));
+  live.delete(n);
+}
 
 export function closePageNotifications(): void {
-  for (const n of live) n.close();
-  live.clear();
+  for (const n of live.keys()) {
+    letGo(n);
+    n.close();
+  }
 }
 
 /** The tag: the same burst replaces itself, scoped to this mailbox (the web keeps several by name). */
@@ -111,6 +122,8 @@ function show(notice: MailNotice): void {
   if (!s?.notifications || !pageNotificationsSupported() || Notification.permission !== "granted") return;
   // a visible tab already shows the mail (a reminder is asked for: it shows anyway)
   if (document.visibilityState !== "hidden" && notice.kind !== "reminder" && notice.kind !== "followup" && notice.kind !== "brief") return;
+  // plan 335: a code no longer offered isn't worth a notification
+  if (notice.kind === "code" && (notice.expiresAt ?? 0) <= Date.now()) return;
   const { title, subtitle, body } = noticeText(notice);
   let n: Notification;
   try {
@@ -122,18 +135,18 @@ function show(notice: MailNotice): void {
     void turnOff();
     return;
   }
-  live.add(n);
+  // plan 335: a code's notice goes when its code stops being offered
+  live.set(n, notice.kind === "code" ? setTimeout(() => (letGo(n), n.close()), notice.expiresAt! - Date.now()) : undefined);
+  n.onshow = () => {
+    if (!live.has(n)) n.close();
+  };
+  n.onerror = () => letGo(n);
   n.onclick = () => {
     window.focus();
     n.close();
     openFromNotice(notice.threadId, notice.accountId);
   };
-  // plan 335: a code's notice goes when its code stops being offered
-  const expiry = notice.kind === "code" && notice.expiresAt !== undefined ? setTimeout(() => n.close(), Math.max(0, notice.expiresAt - Date.now())) : undefined;
-  n.onclose = () => {
-    clearTimeout(expiry);
-    live.delete(n);
-  };
+  n.onclose = () => letGo(n);
 }
 
 /** Saved on, but this browser won't show them: off, so the backend does no work for nothing and the switch says the truth. */

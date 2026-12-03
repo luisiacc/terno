@@ -8,7 +8,7 @@
  * Plan 335: a verification code's notice, with Copy: never while a Terno window has focus (the pill is right there),
  * taken away from Notification Center when its code stops being offered.
  */
-import { BRIEF_NOTICE_THREAD, CODE_MAX_AGE } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, CODE_CLOCK_SKEW, CODE_MAX_AGE } from "@terno/core";
 import { badgeText, NOTICE_SENDERS, noticeText, type MailNotice } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { OpenTarget } from "@terno/core/mail-link";
@@ -97,8 +97,10 @@ export interface DesktopAttentionDeps {
   copy(code: string): void;
   /** plan 335: and the backend told, which reads the conversation as an in-app copy does */
   codeCopied(messageId: number): void;
-  /** plan 335: a delivered notification taken out of Notification Center */
+  /** plan 335: a delivered notification taken out of Notification Center (an earlier run's: this run's are closed) */
   remove(id: string): void;
+  /** plan 335: a code notice was shown (main remembers that one ever was, so a launch sweeps only then) */
+  codeShown?(): void;
   /** plan 335: the code's expiry runs on the wall clock (a code's date is the mail's) */
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
@@ -171,47 +173,61 @@ export class DesktopAttention {
    */
   private notifyCode(notice: MailNotice, code: string | null): void {
     const expiresAt = notice.expiresAt!;
-    const left = Math.min(expiresAt - this.deps.now(), CODE_MAX_AGE);
-    if (!code || left <= 0 || this.deps.focused()) return;
+    const left = expiresAt - this.deps.now();
+    // the digits shown are the ones copied; an expiry no code of that age has is no code's (Codex code review #9)
+    if (!code || (notice.code !== undefined && notice.code !== code) || left <= 0 || left > CODE_MAX_AGE + CODE_CLOCK_SKEW) return;
+    if (this.deps.focused()) return;
     const id = notice.id;
-    // the same message again (a restarted backend): this one replaces it, natively too (the same id)
-    this.retire(id, false);
+    // the same message again (a restarted backend): the old one closes first, so the new one alone answers to the id
+    this.retire(id);
     const { title, subtitle, body } = noticeText(notice);
     const n = this.deps.create({ id, title, ...(subtitle && { subtitle }), body, silent: false, actions: [{ type: "button", text: t("notify.copy") }] });
+    // a handler acts only for the instance still live under its id (Codex code review #1)
+    const mine = () => this.codes.get(id)?.n === n;
     n.on("action", (details) => {
-      if ((details?.actionIndex ?? 0) !== 0 || !this.codes.has(id)) return;
-      this.retire(id, false);
+      if ((details?.actionIndex ?? 0) !== 0 || !mine()) return;
+      this.retire(id);
       // a Mac that slept past the code's life: what's on the clipboard would be stale
       if (this.deps.now() > expiresAt) return;
       this.deps.copy(code);
       this.deps.codeCopied(notice.messageId!);
     });
     n.on("click", () => {
-      this.retire(id, false);
+      if (!mine()) return;
+      this.retire(id);
       this.deps.open(notice.threadId, notice.accountId);
     });
-    n.on("close", () => this.retire(id, false));
-    n.on("show", () => this.deps.shown?.(1));
+    n.on("close", () => {
+      if (mine()) this.retire(id);
+    });
+    n.on("show", () => {
+      this.deps.shown?.(1);
+      this.deps.codeShown?.();
+    });
     n.on("failed", () => {
-      this.retire(id, false);
+      if (!mine()) return;
+      this.retire(id);
       this.deps.failed?.();
     });
-    this.codes.set(id, { n, timer: this.deps.setTimer(() => this.retire(id, true), left) });
+    this.codes.set(id, { n, timer: this.deps.setTimer(() => this.retire(id), left) });
     for (const old of this.codes.keys()) {
       if (this.codes.size <= MAX_LIVE_CODES) break;
-      this.retire(old, true);
+      this.retire(old);
     }
     n.show();
   }
 
-  /** Plan 335: a code notice is done (copied, clicked, closed, failed, expired or evicted): once, whichever comes first. */
-  private retire(id: string, removeNative: boolean): void {
+  /**
+   * Plan 335: a code notice is done (copied, clicked, closed, failed, expired, evicted or replaced): once, whichever comes
+   * first. Its notification is closed, which takes it out of Notification Center and lets Electron let go of its request
+   * (the digits and sender with it); after a click or Copy it's already gone, and closing again does nothing.
+   */
+  private retire(id: string): void {
     const live = this.codes.get(id);
     if (!live) return;
     this.codes.delete(id);
     this.deps.clearTimer(live.timer);
-    // its Copy would have no handler any more, and its code may be stale: out of Notification Center too
-    if (removeNative) this.deps.remove(id);
+    live.n.close();
   }
 
   /** Plan 335: code notices an earlier run left in Notification Center (their Copy has no handler now): taken away at launch. */

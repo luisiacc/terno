@@ -831,6 +831,36 @@ describe("plan 335: a verification code is said at once, in a notice of its own"
     expect(t.notices).toHaveLength(1);
   });
 
+  it("a code past its two hours is never said as mail either, even marked Important (Codex code review #3)", async () => {
+    const t = setup({ rows: new Map([[1, code(1, { date: NOW - 3 * 3_600_000, written: true, gmailLabels: '["IMPORTANT","INBOX"]' })], [2, person(2)]]) });
+    await primed(t);
+    arrive(t, [1, 2]);
+    await t.advance(GATHER_MS);
+    expect(t.notices).toHaveLength(1);
+    expect(t.notices[0]).toMatchObject({ count: 1, threadId: 102 });
+  });
+
+  it("What matters' verdict never holds a code up, and its failure never drops one (Codex code review #4)", async () => {
+    const t = setup({ settings: { firstScreen: "whatMatters" }, rows: new Map([[1, code(1)], [2, person(2)], [3, code(3)], [4, person(4)]]) });
+    await primed(t);
+    let release!: () => void;
+    t.whatMatters.hold = new Promise((r) => (release = r));
+    t.whatMatters.counted = new Set([2, 4]);
+    arrive(t, [1, 2]);
+    await t.advance(0);
+    expect(t.notices.map((n) => n.id)).toEqual(["code-1"]);
+    release();
+    await t.advance(GATHER_MS);
+    expect(t.notices).toHaveLength(2);
+    // its verdict fails: the code was said already, before it was asked
+    const failed = Promise.reject(new Error("projection failed"));
+    failed.catch(() => {});
+    t.whatMatters.hold = failed;
+    arrive(t, [3, 4]);
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices.map((n) => n.id).at(-1)).toBe("code-3");
+  });
+
   it("a filter that reads bodies may still archive it: it waits for its body, then is said", async () => {
     const t = setup({ rows: new Map([[1, code(1, { bodyPending: true })]]), bodyFilter: true });
     await primed(t);

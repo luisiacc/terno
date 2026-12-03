@@ -201,3 +201,33 @@ Twelve points. What changed:
 11. **Web expiry.** A web code notice closes itself at the code's expiry. The timer is cleared on click, close or teardown.
 12. **Packaged check.** `package.mjs` reads `NSUserNotificationAlertStyle` back from the built app's `Info.plist` beside its
     signature checks. The action handler reads `details.actionIndex`. By hand: Copy leaves the front app in front.
+
+## Codex code review
+
+Nine findings. Six were fixed, each with a regression test that fails without the fix:
+
+1. **A retired code notice kept its native request.** A same-id replacement could route Copy to the old one. Retiring
+   now closes the live notification itself (`close()`, which takes it out of Notification Center and lets Electron let go of
+   the request), and every handler acts only for the instance still live under its id. The static
+   `Notification.remove(id)` is used only to sweep an earlier run's notices.
+3. **A code past its two hours fell through to plan 41's rule.** Under Inbox first, a delayed `IMPORTANT` code mail could
+   be said as mail with the old digits in its snippet. Mail carrying a code is now never mail in a notice: said as a code
+   while it's offered, otherwise nothing.
+4. **What matters' verdict held codes up, and its failure dropped them.** `judge` now says codes through a caller's
+   `sayCodes` (with the caller's own epoch checks) before anything is awaited.
+6. **Web teardown.** A browser ignores `close()` on a notification still loading. Teardown now lets go of each one and its
+   timer at once. One that shows after that closes itself, an error lets go of it, and an expired code is never shown.
+7. **The launch sweep asked for permission.** `Notification.getHistory()` starts Electron's presenter, which asks for
+   permission. A clean install would have been asked at launch. The sweep now runs only once a code notice has been shown
+   in the profile (a `code-notices` marker in userData).
+9. **The digits shown and the digits copied could differ.** Main now refuses a notice whose digits don't match the ones
+   for Copy, and an expiry later than any code of that age has (2 h plus the 5 min clock skew).
+
+Not taken:
+
+- **#2, a timestamp tie or a message committed between the read and the act.** Both need the same code twice at the same
+  second, or an insert within milliseconds. The in-app copy reads the same way.
+- **#5, the first alert posted before Electron registered the Copy category.** That's inside Electron. The by-hand check on
+  a clean signed install covers it. If Copy is missing there, it's an Electron fix.
+- **#8, Copy takes a slot in the backend's 16-entry undo journal.** The in-app copy's quiet read does the same (plan 225).
+  A copy is rare next to triage.

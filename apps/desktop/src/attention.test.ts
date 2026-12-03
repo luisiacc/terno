@@ -43,6 +43,7 @@ function setup(supported = true) {
   const copied: string[] = [];
   const told: number[] = [];
   const removed: string[] = [];
+  let codeShown = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let timerSeq = 0;
   const a = new DesktopAttention({
@@ -56,6 +57,7 @@ function setup(supported = true) {
     copy: (code) => copied.push(code),
     codeCopied: (id) => told.push(id),
     remove: (id) => removed.push(id),
+    codeShown: () => void codeShown++,
     now: () => state.now,
     setTimer: (fn, ms) => (timers.set(++timerSeq, { at: state.now + ms, fn }), timerSeq),
     clearTimer: (h) => timers.delete(h as number),
@@ -65,7 +67,7 @@ function setup(supported = true) {
     state.now += ms;
     for (const [id, t] of timers) if (t.at <= state.now && timers.delete(id)) t.fn();
   };
-  return { a, badges, opened, accounts, shown, failed: () => failed, state, copied, told, removed, timers, advance };
+  return { a, badges, opened, accounts, shown, failed: () => failed, state, copied, told, removed, timers, advance, codeShown: () => codeShown };
 }
 
 const NOW = Date.UTC(2026, 11, 2, 12);
@@ -269,7 +271,8 @@ describe("plan 335: a code's notification, with Copy", () => {
     expect(t.accounts).toEqual([2]);
     expect(t.a.liveCodeCount).toBe(1);
     t.advance(2 * 3_600_000);
-    expect(t.removed).toEqual(["code-2"]);
+    // closed, which takes it out of Notification Center (Electron lets go of its request too)
+    expect(FakeNotification.made[1]!.closed).toBe(true);
     expect(t.a.liveCodeCount).toBe(0);
   });
 
@@ -285,7 +288,7 @@ describe("plan 335: a code's notification, with Copy", () => {
   it("bounded: past MAX_LIVE_CODES the oldest goes, natively too; closed or failed, its timer goes; others have no buttons", () => {
     const t = setup();
     for (let i = 1; i <= MAX_LIVE_CODES + 1; i++) t.a.notify(codeOf(i), "482913");
-    expect(t.removed).toEqual(["code-1"]);
+    expect(FakeNotification.made.map((n) => n.closed)).toEqual([true, ...Array<boolean>(MAX_LIVE_CODES).fill(false)]);
     expect(t.a.liveCodeCount).toBe(MAX_LIVE_CODES);
     FakeNotification.made[1]!.emit("close");
     FakeNotification.made[2]!.emit("failed");
@@ -294,6 +297,32 @@ describe("plan 335: a code's notification, with Copy", () => {
     expect(t.failed()).toBe(1);
     t.a.notify(notice());
     expect(FakeNotification.made.at(-1)!.options.actions).toBeUndefined();
+  });
+
+  it("the same message again: the old one closes before the new one shows, and only the new one answers (Codex code review #1)", () => {
+    const t = setup();
+    t.a.notify(codeOf(), "482913");
+    t.a.notify(codeOf(), "482913");
+    const [old, now] = FakeNotification.made;
+    expect(old!.closed).toBe(true);
+    expect(now!.closed).toBe(false);
+    old!.emit("action", { actionIndex: 0 });
+    old!.emit("click");
+    expect(t.copied).toEqual([]);
+    expect(t.opened).toEqual([]);
+    expect(t.a.liveCodeCount).toBe(1);
+    now!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toEqual(["482913"]);
+  });
+
+  it("the digits shown are the ones copied; an expiry no code has is refused (Codex code review #9); a shown one is remembered", () => {
+    const t = setup();
+    t.a.notify(codeOf(), "654321");
+    t.a.notify({ ...codeOf(), expiresAt: NOW + 3 * 3_600_000 }, "482913");
+    expect(FakeNotification.made).toEqual([]);
+    t.a.notify(codeOf(), "482913");
+    FakeNotification.made[0]!.emit("show");
+    expect(t.codeShown()).toBe(1);
   });
 
   it("at launch: code notices an earlier run left go; others, and ones shown now, stay", () => {

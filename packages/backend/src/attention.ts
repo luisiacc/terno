@@ -74,8 +74,10 @@ export interface AttentionOptions {
   whatMatters?: WhatMattersVerdict;
 }
 
-/** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing); plan 335: said as a code. */
-type Verdict = "say" | "body" | "reading" | "code";
+/** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing). */
+type Verdict = "say" | "body" | "reading";
+/** Plan 335: a caller's way to say the codes a judgement found, under its own checks (its account's life, the queue it came from). */
+type SayCodes = (rows: readonly (ArrivalRow & { code: string })[]) => void;
 /** mail on its way to a notice: whose, the account's life it came in, its date */
 interface Held {
   accountId: number;
@@ -246,12 +248,21 @@ export class Attention {
    * (`waited`: it was kept by What matters' rule, Codex code review #4). Mail no longer news gets nothing. A body filter holds
    * what's said until its body is here (it may still archive it). A verdict the first screen or the reader overtook (a
    * candidate looked at during it, not counted) is made again (Codex code review #1, #2). `seq`: the looks it saw.
+   *
+   * Plan 335: mail carrying a code is never mail here. While its code is offered it's said through `sayCodes` before
+   * anything is awaited (What matters' verdict never holds it up or drops it), once a body filter has seen it; a code past
+   * its two hours is nothing (Codex code review #3, #4).
    */
-  private async judge(rows: readonly ArrivalRow[], bodyFilters: boolean, now: number, waited: (id: number) => boolean): Promise<{ verdicts: Map<number, Verdict>; seq: number }> {
+  private async judge(rows: readonly ArrivalRow[], bodyFilters: boolean, now: number, waited: (id: number) => boolean, sayCodes: SayCodes): Promise<{ verdicts: Map<number, Verdict>; seq: number }> {
     const verdicts = new Map<number, Verdict>();
-    // plan 335: a code is its own notice whatever the rule (a body filter may still archive it first); one said is done
-    for (const m of rows) if (codeArrival(m, now)) verdicts.set(m.id, bodyFilters && m.bodyPending ? "body" : "code");
-    const fresh = rows.filter((m) => !verdicts.has(m.id) && !this.codesSaid.has(m.id) && stillNew(m, now));
+    const codes: (ArrivalRow & { code: string })[] = [];
+    for (const m of rows) {
+      if (!codeArrival(m, now)) continue;
+      if (bodyFilters && m.bodyPending) verdicts.set(m.id, "body");
+      else codes.push(m);
+    }
+    if (codes.length) sayCodes(codes);
+    const fresh = rows.filter((m) => m.code === null && stillNew(m, now));
     let seq = this.looks;
     if (fresh.length === 0) return { verdicts, seq };
     let whatMatters: Awaited<ReturnType<WhatMattersVerdict>> = null;
@@ -329,7 +340,8 @@ export class Attention {
     if (held.size === 0 || this.stopped) return;
     const [rows, bodyFilters] = await Promise.all([this.o.store.sync.arrivals([...held.keys()]), this.bodyFilters()]);
     if (generation !== this.generation || this.stopped) return;
-    const { verdicts, seq } = await this.judge(rows, bodyFilters, this.o.now(), () => true);
+    const current = (m: ArrivalRow) => held.get(m.id)?.epoch === this.epochOf(m.accountId);
+    const { verdicts, seq } = await this.judge(rows, bodyFilters, this.o.now(), () => true, (codes) => this.sayCodes(codes.filter(current)));
     if (generation !== this.generation || this.stopped) return;
     for (const [id, verdict] of verdicts) {
       const h = held.get(id)!;
@@ -338,7 +350,6 @@ export class Attention {
       else if (verdict === "reading") this.waitReading(id, h);
       else if (verdict === "body") this.wait(id, h.accountId, 0, h.until);
     }
-    this.sayCodes(rows.filter((m) => held.get(m.id)?.epoch === this.epochOf(m.accountId)), verdicts);
     this.trimImportant();
     this.trimReading(seq);
     this.schedule();
@@ -382,7 +393,7 @@ export class Attention {
       const now = this.o.now();
       for (const m of rows) if (stillNew(m, now)) fresh.push(m);
     }
-    const { verdicts, seq } = await this.judge(fresh, bodyFilters, this.o.now(), (id) => retries.get(id)?.until != null);
+    const { verdicts, seq } = await this.judge(fresh, bodyFilters, this.o.now(), (id) => retries.get(id)?.until != null, (codes) => this.sayCodes(codes));
     if (!current()) return;
     const dates = new Map(fresh.map((m) => [m.id, m.date]));
     for (const [id, verdict] of verdicts) {
@@ -393,7 +404,6 @@ export class Attention {
       // a filter may still archive or read it once its body is here
       else if (verdict === "body") this.wait(id, accountId, retry?.waits ?? 0, held.until);
     }
-    this.sayCodes(fresh, verdicts);
     this.trimImportant();
     this.trimReading(seq);
     this.schedule();
@@ -426,7 +436,9 @@ export class Attention {
     if (generation !== this.generation || this.stopped) return;
     const now = this.o.now();
     // judged again by the rule that leads now (plan 273: a first screen changed, a row done, What matters' reader settled)
-    const { verdicts, seq } = await this.judge(rows, bodyFilters, now, (id) => queued.get(id)?.until != null);
+    // plan 335: its code came while it waited for the gap: said as a code, not as mail (Codex critique #4)
+    const live = (m: ArrivalRow) => { const q = queued.get(m.id); return q !== undefined && q.epoch === this.epochOf(q.accountId); };
+    const { verdicts, seq } = await this.judge(rows, bodyFilters, now, (id) => queued.get(id)?.until != null, (codes) => this.sayCodes(codes.filter(live)));
     if (generation !== this.generation || this.stopped) return;
     const news = rows.filter((m) => {
       const q = queued.get(m.id);
@@ -437,8 +449,6 @@ export class Attention {
       else if (verdict === "reading") this.waitReading(m.id, q);
       return verdict === "say";
     });
-    // plan 335: its code came while it waited for the gap: said as a code, not as mail
-    this.sayCodes(rows.filter((m) => { const q = queued.get(m.id); return q !== undefined && q.epoch === this.epochOf(q.accountId); }), verdicts);
     this.trimReading(seq);
     const notice = summarize(news, `mail-${now.toString(36)}-${++this.seq}`);
     if (!notice) return;
@@ -452,13 +462,13 @@ export class Attention {
   }
 
   /**
-   * Plan 335: the rows judged codes, said now, each in its own notice (newest first, at most MAX_CODES): no gather and no
+   * Plan 335: codes judged still offered, said now, each in its own notice (newest first, at most MAX_CODES): no gather and no
    * gap, which mail notices keep to themselves. A message's code is said once.
    */
-  private sayCodes(rows: readonly ArrivalRow[], verdicts: ReadonlyMap<number, Verdict>): void {
-    if (this.stopped) return;
+  private sayCodes(rows: readonly (ArrivalRow & { code: string })[]): void {
+    if (this.stopped || !this.notifications) return;
     const codes = rows
-      .filter((m): m is ArrivalRow & { code: string } => verdicts.get(m.id) === "code" && m.code !== null && !this.codesSaid.has(m.id))
+      .filter((m) => !this.codesSaid.has(m.id))
       .sort((a, b) => b.date - a.date || b.id - a.id)
       .slice(0, MAX_CODES);
     for (const m of codes) {
