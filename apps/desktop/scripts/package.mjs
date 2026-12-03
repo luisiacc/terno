@@ -88,6 +88,8 @@ const mountedVolume = {
   },
 };
 
+/** plan 335: the app's default notification style (Info.plist) */
+const ALERT_STYLE_KEY = "NSUserNotificationAlertStyle";
 const identity = pickIdentity();
 const developerId = identity.startsWith("Developer ID Application:");
 const notarize = developerId && Boolean((process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) || (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER));
@@ -126,8 +128,9 @@ await build({
       // the grid-drawn .icns (Finder before the catalog loads, the DMG, older systems);
       // CFBundleIconName points macOS at Assets.car's "Icon", the name actool gave it
       icon: join(root, "resources/icon.icns"),
-      // plan 328: why Terno asks for Contacts (the prompt's text; es.lproj translates it)
-      extendInfo: { CFBundleIconName: "Icon", [USAGE_KEY]: usage.en },
+      // plan 328: why Terno asks for Contacts (the prompt's text; es.lproj translates it). Plan 335: notifications are
+      // Alerts by default (Electron documents a button only for that style: a code's Copy); System Settings can change it
+      extendInfo: { CFBundleIconName: "Icon", [USAGE_KEY]: usage.en, [ALERT_STYLE_KEY]: "alert" },
       identity: builderIdentity(identity),
       hardenedRuntime: developerId,
       entitlements: developerId ? join(root, "resources/entitlements.mac.plist") : undefined,
@@ -159,6 +162,9 @@ assertFuses(app, { platform: "darwin", shipped });
 assertMacBridge(app, { signed: identity !== "-", hardened: developerId });
 // plan 328: the Contacts reader too, and the reason and entitlement the prompt needs
 assertMacContacts(app, { signed: identity !== "-", hardened: developerId, usage });
+// plan 335: Alerts by default, read back from the built app (without it a code's notification has no Copy)
+const alertStyle = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }))[ALERT_STYLE_KEY];
+if (alertStyle !== "alert") throw new Error(`Info.plist's ${ALERT_STYLE_KEY} is ${JSON.stringify(alertStyle)}, not "alert"`);
 
 // plan 257: exactly the version's channel (a nightly once wrote latest-mac.yml, which no Nightly copy reads)
 const channelFile = `${channelOf(version)}-mac.yml`;

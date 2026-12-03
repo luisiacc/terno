@@ -4,14 +4,23 @@
  * notification's click opening its conversation in a window, once that
  * window's page listens. Electron stays behind the deps, so this is tested
  * with fakes.
+ *
+ * Plan 335: a verification code's notice, with Copy: never while a Terno window has focus (the pill is right there),
+ * taken away from Notification Center when its code stops being offered.
  */
-import { BRIEF_NOTICE_THREAD } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, CODE_MAX_AGE } from "@terno/core";
 import { badgeText, NOTICE_SENDERS, noticeText, type MailNotice } from "@terno/core";
+import { t } from "@terno/i18n";
 import type { OpenTarget } from "@terno/core/mail-link";
 
 const MAX_TEXT = 300;
 /** live notifications kept so their click handlers survive garbage collection */
 export const MAX_LIVE = 20;
+/** plan 335: code notices kept (each until its code expires); the oldest go first */
+export const MAX_LIVE_CODES = 10;
+/** plan 335: a code notice's native id: delivered ones from an earlier run are found by it */
+export const CODE_ID_PREFIX = "code-";
+const CODE = /^[0-9]{6}$/;
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const text = (v: unknown, max = MAX_TEXT): string | null => (typeof v === "string" ? v.slice(0, max) : null);
@@ -21,10 +30,29 @@ export function parseBadge(v: unknown): number | null {
   return Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null;
 }
 
+/** Plan 335: a code's digits from the backend (six ASCII digits), or null. */
+export function parseCode(v: unknown): string | null {
+  return typeof v === "string" && CODE.test(v) ? v : null;
+}
+
+/** Plan 335: a code's notice: one message, its thread and account, an expiry within the code's life, its native id from the message. */
+function parseCodeNotice(n: Record<string, unknown>): MailNotice | null {
+  if (n.count !== 1 || n.senderCount !== 1 || !isId(n.threadId) || !isId(n.accountId) || !isId(n.messageId)) return null;
+  if (!Number.isSafeInteger(n.expiresAt) || (n.expiresAt as number) <= 0) return null;
+  if (!Array.isArray(n.senders) || n.senders.length > 1) return null;
+  const senders = n.senders.map((s) => text(s));
+  if (senders.some((s) => s === null)) return null;
+  // redacted: no digits, no sender
+  const code = n.code === undefined ? undefined : parseCode(n.code);
+  if (code === null) return null;
+  return { id: `${CODE_ID_PREFIX}${n.messageId as number}`, kind: "code", count: 1, threadId: n.threadId as number, senders: senders as string[], senderCount: 1, subject: "", snippet: "", accountId: n.accountId as number, messageId: n.messageId as number, expiresAt: n.expiresAt as number, ...(code && { code }) };
+}
+
 /** A notice from the backend, or null: every field checked and bounded. */
 export function parseNotice(v: unknown): MailNotice | null {
   if (!v || typeof v !== "object") return null;
   const n = v as Record<string, unknown>;
+  if (n.kind === "code") return parseCodeNotice(n);
   const id = text(n.id, 100);
   const subject = text(n.subject);
   const snippet = text(n.snippet);
@@ -49,22 +77,44 @@ export interface NotificationLike {
   show(): void;
   close(): void;
   on(event: "click" | "close" | "show" | "failed", listener: () => void): unknown;
+  /** plan 335: a button pressed (Electron 45: the details' `actionIndex`) */
+  on(event: "action", listener: (details: { actionIndex?: number }) => void): unknown;
 }
 
 export interface DesktopAttentionDeps {
   setBadge(text: string): void;
   supported(): boolean;
-  create(options: { title: string; subtitle?: string; body: string; silent: boolean }): NotificationLike;
+  create(options: { title: string; subtitle?: string; body: string; silent: boolean; id?: string; actions?: { type: "button"; text: string }[] }): NotificationLike;
   /** a click: bring a window forward and open the conversation (null: the Inbox; plan 238: of its one account, if any) */
   open(threadId: number | null, accountId?: number): void;
   /** diagnostics: how many messages a shown notice stood for */
   shown?(count: number): void;
   /** diagnostics: the system refused to show one */
   failed?(): void;
+  /** plan 335: a Terno window has focus now (asked, never remembered) */
+  focused(): boolean;
+  /** plan 335: Copy pressed: the digits to the clipboard */
+  copy(code: string): void;
+  /** plan 335: and the backend told, which reads the conversation as an in-app copy does */
+  codeCopied(messageId: number): void;
+  /** plan 335: a delivered notification taken out of Notification Center */
+  remove(id: string): void;
+  /** plan 335: the code's expiry runs on the wall clock (a code's date is the mail's) */
+  now(): number;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+}
+
+/** Plan 335: a code notice on screen: its notification (kept for its handlers) and the timer that takes it away. */
+interface LiveCode {
+  n: NotificationLike;
+  timer: unknown;
 }
 
 export class DesktopAttention {
   private readonly live = new Set<NotificationLike>();
+  /** plan 335: by native id, oldest first */
+  private readonly codes = new Map<string, LiveCode>();
   private badgeShown: string | null = null;
 
   constructor(private readonly deps: DesktopAttentionDeps) {}
@@ -83,9 +133,10 @@ export class DesktopAttention {
     return this.badgeShown;
   }
 
-  notify(raw: unknown): void {
+  notify(raw: unknown, rawCode?: unknown): void {
     const notice = parseNotice(raw);
     if (!notice || !this.deps.supported()) return;
+    if (notice.kind === "code") return this.notifyCode(notice, parseCode(rawCode));
     const { title, subtitle, body } = noticeText(notice);
     const n = this.deps.create({ title, ...(subtitle && { subtitle }), body, silent: false });
     const forget = () => this.live.delete(n);
@@ -111,6 +162,65 @@ export class DesktopAttention {
 
   get liveCount(): number {
     return this.live.size;
+  }
+
+  /**
+   * Plan 335: a code's notice, with Copy, unless a Terno window has focus (asked now: the pill is in front of them). Copy
+   * puts the digits on the clipboard and tells the backend; Terno stays where it is. The notification goes when the code
+   * stops being offered, so an Alert never keeps an old code on screen.
+   */
+  private notifyCode(notice: MailNotice, code: string | null): void {
+    const expiresAt = notice.expiresAt!;
+    const left = Math.min(expiresAt - this.deps.now(), CODE_MAX_AGE);
+    if (!code || left <= 0 || this.deps.focused()) return;
+    const id = notice.id;
+    // the same message again (a restarted backend): this one replaces it, natively too (the same id)
+    this.retire(id, false);
+    const { title, subtitle, body } = noticeText(notice);
+    const n = this.deps.create({ id, title, ...(subtitle && { subtitle }), body, silent: false, actions: [{ type: "button", text: t("notify.copy") }] });
+    n.on("action", (details) => {
+      if ((details?.actionIndex ?? 0) !== 0 || !this.codes.has(id)) return;
+      this.retire(id, false);
+      // a Mac that slept past the code's life: what's on the clipboard would be stale
+      if (this.deps.now() > expiresAt) return;
+      this.deps.copy(code);
+      this.deps.codeCopied(notice.messageId!);
+    });
+    n.on("click", () => {
+      this.retire(id, false);
+      this.deps.open(notice.threadId, notice.accountId);
+    });
+    n.on("close", () => this.retire(id, false));
+    n.on("show", () => this.deps.shown?.(1));
+    n.on("failed", () => {
+      this.retire(id, false);
+      this.deps.failed?.();
+    });
+    this.codes.set(id, { n, timer: this.deps.setTimer(() => this.retire(id, true), left) });
+    for (const old of this.codes.keys()) {
+      if (this.codes.size <= MAX_LIVE_CODES) break;
+      this.retire(old, true);
+    }
+    n.show();
+  }
+
+  /** Plan 335: a code notice is done (copied, clicked, closed, failed, expired or evicted): once, whichever comes first. */
+  private retire(id: string, removeNative: boolean): void {
+    const live = this.codes.get(id);
+    if (!live) return;
+    this.codes.delete(id);
+    this.deps.clearTimer(live.timer);
+    // its Copy would have no handler any more, and its code may be stale: out of Notification Center too
+    if (removeNative) this.deps.remove(id);
+  }
+
+  /** Plan 335: code notices an earlier run left in Notification Center (their Copy has no handler now): taken away at launch. */
+  sweepCodes(deliveredIds: readonly string[]): void {
+    for (const id of deliveredIds) if (id.startsWith(CODE_ID_PREFIX) && !this.codes.has(id)) this.deps.remove(id);
+  }
+
+  get liveCodeCount(): number {
+    return this.codes.size;
   }
 }
 

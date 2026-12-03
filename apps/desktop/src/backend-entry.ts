@@ -155,6 +155,10 @@ parentPort.on("message", async (event) => {
     if (port && backend) backend.connect(portTransport(port), { clientId: msg.clientId, origin: "renderer" });
     return;
   }
+  if (msg.type === "code-copied") {
+    if (Number.isSafeInteger(msg.messageId) && msg.messageId > 0) void backend?.codeCopied(msg.messageId);
+    return;
+  }
   if (msg.type === "focus") {
     focused = msg.focused;
     backend?.windowFocus(MAIN_CLIENT, focused);
@@ -212,7 +216,7 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       online,
       onPolicy: (policy) => send({ type: "policy", ...policy }),
       // plan 41: main owns the Dock and the notifications (they work with every window closed)
-      attention: { badge: (count) => send({ type: "badge", count }), notify: (notice) => send({ type: "notify", notice }) },
+      attention: { badge: (count) => send({ type: "badge", count }), notify: (notice, code) => send({ type: "notify", notice, ...(code !== undefined && { code }) }) },
       log: storeLog(msg.dev),
       store: mailbox ?? undefined,
       contactPhotos: contacts,

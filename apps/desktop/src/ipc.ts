@@ -23,7 +23,9 @@ export type MainToBackend =
   /** plan 328: a reader's run ended: the access it printed (status, request), or only whether a listing finished */
   | { type: "contacts-result"; id: number; ok: boolean; access?: ContactsAccess }
   /** plan 328: something changed in Contacts while the backend watches */
-  | { type: "contacts-changed" };
+  | { type: "contacts-changed" }
+  /** plan 335: a code was copied from its notification (the message it came in) */
+  | { type: "code-copied"; messageId: number };
 
 export type BackendToMain =
   | { type: "ready" }
@@ -47,7 +49,8 @@ export type BackendToMain =
   | { type: "diag-record"; record: unknown }
   /** plan 41: the Inbox's unread count for the Dock, and a notice for important new mail (main validates both) */
   | { type: "badge"; count: number }
-  | { type: "notify"; notice: unknown }
+  /** plan 335: a code's notice carries its digits beside it, for Copy (main checks them) */
+  | { type: "notify"; notice: unknown; code?: unknown }
   /** plan 328: run the Contacts reader (status, request or list) and answer with `contacts-result` */
   | { type: "contacts"; id: number; op: "status" | "request" | "list" }
   /** plan 328: the listing `id` isn't wanted any more (turned off, a newer one) */

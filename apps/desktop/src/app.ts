@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import {
   app,
   BrowserWindow,
+  clipboard,
   ipcMain,
   Menu,
   MessageChannelMain,
@@ -220,12 +221,15 @@ const networkWatch = new NetworkWatch({
   onFailure: (f) => diagLog.warn("net.watch_failed", { attempt: f.attempt, ...(f.errno && { errno: f.errno }), ...(f.exitCode !== null && { exitCode: f.exitCode }) }),
 });
 
-/** Plan 176: a Terno window's focus, told to the backend as it changes (window-focus.ts); a hidden print window never has it. */
+/** A Terno window has focus (a hidden print window never has it). A plain read: plan 335's code notices ask it too. */
+function ternoFocused(): boolean {
+  const w = BrowserWindow.getFocusedWindow();
+  return Boolean(w && windows.has(w));
+}
+
+/** Plan 176: a Terno window's focus, told to the backend as it changes (window-focus.ts). */
 const windowFocus = new FocusReporter({
-  focused: () => {
-    const w = BrowserWindow.getFocusedWindow();
-    return Boolean(w && windows.has(w));
-  },
+  focused: ternoFocused,
   tell: (focused) => {
     if (backendRetirement?.retiring || !backend) return false;
     backend.postMessage({ type: "focus", focused } satisfies MainToBackend);
@@ -365,7 +369,7 @@ function startBackend() {
         attention.badge(msg.count);
         break;
       case "notify":
-        attention.notify(msg.notice);
+        attention.notify(msg.notice, msg.code);
         break;
       case "open-external":
         if (/^https:\/\//i.test(msg.url)) void shell.openExternal(msg.url);
@@ -652,6 +656,18 @@ const attention = new DesktopAttention({
   open: (threadId, accountId) => openInWindow({ kind: "thread", threadId, ...(accountId !== undefined && { accountId }) }),
   shown: (count) => diagLog.info("notify.shown", { count }),
   failed: () => diagLog.warn("notify.failed", { errorClass: "NotificationFailed" }),
+  // plan 335: a code's notice
+  focused: ternoFocused,
+  copy: (code) => clipboard.writeText(code),
+  codeCopied: (messageId) => {
+    diagLog.info("notify.code_copied", {});
+    // the backend running now: a restarted one has the same mailbox, so the message is the same
+    if (backend && !backendRetirement?.retiring) backend.postMessage({ type: "code-copied", messageId } satisfies MainToBackend);
+  },
+  remove: (id) => Notification.remove(id),
+  now: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 });
 
 ipcMain.on("terno:open-ready", (e) => {
@@ -986,6 +1002,8 @@ if (!app.requestSingleInstanceLock()) {
     if (await offerInstall({ demo, background, linkWaiting: () => links.holding, quitting: (on) => void (quitState = on ? "stopped" : "running") })) return;
     buildMenu();
     startBackend();
+    // plan 335: code notices a last run left behind have no Copy handler now: they go (macOS only, signed builds)
+    if (process.platform === "darwin") void Notification.getHistory().then((delivered) => attention.sweepCodes(delivered.map((n) => n.id)), () => {});
     networkWatch.start();
     // sockets from before a sleep are suspect, whatever the network does next
     powerMonitor.on("resume", () => networkWatch.wake());

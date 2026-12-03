@@ -128,7 +128,12 @@ function show(notice: MailNotice): void {
     n.close();
     openFromNotice(notice.threadId, notice.accountId);
   };
-  n.onclose = () => live.delete(n);
+  // plan 335: a code's notice goes when its code stops being offered
+  const expiry = notice.kind === "code" && notice.expiresAt !== undefined ? setTimeout(() => n.close(), Math.max(0, notice.expiresAt - Date.now())) : undefined;
+  n.onclose = () => {
+    clearTimeout(expiry);
+    live.delete(n);
+  };
 }
 
 /** Saved on, but this browser won't show them: off, so the backend does no work for nothing and the switch says the truth. */

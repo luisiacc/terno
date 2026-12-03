@@ -1,7 +1,8 @@
 import { BRIEF_NOTICE_THREAD } from "@terno/core";
 import { redact, type MailNotice } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { DesktopAttention, MAX_LIVE, OpenRelay, parseBadge, parseNotice, type NotificationLike } from "./attention";
+import { codeNotice, type ArrivalRow } from "@terno/core";
+import { DesktopAttention, MAX_LIVE, MAX_LIVE_CODES, OpenRelay, parseBadge, parseCode, parseNotice, type NotificationLike } from "./attention";
 
 const notice = (o: Partial<MailNotice> = {}): MailNotice => ({ id: "mail-1", count: 1, threadId: 42, senders: ["Ana Pérez"], senderCount: 1, subject: "Presupuesto", snippet: "Te mando…", ...o });
 
@@ -9,8 +10,8 @@ class FakeNotification implements NotificationLike {
   static made: FakeNotification[] = [];
   shown = false;
   closed = false;
-  readonly listeners = new Map<string, (() => void)[]>();
-  constructor(readonly options: { title: string; subtitle?: string; body: string; silent: boolean }) {
+  readonly listeners = new Map<string, ((details: { actionIndex?: number }) => void)[]>();
+  constructor(readonly options: { title: string; subtitle?: string; body: string; silent: boolean; id?: string; actions?: { type: "button"; text: string }[] }) {
     FakeNotification.made.push(this);
   }
   show() {
@@ -21,12 +22,12 @@ class FakeNotification implements NotificationLike {
   close() {
     this.closed = true;
   }
-  on(event: string, l: () => void) {
+  on(event: string, l: (details: { actionIndex?: number }) => void) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), l]);
     return this;
   }
-  emit(event: string) {
-    for (const l of this.listeners.get(event) ?? []) l();
+  emit(event: string, details: { actionIndex?: number } = {}) {
+    for (const l of this.listeners.get(event) ?? []) l(details);
   }
 }
 
@@ -37,6 +38,13 @@ function setup(supported = true) {
   const accounts: (number | undefined)[] = [];
   const shown: number[] = [];
   let failed = 0;
+  // plan 335
+  const state = { focused: false, now: NOW };
+  const copied: string[] = [];
+  const told: number[] = [];
+  const removed: string[] = [];
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let timerSeq = 0;
   const a = new DesktopAttention({
     setBadge: (t) => badges.push(t),
     supported: () => supported,
@@ -44,9 +52,26 @@ function setup(supported = true) {
     open: (id, account) => (opened.push(id), accounts.push(account)),
     shown: (n) => shown.push(n),
     failed: () => void failed++,
+    focused: () => state.focused,
+    copy: (code) => copied.push(code),
+    codeCopied: (id) => told.push(id),
+    remove: (id) => removed.push(id),
+    now: () => state.now,
+    setTimer: (fn, ms) => (timers.set(++timerSeq, { at: state.now + ms, fn }), timerSeq),
+    clearTimer: (h) => timers.delete(h as number),
   });
-  return { a, badges, opened, accounts, shown, failed: () => failed };
+  /** the wall clock moves on, firing what came due */
+  const advance = (ms: number) => {
+    state.now += ms;
+    for (const [id, t] of timers) if (t.at <= state.now && timers.delete(id)) t.fn();
+  };
+  return { a, badges, opened, accounts, shown, failed: () => failed, state, copied, told, removed, timers, advance };
 }
+
+const NOW = Date.UTC(2026, 11, 2, 12);
+/** a code's notice as the backend sends it (preview on), for message `id` */
+const codeOf = (id = 7, o: Partial<ArrivalRow> = {}) =>
+  codeNotice({ id, threadId: 70 + id, accountId: 2, date: NOW - 60_000, fromName: "GitHub", fromEmail: "noreply@github.com", subject: "", snippet: "", isRead: false, isSent: false, isDraft: false, inInbox: true, isTrash: false, isSpam: false, listId: null, isBulk: false, gmailLabels: null, own: false, written: false, yourConversation: false, bodyPending: false, code: "482913", ...o } as ArrivalRow & { code: string });
 
 describe("validation of what the backend reports", () => {
   it("a badge is a safe integer ≥ 0", () => {
@@ -185,5 +210,96 @@ describe("the brief (plan 145)", () => {
     expect(parseNotice(brief)).toMatchObject({ kind: "brief", threadId: BRIEF_NOTICE_THREAD, senderCount: 0 });
     expect(parseNotice({ ...brief, kind: undefined })).toBeNull();
     expect(parseNotice({ ...brief, threadId: 7, senderCount: 0 })).toBeNull();
+  });
+});
+
+describe("plan 335: a code's notification, with Copy", () => {
+  it("validation: six ASCII digits, one message with its thread, account and expiry; the native id is the message's", () => {
+    expect(parseCode("482913")).toBe("482913");
+    for (const bad of ["48291", "4829134", "４８２９１３", "48291a", 482913, null]) expect(parseCode(bad)).toBeNull();
+    expect(parseNotice(codeOf())).toEqual(codeOf());
+    expect(parseNotice({ ...codeOf(), id: "anything" })).toMatchObject({ id: "code-7" });
+    expect(parseNotice(redact(codeOf()))).toMatchObject({ kind: "code", senders: [] });
+    for (const bad of [{ code: "12345" }, { threadId: null }, { accountId: undefined }, { messageId: 0 }, { expiresAt: -1 }, { count: 2 }, { senders: ["a", "b"] }])
+      expect(parseNotice({ ...codeOf(), ...bad })).toBeNull();
+  });
+
+  it("shown with its id and one Copy button; Copy puts the digits on the clipboard and tells the backend, and Terno stays behind", () => {
+    const t = setup();
+    t.a.notify(codeOf(), "482913");
+    const [n] = FakeNotification.made;
+    expect(n!.options).toMatchObject({ id: "code-7", title: "482913", subtitle: "GitHub", body: "Verification code", actions: [{ type: "button", text: "Copy" }] });
+    expect(n!.shown).toBe(true);
+    n!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toEqual(["482913"]);
+    expect(t.told).toEqual([7]);
+    expect(t.opened).toEqual([]);
+    // done: its timer went, and a second press does nothing
+    expect(t.timers.size).toBe(0);
+    n!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toHaveLength(1);
+  });
+
+  it("redacted: no digits in the text, Copy still copies them", () => {
+    const t = setup();
+    t.a.notify(redact(codeOf()), "482913");
+    const [n] = FakeNotification.made;
+    expect(n!.options).toMatchObject({ title: "Verification code", body: "" });
+    n!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toEqual(["482913"]);
+  });
+
+  it("a Terno window has focus, the digits are missing or the code is past its life: nothing is shown", () => {
+    const t = setup();
+    t.state.focused = true;
+    t.a.notify(codeOf(), "482913");
+    t.state.focused = false;
+    t.a.notify(codeOf(), undefined);
+    t.a.notify(codeOf(8, { date: NOW - 3 * 3_600_000 }), "482913");
+    expect(FakeNotification.made).toEqual([]);
+  });
+
+  it("a click opens the conversation in its account; it goes from Notification Center when its code expires, never after Copy", () => {
+    const t = setup();
+    t.a.notify(codeOf(1), "482913");
+    t.a.notify(codeOf(2), "482913");
+    const [first] = FakeNotification.made;
+    first!.emit("click");
+    expect(t.opened).toEqual([71]);
+    expect(t.accounts).toEqual([2]);
+    expect(t.a.liveCodeCount).toBe(1);
+    t.advance(2 * 3_600_000);
+    expect(t.removed).toEqual(["code-2"]);
+    expect(t.a.liveCodeCount).toBe(0);
+  });
+
+  it("a Mac that slept past the code's life: Copy copies nothing stale", () => {
+    const t = setup();
+    t.a.notify(codeOf(), "482913");
+    t.state.now += 3 * 3_600_000;
+    FakeNotification.made[0]!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toEqual([]);
+    expect(t.told).toEqual([]);
+  });
+
+  it("bounded: past MAX_LIVE_CODES the oldest goes, natively too; closed or failed, its timer goes; others have no buttons", () => {
+    const t = setup();
+    for (let i = 1; i <= MAX_LIVE_CODES + 1; i++) t.a.notify(codeOf(i), "482913");
+    expect(t.removed).toEqual(["code-1"]);
+    expect(t.a.liveCodeCount).toBe(MAX_LIVE_CODES);
+    FakeNotification.made[1]!.emit("close");
+    FakeNotification.made[2]!.emit("failed");
+    expect(t.a.liveCodeCount).toBe(MAX_LIVE_CODES - 2);
+    expect(t.timers.size).toBe(MAX_LIVE_CODES - 2);
+    expect(t.failed()).toBe(1);
+    t.a.notify(notice());
+    expect(FakeNotification.made.at(-1)!.options.actions).toBeUndefined();
+  });
+
+  it("at launch: code notices an earlier run left go; others, and ones shown now, stay", () => {
+    const t = setup();
+    t.a.notify(codeOf(9), "482913");
+    t.a.sweepCodes(["code-3", "mail-1", "code-9", "reminder-2"]);
+    expect(t.removed).toEqual(["code-3"]);
   });
 });
