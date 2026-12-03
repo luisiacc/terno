@@ -230,7 +230,7 @@ describe("plan 335: a code's notification, with Copy", () => {
     const t = setup();
     t.a.notify(codeOf(), "482913");
     const [n] = FakeNotification.made;
-    expect(n!.options).toMatchObject({ id: "code-7", title: "482913", subtitle: "GitHub", body: "Verification code", actions: [{ type: "button", text: "Copy" }] });
+    expect(n!.options).toMatchObject({ id: "code-7", title: "482 913", subtitle: "GitHub verification code", body: "", actions: [{ type: "button", text: "Copy" }] });
     expect(n!.shown).toBe(true);
     n!.emit("action", { actionIndex: 0 });
     expect(t.copied).toEqual(["482913"]);

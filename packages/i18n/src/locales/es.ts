@@ -4056,6 +4056,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "notify.reminders": { one: "# recordatorio", other: "# recordatorios" },
   "notify.new": "Correo nuevo",
   "notify.code": "Código de verificación",
+  "notify.codeFrom": "Código de verificación de {sender}",
   "notify.copy": "Copiar",
   "notify.from.two": "De {a} y {b}",
   "notify.from.many": { one: "De {a}, {b} y # más", other: "De {a}, {b} y # más" },

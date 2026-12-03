@@ -4118,6 +4118,7 @@ It contains none of your mail, contacts, settings or keys.
   "notify.new": "New mail",
   // plan 335: a code's notification, and its button
   "notify.code": "Verification code",
+  "notify.codeFrom": "{sender} verification code",
   "notify.copy": "Copy",
   "notify.from.two": "From {a} and {b}",
   "notify.from.many": { one: "From {a}, {b} and # other", other: "From {a}, {b} and # others" },

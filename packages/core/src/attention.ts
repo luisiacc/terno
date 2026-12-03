@@ -226,8 +226,13 @@ export function noticeText(n: MailNotice): { title: string; subtitle: string; bo
     const from = n.senderCount <= 1 ? a : n.senderCount === 2 ? t("notify.from.two", { a, b }) : t("notify.from.many", { a, b, count: n.senderCount - 2 });
     return { title, subtitle: "", body: from };
   }
-  // plan 335: the digits lead (they're what it's for), then who sent them; redacted, only that a code came
-  if (n.kind === "code") return n.code ? { title: n.code, subtitle: n.senders[0] ?? "", body: t("notify.code") } : { title: t("notify.code"), subtitle: "", body: "" };
+  // plan 335 (the owner's pick of three, seen live): the digits lead, spaced 3+3 to read (Copy takes them without), then
+  // whose code it is; redacted, only that a code came
+  if (n.kind === "code") {
+    if (!n.code) return { title: t("notify.code"), subtitle: "", body: "" };
+    const sender = n.senders[0];
+    return { title: `${n.code.slice(0, 3)} ${n.code.slice(3)}`, subtitle: sender ? t("notify.codeFrom", { sender }) : t("notify.code"), body: "" };
+  }
   // plan 145: how many, and never who or what
   if (n.kind === "brief") return { title: t("notify.brief", { count: n.count }), subtitle: "", body: "" };
   // plan 142: a promise that came due; with "Show sender and subject" off, that one is

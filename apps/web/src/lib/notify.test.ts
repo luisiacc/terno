@@ -145,7 +145,7 @@ describe("plan 335: a code's notice in the page", () => {
       expect(FakeNotification.made).toEqual([]);
       notify(code(Date.now() + 60_000));
       const [n] = FakeNotification.made;
-      expect(n!.title).toBe("482913");
+      expect(n!.title).toBe("482 913");
       vi.advanceTimersByTime(60_000);
       expect(n!.closes).toBe(1);
 

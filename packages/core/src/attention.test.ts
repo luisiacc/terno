@@ -188,12 +188,13 @@ describe("verification codes (plan 335)", () => {
     const m = row({ id: 7, threadId: 70, accountId: 2, code: "482913", fromName: "GitHub" }) as ArrivalRow & { code: string };
     const n = codeNotice(m);
     expect(n).toMatchObject({ id: "code-7", kind: "code", count: 1, threadId: 70, accountId: 2, messageId: 7, expiresAt: m.date + CODE_MAX_AGE, code: "482913", senders: ["GitHub"], subject: "", snippet: "" });
-    expect(noticeText(n)).toEqual({ title: "482913", subtitle: "GitHub", body: "Verification code" });
+    expect(noticeText(n)).toEqual({ title: "482 913", subtitle: "GitHub verification code", body: "" });
+    expect(noticeText({ ...n, senders: [""] }).subtitle).toBe("Verification code");
     const hidden = redact(n);
     expect(hidden).not.toHaveProperty("code");
     expect(hidden.senders).toEqual([]);
     expect(noticeText(hidden)).toEqual({ title: "Verification code", subtitle: "", body: "" });
     setLocale("es", es);
-    expect(noticeText(n).body).toBe("Código de verificación");
+    expect(noticeText(n).subtitle).toBe("Código de verificación de GitHub");
   });
 });

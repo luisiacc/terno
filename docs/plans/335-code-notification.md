@@ -82,8 +82,10 @@ One code mail is one notification.
 
 `noticeText` for `kind: "code"`, in `en` and `es`:
 
-- preview on: title **"482 913"** (3+3, as the pill shows it), subtitle the sender ("GitHub"), body
-  **"Verification code"** (`notify.code`). The digits lead, because that's what you came for.
+- preview on: title **"482 913"** (spaced 3+3 to read; Copy takes the digits without the space), subtitle
+  **"GitHub verification code"** (`notify.codeFrom`), no body. The digits lead, because that's what you came for. The
+  owner picked this of three layouts posted live side by side (sender first; code first; "Verification code: 482 913"
+  with the sender below).
 - preview off (`redact`): title **"Verification code"**, nothing else. Copy still works.
 
 `redact` keeps `code` for `kind: "code"` (it never leaves the machine: backend → main over the parent port).
