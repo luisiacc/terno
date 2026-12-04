@@ -43,10 +43,10 @@ export const base64Codecs = {
 
 const codec = base64Codecs.native.available() ? base64Codecs.native : base64Codecs.portable;
 
-/** Bytes as padded standard base64. */
-export function encodeBase64(bytes: Uint8Array): string {
+/** Bytes as padded standard base64 (`using`: which codec, for tests; the runtime's best otherwise). */
+export function encodeBase64(bytes: Uint8Array, using: { encode(bytes: Uint8Array): string } = codec): string {
   // a view whose buffer was transferred or shrunk reads as empty; the native encoder would throw on it (Codex review #8)
-  return bytes.length === 0 ? "" : codec.encode(bytes);
+  return bytes.length === 0 ? "" : using.encode(bytes);
 }
 
 /**

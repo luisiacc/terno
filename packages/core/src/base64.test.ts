@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { base64Bytes, base64Size, bytesBase64 } from "./attachments";
-import { base64Codecs, canonicalBase64Size } from "./base64";
+import { base64Codecs, canonicalBase64Size, encodeBase64 } from "./base64";
 
 declare function btoa(value: string): string;
 declare function atob(value: string): string;
@@ -79,6 +79,10 @@ describe("attachment chunks (base64Bytes, base64Size)", () => {
     const view = new Uint8Array(resizable, 0, 8);
     resizable.resize(4);
     expect(bytesBase64(view)).toBe("");
+    // the guard itself, whichever codec this runtime picked: Electron's native one throws on such a view
+    const throwsOnEmpty = { encode: (b: Uint8Array) => { if (!b.length) throw new TypeError("detached"); return base64Codecs.portable.encode(b); } };
+    expect(encodeBase64(bytes, throwsOnEmpty)).toBe("");
+    expect(encodeBase64(new Uint8Array([65]), throwsOnEmpty)).toBe("QQ==");
   });
 
   it("a chunk round-trips", () => {
