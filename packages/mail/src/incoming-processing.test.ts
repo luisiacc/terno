@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createIncomingProcessor, type IncomingProcessingResult, type IncomingWorkerEvents, type IncomingWorkerHost, type IncomingWorkerRequest } from "./incoming-processing";
+import { createIncomingProcessor, INCOMING_IDLE_RETIRE_MS, type IncomingProcessorOptions, type IncomingProcessingResult, type IncomingWorkerEvents, type IncomingWorkerHost, type IncomingWorkerRequest } from "./incoming-processing";
 
 const input = () => ({ kind: "mime" as const, chunks: [new TextEncoder().encode("Subject: ordinary\r\n\r\nbody")] });
 const result = { kind: "mime", message: { subject: "ordinary", attachments: [] } } as unknown as IncomingProcessingResult;
 const turn = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 function harness() {
+  return createIncomingProcessorHarness();
+}
+function createIncomingProcessorHarness(options: IncomingProcessorOptions = {}) {
   const hosts: { events: IncomingWorkerEvents; sent: IncomingWorkerRequest[]; terminated: number; active: boolean[] }[] = [];
   const factory = vi.fn((events: IncomingWorkerEvents): IncomingWorkerHost => {
     const state = { events, sent: [] as IncomingWorkerRequest[], terminated: 0, active: [] as boolean[] };
@@ -15,7 +18,7 @@ function harness() {
       setActive: (active) => { state.active.push(active); },
     };
   });
-  const processor = createIncomingProcessor(factory);
+  const processor = createIncomingProcessor(factory, options);
   const answer = (host = hosts.at(-1)!, value = result) => {
     const request = host.sent.at(-1)!;
     host.events.message({ type: "result", incarnation: request.incarnation, job: request.job, result: value });
@@ -48,6 +51,103 @@ describe("incoming processor client", () => {
     expect(vi.getTimerCount()).toBe(0);
     await h.processor.close();
     expect(h.hosts[0]!.terminated).toBe(1);
+  });
+
+  it("plan 338: with idleRetireMs an idle worker ends after the period (one timer); a job before it keeps it; the next starts a fresh one", async () => {
+    vi.useFakeTimers();
+    const h = createIncomingProcessorHarness({ idleRetireMs: INCOMING_IDLE_RETIRE_MS });
+    const job = async () => {
+      const pending = h.processor.run(input(), new AbortController().signal);
+      await turn();
+      h.answer();
+      return pending;
+    };
+    await job();
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS - 1);
+    await job();
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS - 1);
+    expect(h.hosts[0]!.terminated).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(h.hosts[0]!.terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await h.processor.whenIdle();
+    // a late reply from the ended worker is ignored; the next job is a fresh worker's, and succeeds
+    h.answer(h.hosts[0]);
+    expect(await job()).toEqual(result);
+    expect(h.factory).toHaveBeenCalledTimes(2);
+    expect(h.hosts[1]!.sent[0]!.incarnation).toBeGreaterThan(h.hosts[0]!.sent[0]!.incarnation);
+    await h.processor.close();
+    expect(h.hosts.map((host) => host.terminated)).toEqual([1, 1]);
+  });
+
+  it("plan 338: a job in flight is never retired, however long it runs; a refused run leaves the idle timer", async () => {
+    vi.useFakeTimers();
+    const h = createIncomingProcessorHarness({ idleRetireMs: INCOMING_IDLE_RETIRE_MS, jobTimeoutMs: INCOMING_IDLE_RETIRE_MS * 4 });
+    const pending = h.processor.run(input(), new AbortController().signal);
+    await turn();
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS * 3);
+    expect(h.hosts[0]!.terminated).toBe(0);
+    h.answer();
+    expect(await pending).toEqual(result);
+    // a run refused before it starts (bad input) doesn't keep the idle worker alive
+    await expect(h.processor.run({ kind: "mime", chunks: [new Uint8Array(4).subarray(1)] }, new AbortController().signal)).rejects.toMatchObject({ code: "input-limit" });
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
+    expect(h.hosts[0]!.terminated).toBe(1);
+    await h.processor.close();
+  });
+
+  it("plan 338: while a resting worker ends, it stays owned: a new job waits for it (never two isolates), close and whenIdle wait too; a failed ending isn't a fault", async () => {
+    vi.useFakeTimers();
+    const endings: { resolve(): void; reject(e: Error): void }[] = [];
+    const hosts: { events: IncomingWorkerEvents; sent: IncomingWorkerRequest[] }[] = [];
+    let alive = 0, most = 0;
+    const factory = vi.fn((events: IncomingWorkerEvents): IncomingWorkerHost => {
+      const state = { events, sent: [] as IncomingWorkerRequest[] };
+      hosts.push(state);
+      most = Math.max(most, ++alive);
+      return {
+        postMessage: (request, transfer) => state.sent.push(structuredClone(request, { transfer })),
+        terminate: () => new Promise<void>((resolve, reject) => endings.push({ resolve: () => { alive--; resolve(); }, reject })),
+      };
+    });
+    const processor = createIncomingProcessor(factory, { idleRetireMs: INCOMING_IDLE_RETIRE_MS });
+    const answer = () => { const host = hosts.at(-1)!; const r = host.sent.at(-1)!; host.events.message({ type: "result", incarnation: r.incarnation, job: r.job, result }); };
+    const first = processor.run(input(), new AbortController().signal);
+    await turn(); answer(); await first;
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
+    expect(endings).toHaveLength(1);
+    // a job now waits for the ending, not "worker-busy"
+    const second = processor.run(input(), new AbortController().signal);
+    let idle = false;
+    void processor.whenIdle().then(() => { idle = true; });
+    await turn();
+    expect(factory).toHaveBeenCalledTimes(1);
+    endings[0]!.resolve();
+    await turn();
+    expect(factory).toHaveBeenCalledTimes(2);
+    answer();
+    expect(await second).toEqual(result);
+    await turn();
+    expect(idle).toBe(true);
+    expect(most).toBe(1);
+    // the second rests too; this time its ending fails: let go, not quarantined; the next job is served
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
+    endings[1]!.reject(new Error("terminate failed"));
+    await turn();
+    await expect(processor.whenIdle()).resolves.toBeUndefined();
+    const third = processor.run(input(), new AbortController().signal);
+    await turn(); answer();
+    expect(await third).toEqual(result);
+    // close waits for a resting worker's ending
+    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
+    let closed = false;
+    void processor.close().then(() => { closed = true; });
+    await turn();
+    expect(closed).toBe(false);
+    endings[2]!.resolve();
+    await turn();
+    expect(closed).toBe(true);
   });
 
   it("deduplicates whole backing buffers and refuses neighboring/pooled views before transfer", async () => {
