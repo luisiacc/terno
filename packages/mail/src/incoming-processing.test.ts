@@ -97,57 +97,57 @@ describe("incoming processor client", () => {
     await h.processor.close();
   });
 
-  it("plan 338: while a resting worker ends, it stays owned: a new job waits for it (never two isolates), close and whenIdle wait too; a failed ending isn't a fault", async () => {
+  it("plan 338: a resting worker is let go: a job while it ends is served at once by a fresh one (never refused, never waiting), whenIdle is about jobs, close waits for the ending, a failed ending is no fault (Codex review #2–#4)", async () => {
     vi.useFakeTimers();
     const endings: { resolve(): void; reject(e: Error): void }[] = [];
     const hosts: { events: IncomingWorkerEvents; sent: IncomingWorkerRequest[] }[] = [];
-    let alive = 0, most = 0;
     const factory = vi.fn((events: IncomingWorkerEvents): IncomingWorkerHost => {
       const state = { events, sent: [] as IncomingWorkerRequest[] };
       hosts.push(state);
-      most = Math.max(most, ++alive);
       return {
         postMessage: (request, transfer) => state.sent.push(structuredClone(request, { transfer })),
-        terminate: () => new Promise<void>((resolve, reject) => endings.push({ resolve: () => { alive--; resolve(); }, reject })),
+        terminate: () => new Promise<void>((resolve, reject) => endings.push({ resolve, reject })),
       };
     });
     const processor = createIncomingProcessor(factory, { idleRetireMs: INCOMING_IDLE_RETIRE_MS });
-    const answer = () => { const host = hosts.at(-1)!; const r = host.sent.at(-1)!; host.events.message({ type: "result", incarnation: r.incarnation, job: r.job, result }); };
+    const answer = (host = hosts.at(-1)!) => { const r = host.sent.at(-1)!; host.events.message({ type: "result", incarnation: r.incarnation, job: r.job, result }); };
     const first = processor.run(input(), new AbortController().signal);
     await turn(); answer(); await first;
     vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
     expect(endings).toHaveLength(1);
-    // a job now waits for the ending, not "worker-busy"
+    // the ending hasn't finished: the next job goes to a fresh worker now
     const second = processor.run(input(), new AbortController().signal);
-    let idle = false;
-    void processor.whenIdle().then(() => { idle = true; });
-    await turn();
-    expect(factory).toHaveBeenCalledTimes(1);
-    endings[0]!.resolve();
     await turn();
     expect(factory).toHaveBeenCalledTimes(2);
+    // the old worker's late fault or reply is another incarnation's: the job in flight is untouched
+    hosts[0]!.events.fault();
+    answer(hosts[0]);
+    let settled = false;
+    void second.then(() => { settled = true; });
+    await turn();
+    expect(settled).toBe(false);
     answer();
     expect(await second).toEqual(result);
-    await turn();
-    expect(idle).toBe(true);
-    expect(most).toBe(1);
-    // the second rests too; this time its ending fails: let go, not quarantined; the next job is served
-    vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
-    endings[1]!.reject(new Error("terminate failed"));
-    await turn();
+    // whenIdle is about jobs: none runs, so it doesn't wait for the ending
     await expect(processor.whenIdle()).resolves.toBeUndefined();
+    // the first ending fails: no fault, the next job is served by the worker that is there
+    endings[0]!.reject(new Error("terminate failed"));
+    await turn();
     const third = processor.run(input(), new AbortController().signal);
     await turn(); answer();
     expect(await third).toEqual(result);
-    // close waits for a resting worker's ending
+    expect(factory).toHaveBeenCalledTimes(2);
+    // that one rests too; close waits for its ending
     vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
+    expect(endings).toHaveLength(2);
     let closed = false;
     void processor.close().then(() => { closed = true; });
     await turn();
     expect(closed).toBe(false);
-    endings[2]!.resolve();
+    endings[1]!.resolve();
     await turn();
     expect(closed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("deduplicates whole backing buffers and refuses neighboring/pooled views before transfer", async () => {

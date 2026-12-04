@@ -31,8 +31,11 @@ export interface IncomingProcessorOptions extends IncomingProcessingLimits {
   idleRetireMs?: number;
 }
 
-/** Plan 338, desktop: an idle worker kept its isolate (25 MB) for the app's whole life. */
-export const INCOMING_IDLE_RETIRE_MS = 30_000;
+/**
+ * Plan 338, desktop: an idle worker kept its isolate (25 MB) for the app's whole life. Longer than two of the sync's
+ * 40 s ticks, so a long first sync's passes keep one worker instead of starting one each.
+ */
+export const INCOMING_IDLE_RETIRE_MS = 90_000;
 
 export interface IncomingProcessor {
   run(input: IncomingProcessingInput, signal: AbortSignal): Promise<IncomingProcessingResult>;
@@ -146,8 +149,6 @@ interface WorkerSlot {
   incarnation: number;
   host?: IncomingWorkerHost;
   retiring: boolean;
-  /** plan 338: retired for rest, not a fault; a job arriving meanwhile waits for it to end */
-  idle?: boolean;
   termination?: Promise<void>;
   retirementFailed?: boolean;
   restoring?: Promise<void>;
@@ -195,7 +196,13 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
     if (idleTimer !== undefined) clearTimeout(idleTimer);
     idleTimer = undefined;
   };
-  /** One timer once the worker has nothing to do; a job clears it. Retiring, the slot stays owned until it has ended. */
+  /** plan 338: workers ended for rest and still ending; close waits for them */
+  const resting = new Set<Promise<void>>();
+  /**
+   * One timer once the worker has nothing to do; a job clears it. When it fires the worker is let go: no job is its,
+   * the next starts a fresh one at once (never waiting on an ending, never "worker-busy"), its late messages are
+   * another incarnation's, and an ending that fails is no fault of the processor's (it was serving fine).
+   */
   const rest = () => {
     busy();
     const owned = slot;
@@ -203,8 +210,12 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       if (closed || active || slot !== owned || owned.retiring || owned.restoring || !owned.host) return;
-      owned.idle = true;
-      void retire(owned);
+      slot = undefined;
+      owned.retiring = true;
+      let ending: Promise<void>;
+      try { ending = Promise.resolve(owned.host.terminate()).then(() => {}, () => {}); } catch { ending = Promise.resolve(); }
+      resting.add(ending);
+      void ending.then(() => resting.delete(ending));
     }, idleRetireMs);
     (idleTimer as { unref?: () => void }).unref?.();
   };
@@ -216,15 +227,14 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
     if (!owned.host) return Promise.resolve();
     const clear = () => { if (slot === owned) slot = undefined; notifyIdle(); };
     const drained = () => owned.restoring ? owned.restoring.then(clear) : clear();
-    // plan 338: a worker retired for rest that won't end is let go, never quarantined (it was serving fine)
-    const failed = () => { if (owned.idle) return void drained(); owned.retirementFailed = true; notifyIdle(); };
     try {
       const ending = owned.host.terminate();
       if (!ending) { const pending = drained(); return owned.termination = pending ?? Promise.resolve(); }
-      owned.termination = ending.then(drained, failed);
+      owned.termination = ending.then(drained, () => { owned.retirementFailed = true; notifyIdle(); });
     } catch {
-      failed();
-      owned.termination ??= Promise.resolve();
+      owned.retirementFailed = true;
+      owned.termination = Promise.resolve();
+      notifyIdle();
     }
     return owned.termination;
   };
@@ -306,9 +316,6 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
 
   return {
     async run(input, signal) {
-      // a worker ending for rest is owned until it has ended (never two isolates); then this job starts a fresh one
-      const resting = slot?.idle && slot.retiring ? slot.termination : undefined;
-      if (resting) await resting;
       if (signal.aborted) throw canceled();
       if (closed) throw new IncomingProcessingError("worker-closed");
       if (active || slot?.retiring) throw new IncomingProcessingError(slot?.retirementFailed ? "worker-unavailable" : "worker-busy");
@@ -366,7 +373,8 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
       if (slot) slot.retiring = true;
       if (active) finish(active, undefined, new IncomingProcessingError("worker-closed"));
       const owned = slot;
-      closing = (owned ? retire(owned) : Promise.resolve()).then(() => {
+      closing = (owned ? retire(owned) : Promise.resolve()).then(async () => {
+        await Promise.all(resting);
         if (owned?.retirementFailed) throw new IncomingProcessingError("worker-unavailable");
       });
       return closing;
