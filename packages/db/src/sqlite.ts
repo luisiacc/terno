@@ -16,6 +16,13 @@ export interface OpenOptions {
 }
 
 /**
+ * Plan 338: how long a connection rests (no statement prepared or run) before its page cache goes back to the
+ * allocator, on drivers with `releaseIdleCache`. A sync's writes fill the 64 MB cache, and it would stay filled while
+ * the app sits idle.
+ */
+export const IDLE_CACHE_RELEASE_MS = 30_000;
+
+/**
  * Thin synchronous wrapper over a SqliteConnection with an LRU prepared-statement
  * cache (evicted statements are finalized), the driver's pragmas, and nested
  * transactions via savepoints.
@@ -31,6 +38,11 @@ export class Db {
   private readonly closeListeners: (() => void)[] = [];
   private readonly beforeCommit: (() => void)[] = [];
   private readonly afterCommit: (() => void)[] = [];
+  /** uses since open, and what they were when the idle timer was armed: one timer while used, none at rest */
+  private uses = 0;
+  private usesWhenArmed = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly useListeners: (() => void)[] = [];
 
   constructor(driver: SqliteDriver, path: string, options: OpenOptions = {}) {
     this.path = path;
@@ -50,6 +62,7 @@ export class Db {
   }
 
   prepare(sql: string): SqliteStatement {
+    this.used();
     const hit = this.cache.get(sql);
     if (hit) {
       // refresh LRU position
@@ -89,7 +102,33 @@ export class Db {
   }
 
   exec(sql: string): void {
+    this.used();
     this.conn.exec(sql);
+  }
+
+  /** Plan 338: runs on every statement prepared or run (keep it to a flag check: it's on every query's path). */
+  onUse(fn: () => void): void {
+    this.useListeners.push(fn);
+  }
+
+  private used(): void {
+    this.uses++;
+    for (const listener of this.useListeners) listener();
+    if (this.idleTimer === null && this.driver.features.releaseIdleCache) this.armIdleRelease();
+  }
+
+  /** Fires a period after it's armed: used meanwhile, it waits another; at rest, the cache goes and nothing is armed. */
+  private armIdleRelease(): void {
+    this.usesWhenArmed = this.uses;
+    const timer = setTimeout(() => {
+      this.idleTimer = null;
+      if (!this.conn.isOpen) return;
+      if (this.uses !== this.usesWhenArmed || this.conn.inTransaction) return this.armIdleRelease();
+      // frees only pages nothing holds: never a dirty or pinned one, never an in-memory database's (not purgeable)
+      try { this.conn.exec("PRAGMA shrink_memory"); } catch { /* the cache stays, as it did before plan 338 */ }
+    }, IDLE_CACHE_RELEASE_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.idleTimer = timer;
   }
 
   /** Registers a scalar SQL function on this connection. */
@@ -165,6 +204,8 @@ export class Db {
   }
 
   close(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
     for (const listener of this.closeListeners.splice(0)) listener();
     for (const stmt of this.cache.values()) stmt.finalize();
     this.cache.clear();

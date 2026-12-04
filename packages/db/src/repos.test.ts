@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sqliteDriver } from "./index";
 import { ingestMessages } from "./ingest";
 import { enqueueOp } from "./repos";
@@ -59,6 +59,83 @@ describe.runIf(sqliteDriver().features.checkpointWorker)("checkpoint worker", ()
     await worker.stop();
     // without settle() it ends at whatever went through it (hundreds of MB), and the restart truncates on this thread
     expect(largest).toBeLessThanOrEqual(80 * 2 ** 20);
+  });
+});
+
+// plan 338: passes follow use, none at rest; what a reader held back or the last run left is still copied
+describe.runIf(sqliteDriver().features.checkpointWorker)("checkpoint worker passes", () => {
+  /** frames in the WAL and how many are copied, from the -shm's header (as the driver reads it) */
+  const walState = async (path: string) => {
+    const { readFileSync } = await import("node:fs");
+    const b = readFileSync(`${path}-shm`).subarray(0, 136);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    return { frames: v.getUint32(16, true), copied: v.getUint32(96, true) };
+  };
+  const until = async (check: () => Promise<boolean>, ms = 3000) => {
+    const end = Date.now() + ms;
+    while (!(await check())) {
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  it("copies what the WAL held before it started, with no write after", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const db = testDb();
+    db.exec("PRAGMA wal_autocheckpoint = 0");
+    db.exec("CREATE TABLE left_over (v TEXT)");
+    db.tx(() => { for (let i = 0; i < 500; i++) db.run("INSERT INTO left_over VALUES (?)", "x".repeat(500)); });
+    const before = await walState(db.path);
+    expect(before.frames).toBeGreaterThan(before.copied);
+    const worker = startCheckpointWorker(db, 20)!;
+    await until(async () => { const s = await walState(db.path); return s.frames > 0 && s.copied === s.frames; });
+    await worker.stop();
+  });
+
+  it("a reader that held frames back: copied once it lets go, though nothing is written after", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = testDb();
+    db.exec("CREATE TABLE held (v TEXT)");
+    const worker = startCheckpointWorker(db, 20)!;
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    const reader = new DatabaseSync(db.path);
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM held").get();
+    db.tx(() => { for (let i = 0; i < 200; i++) db.run("INSERT INTO held VALUES (?)", "y".repeat(500)); });
+    // passes run, but can't copy past the reader's snapshot
+    await new Promise((r) => setTimeout(r, 150));
+    const held = await walState(db.path);
+    expect(held.copied).toBeLessThan(held.frames);
+    reader.exec("COMMIT");
+    reader.close();
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    await worker.stop();
+  });
+
+  it("at rest: no timer, no pass; a use wakes it once", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const db = testDb();
+    db.exec("CREATE TABLE rest (v TEXT)");
+    const worker = startCheckpointWorker(db, 20)!;
+    db.run("INSERT INTO rest VALUES ('a')");
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    await new Promise((r) => setTimeout(r, 60));
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      await new Promise((r) => setImmediate(r));
+      const calls = () => timers.mock.calls.filter(([, ms]) => ms === 20).length;
+      // ten periods of rest: nothing armed
+      await new Promise<void>((r) => { const started = Date.now(); const spin = () => (Date.now() - started > 200 ? r() : setImmediate(spin)); spin(); });
+      expect(calls()).toBe(0);
+      db.run("INSERT INTO rest VALUES ('b')");
+      db.run("INSERT INTO rest VALUES ('c')");
+      expect(calls()).toBe(1);
+      await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    } finally {
+      timers.mockRestore();
+    }
+    await worker.stop();
   });
 });
 

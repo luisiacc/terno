@@ -46,6 +46,8 @@ export interface CheckpointWorker {
    * otherwise.
    */
   settle(): Promise<void>;
+  /** Plan 338: the connection was used; a pass follows within the interval if the WAL has frames to copy. */
+  wake(): void;
   stop(): Promise<void>;
 }
 
@@ -62,6 +64,11 @@ export interface SqliteDriver {
     mmap: boolean;
     /** plan 69: a VACUUM the store asked for may run when the file is next opened (a host with disk to check) */
     compactOnOpen: boolean;
+    /**
+     * Plan 338: the page cache goes back to the allocator once the connection rests (`Db`'s idle release). Where reads
+     * come through mmap and the OS's file cache (desktop); never on OPFS, where the cache is what keeps search fast.
+     */
+    releaseIdleCache?: boolean;
   };
   /** runs WAL checkpoints off the writer's thread (desktop) */
   startCheckpointWorker?(path: string, onExit: () => void, intervalMs: number): CheckpointWorker;

@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { SqliteDriver } from "./connection";
 import { nodeSqliteDriver } from "./node-driver";
-import { Db } from "./sqlite";
+import { Db, IDLE_CACHE_RELEASE_MS } from "./sqlite";
 
 it("finalizes statements evicted from the LRU and every cached one on close", () => {
   const db = new Db(nodeSqliteDriver, ":memory:", { statementCacheSize: 2 });
@@ -37,4 +37,57 @@ it("applies the driver's pragmas: WAL and fsync settings for files, none of them
     "journal_size_limit = 67108864",
   ]);
   expect(nodeSqliteDriver.pragmas({ readonly: true, memory: false })).not.toContain("journal_mode = WAL");
+});
+
+it("plan 338: the page cache goes back once the connection rests a period; never while used, never on a driver without it, never after close", () => {
+  vi.useFakeTimers();
+  try {
+    const run: string[] = [];
+    const counting = (driver: SqliteDriver): SqliteDriver => ({
+      ...driver,
+      open(path, options) {
+        const conn = driver.open(path, options);
+        return new Proxy(conn, { get: (target, key) => key === "exec" ? (sql: string) => (run.push(sql), target.exec(sql)) : Reflect.get(target, key, target) });
+      },
+    });
+    const shrinks = () => run.filter((sql) => sql === "PRAGMA shrink_memory").length;
+    const db = new Db(counting(nodeSqliteDriver), ":memory:");
+    db.exec("CREATE TABLE t (v)");
+    db.run("INSERT INTO t VALUES (1)");
+    // used through every period: no release
+    for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS - 1); db.get("SELECT v FROM t"); }
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS);
+    expect(shrinks()).toBe(0);
+    // at rest: one release, then nothing armed
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS);
+    expect(shrinks()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    // an in-memory database keeps every row (its pages are never purgeable)
+    expect(db.all("SELECT v FROM t")).toEqual([{ v: 1 }]);
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 2);
+    expect(shrinks()).toBe(2);
+    db.get("SELECT 1");
+    db.close();
+    expect(vi.getTimerCount()).toBe(0);
+    // a transaction held open across the period (BEGIN … COMMIT by hand): not released inside it, released after
+    const held = new Db(counting(nodeSqliteDriver), ":memory:");
+    held.exec("CREATE TABLE u (v)");
+    held.exec("BEGIN");
+    held.run("INSERT INTO u VALUES (1)");
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 3);
+    expect(shrinks()).toBe(2);
+    held.exec("COMMIT");
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 2);
+    expect(shrinks()).toBe(3);
+    expect(held.all("SELECT v FROM u")).toEqual([{ v: 1 }]);
+    held.close();
+    // a driver without the feature (wasm on OPFS) never arms it
+    const web = new Db(counting({ ...nodeSqliteDriver, features: { ...nodeSqliteDriver.features, releaseIdleCache: false } }), ":memory:");
+    web.get("SELECT 1");
+    expect(vi.getTimerCount()).toBe(0);
+    web.close();
+    expect(shrinks()).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

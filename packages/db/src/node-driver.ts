@@ -75,6 +75,10 @@ class NodeConnection implements SqliteConnection {
  * writer's event loop (measured: 30–80 ms stalls during imports). A worker with
  * its own connection runs PASSIVE checkpoints instead; the writer keeps going.
  * The worker source is inlined (eval) so it survives bundling.
+ *
+ * Plan 338: it passes only when asked. The writer's thread asks a period after
+ * the connection was used, while the WAL still has frames to copy (a reader
+ * that held some back, a WAL left by the last run); at rest nothing wakes.
  */
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -86,13 +90,11 @@ const stmt = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
 const checkpoint = () => {
   try { stmt.get(); } catch (e) { parentPort.postMessage({ error: String(e && e.message || e) }); }
 };
-const timer = setInterval(checkpoint, workerData.intervalMs);
 parentPort.on("message", (m) => {
   if (m === "checkpoint") {
     checkpoint();
     parentPort.postMessage("checkpointed");
   } else if (m === "stop") {
-    clearInterval(timer);
     try { db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get(); } catch {}
     db.close();
     parentPort.postMessage("stopped");
@@ -151,7 +153,7 @@ function walIndexReader(path: string): { read(): { frameBytes: number; frames: n
 }
 
 function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs: number): CheckpointWorker {
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path, intervalMs } });
+  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path } });
   worker.unref();
   const wal = walIndexReader(path);
   let stopped = false;
@@ -177,7 +179,29 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
       answered.add(resolve);
       worker.postMessage("checkpoint");
     }));
+  /** the next pass: one at a time, armed by a use (wake) and by a pass that left frames behind */
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const pass = () => {
+    timer = null;
+    if (stopped || exited) return;
+    const s = wal.read();
+    // everything copied already: rest until the connection is used again
+    if (s && s.unchecked === 0) return;
+    void checkpointNow().then(() => {
+      const left = wal.read();
+      // a reader held frames back (or the header can't be read): try again a period on, written to or not
+      if (left === null || left.unchecked > 0) wake();
+    });
+  };
+  const wake = () => {
+    if (timer !== null || stopped || exited) return;
+    timer = setTimeout(pass, intervalMs);
+    timer.unref();
+  };
+  // what the WAL holds already (the last run's, a migration's): copied without waiting for a write
+  wake();
   return {
+    wake,
     async settle() {
       const s = wal.read();
       if (stopped || exited || !s || s.frames * s.frameBytes <= WAL_BUDGET || s.unchecked === 0) return;
@@ -191,6 +215,8 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
     stop: () =>
       new Promise<void>((resolve) => {
         stopped = true;
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
         wal.close();
         const done = () => resolve();
         worker.on("message", (m) => (m === "stopped" ? void worker.terminate().then(done) : undefined));
@@ -217,7 +243,7 @@ export const nodeSqliteDriver: SqliteDriver = {
     }
     return pragmas;
   },
-  features: { externalReaders: true, checkpointWorker: true, mmap: true, compactOnOpen: true },
+  features: { externalReaders: true, checkpointWorker: true, mmap: true, compactOnOpen: true, releaseIdleCache: true },
   startCheckpointWorker: startNodeCheckpointWorker,
 };
 
