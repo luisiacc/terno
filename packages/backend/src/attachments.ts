@@ -27,7 +27,7 @@ export async function exportAttachment(store: MailStore, accountId: number, ref:
   for (let i = 0; i < Math.ceil(info.size / ATTACHMENT_CHUNK); i++) {
     const chunk = await store.attachments.read(accountId, ref.assetId, i);
     if (chunk === null) throw new RpcError("BAD_REQUEST", L("attachments.unavailable"));
-    bytes += base64Bytes(chunk).length;
+    bytes += base64Size(chunk);
     chunks.push(chunk);
     await yieldTo();
   }
@@ -77,7 +77,7 @@ export async function portableAttachmentFingerprint(part: import("@terno/core/rp
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-import { ATTACHMENT_CHUNK, base64Bytes, GMAIL_HEAD_BYTES, gmailBlocked, gmailNeedsWholeFile } from "@terno/core";
+import { ATTACHMENT_CHUNK, base64Bytes, base64Size, GMAIL_HEAD_BYTES, gmailBlocked, gmailNeedsWholeFile } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 
 /**

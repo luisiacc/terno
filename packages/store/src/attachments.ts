@@ -1,5 +1,5 @@
 import { AttachmentLimitError } from "./attachment-repo";
-import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, attachmentCid, attachmentFilename, attachmentMime, base64Bytes, bytesBase64, type AttachmentRef } from "@terno/core";
+import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, attachmentCid, attachmentFilename, attachmentMime, base64Size, bytesBase64, type AttachmentRef } from "@terno/core";
 import type { MailStore } from "./mail-store";
 import type { IncomingAttachment } from "./types";
 
@@ -95,7 +95,7 @@ export async function attachmentData(store: MailStore, accountId: number, ref: A
   for (let i = 0; i < Math.ceil(ref.size / ATTACHMENT_CHUNK); i++) {
     const data = await store.attachments.read(accountId, ref.assetId, i);
     if (data === null) throw new Error("Attachment chunk missing");
-    size += base64Bytes(data).byteLength;
+    size += base64Size(data);
     chunks.push(data);
     await yieldTo();
   }

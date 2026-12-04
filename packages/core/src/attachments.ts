@@ -1,6 +1,4 @@
-// Available on both supported runtimes (Node 24 and browsers).
-declare function btoa(value: string): string;
-declare function atob(value: string): string;
+import { canonicalBase64Size, decodeCheckedBase64, encodeBase64 } from "./base64";
 
 /** Immutable local attachment identity; filenames are labels, never paths. */
 export interface AttachmentRef {
@@ -217,17 +215,20 @@ export function messageParts<T extends InlinePart & { id: number }>(html: string
 const partsCache = new WeakMap<readonly object[], { html: string; parts: { files: readonly object[]; images: readonly object[] } }>();
 
 export function bytesBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+  return encodeBase64(bytes);
 }
 
+/** Bytes of a stored chunk's canonical base64, at most `limit` of them; anything else throws. */
 export function base64Bytes(value: string, limit = ATTACHMENT_CHUNK): Uint8Array {
-  if (value.length > Math.ceil(limit / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error("Invalid attachment bytes");
-  const binary = atob(value);
-  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  if (bytes.length > limit || bytesBase64(bytes) !== value) throw new Error("Invalid attachment bytes");
-  return bytes;
+  base64Size(value, limit);
+  return decodeCheckedBase64(value);
+}
+
+/** How many bytes `base64Bytes` would return, without decoding them (plan 338); throws as it does. */
+export function base64Size(value: string, limit = ATTACHMENT_CHUNK): number {
+  const size = value.length > Math.ceil(limit / 3) * 4 ? null : canonicalBase64Size(value);
+  if (size === null || size > limit) throw new Error("Invalid attachment bytes");
+  return size;
 }
 
 /** Budget includes base64 and line folding plus bounded per-part/header overhead. */

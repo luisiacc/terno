@@ -1,4 +1,4 @@
-import { ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, attachmentCid, attachmentFilename, attachmentMessageBudget, attachmentMime, base64Bytes, type AttachmentRef } from "@terno/core";
+import { ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, attachmentCid, attachmentFilename, attachmentMessageBudget, attachmentMime, base64Size, type AttachmentRef } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 
@@ -71,7 +71,7 @@ export function createAsset(db: AssetDb, uuid: () => string, p: AssetInput): Att
 export function appendAsset(db: AssetDb, accountId: number, id: string, index: number, data: string): void {
   const row = assetRow(db, accountId, id, false);
   if (row.complete || !Number.isSafeInteger(index) || index < 0) throw assetError();
-  const size = base64Bytes(data).length;
+  const size = base64Size(data);
   const key = `${id}:${index}`;
   if (index < row.chunks) { if (db.chunk(key) === data) return; throw assetError(); }
   if (index !== row.chunks || size === 0 || size !== Math.min(ATTACHMENT_CHUNK, row.size - row.received)) throw assetError();
