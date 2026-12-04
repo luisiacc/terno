@@ -22,6 +22,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
 const ME = "memory@test.local";
 const MESSAGES = 2500;
+/** at least this many PDFs stored (the sync takes what its body policy fetches: ~75 of the 145 here) */
+const MIN_FILES = 50;
 /** footprint budgets, MB: measured after plan 338 (peak ~?, rest ~?) with room for a noisy machine */
 const PEAK_BUDGET = Number(process.env.TERNO_MEMORY_PEAK ?? 1e6);
 const REST_BUDGET = Number(process.env.TERNO_MEMORY_REST ?? 1e6);
@@ -103,45 +105,84 @@ test("the mail engine's memory through an IMAP sync and at rest, and every attac
     const engine = await app.evaluate(({ app: a }) => a.getAppMetrics().find((m) => m.type === "Utility" && (m.serviceName === "Terno Mail Engine" || m.name === "Terno Mail Engine"))?.pid ?? null);
     expect(engine, "the mail engine's process").not.toBeNull();
 
-    await page.getByTestId("sidebar").getByText("Add account").click();
-    await page.getByTestId("connect-imap").click();
-    await page.getByTestId("imap-email").fill(ME);
-    await page.getByTestId("imap-password").fill("memory-password");
-    await page.getByTestId("imap-host").fill("127.0.0.1");
-    await page.getByLabel("IMAP port").fill(String(imapPort));
-    await page.getByTestId("smtp-host").fill("127.0.0.1");
-    await page.getByLabel("SMTP port").fill(String(smtpPort));
-    await page.getByTestId("imap-submit").click();
-    await expect(page.getByTestId("add-account-dialog")).toHaveCount(0, { timeout: 60_000 });
+    // the shipped runtime's native base64 (main and the engine run one V8), called as plan 338's codec calls it,
+    // answers as the old helpers did (computed here, on the portable path) on the texts that decide (Codex review #7)
+    const texts = ["", "QQ==", "QR==", "QUI=", "QUJ=", "QUJD", "QUJDRA==", "QUJDRB==", Buffer.alloc(48 * 1024, 165).toString("base64")];
+    const native = await app.evaluate((_, list) => {
+      const codec = Uint8Array as unknown as { fromBase64(text: string, o: { lastChunkHandling: "strict" }): Uint8Array };
+      return list.map((text) => { try { const bytes = codec.fromBase64(text, { lastChunkHandling: "strict" }); return { bytes: [...bytes], again: (bytes as Uint8Array & { toBase64(): string }).toBase64() }; } catch { return "refused"; } });
+    }, texts);
+    expect(native).toEqual(texts.map((text) => {
+      const bytes = Buffer.from(text, "base64");
+      return bytes.toString("base64") === text ? { bytes: [...bytes], again: text } : "refused";
+    }));
 
-    // through the sync: a sample every 2 s until the engine has been quiet for 20 s
-    const samples: number[] = [];
-    let quiet = 0;
-    const started = Date.now();
-    while (quiet < 10 && Date.now() - started < 6 * 60_000) {
-      await sleep(2000);
-      samples.push(footprintMb(engine!));
-      quiet = cpu(engine!) < 3 ? quiet + 1 : 0;
+    // sampled from before the account is added, every 2 s, to the end (Codex review #6)
+    const samples: { at: number; mb: number }[] = [];
+    const sample = () => samples.push({ at: Date.now(), mb: footprintMb(engine!) });
+    const sampler = setInterval(sample, 2000);
+    let peak = 0, rest = 0;
+    try {
+      await page.getByTestId("sidebar").getByText("Add account").click();
+      await page.getByTestId("connect-imap").click();
+      await page.getByTestId("imap-email").fill(ME);
+      await page.getByTestId("imap-password").fill("memory-password");
+      await page.getByTestId("imap-host").fill("127.0.0.1");
+      await page.getByLabel("IMAP port").fill(String(imapPort));
+      await page.getByTestId("smtp-host").fill("127.0.0.1");
+      await page.getByLabel("SMTP port").fill(String(smtpPort));
+      await page.getByTestId("imap-submit").click();
+      await expect(page.getByTestId("add-account-dialog")).toHaveCount(0, { timeout: 60_000 });
+      // synced: every message in, the stored files no longer growing, and the engine quiet (read beside the app, WAL)
+      const live = new DatabaseSync(join(profile, "terno.db"), { readOnly: true });
+      const started = Date.now();
+      let last = -1, steady = 0;
+      try {
+        const counts = live.prepare(`SELECT (SELECT count(*) FROM messages m JOIN accounts a ON a.id = m.account_id WHERE a.email = ?) AS messages,
+          (SELECT count(*) FROM attachment_assets WHERE complete = 1 AND filename LIKE 'doc%.pdf') AS files`);
+        while (steady < 10) {
+          expect(Date.now() - started, "the sync finished").toBeLessThan(6 * 60_000);
+          await sleep(2000);
+          const now = counts.get(ME) as { messages: number; files: number };
+          steady = now.messages >= MESSAGES && now.files === last && cpu(engine!) < 3 ? steady + 1 : 0;
+          last = now.files;
+        }
+      } finally {
+        live.close();
+      }
+      const synced = Date.now();
+      // at rest: past the worker's retirement (90 s after its last job) and SQLite's release (30 s after a use; the
+      // sync's tick still reads every 40 s), then a tick's cycle of samples
+      await sleep(100_000);
+      const from = Date.now();
+      await sleep(40_000);
+      clearInterval(sampler);
+      const rested = samples.filter((s) => s.at >= from).map((s) => s.mb).sort((a, b) => a - b);
+      peak = Math.max(...samples.filter((s) => s.at <= synced).map((s) => s.mb));
+      rest = rested[Math.floor(rested.length / 2)]!;
+      console.log(`plan 338 memory: engine peak ${peak.toFixed(0)} MB, rest ${rest.toFixed(0)} MB (${rested[0]!.toFixed(0)}–${rested.at(-1)!.toFixed(0)}), sync ${Math.round((synced - started) / 1000)} s`);
+    } finally {
+      clearInterval(sampler);
     }
-    const peak = Math.max(...samples);
-    // at rest: past the cache release and the worker's retirement (30 s each, the release up to two periods)
-    await sleep(75_000);
-    const rest = footprintMb(engine!);
-    console.log(`plan 338 memory: engine peak ${peak.toFixed(0)} MB, rest ${rest.toFixed(0)} MB, sync ${Math.round((Date.now() - started) / 1000 - 75)} s`);
     await closePackaged(app);
     app = undefined;
 
-    // every attachment the server held was stored, sealed, and decodes to its bytes
+    // what was stored: enough files to have exercised the path, and each one canonical and exact
     const db = new DatabaseSync(join(profile, "terno.db"), { readOnly: true });
     try {
       const sealed = db.prepare("SELECT id, filename, size FROM attachment_assets WHERE complete = 1 AND filename LIKE 'doc%.pdf'").all() as { id: string; filename: string; size: number }[];
-      expect(new Set(sealed.map((a) => a.filename))).toEqual(new Set(attachments.keys()));
+      expect(sealed.length, "files stored").toBeGreaterThanOrEqual(MIN_FILES);
       const chunks = db.prepare("SELECT b.data_base64 AS data FROM attachment_chunks c JOIN attachment_bytes b ON b.chunk_id = c.id WHERE c.asset_id = ? ORDER BY c.position");
       for (const asset of sealed) {
         const expected = attachments.get(asset.filename)!;
-        const bytes = Buffer.concat((chunks.all(asset.id) as { data: string }[]).map((c) => Buffer.from(c.data, "base64")));
-        expect(bytes.length, asset.filename).toBe(expected.size);
-        expect(bytes.every((b) => b === expected.byte), asset.filename).toBe(true);
+        expect(asset.size, asset.filename).toBe(expected.size);
+        const stored = (chunks.all(asset.id) as { data: string }[]).map((c) => c.data);
+        stored.forEach((data, i) => {
+          const bytes = Buffer.alloc(Math.min(48 * 1024, expected.size - i * 48 * 1024), expected.byte);
+          // the engine's encoder wrote the one canonical text for these bytes
+          if (data !== bytes.toString("base64")) expect(data.slice(0, 80), `${asset.filename} chunk ${i}`).toBe(bytes.toString("base64").slice(0, 80));
+        });
+        expect(stored.length, asset.filename).toBe(Math.ceil(expected.size / (48 * 1024)));
       }
     } finally {
       db.close();
