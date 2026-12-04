@@ -156,3 +156,53 @@ Ten points; what changed:
   attachment was sealed and exact.
 - **#10, the gate.** It runs alone (`playwright.startup.config.ts`, @alone), finds the engine by its service name,
   samples every 2 s until 20 s quiet, and reads the rest 75 s later (past both idle periods). No profiler attached.
+
+## Revisions after the Codex code review
+
+Ten points, and one the app showed. What changed:
+
+- **#1, a busy writer's thread delayed the copy.** With the timer on the writer's thread, a long synchronous stretch
+  there held back the pass that makes a commit durable (`synchronous = NORMAL`). The worker times its passes again; the
+  writer's thread only tells it "written", once per round (a use after the word goes out is told again when the worker
+  says it rested). The worker re-arms while SQLite's own checkpoint result says frames are left. Test: a commit is
+  copied while the writer's thread is blocked.
+- **#2, #3, #4, the retiring worker.** Holding a resting worker while it ended let a job wait on it: `whenIdle` resolved
+  with a job still queued behind it, and an aborted job waited on the ending. A resting worker is now let go (its late
+  messages are another incarnation's), a job is served at once by a fresh one, and `close` waits for every ending.
+  Briefly two isolates (milliseconds) is the cost; a failed ending is no fault (very rare: the isolate may stay). Test:
+  a job during the ending, a late fault and reply from the old one, `whenIdle`, a failed ending, `close`.
+- **#5, #6, #7, the gate.** Budgets are set from the runs below; it samples from before the account is added, waits for
+  every message and a still store and a quiet engine, takes its rest 100 s later over one tick's cycle, and checks the
+  shipped native base64 (main and the engine share a V8) against the old answers, and every stored chunk for its one
+  canonical text.
+- **#8, empty views.** Electron's native encoder throws on a view whose buffer was transferred or shrunk; the old helper
+  returned "". `encodeBase64` returns "" for any empty view. Test on both.
+- **#9, a temporary database** (`""`) gets no worker; a non-WAL database's checkpoint reports `log = -1` and rests.
+- **#10, the at-rest test** counts the worker's own passes (it fails with the old interval put back).
+
+What the packaged app showed:
+
+- **The idle release never fired.** "Used since the timer was armed" was always true: the sync's tick reads every 40 s,
+  inside any 30 s window that held one. Rest now counts from the last use (the timer waits out the remainder), so a
+  release lands in each gap. Test: a use every 40 s, a release in each gap.
+- **A long first sync restarted the incoming worker each pass** (passes ~40 s apart, retirement at 30 s). The
+  desktop's period is 90 s, past two ticks.
+
+## Result
+
+The packaged app, the gate's mailbox (`memory.perf.ts`: 2,500 messages, newsletters, quotes, PDFs), alone on the
+machine; the mail engine's footprint as Activity Monitor counts it:
+
+| | before (2 runs) | after (5 runs, load 4–13) |
+|---|---|---|
+| highest, sync and rest | 348–351 MB | 258–310 MB |
+| at rest, a sync tick's floor | 225–247 MB | 116–190 MB |
+| allocated in 150 s of sync (sampled) | 16.6 GB | 1.6 GB |
+| 16 MB of attachment chunks through base64 | 2.3 s | 0.16 s |
+
+At rest the engine still rises with each 40 s sync tick (its reads refill some cache, V8 grows for the pass) and comes
+back down ~30 s later; before, it stayed at the top. The renderer (~70–130 MB), GPU (~110–230 MB) and main (~55 MB)
+are unchanged.
+
+The gate holds the highest under 330 MB and the rest floor under 210 MB: both reject every run before, with margins
+of 15–20 MB, so it runs alone (`test:startup`).

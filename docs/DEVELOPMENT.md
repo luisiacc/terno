@@ -37,6 +37,8 @@ pnpm test:e2e           # Playwright flows + visual regression (apps/web, agains
 pnpm test:ui-perf       # renderer perf in Chromium (j-key, keystroke → results, scroll, theme, drag)
 pnpm test:smoke         # Playwright against the PACKAGED arm64 app (run dist:mac first)
 pnpm --filter @terno/desktop test:smoke:linux   # the INSTALLED Linux package, /opt/Terno/terno (see Linux below)
+pnpm --filter @terno/desktop test:startup      # the packaged app's timed and memory gates, alone on the machine (@alone):
+                        # launch (startup.perf) and the mail engine's footprint through an IMAP sync and at rest (memory.perf, plan 338)
 pnpm --filter @terno/desktop test:smoke:shipped # plan 283: no debugger reaches a SHIPPED build (package one first:
                         # TERNO_SHIPPED=1 pnpm dist:mac; Playwright can't attach to it, so test:smoke can't run on it)
 pnpm test:web           # the web build in Chromium: worker on OPFS, takeover, open errors, offline, gating,

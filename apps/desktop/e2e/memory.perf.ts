@@ -24,9 +24,14 @@ const ME = "memory@test.local";
 const MESSAGES = 2500;
 /** at least this many PDFs stored (the sync takes what its body policy fetches: ~75 of the 145 here) */
 const MIN_FILES = 50;
-/** footprint budgets, MB: measured after plan 338 (peak ~?, rest ~?) with room for a noisy machine */
-const PEAK_BUDGET = Number(process.env.TERNO_MEMORY_PEAK ?? 1e6);
-const REST_BUDGET = Number(process.env.TERNO_MEMORY_REST ?? 1e6);
+/**
+ * Footprint budgets, MB, on this mailbox. Before plan 338 (two runs): highest 348–351, floor at rest 225–247. After (five
+ * runs, load 4 to 13): highest 258–310, floor 116–190. At rest the sync's 40 s tick lifts the engine and SQLite's
+ * release lets it down again, so the rest is the floor of a tick's cycle. Both budgets reject every run before; their
+ * margins are thin (15–20 MB), so this runs alone.
+ */
+const PEAK_BUDGET = 330;
+const REST_BUDGET = 210;
 
 // deterministic content: the same mailbox every run
 let seed = 338;
@@ -158,9 +163,13 @@ test("the mail engine's memory through an IMAP sync and at rest, and every attac
       await sleep(40_000);
       clearInterval(sampler);
       const rested = samples.filter((s) => s.at >= from).map((s) => s.mb).sort((a, b) => a - b);
-      peak = Math.max(...samples.filter((s) => s.at <= synced).map((s) => s.mb));
-      rest = rested[Math.floor(rested.length / 2)]!;
-      console.log(`plan 338 memory: engine peak ${peak.toFixed(0)} MB, rest ${rest.toFixed(0)} MB (${rested[0]!.toFixed(0)}–${rested.at(-1)!.toFixed(0)}), sync ${Math.round((synced - started) / 1000)} s`);
+      // the highest at any moment, the sync's and the rest's (the old build's ticks peaked after the sync)
+      peak = Math.max(...samples.map((s) => s.mb));
+      // the floor of a tick's cycle: what the engine comes back to between the sync's ticks
+      rest = rested[0]!;
+      // the whole run, a sample per 2 s (s after the account was added: MB), for reading a failure
+      console.log(`plan 338 memory trace: ${samples.map((x) => `${Math.round((x.at - started) / 1000)}:${Math.round(x.mb)}`).join(" ")}`);
+      console.log(`plan 338 memory: engine highest ${peak.toFixed(0)} MB, rest ${rest.toFixed(0)} MB (to ${rested.at(-1)!.toFixed(0)} in the cycle), sync ${Math.round((synced - started) / 1000)} s`);
     } finally {
       clearInterval(sampler);
     }
@@ -187,8 +196,8 @@ test("the mail engine's memory through an IMAP sync and at rest, and every attac
     } finally {
       db.close();
     }
-    expect(peak, "the engine's peak footprint, MB").toBeLessThan(PEAK_BUDGET);
-    expect(rest, "the engine's footprint at rest, MB").toBeLessThan(REST_BUDGET);
+    expect(peak, "the engine's highest footprint, MB").toBeLessThan(PEAK_BUDGET);
+    expect(rest, "the engine's footprint at rest (a tick's floor), MB").toBeLessThan(REST_BUDGET);
   } finally {
     await cleanupOwned([
       () => closePackaged(app),
