@@ -33,6 +33,7 @@ export * from "./people-view";
 export { readingWords, wordsIn } from "./reading";
 export * from "./attention";
 export * from "./first-screen";
+export * from "./plan";
 export * from "./localized";
 
 export * from "./agents";

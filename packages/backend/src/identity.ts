@@ -421,7 +421,8 @@ export async function changeOwnerTo(b: Backend, accountId: number, password: str
       let changed = false, ownerAttempt = true;
       try {
         await b.credentialCommit(accountId, flow, async (active) => {
-          changed = await b.store.owner.change({ ...decision, eligible: () => active() && !flow.signal.aborted && b.signIns.get(accountId) === flow && (expiresAt === undefined || Date.now() < expiresAt) });
+          // plan 298 (review #10): never between a purchase's sign-in and its redemption, which read the owner in their turn
+          changed = await b.pro.exclusive(() => b.store.owner.change({ ...decision, eligible: () => active() && !flow.signal.aborted && b.signIns.get(accountId) === flow && (expiresAt === undefined || Date.now() < expiresAt) }));
           if (changed) return true;
           ownerAttempt = false;
           // A refused claim must not strand credentials already proven before admission.

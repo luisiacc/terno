@@ -11,6 +11,12 @@ import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
 import { chooseOpenThread, getApp, markSelectionIntent, navigate, setApp } from "~/state/app";
+import { previewSetup, useSetup } from "~/lib/first-run";
+
+const setupShown = () => {
+  const setup = useSetup.getState();
+  return setup.open || setup.preview;
+};
 import { openSettings } from "~/lib/settings-place";
 import { loadMore, useList } from "~/state/list";
 import { useThreads } from "~/state/threads";
@@ -415,7 +421,8 @@ export function installKeyboard(): () => void {
         editable: isEditable(document.activeElement),
         composing: s.compose !== null && document.activeElement?.closest("[data-testid=composer]") !== null,
         // the context menu is modal for the keyboard: its arrows, Enter and typeahead apply
-        dialogOpen: s.dialog !== null || s.menuOpen,
+        // the setup, and its preview over a real mailbox, are modal too (the Codex code review: Delete behind it trashed mail)
+        dialogOpen: s.dialog !== null || s.menuOpen || setupShown(),
         snackbar: s.snackbar,
         onControl: onControl(document.activeElement),
         characterKeys: s.settings?.characterKeys !== false,
@@ -461,6 +468,11 @@ export function installKeyboard(): () => void {
     if (command === "tips.reset") return showTipsAgain();
     // Help → Keyboard Shortcuts: as `?`, only over nothing (Settings may hold an edit it would close; Codex code review #1)
     if (command === "help.shortcuts") return void (getApp().dialog === null && setApp({ dialog: "shortcuts" }));
+    // Help → Show Setup Again… (plan 297, a local build only): over whatever dialog is open
+    if (command === "setup.show") {
+      setApp({ dialog: null });
+      return previewSetup();
+    }
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)

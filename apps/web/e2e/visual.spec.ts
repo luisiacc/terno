@@ -195,23 +195,46 @@ test.describe("light", () => {
 
 });
 
-test.describe("owner identity", () => {
-  test.use({ backendOptions: { ownerClaims: true } });
+for (const scheme of ["light", "dark"] as const) {
+  // plan 297: My Account (the plan, then the Terno account) and the sidebar's Pro box, once the account exists
+  test.describe(`My Account and Pro's box (${scheme})`, () => {
+    test.use({ backendOptions: { ownerClaims: true, pro: true }, colorScheme: scheme });
 
-  test("settings: accounts with the owner card", async ({ app: page }) => {
-    await ready(page);
-    await page.getByTestId("sidebar").getByText("Add account").click();
-    await imapForm(page);
-    await page.getByTestId("imap-email").fill("luis@fastmail.com");
-    await page.getByTestId("imap-password").fill("app-password");
-    await page.getByTestId("imap-submit").click();
-    await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
-    await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
-    await stabilize(page);
-    await expect(page.getByTestId("settings-dialog")).toHaveScreenshot("settings-accounts-owner.png");
+    test("settings: My Account; the sidebar's Pro box; plan 298's paid and Pro states", async ({ app: page, server }) => {
+      const suffix = scheme === "dark" ? "-dark" : "";
+      await ready(page);
+      await page.getByTestId("sidebar").getByText("Add account").click();
+      await imapForm(page);
+      await page.getByTestId("imap-email").fill("luis@fastmail.com");
+      await page.getByTestId("imap-password").fill("app-password");
+      await page.getByTestId("imap-submit").click();
+      await expect(page.getByTestId("pro-offer")).toBeVisible();
+      await stabilize(page);
+      await expect(page.getByTestId("sidebar")).toHaveScreenshot(`sidebar-pro-offer${suffix}.png`);
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-account").click();
+      await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account${suffix}.png`);
+      // plan 298: paid in the browser, waiting for the owner's code; then Pro, waiting for Terno AI's yes
+      const as = { clientId: "visual", origin: "dev" as const };
+      const cloud = server.cloud!;
+      await server.backend.server.invoke("plan.checkout", {}, as);
+      cloud.pay();
+      // My Account asks about a purchase waiting in the browser as it shows it
+      await expect(page.getByTestId("pro-confirm")).toBeVisible();
+      await page.getByTestId("pro-confirm-send").click();
+      await expect(page.getByTestId("pro-confirm-code")).toBeFocused();
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-paid${suffix}.png`);
+      await page.getByTestId("pro-confirm-code").fill(cloud.lastCode("luis@fastmail.com")!);
+      await page.getByTestId("pro-confirm-submit").click();
+      await expect(page.getByTestId("terno-ai-ready")).toBeVisible();
+      await stabilize(page);
+      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-pro${suffix}.png`);
+    });
   });
-});
+}
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`first run (${scheme})`, () => {
@@ -232,6 +255,33 @@ for (const scheme of ["light", "dark"] as const) {
       await imapForm(dialog);
       await stabilize(page);
       await expect(page).toHaveScreenshot(`first-run-account-imap${suffix}.png`);
+    });
+  });
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`first run, Pro's offer (${scheme})`, () => {
+    // plan 297: after the look and before the account, where the build sells Pro
+    test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, colorScheme: scheme });
+
+    test("setup: Pro's offer, What matters and Ask", async ({ app: page }) => {
+      const dialog = page.getByTestId("first-run");
+      const suffix = scheme === "dark" ? "-dark" : "";
+      await page.getByTestId("first-run-continue").click();
+      await page.getByTestId("first-run-continue").click();
+      await expect(dialog).toHaveAttribute("data-step", "pro");
+      for (const feature of ["whatMatters", "ask"] as const) {
+        await page.getByTestId(`first-run-pro-${feature}`).click();
+        await expect(page.getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", feature);
+        await page.evaluate(() => document.fonts.ready);
+        await stabilize(page);
+        await expect(page).toHaveScreenshot(`first-run-pro-${feature}${suffix}.png`);
+      }
+      // the owner's review (2026-11-28): how the mail is handled, opened from the footer
+      await page.getByTestId("first-run-pro-data").click();
+      await expect(page.getByTestId("first-run-pro-data-popover")).toBeVisible();
+      await stabilize(page);
+      await expect(page).toHaveScreenshot(`first-run-pro-data${suffix}.png`);
     });
   });
 }

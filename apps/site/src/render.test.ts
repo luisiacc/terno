@@ -2,9 +2,10 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { COPY } from "./copy";
 import { render, routes } from "./entry-server";
-import { DESIGN_IDS } from "@terno/core";
+import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
 import { DESIGNS } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
+import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import shots from "./shots.json";
 import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
@@ -115,6 +116,64 @@ describe("screenshots", () => {
       }
   });
 
+  it("plan 307: every home design, in each language, gives Pro's monthly and yearly prices and the 14-day guarantee, linked to the terms' Refunds", () => {
+    for (const lang of ["en", "es"] as const)
+      for (const design of DESIGNS) {
+        const route = { ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design };
+        const page = new JSDOM(render(route).body).window.document;
+        const where = `${lang} ${design}`;
+        // Midnight gives them in its Pricing section (the owner, 2026-11-30: Pro leads the page, its price is Pricing's)
+        const prices = design === "midnight" ? page.getElementById("pricing")!.textContent! : page.body.textContent!;
+        if (design === "midnight") for (const amount of ["US$15", "US$144"]) expect(prices, where).toContain(amount);
+        else expect(prices, where).toContain(lang === "es" ? "US$15 al mes, o US$144 al año" : "US$15 a month, or US$144 a year");
+        const guarantee = page.querySelector("[data-testid=pro-guarantee]");
+        expect(guarantee?.textContent, where).toContain(lang === "es" ? "Garantía de devolución de 14 días" : "14-day money-back guarantee");
+        expect(guarantee?.querySelector("a")?.getAttribute("href"), where).toBe(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
+      }
+    // the anchor it links to is the terms' Refunds section, which says the same 14 days
+    for (const path of ["/terms/", "/es/terms/"]) {
+      const terms = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
+      expect(terms.getElementById("refunds")?.textContent, path).toMatch(/14/);
+      // Codex review #9: the AI guard is a month's, on a yearly plan too
+      expect(terms.body.textContent, path).toContain(path.startsWith("/es/") ? "en el plan anual, cada mes del año" : "on a yearly plan, each month of the year");
+    }
+  });
+
+  it("the owner (2026-11-30): the home page's pricing shows Free and Pro side by side, linked from the header, at the app's own prices, each leading to the download, in either language", () => {
+    for (const lang of ["en", "es"] as const) {
+      const copy = COPY[lang];
+      const page = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!).body).window.document;
+      expect(page.querySelector('header a[href="#pricing"]')?.textContent, lang).toBe(copy.nav.pricing);
+      const pricing = page.getElementById("pricing")!;
+      const free = pricing.querySelector("[data-testid=plan-free]")!;
+      const pro = pricing.querySelector("[data-testid=plan-pro]")!;
+      expect(free.querySelector("[data-testid=plan-price]")?.textContent, lang).toBe("US$0");
+      // Pro's prices are the app's: what checkout charges for the built-in Pro, each with its period
+      expect([PRO_MONTHLY.currency, PRO_YEARLY.currency]).toEqual(["USD", "USD"]);
+      expect(pro.querySelector("[data-testid=plan-price]")?.textContent, lang).toBe(`US$${PRO_MONTHLY.amount}`);
+      expect(pro.querySelector("[data-testid=plan-per]")?.textContent, lang).toBe(lang === "es" ? "al mes" : "a month");
+      expect(pro.querySelector("[data-testid=plan-yearly]")?.textContent, lang).toBe(lang === "es" ? `o US$${PRO_YEARLY.amount} al año` : `or US$${PRO_YEARLY.amount} a year`);
+      // the yearly saving follows the two prices (20% at US$15 and US$144)
+      const saving = Math.round((1 - PRO_YEARLY.amount / (12 * PRO_MONTHLY.amount)) * 100);
+      expect(pro.querySelector("[data-testid=plan-save]")?.textContent, lang).toContain(`${saving}%`);
+      // every item each plan lists is on the page, in parts/pricing's order, each with its icon, as a list
+      const items = (plan: Element) => [...plan.querySelectorAll("ul[role=list] > li")];
+      expect(items(free).map((li) => li.textContent), lang).toEqual(FREE_POINTS.map(([id]) => copy.pricing.free.points[id]));
+      expect(items(pro).map((li) => li.textContent), lang).toEqual(PRO_POINTS.map(([id]) => copy.pricing.pro.points[id].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")));
+      for (const li of [...items(free), ...items(pro)]) expect(li.querySelector("svg"), li.textContent!).not.toBeNull();
+      expect(items(pro)[0]?.textContent, lang).toBe(lang === "es" ? "Todo lo de Gratis" : "Everything in Free");
+      // both lead to the download (Pro is bought in the app), and Pro says where, and links this language's refunds
+      for (const plan of [free, pro]) expect(plan.querySelector('a[href="#download"]'), lang).not.toBeNull();
+      expect(pro.textContent, lang).toContain(lang === "es" ? "Ajustes → Mi cuenta" : "Settings → My Account");
+      expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), lang).toContain(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
+    }
+    // Codex review: the counts the site gives are the app's (it said twenty-two palettes when there were 24)
+    const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["Twenty-four", "Veinticuatro"] };
+    for (const [lang, i] of [["en", 0], ["es", 1]] as const) {
+      expect(COPY[lang].features.themes.title, lang).toBe(lang === "es" ? `${words[DESIGN_IDS.length]![i]} diseños. ${words[BUILTIN_THEMES.length]![i]} paletas.` : `${words[DESIGN_IDS.length]![i]} designs. ${words[BUILTIN_THEMES.length]![i]} palettes.`);
+    }
+  });
+
   it("the Linux page has its own title and description, is indexed in each language, and its fallback page sends you to GitHub (plan 254)", () => {
     for (const lang of ["en", "es"] as const) {
       const path = lang === "es" ? "/es/download/linux/" : "/download/linux/";
@@ -195,9 +254,19 @@ describe("Terno Pro (plan 97)", () => {
       expect(page.querySelector('header a[href="#pro"]')?.textContent, route.path).toBe(copy.nav.pro);
       const title = page.getElementById(pro.getAttribute("aria-labelledby")!)!;
       expect(title.tagName).toBe("H2");
-      expect(title.textContent).toBe(copy.pro.title);
-      expect(pro.textContent).toContain(copy.pro.status);
-      expect(pro.textContent).toContain(copy.pro.price);
+      // the owner: no label above the title ("they look very AI", 2026-11-30) and no header of Pro's own ("it just
+      // says nothing", 2026-12-01): “What matters” opens the section, its title the section's first text
+      expect(title.textContent).toBe(copy.whatMatters.title);
+      expect(pro.textContent!.startsWith(copy.whatMatters.title), route.path).toBe(true);
+      // Midnight leaves the price to Pricing: the own-key note closes the section with the way there, and only one
+      // paragraph sits under the title (the owner: two in a row "looks weird")
+      if (route.design === "midnight") {
+        expect(pro.textContent, route.path).not.toContain(copy.pro.price);
+        const ownKey = pro.querySelector("[data-testid=pro-own-key]")!;
+        expect(ownKey.textContent, route.path).toContain(copy.pro.ownKey);
+        expect(ownKey.querySelector('a[href="#pricing"]')?.textContent, route.path).toBe(copy.pro.seePricing);
+        expect(page.getElementById("mn-pro")!.parentElement!.querySelectorAll("p"), route.path).toHaveLength(1);
+      } else expect(pro.textContent).toContain(copy.pro.price);
       expect(pro.textContent).toContain(copy.pro.ownKey);
       for (const name of ["ai-reply", "ai-ask", "ai-followups", "ai-people", "ai-digest", "ai-summary"] as const) {
         const imgs = [...pro.querySelectorAll(`img[src^="/shots/${name}-"]`)];
@@ -220,8 +289,8 @@ describe("Terno Pro (plan 97)", () => {
 
   it("is in Spanish on /es/, and the honesty fixes are in both languages", () => {
     const es = doc("/es/");
-    expect(es.querySelector("#pro h2")?.textContent).toBe("Que nada se te escape.");
-    expect(es.querySelector("#pro")!.textContent).not.toContain(COPY.en.pro.body);
+    expect(es.querySelector("#pro h2")?.textContent).toBe(COPY.es.whatMatters.title);
+    expect(es.querySelector("#pro")!.textContent).not.toContain(COPY.en.whatMatters.body);
     expect(COPY.en.stats[1]!.label).toBe("Terno servers storing your mail");
     expect(COPY.en.features.local.body).toContain("syncs between your computer and your mail servers");
     expect(COPY.es.stats[1]!.label).toBe("servidores de Terno que guardan tu correo");
@@ -277,24 +346,24 @@ describe("“What matters” (plan 224)", () => {
       const pro = page.querySelector("section#pro")!;
       const wm = pro.querySelector("#what-matters")!;
       expect(wm, route.path).not.toBeNull();
-      // under Pro's own title (h2), its title an h3 and its benefits h4s, so the outline reads Pro › What matters › each
+      // it opens Pro: its title is the section's (h2) and its benefits h3s, so the outline reads What matters › each
       const proTitle = page.getElementById(pro.getAttribute("aria-labelledby")!)!;
       expect(proTitle.tagName).toBe("H2");
-      expect(proTitle.compareDocumentPosition(wm) & 4, route.path).toBe(4);
+      expect(wm.contains(proTitle), route.path).toBe(true);
       // before the drafted reply's title and picture
       const reply = [...pro.querySelectorAll("h3")].find((h) => h.textContent === copy.pro.reply.title)!;
       expect(wm.compareDocumentPosition(reply) & 4, route.path).toBe(4);
       expect(wm.compareDocumentPosition(pro.querySelector('img[src^="/shots/ai-reply-"]')!) & 4, route.path).toBe(4);
-      expect(wm.querySelector("h3")?.textContent, route.path).toBe(copy.whatMatters.title);
-      expect(wm.textContent, route.path).toContain(copy.whatMatters.eyebrow);
+      expect(proTitle.textContent, route.path).toBe(copy.whatMatters.title);
+      expect(wm.textContent, route.path).toContain(copy.whatMatters.name);
       const imgs = [...wm.querySelectorAll('img[src^="/shots/ai-what-matters-"]')];
       expect(imgs.map((i) => i.getAttribute("data-mode")), route.path).toEqual(["light", "dark"]);
       for (const img of imgs) expect(img.getAttribute("alt")).toBe(copy.alt["ai-what-matters"]);
       // each benefit, its line right under its title
       const benefits = Object.values(copy.whatMatters.benefits);
-      const h4s = [...wm.querySelectorAll("h4")];
-      expect(h4s.map((h) => h.textContent), route.path).toEqual(benefits.map((b) => b.title));
-      for (const [i, h4] of h4s.entries()) expect(h4.nextElementSibling?.textContent, `${route.path} ${i}`).toBe(benefits[i]!.body);
+      const h3s = [...wm.querySelectorAll("h3")];
+      expect(h3s.map((h) => h.textContent), route.path).toEqual(benefits.map((b) => b.title));
+      for (const [i, h3] of h3s.entries()) expect(h3.nextElementSibling?.textContent, `${route.path} ${i}`).toBe(benefits[i]!.body);
       for (const text of [copy.whatMatters.body, copy.whatMatters.done, copy.whatMatters.foot]) expect(wm.textContent, route.path).toContain(text);
       // its section lives in Pro only; the hero names it in one link, above the title (the owner, 2026-11-23), and the header doesn't
       expect(page.querySelectorAll('img[src^="/shots/ai-what-matters-"]'), route.path).toHaveLength(2);
@@ -302,7 +371,7 @@ describe("“What matters” (plan 224)", () => {
       const news = [...page.querySelectorAll('a[href="#what-matters"]')];
       expect(news, route.path).toHaveLength(1);
       expect(news[0]!.textContent, route.path).toBe(copy.hero.news.tag + copy.hero.news.text);
-      expect(copy.hero.news.text, route.path).toContain(copy.whatMatters.eyebrow);
+      expect(copy.hero.news.text, route.path).toContain(copy.whatMatters.name);
       const h1 = page.querySelector("h1")!;
       expect(news[0]!.compareDocumentPosition(h1) & 4, route.path).toBe(4);
       expect(h1.compareDocumentPosition(pro) & 4, route.path).toBe(4);
@@ -322,7 +391,7 @@ describe("“What matters” (plan 224)", () => {
   it("names the view as the app does, and nothing promises the old Today", () => {
     for (const lang of ["en", "es"] as const) {
       const c = COPY[lang];
-      expect(c.whatMatters.eyebrow).toBe(lang === "en" ? "What matters" : "Lo importante");
+      expect(c.whatMatters.name).toBe(lang === "en" ? "What matters" : "Lo importante");
       expect(c.meta.description).toContain(lang === "en" ? "“What matters”" : "«Lo importante»");
       expect(JSON.stringify(c)).not.toMatch(/Twelve at most|Doce como máximo|ai-today/);
     }
@@ -401,6 +470,19 @@ describe("the privacy policy", () => {
     for (const [path, words] of [["/privacy/", /Photos from Contacts.*only in memory.*never sends them anywhere/s], ["/es/privacy/", /Fotos de Contactos.*Solo las guarda en memoria.*nunca las envía/s]] as const) {
       expect(page(path).querySelector("section#on-your-computer")!.textContent).toMatch(words);
     }
+  });
+
+  it("the owner (2026-11-30): Terno Pro's server is in the policy: the Google section no longer says nothing reaches us, and Pro's section names every provider the relay sends to, in either language", () => {
+    for (const path of ["/privacy/", "/es/privacy/"]) {
+      const doc = page(path);
+      expect(doc.querySelector("section#google")!.textContent).not.toMatch(/never sent to us|nunca se nos envían/);
+      expect(doc.querySelector("section#on-your-computer")!.textContent).not.toMatch(/We have no server|No tenemos ningún servidor/);
+      const pro = doc.querySelector("section#pro")!.textContent!;
+      for (const provider of ["Anthropic", "OpenAI", "TypeSafe AI", "Creem", "Sentry", "Cloudflare"]) expect(pro, `${path} ${provider}`).toContain(provider);
+      expect(pro).toContain("cloud.terno.app");
+    }
+    // the owner (2026-11-30): Pro is on sale once this ships, so nothing says it isn't
+    for (const lang of ["en", "es"] as const) expect(JSON.stringify([COPY[lang].pro, COPY[lang].pages])).not.toMatch(/on sale|coming soon|Planned:|a la venta|próximamente|Previsto:/i);
   });
 
   it("every in-page link lands on a section, and both languages use the same anchors", () => {

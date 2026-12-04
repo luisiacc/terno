@@ -21,6 +21,11 @@ export interface ProviderConfig {
   preset?: CompatiblePreset;
   apiKey: string | null;
   capabilities?: Capabilities;
+  /**
+   * Plan 298: an endpoint that isn't OpenAI's own host but takes its explicit prompt-cache fields (Terno's relay, which
+   * passes them through): sent as to OpenAI (plan 291). Unset, only OpenAI's own host gets them.
+   */
+  explicitCache?: boolean;
   /** ALWAYS the backend's network-policy fetch: SDKs never get to open sockets on their own */
   fetch: typeof fetch;
   /**
@@ -79,6 +84,16 @@ export interface Usage {
 
 export type Effort = "low" | "medium" | "high";
 
+/**
+ * Plan 300: a background request a person may come to want now (a summary asked for while the worker's own run of that
+ * conversation waits its turn): once promoted, the limiter lets it go as theirs would.
+ */
+export interface RequestPriority {
+  readonly promoted: boolean;
+  /** called once when promoted; returns how to stop listening */
+  onPromote(listener: () => void): () => void;
+}
+
 export interface CompletionRequest {
   system: PromptText;
   messages: ChatMsg[];
@@ -98,6 +113,8 @@ export interface CompletionRequest {
    * their default (medium). Plan 279: measured per job before a job sets it.
    */
   verbosity?: "low" | "medium" | "high";
+  /** plan 300: background work a person can raise while it waits (the limiter reads it; providers never see it) */
+  priority?: RequestPriority;
 }
 
 export interface Completion {
@@ -165,7 +182,7 @@ export interface AiTasks {
   readonly preset?: CompatiblePreset | null;
   generateFilter(prompt: string, ctx: FilterGenerationContext, signal?: AbortSignal): Promise<GeneratedFilter>;
   /** plan 132: a conversation's summary; items citing a message that isn't in it are dropped */
-  summarize(input: SummarizeInput, signal?: AbortSignal): Promise<ThreadSummaryResult>;
+  summarize(input: SummarizeInput, signal?: AbortSignal, priority?: RequestPriority): Promise<ThreadSummaryResult>;
   /** plan 133: a draft in the user's voice, streamed; a refusal throws, and text past a failure is the caller's to keep */
   compose(input: ComposeInput, options: ComposeOptions): Promise<ComposeResult>;
   /** plan 133: what counting can't say about how someone writes; the notes come back through the local screen */

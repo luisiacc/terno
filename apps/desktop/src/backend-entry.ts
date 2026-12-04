@@ -3,8 +3,9 @@
  * database and sync; the renderer talks to it over a direct MessagePort, so
  * mail data never hops through the main process.
  */
-import { dirname } from "node:path";
-import { Backend, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { Backend, cloudConfig, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -182,6 +183,15 @@ parentPort.on("message", async (event) => {
   }
 });
 
+/** a dev run's file, or nothing */
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal: AbortSignal): Promise<void> {
   installDiag(diagOptions({ version: msg.version, build: msg.diag.build, channel: msg.diag.channel, session: msg.diag.session }));
   // plan 95: the mailbox first (migrated, plan 255: with no backup); what goes wrong here is explained by the window,
@@ -204,11 +214,17 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       // and plan 41's notification smoke adds an IMAP account on its own plain-text servers (the demo mailbox only,
       // and only for an account whose servers are loopback: imap-seam.ts)
       providers: msg.demo && msg.testImapInsecure ? loopbackInsecure(registry, createRegistry({ imap: { allowInsecure: true } })) : registry,
-      openExternal: async (url) => send({ type: "open-external", url }),
+      // main opens HTTPS only: anything else fails here, where the caller hears it (plan 297, the Codex code review #2)
+      openExternal: async (url) => {
+        if (!/^https:\/\//i.test(url)) throw new Error("Only HTTPS opens in the browser");
+        send({ type: "open-external", url });
+      },
       googleClients: parseGoogleClients(process.env.TERNO_GOOGLE_CLIENTS),
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,
       devAi: msg.devMode ? devAiKeys(process.env) : undefined,
+      // plan 298: Pro is sold only where a local build is pointed at Terno's server (release builds carry none)
+      ...(msg.devMode ? cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")) : {}),
       demo: msg.demo,
       // plan 161: main sends these only for the demo mailbox (test-hooks.ts)
       ...(msg.testNow !== undefined ? { now: offsetClock(msg.testNow) } : {}),

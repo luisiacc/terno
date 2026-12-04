@@ -177,7 +177,7 @@ test.describe("first-run setup", () => {
     await page.getByTestId("imap-submit").click();
     await expect(step(page)).toHaveCount(0);
     await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
+    await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("owner-email")).toHaveText("ana@icloud.com");
     // finished: it doesn't come back
     await page.reload();
@@ -311,5 +311,317 @@ test.describe("first-run setup", () => {
     // plan 276: the account step's IMAP form
     await imapForm(step(page));
     await axeBothModes(page, "[data-testid=first-run]");
+  });
+});
+
+/** Plan 297: Pro's offer, after the look and before the account, where the build sells Pro (the owner, 2026-11-28). */
+async function toPro(page: Page) {
+  await open(page);
+  await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
+  await page.getByTestId("first-run-continue").click();
+  await page.getByTestId("first-run-continue").click();
+  await expect(step(page)).toHaveAttribute("data-step", "pro");
+}
+
+async function addAccount(page: Page) {
+  await expect(step(page)).toHaveAttribute("data-step", "account");
+  await imapForm(step(page));
+  await page.getByTestId("imap-email").fill("ana@icloud.com");
+  await page.getByTestId("imap-password").fill("app-password");
+}
+
+test.describe("first-run setup: Pro's offer", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
+
+  test("before the account: six examples to click through; a reload comes back to it; Continue with Free goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
+    await toPro(page);
+    const pro = page.getByTestId("first-run-pro-preview");
+    await expect(page.getByTestId("first-run-pro-hint")).toHaveText("Click one to see it at work.");
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    // the owner's review (2026-11-28): the strong line leads; the terms lead with the positive; own keys named, never priced
+    await expect(page.getByRole("heading", { name: "Dozens of emails arrive. A few need you." })).toBeVisible();
+    await expect(step(page)).toContainText("Cancel anytime · Secure checkout in your browser");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the whole email client without AI, and still the best way to do email. You can add your own AI keys, but then setting them up and keeping them working is on you. With Pro, AI just works.");
+    // a 900 px-tall window holds the whole column without scrolling
+    const fits = await page.getByTestId("first-run-pro-buy").evaluate((el) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      return box !== null && box.scrollHeight <= box.clientHeight;
+    });
+    expect(fits).toBe(true);
+    // where the mail goes is a block on request, not fine print; Esc closes it and leaves the setup where it was
+    const data = page.getByTestId("first-run-pro-data-popover");
+    await page.getByTestId("first-run-pro-data").click();
+    await expect(data).toBeVisible();
+    await expect(data.getByRole("heading", { name: "How your data is handled" })).toBeVisible();
+    for (const text of ["Pro sorts your mail as it arrives, once you turn Pro on.", "OpenAI (GPT): summaries, reading what you ask a draft to say, Reply ready’s check,", "Anthropic (Claude): drafts, learning how you write,", "stores none of it", "stays on your Mac"]) await expect(data).toContainText(text);
+    await axeBothModes(page, "[data-testid=first-run-pro-data-popover]");
+    await page.keyboard.press("Escape");
+    await expect(data).toHaveCount(0);
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    // Get Pro, or Continue with Free where Continue sits; Back to the look; no Skip
+    await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
+    await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
+    // the first example shows until another is picked; each is drawn by the app's own components, in sample mail
+    await expect(page.getByTestId("first-run-pro-whatMatters")).toHaveAttribute("aria-checked", "true");
+    await expect(pro).toHaveAttribute("data-feature", "whatMatters");
+    await expect(pro.getByTestId("wm-item").first()).toBeVisible();
+    for (const [feature, text] of [["people", "Sara Lindqvist"], ["summary", "Halden renewal"], ["reply", "Book the six"], ["followups", "Jonas Weber"], ["ask", "€612.40"]] as const) {
+      await page.getByTestId(`first-run-pro-${feature}`).click();
+      await expect(pro).toHaveAttribute("data-feature", feature);
+      await expect(pro).toContainText(text);
+    }
+    // arrows move between them, as any radio group
+    await page.keyboard.press("ArrowUp");
+    await expect(pro).toHaveAttribute("data-feature", "followups");
+    // the preview is a picture: nothing in it takes focus or is read out
+    await expect(pro.locator("xpath=ancestor-or-self::*[@inert]")).not.toHaveCount(0);
+    await axeBothModes(page, "[data-testid=first-run]");
+    // while the setup offers it, the sidebar doesn't too
+    await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+    await page.getByTestId("first-run-back").click();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    await page.getByTestId("first-run-continue").click();
+
+    await page.reload();
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveCount(0);
+    expect(server.opened).toEqual([]);
+    await expect(page.getByTestId("pro-offer")).toBeVisible();
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await expect(step(page)).toHaveCount(0);
+  });
+
+  test("the Codex code review: a refused checkout says why beside Get Pro; too narrow for the preview, the example sits in the column", async ({ app: page, server }) => {
+    await toPro(page);
+    const options = server.backend.options as { openExternal?: (url: string) => Promise<void> };
+    options.openExternal = async () => {
+      throw new Error("no browser");
+    };
+    // twice at once: one request (#6)
+    await page.getByTestId("first-run-get-pro").dblclick();
+    await expect(page.getByTestId("first-run-pro-error")).toHaveText("Terno couldn’t open the checkout in your browser. Try again.");
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    // #9: the preview beside the column is gone; the one under the six follows the choice
+    await page.setViewportSize({ width: 700, height: 900 });
+    const narrow = page.getByTestId("first-run-pro-narrow").getByTestId("first-run-pro-preview");
+    await expect(narrow).toHaveAttribute("data-feature", "whatMatters");
+    await page.getByTestId("first-run-pro-people").click();
+    await expect(narrow).toHaveAttribute("data-feature", "people");
+    // and the footer's block still opens from the bottom of the column
+    await page.getByTestId("first-run-pro-data").click();
+    await expect(page.getByTestId("first-run-pro-data-popover")).toBeInViewport();
+  });
+
+  test("the Codex code review #4: a detour to Settings while the account connects still ends the setup", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const options = server.backend.options as { providers: typeof server.backend.options.providers };
+    options.providers = { ...options.providers, verifyImap: () => gate };
+    await page.getByTestId("imap-submit").click();
+    await page.getByTestId("imap-email").focus();
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    // back while it's still connecting: the connection is still the setup's (no second submit)
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    await expect(page.getByTestId("first-run-skip")).toBeDisabled();
+    release();
+    await expect(step(page)).toHaveCount(0);
+  });
+
+  test("the Codex code review #5: another window's step and end reach this one", async ({ app: page }) => {
+    await toPro(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByTestId("first-run")).toHaveAttribute("data-step", "pro");
+    await other.getByTestId("first-run-free").click();
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    await other.getByTestId("first-run-skip").click();
+    await expect(step(page)).toHaveCount(0);
+    await other.close();
+  });
+
+  test("plan 307: Pro bought yearly from setup: the choice, the button and a month of it; the server is asked for yearly and its checkout opens", async ({ app: page, server }) => {
+    await toPro(page);
+    const cloud = server.cloud!;
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await page.getByTestId("pro-interval-year").click();
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
+    await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(step(page)).toContainText("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("first-run-get-pro").click();
+    await expect.poll(() => server.opened).toEqual([cloud.checkoutUrl]);
+    expect(cloud.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year", tier: "pro", revision: 1 });
+  });
+
+  test("plan 298: Get Pro, the account, paid, the code, Pro, Terno AI's yes; My Account shows Pro and opens the portal", async ({ app: page, server }) => {
+    const cloud = server.cloud!;
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    expect(server.opened).toEqual(["https://checkout.creem.io/p/terno-e2e"]);
+    // a purchase begun: its confirmation is a step of its own after the account
+    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(5);
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveAttribute("data-step", "confirm");
+    await expect(page.getByTestId("plan-pending")).toContainText("Your checkout is open in your browser");
+    await expect(page.getByTestId("first-run-back")).toHaveCount(0);
+
+    // paid in the browser (Creem's checkout completed); Check again, as the window's return would
+    cloud.pay();
+    await page.getByTestId("plan-check").click();
+    const confirm = page.getByTestId("pro-confirm");
+    await expect(confirm).toContainText("Pro is paid for. Confirm it’s you to start using it.");
+    await expect(confirm).toContainText("Terno emails a 6-digit code to ana@icloud.com.");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("pro-confirm-send").click();
+    // plan 304: the server said who mailed it, so Terno watches the owner's mailbox for it
+    await expect(page.getByTestId("pro-confirm-hint")).toHaveText("Code sent to ana@icloud.com. It works for 10 minutes. Terno fills it in when the email arrives.");
+    // a wrong code is said plainly, and the field keeps its place
+    const code = cloud.lastCode("ana@icloud.com")!;
+    await page.getByTestId("pro-confirm-code").fill(code === "000000" ? "111111" : "000000");
+    await page.getByTestId("pro-confirm-submit").click();
+    await expect(page.getByTestId("pro-confirm-error")).toHaveText("That code isn’t right. Type the 6 digits from Terno’s latest email.");
+    await page.getByTestId("pro-confirm-code").fill(code);
+    await page.getByTestId("pro-confirm-submit").click();
+
+    // Pro: Terno AI waits for a yes, saying what goes where
+    const ready = page.getByTestId("terno-ai-ready");
+    await expect(ready).toContainText("Terno AI is ready");
+    await expect(ready).toContainText("TypeSafe (jev): filing new mail into your categories.");
+    await axeBothModes(page, "[data-testid=first-run]");
+    await page.getByTestId("terno-ai-use").click();
+    await expect(page.getByTestId("setup-pro-on")).toHaveText("Pro is on, and so is Terno AI.");
+    await page.getByTestId("first-run-finish").click();
+    await expect(step(page)).toHaveCount(0);
+    // under Pro nothing offers it
+    await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("tab-account").click();
+    await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
+    await expect(page.getByTestId("plan-current")).toContainText("Pro · renews November 21");
+    await expect(page.getByTestId("plan-account")).toHaveText("Terno account: ana@icloud.com");
+    await expect(page.getByTestId("plan-offer")).toHaveCount(0);
+    await axeBothModes(page, "[data-testid=settings-dialog]");
+    await page.getByTestId("plan-manage").click();
+    await expect.poll(() => server.opened.at(-1)).toBe(cloud.portalUrl);
+  });
+});
+
+// Plan 306: setup's moves. The owner's exception to the 100 ms cap, setup only (240 ms); with motion off, nothing moves.
+test.describe("first-run setup: its moves (plan 306)", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, reducedMotion: "no-preference" });
+
+  /** records, from now, every setup move marked and every view-transition pseudo-element animating (one runs 240 ms: by the time a check answers it may be over) */
+  const record = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __moves?: { marked: string[]; pseudo: Record<string, number>; stop: boolean } };
+      if (w.__moves) w.__moves.stop = true;
+      const rec = (w.__moves = { marked: [] as string[], pseudo: {} as Record<string, number>, stop: false });
+      new MutationObserver((ms, obs) => {
+        if (rec.stop) return obs.disconnect();
+        for (const m of ms) {
+          const v = (m.target as HTMLElement).dataset.setupMove;
+          if (v && !rec.marked.includes(v)) rec.marked.push(v);
+        }
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-setup-move"] });
+      const tick = () => {
+        if (rec.stop) return;
+        // each view-transition pseudo-element animating, by name, with its length (delay included)
+        for (const a of document.getAnimations()) {
+          const effect = a.effect as KeyframeEffect | null;
+          const pseudo = effect?.pseudoElement ?? "";
+          if (!pseudo.startsWith("::view-transition")) continue;
+          const t = effect!.getTiming();
+          rec.pseudo[pseudo] = Number(t.duration) + Number(t.delay ?? 0);
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  const moved = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __moves: { marked: string[]; pseudo: Record<string, number> } };
+      return { marked: w.__moves.marked, pseudo: w.__moves.pseudo };
+    });
+  /** nothing left once it's over: no names, no marker */
+  const settled = (page: Page) => page.evaluate(() => document.querySelectorAll("[style*=view-transition-name], [data-setup-move]").length);
+
+  test("the lines, Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
+    await open(page);
+    const rows = preview(page).getByTestId("thread-row");
+    const heightOf = () => rows.first().evaluate((el) => el.getBoundingClientRect().height);
+    const before = await heightOf();
+    await record(page);
+    await page.getByTestId("first-run-preview-2").click();
+    // each row its own group, nested in the rows' clipping group, for the setup's 240 ms (the owner's exception)
+    /** the recorded lengths of the pseudo-elements whose names match */
+    const lengths = async (name: RegExp) => Object.entries((await moved(page)).pseudo).filter(([k]) => name.test(k)).map(([, v]) => v);
+    await expect.poll(() => lengths(/^::view-transition-group\(setup-row-/)).toEqual(Array(7).fill(240));
+    expect((await moved(page)).marked).toEqual(["lines"]);
+    expect(await lengths(/^::view-transition-group\(setup-(rows|subject-.+|avatar-.+)\)$/)).toHaveLength(15);
+    await expect.poll(() => settled(page)).toBe(0);
+    expect(await heightOf()).toBeGreaterThan(before);
+
+    // the reader leaves, then comes back
+    await record(page);
+    await page.getByTestId("first-run-layout-list").click();
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-old(setup-reader)"]).toBe(240);
+    await expect.poll(() => settled(page)).toBe(0);
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await record(page);
+    await page.getByTestId("first-run-layout-split").click();
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-new(setup-reader)"]).toBe(240);
+    await expect.poll(() => settled(page)).toBe(0);
+    await expect(preview(page)).toHaveAttribute("data-layout", "split");
+
+    // the Look step: the same picture, repainted (each choice remounted it, fading in from transparent: the flash)
+    await page.getByTestId("first-run-continue").click();
+    await preview(page).evaluate((el) => ((el as unknown as { kept: boolean }).kept = true));
+    await record(page);
+    await page.getByTestId("first-run-design-graphite").click();
+    await expect(preview(page)).toHaveAttribute("data-design", "graphite");
+    await page.getByTestId("theme-card-dracula").click();
+    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
+    expect(await preview(page).evaluate((el) => (el as unknown as { kept?: boolean }).kept === true)).toBe(true);
+    expect((await moved(page)).marked).toEqual([]);
+
+    // Pro's examples
+    await page.getByTestId("first-run-continue").click();
+    const features = page.getByTestId("first-run-pro-features").getByRole("radio");
+    await record(page);
+    await features.nth(2).click();
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-new(root)"]).toBe(240);
+    expect((await moved(page)).marked).toEqual(["pro"]);
+    await expect.poll(() => settled(page)).toBe(0);
+    await expect(features.nth(2)).toHaveAttribute("aria-checked", "true");
+    // the example shown is the one picked
+    await expect(page.getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", (await features.nth(2).getAttribute("data-testid"))!.replace("first-run-pro-", ""));
+  });
+
+  test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
+    await open(page);
+    const rows = preview(page).getByTestId("thread-row");
+    const before = await rows.first().evaluate((el) => el.getBoundingClientRect().height);
+    await record(page);
+    await page.getByTestId("first-run-preview-2").click();
+    await expect.poll(() => rows.first().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(before);
+    await page.getByTestId("first-run-layout-list").click();
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await page.waitForTimeout(300);
+    expect(await moved(page)).toEqual({ marked: [], pseudo: {} });
   });
 });

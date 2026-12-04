@@ -7,12 +7,13 @@ import {
   type Capabilities,
   type CompatiblePreset,
 } from "@terno/ai";
-import { AI_PROVIDER_IDS, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
-import type { AiProfile, AiSettings, AppSettings, SettingsPatch } from "@terno/core/rpc";
+import { AI_JOBS, AI_PROVIDER_IDS, aiCanRun, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
+import type { AiProfile, AiSettings, AppSettings, ManagedAi, SettingsPatch } from "@terno/core/rpc";
 import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
+import type { ProAccess } from "./pro/types";
 
 /** The part of the store settings live in. */
 export type SettingsStore = Pick<MailStore, "settings" | "secrets">;
@@ -29,6 +30,11 @@ interface StoredSettings extends Partial<General> {
     /** plan 131's per-task choice: kept as it was stored, read by nothing since plan 168 */
     tasks?: Partial<Record<AiTaskName, AiTaskTarget>>;
     monthlyLimitUsd?: number;
+    /**
+     * plan 298 (revision 7): Pro ran here, so once it ends the user's own provider waits for their word before any mail
+     * goes to it; their yes (or setting their AI up again) clears it
+     */
+    afterPro?: boolean;
   };
   /** plan 123: a Google client of the user's own (before it); dropped on read */
   gmailClientId?: string;
@@ -542,9 +548,51 @@ export function provideDevAi(store: SettingsStore, keys: DevAiKeys): void {
   devAiByStore.set(store, keys);
 }
 
-/** Plan 150: the renderer's `aiAllowed`: a local build's AI runs only with Dev mode's switch on. No read off a local build. */
+/** Plan 298: Pro as the AI sees it, by store as Dev mode's keys are: everything that reads settings reads Terno AI's state. */
+const proByStore = new WeakMap<SettingsStore, ProAccess>();
+
+export function provideProAccess(store: SettingsStore, pro: ProAccess): void {
+  proByStore.set(store, pro);
+}
+
+export const MANAGED_OFF: ManagedAi = { state: "off", pausedUntil: null };
+
+/** Plan 298 (revisions 7 and 8): Terno AI's readiness, from Pro, the user's yes and the guard's pause. Never a cloud call. */
+export function managedAiState(pro: ProAccess | null | undefined): ManagedAi {
+  if (!pro?.isPro()) return MANAGED_OFF;
+  if (!pro.managedConsent()) return { state: "needsConsent", pausedUntil: null };
+  // null once the pause is over, by Pro's own clock
+  const until = pro.pausedUntil();
+  return until !== null ? { state: "paused", pausedUntil: until } : { state: "on", pausedUntil: null };
+}
+
+export function managedAi(store: SettingsStore): ManagedAi {
+  return managedAiState(proByStore.get(store));
+}
+
+/** Plan 298 (revision 7): Pro is on here: when it ends, the user's own provider waits for their word. */
+export async function rememberPro(store: SettingsStore): Promise<void> {
+  if ((await stored(store)).ai?.afterPro) return;
+  await store.settings.update<StoredSettings, void>("app", {}, (s) => ({ value: { ...s, ai: { ...s.ai, afterPro: true } }, result: undefined }));
+}
+
+/** The user said their own provider may have their mail again (or set it up again). */
+export async function confirmOwnAi(store: SettingsStore): Promise<void> {
+  if (!(await stored(store)).ai?.afterPro) return;
+  await store.settings.update<StoredSettings, void>("app", {}, (s) => {
+    const { afterPro: _was, ...ai } = s.ai ?? {};
+    return { value: { ...s, ai }, result: undefined };
+  });
+}
+
+const OWN_CONFIRM: ManagedAi = { state: "ownNeedsConfirm", pausedUntil: null };
+
+/**
+ * Plan 150: the renderer's `aiAllowed`: a local build's AI runs only with Dev mode's switch on. No read off a local build.
+ * Plan 298: Terno AI runs whatever the switch says (a local build pointed at a local cloud is how Pro is tried).
+ */
 export async function aiAllowed(store: SettingsStore): Promise<boolean> {
-  return !devAiByStore.has(store) || (await stored(store)).devAi === true;
+  return !devAiByStore.has(store) || managedRuns({ managed: managedAi(store) }) || (await stored(store)).devAi === true;
 }
 
 /** The environment's keys while Dev mode's switch is on; null for everyone else, whatever is stored. */
@@ -582,16 +630,27 @@ function withDevAi(ai: AiSettings, keys: DevAiKeys): AiSettings {
   };
 }
 
-/** What every gate reads, with Dev mode's overlay when it's on. */
+/**
+ * What every gate reads, with Dev mode's overlay when it's on, and Terno AI's readiness (plan 298), which overlays
+ * nothing: what's saved stays as it is, and `routeFor` sends every job to Pro's routing while it runs.
+ */
 export async function readSettings(store: SettingsStore): Promise<AppSettings> {
-  const settings = await readStoredSettings(store);
+  const { settings, afterPro } = await storedView(store);
+  const pro = managedAi(store);
   const keys = devAiByStore.get(store);
-  if (!keys) return { ...settings, devAi: false };
-  return settings.devAi ? { ...settings, ai: withDevAi(settings.ai, keys) } : settings;
+  // under Pro, Terno AI runs: Dev mode's keys don't stand in for it
+  const ai = keys && settings.devAi && pro.state === "off" ? withDevAi(settings.ai, keys) : settings.ai;
+  // revision 7: after Pro, what's set up here waits for the user's word; with nothing set up there's nothing to ask
+  const managed = pro.state === "off" && afterPro && AI_JOBS.some((job) => aiCanRun(job, ai)) ? OWN_CONFIRM : pro;
+  return { ...settings, ...(keys ? {} : { devAi: false }), ai: { ...ai, managed } };
 }
 
 /** The user's own settings, for what writes them down or works out what they were: an export never records the overlay. */
 export async function readStoredSettings(store: SettingsStore): Promise<AppSettings> {
+  return (await storedView(store)).settings;
+}
+
+async function storedView(store: SettingsStore): Promise<{ settings: AppSettings; afterPro: boolean }> {
   const s = withoutOffers(await stored(store));
   const { aiProvider: _p, aiModel: _m, ai: _ai, appearanceVersion: _v, remoteImagesVersion: _r, errorReportsVersion: _e, localMailVersion: _l, smartCategorizeVersion: _c, gmailClientId: _g, googlePhotos: _gp, googlePhotosPending: _gpp, composeSuggestions: _cs, agentsVersion: _av, allowAgentSend: _as, ...general } = s;
   const { provider, profiles, capabilities } = aiState(s, s.aiProvider === undefined && !s.ai?.provider && (await store.secrets.has(keySecretName("anthropic"))));
@@ -617,7 +676,7 @@ export async function readStoredSettings(store: SettingsStore): Promise<AppSetti
     keys: await keySummary(store, profiles, origins, unreadable),
     monthlyLimitUsd: s.ai?.monthlyLimitUsd ?? DEFAULT_MONTHLY_LIMIT_USD,
   };
-  return { ...resolveThemes({ ...DEFAULT_SETTINGS, ...general, language: languageOf(s) }), ai };
+  return { settings: { ...resolveThemes({ ...DEFAULT_SETTINGS, ...general, language: languageOf(s) }), ai }, afterPro: s.ai?.afterPro === true };
 }
 
 export class SettingsError extends Error {
@@ -637,6 +696,8 @@ export class SettingsError extends Error {
  * is refused; turning local mode on with a cloud provider keeps it dormant.
  */
 export async function updateSettings(store: SettingsStore, patch: SettingsPatch, now: number = Date.now()): Promise<AppSettings> {
+  // plan 298 (revision 8): under Pro the providers are kept as they were, refused here, not only hidden
+  if (patch.ai && managedAi(store).state !== "off") throw new SettingsError(L("errors.ai.managed.providersLocked"));
   if (patch.ai) await pinKeyOrigins(store);
   const hasLegacyKey = await store.secrets.has(keySecretName("anthropic"));
   await store.settings.update<StoredSettings, void>("app", {}, (s) => ({ value: patchedSettings(migrate(s), patch, hasLegacyKey, now), result: undefined }));
@@ -698,7 +759,10 @@ function patchedSettings(s: StoredSettings, patch: SettingsPatch, hasLegacyKey: 
   const { aiProvider: _p, aiModel: _m, ...kept } = s;
   const monthlyLimitUsd = aiPatch?.monthlyLimitUsd ?? s.ai?.monthlyLimitUsd;
   // plan 168: a task's old choice (`s.ai.tasks`) rides along as it was: nothing writes or reads it, and nothing deletes it
-  return { ...kept, ...general, ...(patch.aiCategorize !== undefined ? { smartCategorizeVersion: 1 } : {}), ai: { ...s.ai, provider, profiles, ...(monthlyLimitUsd !== undefined ? { monthlyLimitUsd } : {}) } };
+  // plan 298 (revision 7): the user setting their own AI up again is their word for it
+  const { afterPro: _afterPro, ...ownAi } = s.ai ?? {};
+  const setUp = aiPatch !== undefined && (aiPatch.provider !== undefined || aiPatch.model !== undefined || aiPatch.baseURL !== undefined || aiPatch.preset !== undefined);
+  return { ...kept, ...general, ...(patch.aiCategorize !== undefined ? { smartCategorizeVersion: 1 } : {}), ai: { ...(setUp ? ownAi : s.ai), provider, profiles, ...(monthlyLimitUsd !== undefined ? { monthlyLimitUsd } : {}) } };
 }
 
 /** What was observed for a provider, endpoint and model (plan 131: a task's model isn't the configured one's). */

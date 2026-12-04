@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
+import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -16,10 +16,14 @@ import type { ImapAccountConfig } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
 import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
+import { ProService } from "./cloud/pro";
+import type { ProAccess } from "./pro/types";
+import type { TrustedKey } from "@terno/cloud-protocol";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
 import { AgentSearches } from "./agent-searches";
 import { AGENT_ARRIVALS_MAX, AgentMailWaits, AgentWaitBusyError, type AgentWaitMatch, type AgentWaitResult } from "./agent-mail-waits";
+import { CodeWatch } from "./code-watch";
 import { AiAssist } from "./ai-assist";
 import { upgradeChecks } from "./account-checks";
 import { AccountGate, type GateChange } from "./account-gate";
@@ -56,7 +60,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
 import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
@@ -106,6 +110,15 @@ export interface BackendCoreOptions {
   demoAi?: boolean;
   /** plan 146: a local build: the environment's keys, for Dev mode. Never set in a packaged app or the web build. */
   devAi?: DevAiKeys;
+  /**
+   * Plan 298: Terno's server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with. Unset (every release
+   * build until the server is deployed), nothing offers or sells Pro and nothing is ever asked of it; a local build or
+   * a test sets them.
+   */
+  cloudUrl?: string;
+  entitlementKeys?: readonly TrustedKey[];
+  /** plan 298, tests only: Pro as the AI sees it, in place of the cloud's (`pro`) */
+  proAccess?: ProAccess;
   /** demo build: no owner identity (defaults to true with the demo provider registry) */
   demo?: boolean;
   /** backend-dev E2E only: let the demo registry's no-op verification establish an owner */
@@ -340,6 +353,8 @@ export class BackendCore {
   readonly platform: Platform;
   /** the only way out of the backend: every outbound request asks it first */
   readonly net: NetworkPolicy;
+  /** plan 298: Pro on this install (the purchase, the sign-in, the entitlement); the AI service reads it as `ProAccess` */
+  readonly pro: ProService;
   readonly aiService: AiService;
   /** plan 211: each account's two switches (Use AI, Show in What matters), which every worker asks */
   readonly gate = new AccountGate();
@@ -378,6 +393,8 @@ export class BackendCore {
   readonly quickChecks: QuickChecks;
   /** plan 191: agents waiting for new mail on one account */
   readonly agentWaits: AgentMailWaits;
+  /** plan 304: Terno's sign-in code, found in the owner's mailbox while its field is open */
+  readonly codeWatch: CodeWatch;
   /** plan 22: sender icons (website icons), idle until the first lookup */
   readonly icons: IconService;
   /** plan 328: the contacts' photos, memory only, and the switch's lifecycle */
@@ -411,7 +428,23 @@ export class BackendCore {
     this.net = createNetworkPolicy({ siteIcons: () => readSiteIcons(this.store), lookup: options.lookup, providerChanged: () => this.cooldownChanged(), observe: options.onNet });
     // the web host POSTs through the policy (no-cors); other hosts pass theirs (Node's in backend.ts)
     this.unsubscribeTransport = options.unsubscribeTransport !== undefined ? options.unsubscribeTransport : options.host?.kind === "web" ? browserUnsubscribeTransport(this.net.fetchFor("unsubscribe")) : null;
-    this.aiService = new AiService(this, options.aiFactory ?? defaultAiFactory);
+    this.pro = new ProService({
+      store: this.store,
+      secrets: this.secrets,
+      fetch: this.net.fetchFor("cloud"),
+      now: () => this.now(),
+      cloudUrl: options.cloudUrl,
+      entitlementKeys: options.entitlementKeys,
+      opener: () => this.options.openExternal,
+      emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
+      // plan 304: the code was confirmed, or the owner changed: nothing watches for it any more
+      codeEnded: () => this.codeWatch.end(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
+    const proAccess = options.proAccess ?? this.pro;
+    provideProAccess(this.store, proAccess);
+    this.aiService = new AiService(this, options.aiFactory ?? defaultAiFactory, proAccess);
     this.categorizer = new Categorizer(this);
     this.aiAssist = new AiAssist(this);
     this.summaries = new SummaryWorker({
@@ -419,7 +452,7 @@ export class BackendCore {
       now: () => this.now(),
       settings: () => readSettings(this.store),
       // readSettings says `devAi` only on a local build
-      runs: (s) => s.summaries.enabled && (!options.devAi || s.devAi) && aiCanRun("summary", s.ai),
+      runs: (s) => s.summaries.enabled && (!options.devAi || s.devAi || managedRuns(s.ai)) && aiCanRun("summary", s.ai),
       allowed: (accountId) => this.gate.ai(accountId),
       forTask: (o) => this.aiService.forTask("summary", o),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
@@ -616,6 +649,24 @@ export class BackendCore {
       listed: (durationMs) => log.info("icons.contacts", { durationMs }),
       now: () => this.now(),
     });
+    this.codeWatch = new CodeWatch({
+      lookup: async (p) => {
+        // review #3: a mailbox that isn't the owner's any more (an owner change under way) gives nothing; its watch ends
+        if ((await this.store.owner.get())?.accountId !== p.accountId) {
+          this.codeWatch.end();
+          return null;
+        }
+        const hit = await this.store.sync.latestCode(p);
+        return hit && { code: hit.code };
+      },
+      found: (clientId, code) => this.server.emitTo(clientId, "proCode", { code }),
+      ended: (clientId) => this.server.emitTo(clientId, "proCode", { code: null }),
+      syncNow: (accountId) => this.syncInBackground(accountId),
+      watch: (key, accountId, forMs) => this.quickChecks.watch(key, accountId, forMs),
+      unwatch: (key) => this.quickChecks.unwatch(key),
+      now: () => this.now(),
+      log: (message, error) => this.log("warn", message, error instanceof Error ? error.message : error),
+    });
     this.icons = new IconService({
       transport: options.iconTransport ?? null,
       files: this.platform.files,
@@ -664,6 +715,7 @@ export class BackendCore {
         this.quickChecks.disconnected(ctx.clientId);
         this.agentWaits.disconnected(ctx.clientId);
         this.agentSearches.disconnected(ctx.clientId);
+        this.codeWatch.disconnected(ctx.clientId);
       },
     });
   }
@@ -928,6 +980,8 @@ export class BackendCore {
     this.tabs.start();
     // plan 94: what came due while Terno was closed goes now
     this.scheduled.poke();
+    // plan 298: the stored entitlement verified; Terno's server asked only for a linked account's due refresh
+    await this.pro.start().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1025,6 +1079,8 @@ export class BackendCore {
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
     // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
     if (focused) void this.photos.recheck();
+    // plan 298: a purchase being paid in the browser is asked about when Terno comes back to the front
+    if (focused) this.pro.focused();
   }
 
   /** Plan 335: how a copied code's conversation is read (the handlers' own read: the reader's journal and undo). */
@@ -1067,6 +1123,23 @@ export class BackendCore {
    */
   private quickAdmitted(accountId: number): boolean {
     return !this.stopped && this.syncTimer !== null && this.quickChecks.covers(accountId) && this.connectivity.canSync(accountId);
+  }
+
+  /**
+   * Plan 304: this window's code field watches the owner's mailbox for the code just sent; the code comes as `proCode`
+   * to this window only. Nothing to watch for (no code mailed, expired, the window gone): `watching: false`, the field
+   * is typed as before.
+   */
+  watchCode(ctx: CallContext): { watching: boolean } {
+    const c = this.pro.codeChallenge();
+    if (!c || !this.server.connected(ctx)) return { watching: false };
+    return { watching: this.codeWatch.start({ clientId: ctx.clientId, accountId: c.accountId, fromEmail: c.fromEmail, sentAt: c.sentAt, until: c.until }) };
+  }
+
+  /** Plan 304: this window's code field went away (never another window's watch). */
+  stopCodeWatch(ctx: CallContext): { ok: true } {
+    this.codeWatch.stop(ctx.clientId);
+    return { ok: true };
   }
 
   /**
@@ -1353,6 +1426,7 @@ export class BackendCore {
     this.quickChecks.stop();
     // plan 191: waits end now; a look still reading the store is awaited before it closes (below)
     const agentWaitsStopped = this.agentWaits.stop();
+    this.codeWatch.stopAll();
     const accountsClosed = Promise.allSettled([...this.lifetimes.values()].map((life) => this.dropAccount(life.id, { remove: life.removing })));
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.idleTimer) clearInterval(this.idleTimer);
@@ -1807,9 +1881,29 @@ export class BackendCore {
     this.options.onPolicy?.(await readPolicy(this.store));
   }
 
+  /**
+   * Plan 298: Terno AI started, ended, got the user's yes or paused (`AiService` saw it): every AI job hears it, as Dev
+   * mode's switch reaches them (plan 150), and the windows get the AI settings their gates read.
+   */
+  async aiReachChanged(): Promise<void> {
+    const next = await readSettings(this.store);
+    this.summaries.settingsChanged(next);
+    this.followups.settingsChanged(next);
+    this.dated.settingsChanged(next);
+    void this.words.settingsChanged(next);
+    this.ask.settingsChanged(next.ask.enabled);
+    this.aiAssist.targetChanged();
+    this.replies.settingsChanged();
+    this.today.settingsChanged();
+    void this.writing.learner.aiChanged();
+    this.server.emit("aiSettings", { ai: next.ai }, { origins: ["renderer", "dev"] });
+  }
+
   async emitOwner(): Promise<void> {
     // the person's identity is for the user's own windows, never for agents
     this.server.emit("owner", await this.store.owner.get(), { origins: ["renderer", "dev"] });
+    // plan 298 rev. 5: Pro follows the owner (a Terno account that isn't theirs stops being used)
+    await this.pro.ownerChanged().catch((error: unknown) => this.log("warn", "Pro couldn't follow the owner", error instanceof Error ? error.name : error));
   }
 
   // ───────────────────────────── owner identity ─────────────────────────────
@@ -2474,7 +2568,7 @@ export class BackendCore {
       this.opsQueued(result.opIds);
       this.reconcileFlags(result.flagReconcileAccounts);
       this.notifyChanged(result.touched, false);
-      this.bodyArrived(messageId);
+      this.bodyArrived(messageId, message.accountId);
       return { changed: result.touched.length > 0 };
     } finally { body.release(); }
   }
@@ -2641,7 +2735,7 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           this.notifyChanged(r.touched, false);
-          this.bodyArrived(messageId);
+          this.bodyArrived(messageId, accountId);
         },
         removeMessages: async (ids) => {
           checkCurrent();
@@ -2714,6 +2808,8 @@ export class BackendCore {
           arrivals.end();
           // plan 191: not a first sync's (its live mail is the mailbox, not news)
           if (agentArrivals.length && before?.syncState.lastSyncAt != null && this.current(life)) this.agentWaits.arrived(accountId, agentArrivals);
+          // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)
+          if (this.current(life)) this.codeWatch.changed(accountId);
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
@@ -2983,7 +3079,7 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           this.notifyChanged(r.touched, false);
-          this.bodyArrived(messageId);
+          this.bodyArrived(messageId, accountId);
         },
         updateFlags: async (updates, o) => {
           const touched = new Set<number>();
@@ -3497,9 +3593,11 @@ export class BackendCore {
   }
 
   /** Plan 116: a body arrived (a sync's, or one the reader asked for): its filters and category may make it go; a forward waiting for its files goes now. */
-  private bodyArrived(messageId: number): void {
+  private bodyArrived(messageId: number, accountId: number): void {
     // plan 191: an agent's wait may hold it until a filter that reads bodies has seen it
     this.agentWaits.bodyArrived(messageId);
+    // plan 304: a body may have brought the code (plan 261 stores it as the body comes); only its own account is asked
+    this.codeWatch.changed(accountId);
     // plan 132: a summary may have waited for it (both ways a body arrives come here); plan 134: so may the AI's look
     this.summaries.wake();
     this.followups.wake();

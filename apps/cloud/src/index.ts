@@ -1,0 +1,89 @@
+/**
+ * Terno's Pro server (plan 298 §3, as revised): installs, Creem checkout and reconciliation, sign-in codes, signed
+ * entitlements and the AI relay. It runs only locally (`pnpm --filter @terno/cloud dev`) against Creem's test mode,
+ * and refuses every request when configured otherwise.
+ */
+import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
+import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
+import { webhook } from "./billing";
+import { plans } from "./catalog";
+import { changePlan } from "./change";
+import { checkout, claimStatus, createInstall, redeem } from "./claims";
+import { sendCode, signOut, verifyCode } from "./codes";
+import { configProblem } from "./config";
+import type { Ctx } from "./context";
+import { creemClient } from "./creem";
+import type { Env } from "./env";
+import { json, Refusal } from "./http";
+import { logRequest } from "./log";
+import { mailSinkFor } from "./mail";
+import { relay, relayRoute } from "./relay";
+import { reportError } from "./report";
+
+type Handler = (c: Ctx) => Promise<Response>;
+
+const ROUTES: Readonly<Record<string, Handler>> = {
+  "GET /": home,
+  "POST /v1/installs": createInstall,
+  "POST /v1/checkout": checkout,
+  "GET /v1/return": checkoutReturn,
+  "POST /v1/billing/webhook": webhook,
+  "POST /v1/claims/status": claimStatus,
+  "POST /v1/claims/redeem": redeem,
+  "POST /v1/auth/code": sendCode,
+  "POST /v1/auth/code/verify": verifyCode,
+  "POST /v1/auth/signout": signOut,
+  "POST /v1/entitlement": entitlement,
+  "POST /v1/portal": portal,
+  "POST /v1/ai/credential": aiCredential,
+  // plan 308
+  "GET /v1/plans": plans,
+  "POST /v1/subscription/change": changePlan,
+};
+
+export default {
+  async fetch(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+    const started = Date.now();
+    const rid = crypto.randomUUID();
+    const url = new URL(req.url);
+    const upstream = relayRoute(req.method, url);
+    const key = `${req.method} ${url.pathname}`;
+    const adminPath = isAdminPath(url.pathname);
+    // the route's pattern, never the path as sent (nor its query: an admin search, a login code)
+    const route = upstream ? `POST /v1/ai/${upstream}` : key in ROUTES || (ADMIN_ROUTES as readonly string[]).includes(key) ? key : "unknown";
+    const c: Ctx = { req, url, env, exec, now: started, creem: creemClient(env), mail: mailSinkFor(env, Date.now), notes: [], rid, route };
+    let res: Response;
+    try {
+      // plan 301: with the admin off, its paths don't exist, whatever else is wrong
+      if (adminPath && !adminEnabled(env)) throw new Refusal("not_found", 404);
+      // plan 302 review #1: a local admin on a deployed environment's data serves the admin and nothing else, so the
+      // app's own routes (sign-in, checkout, the relay) never run here against that environment's database
+      if (env.ADMIN_TARGET && !adminPath) throw new Refusal("not_found", 404);
+      // plan 302: staging answers only at its own address (never a workers.dev or preview URL)
+      if (env.ENVIRONMENT === "staging" && url.origin !== env.PUBLIC_ORIGIN) throw new Refusal("not_found", 404);
+      if (configProblem(env)) {
+        c.notes.push("config_refused");
+        throw new Refusal("unavailable", 503);
+      }
+      const handler = upstream ? (cx: Ctx) => relay(cx, upstream) : adminPath ? admin : ROUTES[key];
+      if (!handler) throw new Refusal("not_found", 404);
+      res = await handler(c);
+    } catch (error) {
+      if (error instanceof Refusal) res = error.response();
+      else if (req.signal.aborted) {
+        // plan 303: the app hung up mid-request (a body cut short): not our bug, nothing to report
+        c.notes.push("client_gone");
+        res = json({ error: "unavailable" }, 500);
+      } else {
+        c.notes.push("internal_error");
+        res = json({ error: "unavailable" }, 500);
+        // plan 303: our bug, to Sentry after the answer has gone
+        exec.waitUntil(reportError(c, error, "request", 500));
+      }
+    }
+    logRequest({ rid, route, status: res.status, ms: Date.now() - started, ...(c.notes.length ? { notes: [...new Set(c.notes)] } : {}) });
+    const headers = new Headers(res.headers);
+    headers.set("x-request-id", rid);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  },
+} satisfies ExportedHandler<Env>;

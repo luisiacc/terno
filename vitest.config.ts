@@ -14,7 +14,8 @@ export default defineConfig({
           globalSetup: ["packages/backend/scripts/test-worker-setup.mjs"],
           setupFiles: ["packages/backend/src/test/sqlite-template.fixture.ts"],
           include: ["packages/*/src/**/*.test.{ts,tsx}", "apps/*/src/**/*.test.{ts,tsx}", "scripts/ui-rating/*.test.ts", "scripts/ai-real/*.test.ts"],
-          exclude: ["**/*.perf.test.ts", "**/node_modules/**"],
+          // apps/cloud runs its Worker in workerd under its own config (`pnpm --filter @terno/cloud test`)
+          exclude: ["**/*.perf.test.ts", "**/node_modules/**", "apps/cloud/**"],
           environment: "node",
           testTimeout: 20_000,
         },

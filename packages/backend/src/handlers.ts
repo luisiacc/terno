@@ -1,7 +1,8 @@
 import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
-import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { planState } from "./plan";
+import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -543,10 +544,37 @@ export function createHandlers(b: Backend): Handlers {
         demo: b.demo,
         demoCorpus: b.demo && ctx.origin !== "mcp" ? await store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null) : null,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
+        plan: ctx.origin === "mcp" ? undefined : await planState(b),
         version: b.options.version,
         now: b.now(),
       };
     },
+
+    // plan 297: from a click on Get Pro; the same rule as the surfaces that offer it, checked again here. Plan 298: the
+    // purchase is made on Terno's server and kept before its checkout opens
+    "plan.checkout": async ({ interval, tier, revision, price }) => {
+      const settings = await readSettings(store);
+      const eligible = proOfferEligible({ state: await planState(b), simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
+      if (!eligible) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
+      await b.pro.checkout(interval, tier, revision, price);
+      return { ok: true as const };
+    },
+    // plan 308: each from a Pro screen opening or a click there
+    "plan.catalog": () => b.pro.catalog(),
+    "plan.change": ({ tier, revision, interval, price }) => b.pro.change(tier, revision, interval, price),
+    "plan.dismissHint": () => b.pro.dismissHint(),
+    // plan 298: the rest of the purchase, each from something the user did (or a window's wake-up for their purchase)
+    "plan.claimStatus": () => b.pro.claimStatus(),
+    "plan.sendCode": () => b.pro.sendCode(),
+    "plan.verifyCode": ({ code }) => b.pro.verifyCode(code),
+    "plan.watchCode": (_p, ctx) => b.watchCode(ctx),
+    "plan.stopCodeWatch": (_p, ctx) => b.stopCodeWatch(ctx),
+    "plan.portal": async () => {
+      await b.pro.portal();
+      return { ok: true as const };
+    },
+    "plan.refresh": () => b.pro.refresh(),
+    "plan.consentAi": ({ consent }) => b.pro.consentAi(consent),
 
     "app.export": () => exportMailbox(b),
 
@@ -1757,6 +1785,7 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true };
     },
     "ai.usage": () => b.aiService.limiter.report(),
+    "ai.confirmOwn": () => b.aiService.confirmOwn(),
     "ai.confirmKey": async ({ provider, preset }) => {
       b.replies.credentialsChanged();
       const next = await b.aiService.confirmKey(provider, preset);

@@ -18,6 +18,7 @@ import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone 
 import { feedScroller, placeFeedKeys } from "~/lib/feed-focus";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { listLayout } from "~/lib/page";
+import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
 import { comingBucket, digestLabel, feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday, type FeedRow } from "~/state/today";
@@ -118,11 +119,18 @@ const senderOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: Tod
   task?.kind === "promise" && task.person ? task.person.name : entry?.from ? entry.from.name || entry.from.email : thread.fromName || thread.fromEmail;
 
 /**
+ * Who an item is about, said to a screen reader and in its title (the tile shows their face): whom a promise of yours was
+ * made to, else `senderOf`'s.
+ */
+export const itemWho = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): string =>
+  task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : senderOf(thread, task, entry);
+
+/**
  * Whose face leads an item's second line (the owner, 2026-11-18): the one it names, `senderOf`'s. Their icon as the list
  * shows it (plan 22: never on spam). Plan 158's `person` (their photo or initials, never their company's logo): the one you
  * promised something to is a person; another sender is one when the list knows it of the conversation's sender.
  */
-const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): Face => {
+export const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): Face => {
   const icon = !thread.inSpam && !thread.hasSpam && !thread.spamHeld;
   const own = (email: string) => email.toLowerCase() === thread.fromEmail.toLowerCase() && thread.person === true;
   if (task?.kind === "promise" && task.person) return { name: task.person.name, email: task.person.email, icon, person: true };
@@ -140,7 +148,7 @@ export const COLUMN = "mx-auto w-full max-w-[44rem] px-5";
  * Plan 324: where a row's tile starts in the column (the row's padding): the title, the lead and the pills start there too,
  * so the faces, the title and the counts stand on one edge (the owner, once every design had faces: "not aligned").
  */
-const LEFT_EDGE = "pl-8";
+export const LEFT_EDGE = "pl-8";
 
 /** Plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one). */
 const clearOf = (s: Pick<ReturnType<typeof useToday.getState>, "answered" | "counts">): boolean => s.answered && todayBadge(s.counts) === 0;
@@ -417,6 +425,7 @@ function FeedPills({ centred = false, className }: { centred?: boolean; classNam
 
 /** One row, its sentence made from what the backend said of it; a held row (no longer the backend's) says its own words. */
 const FeedItem = memo(function FeedItem({ row, thread }: { row: FeedRow; thread: ThreadSummary | undefined }) {
+  renderProbe("FeedItem");
   const mine = useFeedRow((s) => s.opened === row.id);
   const shown = useApp((s) => s.selectedId === row.threadId);
   const open = mine && shown;
@@ -439,13 +448,12 @@ function OpenItem({ row, thread, open, cursor }: { row: FeedRow; thread: ThreadS
   const sentence = useMemo(() => (entry ? todaySentence(entry) : thread.subject || t("common.noSubject")), [entry, thread.subject]);
   // its weight by its group (plan 210: Missed and Today's dated items strong, a day ahead quiet), in the list's words
   const when = useMemo(() => (entry ? todayWhen(entry, Date.now(), group, ahead) : { text: listDate(thread.lastDate), tone: "none" as const }), [entry, group, ahead, thread.lastDate]);
-  const sender = senderOf(thread, task, entry);
   // who (whom a promise of yours was made to), said to a screen reader and in the title: the tile shows their face
-  const who = task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : sender;
+  const who = itemWho(thread, task, entry);
   return <Item row={row} sentence={sentence} also={task?.also} meta={who} when={when.text} tone={when.tone} task={task} open={open} cursor={cursor} later={ahead} face={faceOf(thread, task, entry)} />;
 }
 
-interface ItemProps {
+export interface ItemProps {
   row: FeedRow;
   sentence: string;
   /** its related detail (a return leg, what you said you'd bring), after the sentence, quieter */
@@ -510,7 +518,7 @@ const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0
  * or focus (a ring), Later an icon in the row's end padding, kept at rest too, so nothing moves under the pointer; D, B and
  * the right-click menu as on the list.
  */
-function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
+export function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
   const textId = useId();
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,

@@ -1,0 +1,20 @@
+{
+  "name": "@terno/cloud-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Plans 50 and 298: what the app and Terno's server say to each other, and the signed entitlement",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -9,10 +9,10 @@ export const en = {
       "Terno is a fast, keyboard-first email client for Mac and Linux. Every account in one inbox. Instant search. Fully local, no account needed. Terno Pro adds AI that drafts your replies and powers “What matters”: one view of only what needs you.",
   },
   skip: "Skip to content",
-  nav: { features: "Features", pro: "Pro", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
+  nav: { features: "Features", pro: "Pro", pricing: "Pricing", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
   hero: {
     title: "The last email client you’ll try.",
-    /** its last sentence is the AI, which works today on the user's own key or a local model (Pro's plan isn't sold yet) */
+    /** its last sentence is the AI, on the user's own key, a local model or Pro (Pro and its price are in their own sections) */
     subtitle: "Unified inbox. Instant search. Archive one email, and every one like it goes too. Fully local, no sign-up. Turn on AI, and Terno keeps track of what needs you: who’s waiting on your answer, what you promised, and who hasn’t replied.",
     /** the link above the title, down to “What matters” in Pro (the owner, 2026-11-23: it belongs in the first lines) */
     news: { tag: "New", text: "“What matters”: only the email that needs you" },
@@ -31,7 +31,7 @@ export const en = {
    * mid-sentence, bare as a name (the owner's rule).
    */
   whatMatters: {
-    eyebrow: "What matters",
+    name: "What matters",
     title: "Hundreds of emails. A handful need you.",
     body: "“What matters” is a view that reads your email as it arrives and lists only what needs you: the bill due Friday, the client waiting on your answer, the call you said you’d make. One plain sentence each, with when. Your Inbox keeps everything else.",
     benefits: {
@@ -89,7 +89,7 @@ export const en = {
       points: [],
     },
     themes: {
-      title: "Six designs. Twenty-two palettes.",
+      title: "Six designs. Twenty-four palettes.",
       body: "Warm Lumen, editorial Atelier, Apple-Mail-like macOS, rounded Luma, quiet Graphite or tactile Relief, in any color theme from Solarized to Dracula. Or bring your own.",
       points: ["Light and dark in every one", "All checked for contrast", "Motion you can turn down or off"],
     },
@@ -129,14 +129,11 @@ export const en = {
       cta: "Read the source on GitHub",
     },
   },
-  /** Terno Pro (plan 97): the AI features, coming soon. Its own key so `features` keeps one shape. */
+  /** Terno Pro (plan 97): the AI features, bought in the app. Its own key so `features` keeps one shape. */
   pro: {
-    eyebrow: "Terno Pro",
-    /** the AI works today, on the user's own key or a model on their Mac; the plan isn't sold yet (Codex review: not "Use it today", which read as Pro on your own key) */
-    status: "AI available today · Plan coming soon",
-    title: "Nothing slips.",
-    body: "Pro keeps track for you: who’s waiting on your answer, what you promised, and who hasn’t replied. Your reply is drafted in your voice, and no email goes out until you send it.",
-    price: "Planned: US$15 a month.",
+    /** plan 307: monthly or yearly ($144, the owner's pick), and the terms' 14-day refund said where the price is */
+    price: "US$15 a month, or US$144 a year (US$12 a month).",
+    guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
     reply: {
       title: "Replies that sound like you.",
       body: "When someone is waiting on you, a reply is ready under their message, in your voice. Fill the gaps, then send.",
@@ -168,8 +165,61 @@ export const en = {
       body: "New mail, except spam, gets a short summary, plus a to-do when it asks something of you. Any older conversation, one click.",
       points: [],
     },
-    privacy: "AI is off until you turn it on. With Pro, each feature sends only the mail details it needs to Claude or OpenAI, through Terno’s relay, which stores none of it. Terno’s AI never sends an email for you.",
+    privacy: "AI is off until you turn it on. With Pro, each feature sends only the mail details it needs to Claude, OpenAI or TypeSafe AI, through Terno’s relay, which stores none of it. Terno’s AI never sends an email for you.",
+    /** Midnight: under Pro's title, beside the link to Pricing */
+    seePricing: "See pricing",
     ownKey: "Pro is AI with no keys to set up. These features also work without Pro, on your own Claude or OpenAI key or a model on your computer. Your provider may charge for use.",
+  },
+  /**
+   * The owner (2026-11-30): a pricing section that says clearly what's free and what Pro adds, laid out like BoardUI's
+   * pricing (a card per plan: who it's for, the price, one button, then what's in it, each with its icon), in the
+   * design's own colors. Pro is bought in the app (setup or Settings → My Account), so both buttons lead to the
+   * download. Prices are core's PRO_MONTHLY and PRO_YEARLY, and the yearly saving follows them (render.test.ts checks).
+   * Each list's order and icons are in parts/pricing.ts.
+   */
+  pricing: {
+    title: "Free. Pro when you want AI.",
+    body: "The email app is free, with no account and no sign-up. Pro adds Terno AI, with no keys to set up.",
+    free: {
+      name: "Free",
+      blurb: "The whole email app, on your computer, with no account and no sign-up.",
+      price: "US$0",
+      per: "everything but Terno AI",
+      note: "no account, no card",
+      cta: "Download for free",
+      points: {
+        accounts: "Unlimited accounts, unified inbox",
+        search: "Instant search",
+        local: "Mail stored on your computer",
+        archive: "Archive similar mail in one step",
+        organize: "Categories and rules",
+        snippets: "Snippets",
+        palette: "Command palette",
+        keyboard: "Keyboard shortcuts for everything",
+        agents: "MCP for your AI agents",
+        ownKey: "AI with your own key or a local model",
+      },
+    },
+    pro: {
+      name: "Pro",
+      blurb: "Everything in Free, plus Terno AI: no keys to set up and no usage bills.",
+      save: "Save 20% yearly",
+      price: "US$15",
+      per: "a month",
+      yearly: "or US$144 a year",
+      cta: "Download and get Pro",
+      points: {
+        everything: "Everything in Free",
+        whatMatters: "“What matters” view",
+        replies: "Drafted replies, in your voice",
+        ask: "Ask your mail",
+        followups: "Follow-up reminders",
+        people: "People view",
+        digest: "Summaries and newsletter digest",
+        inApp: "Buy in the app, in setup or Settings → My Account",
+        guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
+      },
+    },
   },
   keys: [
     { keys: ["J", "K"], label: "Next, previous" },
@@ -184,7 +234,7 @@ export const en = {
   stats: [
     { value: "Instant", label: "search across every account" },
     { value: "0", label: "Terno servers storing your mail" },
-    { value: "22", label: "color themes, in six designs" },
+    { value: "24", label: "color themes, in six designs" },
   ],
   closing: {
     title: "Take back your inbox.",
@@ -285,7 +335,7 @@ export const en = {
     terms: {
       title: "Terms of Service",
       intro: "These terms cover using Terno, the email app, its AI features, Terno Pro and this website. They are short, and they say plainly what you can expect from us and what we expect from you.",
-      updated: "Last updated: November 27, 2026",
+      updated: "Last updated: November 28, 2026",
       contents: "On this page",
       sections: [
         {
@@ -347,14 +397,14 @@ export const en = {
           title: "Terno Pro",
           body: [
             "Terno Pro is a subscription that adds AI provided by Terno, with nothing to set up. Every other feature of Terno stays free, and the AI features also work without Pro on your own provider’s key or a model on your computer.",
-            "Pro isn’t on sale yet. This section and Refunds apply once it is. Before then, our [Privacy policy](/privacy/) will also say what Pro’s AI sends through Terno’s service and what that service keeps.",
+            "Our [Privacy policy](/privacy/#pro) says what Pro’s AI sends through Terno’s service and what that service keeps.",
           ],
           points: [
-            "**Price.** Pro is US$15 a month. The price, and any tax added for where you live, is shown at checkout before you pay.",
+            "**Price.** Pro is US$15 a month, or US$144 a year. The price, and any tax added for where you live, is shown at checkout before you pay.",
             "**Payment.** Payments are handled by Creem (Armitage Labs OÜ), our reseller and merchant of record, which is the seller on your receipt and handles taxes, invoices and payment details. We never see your card.",
-            "**Renewal.** Pro is billed monthly in advance. Each billing period starts on the day of the month you subscribed, and Pro renews at the end of each one until you cancel.",
+            "**Renewal.** Pro is billed in advance, monthly or yearly as you choose at checkout. Each billing period starts on the day you subscribed, and Pro renews automatically at the end of each one until you cancel.",
             "**Cancelling.** Cancel at any time from the app or from the link in your receipt. You won’t be charged again, and Pro keeps working until the end of the billing period you paid for.",
-            "**AI use.** Pro’s AI has no monthly allowance to keep track of: use it as much as you like. To guard against faults and abuse, it pauses if an account’s use in a billing period goes far beyond what even heavy everyday use needs. The app says so when it happens, Pro’s AI resumes when your next billing period starts, and you can switch to your own provider meanwhile. You are never charged extra automatically.",
+            "**AI use.** Pro’s AI has no monthly allowance to keep track of: use it as much as you like. To guard against faults and abuse, it pauses if an account’s use in a month goes far beyond what even heavy everyday use needs (a month of your billing period: on a yearly plan, each month of the year). The app says so when it happens, Pro’s AI resumes when the next month starts, and you can switch to your own provider meanwhile. You are never charged extra automatically.",
             "**Price changes.** If the price changes, we’ll email you at least 30 days before it applies to your subscription, so you can cancel first.",
             "**Business use.** A Pro subscription includes using Terno for work, at an organization of any size.",
           ],
@@ -412,7 +462,7 @@ export const en = {
     },
     privacy: {
       title: "Privacy",
-      intro: "Terno keeps your mail on your computer. There is no Terno account, and no Terno server that stores your mail. This page says exactly what the app and this website do with your data.",
+      intro: "Terno keeps your mail on your computer. No Terno server stores your mail, and you need no Terno account unless you subscribe to Terno Pro. This page says exactly what the app, Terno Pro and this website do with your data.",
       updated: "Last updated: December 2, 2026",
       contents: "On this page",
       sections: [
@@ -429,7 +479,7 @@ export const en = {
           body: [
             "Terno downloads your mail from your mail providers and keeps it, with the addresses you write to and hear from and the search index, in a database in your user folder on your computer. Your passwords, sign-in tokens and AI keys are encrypted with a key your system keeps for you: in the Keychain on a Mac, with Windows’ own data protection for your user account on Windows, and in your keyring (such as GNOME Keyring or KWallet) on Linux. On a Linux system with no keyring running, that key is one built into the app instead, which protects them less.",
             "On a Mac, if you turn on Photos from Contacts in Settings → Appearance, Terno reads email addresses and photos from the Contacts app, after macOS asks you, to show each person’s photo beside their mail. It keeps them only in memory while it runs, never writes them to disk and never sends them anywhere.",
-            "None of this is sent to us. We have no server that receives your mail or anything you do in the app. There are no analytics and no tracking.",
+            "None of this is sent to us, except what you choose for Terno Pro: the address you confirm Pro with, and, with Terno Pro’s AI, the text a feature needs, which passes through our server on its way to the AI provider and is never kept (see [Terno Pro](#pro)). There are no analytics and no tracking.",
           ],
         },
         {
@@ -441,7 +491,8 @@ export const en = {
             "**Website icons.** To show a company’s logo next to its mail, Terno asks that company’s own website for its icon. The site sees your IP address and nothing else. On by default; turn it off in Settings → Appearance.",
             "**Remote images in messages** load only when you choose to, for one message or always. The sender’s server then sees your IP address, as with any mail app.",
             "**Updates.** Where Terno can update itself, it checks GitHub for a new version after it opens and every few hours. Nothing about you or your mail is sent. In Settings → About you choose whether new versions download on their own.",
-            "**AI**, only if you set up a provider. See [AI providers](#ai).",
+            "**AI**, only if you set up a provider or turn on Terno AI with Pro. See [AI providers](#ai) and [Terno Pro](#pro).",
+            "**Terno’s server** (cloud.terno.app), for Terno Pro. When setup or Settings → My Account shows Pro, Terno may ask it for Pro’s current plans and prices, sending only your language, whether or not you’ve bought anything; like any host, the server sees your IP address. Everything else Terno does there starts only when you buy, restore or confirm Pro. See [Terno Pro](#pro).",
             "**Error reports**, only if you agree. See [Error reports](#errors).",
             "**Unsubscribing.** When you click Unsubscribe, Terno contacts the address the sender gave for it.",
           ],
@@ -457,8 +508,8 @@ export const en = {
             "**Read, send, label and delete your Gmail mail** (the `gmail.modify` permission), so you can read, search, send, archive, label and delete your mail in Terno.",
           ],
           after: [
-            "Terno uses this data only to provide the features you see in the app. It is stored on your computer and is never sent to us. We don’t sell it, use it for advertising, use it to build profiles of you, or use it to develop, improve or train AI models, and no person at Luisiacc LLC reads it.",
-            "Terno passes Google user data to someone else only in two cases, both your choice: to the AI provider you set up, for the AI features described [below](#ai) (some run on their own once a provider is set up, and you can turn each one off, or turn AI off for one account), and to AI tools on your computer that you connect to Terno.",
+            "Terno uses this data only to provide the features you see in the app. It is stored on your computer, never on our servers, except this account’s address if you confirm Terno Pro with it. With Terno Pro’s AI, the parts of it a feature needs pass through our server on their way to the AI provider, and our server keeps none of them. We don’t sell it, use it for advertising, use it to build profiles of you, or use it to develop, improve or train AI models, and no person at Luisiacc LLC reads it.",
+            "Terno passes Google user data to someone else only in these cases, all your choice: to the AI provider you set up, or, once you turn on Terno AI with Pro, to the providers it uses (Anthropic, OpenAI and TypeSafe AI, through our server; see [Terno Pro](#pro)), for the AI features described [below](#ai) (some run on their own once AI is on, and you can turn each one off, or turn AI off for one account); to Cloudflare’s email service, this account’s address, if you confirm Terno Pro with it, to send you the code; and to AI tools on your computer that you connect to Terno.",
             "Terno’s use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.",
             "Removing the account in Settings → Accounts deletes its mail and sign-in tokens from your computer and withdraws Terno’s access at Google, for Terno everywhere you use that account. If Google doesn’t confirm it, Terno tells you, and you can remove Terno yourself at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).",
           ],
@@ -467,8 +518,8 @@ export const en = {
           id: "ai",
           title: "AI providers",
           body: [
-            "AI is off until you choose a provider in Settings → AI: Anthropic, OpenAI, an OpenAI-compatible service (such as OpenRouter, Groq, Together or Azure OpenAI) or a model running on your computer (Ollama, LM Studio). Your key is stored on your computer and is sent only to that provider, with each request, so it knows the request is yours. Requests go straight from your computer to the provider, under its privacy terms; nothing passes through us. With a model on your computer, nothing leaves it. If you choose Anthropic or OpenAI and save a key for both, Terno divides the work between them, so your mail can reach both.",
-            "Once a provider is set up, some features run on their own as mail arrives, marked **automatic** below. You can turn each one off in Settings → AI, and turn AI off for one account with “Use AI with this account” in Settings → Accounts. That account’s mail is then never sent, though its name and address can still appear when you write a filter or a typed action. Automatic features never read mail in Spam or Trash, and they stop at the monthly limit you set in Settings → AI. Attachments and images are never sent, only file names where noted.",
+            "AI is off until you choose a provider in Settings → AI, or turn on Terno AI with Pro ([below](#pro)). You can choose Anthropic, OpenAI, an OpenAI-compatible service (such as OpenRouter, Groq, Together or Azure OpenAI) or a model running on your computer (Ollama, LM Studio). Your key is stored on your computer and is sent only to that provider, with each request, so it knows the request is yours. With your own provider, requests go straight from your computer to the provider, under its privacy terms; nothing passes through us. With a model on your computer, nothing leaves it, unless you add a TypeSafe AI key for sorting into categories (below). If you choose Anthropic or OpenAI and save a key for both, Terno divides the work between them, so your mail can reach both.",
+            "Once AI is on, some features run on their own as mail arrives, marked **automatic** below. You can turn each one off in Settings → AI, and turn AI off for one account with “Use AI with this account” in Settings → Accounts. That account’s mail is then never sent, though its name and address can still appear when you write a filter or a typed action. Automatic features never read mail in Spam or Trash. With your own provider, they stop at the monthly limit you set in Settings → AI; with Pro, Terno AI’s own limit in the [Terms](/terms/#pro) applies. Attachments and images are never sent, only file names where noted.",
             "What you may and may not use AI for is in the [Terms: Acceptable use](/terms/#acceptable-use).",
             "What each feature sends:",
           ],
@@ -482,8 +533,25 @@ export const en = {
             "**Reply ready** (off by default): when you open a conversation waiting for your reply, its latest message and your last message there, to decide whether a reply is needed; then what Writing with AI sends.",
             "**Notes on your tone** (when you ask Terno to study your writing, then refreshed from time to time): samples of your sent mail without quotes or signatures, with recipients replaced by anonymous labels.",
             "**Newsletter digest** (off by default, once a day): the sender’s name, the subject and the opening text of up to 40 unread newsletters from the last 3 days.",
-            "**Help sorting into categories** (off by default, automatic once on): for a new message Terno can’t sort on its own, the sender’s name and address, the subject, the first 600 characters of the text, your category names and a few examples of each category (sender name, domain and subject). If you add a TypeSafe AI (JEV) key in Settings → Categories, this goes to TypeSafe AI instead.",
+            "**Help sorting into categories** (off by default, automatic once on): for a new message Terno can’t sort on its own, the sender’s name and address, the subject, the first 600 characters of the text, your category names and a few examples of each category (sender name, domain and subject). With Terno Pro, or if you add a TypeSafe AI (JEV) key in Settings → Categories, this goes to TypeSafe AI.",
             "**Writing a filter from your words:** what you typed, today’s date, your accounts’ addresses and names, and your category names.",
+          ],
+        },
+        {
+          id: "pro",
+          title: "Terno Pro",
+          body: [
+            "Terno Pro is the subscription that adds Terno AI (see the [Terms](/terms/#pro)). Pro is the one part of Terno that uses a server of ours, at cloud.terno.app, run on Cloudflare, which, like any host, sees the IP address you connect from. That server never stores your mail.",
+          ],
+          points: [
+            "**Buying.** When you start a checkout, our server sends Creem the plan you chose, a purchase reference and the address to come back to, and keeps a record of the purchase (this installation, Creem’s checkout link and its status), even if you don’t finish. You pay on Creem’s page in your browser. Creem (Armitage Labs OÜ), our merchant of record, collects your name, email address, billing address and payment details under its own privacy policy; we never see your card. Creem then tells our server about your subscription: its ID, your customer ID at Creem, its status, its plan and its billing period. We keep each of those updates’ ID, type and time, so none is applied twice. Opening the billing portal or changing plan sends Creem only what that needs.",
+            "**This installation.** The first time you start a checkout or ask for a Pro code, our server gives this installation a random ID and secret. Terno keeps the secret; the server keeps only a one-way hash of it, and when it was made. To stop abuse, the server counts new installations per network by a keyed one-way code made from your IP address, never the address itself, and checkouts per installation. Counts older than a day are cleared as new ones come in.",
+            "**Your Pro account.** Pro is confirmed with a 6-digit code sent to the address of one of your mail accounts (Terno shows which; it can be a Google account’s address). Terno sends that address to our server, which sends the code through Cloudflare’s email service. A code expires after 10 minutes and is kept only as a one-way hash, with the address and this installation; requests older than a day are cleared as new ones come in. Once you confirm, our server keeps the address as your Pro account, with a hashed session for this installation that lasts 90 days from its last use. Signing out of Pro asks our server to end the session, and it keeps a record that it ended.",
+            "**Checking Pro.** While you’re signed in to Pro, Terno checks your subscription with our server from time to time and keeps a signed proof of it on your computer.",
+            "**Terno AI.** Nothing runs until you turn it on; Terno asks first, and shows which provider does what. Once it’s on, Terno AI runs every AI feature, whatever provider you had set up. Each feature sends what [AI providers](#ai) lists to our server, which checks it and passes it on: to Anthropic (Claude) for drafts, Reply ready’s drafts, notes on your tone, Ask your mail, typed actions and filters; to OpenAI for summaries, “What matters”, follow-ups, the newsletter digest, Reply ready’s check and reading what you ask a draft to say; to TypeSafe AI for sorting into categories. Our server doesn’t store what passes through it or write it to a log, and we never use it to train AI: its logs hold only a random request ID, the kind of request, its status and how long it took. Each provider handles what it receives under its API terms; Anthropic’s and OpenAI’s say they don’t train their models on it.",
+            "**Usage records.** For each AI request, our server records which feature asked, the provider and model, the tokens used, the cost (or its estimate) and how long it took, never what was sent or answered. Each request’s own record is cleared after a day, as new ones come in; totals by account and month, and for Terno AI as a whole, are kept, to apply Pro’s limit and to see what Terno AI costs.",
+            "**Errors.** If our server itself fails, it sends Sentry a report on its own (the app’s error report setting covers the app, not the server): the kind of error, where in our code it happened, which part of the server was asked (such as checkout), a random request ID, the time and the server’s version. Never your mail, your address, your account or your installation.",
+            "**Keeping and deleting.** Ending Pro or deleting Terno doesn’t erase what our server keeps: your Pro account, its installations, purchases, subscription and sessions, Creem’s updates about them and the usage totals. To have them deleted, email [privacy@terno.app](mailto:privacy@terno.app), and we’ll delete everything the law doesn’t require us to keep. Creem keeps its own records of your payments, as the law requires of it; ask Creem about those.",
           ],
         },
         {
@@ -505,7 +573,7 @@ export const en = {
           id: "delete",
           title: "Removing your data",
           body: [
-            "Removing an account in Settings → Accounts deletes its mail, sign-in tokens and pictures from Terno’s mailbox. To remove everything at once, quit Terno and delete its folder: `~/Library/Application Support/Terno` on a Mac, `%APPDATA%\\Terno` on Windows, `~/.config/Terno` on Linux (or `$XDG_CONFIG_HOME/Terno` if you set it). On a Mac, also delete the Keychain item “Terno Safe Storage”; on Linux, Terno’s entry in your keyring.",
+            "Removing an account in Settings → Accounts deletes its mail, sign-in tokens and pictures from Terno’s mailbox. To remove everything at once, quit Terno and delete its folder: `~/Library/Application Support/Terno` on a Mac, `%APPDATA%\\Terno` on Windows, `~/.config/Terno` on Linux (or `$XDG_CONFIG_HOME/Terno` if you set it). On a Mac, also delete the Keychain item “Terno Safe Storage”; on Linux, Terno’s entry in your keyring. What our server keeps for Terno Pro, and how to have it deleted, is under [Terno Pro](#pro).",
           ],
         },
         {
@@ -529,7 +597,7 @@ export const en = {
         {
           id: "contact",
           title: "Contact",
-          body: ["For questions about privacy, or to have your waitlist entry removed, email Luisiacc LLC at [privacy@terno.app](mailto:privacy@terno.app)."],
+          body: ["For questions about privacy, or to have your waitlist entry or your Terno Pro records removed, email Luisiacc LLC at [privacy@terno.app](mailto:privacy@terno.app)."],
         },
       ],
     },

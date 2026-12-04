@@ -1,4 +1,4 @@
-import { AiError, deliveryOf, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, type AiTasks, type SummaryReader, type ThreadText } from "@terno/ai";
+import { AiError, deliveryOf, newPriority, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, type AiTasks, type RequestPriority, type SummaryReader, type ThreadText } from "@terno/ai";
 import { readingWords, withoutQuotes, wordsIn, type AiErrorKind, type AiProviderId, type AiSummarizeResult, type AiSummariesStatus, type AiSummary, type AiSummaryRead } from "@terno/core";
 export { withoutQuotes };
 import { captureError } from "@terno/core/diag";
@@ -162,7 +162,8 @@ function viewOf(row: AiSummaryRow, sources: SummarySources): AiSummary | null {
 
 type Run = { outcome: "written" | "moved" | "blocked" | "gone"; summary?: AiSummary };
 /** A request on a thread, with where what's new starts for it: another request joins it only at the same boundary (Codex review 3). */
-type Running = { run: Promise<Run>; since: number | null };
+/** `promote`: a background run a person asked for meanwhile goes as theirs (plan 300); absent on a person's own run */
+type Running = { run: Promise<Run>; since: number | null; promote?: () => void };
 interface RunOptions {
   foreground: boolean;
   signal: AbortSignal;
@@ -170,6 +171,8 @@ interface RunOptions {
   again?: boolean;
   /** plan 279: where what's new starts, from `sinceBoundary` (null: no since asked) */
   since: number | null;
+  /** plan 300: the background run's priority, raised when a person asks for this conversation meanwhile */
+  priority?: RequestPriority;
 }
 
 /**
@@ -362,7 +365,9 @@ export class SummaryWorker {
     const { signal, release } = this.host.begin(`summary-worker:${row.threadId}`, "summary-worker");
     try {
       const since = sinceBoundary(sources.messages, { floor, snapshot: null, stored: storedSince(row.bodyJson) });
-      const { running, joined } = this.single(row.threadId, since, () => this.run(sources, row, { foreground: false, signal: AbortSignal.any([signal, generation.signal]), since }));
+      // plan 300: a person asking for this one meanwhile raises it (never a second request, never a race to write)
+      const priority = newPriority();
+      const { running, joined } = this.single(row.threadId, since, () => this.run(sources, row, { foreground: false, signal: AbortSignal.any([signal, generation.signal]), since, priority }), () => priority.promote());
       // someone asked by hand while this looked: theirs is this thread's request, and its result lands on the row
       if (joined) return "next";
       const run = await running.run;
@@ -393,7 +398,9 @@ export class SummaryWorker {
         return "stop";
       case "auth":
       case "not_configured":
-      case "blocked": {
+      case "blocked":
+      // plan 298: Terno AI's guard: nothing until its date (the pause's end wakes it, as a setting does)
+      case "paused": {
         const i18n = error instanceof AiError ? error.i18n : undefined;
         this.paused = { kind, message: error instanceof Error ? error.message : String(error), ...(i18n ? { i18n } : {}) };
         return "stop";
@@ -422,11 +429,12 @@ export class SummaryWorker {
   }
 
   /** One request a thread at a time. Looks and takes the place with nothing awaited between, so two can't both pay. */
-  private single(threadId: number, since: number | null, work: () => Promise<Run>): { running: Running; joined: boolean } {
+  private single(threadId: number, since: number | null, work: () => Promise<Run>, promote?: () => void): { running: Running; joined: boolean } {
     const already = this.inflight.get(threadId);
     if (already) return { running: already, joined: true };
     const running: Running = {
       since,
+      ...(promote ? { promote } : {}),
       run: work().finally(() => {
         if (this.inflight.get(threadId) === running) this.inflight.delete(threadId);
       }),
@@ -476,7 +484,7 @@ export class SummaryWorker {
     }
     // plan 211: the last look before anything leaves (the limiter may have held it)
     if (signal.aborted || !this.host.allowed(sources.accountId)) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    const result = await ai.summarize({ subject, thread, reader, language, today: day(this.host.now()), outputTokens: summaryBudget(ai.contextTokens).outputTokens, compact }, signal);
+    const result = await ai.summarize({ subject, thread, reader, language, today: day(this.host.now()), outputTokens: summaryBudget(ai.contextTokens).outputTokens, compact }, signal, o.priority);
     // a late answer after a cancel, a clear, or the setting going off: nothing is written
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     const items = result.items.flatMap((item) => {
@@ -538,6 +546,10 @@ export class SummaryWorker {
         // review 3); otherwise it ends first, and this one asks with its own
         const running = this.inflight.get(threadId);
         if (running) {
+          // plan 300: the worker's run of it may still be waiting its turn: it goes now, as this request (never for one
+          // already cancelled: review #5)
+          if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
+          running.promote?.();
           const joined = await Promise.race([running.run.catch(() => null), aborted(signal)]);
           if (!o.again && running.since === since && joined?.outcome === "written" && joined.summary) return { status: "ready", summary: joined.summary };
           continue;
@@ -547,6 +559,8 @@ export class SummaryWorker {
         const { running: mine, joined } = this.single(threadId, since, () => this.run(sources, row, { foreground: true, signal, ai, again: o.again, since }));
         // another caller got there during the awaits above: same as finding it running at the top
         if (joined) {
+          if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
+          mine.promote?.();
           const settled = await Promise.race([mine.run.catch(() => null), aborted(signal)]);
           if (!o.again && mine.since === since && settled?.outcome === "written" && settled.summary) return { status: "ready", summary: settled.summary };
           continue;

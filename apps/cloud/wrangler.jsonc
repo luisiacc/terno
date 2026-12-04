@@ -1,0 +1,46 @@
+// Terno's Pro server (plan 298). `pnpm --filter @terno/cloud dev` serves it locally on 127.0.0.1:8789 with a local D1 in
+// .wrangler/ and the secrets in .dev.vars (`setup:dev`). `pnpm --filter @terno/cloud deploy:staging` deploys `env.staging`
+// (plan 302): cloud.staging.terno.app, its own D1, Creem's test mode only. There is no production environment yet.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "terno-cloud-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  // the relay hears a client that went away (request.signal) and stops the provider's answer (plan 298 revision 11)
+  "compatibility_flags": ["enable_request_signal"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "dev": { "ip": "127.0.0.1", "port": 8789, "local_protocol": "http" },
+  "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-dev", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "env": {
+    // plan 302. vars, D1 and secrets aren't inherited: every one is named here (secrets come with the deploy, never in
+    // this file). Staging is still Creem's test mode; configProblem refuses anything else on every request.
+    "staging": {
+      "name": "terno-cloud-staging",
+      "account_id": "802fd788c38b61ced43dfa6721c72075",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "cloud.staging.terno.app", "custom_domain": true }],
+      // checklist: each D1 round trip near the database
+      "placement": { "mode": "smart" },
+      // the Worker's own log lines (route pattern, status, duration, fixed notes); no invocation logs, which carry URLs
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "PUBLIC_ORIGIN": "https://cloud.staging.terno.app",
+        "CREEM_BASE_URL": "https://test-api.creem.io",
+        "CREEM_PRODUCT_ID": "prod_6GGmbR31PwG8GghNUzop5N",
+        // plan 307: Terno Pro (yearly), $144, in Creem's test mode
+        "CREEM_PRODUCT_ID_YEARLY": "prod_7i6cYKd2eqKkr6K6JHi370",
+        "MAIL_FROM": "signin@staging.terno.app"
+      },
+      // sign-in codes through Cloudflare Email Service; staging.terno.app is onboarded for sending (its own SPF, DKIM,
+      // DMARC), and the binding can't send as anyone else
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@staging.terno.app"] }],
+      // the deploy's id and time, shown on the home page
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-staging", "database_id": "ab1c0dfe-45d7-4861-bc95-8ee2927de5b0", "migrations_dir": "migrations" }]
+    }
+  }
+}

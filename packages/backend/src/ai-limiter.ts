@@ -1,4 +1,4 @@
-import { AiError, costAt, estimateInputTokens, priceOf, UNKNOWN_CLOUD_PRICE, worstCaseUsd, type CompletionRequest, type ModelPrice, type ModelTransport, type StreamEvent, type Usage } from "@terno/ai";
+import { AiError, costAt, estimateInputTokens, priceOf, UNKNOWN_CLOUD_PRICE, worstCaseUsd, type CompletionRequest, type ModelPrice, type ModelTransport, type RequestPriority, type StreamEvent, type Usage } from "@terno/ai";
 import { L } from "@terno/i18n";
 import type { AiTaskName } from "@terno/core";
 import type { AiUsageReport } from "@terno/core/rpc";
@@ -64,6 +64,14 @@ function dayOf(ms: number): string {
 interface Waiter {
   grant: () => void;
   foreground: boolean;
+  preempt?: () => void;
+}
+
+/** The request holding the local model: a background one can be stopped for a person's (plan 300). */
+interface Holder {
+  foreground: boolean;
+  /** stops it so it can go again later; absent: it can't be (a person's, or a stream that has handed text on) */
+  preempt?: () => void;
 }
 
 /** What a request is charged before it goes, kept unless the provider reports what really happened. */
@@ -98,7 +106,17 @@ export interface AiLimiterHost {
   monthlyLimitUsd(): Promise<number>;
   /** plan 144 revision 3: what's prepared on its own is read again at the last moment, after any wait: it aborts whatever no longer holds */
   beforeAhead?(task: LimiterTask): Promise<void>;
+  /** plan 298: where the book is kept; Terno AI's requests have their own, outside the user's spend and ceiling */
+  bookKey?: string;
 }
+
+const cancelledError = (error: unknown): boolean => error instanceof AiError && error.kind === "cancelled";
+
+/**
+ * A wait that ends because its signal did ends as a cancellation the workers know (review #4: a key revoked while a
+ * request waits was a raw AbortError, read as the provider failing, and spent an attempt).
+ */
+const stoppedBy = (signal: AbortSignal): AiError => (signal.reason instanceof AiError ? signal.reason : new AiError(L("errors.ai.cancelled"), "cancelled"));
 
 /** A model on this machine costs nothing; a cloud model nobody priced is counted dear rather than free. */
 function priceFor(model: string, local: boolean): { price: ModelPrice; known: boolean } {
@@ -125,6 +143,7 @@ export class AiLimiter {
   private readonly sent: number[] = [];
   private readonly localQueue: Waiter[] = [];
   private localBusy = false;
+  private holder: Holder | null = null;
   private waitingBackground = 0;
   private book: UsageBook | null = null;
   private loading: Promise<UsageBook> | null = null;
@@ -137,31 +156,84 @@ export class AiLimiter {
     const wrapped: ModelTransport = {
       ...transport,
       complete: async (req) => {
-        const { reservation, release } = await this.admit(o, counted, req);
-        try {
-          const completion = await transport.complete(req);
-          this.settle(reservation, o, completion.usage);
-          return completion;
-        } finally {
-          release();
+        // plan 300: background work on a local model gives way to a person's request and goes again after it
+        for (let again = false; ; again = true) {
+          const turn = this.preemptible(o, req);
+          let admitted: Admitted;
+          try {
+            admitted = await this.admit(o, counted, turn.req, turn.preempt, again);
+          } catch (error) {
+            // stopped after it got the model but before it went: it goes again too (a storage failure doesn't: review #6)
+            if (turn.preempted() && cancelledError(error)) continue;
+            throw error;
+          }
+          const { reservation, release } = admitted;
+          try {
+            // stopped while its use was being written down: it never reached the model, so it isn't counted (review #1)
+            if (turn.preempted()) {
+              this.forget(reservation);
+              continue;
+            }
+            // an answer that came back whole is kept even if the stop came as it did (a stopped call rejects)
+            const completion = await transport.complete(turn.req);
+            this.settle(reservation, o, completion.usage);
+            return completion;
+          } catch (error) {
+            // each send to the model counts, the one stopped too (the daily guard counts what reached it)
+            if (!turn.preempted()) throw error;
+          } finally {
+            release();
+          }
         }
       },
     };
     if (transport.stream) {
       const inner = transport.stream.bind(transport);
-      const admit = (req: CompletionRequest) => this.admit(o, counted, req);
+      const admit = (req: CompletionRequest, preempt: (() => void) | undefined, again: boolean) => this.admit(o, counted, req, preempt, again);
       const settle = (reservation: Reservation | null, usage: Usage | undefined) => this.settle(reservation, o, usage);
+      const forget = (reservation: Reservation | null) => this.forget(reservation);
+      const preemptible = (req: CompletionRequest) => this.preemptible(o, req);
       wrapped.stream = async function* (req: CompletionRequest): AsyncGenerator<StreamEvent> {
-        const { reservation, release } = await admit(req);
-        let usage: Usage | undefined;
-        try {
-          for await (const event of inner(req)) {
-            if (event.type === "done") usage = event.usage;
-            yield event;
+        for (let again = false; ; again = true) {
+          const turn = preemptible(req);
+          let admitted: Admitted;
+          try {
+            admitted = await admit(turn.req, turn.preempt, again);
+          } catch (error) {
+            if (turn.preempted() && cancelledError(error)) continue;
+            throw error;
           }
-        } finally {
-          settle(reservation, usage);
-          release();
+          const { reservation, release } = admitted;
+          if (turn.preempted()) {
+            forget(reservation);
+            release();
+            continue;
+          }
+          let usage: Usage | undefined;
+          let handed = false;
+          let stopped = false;
+          try {
+            for await (const event of inner(turn.req)) {
+              // stopped before anything was handed on: closed here, and it goes again (review #2: an SDK may end quietly)
+              if (!handed && turn.preempted()) {
+                stopped = true;
+                break;
+              }
+              if (event.type === "done") usage = event.usage;
+              // what's been handed on can't be taken back: from here it runs to its end
+              if (!handed) turn.settled();
+              handed = true;
+              yield event;
+            }
+            if (stopped || (!handed && turn.preempted())) continue;
+            return;
+          } catch (error) {
+            if (handed || !turn.preempted()) throw error;
+          } finally {
+            // once per try, however it ended, a consumer closing early after `done` included (review #7)
+            settle(reservation, usage);
+            release();
+          }
         }
       };
     }
@@ -169,20 +241,49 @@ export class AiLimiter {
   }
 
   /**
+   * Plan 300: a background request on a local model gets a stop of its own, which a person's request may pull while
+   * this one holds the model; anything else goes as it came.
+   */
+  private preemptible(o: WrapOptions, req: CompletionRequest): { req: CompletionRequest; preempt?: () => void; preempted: () => boolean; settled: () => void } {
+    if (!o.local || o.foreground || o.ahead || req.priority?.promoted) return { req, preempted: () => false, settled: () => {} };
+    const stop = new AbortController();
+    let open = true;
+    return {
+      req: { ...req, signal: AbortSignal.any([req.signal, stop.signal]) },
+      preempt: () => {
+        if (open && !req.priority?.promoted) stop.abort(new AiError(L("errors.ai.cancelled"), "cancelled"));
+      },
+      // stopped by a person's request, not by whoever asked for this one
+      preempted: () => stop.signal.aborted && !req.signal.aborted,
+      settled: () => {
+        open = false;
+      },
+    };
+  }
+
+  /** A try stopped before it reached the model: it isn't counted (its next try is). */
+  private forget(reservation: Reservation | null): void {
+    if (!reservation || !this.book) return;
+    this.unreserve(this.book, reservation);
+    void this.persist().catch(() => {});
+  }
+
+  /**
    * Background work is refused early when it can't fit, waits its turn, and is
    * asked again after waiting, since the book moved meanwhile. The last check
    * and the charge happen with no await between them.
    */
-  private async admit(o: WrapOptions, counted: LimiterTask | "byHand", req: CompletionRequest): Promise<Admitted> {
+  private async admit(o: WrapOptions, counted: LimiterTask | "byHand", req: CompletionRequest, preempt?: () => void, again = false): Promise<Admitted> {
     const { price } = priceFor(o.model, o.local);
     const worst = { inputTokens: estimateInputTokens(req), outputTokens: req.maxTokens, usd: worstCaseUsd(price, req) };
     const task = o.task as BackgroundTask;
     if (!o.foreground) {
       const book = await this.bookFor(false);
       this.checkCeilings(book!, task, worst, await this.host.monthlyLimitUsd());
-      if (!o.ahead) await this.takeMinuteSlot(req.signal);
+      // (a preempted request going again already had its share: Codex critique #2)
+      if (!o.ahead && !again) await this.takeMinuteSlot(req.signal, req.priority);
     }
-    const release = o.local ? await this.takeLocal(o.foreground || o.ahead === true, req.signal) : () => {};
+    const release = o.local ? await this.takeLocal(o.foreground || o.ahead === true, req.signal, preempt, req.priority) : () => {};
     try {
       if (o.ahead || o.task === "digest" || o.task === "dated" || o.task === "followup") await this.host.beforeAhead?.(o.task);
       if (req.signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
@@ -264,83 +365,134 @@ export class AiLimiter {
   }
 
   /** Waits for a slot in the minute. */
-  private async takeMinuteSlot(signal: AbortSignal): Promise<void> {
+  private async takeMinuteSlot(signal: AbortSignal, priority?: RequestPriority): Promise<void> {
+    // plan 300: a person asked for it now: no share of the minute to wait for
+    if (priority?.promoted) return;
     if (this.waitingBackground >= MAX_WAITING) throw new AiError(L("errors.ai.rateLimited", { provider: "Terno" }), "rate_limited");
     this.waitingBackground++;
     try {
       for (;;) {
-        signal.throwIfAborted();
+        if (signal.aborted) throw stoppedBy(signal);
+        if (priority?.promoted) return;
         const now = this.host.now();
         while (this.sent.length && now - this.sent[0]! >= 60_000) this.sent.shift();
         if (this.sent.length < BACKGROUND_PER_MINUTE) {
           this.sent.push(now);
           return;
         }
-        await this.sleep(Math.max(50, 60_000 - (now - this.sent[0]!)), signal);
+        await this.sleep(Math.max(50, 60_000 - (now - this.sent[0]!)), signal, priority);
       }
     } finally {
       this.waitingBackground--;
     }
   }
 
-  private sleep(ms: number, signal: AbortSignal): Promise<void> {
+  private sleep(ms: number, signal: AbortSignal, priority?: RequestPriority): Promise<void> {
     return new Promise((resolve, reject) => {
       const onAbort = () => {
         clearTimeout(timer);
-        reject(signal.reason);
+        offPromote?.();
+        reject(stoppedBy(signal));
       };
       const timer = setTimeout(() => {
         signal.removeEventListener("abort", onAbort);
+        offPromote?.();
         resolve();
       }, ms);
+      // plan 300: raised while it sleeps: it wakes now
+      const offPromote = priority?.onPromote(() => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      });
       (timer as { unref?: () => void }).unref?.();
       signal.addEventListener("abort", onAbort, { once: true });
     });
   }
 
-  private async takeLocal(foreground: boolean, signal: AbortSignal): Promise<() => void> {
+  private async takeLocal(foreground: boolean, signal: AbortSignal, preempt?: () => void, priority?: RequestPriority): Promise<() => void> {
+    if (signal.aborted) throw stoppedBy(signal);
+    // plan 300: promoted, it's a person's: never stopped, never behind background work
+    const mine = (): boolean => foreground || priority?.promoted === true;
+    const stopHolder = () => {
+      if (this.holder && !this.holder.foreground) this.holder.preempt?.();
+    };
     if (this.localBusy) {
+      // plan 300: a person doesn't wait for background work: it stops, and goes again behind them
+      if (mine()) stopHolder();
       await new Promise<void>((resolve, reject) => {
         const waiter: Waiter = {
-          foreground,
+          foreground: mine(),
+          preempt,
           grant: () => {
             signal.removeEventListener("abort", onAbort);
+            offPromote?.();
             resolve();
           },
         };
+        const ahead = (w: Waiter) => {
+          // behind other foreground work, ahead of the background
+          const at = this.localQueue.findIndex((x) => !x.foreground);
+          if (at < 0) this.localQueue.push(w);
+          else this.localQueue.splice(at, 0, w);
+        };
+        // raised while it waits: it moves up, and the background request holding the model gives way
+        const offPromote = waiter.foreground ? undefined : priority?.onPromote(() => {
+          const at = this.localQueue.indexOf(waiter);
+          if (at < 0) return;
+          this.localQueue.splice(at, 1);
+          waiter.foreground = true;
+          waiter.preempt = undefined;
+          ahead(waiter);
+          stopHolder();
+        });
         const onAbort = () => {
-          this.localQueue.splice(this.localQueue.indexOf(waiter), 1);
-          reject(signal.reason);
+          offPromote?.();
+          const at = this.localQueue.indexOf(waiter);
+          if (at >= 0) this.localQueue.splice(at, 1);
+          reject(stoppedBy(signal));
         };
         signal.addEventListener("abort", onAbort, { once: true });
-        if (foreground) {
-          // behind other foreground work, ahead of the background
-          const at = this.localQueue.findIndex((w) => !w.foreground);
-          if (at < 0) this.localQueue.push(waiter);
-          else this.localQueue.splice(at, 0, waiter);
-        } else {
-          this.localQueue.push(waiter);
-        }
+        if (waiter.foreground) ahead(waiter);
+        else this.localQueue.push(waiter);
       });
     }
     this.localBusy = true;
+    // handed the model by release() (which named it holder already), or taking it free
+    const current = this.holder;
+    const holder: Holder = current && current.preempt === preempt ? current : { foreground: mine(), preempt };
+    if (mine()) {
+      holder.foreground = true;
+      holder.preempt = undefined;
+    }
+    this.holder = holder;
+    // promoted while it runs: it can't be stopped from then on
+    const offRunning = holder.foreground ? undefined : priority?.onPromote(() => {
+      holder.foreground = true;
+      holder.preempt = undefined;
+    });
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      offRunning?.();
       this.localBusy = false;
+      if (this.holder === holder) this.holder = null;
       const next = this.localQueue.shift();
       if (next) {
         this.localBusy = true;
+        // it holds the model from now: a person arriving before it runs can still stop it
+        this.holder = { foreground: next.foreground, preempt: next.preempt };
         next.grant();
       }
     };
   }
 
+
   /** One read however many ask at once: a second copy of the book would lose what the first has charged. */
   private load(): Promise<UsageBook> {
     if (this.book) return Promise.resolve(this.book);
-    this.loading ??= this.host.store.settings.get<UsageBook>(BOOK_KEY, {}).then(
+    this.loading ??= this.host.store.settings.get<UsageBook>(this.host.bookKey ?? BOOK_KEY, {}).then(
       (book) => {
         this.loading = null;
         return (this.book = book);
@@ -355,7 +507,7 @@ export class AiLimiter {
 
   /** The whole book as it is when its turn comes, so an awaited write holds every charge made before it. */
   private persist(): Promise<void> {
-    const write = this.writing.then(() => this.host.store.settings.set(BOOK_KEY, this.book));
+    const write = this.writing.then(() => this.host.store.settings.set(this.host.bookKey ?? BOOK_KEY, this.book));
     this.writing = write.catch(() => {});
     return write;
   }

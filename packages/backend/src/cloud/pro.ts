@@ -1,0 +1,1001 @@
+import { aiCredentialResponse, changeResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
+import { RpcError } from "@terno/core/rpc";
+import { getLocale, L } from "@terno/i18n";
+import type { MailStore } from "@terno/store";
+import { ProAccessError, type ProAccess } from "../pro/types";
+import type { SecretAccess } from "../secret-access";
+import { CloudClient, CloudRequestError, cloudOrigin, type CloudAuth } from "./client";
+import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, saveRecord, SECRET, type Claim, type CloudRecord } from "./record";
+
+/** Plan 298 rev. 3: a pending checkout this young is opened again rather than a second one made. */
+export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
+/** §4: the entitlement is asked for again on a wake-up once Pro's period ends within this. */
+export const REFRESH_WITHIN_MS = 7 * 24 * 60 * 60_000;
+/** …but not more often than this at wake-ups (a window brought to the front again and again) */
+export const REFRESH_EVERY_MS = 60 * 60_000;
+/**
+ * Plan 307 (Codex #4): and once it's this old, whatever the period: a yearly entitlement would otherwise be checked once
+ * a year, and a refund or a suspension would go unseen in the app until then (the relay refuses at once either way).
+ */
+export const REFRESH_AGE_MS = 30 * 24 * 60 * 60_000;
+/** a pending purchase is asked about at most this often at wake-ups */
+export const CLAIM_EVERY_MS = 10_000;
+/** the relay's credential is fetched again this long before it expires */
+const CREDENTIAL_MARGIN_MS = 60_000;
+/** Plan 308: Terno's plans are read again at most this often (a Pro screen opened, a hint, a pause)… */
+export const CATALOG_EVERY_MS = 60 * 60_000;
+/** …and after a read that failed, not again before this unless the user asked (a checkout refused as stale) */
+const CATALOG_RETRY_MS = 5 * 60_000;
+/** plan 308: the relay's upgrade hint, kept at most this often; one not heard again for this long has lapsed (a new month) */
+const HINT_SAVE_EVERY_MS = 60 * 60_000;
+export const HINT_LAPSES_MS = 7 * 24 * 60 * 60_000;
+/** plan 308: a dismissed upgrade prompt stays away this long (until next month) */
+export const HINT_QUIET_MS = 30 * 24 * 60 * 60_000;
+/** the languages Terno's plans are worded in (the server's CATALOG_LANGS) */
+const catalogLang = (): "en" | "es" => (getLocale().startsWith("es") ? "es" : "en");
+
+/** Plan 308: a tier as the windows show it. Pro's words in another language than the user's are the app's own. */
+function offerTier(t: CatalogTier, lang: string): OfferTier {
+  const own = t.lang === lang || (t.id !== PRO_TIER_ID && t.lang !== "");
+  const price = (p: CatalogTier["month"]) => (p ? { amount: p.cents / 100, currency: p.currency } : null);
+  return { id: t.id, rank: t.rank, name: own ? t.name : null, tagline: own && t.tagline ? t.tagline : null, benefits: own && t.benefits.length ? t.benefits : null, monthly: price(t.month), yearly: price(t.year) };
+}
+
+/** an answer whose body says nothing more than that it worked */
+const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
+const normal = (email: string) => email.trim().toLowerCase();
+
+export interface ProHost {
+  store: Pick<MailStore, "settings" | "secrets" | "owner">;
+  secrets: SecretAccess;
+  /** the network policy's fetch for purpose "cloud" */
+  fetch: typeof fetch;
+  now(): number;
+  /** the configured server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with; none: everything here is off */
+  cloudUrl?: string;
+  entitlementKeys?: readonly TrustedKey[];
+  /** how the browser opens here, read at each use (none: a host that can't, the web for now) */
+  opener(): ((url: string) => Promise<void>) | undefined;
+  /** to every window of the user's (never an agent) */
+  emit(state: PlanState): void;
+  /** plan 304: the pending code is done with (confirmed, or the owner changed): its watch ends */
+  codeEnded?(): void;
+  log(level: "info" | "warn", message: string, extra?: unknown): void;
+}
+
+/** A refusal from Terno's server as the user reads it: what happened and what to do, never the server's words. */
+export function cloudRpcError(error: unknown): RpcError {
+  if (error instanceof RpcError) return error;
+  if (!(error instanceof CloudRequestError)) return new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"), undefined, { cause: error });
+  const details = { cloud: error.code, ...(error.until ? { until: error.until } : {}) };
+  switch (error.code) {
+    case "network":
+    case "unavailable":
+    case "upstream":
+      return new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"), details);
+    case "claim_used":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.claimUsed"), details);
+    case "claim_not_paid":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.notPaid"), details);
+    case "code_invalid":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.codeInvalid"), details);
+    case "code_expired":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.codeExpired"), details);
+    case "too_many_tries":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.tooManyTries"), details);
+    case "portal_shared":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
+    case "already_processed":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.alreadyProcessed"), details);
+    case "change_refused":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.changeRefused"), details);
+    default:
+      return new RpcError("UNAVAILABLE", L("errors.cloud.refused"), details);
+  }
+}
+
+/**
+ * Plan 298 §4: Pro on this install. The purchase (a claim made at Get Pro, paid in the browser), the sign-in that
+ * confirms it's the owner (a code to their address), the signed entitlement that makes it Pro, verified offline on every
+ * use, and Terno AI's credential. Nothing reaches Terno's server until the user acts (Get Pro, Send code), and after
+ * that only for their purchase and their account's refresh (plan 97, revision 6). Without a configured server it's all
+ * off: Free, no offer, no request.
+ */
+export class ProService implements ProAccess {
+  private readonly origin: string | null;
+  private readonly keys: readonly TrustedKey[];
+  private readonly client: CloudClient | null;
+  private record: CloudRecord | null = null;
+  /** the entitlement as last verified (its signature checked), for the synchronous isPro */
+  private verified: EntitlementPayload | null = null;
+  private ownerEmail: string | null = null;
+  /** every change to the record, one at a time (two clicks never make two purchases) */
+  private chain: Promise<unknown> = Promise.resolve();
+  private credential: AiCredential | null = null;
+  private credentialFetch: Promise<AiCredential> | null = null;
+  /** plan 304: the code sent and not yet confirmed (in memory: a restart sends a new one) */
+  private challenge: { id: number; accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null = null;
+  private challengeSeq = 0;
+  private paused: number | null = null;
+  private readonly listeners = new Set<() => void>();
+  /** what onChange listeners last saw */
+  private seen = "";
+  private claimAskedAt = -Infinity;
+  /** plan 308: the plans' read in flight (every caller shares it), and when one last failed */
+  private catalogFetch: Promise<boolean> | null = null;
+  private catalogFailedAt = -Infinity;
+  /** plan 308: when the relay's hint was last kept */
+  private hintKeptAt = -Infinity;
+  /**
+   * Review #9, #16: bumped whenever the session is set or dropped. A credential request applies its answer only while
+   * its session is still the current one, and the AI service hears the change (a sign-in wakes what waited for it).
+   */
+  private session = 0;
+
+  constructor(private readonly host: ProHost) {
+    this.origin = cloudOrigin(host.cloudUrl);
+    this.keys = host.entitlementKeys ?? [];
+    // no keys to verify with: nothing bought could ever become Pro, so nothing is sold
+    this.client = this.origin && this.keys.length ? new CloudClient(this.origin, host.fetch) : null;
+  }
+
+  /** this build sells Pro: a server and the keys its entitlements are signed with */
+  get available(): boolean {
+    return this.client !== null;
+  }
+
+  // ───────────────────────────── state ─────────────────────────────
+
+  /** read from storage every time (one key's row): what's verified is what's kept, never a copy that drifted */
+  private async load(): Promise<CloudRecord> {
+    if (!this.origin) return emptyRecord("");
+    this.record = await loadRecord(this.host.store, this.origin);
+    return this.record;
+  }
+
+  private async save(record: CloudRecord): Promise<void> {
+    await saveRecord(this.host.store, record);
+    this.record = record;
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(work, work);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  /** Verifies the stored entitlement now (signature, key, clock, grace) and reads the owner: on start and every use. */
+  private async verify(): Promise<CloudRecord> {
+    const record = await this.load();
+    this.ownerEmail = this.origin ? ((await this.host.store.owner.get())?.email ?? null) : null;
+    const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, this.host.now()) : null;
+    const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
+    this.verified = check?.ok ? check.payload : null;
+    // plan 308 (Codex code review #7): the pause was the old plan's limit; another plan (an upgrade here, or one made on
+    // another Mac and read in a refresh) starts unpaused, and the relay says again if this one's limit is reached too
+    if (tierBefore !== null && this.verified && (this.verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
+    this.changed();
+    return record;
+  }
+
+  /** rev. 5: the signed-in Terno account is this install's owner, by address */
+  private linked(record: CloudRecord): boolean {
+    return !!record.accountId && !!record.email && !!this.ownerEmail && normal(record.email) === normal(this.ownerEmail);
+  }
+
+  private pro(record: CloudRecord): EntitlementPayload | null {
+    const v = this.verified;
+    if (!v || !this.linked(record) || v.accountId !== record.accountId) return null;
+    return this.host.now() < v.graceUntil ? v : null;
+  }
+
+  private snapshot(record: CloudRecord): PlanState {
+    if (!this.client) return { plan: { tier: "free" }, offer: NO_PRO_OFFER };
+    const pro = this.pro(record);
+    // the first paid one is the one confirmed; else one still being paid
+    const claim = record.claims.some((c) => c.state === "paid") ? "paid" : record.claims.length ? "pending" : "none";
+    const purchase: Purchase = {
+      claim,
+      account: record.email,
+      signInAgain: !!record.email && (!record.signedIn || !this.linked(record)),
+      aiConsent: record.aiConsent,
+    };
+    const offer = this.offer(record);
+    if (!pro) return { plan: { tier: "free" }, offer, purchase };
+    const plan: Plan = { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd, tierId: pro.tierId ?? PRO_TIER_ID, name: this.tierName(record, pro.tierId ?? PRO_TIER_ID), interval: pro.interval ?? null };
+    const upgrade = this.upgradeFor(record, plan);
+    const now = this.host.now();
+    const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now >= record.hintQuietUntil;
+    const aiRenews = this.aiRenews(record, plan);
+    return { plan, offer, purchase, ...(upgrade ? { upgrade } : {}), ...(suggestUpgrade ? { suggestUpgrade } : {}), ...(aiRenews ? { aiRenews } : {}) };
+  }
+
+  /**
+   * The owner (2026-11-29): when this month's AI allowance renews, for the windows to say until when AI would stop: the
+   * relay's word with its last hint, else a monthly subscription's period end.
+   */
+  private aiRenews(record: CloudRecord, plan: Extract<Plan, { tier: "pro" }>): number | null {
+    const now = this.host.now();
+    if (record.hintUntil > now) return record.hintUntil;
+    return plan.interval === "month" && plan.periodEnd !== null && plan.periodEnd > now ? plan.periodEnd : null;
+  }
+
+  /** Plan 308: what's sold, from Terno's plans as last read (the built-in Pro before any read) */
+  private offer(record: CloudRecord): ProOffer {
+    const c = record.catalog;
+    if (!c) return { available: true, tiers: [BUILT_IN_PRO], revision: null };
+    const lang = catalogLang();
+    return { available: true, tiers: c.data.tiers.map((t) => offerTier(t, lang)), revision: c.data.revision };
+  }
+
+  /** a tier's name as the catalog words it in the user's language (null: the app's own, "Pro") */
+  private tierName(record: CloudRecord, id: string): string | null {
+    const data = record.catalog?.data;
+    const offered = data?.tiers.find((t) => t.id === id);
+    if (offered) return offerTier(offered, catalogLang()).name;
+    return id === PRO_TIER_ID ? null : (data?.known.find((t) => t.id === id)?.name ?? null);
+  }
+
+  /**
+   * Plan 308: the next tier up the catalog sells in the subscriber's interval. Only for a Creem subscription (the token
+   * says how it's billed), on a catalog read from the server (its revision goes with the change), with no purchase on
+   * this install waiting to be confirmed (that one comes first).
+   */
+  private upgradeFor(record: CloudRecord, plan: Extract<Plan, { tier: "pro" }>): OfferTier | undefined {
+    const data = record.catalog?.data;
+    if (!data || !plan.interval || record.claims.some((c) => c.state === "paid")) return undefined;
+    const own = data.tiers.find((t) => t.id === plan.tierId)?.rank ?? data.known.find((t) => t.id === plan.tierId)?.rank;
+    if (own === undefined) return undefined;
+    const lang = catalogLang();
+    return data.tiers
+      .filter((t) => t.rank > own && (plan.interval === "year" ? t.year : t.month))
+      .sort((a, b) => a.rank - b.rank)
+      .map((t) => offerTier(t, lang))[0];
+  }
+
+  /** The plan as of now, its entitlement verified again (plan 85 revision 6: on each use). */
+  async state(): Promise<PlanState> {
+    if (!this.client) return this.snapshot(emptyRecord(""));
+    return this.snapshot(await this.verify());
+  }
+
+  private async publish(): Promise<PlanState> {
+    const state = await this.state();
+    this.host.emit(state);
+    return state;
+  }
+
+  /** tells the AI service when what it reads changed */
+  private changed(): void {
+    const record = this.record;
+    const key = record ? `${this.isPro()}|${record.aiConsent}|${this.pausedUntil()}|${record.signedIn}|${record.accountId}|${this.session}` : "";
+    if (key === this.seen) return;
+    this.seen = key;
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (error) {
+        this.host.log("warn", "a Pro listener failed", error instanceof Error ? error.name : error);
+      }
+    }
+  }
+
+  // ───────────────────────────── wake-ups ─────────────────────────────
+
+  /** Start: the stored entitlement verified, and refreshed only if a linked account's is due (no request otherwise). */
+  async start(): Promise<void> {
+    if (!this.client) return;
+    await this.verify();
+    this.focused();
+  }
+
+  /** A window came to the front (plan 176's focus): a pending purchase asked about, a due entitlement refreshed. */
+  focused(): void {
+    if (!this.client) return;
+    void this.wake().catch((error: unknown) => this.host.log("warn", "Pro's wake-up failed", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error));
+  }
+
+  private async wake(): Promise<void> {
+    const record = await this.load();
+    const now = this.host.now();
+    if (record.claims.length && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
+    await this.redeemOnWake();
+    const current = await this.verify();
+    if (!this.refreshable(current)) return;
+    // review #3: a token that's missing, expired or doesn't verify is due too (a subscriber back after the grace)
+    const end = this.verified?.periodEnd;
+    const due = current.stale || !this.verified || (end !== undefined && end - now < REFRESH_WITHIN_MS) || now - this.verified.issuedAt >= REFRESH_AGE_MS;
+    if (due && (current.stale || now - current.refreshedAt >= REFRESH_EVERY_MS)) {
+      await this.refreshEntitlement();
+      await this.publish();
+    }
+  }
+
+  /**
+   * Review 2026-11-28 (Fable #4): a purchase paid while already signed in, or one a lost connection left unredeemed,
+   * moves to the account on the next wake-up, with no new code: only for the owner's own linked, signed-in account.
+   */
+  private async redeemOnWake(): Promise<void> {
+    if (!(await this.load()).claims.some((c) => c.state === "paid")) return;
+    await this.serial(async () => {
+      const record = await this.load();
+      if (!this.refreshable(record) || !record.claims.some((c) => c.state === "paid")) return;
+      const session = await this.secret(SECRET.session);
+      if (!session) return;
+      try {
+        await this.redeemClaims(record, session, false);
+      } catch (error) {
+        // unreachable or refused: the purchase stays for the next wake-up
+        this.host.log("warn", "Pro's purchase wasn't redeemed on wake-up", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
+      }
+    });
+    await this.publish();
+  }
+
+  /** a linked, signed-in account: the only one whose Pro is ever asked for */
+  private refreshable(record: CloudRecord): boolean {
+    return record.signedIn && this.linked(record);
+  }
+
+  /** Rev. 5: the owner changed. A Terno account that isn't the new owner's stops being used until the owner signs in. */
+  async ownerChanged(): Promise<void> {
+    // plan 304: a code sent to the old owner isn't watched for any more
+    this.endChallenge();
+    if (!this.client) return;
+    await this.serial(async () => {
+      const record = await this.verify();
+      if (!record.email || this.linked(record)) return;
+      this.sessionEnded();
+      if (record.signedIn) {
+        // review 2026-11-28 (Fable #12): the server's session ends too (best effort: deleted here either way)
+        const session = await this.secret(SECRET.session);
+        if (session) await this.need().post("/v1/auth/signout", {}, anyBody, { session }).catch(() => {});
+        await this.host.secrets.delete(SECRET.session, "other");
+      }
+      await this.save({ ...record, signedIn: false });
+      this.changed();
+    });
+    await this.publish();
+  }
+
+  // ───────────────────────────── the purchase ─────────────────────────────
+
+  private need(): CloudClient {
+    if (!this.client) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
+    return this.client;
+  }
+
+  private async secret(name: string): Promise<string | null> {
+    const blob = await this.host.store.secrets.get(name);
+    if (!blob) return null;
+    return this.host.secrets.open(name, blob, "other");
+  }
+
+  /** The install's credential, registering it now if it has none (only ever from something the user did). */
+  private async install(record: CloudRecord): Promise<{ record: CloudRecord; auth: CloudAuth }> {
+    const secret = record.installId ? await this.secret(SECRET.install) : null;
+    if (record.installId && secret) return { record, auth: { install: { id: record.installId, secret } } };
+    const made = await this.need().post("/v1/installs", {}, installResponse, null);
+    // the secret before the id that names it: a crash between leaves an id-less secret, replaced next time
+    await this.host.secrets.put(SECRET.install, made.installSecret, "other");
+    // a new install has no purchase or account the server knows of; the plans read are the server's, kept (plan 308)
+    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog };
+    await this.save(next);
+    return { record: next, auth: { install: { id: made.installId, secret: made.installSecret } } };
+  }
+
+  /**
+   * Get Pro (the handler checked the offer applies): a purchase made on Terno's server, kept before the browser opens
+   * (a restart after paying finds it), then its checkout opened. A pending one under a day old opens again (rev. 3).
+   */
+  /**
+   * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
+   * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
+   */
+  async checkout(asked?: "month" | "year", askedTier?: string, shown?: number, price?: Price): Promise<void> {
+    this.need();
+    const open = this.host.opener();
+    if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
+    let url: string;
+    try {
+      url = await this.openCheckout(asked, askedTier, shown);
+    } catch (error) {
+      if (!(error instanceof OfferChanged)) throw error;
+      // the owner (2026-11-29): the plans changed since they were shown; at the price shown it goes on, on the plans just
+      // read, with nothing said; at another price the window already shows it, and says so
+      url = await this.openCheckout(asked, askedTier, await this.offerStill(error.tier, error.interval, price)).catch(settled);
+    }
+    await this.publish();
+    try {
+      await open(url);
+    } catch {
+      throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
+    }
+  }
+
+  /** one try at a checkout, on the plans' revision the window showed (or the last read); the checkout's URL */
+  private openCheckout(asked: "month" | "year" | undefined, askedTier: string | undefined, shown: number | undefined): Promise<string> {
+    return this.serial(async () => {
+      let record = await this.load();
+      const latest = record.claims.at(-1);
+      const pending = latest?.state === "pending" ? latest : undefined;
+      const interval = asked ?? pending?.interval ?? "month";
+      // plan 308: the plan chosen; none said (Open checkout again, an app from before plan 308): the pending one's, else Pro
+      const tier = askedTier ?? (asked === undefined ? pending?.tier : undefined) ?? PRO_TIER_ID;
+      if (pending && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(pending.id)))) return pending.checkoutUrl;
+      try {
+        // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
+        // confirmed, never bought again, and a new one is added beside the rest, never in place of one
+        if (record.claims.length) {
+          record = await this.reconcile(record);
+          if (record.claims.some((c) => c.state === "paid")) throw new RpcError("BAD_REQUEST", L("errors.cloud.alreadyPaid"), { state: await this.state() });
+        }
+        const installed = await this.install(record);
+        record = installed.record;
+        // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
+        // (Codex code review #1: the window's, where it says which it showed)
+        const revision = shown ?? record.catalog?.data.revision;
+        const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}) }, checkoutResponse, installed.auth);
+        if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
+        // plan 307 (Codex #8): a server that doesn't say it sold what was asked (one from before plan 307 sells monthly
+        // whatever it's asked) isn't opened as yearly
+        if ((made.interval ?? "month") !== interval) throw new RpcError("UNAVAILABLE", L("errors.pro.yearlyUnavailable"));
+        // plan 308: nor as another plan than the one chosen (a server from before plan 308 sells Pro whatever it's asked)
+        if ((made.tier ?? PRO_TIER_ID) !== tier) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
+        await this.host.secrets.put(claimSecret(made.claimId), made.claimSecret, "other");
+        // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
+        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier }];
+        // review 2026-11-28 (Astra #1): over the cap, the oldest unpaid checkouts go first; a paid one never does
+        const over = Math.max(0, claims.length - CLAIMS_MAX);
+        const dropped = claims.filter((c) => c.state === "pending" && c.id !== made.claimId).slice(0, over);
+        await this.save({ ...record, claims: claims.filter((c) => !dropped.includes(c)), stale: true });
+        for (const c of dropped) await this.host.secrets.delete(claimSecret(c.id), "other");
+        return made.checkoutUrl;
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);
+        throw cloudRpcError(error);
+      }
+    });
+  }
+
+  /**
+   * The owner (2026-11-29): the plans changed since the window showed them. They're read again (the window updates in
+   * place); if the plan is still sold at the price the window showed, the new revision to go on with, said nothing of;
+   * otherwise the one fact that stops it: the new price, or that it's no longer sold. Never charged at a price unseen.
+   */
+  private async offerStill(tier: string, interval: "month" | "year", price: Price | undefined): Promise<number> {
+    // a window that didn't say what it showed showed the plans as last read
+    const before = (await this.load()).catalog?.data.tiers.find((t) => t.id === tier);
+    const was = before && (interval === "year" ? before.year : before.month);
+    const shownCents = price ? Math.round(price.amount * 100) : was?.cents;
+    const shownCurrency = price?.currency ?? was?.currency;
+    if (!(await this.readCatalog(true))) throw new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"));
+    const record = await this.load();
+    const data = record.catalog?.data;
+    const sold = data?.tiers.find((t) => t.id === tier);
+    const name = (sold ? offerTier(sold, catalogLang()).name : this.tierName(record, tier)) ?? "Pro";
+    const now = sold && (interval === "year" ? sold.year : sold.month);
+    if (!data || !now) throw new RpcError("BAD_REQUEST", L("errors.cloud.planGone", { name }));
+    if (shownCents !== now.cents || shownCurrency !== now.currency) {
+      const amount = new Intl.NumberFormat(getLocale(), { style: "currency", currency: now.currency, maximumFractionDigits: now.cents % 100 ? 2 : 0 }).format(now.cents / 100);
+      throw new RpcError("BAD_REQUEST", L(interval === "year" ? "errors.cloud.priceNowYear" : "errors.cloud.priceNowMonth", { name, price: amount }));
+    }
+    return data.revision;
+  }
+
+  // ───────────────────────────── plan 308: the plans ─────────────────────────────
+
+  /**
+   * Terno's plans, read when a Pro screen opens (setup's Pro step, My Account): at most hourly, in the user's language,
+   * every caller at once sharing one read. Never at launch, never without a configured server; a read that fails keeps
+   * what was read before (or the built-in Pro). The windows hear the change.
+   */
+  async catalog(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    await this.readCatalog(false);
+    return this.state();
+  }
+
+  /** true once the plans are as the server has them now (read, or read recently enough); false when a read failed */
+  private readCatalog(force: boolean): Promise<boolean> {
+    if (!this.client) return Promise.resolve(false);
+    // a read the user's refusal asked for never shares one that may decide nothing is due
+    if (force && this.catalogFetch) return this.catalogFetch.then(() => this.readCatalog(true));
+    this.catalogFetch ??= (async () => {
+      const lang = catalogLang();
+      const now = this.host.now();
+      const kept = (await this.load()).catalog;
+      if (!force && kept && kept.lang === lang && now - kept.at < CATALOG_EVERY_MS) return true;
+      if (!force && now - this.catalogFailedAt < CATALOG_RETRY_MS) return false;
+      let data: PlansResponse;
+      try {
+        data = await this.need().get(`/v1/plans?lang=${lang}`, plansResponse);
+      } catch (error) {
+        this.catalogFailedAt = now;
+        this.host.log("warn", "Terno's plans weren't read", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
+        // Codex code review #10: the server says it has no plans (one from before plan 308, a rollback): what it sells is
+        // the built-in Pro, not plans kept from a newer one. Unreachable: the last read stands
+        if (kept && error instanceof CloudRequestError && error.code === "not_found") {
+          await this.serial(async () => {
+            const record = await this.load();
+            await this.save({ ...record, catalog: null });
+          });
+          await this.publish();
+        }
+        return false;
+      }
+      await this.serial(async () => {
+        const record = await this.load();
+        await this.save({ ...record, catalog: { lang, at: now, data } });
+      });
+      if (!kept || kept.lang !== lang || JSON.stringify(kept.data) !== JSON.stringify(data)) await this.publish();
+      return true;
+    })().finally(() => {
+      this.catalogFetch = null;
+    });
+    return this.catalogFetch;
+  }
+
+  /**
+   * Plan 308: Upgrade. The account's subscription moved to a higher tier through Creem's change API on Terno's server
+   * (the difference charged now, as My Account says before the click), on the plans the user was shown; the new
+   * entitlement, which names the tier, is verified and kept, and the AI pause (the old tier's limit) lifts.
+   */
+  async change(tier: string, shown: number, interval: "month" | "year", price?: Price): Promise<PlanState> {
+    this.need();
+    try {
+      await this.changeAt(tier, shown, interval);
+    } catch (error) {
+      if (!(error instanceof OfferChanged)) throw error;
+      // the owner (2026-11-29): at the price shown it goes on, on the plans just read; else the new price, said
+      await this.changeAt(tier, await this.offerStill(tier, interval, price), interval).catch(settled);
+    }
+    return this.publish();
+  }
+
+  private changeAt(tier: string, shown: number, interval: "month" | "year"): Promise<void> {
+    return this.serial(async () => {
+      const record = await this.verify();
+      if (!this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
+      const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+      if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
+      try {
+        // Codex code review #1: on the plans and the price the window showed, never ones read since
+        const { token } = await this.need().post("/v1/subscription/change", { tier, revision: shown, interval }, changeResponse, { session });
+        const check = await verifyEntitlement(token, this.keys, this.host.now());
+        // what doesn't verify isn't kept: the change is the server's, and the next refresh reads it
+        if (!check.ok || check.payload.accountId !== record.accountId) throw new RpcError("UNAVAILABLE", L("errors.cloud.refused"));
+        await this.save({ ...record, entitlement: token, refreshedAt: this.host.now(), stale: false });
+        this.paused = null;
+        this.changed();
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "unauthorized") await this.signedOut(record);
+        if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);
+        throw cloudRpcError(error);
+      }
+    });
+  }
+
+  /** Plan 308: the relay's hint, kept (at most hourly) and shown as the upgrade prompt where a higher tier is sold. */
+  noteHint(until: number | null = null): void {
+    if (!this.client || !this.isPro()) return;
+    const now = this.host.now();
+    // a new renewal date (a new month) is kept at once; the same hint again, at most hourly
+    if (now - this.hintKeptAt < HINT_SAVE_EVERY_MS && (until === null || until === this.record?.hintUntil)) return;
+    this.hintKeptAt = now;
+    // the account it was heard for (Codex code review #12): kept only while that one is still signed in
+    const account = this.record?.accountId ?? null;
+    void this.serial(async () => {
+      const record = await this.load();
+      if (record.accountId !== account) return;
+      await this.save({ ...record, hintAt: now, ...(until !== null ? { hintUntil: until } : {}) });
+    })
+      // the prompt names the plan up: the plans read if they're due
+      .then(() => this.readCatalog(false))
+      .then(() => this.publish())
+      .catch((error: unknown) => this.host.log("warn", "Pro's upgrade hint wasn't kept", error instanceof Error ? error.name : error));
+  }
+
+  /**
+   * Plan 308: the upgrade prompt's ×: it stays away until next month (Codex code review #12: the period's end where it's
+   * monthly and sooner, else 30 days), when a new month's use may bring it back.
+   */
+  async dismissHint(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    await this.serial(async () => {
+      const record = await this.verify();
+      const now = this.host.now();
+      const end = record.hintUntil > now ? record.hintUntil : this.verified?.interval === "month" && this.verified.periodEnd > now ? this.verified.periodEnd : Infinity;
+      await this.save({ ...record, hintQuietUntil: Math.min(now + HINT_QUIET_MS, end) });
+    });
+    return this.publish();
+  }
+
+  /** How the purchases stand on Terno's server (paid yet?); nothing is asked when there's none. */
+  async claimStatus(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    await this.serial(async () => {
+      const record = await this.load();
+      if (!record.claims.length) return;
+      try {
+        await this.reconcile(record);
+      } catch (error) {
+        throw cloudRpcError(error);
+      }
+    });
+    return this.publish();
+  }
+
+  /**
+   * The server's word on each purchase, kept (in the purchase's turn). One goes only when the server says it's redeemed
+   * or gone (void, or past its 30 days from the payment, which only the server knows), or when an unpaid checkout has
+   * been abandoned for `CLAIM_KEPT_MS`; one whose proof is gone can't be asked about or redeemed. Review 2026-11-28
+   * (Astra #1, Fable #9): never on this device's clock alone for one that's paid. A failure changes nothing.
+   */
+  private async reconcile(record: CloudRecord): Promise<CloudRecord> {
+    this.claimAskedAt = this.host.now();
+    const install = record.installId ? await this.secret(SECRET.install) : null;
+    if (!install || !record.installId) return record;
+    const auth: CloudAuth = { install: { id: record.installId, secret: install } };
+    const kept: Claim[] = [], gone: Claim[] = [];
+    for (const claim of record.claims) {
+      const proof = await this.secret(claimSecret(claim.id));
+      if (!proof) {
+        gone.push(claim);
+        continue;
+      }
+      const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, auth);
+      if (status.state === "paid" || (status.state === "pending" && this.host.now() - claim.createdAt <= CLAIM_KEPT_MS)) kept.push({ ...claim, state: status.state });
+      else gone.push(claim);
+    }
+    const next = { ...record, claims: kept };
+    await this.save(next);
+    for (const c of gone) await this.host.secrets.delete(claimSecret(c.id), "other");
+    return next;
+  }
+
+  /** A code to the owner's address: Pro is confirmed, or restored, by the person this install belongs to. */
+  async sendCode(): Promise<{ email: string }> {
+    this.need();
+    return this.serial(async () => {
+      // plan 304 (Codex critique #8): the owner read in the send's own turn, and the code bound to them
+      const owner = await this.host.store.owner.get();
+      if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
+      try {
+        const { auth } = await this.install(await this.load());
+        const sent = await this.need().post("/v1/auth/code", { email: owner.email }, codeSentResponse, auth);
+        // plan 304 (Codex review #2): the code before this one is retired by the server, so is its watch
+        this.endChallenge();
+        // where the code will land and who it comes from, for its watch (none when it wasn't mailed). Review #1: when it
+        // was sent by the server's own clock (its expiry less the code's life), not this device's
+        if (sent.from && owner.accountId !== null) {
+          this.challenge = { id: ++this.challengeSeq, accountId: owner.accountId, email: owner.email, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
+        }
+        return { email: owner.email };
+      } catch (error) {
+        throw cloudRpcError(error);
+      }
+    });
+  }
+
+  /** Plan 304: the code waiting to be confirmed, while it's good: the owner's mailbox and the sender it comes from. */
+  codeChallenge(): { id: number; accountId: number; fromEmail: string; sentAt: number; until: number } | null {
+    const c = this.challenge;
+    return c && c.until > this.host.now() ? c : null;
+  }
+
+  private endChallenge(): void {
+    if (!this.challenge) return;
+    this.challenge = null;
+    this.host.codeEnded?.();
+  }
+
+  /**
+   * The code: signed in as the owner, a paid purchase moved to their Terno account (single use, idempotent on the
+   * server), then the account's entitlement fetched and verified. Pro starts here.
+   */
+  async verifyCode(code: string): Promise<PlanState> {
+    const client = this.need();
+    let unpaid = false;
+    let email = "";
+    await this.serial(async () => {
+      try {
+        // the owner read here, in the purchase's turn: an owner change waits for it (review #10, `exclusive`)
+        const owner = await this.host.store.owner.get();
+        if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
+        email = owner.email;
+        let record = await this.load();
+        const install = record.installId ? await this.secret(SECRET.install) : null;
+        if (!record.installId || !install) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
+        const installAuth: CloudAuth = { install: { id: record.installId, secret: install } };
+        const signed = await client.post("/v1/auth/code/verify", { email: owner.email, code }, sessionResponse, installAuth);
+        // plan 304 (Codex review #4): the server took the code: nothing watches for it any more, whatever follows
+        this.endChallenge();
+        if (normal(signed.email) !== normal(owner.email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
+        await this.host.secrets.put(SECRET.session, signed.session, "other");
+        this.sessionEnded();
+        const sameAccount = record.accountId === signed.accountId;
+        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }) };
+        await this.save(record);
+        // still the owner who signed in, right before a purchase moves to their account
+        const now = await this.host.store.owner.get();
+        let entitled = false;
+        if (now && normal(now.email) === normal(signed.email)) ({ record, unpaid, entitled } = await this.redeemClaims(record, signed.session, true));
+        if (!entitled) await this.fetchEntitlement(record, signed.session);
+      } catch (error) {
+        throw cloudRpcError(error);
+      }
+    });
+    const state = await this.publish();
+    // signed in, but nothing to show for it yet: say which (the purchase still being paid, or no Pro on that account)
+    // (an owner change since: the plan as it is, which asks the new owner to confirm)
+    if (state.plan.tier === "free" && !state.purchase?.signInAgain) throw unpaid ? new RpcError("BAD_REQUEST", L("errors.cloud.notPaid"), { state }) : new RpcError("NOT_FOUND", L("errors.cloud.noPro", { email }), { state });
+    return state;
+  }
+
+  /**
+   * Moves a purchase to the signed-in account: the first paid one, else (`pending` too) any still being paid, which the
+   * server may have seen paid meanwhile. Review 2026-11-28: the redemption's own entitlement is verified and kept with
+   * the claim's removal (Astra #7: a lost connection after it no longer leaves a paid customer Free); a refusal for one
+   * purchase skips it rather than failing the sign-in, and one the server no longer has goes (Fable #4). A network
+   * failure keeps every purchase for the next try.
+   */
+  private async redeemClaims(record: CloudRecord, session: string, pending: boolean): Promise<{ record: CloudRecord; unpaid: boolean; entitled: boolean }> {
+    const client = this.need();
+    const order = [...record.claims.filter((c) => c.state === "paid"), ...(pending ? record.claims.filter((c) => c.state === "pending") : [])];
+    let unpaid = false;
+    for (const claim of order) {
+      const proof = await this.secret(claimSecret(claim.id));
+      if (!proof) continue;
+      let token: string | null;
+      try {
+        token = (await client.post("/v1/claims/redeem", { claimId: claim.id, claimSecret: proof }, entitlementResponse, { session })).token;
+      } catch (error) {
+        if (!(error instanceof CloudRequestError)) throw error;
+        // still being paid: it stays, and the next code or wake-up redeems it
+        if (error.code === "claim_not_paid") {
+          unpaid = true;
+          continue;
+        }
+        // the server no longer has it to give (void, expired, someone else's): it goes; the account may be Pro anyway
+        if (error.code === "not_found" || error.code === "claim_used") {
+          record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
+          await this.save(record);
+          await this.host.secrets.delete(claimSecret(claim.id), "other");
+          continue;
+        }
+        // not Pro just now (a renewal, a refund being sorted out): kept, and asked about again later
+        if (error.code === "not_pro") continue;
+        throw error;
+      }
+      const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
+      const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
+      record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id), ...(entitlement ? { entitlement, refreshedAt: this.host.now(), stale: false } : {}) };
+      await this.save(record);
+      await this.host.secrets.delete(claimSecret(claim.id), "other");
+      return { record, unpaid: false, entitled: entitlement !== null };
+    }
+    return { record, unpaid, entitled: false };
+  }
+
+  private async fetchEntitlement(record: CloudRecord, session: string): Promise<void> {
+    let token: string | null;
+    try {
+      token = (await this.need().post("/v1/entitlement", {}, entitlementResponse, { session })).token;
+    } catch (error) {
+      // 404: the account has no Pro to give
+      if (!(error instanceof CloudRequestError && error.code === "not_found")) throw error;
+      token = null;
+    }
+    // what doesn't verify isn't kept: Pro comes only from a token this build trusts
+    const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
+    const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
+    await this.save({ ...record, entitlement, refreshedAt: this.host.now(), stale: false });
+  }
+
+  /** The linked account's Pro, asked for again (and a pending purchase's state). */
+  async refresh(): Promise<PlanState> {
+    if (!this.client) return this.state();
+    if ((await this.load()).claims.length) await this.claimStatus();
+    await this.refreshEntitlement();
+    return this.publish();
+  }
+
+  private refreshEntitlement(): Promise<void> {
+    return this.serial(async () => {
+      const record = await this.verify();
+      if (!this.refreshable(record)) return;
+      const session = await this.secret(SECRET.session);
+      if (!session) return this.signedOut(record);
+      try {
+        await this.fetchEntitlement(record, session);
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "unauthorized") return this.signedOut(record);
+        throw cloudRpcError(error);
+      }
+    });
+  }
+
+  /** the server no longer takes the session (expired, revoked): Pro holds on its token; signing in again renews it */
+  private async signedOut(record: CloudRecord): Promise<void> {
+    this.sessionEnded();
+    await this.host.secrets.delete(SECRET.session, "other");
+    await this.save({ ...record, signedIn: false });
+    this.changed();
+  }
+
+  /** Manage subscription: Creem's page for the account, in the browser; Pro is asked for again at the next wake-up. */
+  async portal(): Promise<void> {
+    const open = this.host.opener();
+    if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
+    const url = await this.serial(async () => {
+      const record = await this.load();
+      const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+      if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
+      try {
+        const { url } = await this.need().post("/v1/portal", {}, portalResponse, { session });
+        if (!checkoutUrlAllowed(url)) throw new RpcError("UNAVAILABLE", L("errors.cloud.portalFailed"));
+        await this.save({ ...record, stale: true });
+        return url;
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "unauthorized") await this.signedOut(record);
+        throw cloudRpcError(error);
+      }
+    });
+    try {
+      await open(url);
+    } catch {
+      throw new RpcError("UNAVAILABLE", L("errors.cloud.portalFailed"));
+    }
+  }
+
+  /** Rev. 7: Use Terno AI (or not). Only under Pro: there's nothing to say yes to otherwise. */
+  async consentAi(consent: boolean): Promise<PlanState> {
+    this.need();
+    await this.serial(async () => {
+      const record = await this.verify();
+      if (consent && !this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
+      await this.save({ ...record, aiConsent: consent });
+    });
+    return this.publish();
+  }
+
+  // ───────────────────────────── ProAccess ─────────────────────────────
+
+  isPro(): boolean {
+    return !!this.record && this.pro(this.record) !== null;
+  }
+
+  managedConsent(): boolean {
+    return this.isPro() && !!this.record?.aiConsent;
+  }
+
+  relayOrigin(): string | null {
+    return this.client ? this.origin : null;
+  }
+
+  async aiCredential(signal?: AbortSignal, rejected?: string): Promise<AiCredential> {
+    const record = await this.verify();
+    if (!this.pro(record)) throw new ProAccessError("notPro");
+    if (!record.aiConsent) throw new ProAccessError("noConsent");
+    if (!record.signedIn) throw new ProAccessError("signedOut");
+    const now = this.host.now();
+    // the relay refused that one: never handed back
+    if (rejected && this.credential?.token === rejected) this.dropCredential();
+    if (this.credential && this.credential.expiresAt - CREDENTIAL_MARGIN_MS > now) return this.credential;
+    // one fetch for every caller at once, bound to the session it was asked under (review #9); no caller's signal
+    // cancels it for the others (review 2026-11-28, Fable #5): each caller stops waiting on its own
+    if (this.credentialFetch) return untilAborted(this.credentialFetch, signal);
+    const generation = this.session;
+    const current = () => generation === this.session;
+    const fetching = (async () => {
+      const session = await this.secret(SECRET.session);
+      if (!session) throw new ProAccessError("signedOut");
+      try {
+        const credential = await this.need().post("/v1/ai/credential", {}, aiCredentialResponse, { session });
+        // a sign-in or sign-out since: this answer was for a session that's gone, so it isn't kept
+        if (current()) this.credential = credential;
+        return credential;
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "unauthorized") {
+          // only the session it was asked under is signed out, never a newer one
+          if (current()) {
+            await this.serial(async () => {
+              if (current()) await this.signedOut(await this.load());
+            });
+            void this.publish();
+          }
+          throw new ProAccessError("signedOut");
+        }
+        if (error instanceof CloudRequestError && error.code === "not_pro") {
+          // the server says Pro ended before the token did: asked for again, so the app follows
+          void this.refresh().catch(() => {});
+          throw new ProAccessError("notPro");
+        }
+        throw new ProAccessError("unavailable", { cause: error });
+      }
+    })().finally(() => {
+      if (this.credentialFetch === fetching) this.credentialFetch = null;
+    });
+    this.credentialFetch = fetching;
+    return untilAborted(fetching, signal);
+  }
+
+  pausedUntil(): number | null {
+    return this.paused !== null && this.paused > this.host.now() ? this.paused : null;
+  }
+
+  notePaused(until: number): void {
+    this.paused = until;
+    this.changed();
+    // plan 308: the pause's note offers the plan up: the plans read if they're due
+    if (this.isPro()) void this.readCatalog(false).then(() => this.publish(), () => {});
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private dropCredential(): void {
+    this.credential = null;
+  }
+
+  /** the session was replaced or dropped: what was fetched or asked under the old one no longer applies */
+  private sessionEnded(): void {
+    this.session++;
+    this.credential = null;
+    this.credentialFetch = null;
+    // review 2026-11-28 (Astra #8): the AI pause was the old account's budget, not the new one's
+    this.paused = null;
+  }
+
+  sessionGeneration(): number {
+    return this.session;
+  }
+
+  /**
+   * Review #10: work that must not interleave with the purchase's (an owner change): it waits for what's running, and
+   * nothing of the purchase's starts until it's done.
+   */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    return this.serial(work);
+  }
+}
+
+/** Plan 308: the server refused a checkout or a change because the plans changed since the window showed them. */
+class OfferChanged extends Error {
+  constructor(
+    readonly tier: string,
+    readonly interval: "month" | "year",
+  ) {
+    super("offer_changed");
+  }
+}
+
+/** a second try refused as stale too (the plans changed again at once): said as the server being busy, never a loop */
+function settled(error: unknown): never {
+  if (error instanceof OfferChanged) throw new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"));
+  throw error;
+}
+
+/** A shared promise, with this caller free to stop waiting when its own signal aborts (the promise goes on for others). */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(
+      (v) => {
+        signal.removeEventListener("abort", stop);
+        resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", stop);
+        reject(e);
+      },
+    );
+  });
+}

@@ -1274,3 +1274,9 @@ Plan 272's Show original landed on main while this plan was on its branch, with 
   - #3: `truncated` cancels the rest of an answer cut at its bound before its reader sees the end, and lets the source reader go. The Graph slot freed at the end is then really free (shared with sync's downloads).
   - #4: the source is copied four incoming chunks at a time, with the backend's turn given between them. Up to 75 MB never holds the event loop in one slice, and a closed view stops the copy.
   - #5: a 200 without a body, or an empty one, is an unreadable answer: never "offline", never a zero-byte original.
+
+## The sign-in's port on both loopbacks (2026-11-28)
+
+The owner asked that every local server Terno starts makes sure its port is free. The sign-in listener took a free port on 127.0.0.1 only, but Microsoft's redirect names `localhost`, which macOS (and browsers) try on ::1 first. Another program on ::1 at that port would have received the redirect, and with it the authorization code (PKCE keeps it useless to them, but the sign-in would hang). `listenLoopback` now holds the same port on 127.0.0.1 and ::1, tries another when ::1 is taken there (ten tries), and uses 127.0.0.1 alone where the machine has no IPv6. Google's `127.0.0.1` redirect is unchanged. Tests in `oauth-loopback.test.ts`: the redirect is answered on ::1 (fails on the old listener with ECONNREFUSED), and a port held on ::1 is passed over.
+
+Codex's review of it (with plan 298's dev port, 2026-11-28): **taken** `close()` waits for a bind still under way, so a sign-in cancelled while binding returns with no port held (`oauth-loopback.test.ts`; the old window lasted only microtasks, so that test guards the behaviour rather than failing on the old code); the ::1 tests skip on a machine without IPv6. Plan 298's points are recorded there.

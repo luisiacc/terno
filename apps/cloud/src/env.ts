@@ -1,0 +1,33 @@
+import type { CloudConfig } from "./config";
+
+/** The Worker's bindings and `.dev.vars` (plan 298 §1). */
+export interface Env extends CloudConfig {
+  DB: D1Database;
+  ENVIRONMENT: string;
+  PUBLIC_ORIGIN: string;
+  CREEM_API_KEY: string;
+  CREEM_BASE_URL: string;
+  CREEM_PRODUCT_ID: string;
+  /** absent on staging until Creem's webhook is registered (plan 302) */
+  CREEM_WEBHOOK_SECRET?: string;
+  /** Ed25519, PKCS#8 base64url */
+  SIGNING_KEY: string;
+  SIGNING_KEY_ID: string;
+  CODE_HMAC_SECRET: string;
+  /** the developer's own upstream keys while this runs locally; a missing one makes that relay path unavailable */
+  ANTHROPIC_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  JEV_API_KEY?: string;
+  /** plan 302: Cloudflare Email Service on staging, its sender address, and the addresses that may get real mail */
+  EMAIL?: SendEmail;
+  MAIL_FROM?: string;
+  SIGN_IN_ALLOW?: string;
+  /** plan 302: which deploy is serving (shown on staging's home page) */
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
+  /** plan 303: the `terno` Sentry project's public DSN; absent or not a DSN, nothing is reported */
+  SENTRY_DSN?: string;
+  /** plan 301: the admin page's secret for this run (32+ characters); absent, the admin doesn't exist */
+  ADMIN_TOKEN?: string;
+  /** plan 302: whose database a local admin shows (`pnpm admin:staging`), marked on every page */
+  ADMIN_TARGET?: string;
+}

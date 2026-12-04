@@ -1,0 +1,119 @@
+import { plansResponse, type PlansResponse } from "@terno/cloud-protocol";
+import type { MailStore } from "@terno/store";
+
+/**
+ * Plan 298 revision 5: what this install keeps of Terno's server, in the backend's own storage (the store's key-value
+ * table, which no RPC, export or settings read hands out). Ids and states only: the install's secret, the purchase's
+ * secret and the session are in the secret store.
+ */
+export interface CloudRecord {
+  /** the server these belong to: another server's ids mean nothing there (a developer pointing a build elsewhere) */
+  origin: string;
+  /** registered on the first thing the user did that needed it (Get Pro, a code) */
+  installId: string | null;
+  /**
+   * The purchases made on this install and not yet moved to a Terno account, oldest first (review #4: a checkout isn't
+   * known to expire, so an older one may still be paid). Each one's proof is in the secret store (`claimSecret(id)`);
+   * one goes only when the server says it's redeemed or void, or it's past `CLAIM_KEPT_MS`.
+   */
+  claims: Claim[];
+  /** the Terno account signed in on this install, and its address (the owner's, when it was linked) */
+  accountId: string | null;
+  email: string | null;
+  /** a session is stored for it (dropped when the server refuses it or the owner changes) */
+  signedIn: boolean;
+  /** the signed entitlement, verified on every use (plan 85 revision 6) */
+  entitlement: string | null;
+  /** when the entitlement was last asked for, and whether it should be asked again at the next wake-up (a checkout or the portal) */
+  refreshedAt: number;
+  stale: boolean;
+  /** rev. 7: the user's yes to Terno AI */
+  aiConsent: boolean;
+  /** plan 308: Terno's plans as last read, in the language asked, and when (none: the built-in Pro) */
+  catalog: { lang: string; at: number; data: PlansResponse } | null;
+  /**
+   * plan 308: when the relay last suggested a bigger plan, and until when a dismissal keeps the suggestion away (the
+   * period's end, at most 30 days). Both the signed-in account's: another account starts with neither.
+   */
+  hintAt: number;
+  hintQuietUntil: number;
+  /** when the month's AI allowance renews, as the relay last said with its hint (0: not said) */
+  hintUntil: number;
+}
+
+export interface Claim {
+  id: string;
+  state: "pending" | "paid";
+  checkoutUrl: string;
+  createdAt: number;
+  /** plan 307: what its checkout sells (one kept before plan 307 sold monthly) */
+  interval: "month" | "year";
+  /** plan 308: the plan it buys (one kept before plan 308 bought Pro) */
+  tier: string;
+}
+
+/** at most this many purchases are kept (the oldest goes first); and none past 30 days, when the server lets them go too */
+export const CLAIMS_MAX = 5;
+export const CLAIM_KEPT_MS = 30 * 24 * 60 * 60_000;
+
+export const RECORD_KEY = "cloud";
+
+/** The secret store's names for the credentials (plan 293 records every access to them). */
+export const SECRET = { install: "cloud:install", session: "cloud:session" } as const;
+/** a purchase's proof, by its id */
+export const claimSecret = (id: string) => `cloud:claim:${id}`;
+
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const CLAIM_STATES = new Set(["pending", "paid"]);
+const TIER_ID = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** plan 308: the plans as kept, only when they still read as the protocol says (else read again when next asked) */
+function readCatalog(raw: unknown): CloudRecord["catalog"] {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  const data = plansResponse.safeParse(c.data);
+  const lang = str(c.lang);
+  return data.success && lang ? { lang, at: num(c.at), data: data.data } : null;
+}
+
+function readClaim(raw: unknown): Claim | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
+  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro" } : null;
+}
+
+/** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */
+export function readRecord(raw: unknown, origin: string): CloudRecord {
+  if (!raw || typeof raw !== "object") return emptyRecord(origin);
+  const r = raw as Record<string, unknown>;
+  if (r.origin !== origin) return emptyRecord(origin);
+  const claims = Array.isArray(r.claims) ? r.claims.flatMap((c) => readClaim(c) ?? []).slice(-CLAIMS_MAX) : [];
+  return {
+    origin,
+    installId: str(r.installId),
+    claims,
+    accountId: str(r.accountId),
+    email: str(r.email),
+    signedIn: r.signedIn === true,
+    entitlement: str(r.entitlement),
+    refreshedAt: num(r.refreshedAt),
+    stale: r.stale === true,
+    aiConsent: r.aiConsent === true,
+    catalog: readCatalog(r.catalog),
+    hintAt: num(r.hintAt),
+    hintQuietUntil: num(r.hintQuietUntil),
+    hintUntil: num(r.hintUntil),
+  };
+}
+
+export async function loadRecord(store: Pick<MailStore, "settings">, origin: string): Promise<CloudRecord> {
+  return readRecord(await store.settings.get<unknown>(RECORD_KEY, null), origin);
+}
+
+export function saveRecord(store: Pick<MailStore, "settings">, record: CloudRecord): Promise<void> {
+  return store.settings.set(RECORD_KEY, record);
+}

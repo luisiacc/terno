@@ -488,6 +488,11 @@ export interface MailStore {
     pendingMessageIds(accountId: number): Promise<Set<number>>;
     /** plan 41: newly inserted messages as they are now (missing ids left out), for the notification rule; bounded by the caller */
     arrivals(messageIds: readonly number[]): Promise<import("@terno/core").ArrivalRow[]>;
+    /**
+     * Plan 304: the newest message in the account from exactly `fromEmail` (any case), dated at or after `since`, that
+     * carries a code (plan 261's, stored when its text was known), Spam included, Trash, sent mail and drafts not.
+     */
+    latestCode(p: { accountId: number; fromEmail: string; since: number }): Promise<{ messageId: number; code: string; date: number } | null>;
   };
 
   ops: {

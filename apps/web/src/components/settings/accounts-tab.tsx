@@ -26,7 +26,6 @@ import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { DaysField } from "./days-field";
 import { AccountWriting } from "./ai-drafting";
-import { OwnerCard } from "./owner-card";
 import { AccountRemoveDialog } from "../account-remove-dialog";
 import { ColorPicker, CommitInput, findAttrs, SettingsGroup, SettingsRow, type SettingsUpdate } from "./parts";
 import CaptureRecovery from "./capture-recovery";
@@ -369,7 +368,6 @@ function AccountItem({ account, generalWindow, isOwner }: { account: Account; ge
 export function AccountsTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const accounts = useApp((s) => s.accounts);
   const owner = useApp((s) => s.owner);
-  const demo = useApp((s) => s.demo);
   const [reopen] = useState(reopenedRows);
   return (
     <div data-testid="accounts-tab">
@@ -397,7 +395,6 @@ export function AccountsTab({ settings, update }: { settings: AppSettings; updat
           {(a) => <Switch {...a} data-testid="account-counts" checked={settings.accountCounts} onCheckedChange={(on) => void update({ accountCounts: on })} />}
         </SettingsRow>
       </SettingsGroup>
-      <OwnerCard owner={owner} demo={demo} accounts={accounts} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Rich } from "../parts/rich";
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
@@ -5,7 +6,7 @@ import { Check, ChevronRight, ExternalLink, Github, ShieldCheck } from "../parts
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
-import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProWideShot, proPrivacyLink } from "../parts/pro";
+import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProReplyShot, ProWideShot, proPrivacyLink } from "../parts/pro";
 import { DESIGN_SHOTS, Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR, WM_BENEFITS, WM_SHOT, WhatMattersNews } from "../parts/what-matters";
 import { Waitlist } from "../parts/waitlist";
@@ -76,8 +77,25 @@ function Section({ name, copy, wide = "" }: { name: ShotName; copy: SiteCopy; wi
   );
 }
 
-/** A wide Pro feature (the drafted reply, People): its picture large in a window, its words and points under it. */
-function Wide({ f, copy }: { f: typeof PRO_LEAD | typeof PRO_PEOPLE; copy: SiteCopy }) {
+/** The drafted reply: its words and points beside its picture, the reading pane (the owner, 2026-11-30). */
+function Reply({ copy }: { copy: SiteCopy }) {
+  const words = copy.pro[PRO_LEAD.id];
+  return (
+    <div className="mx-auto mt-24 grid max-w-5xl items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div>
+        <h3 className={`${h3} sm:text-[1.75rem]`}>{words.title}</h3>
+        <p className={`mt-4 ${lead}`}>{words.body}</p>
+        <Points points={words.points} className="mt-6" />
+      </div>
+      <div className="lumen-window overflow-hidden rounded-xl">
+        <ProReplyShot copy={copy} sizes="(min-width: 1024px) 560px, 92vw" />
+      </div>
+    </div>
+  );
+}
+
+/** People: its picture large in a window, its words and points under it. */
+function Wide({ f, copy }: { f: typeof PRO_PEOPLE; copy: SiteCopy }) {
   const words = copy.pro[f.id];
   return (
     <div className="mx-auto mt-24 max-w-5xl">
@@ -114,11 +132,10 @@ function Tiles({ pair, copy }: { pair: (typeof PRO_PAIRS)[number]; copy: SiteCop
 }
 
 /**
- * Terno Pro (plan 97), right after the privacy band so the promise comes first: the header with its "Coming soon"
- * chip and the planned price, “What matters” (plan 224), the drafted reply large, Ask and Follow-ups as tiles with
+ * Terno Pro (plan 97), right after the privacy band so the promise comes first: it opens on “What matters” (plan 224),
+ * whose title is the section's (the owner, 2026-12-01: no header of Pro's own), the drafted reply large, Ask and Follow-ups as tiles with
  * their pictures peeking up from the bottom, People large (plan 288), the digest and summaries as tiles, then what AI
- * sends and the own-key note. A quiet violet marks it as Pro; no
- * button, it isn't for sale yet.
+ * sends, the price and the own-key note. A quiet violet marks it as Pro.
  */
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
@@ -126,27 +143,19 @@ function Pro({ copy }: { copy: SiteCopy }) {
   return (
     <section id="pro" aria-labelledby="pro-title" className="py-24 sm:py-32">
       <div className={wrap}>
-        <div className="mx-auto max-w-3xl text-center">
-          <p className="flex items-center justify-center gap-3 text-[0.95rem] font-semibold">
-            <span className="lumen-pro-mark">{p.eyebrow}</span>
-            <span className="lumen-pro-chip rounded-full px-2.5 py-1 text-[0.78rem] leading-none font-medium">{p.status}</span>
-          </p>
-          <h2 id="pro-title" className={`mt-5 ${h2}`}>
-            {p.title}
-          </h2>
-          <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>{p.body}</p>
-          <p className="mt-5 text-sm text-(--l-muted)">{p.price}</p>
-        </div>
+        <WhatMatters copy={copy} titleId="pro-title" />
 
-        <WhatMatters copy={copy} />
-
-        <Wide f={PRO_LEAD} copy={copy} />
+        <Reply copy={copy} />
         <Tiles pair={PRO_PAIRS[0]} copy={copy} />
         <Wide f={PRO_PEOPLE} copy={copy} />
         <Tiles pair={PRO_PAIRS[1]} copy={copy} />
 
         <div className="mx-auto mt-16 max-w-2xl text-center">
           <p className="text-[1.05rem] leading-relaxed text-pretty">{p.privacy}</p>
+          <p className="mt-4 text-sm text-(--l-muted)">{p.price}</p>
+          <p className="mt-1 text-sm text-(--l-muted)" data-testid="pro-guarantee">
+            <Rich text={p.guarantee} />
+          </p>
           <p className="mt-4 text-sm leading-relaxed text-pretty text-(--l-muted)">
             {p.ownKey}{" "}
             <a href={privacyAi.href} className="lumen-link inline-flex items-center gap-0.5 whitespace-nowrap">
@@ -161,16 +170,17 @@ function Pro({ copy }: { copy: SiteCopy }) {
 }
 
 /**
- * “What matters” (plan 224), Pro's lead: centered like Pro's header, the feed large in its window, the four benefits as
+ * “What matters” (plan 224), Pro's lead and its title, the feed large in its window, the four benefits as
  * a row of tiles, then Done and the clear day. It runs on AI, so it lives in Pro, whose notes say how.
  */
-function WhatMatters({ copy }: { copy: SiteCopy }) {
+function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
   const w = copy.whatMatters;
   return (
-    <div id={WM_ANCHOR} className="mx-auto mt-16 max-w-5xl scroll-mt-6">
+    <div id={WM_ANCHOR} className="mx-auto max-w-5xl scroll-mt-6">
       <div className="mx-auto max-w-3xl text-center">
-        <p className="text-[0.95rem] font-semibold text-(--l-accent)">{w.eyebrow}</p>
-        <h3 className={`mt-3 ${h3} sm:text-[1.9rem]`}>{w.title}</h3>
+        <h2 id={titleId} className={h2}>
+          {w.title}
+        </h2>
         <p className={`mx-auto mt-4 max-w-2xl ${lead}`}>{w.body}</p>
       </div>
       <Window className="lumen-window site-wm-window mt-12 rounded-xl">
@@ -181,7 +191,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
       <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {WM_BENEFITS.map((id) => (
           <li key={id} className="lumen-tile lumen-pro-tile rounded-2xl p-6">
-            <h4 className="text-[1.1rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h4>
+            <h3 className="text-[1.1rem] leading-snug font-semibold tracking-[-0.015em] text-balance">{w.benefits[id].title}</h3>
             <p className="mt-2.5 text-[0.95rem] leading-relaxed text-pretty text-(--l-muted)">{w.benefits[id].body}</p>
           </li>
         ))}

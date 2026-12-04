@@ -1,6 +1,6 @@
 import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
-import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
+import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
@@ -130,7 +130,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
   /** plan 323: how many threads a folded To sort row stands for (one Map read) */
   const group = useReviewGroups((s) => (review !== null ? (s.groups.get(thread.id)?.rows.length ?? 0) : 0));
   return (
-    <ThreadRowView
+    <LiveRowView
       thread={thread}
       top={top}
       height={height}
@@ -197,25 +197,62 @@ type ViewProps = Omit<ThreadRowProps, "showAccount" | "wide" | "review" | "remin
   code: string | null;
   reminder: ReminderInfo | undefined;
   remindersList: boolean;
+  /** plan 142: what's owed on the Inbox's top and in Follow-ups; none by default (the live row's leaves read it: `live`) */
+  owed?: RowOwed;
+  /** plan 280: who owes a promise of theirs the row speaks for (`useDebtor`) */
+  debtor?: Debtor | null;
+  /** plan 162: in an action's preview, why the row is shown (the live row's leaves read it: `live`) */
+  reason?: string;
+  /**
+   * the list's row: the date and the preview read what's owed and a preview's reason themselves, so a change renders that
+   * leaf alone, never the row (plan 297's Codex review); a preview's are given (`owed`, `reason`)
+   */
+  live?: boolean;
   /** the list's rows press and release (selection); a preview's never do */
   interactive: boolean;
 };
 
-/**
- * A row's markup from explicit state, nothing read from the stores: the list
- * renders it through ThreadRow (its selectors), plan 98's first-run preview
- * with sample mail.
- */
+/** What a row says is owed: its line in place of the preview, and the date it's owed by in place of the mail's. */
+export interface RowOwed {
+  line: string | null;
+  dueAt: number | null;
+  /** a promise of theirs: the day alone, never a time */
+  dayOnly: boolean;
+  /** a promise of theirs with no day: no date at all */
+  noDay: boolean;
+  /** not yet late for certain: the line in the preview's ink */
+  quietLine: boolean;
+  /** the date's title ("Was due Monday") */
+  said: string | null;
+}
+
+export const NOTHING_OWED: RowOwed = { line: null, dueAt: null, dayOnly: false, noDay: false, quietLine: false, said: null };
+
+type Debtor = { name: string; email: string };
+
 /**
  * The row's second line. Plan 142: on the Inbox's top and in its own list, what's owed takes its place, in the attention
  * ink. One Map read: a row with nothing owed never re-renders for follow-ups.
  */
-function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean) {
+function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): RowOwed {
   const followupsList = useApp((s) => s.followups);
   const owed = useFollowups((s) => s.byThread.get(thread.id));
-  const shows = !!owed && (followupsList || (reminderTop && owed.some((r) => r.inboxState === "onTop")));
+  return owedOf(owed, { list: followupsList, onTop: reminderTop });
+}
+
+/** The rows that speak for a row: all of them in Follow-ups (`list`), on the Inbox's top (`onTop`) what put it there. */
+function speakingRows(owed: readonly FollowupRow[] | undefined, list: boolean, onTop = false): FollowupRow[] | undefined {
+  const shows = !!owed && (list || (onTop && owed.some((r) => r.inboxState === "onTop")));
   // plan 280 (the code review): on the top, the row that put it there speaks for it, never a quiet one beside it
-  const speaking = shows ? lineRows(owed, !followupsList) : undefined;
+  return shows ? lineRows(owed, !list) : undefined;
+}
+
+/**
+ * What a conversation's follow-ups make its row say (plan 297: the setup step's sample rows say it too). `offered`: the
+ * follow-ups are on, which the live row asks the app.
+ */
+export function owedOf(owed: readonly FollowupRow[] | undefined, { list, onTop, offered }: { list: boolean; onTop?: boolean; offered?: boolean }): RowOwed {
+  const speaking = speakingRows(owed, list, onTop);
   const lead = speaking ? mostUrgent(speaking) : undefined;
   // plan 280 (the QA panel): a promise of theirs says the day it was promised for, never the moment it's late, as a date
   // ("Nov 16": the second round read "Mon" beside "Nov 9" as last Monday), what it is on hover ("Was due Monday"); one
@@ -223,20 +260,25 @@ function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean) {
   // takes the owed ink only once it's late for certain (`owedLate`)
   const theirs = lead?.kind === "theirs";
   const day = theirs && lead.dueDay && lead.firm !== false ? localDay(lead.dueDay) : null;
-  return { line: speaking ? rowLine(speaking) : null, dueAt: theirs ? (day ? day.getTime() : null) : (lead?.dueAt ?? null), dayOnly: theirs, noDay: theirs && !day, quietLine: theirs && !owedLate(lead), said: theirs && day ? followupWhen(lead) : null };
+  return { line: speaking ? rowLine(speaking, Date.now(), offered) : null, dueAt: theirs ? (day ? day.getTime() : null) : (lead?.dueAt ?? null), dayOnly: theirs, noDay: theirs && !day, quietLine: theirs && !owedLate(lead), said: theirs && day ? followupWhen(lead) : null };
 }
 
 /**
  * Plan 280 (the QA panel): a row a promise of theirs speaks for shows who owes it, by name and picture: a conversation's
- * last sender is often you ("Margaret O'Neill · Maeve promised to send you…"). One string, so nothing else re-renders a row.
+ * last sender is often you ("Margaret O'Neill · Maeve promised to send you…").
  */
-function useDebtor(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): { name: string; email: string } | null {
+export function debtorOf(owed: readonly FollowupRow[] | undefined, { list, onTop }: { list: boolean; onTop?: boolean }): Debtor | null {
+  const speaking = speakingRows(owed, list, onTop);
+  const lead = speaking ? mostUrgent(speaking) : undefined;
+  return lead?.kind === "theirs" && lead.personEmail ? { email: lead.personEmail, name: lead.personName || lead.personEmail.split("@")[0]! } : null;
+}
+
+/** `debtorOf`, read as one string, so nothing else re-renders a row. */
+function useDebtor(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): Debtor | null {
   const followupsList = useApp((s) => s.followups);
   const key = useFollowups((s) => {
-    const owed = s.byThread.get(thread.id);
-    if (!owed || !(followupsList || (reminderTop && owed.some((r) => r.inboxState === "onTop")))) return null;
-    const lead = mostUrgent(lineRows(owed, !followupsList));
-    return lead?.kind === "theirs" && lead.personEmail ? `${lead.personEmail}\n${lead.personName || lead.personEmail.split("@")[0]}` : null;
+    const debtor = debtorOf(s.byThread.get(thread.id), { list: followupsList, onTop: reminderTop });
+    return debtor ? `${debtor.email}\n${debtor.name}` : null;
   });
   if (key === null) return null;
   const [email = "", name = ""] = key.split("\n");
@@ -310,9 +352,7 @@ function withReason(reason: string | undefined, quiet: string, ink: string, word
   );
 }
 
-function RowSnippet({ thread, reminderTop, ink, quiet, match, excerpt, lead, two, placed }: { thread: ThreadSummary; reminderTop?: boolean; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; lead: number; two: boolean; placed?: PlacedView }) {
-  const { line, quietLine } = useOwed(thread, reminderTop);
-  const reason = useReason(thread);
+function RowSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, lead, two, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; lead: number; two: boolean; placed?: PlacedView }) {
   if (placed) return <span data-testid="row-snippet" className={cn("type-row-snippet min-w-[min(8rem,25%)]", two ? "line-clamp-2 wrap-anywhere" : "truncate", quiet)}><PlacedLine placed={placed} /></span>;
   return (
     // plan 173: the marks share its line, so it keeps its first words (a search's match stands near them, LEAD); plan 187:
@@ -324,9 +364,7 @@ function RowSnippet({ thread, reminderTop, ink, quiet, match, excerpt, lead, two
 }
 
 /** A wide row's preview: right after the subject, a step smaller and in the preview's ink, and the first thing cut. */
-function WideSnippet({ thread, reminderTop, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; reminderTop?: boolean; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
-  const { line, quietLine } = useOwed(thread, reminderTop);
-  const reason = useReason(thread);
+function WideSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
   if (placed) return <span data-testid="row-snippet" className={cn("ml-1.5 min-w-[45%] flex-1 truncate text-xs", quiet)}><PlacedLine placed={placed} /></span>;
   return (
     <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
@@ -336,9 +374,7 @@ function WideSnippet({ thread, reminderTop, ink, quiet, match, excerpt, placed }
 }
 
 /** A one-line row's words right after the subject: the same line, where it reads the same; apart from the subject by ink and space, no dash (subjects have their own). */
-function RowTail({ thread, reminderTop, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; reminderTop?: boolean; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
-  const { line, quietLine } = useOwed(thread, reminderTop);
-  const reason = useReason(thread);
+function RowTail({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
   // a one-line row's why keeps room beside the subject (it's what this list is for)
   if (placed) return <span data-testid="row-snippet" className={cn("type-row-snippet min-w-[45%] flex-1 truncate", quiet)}><PlacedLine placed={placed} /></span>;
   return <span data-testid="row-snippet" data-followup={line ? true : undefined} className={cn("type-row-snippet min-w-0 flex-1 truncate", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>{line ?? withReason(reason, quiet, ink, matchLine(match, excerpt ?? thread.snippet, LEAD.wide))}</span>;
@@ -361,12 +397,32 @@ const NO_NAME_NARROW_MARKS = "@max-[6rem]/marks:border-transparent @max-[6rem]/m
 const NO_NAME_NARROW_LIST = "[&>span:first-child]:max-w-20 @max-[24rem]/rows:border-transparent @max-[24rem]/rows:[&>span:first-child]:hidden";
 
 /** On the Inbox's top and in its own list, the date a row shows is when it's owed. */
-function RowDate({ thread, reminderTop, fallback, className, title }: { thread: ThreadSummary; reminderTop?: boolean; fallback: string; className: string; title?: string }) {
-  const { dueAt, dayOnly, noDay, said } = useOwed(thread, reminderTop);
+function RowDate({ owed: { dueAt, dayOnly, noDay, said }, fallback, className, title }: { owed: RowOwed; fallback: string; className: string; title?: string }) {
   return <span data-testid="row-date" data-due-at={dueAt ?? undefined} title={said ?? title} className={className}>{dueAt !== null ? (dayOnly ? dayDate(dueAt) : reminderShort(dueAt)) : noDay ? "" : fallback}</span>;
 }
 
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group }: ViewProps) {
+/** The list's row: who owes what it says, read here, so a change renders the view and never ThreadRow. */
+function LiveRowView(props: ViewProps) {
+  return <ThreadRowView {...props} debtor={useDebtor(props.thread, props.reminderTop)} live />;
+}
+
+/** A live row's date and preview: what's owed (and a preview's reason) read by the leaf that shows it. */
+function LiveOwed({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode }) {
+  return draw(useOwed(thread, reminderTop), useReason(thread));
+}
+
+function LiveDate({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed) => React.ReactNode }) {
+  return draw(useOwed(thread, reminderTop));
+}
+
+/**
+ * A row's markup from explicit state, nothing read from the stores (`live` aside): the list renders it through ThreadRow (its selectors),
+ * plan 98's first-run preview and plan 297's setup step with sample mail.
+ */
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false }: ViewProps) {
+  // what's owed and a preview's reason: the live row's leaves read them, a preview's are given
+  const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed, reason));
+  const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed));
   const cats = thread.categoryIds.length ? categories.filter((c) => c.id !== inCategory && thread.categoryIds.includes(c.id)) : [];
   const classic = layout === "classic";
   const big = layout === "large-avatar";
@@ -390,7 +446,6 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // the open and checked rows keep the selection's. An unread line's search marks take its weight (never lighter than it;
   // every design's unread weight is at least its semibold), a read line's stay semibold, a step above it
   const tone = thread.unread ? "[&_mark]:[font-weight:inherit]" : !opened && !checked && "text-(--row-read-ink)";
-  const debtor = useDebtor(thread, reminderTop);
   const from = (
     <span data-testid="row-from" className={cn("min-w-0 truncate", thread.unread ? "type-row-from-strong" : "type-row-from", tone)}>
       <Marked text={debtor?.name ?? thread.fromName} needles={debtor ? undefined : match?.from} />
@@ -510,7 +565,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         {listDate(reminder.dueAt)}
       </span>
     ) : (
-      <RowDate thread={thread} reminderTop={reminderTop} title={remindersList && reminder?.kind === "noReply" ? t("remind.noReplySuffix") : undefined} className={cn("text-xs tabular", thread.unread ? "font-medium text-foreground" : "text-muted-foreground")} fallback={remindersList && reminder ? reminderShort(reminder.dueAt) : listDate(thread.lastDate)} />
+      dateLeaf((o) => <RowDate owed={o} title={remindersList && reminder?.kind === "noReply" ? t("remind.noReplySuffix") : undefined} className={cn("text-xs tabular", thread.unread ? "font-medium text-foreground" : "text-muted-foreground")} fallback={remindersList && reminder ? reminderShort(reminder.dueAt) : listDate(thread.lastDate)} />)
     );
   // a small tag at the row's own scale: its line box is no taller than the subject's, so no line moves for it
   const draft = hasDraft && <span data-testid="row-draft" className="shrink-0 text-xs leading-none font-medium text-draft-foreground">{t("list.draft")}</span>;
@@ -527,7 +582,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   );
   // plan 142: gated on the row's every state, as Draft's ink is (contrast.ts)
   const owedInk = "text-draft-foreground";
-  const snippet = <RowSnippet thread={thread} reminderTop={reminderTop} ink={owedInk} quiet={quiet} match={match} excerpt={excerpt} lead={LEAD.own} two={previewLines === 2} placed={placed} />;
+  const snippet = owedLeaf((o, r) => <RowSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={quiet} match={match} excerpt={excerpt} lead={LEAD.own} two={previewLines === 2} placed={placed} />);
   const chip = code && <CodeChip threadId={thread.id} code={code} />;
   const reviewed = review !== null ? categories.find((c) => c.id === review) : undefined;
   const folded = (group ?? 0) > 1 ? group! : 0;
@@ -572,6 +627,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
     <span
       className={cn("shrink-0", !line && !big && "self-start mt-0.5", picking && "group/pick relative")}
       data-testid={toggles ? "row-include-avatar" : undefined}
+      // plan 306: setup's picture moves it on its own (it sits centred on a row that grows)
+      data-row-avatar
       onMouseDown={toggles ? (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.closest<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); } : undefined}
       onClick={toggles ? (e) => { e.stopPropagation(); toggleRow(thread.id); } : undefined}
     >
@@ -744,7 +801,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
             {placeTag}
             {reminder && !reminderTop && bell}
             {/* (Review's answers and the subject share what's short, so neither goes whole) */}
-            {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : <WideSnippet thread={thread} reminderTop={reminderTop} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />}
+            {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
           {accountTag}
           <span data-testid="row-marks" className="flex shrink-0 items-center justify-end gap-1.5">
@@ -767,7 +824,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
           <span className="flex min-w-16 flex-1 items-center gap-2">
             <span data-testid="row-subject" className={cn(FLOWING_SUBJECT, subjectInk)}>{subjectWords}</span>
             {draft}
-            <RowTail thread={thread} reminderTop={reminderTop} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />
+            {owedLeaf((o, r) => <RowTail thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
           {answer}
           {accountTag}

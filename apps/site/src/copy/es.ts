@@ -8,7 +8,7 @@ export const es: SiteCopy = {
       "Terno es un cliente de correo rápido para Mac y Linux, pensado para el teclado. Todas tus cuentas en una bandeja. Búsqueda instantánea. Totalmente local, sin cuenta. Terno Pro añade IA que redacta tus respuestas y hace funcionar «Lo importante»: una vista con solo lo que te necesita.",
   },
   skip: "Ir al contenido",
-  nav: { features: "Funciones", pro: "Pro", privacy: "Privacidad", source: "Código", download: "Descargar", language: "English", languageHref: "/", languageMenu: "Idioma", sourceOnGithub: "Código fuente en GitHub", home: "Inicio de Terno" },
+  nav: { features: "Funciones", pro: "Pro", pricing: "Precios", privacy: "Privacidad", source: "Código", download: "Descargar", language: "English", languageHref: "/", languageMenu: "Idioma", sourceOnGithub: "Código fuente en GitHub", home: "Inicio de Terno" },
   hero: {
     title: "El último cliente de correo que probarás.",
     subtitle: "Bandeja unificada. Búsqueda instantánea. Archiva un correo y todos los parecidos se van con él. Totalmente local, sin registrarte. Activa la IA, y Terno lleva la cuenta de lo que te necesita: quién espera tu respuesta, qué prometiste y quién no te ha respondido.",
@@ -24,7 +24,7 @@ export const es: SiteCopy = {
     otherSub: "Únete a la lista",
   },
   whatMatters: {
-    eyebrow: "Lo importante",
+    name: "Lo importante",
     title: "Cientos de correos. Solo unos pocos te necesitan.",
     body: "«Lo importante» es una vista que lee tu correo a medida que llega y te muestra solo lo que te necesita: la factura que vence el viernes, el cliente que espera tu respuesta, la llamada que dijiste que harías. Una frase clara para cada cosa, con su fecha. Entrada sigue guardándolo todo.",
     benefits: {
@@ -81,7 +81,7 @@ export const es: SiteCopy = {
       points: [],
     },
     themes: {
-      title: "Seis diseños. Veintidós paletas.",
+      title: "Seis diseños. Veinticuatro paletas.",
       body: "Lumen cálido, Atelier editorial, macOS al estilo de Apple Mail, Luma redondeado, Grafito sobrio o Relieve táctil, con cualquier tema de color, de Solarized a Dracula. O trae el tuyo.",
       points: ["Claro y oscuro en todos", "Todos revisados en contraste", "Animaciones que puedes reducir o quitar"],
     },
@@ -121,11 +121,8 @@ export const es: SiteCopy = {
     },
   },
   pro: {
-    eyebrow: "Terno Pro",
-    status: "IA disponible hoy · Plan próximamente",
-    title: "Que nada se te escape.",
-    body: "Pro lleva la cuenta por ti: quién espera tu respuesta, qué prometiste y quién no te ha respondido. Tu respuesta llega redactada con tu forma de escribir, y ningún correo sale hasta que lo envías.",
-    price: "Previsto: US$15 al mes.",
+    price: "US$15 al mes, o US$144 al año (US$12 al mes).",
+    guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {
       title: "Respuestas que suenan como tú.",
       body: "Cuando alguien espera tu respuesta, la tienes lista bajo su mensaje, con tu forma de escribir. Completa lo que falta y envía.",
@@ -156,8 +153,53 @@ export const es: SiteCopy = {
       body: "El correo nuevo, salvo el spam, trae un resumen breve, y una tarea por hacer cuando te pide algo. Cualquier conversación anterior, a un clic.",
       points: [],
     },
-    privacy: "La IA está desactivada hasta que la activas. Con Pro, cada función envía a Claude u OpenAI solo los datos del correo que necesita, a través del servidor intermediario de Terno, que no guarda nada. La IA de Terno nunca envía un correo por ti.",
+    privacy: "La IA está desactivada hasta que la activas. Con Pro, cada función envía a Claude, OpenAI o TypeSafe AI solo los datos del correo que necesita, a través del servidor intermediario de Terno, que no guarda nada. La IA de Terno nunca envía un correo por ti.",
+    seePricing: "Ver precios",
     ownKey: "Pro es IA sin claves que configurar. También puedes usar estas funciones sin Pro, con tu propia clave de Claude u OpenAI o con un modelo en tu ordenador. Tu proveedor puede cobrarte por el uso.",
+  },
+  pricing: {
+    title: "Gratis. Pro cuando quieras IA.",
+    body: "La app de correo es gratis, sin cuenta y sin registro. Pro añade Terno AI, sin claves que configurar.",
+    free: {
+      name: "Gratis",
+      blurb: "Toda la app de correo, en tu ordenador, sin cuenta y sin registro.",
+      price: "US$0",
+      per: "todo salvo Terno AI",
+      note: "sin cuenta, sin tarjeta",
+      cta: "Descargar gratis",
+      points: {
+        accounts: "Cuentas ilimitadas, bandeja unificada",
+        search: "Búsqueda instantánea",
+        local: "Correo guardado en tu ordenador",
+        archive: "Archiva el correo parecido de una vez",
+        organize: "Categorías y reglas",
+        snippets: "Plantillas",
+        palette: "Paleta de comandos",
+        keyboard: "Atajos de teclado para todo",
+        agents: "MCP para tus agentes de IA",
+        ownKey: "IA con tu propia clave o un modelo local",
+      },
+    },
+    pro: {
+      name: "Pro",
+      blurb: "Todo lo de Gratis, más Terno AI: sin claves que configurar y sin facturas por uso.",
+      save: "Ahorra un 20% al año",
+      price: "US$15",
+      per: "al mes",
+      yearly: "o US$144 al año",
+      cta: "Descargar y conseguir Pro",
+      points: {
+        everything: "Todo lo de Gratis",
+        whatMatters: "Vista «Lo importante»",
+        replies: "Respuestas redactadas, con tu forma de escribir",
+        ask: "Pregunta a tu correo",
+        followups: "Recordatorios de seguimiento",
+        people: "Vista Personas",
+        digest: "Resúmenes y resumen de boletines",
+        inApp: "Se compra en la app, en la configuración inicial o en Ajustes → Mi cuenta",
+        guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
+      },
+    },
   },
   keys: [
     { keys: ["J", "K"], label: "Siguiente, anterior" },
@@ -172,7 +214,7 @@ export const es: SiteCopy = {
   stats: [
     { value: "Al instante", label: "búsqueda en todas tus cuentas" },
     { value: "0", label: "servidores de Terno que guardan tu correo" },
-    { value: "22", label: "temas de color, en seis diseños" },
+    { value: "24", label: "temas de color, en seis diseños" },
   ],
   closing: {
     title: "Recupera tu bandeja de entrada.",
@@ -269,7 +311,7 @@ export const es: SiteCopy = {
     terms: {
       title: "Términos del servicio",
       intro: "Estos términos cubren el uso de Terno, la app de correo, sus funciones de IA, Terno Pro y este sitio web. Son breves y dicen con claridad qué puedes esperar de nosotros y qué esperamos de ti.",
-      updated: "Última actualización: 27 de noviembre de 2026",
+      updated: "Última actualización: 28 de noviembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -331,14 +373,14 @@ export const es: SiteCopy = {
           title: "Terno Pro",
           body: [
             "Terno Pro es una suscripción que añade IA ofrecida por Terno, sin nada que configurar. Todas las demás funciones de Terno siguen siendo gratis, y las funciones de IA también funcionan sin Pro con la clave de tu propio proveedor o con un modelo en tu ordenador.",
-            "Pro aún no está a la venta. Esta sección y la de Reembolsos se aplican cuando lo esté. Antes de eso, nuestra [política de privacidad](/es/privacy/) también dirá qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
+            "Nuestra [política de privacidad](/es/privacy/#pro) explica qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
           ],
           points: [
-            "**Precio.** Pro cuesta 15 US$ al mes. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
+            "**Precio.** Pro cuesta 15 US$ al mes, o 144 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
             "**Pago.** Los pagos los gestiona Creem (Armitage Labs OÜ), nuestro revendedor y comerciante registrado (merchant of record), que figura como vendedor en tu recibo y se ocupa de los impuestos, las facturas y los datos de pago. Nunca vemos tu tarjeta.",
-            "**Renovación.** Pro se cobra mensualmente por adelantado. Cada periodo de facturación empieza el día del mes en que te suscribiste, y Pro se renueva al final de cada uno hasta que lo canceles.",
+            "**Renovación.** Pro se cobra por adelantado, cada mes o cada año, según elijas al pagar. Cada periodo de facturación empieza el día en que te suscribiste, y Pro se renueva automáticamente al final de cada uno hasta que lo canceles.",
             "**Cancelación.** Cancela cuando quieras desde la app o desde el enlace de tu recibo. No se te volverá a cobrar, y Pro sigue funcionando hasta el final del periodo de facturación que pagaste.",
-            "**Uso de la IA.** La IA de Pro no tiene una cantidad mensual que vigilar: úsala cuanto quieras. Para protegerla de fallos y abusos, se pausa si el uso de una cuenta en un periodo de facturación va mucho más allá de lo que necesita incluso el uso diario más intenso. La app te lo dice cuando ocurre, la IA de Pro se reanuda cuando empieza tu siguiente periodo de facturación y, mientras tanto, puedes usar tu propio proveedor. Nunca se te cobra nada extra automáticamente.",
+            "**Uso de la IA.** La IA de Pro no tiene una cantidad mensual que vigilar: úsala cuanto quieras. Para protegerla de fallos y abusos, se pausa si el uso de una cuenta en un mes va mucho más allá de lo que necesita incluso el uso diario más intenso (un mes de tu periodo de facturación: en el plan anual, cada mes del año). La app te lo dice cuando ocurre, la IA de Pro se reanuda cuando empieza el mes siguiente y, mientras tanto, puedes usar tu propio proveedor. Nunca se te cobra nada extra automáticamente.",
             "**Cambios de precio.** Si el precio cambia, te escribiremos al menos 30 días antes de que se aplique a tu suscripción, para que puedas cancelar antes.",
             "**Uso profesional.** Una suscripción Pro incluye usar Terno para trabajar, en una organización de cualquier tamaño.",
           ],
@@ -396,7 +438,7 @@ export const es: SiteCopy = {
     },
     privacy: {
       title: "Privacidad",
-      intro: "Terno guarda tu correo en tu ordenador. No hay cuenta de Terno ni ningún servidor de Terno que guarde tu correo. Esta página explica exactamente qué hacen con tus datos la app y este sitio web.",
+      intro: "Terno guarda tu correo en tu ordenador. Ningún servidor de Terno guarda tu correo, y no necesitas una cuenta de Terno salvo que te suscribas a Terno Pro. Esta página explica exactamente qué hacen con tus datos la app, Terno Pro y este sitio web.",
       updated: "Última actualización: 2 de diciembre de 2026",
       contents: "En esta página",
       sections: [
@@ -413,7 +455,7 @@ export const es: SiteCopy = {
           body: [
             "Terno descarga tu correo de tus proveedores de correo y lo guarda, junto con las direcciones con las que te escribes y el índice de búsqueda, en una base de datos en tu carpeta de usuario del ordenador. Tus contraseñas, tokens de inicio de sesión y claves de IA se cifran con una clave que tu sistema guarda por ti: en el Llavero en un Mac, con la protección de datos propia de Windows para tu cuenta de usuario en Windows, y en tu llavero (como GNOME Keyring o KWallet) en Linux. En un Linux sin llavero en marcha, esa clave es una incluida en la app, que los protege menos.",
             "En un Mac, si activas Fotos de Contactos en Ajustes → Apariencia, Terno lee direcciones de correo y fotos de la app Contactos, después de que macOS te lo pregunte, para mostrar la foto de cada persona junto a su correo. Solo las guarda en memoria mientras está abierta, nunca las escribe en el disco y nunca las envía a ningún sitio.",
-            "Nada de esto se nos envía. No tenemos ningún servidor que reciba tu correo ni nada de lo que haces en la app. No hay analítica ni rastreo.",
+            "Nada de esto se nos envía, salvo lo que eliges para Terno Pro: la dirección con la que confirmas Pro y, con la IA de Terno Pro, el texto que necesita una función, que pasa por nuestro servidor de camino al proveedor de IA y nunca se guarda (consulta [Terno Pro](#pro)). No hay analítica ni rastreo.",
           ],
         },
         {
@@ -425,7 +467,8 @@ export const es: SiteCopy = {
             "**Iconos de sitios web.** Para mostrar el logo de una empresa junto a su correo, Terno pide el icono al propio sitio web de esa empresa. El sitio ve tu dirección IP y nada más. Activado por defecto; puedes desactivarlo en Ajustes → Apariencia.",
             "**Las imágenes remotas de los mensajes** solo se cargan cuando tú lo decides, para un mensaje o siempre. Entonces el servidor del remitente ve tu dirección IP, como con cualquier app de correo.",
             "**Actualizaciones.** Donde Terno puede actualizarse solo, consulta GitHub si hay una versión nueva al abrirse y cada pocas horas. No se envía nada sobre ti ni sobre tu correo. En Ajustes → Acerca de eliges si las versiones nuevas se descargan solas.",
-            "**IA**, solo si configuras un proveedor. Consulta [Proveedores de IA](#ai).",
+            "**IA**, solo si configuras un proveedor o activas Terno AI con Pro. Consulta [Proveedores de IA](#ai) y [Terno Pro](#pro).",
+            "**El servidor de Terno** (cloud.terno.app), para Terno Pro. Cuando la configuración inicial o Ajustes → Mi cuenta muestran Pro, Terno puede pedirle los planes y precios actuales de Pro, enviando solo tu idioma, hayas comprado algo o no; como cualquier alojamiento, el servidor ve tu dirección IP. Todo lo demás que Terno hace allí solo empieza cuando compras, restauras o confirmas Pro. Consulta [Terno Pro](#pro).",
             "**Informes de error**, solo si aceptas. Consulta [Informes de error](#errors).",
             "**Cancelar suscripciones.** Cuando pulsas Cancelar suscripción, Terno contacta con la dirección que el remitente dio para ello.",
           ],
@@ -441,8 +484,8 @@ export const es: SiteCopy = {
             "**Leer, enviar, etiquetar y eliminar tu correo de Gmail** (el permiso `gmail.modify`), para que puedas leer, buscar, enviar, archivar, etiquetar y eliminar tu correo en Terno.",
           ],
           after: [
-            "Terno usa estos datos solo para ofrecerte las funciones que ves en la app. Se guardan en tu ordenador y nunca se nos envían. No los vendemos, no los usamos para publicidad ni para crear perfiles tuyos, ni para desarrollar, mejorar o entrenar modelos de IA, y nadie en Luisiacc LLC los lee.",
-            "Terno solo pasa datos de usuario de Google a otros en dos casos, ambos elegidos por ti: al proveedor de IA que configures, para las funciones de IA descritas [más abajo](#ai) (algunas funcionan solas una vez configurado un proveedor, y puedes desactivar cada una o desactivar la IA para una cuenta), y a las herramientas de IA de tu ordenador que conectes a Terno.",
+            "Terno usa estos datos solo para ofrecerte las funciones que ves en la app. Se guardan en tu ordenador, nunca en nuestros servidores, salvo la dirección de esta cuenta si confirmas Terno Pro con ella. Con la IA de Terno Pro, las partes que necesita una función pasan por nuestro servidor de camino al proveedor de IA, y nuestro servidor no guarda ninguna. No los vendemos, no los usamos para publicidad ni para crear perfiles tuyos, ni para desarrollar, mejorar o entrenar modelos de IA, y nadie en Luisiacc LLC los lee.",
+            "Terno solo pasa datos de usuario de Google a otros en estos casos, todos elegidos por ti: al proveedor de IA que configures o, cuando activas Terno AI con Pro, a los proveedores que usa (Anthropic, OpenAI y TypeSafe AI, a través de nuestro servidor; consulta [Terno Pro](#pro)), para las funciones de IA descritas [más abajo](#ai) (algunas funcionan solas una vez activada la IA, y puedes desactivar cada una o desactivar la IA para una cuenta); al servicio de correo de Cloudflare, la dirección de esta cuenta, si confirmas Terno Pro con ella, para enviarte el código; y a las herramientas de IA de tu ordenador que conectes a Terno.",
             "El uso y la transferencia a cualquier otra app, por parte de Terno, de la información recibida de las API de Google se ajustarán a la [Política de datos de usuario de los servicios de API de Google](https://developers.google.com/terms/api-services-user-data-policy), incluidos los requisitos de uso limitado.",
             "Eliminar la cuenta en Ajustes → Cuentas borra su correo y sus tokens de tu ordenador y retira el acceso de Terno en Google, para Terno en cualquier sitio donde uses esa cuenta. Si Google no lo confirma, Terno te avisa, y puedes quitar Terno tú mismo en [myaccount.google.com/permissions](https://myaccount.google.com/permissions).",
           ],
@@ -451,8 +494,8 @@ export const es: SiteCopy = {
           id: "ai",
           title: "Proveedores de IA",
           body: [
-            "La IA está desactivada hasta que eliges un proveedor en Ajustes → IA: Anthropic, OpenAI, un servicio compatible con OpenAI (como OpenRouter, Groq, Together o Azure OpenAI) o un modelo que se ejecuta en tu ordenador (Ollama, LM Studio). Tu clave se guarda en tu ordenador y solo se envía a ese proveedor, con cada petición, para que sepa que la petición es tuya. Las peticiones van directamente de tu ordenador al proveedor, bajo sus condiciones de privacidad; nada pasa por nosotros. Con un modelo en tu ordenador, nada sale de él. Si eliges Anthropic u OpenAI y guardas una clave de cada uno, Terno reparte el trabajo entre ambos, así que tu correo puede llegar a los dos.",
-            "Con un proveedor configurado, algunas funciones trabajan solas a medida que llega el correo; abajo aparecen como **automáticas**. Puedes desactivar cada una en Ajustes → IA, y desactivar la IA para una cuenta con «Usar IA con esta cuenta» en Ajustes → Cuentas. El correo de esa cuenta ya no se envía nunca, aunque su nombre y su dirección pueden aparecer cuando escribes un filtro o una acción. Las funciones automáticas nunca leen el correo de Spam ni de la Papelera, y se detienen en el límite mensual que fijas en Ajustes → IA. Nunca se envían adjuntos ni imágenes, solo nombres de archivo donde se indica.",
+            "La IA está desactivada hasta que eliges un proveedor en Ajustes → IA o activas Terno AI con Pro ([más abajo](#pro)). Puedes elegir Anthropic, OpenAI, un servicio compatible con OpenAI (como OpenRouter, Groq, Together o Azure OpenAI) o un modelo que se ejecuta en tu ordenador (Ollama, LM Studio). Tu clave se guarda en tu ordenador y solo se envía a ese proveedor, con cada petición, para que sepa que la petición es tuya. Con tu propio proveedor, las peticiones van directamente de tu ordenador al proveedor, bajo sus condiciones de privacidad; nada pasa por nosotros. Con un modelo en tu ordenador, nada sale de él, salvo que añadas una clave de TypeSafe AI para clasificar en categorías (más abajo). Si eliges Anthropic u OpenAI y guardas una clave de cada uno, Terno reparte el trabajo entre ambos, así que tu correo puede llegar a los dos.",
+            "Con la IA activada, algunas funciones trabajan solas a medida que llega el correo; abajo aparecen como **automáticas**. Puedes desactivar cada una en Ajustes → IA, y desactivar la IA para una cuenta con «Usar IA con esta cuenta» en Ajustes → Cuentas. El correo de esa cuenta ya no se envía nunca, aunque su nombre y su dirección pueden aparecer cuando escribes un filtro o una acción. Las funciones automáticas nunca leen el correo de Spam ni de la Papelera. Con tu propio proveedor, se detienen en el límite mensual que fijas en Ajustes → IA; con Pro, se aplica el límite propio de Terno AI que indican los [Términos](/es/terms/#pro). Nunca se envían adjuntos ni imágenes, solo nombres de archivo donde se indica.",
             "Para qué puedes usar la IA y para qué no está en los [Términos: Uso aceptable](/es/terms/#acceptable-use).",
             "Qué envía cada función:",
           ],
@@ -466,8 +509,25 @@ export const es: SiteCopy = {
             "**Respuesta lista** (desactivada por defecto): al abrir una conversación que espera tu respuesta, su último mensaje y tu último mensaje en ella, para decidir si hace falta responder; después, lo que envía Escribir con IA.",
             "**Notas sobre tu tono** (cuando pides a Terno que estudie cómo escribes, y luego de vez en cuando): muestras de tu correo enviado sin citas ni firmas, con los destinatarios cambiados por etiquetas anónimas.",
             "**Resumen de boletines** (desactivado por defecto, una vez al día): el nombre del remitente, el asunto y el texto inicial de hasta 40 boletines sin leer de los últimos 3 días.",
-            "**Ayuda para clasificar en categorías** (desactivada por defecto, automática una vez activada): para un mensaje nuevo que Terno no sabe clasificar por sí solo, el nombre y la dirección del remitente, el asunto, los primeros 600 caracteres del texto, los nombres de tus categorías y algunos ejemplos de cada una (nombre del remitente, dominio y asunto). Si añades una clave de TypeSafe AI (JEV) en Ajustes → Categorías, esto va a TypeSafe AI.",
+            "**Ayuda para clasificar en categorías** (desactivada por defecto, automática una vez activada): para un mensaje nuevo que Terno no sabe clasificar por sí solo, el nombre y la dirección del remitente, el asunto, los primeros 600 caracteres del texto, los nombres de tus categorías y algunos ejemplos de cada una (nombre del remitente, dominio y asunto). Con Terno Pro, o si añades una clave de TypeSafe AI (JEV) en Ajustes → Categorías, esto va a TypeSafe AI.",
             "**Crear un filtro a partir de tus palabras:** lo que escribiste, la fecha de hoy, las direcciones y nombres de tus cuentas, y los nombres de tus categorías.",
+          ],
+        },
+        {
+          id: "pro",
+          title: "Terno Pro",
+          body: [
+            "Terno Pro es la suscripción que añade Terno AI (consulta los [Términos](/es/terms/#pro)). Pro es la única parte de Terno que usa un servidor nuestro, en cloud.terno.app, que funciona en Cloudflare, y que, como cualquier alojamiento, ve la dirección IP desde la que te conectas. Ese servidor nunca guarda tu correo.",
+          ],
+          points: [
+            "**Comprar.** Cuando empiezas un pago, nuestro servidor envía a Creem el plan que elegiste, una referencia de compra y la dirección a la que volver, y guarda un registro de la compra (esta instalación, el enlace de pago de Creem y su estado), aunque no la termines. Pagas en la página de Creem, en tu navegador. Creem (Armitage Labs OÜ), nuestro comerciante registrado, recoge tu nombre, tu dirección de correo, tu dirección de facturación y tus datos de pago según su propia política de privacidad; nunca vemos tu tarjeta. Después, Creem informa a nuestro servidor sobre tu suscripción: su identificador, tu identificador de cliente en Creem, su estado, su plan y su periodo de facturación. Guardamos el identificador, el tipo y la hora de cada uno de esos avisos, para no aplicar ninguno dos veces. Abrir el portal de facturación o cambiar de plan envía a Creem solo lo que eso necesita.",
+            "**Esta instalación.** La primera vez que empiezas un pago o pides un código de Pro, nuestro servidor da a esta instalación un identificador y un secreto aleatorios. Terno guarda el secreto; el servidor guarda solo un hash de un solo sentido, y cuándo se creó. Para frenar abusos, el servidor cuenta las instalaciones nuevas por red mediante un código de un solo sentido, con clave, hecho a partir de tu dirección IP, nunca la dirección en sí, y los pagos por instalación. Las cuentas de más de un día se borran a medida que llegan otras nuevas.",
+            "**Tu cuenta de Pro.** Pro se confirma con un código de 6 dígitos enviado a la dirección de una de tus cuentas de correo (Terno te dice cuál; puede ser la dirección de una cuenta de Google). Terno envía esa dirección a nuestro servidor, que envía el código con el servicio de correo de Cloudflare. Un código caduca a los 10 minutos y solo se guarda como hash de un solo sentido, con la dirección y esta instalación; las peticiones de más de un día se borran a medida que llegan otras nuevas. Cuando confirmas, nuestro servidor guarda la dirección como tu cuenta de Pro, con una sesión cifrada con hash para esta instalación que dura 90 días desde su último uso. Cerrar la sesión de Pro pide a nuestro servidor que la cierre, y este guarda constancia de que se cerró.",
+            "**Comprobar Pro.** Mientras tienes la sesión de Pro abierta, Terno comprueba de vez en cuando tu suscripción con nuestro servidor y guarda en tu ordenador una prueba firmada de ella.",
+            "**Terno AI.** No funciona nada hasta que lo activas; Terno pregunta antes y muestra qué proveedor hace qué. Una vez activado, Terno AI hace todas las funciones de IA, sea cual sea el proveedor que tuvieras configurado. Cada función envía a nuestro servidor lo que indica [Proveedores de IA](#ai), y el servidor lo comprueba y lo reenvía: a Anthropic (Claude) para los borradores, los borradores de Respuesta lista, las notas sobre tu tono, Pregunta a tu correo, las acciones escritas y los filtros; a OpenAI para los resúmenes, «Lo importante», los seguimientos, el resumen de boletines, la comprobación de Respuesta lista y entender lo que pides que diga un borrador; a TypeSafe AI para clasificar en categorías. Nuestro servidor no guarda lo que pasa por él ni lo escribe en un registro, y nunca lo usamos para entrenar IA: sus registros solo contienen un identificador aleatorio de la petición, el tipo de petición, su estado y cuánto tardó. Cada proveedor trata lo que recibe según sus condiciones de API; las de Anthropic y OpenAI dicen que no entrenan sus modelos con ello.",
+            "**Registros de uso.** Por cada petición de IA, nuestro servidor anota qué función la hizo, el proveedor y el modelo, los tokens usados, el coste (o su estimación) y cuánto tardó, nunca lo que se envió ni la respuesta. El registro propio de cada petición se borra pasado un día, a medida que llegan otras nuevas; los totales por cuenta y por mes, y los de Terno AI en conjunto, se guardan, para aplicar el límite de Pro y para ver cuánto cuesta Terno AI.",
+            "**Errores.** Si falla nuestro propio servidor, envía por su cuenta un informe a Sentry (el ajuste de informes de error de la app cubre la app, no el servidor): el tipo de error, en qué parte de nuestro código ocurrió, qué parte del servidor se pidió (como el pago), un identificador aleatorio de la petición, la hora y la versión del servidor. Nunca tu correo, tu dirección, tu cuenta ni tu instalación.",
+            "**Conservación y borrado.** Terminar Pro o borrar Terno no elimina lo que guarda nuestro servidor: tu cuenta de Pro, sus instalaciones, compras, suscripción y sesiones, los avisos de Creem sobre ellas y los totales de uso. Para que los borremos, escribe a [privacy@terno.app](mailto:privacy@terno.app), y borraremos todo lo que la ley no nos obligue a conservar. Creem guarda sus propios registros de tus pagos, como le exige la ley; pregunta a Creem por ellos.",
           ],
         },
         {
@@ -489,7 +549,7 @@ export const es: SiteCopy = {
           id: "delete",
           title: "Borrar tus datos",
           body: [
-            "Eliminar una cuenta en Ajustes → Cuentas borra su correo, sus tokens de inicio de sesión y sus imágenes del buzón de Terno. Para borrarlo todo de una vez, cierra Terno y elimina su carpeta: `~/Library/Application Support/Terno` en un Mac, `%APPDATA%\\Terno` en Windows, `~/.config/Terno` en Linux (o `$XDG_CONFIG_HOME/Terno` si lo has definido). En un Mac, elimina también el ítem del Llavero «Terno Safe Storage»; en Linux, la entrada de Terno en tu llavero.",
+            "Eliminar una cuenta en Ajustes → Cuentas borra su correo, sus tokens de inicio de sesión y sus imágenes del buzón de Terno. Para borrarlo todo de una vez, cierra Terno y elimina su carpeta: `~/Library/Application Support/Terno` en un Mac, `%APPDATA%\\Terno` en Windows, `~/.config/Terno` en Linux (o `$XDG_CONFIG_HOME/Terno` si lo has definido). En un Mac, elimina también el ítem del Llavero «Terno Safe Storage»; en Linux, la entrada de Terno en tu llavero. Lo que guarda nuestro servidor para Terno Pro, y cómo pedir que lo borremos, está en [Terno Pro](#pro).",
           ],
         },
         {
@@ -513,7 +573,7 @@ export const es: SiteCopy = {
         {
           id: "contact",
           title: "Contacto",
-          body: ["Para preguntas sobre privacidad, o para que borremos tu entrada de la lista de espera, escribe a Luisiacc LLC a [privacy@terno.app](mailto:privacy@terno.app)."],
+          body: ["Para preguntas sobre privacidad, o para que borremos tu entrada de la lista de espera o tus registros de Terno Pro, escribe a Luisiacc LLC a [privacy@terno.app](mailto:privacy@terno.app)."],
         },
       ],
     },

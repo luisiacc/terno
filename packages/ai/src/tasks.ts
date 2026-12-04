@@ -15,7 +15,7 @@ import { compilePreferencesTask, matchPreferencesTask, readWantedTask } from "./
 import { digestTask } from "./digest";
 import { needsReplyTask } from "./replies";
 import { summarizeTask } from "./summarize";
-import { AiError, type AiTasks, type Capabilities, type ClassifyInput, type ModelInfo, type ModelTransport, type OutputMode, type ProviderConfig } from "./types";
+import { AiError, type AiTasks, type Capabilities, type ClassifyInput, type ModelInfo, type ModelTransport, type OutputMode, type ProviderConfig, type RequestPriority } from "./types";
 import { convertWireFilter, EXAMPLE_WIRE_FILTER, systemPrompt, wireFilterSchema } from "./wire";
 import { judgeVoiceTask, parseIntentTask, runCompose, runFill } from "./writing";
 import { readDraftTask } from "./draft-read";
@@ -78,11 +78,12 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
   const base = options.transport ?? transportFor(config);
   const transport = options.wrapTransport ? options.wrapTransport(base) : base;
   let capabilities: Capabilities = config.capabilities ?? { output: descriptor.declared.output, contextTokens: null, embeddings: descriptor.declared.embeddings, probedAt: null };
-  const run = <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal) =>
+  const run = <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority) =>
     withDeadline(signal, options.deadlineMs ?? GENERATE_DEADLINE_MS, (s) =>
       runStructured(transport, task, {
         output: capabilities.output,
         signal: s,
+        ...(priority ? { priority } : {}),
         onDowngrade: (output: OutputMode) => {
           capabilities = { ...capabilities, output };
           options.onCapabilities?.(capabilities);
@@ -101,8 +102,8 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
     endpoint: resolveBaseURL(config) ?? null,
     preset: config.preset ?? null,
 
-    summarize(input, signal) {
-      return run(summarizeTask(input), signal);
+    summarize(input, signal, priority) {
+      return run(summarizeTask(input), signal, priority);
     },
 
     compose(input, composeOptions) {

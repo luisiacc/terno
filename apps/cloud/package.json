@@ -1,0 +1,38 @@
+{
+  "name": "@terno/cloud",
+  "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "type": "module",
+  "description": "Terno's Pro server (plan 298): installs, Creem checkout and reconciliation, sign-in codes, signed entitlements and the AI relay. Local dev only: no deploy script, no production config.",
+  "scripts": {
+    "setup:dev": "tsx scripts/dev-vars.mjs",
+    "dev": "tsx scripts/dev.mjs",
+    "dev:mock": "tsx scripts/dev.mjs --mock",
+    "admin": "node scripts/admin.mjs",
+    "admin:demo": "node scripts/admin-demo.mjs",
+    "deploy:staging": "tsx scripts/deploy-staging.mjs",
+    "admin:staging": "tsx scripts/admin-remote.mjs --env staging",
+    "admin:production": "tsx scripts/admin-remote.mjs --env production",
+    "smoke": "node scripts/smoke.mjs",
+    "last-code": "node scripts/last-code.mjs",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@terno/cloud-protocol": "workspace:*",
+    "@terno/core": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261001.0",
+    "@terno/ai": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "5.20261023.3-beta",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "^4.150.0"
+  }
+}

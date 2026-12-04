@@ -17,6 +17,7 @@ pnpm dev:demo-ai         # the demo mailbox with every AI feature already holdin
                          # the first launch prepares it (~4 min, ~US$0.15), --fresh starts over: docs/AI-DEMO.md
 pnpm dev:desktop:seeded  # 8 accounts / ~21k messages, seeded once (--reseed to regenerate)
 pnpm dev:desktop --cleandb  # any of the three, from a fresh install: its profile goes to the Trash first
+pnpm dev:desktop --withserver  # any of them with Pro on staging's server (Creem test mode): setup offers Pro before the account
                          # (the renderer runs on localhost:5847, or the next free port; TERNO_VITE_PORT picks one)
 
 pnpm dev:web             # the web build with a demo mailbox seeded into OPFS on first load: http://127.0.0.1:5175

@@ -1,0 +1,243 @@
+/**
+ * Plan 301: the admin's pages, in English (the owner's tool, not the product: revision 11 and the plan's Copy).
+ */
+import type { SubscriptionRow } from "../billing";
+import type { Eligibility } from "../eligibility";
+import type { ActionName } from "./actions";
+import { day, dollars, href, html, time, type Html, type PageContent } from "./html";
+
+const page = (title: string, body: Html): PageContent => ({ title, body });
+import type { AccountView, ClaimView, LogEntry, Overview } from "./read";
+import { PLAN_ACTION_NAMES } from "./plans";
+
+/** a notice above a page: what an action did, or why it didn't */
+export type Notice = { kind: "good" | "bad"; text: string; detail?: string | null } | null;
+
+const ACTION_NAMES: Record<ActionName, string> = {
+  grant: "Gave Pro",
+  end: "Ended Pro",
+  undo_end: "Undid End Pro",
+  move_grant: "Moved given Pro",
+  give_claim: "Gave a paid purchase",
+  sign_out: "Signed out everywhere",
+  lift: "Lifted the AI limit",
+  resync: "Read again from Creem",
+};
+/** plan 308: the Plans page's */
+export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? (PLAN_ACTION_NAMES as Record<string, string>)[a] ?? a;
+
+function notice(n: Notice): Html {
+  if (!n) return html``;
+  return html`<div class="notice ${n.kind}" role="status"><strong>${n.text}</strong>${n.detail ? html`<div class="mono muted">${n.detail}</div>` : ""}</div>`;
+}
+
+const accountLink = (id: string, label: string) => html`<a href="${href("/admin/account", { id })}">${label}</a>`;
+const claimLink = (id: string) => html`<a class="mono" href="${href("/admin/claim", { id })}">${id}</a>`;
+
+/** a purchase's own ids at Creem, as its dashboard shows them, to match a payment to it */
+function creemIds(c: { customer_id: string | null; subscription_id: string | null; checkout_id: string | null }): Html {
+  const line = (label: string, id: string | null) => (id ? html`<div><span class="muted">${label}</span> ${id}</div>` : "");
+  return html`${line("customer", c.customer_id)}${line("subscription", c.subscription_id)}${line("checkout", c.checkout_id)}`;
+}
+
+function searchForm(q = ""): Html {
+  return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, or Creem customer, subscription or checkout" autocomplete="off"><button type="submit">Search</button></form>`;
+}
+
+export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null): PageContent {
+  return page(
+    "Overview",
+    html`<h1>Overview</h1>
+      <p class="muted">Accounts, purchases and Pro. Everything here is Creem's test mode.</p>
+      ${searchForm(q)}
+      ${found === null
+        ? ""
+        : found.length === 0
+          ? html`<p class="muted">Nothing matches that.</p>`
+          : html`<table><thead><tr><th>Email</th><th>Account</th><th>Since</th></tr></thead><tbody>${found.map(
+              (a) => html`<tr><td>${accountLink(a.id, a.email)}</td><td class="mono">${a.id}</td><td>${day(a.created_at)}</td></tr>`,
+            )}</tbody></table>`}
+      <div class="stats">
+        <div class="stat"><b>${o.accounts}</b><span class="muted">Accounts</span></div>
+        <div class="stat"><b>${o.proNow}</b><span class="muted">Pro now</span></div>
+        <div class="stat"><b>${o.waiting}</b><span class="muted">Paid, not redeemed</span></div>
+        <div class="stat"><b>${dollars(o.spentThisMonth)}</b><span class="muted">AI spend this month</span></div>
+      </div>
+      <h2>Paid, not redeemed</h2>
+      <p class="muted">Someone paid but never confirmed their address in the app. Find the payment in Creem's dashboard by the payer's email, and match it here by its customer, subscription or checkout id (or paste any of them into Find). Open one to give it to an email.</p>
+      ${o.unredeemed.length === 0
+        ? html`<p class="muted">None.</p>`
+        : html`<table><thead><tr><th>Purchase</th><th>Paid</th><th>Redeemable until</th><th>In Creem</th></tr></thead><tbody>${o.unredeemed.map(
+            (c) =>
+              html`<tr><td>${claimLink(c.id)}</td><td>${time(c.paid_at)}</td><td class="${c.expires_at <= now ? "bad" : ""}">${day(c.expires_at)}${c.expires_at <= now ? " (expired)" : ""}</td><td class="mono">${creemIds(c)}</td></tr>`,
+          )}</tbody></table>`}
+      <h2>Recent accounts</h2>
+      ${o.recent.length === 0
+        ? html`<p class="muted">No accounts yet.</p>`
+        : html`<table><thead><tr><th>Email</th><th>Pro</th><th>Since</th></tr></thead><tbody>${o.recent.map(
+            (a) =>
+              html`<tr><td>${accountLink(a.id, a.email)}</td><td>${a.pro ? html`<span class="good">Pro</span> <span class="muted">${proWhen(a.pro, a.periodEnd)}</span>` : html`<span class="muted">Free</span>`}</td><td>${day(a.created_at)}</td></tr>`,
+          )}</tbody></table>`}`,
+  );
+}
+
+/** One action as a disclosure with its form: a reason always, and whatever else it needs. */
+function actionForm(o: { action: ActionName; title: string; hint: string; back: string; target: Record<string, string>; fields?: Html; danger?: boolean; button: string }): Html {
+  return html`<details class="action"><summary>${o.title}</summary><p class="muted">${o.hint}</p>
+    <form method="post" action="/admin/action">
+      <input type="hidden" name="action" value="${o.action}"><input type="hidden" name="back" value="${o.back}">
+      ${Object.entries(o.target).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
+      ${o.fields ?? ""}
+      <label>Reason (goes to the log)<input name="reason" required minlength="3" maxlength="500"></label>
+      <button type="submit" class="${o.danger ? "danger" : "primary"}">${o.button}</button>
+    </form></details>`;
+}
+
+/** Renewing: when it renews (Pro holds through the grace after). Not renewing: when Pro ends. */
+function proWhen(elig: Eligibility, periodEnd: number | null): string {
+  if (elig.status === "past_due") return `renewal failed; Pro until ${day(elig.until)}`;
+  return elig.renews && periodEnd ? `renews ${day(periodEnd)}` : `until ${day(elig.until)}`;
+}
+
+function subscriptionState(s: AccountView["subscriptions"][number], now: number): Html {
+  if (s.revoked) return html`<span class="bad">Ended by ${s.revoked}</span>`;
+  if (s.suspended_at) return html`<span class="bad">Ended here ${day(s.suspended_at)}</span>`;
+  if (s.elig && now < s.elig.until) return html`<span class="good">Pro</span> <span class="muted">${proWhen(s.elig, s.period_end)}</span>`;
+  return html`<span class="muted">Not Pro</span>`;
+}
+
+/** where it came from, and for Creem's how it's billed (plan 307; a row from before plan 307 doesn't say) */
+const sourceLabel = (s: SubscriptionRow) => (s.source === "grant" ? "Given here" : s.interval === "year" ? "Creem · yearly" : s.interval === "month" ? "Creem · monthly" : "Creem");
+
+function logTable(rows: (LogEntry & { email?: string | null })[], withAccount: boolean): Html {
+  if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
+  return html`<table><thead><tr><th>When</th><th>Action</th>${withAccount ? html`<th>Account</th>` : ""}<th>Reason</th><th>Detail</th></tr></thead><tbody>${rows.map(
+    (r) =>
+      html`<tr><td>${time(r.at)}</td><td>${actionName(r.action)}${r.subject ? html`<div class="mono muted">${r.subject}</div>` : ""}</td>${withAccount ? html`<td>${r.account_id ? accountLink(r.account_id, r.email ?? r.account_id) : "—"}</td>` : ""}<td>${r.reason}</td><td class="mono muted">${r.detail ?? ""}</td></tr>`,
+  )}</tbody></table>`;
+}
+
+export function accountPage(v: AccountView, now: number, n: Notice): PageContent {
+  const back = `account:${v.account.id}`;
+  const target = { account: v.account.id };
+  const hasCreem = v.subscriptions.some((s) => s.source === "creem");
+  const b = v.budget;
+  return page(
+    v.account.email,
+    html`<p><a href="${href("/admin")}">← Overview</a></p>
+      <h1>${v.account.email}</h1>
+      <p class="muted"><span class="mono">${v.account.id}</span> · since ${day(v.account.created_at)}</p>
+      ${notice(n)}
+      <p>${v.pro
+        ? html`<span class="pill good">Pro</span> ${proWhen(v.pro.elig, v.pro.row.period_end)} · from ${v.pro.row.source === "grant" ? "Pro given here" : "a Creem subscription"}`
+        : html`<span class="pill">Free</span>`}</p>
+
+      <h2>Subscriptions</h2>
+      ${v.subscriptions.length === 0
+        ? html`<p class="muted">None.</p>`
+        : html`<table><thead><tr><th>Subscription</th><th>From</th><th>Status</th><th>Period</th><th>State</th><th>Read from Creem</th></tr></thead><tbody>${v.subscriptions.map(
+            (s) =>
+              html`<tr><td class="mono">${s.id}${s.customer_id ? html`<div class="muted">customer ${s.customer_id}</div>` : ""}</td><td>${sourceLabel(s)}</td><td>${s.status}</td><td>${day(s.period_start)} – ${day(s.period_end)}</td><td>${subscriptionState(s, now)}</td><td>${s.source === "creem" ? time(s.synced_at) : "—"}</td></tr>`,
+          )}</tbody></table>`}
+
+      <h2>Actions</h2>
+      <p class="muted">When the app notices: Pro given or restored, the next time the app comes to the front (at most hourly) for an account it doesn't hold Pro for. Pro ended, AI requests are refused at once and the app follows within the hour (its next AI credential is refused, which makes it ask again); a request already under way finishes. Signed out, the app asks for a code at its next request. After the $50 guard, the app's AI stays paused until it restarts or the period ends, even once lifted.</p>
+      <div class="actions">
+        ${actionForm({ action: "grant", title: "Give Pro until a date", hint: "Pro without a purchase, not renewing. Creem never sees it.", back, target, button: "Give Pro", fields: html`<label>Until (the end of that day, UTC)<input type="date" name="until" required></label>` })}
+        ${b ? actionForm({ action: "lift", title: "Lift this period's AI limit", hint: `Adds what's been spent so far, so the account has a fresh ${dollars(b.ceiling - b.lifted)} until ${day(b.end)}.`, back, target, button: "Lift the limit" }) : ""}
+        ${hasCreem ? actionForm({ action: "resync", title: "Read again from Creem", hint: "Asks Creem for each of its subscriptions now and stores what it says.", back, target, button: "Read again" }) : ""}
+        ${actionForm({ action: "sign_out", title: "Sign out everywhere", hint: "Every session and AI credential ends. The app asks for a code next time.", back, target, danger: true, button: "Sign out everywhere" })}
+        ${v.subscriptions.map((s) =>
+          s.suspended_at
+            ? actionForm({ action: "undo_end", title: `Undo End Pro on ${s.id}`, hint: "Pro comes back by the usual rule (a refund still counts).", back, target: { subscription: s.id }, button: "Undo" })
+            : s.elig && now < s.elig.until
+              ? actionForm({
+                  action: "end",
+                  title: `End Pro now on ${s.id}`,
+                  hint: s.source === "creem" ? `Ends Pro here only. Billing isn't touched: cancel or refund it in Creem's dashboard too (customer ${s.customer_id ?? "unknown"}).` : "The grant stops now.",
+                  back,
+                  target: { subscription: s.id },
+                  danger: true,
+                  button: "End Pro now",
+                })
+              : "",
+        )}
+        ${v.subscriptions
+          .filter((s) => s.source === "grant")
+          .map((s) =>
+            actionForm({ action: "move_grant", title: `Move ${s.id} to another email`, hint: "The account for that address is made if there's none.", back, target: { subscription: s.id }, button: "Move", fields: html`<label>Email<input type="email" name="email" required></label>` }),
+          )}
+      </div>
+
+      <h2>AI this period</h2>
+      ${b
+        ? html`<p>${dollars(b.spent)} spent${b.inFlight ? html` and ${dollars(b.inFlight)} in flight` : ""} of ${dollars(b.ceiling)}${b.lifted ? html` <span class="muted">(${dollars(b.ceiling - b.lifted)} plus ${dollars(b.lifted)} lifted)</span>` : ""} · the period ends ${day(b.end)}</p>
+            <p class="muted mono">${b.period}</p>`
+        : html`<p class="muted">Not Pro, so no AI through Terno.</p>`}
+      <p><a href="${href("/admin/usage/account", { id: v.account.id })}">Usage: cost by month, feature and model →</a></p>
+
+      <h2>Purchases</h2>
+      ${v.claims.length === 0
+        ? html`<p class="muted">None redeemed here.</p>`
+        : html`<table><thead><tr><th>Purchase</th><th>Status</th><th>Paid</th><th>Redeemed</th></tr></thead><tbody>${v.claims.map(
+            (c) => html`<tr><td>${claimLink(c.id)}</td><td>${c.status}</td><td>${time(c.paid_at)}</td><td>${time(c.redeemed_at)}</td></tr>`,
+          )}</tbody></table>`}
+
+      <h2>Sessions</h2>
+      ${v.sessions.length === 0
+        ? html`<p class="muted">None.</p>`
+        : html`<table><thead><tr><th>Install</th><th>Signed in</th><th>Last used</th><th>State</th></tr></thead><tbody>${v.sessions.map(
+            (s) =>
+              html`<tr><td class="mono">${s.install_id}</td><td>${time(s.created_at)}</td><td>${time(s.used_at)}</td><td>${s.revoked_at ? html`<span class="muted">Signed out ${day(s.revoked_at)}</span>` : s.expires_at <= now ? html`<span class="muted">Expired</span>` : html`<span class="good">Live</span> <span class="muted">until ${day(s.expires_at)}</span>`}</td></tr>`,
+          )}</tbody></table>`}
+
+      <h2>Log</h2>
+      ${logTable(v.log, false)}`,
+  );
+}
+
+export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
+  const c = v.claim;
+  const redeemable = c.status === "paid" && c.expires_at > now;
+  return page(
+    `Purchase ${c.id}`,
+    html`<p><a href="${href("/admin")}">← Overview</a></p>
+      <h1>Purchase</h1>
+      <p class="mono muted">${c.id}</p>
+      ${notice(n)}
+      <table><tbody>
+        <tr><th>Status</th><td>${c.status}${c.status === "paid" && !redeemable ? html` <span class="bad">(its 30 days to redeem are over)</span>` : ""}</td></tr>
+        <tr><th>Started</th><td>${time(c.created_at)} on install <span class="mono">${c.install_id}</span></td></tr>
+        <tr><th>Creem customer</th><td class="mono">${c.customer_id ?? "—"}</td></tr>
+        <tr><th>Creem checkout</th><td class="mono">${c.checkout_id ?? "—"}</td></tr>
+        <tr><th>Paid</th><td>${time(c.paid_at)}</td></tr>
+        <tr><th>Redeemable until</th><td>${day(c.expires_at)}</td></tr>
+        <tr><th>Creem subscription</th><td class="mono">${c.subscription_id ?? "—"}${v.subscription ? html` <span class="muted">(${v.subscription.status})</span>` : ""}</td></tr>
+        <tr><th>Account</th><td>${v.account ? accountLink(v.account.id, v.account.email) : "—"}</td></tr>
+      </tbody></table>
+      ${redeemable
+        ? html`<h2>Actions</h2><div class="actions">${actionForm({
+            action: "give_claim",
+            title: "Give it to an email",
+            hint: "Redeems it for that address's account (made if there's none), as the app would after a code. Its owner signs in with that address to use Pro.",
+            back: `claim:${c.id}`,
+            target: { claim: c.id },
+            button: "Give it",
+            fields: html`<label>Email<input type="email" name="email" required></label>`,
+          })}</div>`
+        : ""}
+      <h2>Log</h2>
+      ${logTable(v.log, true)}`,
+  );
+}
+
+export function logListPage(rows: (LogEntry & { email: string | null })[], next: number | null): PageContent {
+  return page(
+    "Log",
+    html`<h1>Log</h1><p class="muted">Every admin action, newest first.</p>${logTable(rows, true)}${next !== null ? html`<p><a href="${href("/admin/log", { before: next })}">Older →</a></p>` : ""}`,
+  );
+}
+
+export function messagePage(title: string, text: string): PageContent {
+  return page(title, html`<h1>${title}</h1><p>${text}</p>`);
+}

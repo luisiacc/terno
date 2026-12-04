@@ -1534,6 +1534,8 @@ export class DatedWorker {
       case "auth":
       case "not_configured":
       case "blocked":
+      // plan 298: Terno AI's guard: nothing until its date (the pause's end wakes it, as a setting does)
+      case "paused":
         this.paused = { kind, message: error instanceof Error ? error.message : String(error) };
         this.host.statusChanged(this.status());
         return "stop";

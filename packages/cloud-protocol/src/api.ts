@@ -1,0 +1,211 @@
+import { z } from "zod";
+
+/**
+ * Plan 298 §3: what the backend and Terno's server say to each other. Every route's body is parsed with these on both
+ * sides. Auth travels in headers: `Authorization: Install <installId>:<installSecret>` for what an install may do before
+ * any account, and `Authorization: Session <token>` (or the SDK's own key header, for the AI relay) once signed in.
+ */
+
+const id = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
+const email = z.string().trim().toLowerCase().email().max(320);
+
+export const installResponse = z.object({ installId: id, installSecret: z.string().min(32).max(128) });
+export type InstallResponse = z.infer<typeof installResponse>;
+
+/** Plan 307: Pro is billed monthly or yearly; a checkout asks for one (none: monthly, as before plan 307). */
+export const PRO_INTERVALS = ["month", "year"] as const;
+export type ProInterval = (typeof PRO_INTERVALS)[number];
+/** Plan 308: a tier of the server's catalog; its id's shape is all the app checks (any tier it has never heard of works) */
+export const tierId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+/** Pro: the tier every app from before plan 308 buys, and the one a token without `tierId` holds */
+export const PRO_TIER = "pro";
+/**
+ * Plan 308: `tier` (none: Pro) and `revision`, the catalog the app showed: a checkout on a catalog that changed since is
+ * refused `offer_changed`, so a price or a plan the app shows is the one bought.
+ */
+export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional(), revision: z.number().int().nonnegative().optional() });
+
+/**
+ * Revision 3: the claim's secret is the install's proof it bought it; kept in the backend's secret store, hashed by the
+ * Worker. Plan 307: `interval`, what the checkout sells (a server from before plan 307 says nothing: monthly).
+ */
+export const checkoutResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), checkoutUrl: z.string().url().max(2048), interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional() });
+
+/** Plan 308: a price as the catalog says it: cents, and the ISO currency. */
+const price = z.object({ cents: z.number().int().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) });
+
+/**
+ * Plan 308: one tier of Terno's plans, as `GET /v1/plans` serves it. `lang` is the language its words are in (the one
+ * asked, else English: the app keeps its own words for Pro when they aren't in the user's language); `month` and `year`
+ * are its prices where it's sold so.
+ */
+export const catalogTier = z.object({
+  id: tierId,
+  rank: z.number().int(),
+  lang: z.string().max(8),
+  name: z.string().min(1).max(40),
+  tagline: z.string().max(200),
+  benefits: z.array(z.string().min(1).max(200)).max(12),
+  month: price.nullable(),
+  year: price.nullable(),
+});
+export type CatalogTier = z.infer<typeof catalogTier>;
+
+/**
+ * Plan 308: `GET /v1/plans?lang=`: the tiers offered now, by rank, and `known`: the names of every tier there is (offered
+ * or not), so a subscriber to one no longer sold still sees its name. `revision` changes with any edit of the catalog.
+ */
+export const plansResponse = z.object({
+  revision: z.number().int().nonnegative(),
+  tiers: z.array(catalogTier).max(8),
+  known: z.array(z.object({ id: tierId, rank: z.number().int(), name: z.string().min(1).max(40) })).max(32),
+});
+export type PlansResponse = z.infer<typeof plansResponse>;
+
+/** Plan 308: moving the account's subscription to a higher tier (same interval), on the catalog the app showed. */
+export const changeRequest = z.object({
+  tier: tierId,
+  revision: z.number().int().nonnegative(),
+  /** the interval whose price the app showed (Codex code review #1): another is refused before anything is charged */
+  interval: z.enum(PRO_INTERVALS).optional(),
+});
+/** …answered with the new entitlement (the token now names the tier) */
+export const changeResponse = z.object({ token: z.string().max(4096) });
+export type CheckoutResponse = z.infer<typeof checkoutResponse>;
+
+/** A purchase made on this install: none yet, waiting to be paid, paid and waiting for a Terno account, or moved to one. */
+export const CLAIM_STATES = ["none", "pending", "paid", "redeemed"] as const;
+export const claimRequest = z.object({ claimId: id, claimSecret: z.string().min(32).max(128) });
+export const claimStatusResponse = z.object({ state: z.enum(CLAIM_STATES), claimId: id.nullable() });
+export type ClaimStatus = z.infer<typeof claimStatusResponse>;
+
+export const codeRequest = z.object({ email });
+export const codeVerifyRequest = z.object({ email, code: z.string().regex(/^\d{6}$/) });
+export const idTokenRequest = z.object({ idToken: z.string().min(20).max(8192) });
+export const sessionResponse = z.object({ session: z.string().min(32).max(128), accountId: id, email });
+export type SessionResponse = z.infer<typeof sessionResponse>;
+
+/** The signed entitlement (entitlement.ts), or none: the account has no Pro to give. */
+export const entitlementResponse = z.object({ token: z.string().max(4096).nullable() });
+export type EntitlementResponse = z.infer<typeof entitlementResponse>;
+
+export const portalResponse = z.object({ url: z.string().url().max(2048) });
+
+/** Revision 4: the relay's own credential, short-lived and good for nothing else (never the session). */
+export const aiCredentialResponse = z.object({ token: z.string().min(32).max(256), expiresAt: z.number().int() });
+export type AiCredential = z.infer<typeof aiCredentialResponse>;
+
+/** What went wrong, as a code the app words itself (never server text shown as is). */
+export const CLOUD_ERRORS = [
+  "bad_request",
+  "unauthorized",
+  "not_found",
+  "claim_used",
+  "claim_not_paid",
+  "code_invalid",
+  "code_expired",
+  "too_many_tries",
+  "not_pro",
+  "model_not_allowed",
+  "too_large",
+  "ai_guard",
+  "upstream",
+  "unavailable",
+  /** the Creem customer behind this account's subscription also pays for another Terno account: its portal isn't this account's alone */
+  "portal_shared",
+  /** the relay is holding other requests of this account in flight that leave no room under the guard just now; retry at `until` */
+  "ai_busy",
+  /** a request id the relay already answered and charged: it is never dispatched twice */
+  "already_processed",
+  /** plan 308: the catalog changed since the app showed it (a price, a plan): refresh and ask again */
+  "offer_changed",
+  /** plan 308: the plan can't be changed now: another change under way, a purchase waiting to be confirmed, or Creem said no */
+  "change_refused",
+] as const;
+export type CloudError = (typeof CLOUD_ERRORS)[number];
+/**
+ * `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries` and `ai_busy`, when
+ * to try again.
+ */
+export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional() });
+
+/** Plan 298 §3: the AI relay, one path per upstream, under which the SDK's own path follows. */
+export const RELAY_PATHS = { anthropic: "/v1/ai/anthropic", openai: "/v1/ai/openai/v1", jev: "/v1/ai/jev" } as const;
+
+/** Revision 9: the one upstream path each adapter may call under its relay path. */
+export const RELAY_ENDPOINTS: Readonly<Record<RelayUpstream, string>> = { anthropic: "/v1/messages", openai: "/chat/completions", jev: "/v1/systemone" };
+export type RelayUpstream = keyof typeof RELAY_PATHS;
+
+/**
+ * Pro's routing's models (plan 168, `@terno/core`'s ai.ts), the only ones the relay forwards: a client can't name any
+ * other model through Terno's keys.
+ */
+export const RELAY_MODELS: Readonly<Record<RelayUpstream, readonly string[]>> = {
+  anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+  openai: ["gpt-6-luna", "gpt-6-sol"],
+  jev: ["jev-latest"],
+};
+
+/** Plan 85 decision 13: the provider-cost guard per Terno account per billing month, never a product limit. */
+export const AI_GUARD_MICROS = 50_000_000;
+
+/** `POST /v1/auth/code`: a code is on its way to the address, good until then (ms). */
+export const codeSentResponse = z.object({
+  expiresAt: z.number().int(),
+  /** plan 304: the address the code was mailed from (absent when it wasn't mailed, e.g. the dev outbox) */
+  from: email.optional(),
+});
+export type CodeSent = z.infer<typeof codeSentResponse>;
+
+/** Revision 9: the relay's per-request caps (the app's tasks stay well under them). */
+export const RELAY_MAX_OUTPUT_TOKENS = 16_000;
+export const RELAY_MAX_BODY_BYTES = 1_000_000;
+/** A reservation not settled by then is settled at its maximum by the next request (revision 11). */
+export const RELAY_DEADLINE_MS = 10 * 60_000;
+
+/**
+ * Plan 305: which of the app's AI jobs a relay request is for, in this header, so Terno's totals say what each feature
+ * costs. The app's jobs (`@terno/core`'s AI_JOBS, every one listed here: a test checks); the relay records anything else,
+ * or nothing, as "other", and never refuses a request for it.
+ */
+export const RELAY_FEATURE_HEADER = "x-terno-feature";
+export const RELAY_FEATURES = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize"] as const;
+export type RelayFeature = (typeof RELAY_FEATURES)[number] | "other";
+
+/** Revision 4: how long a sign-in code and the AI credential are good for, and a session's sliding life. */
+export const CODE_TTL_MS = 10 * 60_000;
+export const AI_CREDENTIAL_TTL_MS = 60 * 60_000;
+export const SESSION_TTL_MS = 90 * 24 * 60 * 60_000;
+/** Revision 3: a paid claim stays redeemable this long; a pending one is offered again (same checkout) this long. */
+export const CLAIM_REDEEM_MS = 30 * 24 * 60 * 60_000;
+export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
+
+/**
+ * Who may call each route (plan 298 §3 as revised): `install` = `Authorization: Install <id>:<secret>`; `session` =
+ * `Authorization: Session <token>` (a session is bound to the install that signed in, so redeeming proves both);
+ * `relay` = the AI credential in the SDK's own key header (Anthropic `x-api-key`, OpenAI and JEV `Authorization: Bearer`).
+ */
+export const CLOUD_ROUTES = {
+  "POST /v1/installs": "none",
+  "POST /v1/checkout": "install",
+  "GET /v1/return": "none",
+  "POST /v1/billing/webhook": "creem-signature",
+  "POST /v1/claims/status": "install",
+  "POST /v1/claims/redeem": "session",
+  "POST /v1/auth/code": "install",
+  "POST /v1/auth/code/verify": "install",
+  "POST /v1/auth/signout": "session",
+  "POST /v1/entitlement": "session",
+  "POST /v1/portal": "session",
+  "POST /v1/ai/credential": "session",
+  "GET /v1/plans": "none",
+  "POST /v1/subscription/change": "session",
+} as const;
+
+/**
+ * Plan 308: on a relay answer, what Terno's server suggests (the SDKs ignore it): `upgrade` once the account's AI this
+ * month has passed its tier's prompt amount and a higher tier is offered.
+ */
+export const RELAY_HINT_HEADER = "x-terno-hint";
+/** …and beside it, when this month's AI allowance renews (ms), so the app can say until when AI would stop */
+export const RELAY_HINT_UNTIL_HEADER = "x-terno-hint-until";

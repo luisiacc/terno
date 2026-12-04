@@ -7,6 +7,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { takesReasoningEffort } from "./openai-chat";
+import { relayConfig, relayFetch, type RelayAccess } from "./relay";
 import { createAi, discoverModels, probe, transportFor } from "./tasks";
 import type { FilterGenerationContext, ProviderConfig } from "./types";
 import type { WireFilter } from "./wire";
@@ -123,7 +124,30 @@ interface Contract {
   dialect: Dialect;
   config: (url: string) => Pick<ProviderConfig, "id" | "baseURL" | "preset" | "apiKey" | "model" | "capabilities">;
   checkRequest: (req: Recorded) => void;
+  /** plan 298: the fetch the adapter runs on (Terno AI's: the relay's credential and its own answers read first) */
+  fetch?: typeof fetch;
 }
+
+/** Plan 298: Pro as a managed request sees it, scripted: one credential at a time, a new one when the relay refuses it. */
+function fakeAccess(now = Date.UTC(2026, 10, 28)) {
+  const issued: string[] = [];
+  const asked: (string | undefined)[] = [];
+  let pausedUntil: number | null = null;
+  const hints: (number | null)[] = [];
+  const access: RelayAccess = {
+    credential: async (_signal, rejected) => {
+      asked.push(rejected);
+      if (!issued.length || rejected === issued.at(-1)) issued.push(`relay-credential-${issued.length}-${"x".repeat(32)}`);
+      return issued.at(-1)!;
+    },
+    pausedUntil: () => pausedUntil,
+    paused: (until) => (pausedUntil = until),
+    hinted: (until) => hints.push(until),
+    now: () => now,
+  };
+  return { access, issued, asked, pausedUntil: () => pausedUntil, hints: () => hints.length, hintUntil: () => hints.at(-1) };
+}
+const RELAY_CREDENTIAL = `relay-credential-0-${"x".repeat(32)}`;
 
 function describeProviderContract(c: Contract) {
   describe(`${c.name} provider contract`, () => {
@@ -135,7 +159,7 @@ function describeProviderContract(c: Contract) {
     afterEach(() => stub.reset());
     afterAll(() => stub.stop());
 
-    const config = (over: Partial<ProviderConfig> = {}): ProviderConfig => ({ ...c.config(url), fetch, timeoutMs: 5000, maxRetries: 0, ...over });
+    const config = (over: Partial<ProviderConfig> = {}): ProviderConfig => ({ ...c.config(url), fetch: c.fetch ?? fetch, timeoutMs: 5000, maxRetries: 0, ...over });
     const chat = (fn: (req: Recorded, n: number) => Reply) => {
       let n = 0;
       stub.handle = (req) => (req.url.split("?")[0] === c.dialect.chatPath ? fn(req, n++) : { status: 404, json: c.dialect.error(404, `no route ${req.url}`) });
@@ -242,12 +266,12 @@ function describeProviderContract(c: Contract) {
       chat(() => ok());
       const base = { system: "s", messages: [{ role: "user" as const, content: "x" }], output: "text" as const, maxTokens: 50, signal: new AbortController().signal };
       await transportFor(config()).complete({ ...base, reasoningEffort: "low" });
-      expect(stub.requests[0]!.body.reasoning_effort).toBe(c.name === "openai" ? "low" : undefined);
+      expect(stub.requests[0]!.body.reasoning_effort).toBe(c.name.startsWith("openai") ? "low" : undefined);
       await transportFor(config()).complete(base);
       expect(stub.requests[1]!.body.reasoning_effort).toBeUndefined();
       // plan 279: verbosity goes exactly where reasoning_effort does
       await transportFor(config()).complete({ ...base, verbosity: "low" });
-      expect(stub.requests[2]!.body.verbosity).toBe(c.name === "openai" ? "low" : undefined);
+      expect(stub.requests[2]!.body.verbosity).toBe(c.name.startsWith("openai") ? "low" : undefined);
       expect(stub.requests[1]!.body.verbosity).toBeUndefined();
     });
 
@@ -302,6 +326,152 @@ describeProviderContract({
     expect(req.body.reasoning_effort).toBeUndefined();
     expect(req.body.response_format.json_schema).toMatchObject({ name: "filter", strict: true });
   },
+});
+
+// plan 298: Terno AI: the same adapters through Terno's relay (cloud-protocol's RELAY_PATHS), the relay's credential as
+// the key in the header the relay reads for each, and the user's own key nowhere
+describeProviderContract({
+  name: "anthropic, through Terno's relay",
+  dialect: { ...anthropicDialect, chatPath: "/v1/ai/anthropic/v1/messages" },
+  config: (url) => ({ id: "anthropic", baseURL: `${url}/v1/ai/anthropic`, apiKey: "terno-relay", model: "claude-opus-5-5" }),
+  fetch: relayFetch(fakeAccess().access, "anthropic", fetch),
+  checkRequest: (req) => {
+    expect(req.url).toBe("/v1/ai/anthropic/v1/messages?beta=true");
+    expect(req.headers["x-api-key"]).toBe(RELAY_CREDENTIAL);
+    expect(req.headers.authorization).toBeUndefined();
+    // plan 305: no feature given, no feature header
+    expect(req.headers["x-terno-feature"]).toBeUndefined();
+    expect(req.body.model).toBe("claude-opus-5-5");
+  },
+});
+
+describeProviderContract({
+  name: "openai, through Terno's relay",
+  dialect: openaiDialect("/v1/ai/openai/v1/chat/completions"),
+  config: (url) => ({ id: "openai", baseURL: `${url}/v1/ai/openai/v1`, apiKey: "terno-relay", model: "gpt-6-luna" }),
+  fetch: relayFetch(fakeAccess().access, "openai", fetch),
+  checkRequest: (req) => {
+    openaiAuth(RELAY_CREDENTIAL)(req);
+    expect(req.headers["x-api-key"]).toBeUndefined();
+    expect(req.body.model).toBe("gpt-6-luna");
+  },
+});
+
+// plan 305: the job the request is for, in its own header, beside the credential
+describeProviderContract({
+  name: "openai, through Terno's relay, for a feature",
+  dialect: openaiDialect("/v1/ai/openai/v1/chat/completions"),
+  config: (url) => ({ id: "openai", baseURL: `${url}/v1/ai/openai/v1`, apiKey: "terno-relay", model: "gpt-6-luna" }),
+  fetch: relayFetch(fakeAccess().access, "openai", fetch, "summary"),
+  checkRequest: (req) => {
+    openaiAuth(RELAY_CREDENTIAL)(req);
+    expect(req.headers["x-terno-feature"]).toBe("summary");
+  },
+});
+
+describe("Terno's relay answering for itself (plan 298)", () => {
+  const stub = new Stub();
+  let url = "";
+  beforeAll(async () => {
+    url = await stub.start();
+  });
+  afterEach(() => stub.reset());
+  afterAll(() => stub.stop());
+  const managed = (upstream: "anthropic" | "openai" | "jev", f = fakeAccess()) => ({
+    ...f,
+    config: relayConfig({ upstream, baseURL: `${url}${{ anthropic: "/v1/ai/anthropic", openai: "/v1/ai/openai/v1", jev: "/v1/ai/jev" }[upstream]}`, model: { anthropic: "claude-opus-5-5", openai: "gpt-6-luna", jev: "jev-latest" }[upstream], access: f.access, fetch }),
+  });
+  const until = Date.UTC(2026, 11, 12, 12);
+
+  it.each(["anthropic", "openai"] as const)("%s: the guard pauses Terno AI until its date, said plainly, with no retry and nothing more sent", async (upstream) => {
+    stub.handle = () => ({ status: 429, json: { error: "ai_guard", until }, headers: { "retry-after": "0" } });
+    const m = managed(upstream);
+    const error = await createAi({ ...m.config, maxRetries: 2 }).generateFilter("x", ctx).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "paused", until, i18n: { key: "errors.ai.managed.paused", params: { date: expect.stringMatching(/12/) } } });
+    expect(stub.requests).toHaveLength(1);
+    expect(m.pausedUntil()).toBe(until);
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "paused" });
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  it("plan 308: an answer carrying the upgrade hint tells Pro, once per answer; one without (or an error) doesn't", async () => {
+    const m = managed("anthropic");
+    const renews = Date.UTC(2026, 11, 1);
+    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "upgrade", "x-terno-hint-until": String(renews) } });
+    await createAi(m.config).generateFilter("x", ctx);
+    expect(m.hints()).toBe(1);
+    // with when the month's allowance renews
+    expect(m.hintUntil()).toBe(renews);
+    stub.handle = () => ({ status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)), headers: { "x-terno-hint": "something-else" } });
+    await createAi(m.config).generateFilter("x", ctx);
+    stub.handle = () => ({ status: 429, json: { error: "ai_guard", until }, headers: { "x-terno-hint": "upgrade" } });
+    await createAi(m.config).generateFilter("x", ctx).catch(() => {});
+    expect(m.hints()).toBe(1);
+  });
+
+  it("JEV: the guard pauses it too, before its reader calls it a rate limit", async () => {
+    stub.handle = () => ({ status: 429, json: { error: "ai_guard", until } });
+    const m = managed("jev");
+    await expect(createAi(m.config).classify({ items: [{ id: "a", text: "Tu factura" }], labels: ["Bills"], instructions: "" })).rejects.toMatchObject({ kind: "paused", until });
+    expect(stub.requests.map((r) => [r.url, r.headers.authorization])).toEqual([["/v1/ai/jev/v1/systemone", `Bearer ${RELAY_CREDENTIAL}`]]);
+  });
+
+  it("another 429 is the upstream's rate limit, as on the user's own key", async () => {
+    stub.handle = () => ({ status: 429, json: { type: "error", error: { type: "rate_limit_error", message: "slow down" } } });
+    await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited" });
+  });
+
+  it.each(["anthropic", "openai"] as const)("%s: a refused credential is replaced once, then a plain error, never the user's key's", async (upstream) => {
+    stub.handle = () => ({ status: 401, json: { error: "unauthorized" } });
+    const m = managed(upstream);
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "auth", i18n: { key: "errors.ai.managed.refused" } });
+    expect(stub.requests).toHaveLength(2);
+    expect(m.asked).toEqual([undefined, m.issued[0]]);
+    const sent = stub.requests.map((r) => (upstream === "anthropic" ? r.headers["x-api-key"] : r.headers.authorization));
+    expect(sent).toEqual(upstream === "anthropic" ? m.issued : m.issued.map((t) => `Bearer ${t}`));
+  });
+
+  // Astra's review (11): only the month's guard pauses; the relay's other answers are this request's alone
+  it("ai_busy: a moment's wait and another try, twice at most, then a rate limit; never a pause", async () => {
+    let n = 0;
+    stub.handle = () => (n++ === 0 ? { status: 429, json: { error: "ai_busy", until: Date.now() + 50 } } : { status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)) });
+    const m = managed("anthropic", fakeAccess(Date.now()));
+    await expect(createAi(m.config).generateFilter("x", ctx)).resolves.toMatchObject({ name: "Uber" });
+    expect(stub.requests).toHaveLength(2);
+    stub.reset();
+    stub.handle = () => ({ status: 429, json: { error: "ai_busy", until: Date.now() + 10 } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited", i18n: { key: "errors.ai.managed.busy" } });
+    expect(stub.requests).toHaveLength(3);
+    expect(m.pausedUntil()).toBeNull();
+  });
+
+  it("too_large and already_processed fail that request alone, with no retry and no pause", async () => {
+    const m = managed("openai", fakeAccess(Date.now()));
+    stub.handle = () => ({ status: 413, json: { error: "too_large" } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "invalid_output", i18n: { key: "errors.ai.managed.tooLarge" } });
+    expect(stub.requests).toHaveLength(1);
+    stub.handle = () => ({ status: 409, json: { error: "already_processed" } });
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "unavailable", i18n: { key: "errors.ai.managed.failed" } });
+    expect(stub.requests).toHaveLength(2);
+    expect(m.pausedUntil()).toBeNull();
+  });
+
+  // Astra's review (15): OpenAI's prompt-cache fields reach the relay as they would reach OpenAI (plan 291)
+  it("OpenAI through the relay: explicit prompt caching, breakpoints and all", async () => {
+    stub.handle = () => ({ status: 200, json: openaiDialect("").reply("ok") });
+    const marked = { system: [{ text: "The rules every call shares.", cache: true }, { text: "It arrived Monday." }], messages: [{ role: "user" as const, content: "the mail" }], output: "text" as const, maxTokens: 50, signal: new AbortController().signal };
+    await transportFor(managed("openai").config).complete(marked);
+    const body = stub.requests[0]!.body;
+    expect(stub.requests[0]!.url).toBe("/v1/ai/openai/v1/chat/completions");
+    expect(body.prompt_cache_options).toEqual({ mode: "explicit" });
+    expect(body.messages[0].content[0]).toMatchObject({ prompt_cache_breakpoint: { mode: "explicit" } });
+  });
+
+  it("a refused credential replaced: the request goes through on the new one", async () => {
+    stub.handle = (req) => (req.headers["x-api-key"] === RELAY_CREDENTIAL ? { status: 403, json: { error: "not_pro" } } : { status: 200, json: anthropicDialect.reply(JSON.stringify(WIRE)) });
+    await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).resolves.toMatchObject({ name: "Uber" });
+    expect(stub.requests).toHaveLength(2);
+  });
 });
 
 describeProviderContract({

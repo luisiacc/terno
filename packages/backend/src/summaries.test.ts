@@ -674,6 +674,48 @@ describe("by hand", () => {
     await expect(go(client, archived.thread)).resolves.toMatchObject({ status: "ready" });
   });
 
+  it("plan 300: asked for while the worker's own run of it waits its turn, that run goes now as yours: one request, raised, no second", async () => {
+    const s = await setup();
+    let seen: CompletionRequest | undefined;
+    // the worker's request stands in the limiter's queue until someone raises it (the limiter's own tests cover the queue)
+    s.model.answer = async (req) => {
+      seen = req;
+      await new Promise<void>((resolve) => {
+        if (!req.priority || req.priority.promoted) return resolve();
+        req.priority.onPromote(resolve);
+      });
+      return replying();
+    };
+    const { thread } = await s.arrive();
+    await until(() => expect(s.model.requests).toHaveLength(1));
+    expect(seen?.priority?.promoted).toBe(false);
+    await expect(go(s.client, thread)).resolves.toMatchObject({ status: "ready", summary: { threadId: thread } });
+    expect(seen?.priority?.promoted).toBe(true);
+    expect(s.model.requests).toHaveLength(1);
+  });
+
+  it("plan 300 (review #5): a request cancelled before it reaches the worker's run never raises it", async () => {
+    const s = await setup();
+    let seen: CompletionRequest | undefined;
+    s.model.answer = async (req) => {
+      seen = req;
+      await new Promise<void>((resolve) => {
+        if (!req.priority || req.priority.promoted) return resolve();
+        req.priority.onPromote(resolve);
+        setTimeout(resolve, 300);
+      });
+      return replying();
+    };
+    const { thread } = await s.arrive();
+    await until(() => expect(s.model.requests).toHaveLength(1));
+    const id = requestId();
+    // cancelled at once: it arrives at the worker's run already stopped
+    const pending = go(s.client, thread, { id });
+    void s.client.call("ai.cancel", { requestId: id });
+    expect(await errorOf(pending)).toMatchObject({ code: "CANCELLED" });
+    expect(seen?.priority?.promoted).toBe(false);
+  });
+
   it("is refused in spam and trash", async () => {
     const { client, backend, thread, arrive, model } = await old();
     await backend.store.threads.act({ threadIds: [thread], action: "spam", signal: null, now: START });

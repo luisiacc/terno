@@ -2,6 +2,7 @@ import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
+import type { PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
 import { isValidEmail, MAX_RECIPIENTS } from "../address";
@@ -183,6 +184,21 @@ export interface AiSettings {
   keys: Partial<Record<AiProviderId, { hasKey: boolean; keyHint: string | null; keyUnreadable?: boolean; keyOrigin?: string | null; keyConfirmed?: boolean }>>;
   /** a ceiling on what background AI may spend in a calendar month, in US dollars; 0: none */
   monthlyLimitUsd: number;
+  /** plan 298: whether Terno AI (Pro's) runs every job instead of what's set up here; absent: off (an older backend) */
+  managed?: ManagedAi;
+}
+
+/**
+ * Plan 298 (revisions 7 and 8): Terno AI's readiness, as the backend sees Pro, the user's yes and the guard. `off`: not
+ * Pro, what's set up here runs; `needsConsent`: Pro, waiting for the user's yes (nothing runs); `on`; `paused`: the
+ * guard stopped it until `pausedUntil` (ms). Under Pro the saved providers are kept, unused; `ownNeedsConfirm`: Pro
+ * ended, and they wait for the user's word before any mail goes to them again (nothing runs).
+ */
+export const MANAGED_AI_STATES = ["off", "needsConsent", "on", "paused", "ownNeedsConfirm"] as const;
+export type ManagedAiState = (typeof MANAGED_AI_STATES)[number];
+export interface ManagedAi {
+  state: ManagedAiState;
+  pausedUntil: number | null;
 }
 
 /**
@@ -383,6 +399,8 @@ export interface Bootstrap {
   demoCorpus?: string | null;
   /** plan 146: which of Dev mode's variables are set; null, and no section, outside a local build. Never a value. */
   devAi?: Record<DevAiProvider, boolean> | null;
+  /** plan 297: the plan and whether Pro can be offered here (absent from an older backend: Free, no offer) */
+  plan?: PlanState;
   /** plan 17: the quick filters this backend knows (absent from an older one: plan 15's unread, attachments, starred) */
   filters?: ListFilter[];
   version: string;
@@ -832,6 +850,37 @@ const profileLanguage = z.string().max(8);
 
 export const contract = {
   "app.bootstrap": m<Bootstrap>()(empty),
+  /** plan 297: opens Pro's checkout in the browser from an explicit click; refused unless the offer applies (rev. 9) */
+  "plan.checkout": m<{ ok: true }>()(
+    z.object({ /** plan 307: monthly unless said */ interval: z.enum(["month", "year"]).optional(), /** plan 308: the plan (Pro unless said) */ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(), /** plan 308: the plans' revision the window showed */ revision: z.number().int().nonnegative().optional(), /** and the price it showed for them */ price: z.object({ amount: z.number().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) }).optional() }).strict(),
+    { timeoutMs: 60_000 },
+  ),
+  /** plan 308: Terno's plans, read from its server when a Pro screen opens (at most hourly); the windows hear a change */
+  "plan.catalog": m<PlanState>()(empty, { timeoutMs: 30_000 }),
+  /** plan 308: Upgrade: the subscription moved to a higher plan (the difference charged now, said before the click) */
+  "plan.change": m<PlanState>()(
+    // the plans' revision and the interval whose price the window showed: the server refuses anything else before charging
+    z.object({ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), revision: z.number().int().nonnegative(), interval: z.enum(["month", "year"]), price: z.object({ amount: z.number().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) }).optional() }).strict(),
+    { timeoutMs: 60_000 },
+  ),
+  /** plan 308: the upgrade prompt's ×: away for a month */
+  "plan.dismissHint": m<PlanState>()(empty),
+  /** plan 298: asks Terno's server how this install's purchase stands (a checkout opened: paid yet?) */
+  "plan.claimStatus": m<PlanState>()(empty),
+  /** plan 298: a 6-digit code to the owner's address, to confirm it's them (a paid purchase, or a restore) */
+  "plan.sendCode": m<{ email: string }>()(empty),
+  /** plan 298: the code: signs in as the owner, moves a paid purchase to that Terno account, and fetches Pro */
+  "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 60_000 }),
+  /** plan 304: watch the owner's mailbox for the code just sent; it arrives as the `proCode` event, to this window only */
+  "plan.watchCode": m<{ watching: boolean }>()(empty),
+  /** plan 304: this window's code field went away: its watch ends */
+  "plan.stopCodeWatch": m<{ ok: true }>()(empty),
+  /** plan 298: opens the subscription's page (Creem's portal) in the browser */
+  "plan.portal": m<{ ok: true }>()(empty),
+  /** plan 298: asks Terno's server for the linked account's Pro again (and a pending purchase's state) */
+  "plan.refresh": m<PlanState>()(empty),
+  /** plan 298 rev. 7: Use Terno AI: the user's yes (or no) to Pro's AI going through Terno's relay */
+  "plan.consentAi": m<PlanState>()(z.object({ consent: z.boolean() }).strict()),
   /** plan 116: the windows' language (what a forward is written in while the setting follows the system) */
   "app.locale": m<{ ok: true }>()(z.object({ locale: z.enum(LOCALE_IDS) }).strict()),
   "app.export": m<MailboxExport>()(empty),
@@ -1342,6 +1391,8 @@ export const contract = {
   "ai.providers": m<{ providers: ProviderDescriptor[]; presets: PresetDescriptor[] }>()(empty),
   "ai.listModels": m<{ models: ModelInfo[]; tookMs: number }>()(aiTarget, { timeoutMs: 15_000 }),
   "ai.test": m<AiTestResult>()(aiTarget.extend({ model: z.string().trim().min(1).max(200) }), { timeoutMs: 120_000 }),
+  /** Plan 298 (revision 7): after Pro, the user's own provider may have their mail again. */
+  "ai.confirmOwn": m<AppSettings>()(empty),
   /** Lets the saved key be sent to the provider's current endpoint (after the endpoint changed). */
   "ai.confirmKey": m<AppSettings>()(z.object({ provider: z.enum(AI_PROVIDER_IDS), preset: z.enum(COMPATIBLE_PRESETS).optional() })),
   "ai.setKey": m<AppSettings>()(
@@ -1778,6 +1829,10 @@ export interface Events {
   op: OpInfo;
   recipientReceiptRetired: { opId: string };
   owner: OwnerIdentity | null;
+  /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
+  plan: PlanState;
+  /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it; null: the watch is over */
+  proCode: { code: string | null };
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */
@@ -1837,6 +1892,8 @@ export interface Events {
   aiAction: AiActionEvent;
   /** plan 141: an answer as it comes, only to the connection that asked */
   aiAsk: AiAskEvent;
+  /** plan 298: Terno AI started, ended, got the user's yes or paused: the AI settings as every gate now reads them; never MCP */
+  aiSettings: { ai: AiSettings };
   /** plan 141: these conversations went (all of them: null): no window keeps showing them */
   aiAskGone: { conversationIds: number[] | null };
   /** plan 133: a stream's text so far, only to the connection that asked: append it */

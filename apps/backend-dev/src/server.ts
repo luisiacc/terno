@@ -24,6 +24,9 @@ export interface DevServerOptions {
   aiFactory?: AiFactory;
   /** plan 146: this run's keys for Dev mode; only `main.ts` reads them from the environment */
   devAi?: DevAiKeys;
+  /** plan 298: Terno's server and its entitlement keys (E2E's fake one, or a developer's local one); unset, nothing offers Pro */
+  cloudUrl?: BackendOptions["cloudUrl"];
+  entitlementKeys?: BackendOptions["entitlementKeys"];
   autoSync?: boolean;
   lookup?: LookupAll;
   /** E2E: let accounts added through the demo registry become the owner */
@@ -75,6 +78,8 @@ export async function startDevServer(o: DevServerOptions): Promise<DevServer> {
     aiFactory: o.aiFactory,
     demoAi: true,
     devAi: o.devAi,
+    cloudUrl: o.cloudUrl,
+    entitlementKeys: o.entitlementKeys,
     lookup: o.lookup,
     allowDemoOwnerClaims: o.ownerClaims,
     now: o.now,

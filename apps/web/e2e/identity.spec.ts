@@ -15,8 +15,10 @@ test.describe("owner identity", () => {
 
   test("the first connected mailbox becomes the Terno account, and stays it after that mailbox is removed", async ({ app: page, server }) => {
     await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
+    // plan 297: the Terno account is under My Account
+    await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("owner-card")).toHaveText(/Your Terno account will be the first email address you connect/);
+    await page.getByTestId("tab-accounts").click();
     await page.getByRole("button", { name: "Add account" }).click();
     // nothing to sign in to or bill yet, so adding an account promises neither
     await expect(page.getByTestId("add-account-dialog")).toBeVisible();
@@ -24,19 +26,19 @@ test.describe("owner identity", () => {
     await addImap(page, "luis@fastmail.com");
 
     await page.getByTestId("open-settings").click();
-    await page.getByTestId("tab-accounts").click();
+    await page.getByTestId("tab-account").click();
     const card = page.getByTestId("owner-card");
     await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
     await expect(card).toContainText("Used to sign in and for billing.");
     await expect(card).toContainText(/Verified with IMAP · Oct 22, 2026/);
 
     // a second mailbox doesn't replace it
+    await page.getByTestId("tab-accounts").click();
     await page.getByRole("button", { name: "Add account" }).click();
     await addImap(page, "work@acme.studio");
 
     await page.getByTestId("open-settings").click();
     await page.getByTestId("tab-accounts").click();
-    await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
     const luis = page.locator("[data-testid=settings-account]").filter({ hasText: "luis@fastmail.com" });
     await luis.getByTestId("account-toggle").click();
     await luis.getByTestId("account-remove").click();
@@ -45,6 +47,7 @@ test.describe("owner identity", () => {
     await expect(confirm).toContainText("It stays your Terno account.");
     await page.getByTestId("account-remove-dialog-confirm").click();
     await expect(luis).toHaveCount(0);
+    await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
     await expect(card).toContainText("its mailbox is no longer connected");
 
@@ -110,7 +113,7 @@ test.describe("first run", () => {
       await expect(page.getByTestId("ai-provider")).toHaveText("Off");
       // nothing asked either for its models: no probe until one is chosen
       expect(ollama.requests).toEqual([]);
-      await page.getByTestId("tab-accounts").click();
+      await page.getByTestId("tab-account").click();
       await expect(page.getByTestId("owner-email")).toHaveText("ana@icloud.com");
 
       // finished: it doesn't come back

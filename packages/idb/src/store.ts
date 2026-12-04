@@ -208,7 +208,7 @@ import { deleteScheduled, failScheduled, getScheduled, listScheduled, putSchedul
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
-import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
+import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
 import { contactOf, isLearnable, sentOf } from "./autocomplete";
 import { appendOutbox, checkCursor, columnsOf, materializeChanges, pageOf, planScan, scanPage, searchChangeIds, searchHead } from "./search";
@@ -1407,6 +1407,7 @@ export class IdbMailStore implements MailStore {
     remove: (ids, check) => this.command(() => { check?.(); return { touched: [...deleteMessages(this.c, ids)] }; }, { durability: "relaxed" }),
     pendingMessageIds: (accountId) => this.read(() => messagesWithPendingOps(this.c, accountId)),
     arrivals: (ids) => this.read(() => arrivalRows(this.db, ids)),
+    latestCode: (p) => this.read(() => latestCode(this.db, p)),
   };
 
   // ───────────────────────────── ops ─────────────────────────────

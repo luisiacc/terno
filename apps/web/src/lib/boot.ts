@@ -1,4 +1,5 @@
 import { installActionPreview } from "~/lib/action-preview";
+import { applyPlan } from "~/lib/pro-account";
 import { installAsk } from "~/lib/ask";
 import { installReplies } from "~/lib/replies";
 import { installToday } from "~/state/today";
@@ -12,7 +13,7 @@ import { reconcileAccountsUi } from "~/lib/account-ui-storage";
 import { setSyncProgress } from "~/state/sync-progress";
 import { localized } from "~/lib/i18n";
 import { t } from "@terno/i18n";
-import { leadScreen, type DesignId } from "@terno/core";
+import { FREE_PLAN, leadScreen, type DesignId } from "@terno/core";
 import { acquireDraftHold, trackDraftComposition, draftsSaved, dropRemovedDrafts, flushAllDrafts, loadDrafts, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { installQueryRecovery } from "~/rpc/reconnect";
 import { client, connectBackend } from "~/rpc/connection";
@@ -70,7 +71,7 @@ export async function boot(): Promise<void> {
     // plan 326: the remembered space first (a remembered focus outside it isn't taken: the space wins)
     const space = restoredSpace({ settings, spaces: settings.spaces, accounts: b.accounts });
     const place: Partial<AppState> = launch ? { today: true, view: "all", accountId: null } : restoredFocus(b.accounts);
-    setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
+    setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
@@ -191,6 +192,10 @@ export async function boot(): Promise<void> {
     void loadForwards().catch((error) => console.warn("[forwards] could not load", error));
     shareLocale();
     client.on("owner", (owner) => setApp({ owner }));
+    // plan 298: Terno AI started, ended, got its yes or paused: the gates read the backend's AI settings as they now are
+    client.on("aiSettings", ({ ai }) => setApp((state) => (state.settings ? { settings: { ...state.settings, ai } } : {})));
+    // plan 298: the purchase moved on (paid, confirmed, Pro started or ended, Terno AI's yes)
+    client.on("plan", applyPlan);
     // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
     // deleted (plan 299) leaves where this window holds it unchanged
     client.on("drafts", ({ removed }) => {

@@ -1,11 +1,13 @@
+import { Rich } from "../parts/rich";
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
-import { Check, ChevronRight, Github, Inbox, Languages, Mails, Search, Users, X } from "../parts/icons";
+import { Check, ChevronRight, Download, Github, Inbox, Languages, Mails, Search, Sun, Users, X } from "../parts/icons";
+import { FREE_POINTS, PRO_POINTS } from "../parts/pricing";
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
-import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProWideShot, proPrivacyLink } from "../parts/pro";
+import { PRO_LEAD, PRO_PAIRS, PRO_PEOPLE, Peek, ProReplyShot, ProWideShot, proPrivacyLink } from "../parts/pro";
 import { DESIGN_SHOTS, Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR, WM_BENEFITS, WM_SHOT, WhatMattersNews } from "../parts/what-matters";
 import { Waitlist } from "../parts/waitlist";
@@ -147,15 +149,26 @@ function Card({ f, className = "", children }: { f: Feature; className?: string;
 }
 
 /**
- * Terno Pro (plan 97), its own section after the features: the header with a "Coming soon" chip and the planned
- * price, “What matters” as its lead (plan 224), then the same hairline grid as the features: the drafted reply
- * across it, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
+ * Terno Pro (plan 97), first after the hero (the owner, 2026-11-30), opens on “What matters” (plan 224): its title is
+ * the section's (no header of Pro's own: "it just says nothing", 2026-12-01; the price is Pricing's), then the same hairline grid as the features: the drafted reply
+ * across it, its reading pane beside its words, Ask and Follow-ups, People across it (plan 288), the digest and summaries,
  * then what AI sends and the own-key note. Violet marks it as Pro, as quietly as the blue marks the rest.
  */
 function Pro({ copy }: { copy: SiteCopy }) {
   const p = copy.pro;
   const privacyAi = proPrivacyLink(copy);
-  const wide = ({ id, shot }: typeof PRO_LEAD | typeof PRO_PEOPLE) => (
+  // the owner (2026-11-30): the drafted reply's picture is its reading pane, beside its words, so the draft reads at once
+  const reply = (
+    <Card key={PRO_LEAD.id} f={p[PRO_LEAD.id]} className="md:col-span-2 md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:items-center md:gap-12">
+      <div className="relative">
+        <div className="mn-glow mn-pro-glow" aria-hidden="true" />
+        <div className="relative overflow-hidden rounded-xl border border-(--mn-line) bg-(--mn-shot)">
+          <ProReplyShot copy={copy} sizes="(min-width: 1200px) 560px, (min-width: 768px) 50vw, 90vw" />
+        </div>
+      </div>
+    </Card>
+  );
+  const wide = ({ id, shot }: typeof PRO_PEOPLE) => (
     <Card key={id} f={p[id]} className="md:col-span-2">
       <div className="relative mt-2">
         <div className="mn-glow mn-pro-glow" aria-hidden="true" />
@@ -172,22 +185,10 @@ function Pro({ copy }: { copy: SiteCopy }) {
   );
   return (
     <section id="pro" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pro">
-      <div className="max-w-2xl">
-        <p className="flex flex-wrap items-center gap-3">
-          <span className={`${mono} mn-pro-mark`}>{p.eyebrow}</span>
-          <span className={`${mono} mn-pro-chip rounded-full px-2.5 py-1 text-[0.66rem] leading-none`}>{p.status}</span>
-        </p>
-        <h2 id="mn-pro" className="mt-5 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
-          {p.title}
-        </h2>
-        <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
-        <p className="mt-4 font-mono text-[0.78rem] leading-relaxed text-(--mn-dim)">{p.price}</p>
-      </div>
-
-      <WhatMatters copy={copy} />
+      <WhatMatters copy={copy} titleId="mn-pro" />
 
       <div className="mn-grid mt-16 grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) md:grid-cols-2">
-        {wide(PRO_LEAD)}
+        {reply}
         {PRO_PAIRS[0].map(small)}
         {wide(PRO_PEOPLE)}
         {PRO_PAIRS[1].map(small)}
@@ -195,8 +196,13 @@ function Pro({ copy }: { copy: SiteCopy }) {
 
       <div className="mt-10 max-w-3xl">
         <p className="text-[1.05rem] leading-relaxed text-pretty text-(--mn-fg)">{p.privacy}</p>
-        <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)">
+        {/* the own-key note and the way to Pricing close the section (the owner, 2026-11-30) */}
+        <p className="mt-3 text-sm leading-relaxed text-pretty text-(--mn-dim)" data-testid="pro-own-key">
           {p.ownKey}{" "}
+          <a href="#pricing" className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
+            {p.seePricing}
+            <ChevronRight size="1.15em" />
+          </a>{" "}
           <a href={privacyAi.href} className="inline-flex items-center gap-0.5 rounded-md whitespace-nowrap text-(--mn-muted) underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg) hover:decoration-(--mn-muted)">
             {privacyAi.label}
             <ChevronRight size="1.15em" />
@@ -208,16 +214,122 @@ function Pro({ copy }: { copy: SiteCopy }) {
 }
 
 /**
+ * Pricing (the owner, 2026-11-30), laid out like BoardUI's pricing in Midnight's own dark: each plan an outer card on
+ * the raised surface holding two inner cards on the page's color, who it's for on top and what's in it below, with
+ * the price and one full-width button between them. Pro's plan has one accent, the primary button's blue (its wash,
+ * hairline, chip and the tile of its mark: the app's Sun of “What matters”). The lists' order and icons are parts/pricing.tsx's.
+ */
+function Pricing({ copy }: { copy: SiteCopy }) {
+  const p = copy.pricing;
+  const inner = "mn-plan-panel rounded-[1.375rem]";
+  const row = "flex items-start gap-3";
+  const icon = "mt-0.5 shrink-0 text-(--mn-dim)";
+  return (
+    <section id="pricing" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pricing">
+      <div className="mx-auto max-w-2xl text-center">
+        <h2 id="mn-pricing" className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+          {p.title}
+        </h2>
+        <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
+      </div>
+
+      <div className="mx-auto mt-14 grid max-w-4xl gap-5 md:grid-cols-2">
+        <article className="mn-plan flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-free" data-testid="plan-free">
+          <div className={`${inner} p-6`}>
+            <span className="mn-plan-mark" aria-hidden="true">
+              <Inbox size={18} />
+            </span>
+            <h3 id="mn-plan-free" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
+              {p.free.name}
+            </h3>
+            <p className="mt-1.5 leading-relaxed text-pretty text-(--mn-muted)">{p.free.blurb}</p>
+          </div>
+          <div className="flex items-center gap-3 px-5 pt-7">
+            <span className="text-5xl font-semibold tracking-[-0.04em] text-(--mn-fg)" data-testid="plan-price">
+              {p.free.price}
+            </span>
+            <span className="flex flex-col text-[0.8rem] leading-snug">
+              <span className="text-(--mn-muted)">{p.free.per}</span>
+              <span className="text-(--mn-dim)">{p.free.note}</span>
+            </span>
+          </div>
+          <a href={`#${DOWNLOAD_ANCHOR}`} className="mn-btn mn-btn-ghost mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]">
+            <Download size="1.15em" />
+            {p.free.cta}
+          </a>
+          <div className={`${inner} mt-6 flex-1 p-6`}>
+            <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
+              {FREE_POINTS.map(([id, Icon]) => (
+                <li key={id} className={row}>
+                  <Icon size="1.15em" className={icon} />
+                  <span>{p.free.points[id]}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </article>
+
+        <article className="mn-plan mn-plan-pro flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-pro" data-testid="plan-pro">
+          <div className={`${inner} relative p-6`}>
+            {/* the app's own mark for “What matters”, what Pro is for (not the sparkles every AI product wears) */}
+            <span className="mn-plan-mark mn-plan-mark-pro" aria-hidden="true">
+              <Sun size={18} />
+            </span>
+            <span className="mn-plan-chip absolute top-6 right-6 rounded-full px-3 py-1 text-[0.78rem] font-medium" data-testid="plan-save">
+              {p.pro.save}
+            </span>
+            <h3 id="mn-plan-pro" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
+              {p.pro.name}
+            </h3>
+            <p className="mt-1.5 leading-relaxed text-pretty text-(--mn-muted)">{p.pro.blurb}</p>
+          </div>
+          <div className="flex items-center gap-3 px-5 pt-7">
+            <span className="text-5xl font-semibold tracking-[-0.04em] text-(--mn-fg)" data-testid="plan-price">
+              {p.pro.price}
+            </span>
+            <span className="flex flex-col text-[0.8rem] leading-snug">
+              <span className="text-(--mn-muted)" data-testid="plan-per">
+                {p.pro.per}
+              </span>
+              <span className="text-(--mn-dim)" data-testid="plan-yearly">
+                {p.pro.yearly}
+              </span>
+            </span>
+          </div>
+          <a href={`#${DOWNLOAD_ANCHOR}`} className="mn-btn mn-btn-primary mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]">
+            <Download size="1.15em" />
+            {p.pro.cta}
+          </a>
+          <div className={`${inner} mt-6 flex-1 p-6`}>
+            <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
+              {PRO_POINTS.map(([id, Icon]) => (
+                <li key={id} className={row} data-testid={id === "guarantee" ? "pro-guarantee" : undefined}>
+                  <Icon size="1.15em" className={id === "everything" ? "mt-0.5 shrink-0 text-(--mn-accent)" : icon} />
+                  <span className={id === "everything" ? "text-(--mn-fg)" : undefined}>
+                    <Rich text={p.pro.points[id]} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+/**
  * “What matters” (plan 224), Pro's lead: what it is and why, the feed large in its window, the four benefits on the
  * features' hairline grid, then Done and the clear day. It runs on AI, so it lives in Pro, whose notes say how.
  */
-function WhatMatters({ copy }: { copy: SiteCopy }) {
+function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
   const w = copy.whatMatters;
   return (
-    <div id={WM_ANCHOR} className="mt-14 scroll-mt-20">
+    <div id={WM_ANCHOR} className="scroll-mt-20">
       <div className="max-w-3xl">
-        <p className={`${mono} text-(--mn-accent)`}>{w.eyebrow}</p>
-        <h3 className="mt-4 text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-4xl">{w.title}</h3>
+        <h2 id={titleId} className="text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+          {w.title}
+        </h2>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{w.body}</p>
       </div>
 
@@ -233,7 +345,7 @@ function WhatMatters({ copy }: { copy: SiteCopy }) {
       <ul className="mn-grid mt-10 grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) sm:grid-cols-2 lg:grid-cols-4">
         {WM_BENEFITS.map((id) => (
           <li key={id} className="bg-(--mn-bg) p-6 sm:p-7">
-            <h4 className="text-lg font-semibold tracking-tight text-balance text-(--mn-fg)">{w.benefits[id].title}</h4>
+            <h3 className="text-lg font-semibold tracking-tight text-balance text-(--mn-fg)">{w.benefits[id].title}</h3>
             <p className="mt-2.5 text-[0.95rem] leading-relaxed text-pretty text-(--mn-muted)">{w.benefits[id].body}</p>
           </li>
         ))}
@@ -270,11 +382,14 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
           </a>
           <div className="flex items-center gap-5">
             <nav aria-label={copy.nav.home} className="flex items-center gap-5 text-sm max-sm:hidden">
+              <a href="#pro" className={link}>
+                {copy.nav.pro}
+              </a>
               <a href="#features" className={link}>
                 {copy.nav.features}
               </a>
-              <a href="#pro" className={link}>
-                {copy.nav.pro}
+              <a href="#pricing" className={link}>
+                {copy.nav.pricing}
               </a>
               <a href={privacy} className={link}>
                 {copy.nav.privacy}
@@ -340,6 +455,9 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
             ))}
           </ul>
         </section>
+
+        {/* Pro first (the owner, 2026-11-30): what only Terno does, then the free app's features */}
+        <Pro copy={copy} />
 
         {/* features */}
         <section id="features" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-features">
@@ -417,8 +535,6 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
           </div>
         </section>
 
-        <Pro copy={copy} />
-
         {/* keyboard: the cheat sheet */}
         <section className={`${wrap} mt-28 sm:mt-36`} aria-labelledby="mn-keyboard">
           <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -446,6 +562,8 @@ export const Midnight: HomeDesign = ({ copy, route }) => {
             </div>
           </div>
         </section>
+
+        <Pricing copy={copy} />
 
         {/* closing and the waitlist */}
         <section className={`${wrap} mt-28 sm:mt-36`} aria-labelledby="mn-closing">

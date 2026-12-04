@@ -180,3 +180,69 @@ describe("Settings → AI", () => {
     expect(host.querySelector('[data-testid$="-target"]')).toBeNull();
   });
 });
+
+describe("Settings → AI under Pro (plan 298)", () => {
+  beforeEach(() => {
+    vi.mocked(client.call).mockReset();
+    answer();
+  });
+  const PROVIDER_CONTROLS = ["ai-provider", "ai-model", "ai-key-anthropic", "ai-key-openai", "ai-key", "ai-endpoint", "ai-test", "ai-limit", "ai-usage"];
+
+  it("Terno AI on: the one note, the features, and none of the provider, key, model or ceiling controls; nothing asked of a provider", async () => {
+    // a local model saved before Pro: kept, and not shown
+    const s = settings({ provider: "ollama", model: "qwen3:8b", baseURL: "http://127.0.0.1:11434/v1", local: true, managed: { state: "on", pausedUntil: null } });
+    useApp.setState({ devAi: null, settings: s } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-managed-note")!.textContent).toContain("AI runs on Terno AI with Pro.");
+    for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
+    expect($(host, "ai-managed-paused")).toBeNull();
+    expect($(host, "ai-summaries")).not.toBeNull();
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    expect(calls().some(([method]) => method === "ai.listModels" || method === "ai.test" || method === "ai.usage")).toBe(false);
+  });
+
+  it("paused by the guard: until when, and that the mail is fine", async () => {
+    const until = new Date(2026, 11, 12, 12).getTime();
+    const s = settings({ managed: { state: "paused", pausedUntil: until } });
+    useApp.setState({ devAi: null, settings: s } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-managed-paused")!.textContent).toBe("You’ve used all of this month’s Terno AI. What matters, follow-ups, summaries, Reply ready and the other AI features are paused until December 12, when it renews. Your mail is fine.");
+    for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
+  });
+
+  it("plan 308: paused, with a plan up sold, the note offers it", async () => {
+    const until = new Date(2026, 11, 12, 12).getTime();
+    const s = settings({ managed: { state: "paused", pausedUntil: until } });
+    const upgrade = { id: "pro_plus", rank: 20, name: "Pro+", tagline: null, benefits: null, monthly: { amount: 30, currency: "USD" }, yearly: null };
+    useApp.setState({ devAi: null, settings: s, plan: { plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" }, offer: { available: true, tiers: [], revision: 2 }, upgrade } } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-managed-paused-upgrade")!.textContent).toBe("Get more with Pro+");
+  });
+
+  // Astra's review (2): revision 7
+  it("Pro ended: the own provider shown as it was, with the question before any mail goes to it again", async () => {
+    const s = settings({ managed: { state: "ownNeedsConfirm", pausedUntil: null } });
+    const confirmed = settings({ managed: { state: "off", pausedUntil: null } });
+    const others = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation(((method: string, params: never) => (method === "ai.confirmOwn" ? Promise.resolve(confirmed) : others(method as never, params))) as never);
+    useApp.setState({ devAi: null, settings: s } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    expect($(host, "ai-own-confirm")!.textContent).toContain("Pro has ended. Your own AI provider is set up again; use it?");
+    expect($(host, "ai-provider")).not.toBeNull();
+    expect($(host, "ai-managed")).toBeNull();
+    await act(async () => $(host, "ai-own-confirm-use")!.click());
+    expect(calls().some(([method]) => method === "ai.confirmOwn")).toBe(true);
+    expect(useApp.getState().settings?.ai.managed?.state).toBe("off");
+  });
+
+  it("before the user's yes: the way to give it, in My Account where the card says what each feature sends", async () => {
+    const s = settings({ managed: { state: "needsConsent", pausedUntil: null } });
+    useApp.setState({ devAi: null, settings: s, settingsTab: "ai" } as never);
+    const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
+    for (const id of PROVIDER_CONTROLS) expect($(host, id), id).toBeNull();
+    await act(async () => $(host, "ai-managed-consent-open")!.click());
+    expect(useApp.getState().settingsTab).toBe("account");
+    // the yes is the card's to ask: nothing here gives it
+    expect(calls().some(([method]) => method === "plan.consentAi")).toBe(false);
+  });
+});

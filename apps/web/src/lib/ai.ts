@@ -1,4 +1,4 @@
-import { aiCanRun, aiFeaturesAvailable, aiReady, AI_JOBS, routedByKeys, routeFor, SUMMARY_DEFAULT_MODEL, WRITING_CLAUDE_MODEL, type AiErrorKind, type AiJob, type AiProviderId, type AiRoute, type CompatiblePreset, type OutputMode, type Account } from "@terno/core";
+import { aiCanRun, aiFeaturesAvailable, aiReady, AI_JOBS, managedRuns, routedByKeys, routeFor, SUMMARY_DEFAULT_MODEL, WRITING_CLAUDE_MODEL, type AiErrorKind, type AiJob, type AiProviderId, type AiRoute, type CompatiblePreset, type OutputMode, type Account } from "@terno/core";
 import type { AiSettings, AppSettings } from "@terno/core/rpc";
 import { getLocale, t } from "@terno/i18n";
 
@@ -144,9 +144,13 @@ export const accountAi = (s: Pick<AiOffer, "accounts">, accountId?: number | nul
 
 /**
  * Plan 147: on a local build Dev mode's switch decides, whatever the profile has saved. Elsewhere there's nothing to ask yet
- * (plan 85: no entitlement). Plan 211: for a conversation, its account's own switch too (`accountId`).
+ * (plan 85: no entitlement). Plan 211: for a conversation, its account's own switch too (`accountId`). Plan 298: Terno AI,
+ * by the backend's readiness (never the cloud's state read here), runs whatever the switch says.
  */
-export const aiAllowed = (s: AiOffer, accountId?: number | null): boolean => (s.devAi === null || s.settings?.devAi === true) && accountAi(s, accountId);
+export const aiAllowed = (s: AiOffer, accountId?: number | null): boolean => (s.devAi === null || s.settings?.devAi === true || managedRuns(s.settings?.ai)) && accountAi(s, accountId);
+
+/** Plan 298: Terno AI's state, as the backend says it (`off` from an older one). */
+export const managedState = (ai: AiSettings | null | undefined) => ai?.managed?.state ?? "off";
 
 /**
  * Plan 147: an AI feature shows only where it can run: a free install with nothing set up sees none, and Settings → AI is
@@ -222,6 +226,8 @@ type Target = { provider: AiProviderId; preset: CompatiblePreset | null; baseURL
  * Studio on another machine isn't (Codex critique 1).
  */
 function targetOf(ai: AiSettings, provider: AiProviderId): Target {
+  // plan 298: Terno AI's jobs go to the provider itself, through Terno's relay, never to an endpoint saved here
+  if (managedRuns(ai)) return { provider, preset: null, baseURL: null, local: false };
   if (provider === ai.provider) return { provider, preset: ai.preset ?? null, baseURL: ai.baseURL ?? null, local: ai.local };
   const profile = ai.profiles?.[provider];
   const preset = profile?.preset ?? null;

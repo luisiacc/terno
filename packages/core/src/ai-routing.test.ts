@@ -99,3 +99,28 @@ describe("none, or only JEV", () => {
     expect(aiReady(settings)).toBe(false);
   });
 });
+
+describe("Terno AI (plan 298): the backend's readiness, never what's saved", () => {
+  const pro = table(ai({ provider: "anthropic", keys: { anthropic: key(), openai: key(), jev: key() } }));
+
+  it("on, or paused: Pro's routing for every job, whatever is set up here (a local model, no keys, nothing)", () => {
+    for (const saved of [ai(), ai({ provider: "ollama", model: "" }), ai({ provider: "openai", keys: { openai: key() } })]) {
+      for (const state of ["on", "paused"] as const) {
+        const settings = { ...saved, managed: { state, pausedUntil: state === "paused" ? 1 : null } };
+        expect(table(settings)).toEqual(pro);
+        for (const job of AI_JOBS) expect(aiCanRun(job, settings), job).toBe(true);
+      }
+    }
+  });
+
+  it("Pro before the user's yes: nothing runs, the user's own keys neither", () => {
+    const settings = ai({ provider: "anthropic", keys: { anthropic: key(), openai: key() }, managed: { state: "needsConsent", pausedUntil: null } });
+    for (const job of AI_JOBS) expect(routeFor(job, settings), job).toBeNull();
+    expect(aiReady(settings)).toBe(false);
+  });
+
+  it("off, or from an older backend: what's set up, as before", () => {
+    const saved = ai({ provider: "openai", keys: { openai: key() } });
+    expect(table({ ...saved, managed: { state: "off", pausedUntil: null } })).toEqual(table(saved));
+  });
+});

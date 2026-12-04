@@ -1,0 +1,123 @@
+import { CODE_TTL_MS, SESSION_TTL_MS, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import { requireInstall, requireSession } from "./auth";
+import type { Ctx } from "./context";
+import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
+import { json, readJson, Refusal } from "./http";
+import { codeMail, languageOf } from "./copy";
+import { MailError, mayMailCode } from "./mail";
+
+const HOUR = 60 * 60_000;
+/** revision 4's limits: tries per code, codes per address an hour (any install), codes per install a day */
+export const CODE_TRIES = 5;
+export const CODES_PER_ADDRESS_HOUR = 5;
+export const CODES_PER_INSTALL_DAY = 20;
+
+/** The code's HMAC binds it to the challenge's install and address under a server secret. */
+const codeHash = (c: Ctx, installId: string, email: string, code: string) => hmacHex(c.env.CODE_HMAC_SECRET, `code\n${installId}\n${email}\n${code}`);
+
+/** When the limit that refused a code lets the next one through. */
+async function retryAt(c: Ctx, email: string, installId: string): Promise<number> {
+  const db = c.env.DB;
+  const recent = async (column: "email" | "install_id", value: string, windowMs: number, limit: number) => {
+    const rows = (await db.prepare(`SELECT created_at FROM email_challenges WHERE ${column} = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?`).bind(value, c.now - windowMs, limit).all<{ created_at: number }>()).results;
+    return rows.length >= limit ? rows[rows.length - 1]!.created_at + windowMs : 0;
+  };
+  const until = Math.max(await recent("email", email, HOUR, CODES_PER_ADDRESS_HOUR), await recent("install_id", installId, 24 * HOUR, CODES_PER_INSTALL_DAY));
+  return until || c.now + HOUR;
+}
+
+/** `POST /v1/auth/code` (install): a 6-digit code to the address, 10 minutes; a new one replaces the install's earlier one. */
+export async function sendCode(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const { email } = await readJson(c.req, codeRequest);
+  if (!mayMailCode(c.env, email)) throw new Refusal("bad_request", 400);
+  const db = c.env.DB;
+  const code = sixDigits();
+  const id = randomId("chl");
+  const expiresAt = c.now + CODE_TTL_MS;
+  // stored only within the limits, in one statement, so parallel sends can't slip past them. Review 2026-11-28 (Fable
+  // #10): an install that has signed in as this address before isn't held by the address's hourly limit (a stranger's
+  // install could otherwise use it up and lock its owner out); it keeps the same limit for itself
+  const withinLimits = `((SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4) < ?5
+      OR (EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE a.email = ?1 AND s.install_id = ?2)
+        AND (SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND install_id = ?2 AND created_at > ?3 - ?4) < ?5))
+    AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?2 AND created_at > ?3 - ?6) < ?7`;
+  const limits = [email, installId, c.now, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY] as const;
+  const made = await db
+    .prepare(`INSERT INTO email_challenges (id, email, install_id, code_hash, created_at, expires_at) SELECT ?8, ?1, ?2, ?9, ?3, ?10 WHERE ${withinLimits}`)
+    .bind(...limits, id, await codeHash(c, installId, email, code), expiresAt)
+    .run();
+  if (made.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
+  await db.batch([
+    db.prepare("DELETE FROM email_challenges WHERE created_at <= ?").bind(c.now - 24 * HOUR),
+    // plan 302 review #6: the outbox's codes go after an hour whether or not anything else is written to it
+    db.prepare("DELETE FROM dev_outbox WHERE created_at < ?").bind(c.now - HOUR),
+  ]);
+  let sent: { from: string | null };
+  try {
+    sent = await c.mail.send({ to: email, ...codeMail(code, languageOf(c.req)) });
+  } catch (error) {
+    // plan 302: the provider refused or failed. Review #5: this code never existed (it doesn't count against the limits)
+    // and the one sent before stays good; the app says the service is unavailable and the user can try again
+    if (!(error instanceof MailError)) throw error;
+    await db.prepare("DELETE FROM email_challenges WHERE id = ?").bind(id).run();
+    c.notes.push("mail_failed");
+    throw new Refusal("unavailable", 503);
+  }
+  // sent: the install's earlier codes for the address retire, so parallel sends leave exactly one open (the newest)
+  await db
+    .prepare("UPDATE email_challenges SET used_at = ?1 WHERE install_id = ?2 AND email = ?3 AND used_at IS NULL AND (created_at < ?4 OR (created_at = ?4 AND id < ?5))")
+    .bind(c.now, installId, email, c.now, id)
+    .run();
+  // plan 304: the sender it went out as, so the app can find it in the owner's inbox; none when only kept (the outbox)
+  return json({ expiresAt, ...(sent.from ? { from: sent.from } : {}) } satisfies CodeSent);
+}
+
+/**
+ * `POST /v1/auth/code/verify` (install): the install's latest open code for the address. Each try is counted before
+ * the code is compared (5 a code), and a right code is used once; then the account (one per address) and a session.
+ */
+export async function verifyCode(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const { email, code } = await readJson(c.req, codeVerifyRequest);
+  const db = c.env.DB;
+  const challenge = await db
+    .prepare("SELECT id, code_hash, expires_at FROM email_challenges WHERE install_id = ? AND email = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
+    .bind(installId, email)
+    .first<{ id: string; code_hash: string; expires_at: number }>();
+  if (!challenge) throw new Refusal("code_invalid", 400);
+  if (challenge.expires_at <= c.now) throw new Refusal("code_expired", 400);
+  const counted = await db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND used_at IS NULL RETURNING attempts").bind(challenge.id, CODE_TRIES).first();
+  if (!counted) throw new Refusal("too_many_tries", 429);
+  if (!sameText(challenge.code_hash, await codeHash(c, installId, email, code))) throw new Refusal("code_invalid", 400);
+  // review 2026-11-28 #9: the code's use, the account and the session in one transaction, so a failure between them
+  // never spends a right code without a session (a retry of the same code then works)
+  const session = randomToken();
+  const [used, , made] = await db.batch([
+    db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(c.now, challenge.id),
+    db.prepare("INSERT INTO accounts (id, email, created_at) SELECT ?1, ?2, ?3 WHERE changes() = 1 ON CONFLICT(email) DO NOTHING").bind(randomId("acct"), email, c.now),
+    db
+      .prepare(
+        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
+         SELECT ?1, a.id, ?2, ?3, ?3, ?4 FROM accounts a
+         WHERE a.email = ?5 AND EXISTS (SELECT 1 FROM email_challenges WHERE id = ?6 AND used_at = ?3)
+         RETURNING account_id`,
+      )
+      .bind(await sha256(session), installId, c.now, c.now + SESSION_TTL_MS, email, challenge.id),
+  ]);
+  if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
+  const accountId = (made?.results[0] as { account_id?: string } | undefined)?.account_id;
+  if (!accountId) throw new Error("session missing after sign-in");
+  return json({ session, accountId, email } satisfies SessionResponse);
+}
+
+/** `POST /v1/auth/signout` (session): this session ends, and the AI credentials it issued with it. */
+export async function signOut(c: Ctx): Promise<Response> {
+  const session = await requireSession(c);
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?").bind(c.now, session.tokenHash),
+    db.prepare("DELETE FROM ai_credentials WHERE session_hash = ?").bind(session.tokenHash),
+  ]);
+  return json({ ok: true });
+}

@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { buildGoogleClients, buildMicrosoftClients, buildWebGoogleClientId, withDotEnv } from "../../../scripts/release-env.mjs";
+import { buildGoogleClients, buildMicrosoftClients, buildWebGoogleClientId, dotEnvFile, withDotEnv } from "../../../scripts/release-env.mjs";
 
 // Plan 99: what a desktop build bakes in (synthetic values only).
 const both = { TERNO_GOOGLE_DESKTOP_ID: "prod-id", TERNO_GOOGLE_DESKTOP_SECRET: "prod-s", TERNO_GOOGLE_DESKTOP_DEV_ID: "dev-id", TERNO_GOOGLE_DESKTOP_DEV_SECRET: "dev-s" };
@@ -37,6 +38,28 @@ describe("plan 99: the build's Google clients", () => {
     expect(buildMicrosoftClients({})).toBeNull();
     expect(() => buildMicrosoftClients({ TERNO_RELEASE: "1", TERNO_MICROSOFT_DEV_CLIENT_ID: "ms-dev" })).toThrow(/a release needs Terno's Microsoft client/);
     expect(buildMicrosoftClients({ TERNO_RELEASE: "1", TERNO_MICROSOFT_CLIENT_ID: "" })).toBeNull();
+  });
+
+  it("a git worktree, which has no .env of its own, reads the main checkout's (else Google can't connect in its builds)", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "terno-dotenv-wt-")));
+    try {
+      const main = join(dir, "main");
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: main, stdio: "ignore" });
+      mkdirSync(main);
+      git("init", "-q");
+      git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+      git("worktree", "add", "-q", join(dir, "wt"));
+      writeFileSync(join(main, ".env"), "TERNO_GOOGLE_DESKTOP_DEV_ID=from-main\n");
+      expect(dotEnvFile(join(dir, "wt"))).toBe(join(main, ".env"));
+      expect(withDotEnv({}, dotEnvFile(join(dir, "wt"))).TERNO_GOOGLE_DESKTOP_DEV_ID).toBe("from-main");
+      // its own .env, once it has one, comes first
+      writeFileSync(join(dir, "wt", ".env"), "TERNO_GOOGLE_DESKTOP_DEV_ID=own\n");
+      expect(dotEnvFile(join(dir, "wt"))).toBe(join(dir, "wt", ".env"));
+      // outside any repo: its own path, which may not exist
+      expect(dotEnvFile(join(dir, "nowhere"))).toBe(join(dir, "nowhere", ".env"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads .env under the environment (what is set wins)", () => {

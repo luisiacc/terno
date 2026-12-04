@@ -126,7 +126,6 @@ html[data-design="lumen"] {
     --l-pro-soft: rgb(185 163 255 / 0.12);
   }
 }
-html[data-design="lumen"] .lumen-pro-mark { color: var(--l-pro); }
 html[data-design="lumen"] .lumen-pro-chip { color: var(--l-fg); background: var(--l-pro-soft); box-shadow: inset 0 0 0 1px rgb(106 63 224 / 0.16); }
 /* each tile is the stage its picture peeks into: the band's warmth with a faint violet light from the top */
 html[data-design="lumen"] .lumen-pro-tile {

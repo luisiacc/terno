@@ -1,4 +1,4 @@
-import { answerWithoutCitations, type AskSourceRef } from "@terno/core";
+import { answerWithoutCitations, type AskSourceRef, type AskSourceView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -259,11 +259,19 @@ function PinnedBody({ pinned, bodyRef }: { pinned: PinnedAnswer; bodyRef: React.
   );
 }
 
-/** A source on the card: its number, sender, subject (or where it went) and date, and whether it's been read. */
-function SourceButton({ source, n, conversationId, fallback, onOpen }: { source: AskSourceRef; n: number; conversationId: number; fallback: string | undefined; onOpen: () => void }) {
+/** A source on the card: where it is now and whether it's been read, from Ask. */
+function SourceButton({ source, n, conversationId, fallback, onOpen }: { source: AskSourceRef; n: number; conversationId: number; fallback: AskSourceView["state"] | undefined; onOpen: () => void }) {
   const view = useAsk((s) => s.sources[source.messageId]?.state) ?? fallback ?? "ok";
   const armed = useAsk((s) => s.armedSource === source.messageId);
   const visited = useVisited(conversationId, source.messageId);
+  return <SourceButtonView source={source} n={n} view={view} armed={armed} visited={visited} onOpen={onOpen} />;
+}
+
+/**
+ * A source on the card from props alone (plan 297: the setup step's sample answer): its number, sender, subject (or where
+ * it went: `view`, an `AskSourceView` state; `armed`, a moved one's first press) and date, and whether it's been read.
+ */
+export function SourceButtonView({ source, n, view, armed = false, visited, onOpen }: { source: AskSourceRef; n: number; view: AskSourceView["state"]; armed?: boolean; visited: boolean; onOpen?: () => void }) {
   const moved = view === "spam" || view === "trash";
   return (
     <button type="button" data-testid="pinned-ask-source" data-visited={visited || undefined} disabled={view === "gone"} onClick={onOpen} className="flex h-8 w-full items-center gap-2 rounded-(--command-radius) px-2 text-start text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground">

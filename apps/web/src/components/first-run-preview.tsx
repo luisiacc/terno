@@ -1,6 +1,6 @@
-import { CUSTOM_PREFIX, THEME_TOKENS, type ThemeMode } from "@terno/core";
+import type { ThemeMode } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
-import { fontPaint, type DesignDefinition } from "@terno/ui/designs/index";
+import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight, type RowLines } from "@terno/ui/designs/rows";
 import type { Theme } from "@terno/ui/themes/registry";
 import { CategoryDot } from "@terno/ui/components/category-dot";
@@ -10,9 +10,9 @@ import { READ_MEASURE, READING_COLUMN } from "~/lib/pane-lines";
 import { Separator } from "@terno/ui/components/separator";
 import { Archive, Forward, Inbox, ListFilter, Mail, OctagonAlert, Reply, Search, Send, SquarePen, Star, Tag, Trash2 } from "@terno/ui/icons";
 import { formatNumber, t } from "@terno/i18n";
-import { useLayoutEffect, useRef, useState } from "react";
 import { listDate, viewLabel } from "~/lib/format";
 import { variant } from "~/lib/design";
+import { PreviewSurface } from "./preview-surface";
 import { ThreadRowView } from "./thread-row";
 import { SenderAvatar } from "./sender-avatar";
 import type { SampleMailbox } from "./first-run-sample";
@@ -36,6 +36,8 @@ interface Props {
   /** plan 187 */
   previewLines: AppSettings["previewLines"];
   sample: SampleMailbox;
+  /** plan 306: the element setup's moves are scoped to (lib/setup-motion.ts) */
+  scope?: React.Ref<HTMLDivElement>;
 }
 
 /**
@@ -47,43 +49,16 @@ interface Props {
  * Header and reader.tsx's ReaderHeader (same classes, same design variants):
  * a change there should be made here too. No store, no backend, no icons.
  */
-export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample }: Props) {
-  const frame = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState({ scale: 0, h: CANVAS_H.min });
-  useLayoutEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const measure = () => {
-      const h = Math.min(CANVAS_H.max, Math.max(CANVAS_H.min, Math.round((CANVAS_W * el.clientHeight) / Math.max(1, el.clientWidth))));
-      setFit({ scale: Math.min(el.clientWidth / CANVAS_W, el.clientHeight / h), h });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const custom = theme.id.startsWith(CUSTOM_PREFIX) ? Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) : {};
+export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample, scope }: Props) {
   const split = layout === "split";
-
   return (
-    <div ref={frame} className="relative flex size-full items-center justify-center" aria-hidden inert>
-      <div
-        data-testid="first-run-preview"
-        data-design={design.id}
-        data-font={fontPaint(design)["data-font"]}
-        data-theme={base}
-        data-layout={layout}
-        data-mode={mode}
-        className={cn("absolute top-1/2 left-1/2 overflow-hidden rounded-2xl bg-background font-sans text-foreground shadow-modal", mode === "dark" && "dark")}
-        style={{ ...custom, ...fontPaint(design).style, colorScheme: mode, width: CANVAS_W, height: fit.h, transform: `translate(-50%, -50%) scale(${fit.scale})`, visibility: fit.scale ? undefined : "hidden" } as React.CSSProperties}
-      >
-        <div className="app-panes-carded grid h-full" style={{ gridTemplateColumns: split ? "var(--sidebar-w) max(var(--list-min), var(--list-max)) minmax(0, 1fr)" : "var(--sidebar-w) minmax(0, 1fr)" }}>
-          <Sidebar design={design} sample={sample} />
-          <List design={design} sample={sample} wide={!split} compact={density === "compact"} lines={previewLines} selected={split ? sample.open.thread.id : null} />
-          {split && <Reader design={design} sample={sample} />}
-        </div>
+    <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
+      <div ref={scope} data-setup-scope className="app-panes-carded grid h-full" style={{ gridTemplateColumns: split ? "var(--sidebar-w) max(var(--list-min), var(--list-max)) minmax(0, 1fr)" : "var(--sidebar-w) minmax(0, 1fr)" }}>
+        <Sidebar design={design} sample={sample} />
+        <List design={design} sample={sample} wide={!split} compact={density === "compact"} lines={previewLines} selected={split ? sample.open.thread.id : null} />
+        {split && <Reader design={design} sample={sample} />}
       </div>
-    </div>
+    </PreviewSurface>
   );
 }
 
@@ -191,7 +166,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
   // List's full-width list keeps its chrome on one line where the design's filters are a menu (thread-list.tsx's Header)
   const oneRow = wide && quick === "menu";
   return (
-    <section className="pane-card flex h-full min-h-0 flex-col overflow-hidden bg-pane">
+    <section data-setup-morph="list" className="pane-card flex h-full min-h-0 flex-col overflow-hidden bg-pane">
       <div className="shrink-0 pr-4 pb-2 pl-2">
         {oneRow ? (
           // the title, then what the row leaves empty: the controls keep the right edge
@@ -232,7 +207,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
         )}
         </div>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div data-setup-morph="rows" className="relative min-h-0 flex-1 overflow-hidden">
         {sample.threads.map((thread, i) => (
           <ThreadRowView
             key={thread.id}
@@ -270,7 +245,7 @@ function Reader({ design, sample }: { design: DesignDefinition; sample: SampleMa
   const subject = <h2 className="type-reader-subject">{thread.subject}</h2>;
   const column = READING_COLUMN;
   return (
-    <section className="pane-card flex h-full min-h-0 flex-col overflow-hidden">
+    <section data-setup-morph="reader" className="pane-card flex h-full min-h-0 flex-col overflow-hidden">
       <div className={cn(column, "flex h-(--pane-bar) shrink-0 items-center gap-2 [&>:first-child]:-ml-2")}>
         <div className="flex items-center gap-0.5">
           {tool(<Archive />)}

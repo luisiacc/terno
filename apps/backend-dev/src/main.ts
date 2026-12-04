@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { cloudConfig } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { adoptLegacyEnv } from "@terno/core/legacy-env";
 import { withDotEnv } from "../../../scripts/release-env.mjs";
@@ -11,6 +13,14 @@ const real = process.env.TERNO_AI_REAL === "1" ? await import("./real-ai") : nul
 // on a copy of a real mailbox (scripts/ai-real/real-mail.real.ts): no invented mail in it, nothing fetched, no sync
 const realMail = process.env.TERNO_REAL_MAIL === "1";
 
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 const server = await startDevServer({
   port: Number(process.env.TERNO_DEV_PORT ?? 5174),
   dataDir: process.env.TERNO_DATA_DIR ?? join(process.cwd(), ".data"),
@@ -19,6 +29,8 @@ const server = await startDevServer({
   threads: Number(process.env.TERNO_THREADS ?? 3000),
   accounts: Number(process.env.TERNO_ACCOUNTS ?? 4),
   devAi: devAiKeys(withDotEnv(process.env)),
+  // plan 298: Terno's server, run locally (`pnpm --filter @terno/cloud dev`), and the key its setup wrote
+  ...cloudConfig(process.env, readText, join(process.env.TERNO_REPO_ROOT ?? join(process.cwd(), "../.."), "apps/cloud/.dev-public-key.json")),
   ...(real ? { aiFactory: real.realAiFactory() } : {}),
   ...(realMail ? { seed: false, autoSync: false, iconTransport: null } : {}),
 });
