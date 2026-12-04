@@ -233,3 +233,15 @@ are unchanged.
 
 The gate holds the highest under 330 MB and the rest floor under 210 MB: both reject every run before, with margins
 of 15–20 MB, so it runs alone (`test:startup`).
+
+## Tests run
+
+- Unit and integration for every module changed (core base64 and attachments, store attachments, both store
+  conformance suites, db `sqlite`/`repos`/`storage`, the incoming processor and worker, backend attachments, sent copies,
+  incoming pipeline): all pass; `db-wasm` passes.
+- `pnpm test:all` (2,136 s, load 3–19 from other sessions). Every failure was set against `main` (25598eb84) run
+  beside it: unit, the same 29 tests fail on both (What matters, backend retirement, categorize and others; the rest of
+  the first pass's 46 were load); smoke, the same 4 (`mailbox.smoke` gate copy, `native-reload` Review); e2e, the same
+  set (visual baselines, design axe, palette, What matters: 25 on `main`, 24 here, none only here); `idb.perf`, the
+  same 2 frame budgets; `test:web` timed out starting its server on the crowded pass and passes alone (47/47).
+- The packaged memory gate (`test:startup`), runs above.
