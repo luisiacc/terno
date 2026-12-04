@@ -33,8 +33,8 @@ which judges only the waiting rows that can show).
 ## Tests
 
 `today-projection.test.ts`: a Plan read from the waiting mail is the conversation's one row in the list and the count; a
-delivery whose conversation has newer mail keeps the waiting row; the Plan put off with Later (Coming up) leaves the waiting
-row. It fails without the fix.
+delivery whose conversation has newer mail keeps the waiting row; a Plan weeks ahead (Coming up) leaves the waiting row; a
+merged Plan's copy in another conversation stands for that mail, not newer mail there. Each fails without its fix.
 
 ## Out of scope
 
