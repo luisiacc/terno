@@ -26,7 +26,7 @@ export function startCheckpointWorker(db: Db, intervalMs = 1000): CheckpointWork
     },
     intervalMs,
   );
-  // plan 338: passes follow the connection's use (every write is one), none at rest
-  db.onUse(() => worker.wake());
+  // plan 338: passes follow commits, none at rest
+  db.onCommitted(() => worker.wake());
   return worker;
 }

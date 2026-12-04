@@ -76,12 +76,15 @@ class NodeConnection implements SqliteConnection {
  * its own connection runs PASSIVE checkpoints instead; the writer keeps going.
  * The worker source is inlined (eval) so it survives bundling.
  *
- * Plan 338: its passes follow writes instead of running every second forever.
- * The writer's thread says "written" (once per round: a use since the last
- * word); the worker arms one timer, passes, and arms again while SQLite says
- * frames are left (a reader held them back). One pass at start, for what the
- * WAL already holds. The timer is the worker's, so a busy writer's thread never
- * delays the copy (with synchronous = NORMAL it is what makes commits durable).
+ * Plan 338: its passes follow commits instead of running every second
+ * forever. The writer's thread raises a shared flag after each commit (an
+ * atomic exchange; a notify only when it was down); the worker, waiting on it
+ * (Atomics.waitAsync, no timer), arms one pass, lowers the flag right before
+ * it, and arms again while SQLite says frames are left (a reader held them
+ * back). A commit at any moment raises the flag again, so none is missed, and
+ * neither thread's event loop has to turn for the other: a busy writer never
+ * delays the copy that makes its commits durable (synchronous = NORMAL). One
+ * pass at start, for what the WAL already holds.
  */
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -90,30 +93,41 @@ const db = new DatabaseSync(workerData.path);
 db.exec("PRAGMA busy_timeout = 1000");
 db.exec("PRAGMA checkpoint_fullfsync = ON");
 const stmt = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
-let passes = 0;
-/** true while frames are left to copy (or it failed): not a WAL database says log -1 */
+const written = new Int32Array(workerData.written);
+let passes = 0, timer = null, listening = false, stopped = false;
+/** true while frames are left to copy (or it failed); a database not in WAL says log -1 */
 const checkpoint = () => {
   passes++;
   try { const r = stmt.get(); return r.busy !== 0 || r.log > r.checkpointed; }
   catch (e) { parentPort.postMessage({ error: String(e && e.message || e) }); return true; }
 };
-let timer = null;
-const arm = () => { if (timer === null) timer = setTimeout(pass, workerData.intervalMs); };
+const arm = () => { if (timer === null && !stopped) timer = setTimeout(pass, workerData.intervalMs); };
+const listen = () => {
+  if (listening || stopped) return;
+  const wait = Atomics.waitAsync(written, 0, 0);
+  if (!wait.async) return arm();
+  listening = true;
+  wait.value.then(() => { listening = false; arm(); });
+};
 const pass = () => {
   timer = null;
+  if (stopped) return;
+  Atomics.store(written, 0, 0);
   if (checkpoint()) arm();
-  else parentPort.postMessage("rested");
+  else listen();
 };
 arm();
 parentPort.on("message", (m) => {
-  if (m === "written") arm();
-  else if (m === "checkpoint") {
+  if (m === "checkpoint") {
     if (checkpoint()) arm();
     parentPort.postMessage("checkpointed");
   } else if (m === "passes") parentPort.postMessage({ passes });
-  else if (m === "stop") {
+  else if (m === "stop" && !stopped) {
+    stopped = true;
     if (timer !== null) clearTimeout(timer);
-    timer = null;
+    // a pending wait would keep the thread alive
+    Atomics.store(written, 0, 1);
+    Atomics.notify(written, 0);
     try { db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get(); } catch {}
     db.close();
     parentPort.postMessage("stopped");
@@ -172,7 +186,8 @@ function walIndexReader(path: string): { read(): { frameBytes: number; frames: n
 }
 
 function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs: number): CheckpointWorker {
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path, intervalMs } });
+  const written = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path, intervalMs, written: written.buffer } });
   worker.unref();
   const wal = walIndexReader(path);
   let stopped = false;
@@ -180,30 +195,21 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
   /** a checkpoint asked for and not answered yet */
   let asked: Promise<void> | null = null;
   const answered = new Set<() => void>();
-  /** "written" told and not answered by "rested"; and whether the connection was used since it was told */
-  let told = false;
-  let usedSince = false;
-  const tell = () => {
-    told = true;
-    usedSince = false;
-    worker.postMessage("written");
-  };
   const counted: ((n: number) => void)[] = [];
+  // its failure is its exit's to report (autocheckpoints back on), never an uncaught error in the engine
+  worker.on("error", () => {});
   worker.on("message", (m) => {
-    if (m === "rested") {
-      told = false;
-      // a use after the word went may have come after the last pass: one more round covers it
-      if (usedSince && !stopped && !exited) tell();
-      return;
-    }
     if (typeof m === "object" && m !== null && "passes" in m) return void counted.shift()?.((m as { passes: number }).passes);
     if (m !== "checkpointed") return;
     asked = null;
     for (const done of answered) done();
     answered.clear();
   });
+  let ended: () => void = () => {};
+  let stopping: Promise<void> | null = null;
   worker.on("exit", () => {
     exited = true;
+    ended();
     for (const done of answered) done();
     answered.clear();
     for (const count of counted.splice(0)) count(-1);
@@ -217,9 +223,7 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
     }));
   return {
     wake() {
-      if (stopped || exited) return;
-      if (told) usedSince = true;
-      else tell();
+      if (Atomics.exchange(written, 0, 1) === 0) Atomics.notify(written, 0);
     },
     passes: () => new Promise<number>((resolve) => {
       if (stopped || exited) return resolve(-1);
@@ -237,15 +241,16 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
       if (left && left.unchecked > 0) await checkpointNow();
     },
     stop: () =>
-      new Promise<void>((resolve) => {
+      (stopping ??= new Promise<void>((resolve) => {
         stopped = true;
         wal.close();
-        const done = () => resolve();
-        worker.on("message", (m) => (m === "stopped" ? void worker.terminate().then(done) : undefined));
-        worker.once("exit", done);
+        if (exited) return resolve();
+        const fallback = setTimeout(() => void worker.terminate(), 2000);
+        fallback.unref();
+        ended = () => { clearTimeout(fallback); resolve(); };
+        worker.on("message", (m) => (m === "stopped" ? void worker.terminate() : undefined));
         worker.postMessage("stop");
-        setTimeout(() => void worker.terminate().then(done), 2000).unref();
-      }),
+      })),
   };
 }
 

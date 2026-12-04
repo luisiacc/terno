@@ -149,6 +149,56 @@ describe.runIf(sqliteDriver().features.checkpointWorker)("checkpoint worker pass
     await worker.stop();
   });
 
+  it("a transaction held open past a pass, then committed with nothing after it, is copied (second review #1)", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const db = testDb();
+    db.exec("CREATE TABLE late (v TEXT)");
+    const worker = startCheckpointWorker(db, 20)!;
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    await new Promise((r) => setTimeout(r, 60));
+    db.exec("BEGIN IMMEDIATE");
+    db.run("INSERT INTO late VALUES (?)", "w".repeat(500));
+    // the worker passes (and rests) while it's open
+    await new Promise((r) => setTimeout(r, 120));
+    db.exec("COMMIT");
+    // no use after the commit
+    await until(async () => { const s = await walState(db.path); return s.frames > 0 && s.copied === s.frames; });
+    await worker.stop();
+  });
+
+  it("two commits in one blocked stretch, a pass between them: both copied while the writer's thread is still blocked (second review #2)", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const { readFileSync } = await import("node:fs");
+    const db = testDb();
+    db.exec("CREATE TABLE twice (v TEXT)");
+    const worker = startCheckpointWorker(db, 20)!;
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    await new Promise((r) => setTimeout(r, 60));
+    const block = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) { /* busy */ } };
+    const shm = () => { const b = readFileSync(`${db.path}-shm`).subarray(0, 136); const v = new DataView(b.buffer, b.byteOffset, b.byteLength); return { frames: v.getUint32(16, true), copied: v.getUint32(96, true) }; };
+    db.run("INSERT INTO twice VALUES ('a')");
+    block(150);
+    const first = shm();
+    expect(first.copied).toBe(first.frames);
+    db.run("INSERT INTO twice VALUES ('b')");
+    block(150);
+    // (the WAL starts over after a full copy: frames count from 1 again)
+    const second = shm();
+    expect(second.frames).toBeGreaterThan(0);
+    expect(second.copied).toBe(second.frames);
+    await worker.stop();
+  });
+
+  it("stop twice is one stop; stop after the worker is gone resolves (second review #3)", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const db = testDb();
+    const worker = startCheckpointWorker(db, 20)!;
+    const [a, b] = [worker.stop(), worker.stop()];
+    expect(a).toBe(b);
+    await a;
+    await expect(worker.stop()).resolves.toBeUndefined();
+  });
+
   it("a temporary database has no WAL to copy: no worker (Codex review #9)", async () => {
     const { startCheckpointWorker } = await import("./checkpoint");
     const { Db } = await import("./sqlite");

@@ -41,7 +41,7 @@ export class Db {
   /** when the connection was last used (plan 338): one timer while used, none at rest */
   private lastUse = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly useListeners: (() => void)[] = [];
+  private readonly committed: (() => void)[] = [];
 
   constructor(driver: SqliteDriver, path: string, options: OpenOptions = {}) {
     this.path = path;
@@ -89,29 +89,42 @@ export class Db {
   }
 
   all<T = Row>(sql: string, ...params: Param[]): T[] {
-    return this.prepare(sql).all(...params) as T[];
+    const rows = this.prepare(sql).all(...params) as T[];
+    this.ran();
+    return rows;
   }
 
   get<T = Row>(sql: string, ...params: Param[]): T | undefined {
-    return this.prepare(sql).get(...params) as T | undefined;
+    const row = this.prepare(sql).get(...params) as T | undefined;
+    this.ran();
+    return row;
   }
 
   run(sql: string, ...params: Param[]): { changes: number; lastInsertRowid: number } {
-    return this.prepare(sql).run(...params);
+    const result = this.prepare(sql).run(...params);
+    this.ran();
+    return result;
   }
 
   exec(sql: string): void {
     this.used();
     this.conn.exec(sql);
+    this.ran();
   }
 
-  /** Plan 338: runs on every statement prepared or run (keep it to a flag check: it's on every query's path). */
-  onUse(fn: () => void): void {
-    this.useListeners.push(fn);
+  /**
+   * Plan 338: runs after anything that may have committed: a statement run outside a transaction (a write may hide in a
+   * `RETURNING` read) and each top-level COMMIT. On every query's path: keep it to a flag.
+   */
+  onCommitted(fn: () => void): void {
+    this.committed.push(fn);
+  }
+
+  private ran(): void {
+    if (this.committed.length && this.conn.inTransaction === false) for (const listener of this.committed) listener();
   }
 
   private used(): void {
-    for (const listener of this.useListeners) listener();
     if (!this.driver.features.releaseIdleCache) return;
     this.lastUse = performance.now();
     if (this.idleTimer === null) this.armIdleRelease(IDLE_CACHE_RELEASE_MS);
@@ -176,7 +189,10 @@ export class Db {
     } finally {
       this.txDepth--;
     }
-    if (depth === 0) for (const hook of this.afterCommit) hook();
+    if (depth === 0) {
+      for (const hook of this.afterCommit) hook();
+      for (const listener of this.committed) listener();
+    }
     return result;
   }
 
