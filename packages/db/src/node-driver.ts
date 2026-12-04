@@ -76,9 +76,12 @@ class NodeConnection implements SqliteConnection {
  * its own connection runs PASSIVE checkpoints instead; the writer keeps going.
  * The worker source is inlined (eval) so it survives bundling.
  *
- * Plan 338: it passes only when asked. The writer's thread asks a period after
- * the connection was used, while the WAL still has frames to copy (a reader
- * that held some back, a WAL left by the last run); at rest nothing wakes.
+ * Plan 338: its passes follow writes instead of running every second forever.
+ * The writer's thread says "written" (once per round: a use since the last
+ * word); the worker arms one timer, passes, and arms again while SQLite says
+ * frames are left (a reader held them back). One pass at start, for what the
+ * WAL already holds. The timer is the worker's, so a busy writer's thread never
+ * delays the copy (with synchronous = NORMAL it is what makes commits durable).
  */
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -87,14 +90,30 @@ const db = new DatabaseSync(workerData.path);
 db.exec("PRAGMA busy_timeout = 1000");
 db.exec("PRAGMA checkpoint_fullfsync = ON");
 const stmt = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
+let passes = 0;
+/** true while frames are left to copy (or it failed): not a WAL database says log -1 */
 const checkpoint = () => {
-  try { stmt.get(); } catch (e) { parentPort.postMessage({ error: String(e && e.message || e) }); }
+  passes++;
+  try { const r = stmt.get(); return r.busy !== 0 || r.log > r.checkpointed; }
+  catch (e) { parentPort.postMessage({ error: String(e && e.message || e) }); return true; }
 };
+let timer = null;
+const arm = () => { if (timer === null) timer = setTimeout(pass, workerData.intervalMs); };
+const pass = () => {
+  timer = null;
+  if (checkpoint()) arm();
+  else parentPort.postMessage("rested");
+};
+arm();
 parentPort.on("message", (m) => {
-  if (m === "checkpoint") {
-    checkpoint();
+  if (m === "written") arm();
+  else if (m === "checkpoint") {
+    if (checkpoint()) arm();
     parentPort.postMessage("checkpointed");
-  } else if (m === "stop") {
+  } else if (m === "passes") parentPort.postMessage({ passes });
+  else if (m === "stop") {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
     try { db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get(); } catch {}
     db.close();
     parentPort.postMessage("stopped");
@@ -153,7 +172,7 @@ function walIndexReader(path: string): { read(): { frameBytes: number; frames: n
 }
 
 function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs: number): CheckpointWorker {
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path } });
+  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { path, intervalMs } });
   worker.unref();
   const wal = walIndexReader(path);
   let stopped = false;
@@ -161,7 +180,23 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
   /** a checkpoint asked for and not answered yet */
   let asked: Promise<void> | null = null;
   const answered = new Set<() => void>();
+  /** "written" told and not answered by "rested"; and whether the connection was used since it was told */
+  let told = false;
+  let usedSince = false;
+  const tell = () => {
+    told = true;
+    usedSince = false;
+    worker.postMessage("written");
+  };
+  const counted: ((n: number) => void)[] = [];
   worker.on("message", (m) => {
+    if (m === "rested") {
+      told = false;
+      // a use after the word went may have come after the last pass: one more round covers it
+      if (usedSince && !stopped && !exited) tell();
+      return;
+    }
+    if (typeof m === "object" && m !== null && "passes" in m) return void counted.shift()?.((m as { passes: number }).passes);
     if (m !== "checkpointed") return;
     asked = null;
     for (const done of answered) done();
@@ -171,6 +206,7 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
     exited = true;
     for (const done of answered) done();
     answered.clear();
+    for (const count of counted.splice(0)) count(-1);
     if (!stopped) onExit();
   });
   const checkpointNow = () =>
@@ -179,29 +215,17 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
       answered.add(resolve);
       worker.postMessage("checkpoint");
     }));
-  /** the next pass: one at a time, armed by a use (wake) and by a pass that left frames behind */
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const pass = () => {
-    timer = null;
-    if (stopped || exited) return;
-    const s = wal.read();
-    // everything copied already: rest until the connection is used again
-    if (s && s.unchecked === 0) return;
-    void checkpointNow().then(() => {
-      const left = wal.read();
-      // a reader held frames back (or the header can't be read): try again a period on, written to or not
-      if (left === null || left.unchecked > 0) wake();
-    });
-  };
-  const wake = () => {
-    if (timer !== null || stopped || exited) return;
-    timer = setTimeout(pass, intervalMs);
-    timer.unref();
-  };
-  // what the WAL holds already (the last run's, a migration's): copied without waiting for a write
-  wake();
   return {
-    wake,
+    wake() {
+      if (stopped || exited) return;
+      if (told) usedSince = true;
+      else tell();
+    },
+    passes: () => new Promise<number>((resolve) => {
+      if (stopped || exited) return resolve(-1);
+      counted.push(resolve);
+      worker.postMessage("passes");
+    }),
     async settle() {
       const s = wal.read();
       if (stopped || exited || !s || s.frames * s.frameBytes <= WAL_BUDGET || s.unchecked === 0) return;
@@ -215,8 +239,6 @@ function startNodeCheckpointWorker(path: string, onExit: () => void, intervalMs:
     stop: () =>
       new Promise<void>((resolve) => {
         stopped = true;
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
         wal.close();
         const done = () => resolve();
         worker.on("message", (m) => (m === "stopped" ? void worker.terminate().then(done) : undefined));

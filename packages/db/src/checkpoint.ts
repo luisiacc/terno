@@ -12,7 +12,8 @@ export type { CheckpointWorker } from "./connection";
  */
 export function startCheckpointWorker(db: Db, intervalMs = 1000): CheckpointWorker | null {
   const start = db.driver.startCheckpointWorker;
-  if (db.path === ":memory:" || !db.driver.features.checkpointWorker || !start) return null;
+  // a temporary database ("") has no WAL to copy (Codex review #9)
+  if (db.path === ":memory:" || db.path === "" || !db.driver.features.checkpointWorker || !start) return null;
   db.exec("PRAGMA wal_autocheckpoint = 0");
   const worker = start(
     db.path,

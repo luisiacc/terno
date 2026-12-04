@@ -38,9 +38,8 @@ export class Db {
   private readonly closeListeners: (() => void)[] = [];
   private readonly beforeCommit: (() => void)[] = [];
   private readonly afterCommit: (() => void)[] = [];
-  /** uses since open, and what they were when the idle timer was armed: one timer while used, none at rest */
-  private uses = 0;
-  private usesWhenArmed = 0;
+  /** when the connection was last used (plan 338): one timer while used, none at rest */
+  private lastUse = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly useListeners: (() => void)[] = [];
 
@@ -112,21 +111,26 @@ export class Db {
   }
 
   private used(): void {
-    this.uses++;
     for (const listener of this.useListeners) listener();
-    if (this.idleTimer === null && this.driver.features.releaseIdleCache) this.armIdleRelease();
+    if (!this.driver.features.releaseIdleCache) return;
+    this.lastUse = performance.now();
+    if (this.idleTimer === null) this.armIdleRelease(IDLE_CACHE_RELEASE_MS);
   }
 
-  /** Fires a period after it's armed: used meanwhile, it waits another; at rest, the cache goes and nothing is armed. */
-  private armIdleRelease(): void {
-    this.usesWhenArmed = this.uses;
+  /**
+   * Fires when the connection may have rested a whole period: used since, it waits out the rest of the period from that
+   * last use (a sync every 40 s leaves 30 s of rest between, Codex review); at rest the cache goes and nothing is armed.
+   */
+  private armIdleRelease(ms: number): void {
     const timer = setTimeout(() => {
       this.idleTimer = null;
       if (!this.conn.isOpen) return;
-      if (this.uses !== this.usesWhenArmed || this.conn.inTransaction) return this.armIdleRelease();
+      const rested = performance.now() - this.lastUse;
+      if (rested < IDLE_CACHE_RELEASE_MS) return this.armIdleRelease(IDLE_CACHE_RELEASE_MS - rested);
+      if (this.conn.inTransaction) return this.armIdleRelease(IDLE_CACHE_RELEASE_MS);
       // frees only pages nothing holds: never a dirty or pinned one, never an in-memory database's (not purgeable)
       try { this.conn.exec("PRAGMA shrink_memory"); } catch { /* the cache stays, as it did before plan 338 */ }
-    }, IDLE_CACHE_RELEASE_MS);
+    }, ms);
     (timer as { unref?: () => void }).unref?.();
     this.idleTimer = timer;
   }

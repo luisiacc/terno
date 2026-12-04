@@ -56,16 +56,20 @@ it("plan 338: the page cache goes back once the connection rests a period; never
     db.run("INSERT INTO t VALUES (1)");
     // used through every period: no release
     for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS - 1); db.get("SELECT v FROM t"); }
-    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS);
     expect(shrinks()).toBe(0);
-    // at rest: one release, then nothing armed
-    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS);
+    // a period of rest after the last use: one release, then nothing armed
+    vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS - 1);
+    expect(shrinks()).toBe(0);
+    vi.advanceTimersByTime(1);
     expect(shrinks()).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+    // a use every 40 s (the sync's tick) still leaves 30 s of rest between: released in each gap (Codex review)
+    for (let i = 0; i < 3; i++) { db.get("SELECT v FROM t"); vi.advanceTimersByTime(40_000); }
+    expect(shrinks()).toBe(4);
     // an in-memory database keeps every row (its pages are never purgeable)
     expect(db.all("SELECT v FROM t")).toEqual([{ v: 1 }]);
     vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 2);
-    expect(shrinks()).toBe(2);
+    expect(shrinks()).toBe(5);
     db.get("SELECT 1");
     db.close();
     expect(vi.getTimerCount()).toBe(0);
@@ -75,10 +79,10 @@ it("plan 338: the page cache goes back once the connection rests a period; never
     held.exec("BEGIN");
     held.run("INSERT INTO u VALUES (1)");
     vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 3);
-    expect(shrinks()).toBe(2);
+    expect(shrinks()).toBe(5);
     held.exec("COMMIT");
     vi.advanceTimersByTime(IDLE_CACHE_RELEASE_MS * 2);
-    expect(shrinks()).toBe(3);
+    expect(shrinks()).toBe(6);
     expect(held.all("SELECT v FROM u")).toEqual([{ v: 1 }]);
     held.close();
     // a driver without the feature (wasm on OPFS) never arms it
@@ -86,7 +90,7 @@ it("plan 338: the page cache goes back once the connection rests a period; never
     web.get("SELECT 1");
     expect(vi.getTimerCount()).toBe(0);
     web.close();
-    expect(shrinks()).toBe(3);
+    expect(shrinks()).toBe(6);
   } finally {
     vi.useRealTimers();
   }

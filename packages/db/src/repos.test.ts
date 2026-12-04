@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { sqliteDriver } from "./index";
 import { ingestMessages } from "./ingest";
 import { enqueueOp } from "./repos";
@@ -113,29 +113,49 @@ describe.runIf(sqliteDriver().features.checkpointWorker)("checkpoint worker pass
     await worker.stop();
   });
 
-  it("at rest: no timer, no pass; a use wakes it once", async () => {
+  it("at rest: the worker runs no pass, however long; a write wakes it (Codex review #10: its own count)", async () => {
     const { startCheckpointWorker } = await import("./checkpoint");
     const db = testDb();
     db.exec("CREATE TABLE rest (v TEXT)");
     const worker = startCheckpointWorker(db, 20)!;
     db.run("INSERT INTO rest VALUES ('a')");
     await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
-    await new Promise((r) => setTimeout(r, 60));
-    const timers = vi.spyOn(globalThis, "setTimeout");
-    try {
-      await new Promise((r) => setImmediate(r));
-      const calls = () => timers.mock.calls.filter(([, ms]) => ms === 20).length;
-      // ten periods of rest: nothing armed
-      await new Promise<void>((r) => { const started = Date.now(); const spin = () => (Date.now() - started > 200 ? r() : setImmediate(spin)); spin(); });
-      expect(calls()).toBe(0);
-      db.run("INSERT INTO rest VALUES ('b')");
-      db.run("INSERT INTO rest VALUES ('c')");
-      expect(calls()).toBe(1);
-      await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
-    } finally {
-      timers.mockRestore();
-    }
+    await new Promise((r) => setTimeout(r, 100));
+    const resting = await worker.passes!();
+    // ten periods of rest
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await worker.passes!()).toBe(resting);
+    db.run("INSERT INTO rest VALUES ('b')");
+    await until(async () => (await worker.passes!()) > resting);
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
     await worker.stop();
+  });
+
+  it("a writer's thread that stays busy doesn't hold the copy back: the worker times its own passes (Codex review #1)", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const { readFileSync } = await import("node:fs");
+    const db = testDb();
+    db.exec("CREATE TABLE busy (v TEXT)");
+    const worker = startCheckpointWorker(db, 20)!;
+    await until(async () => { const s = await walState(db.path); return s.copied === s.frames; });
+    await new Promise((r) => setTimeout(r, 60));
+    db.tx(() => { for (let i = 0; i < 200; i++) db.run("INSERT INTO busy VALUES (?)", "z".repeat(500)); });
+    // the writer's thread blocks: no timer of its own could fire now
+    const until300 = Date.now() + 300;
+    while (Date.now() < until300) { /* busy */ }
+    const b = readFileSync(`${db.path}-shm`).subarray(0, 136);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    expect(v.getUint32(96, true)).toBe(v.getUint32(16, true));
+    await worker.stop();
+  });
+
+  it("a temporary database has no WAL to copy: no worker (Codex review #9)", async () => {
+    const { startCheckpointWorker } = await import("./checkpoint");
+    const { Db } = await import("./sqlite");
+    const { nodeSqliteDriver } = await import("./node-driver");
+    const db = new Db(nodeSqliteDriver, "");
+    expect(startCheckpointWorker(db, 20)).toBeNull();
+    db.close();
   });
 });
 

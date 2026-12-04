@@ -48,6 +48,8 @@ export interface CheckpointWorker {
   settle(): Promise<void>;
   /** Plan 338: the connection was used; a pass follows within the interval if the WAL has frames to copy. */
   wake(): void;
+  /** how many passes the worker has run (tests: none at rest) */
+  passes?(): Promise<number>;
   stop(): Promise<void>;
 }
 
