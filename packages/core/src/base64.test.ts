@@ -67,6 +67,20 @@ describe("attachment chunks (base64Bytes, base64Size)", () => {
     }
   });
 
+  it("a view whose buffer went elsewhere encodes as empty, as the old helper did (Codex review #8)", () => {
+    // core declares only the globals every runtime has: these two are Node's and current browsers'
+    const transfer = structuredClone as unknown as (value: unknown, options: { transfer: ArrayBuffer[] }) => unknown;
+    const bytes = new Uint8Array([1, 2, 3]);
+    transfer(bytes.buffer, { transfer: [bytes.buffer] });
+    expect(bytes.length).toBe(0);
+    expect(bytesBase64(bytes)).toBe(oldEncode(bytes));
+    const Resizable = ArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => ArrayBuffer & { resize(length: number): void };
+    const resizable = new Resizable(8, { maxByteLength: 16 });
+    const view = new Uint8Array(resizable, 0, 8);
+    resizable.resize(4);
+    expect(bytesBase64(view)).toBe("");
+  });
+
   it("a chunk round-trips", () => {
     const bytes = randomBytes(48 * 1024);
     expect(base64Bytes(bytesBase64(bytes))).toEqual(bytes);
