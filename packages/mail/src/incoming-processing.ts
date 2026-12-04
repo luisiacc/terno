@@ -252,6 +252,8 @@ export function createIncomingProcessor(factory: IncomingWorkerFactory, options:
   };
   const fault = (owned: WorkerSlot) => {
     if (slot !== owned || owned.retiring) return;
+    // retired for its fault: no rest timer is left for it (second review #7)
+    busy();
     const job = active;
     owned.retiring = true;
     if (job?.slot === owned) finish(job, undefined, new IncomingProcessingError("worker-fault"));

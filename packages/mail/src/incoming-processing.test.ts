@@ -130,24 +130,32 @@ describe("incoming processor client", () => {
     expect(await second).toEqual(result);
     // whenIdle is about jobs: none runs, so it doesn't wait for the ending
     await expect(processor.whenIdle()).resolves.toBeUndefined();
-    // the first ending fails: no fault, the next job is served by the worker that is there
-    endings[0]!.reject(new Error("terminate failed"));
-    await turn();
-    const third = processor.run(input(), new AbortController().signal);
-    await turn(); answer();
-    expect(await third).toEqual(result);
-    expect(factory).toHaveBeenCalledTimes(2);
-    // that one rests too; close waits for its ending
+    // that one rests too while the first is still ending; close waits for both, the older one included (second review #8)
     vi.advanceTimersByTime(INCOMING_IDLE_RETIRE_MS);
     expect(endings).toHaveLength(2);
     let closed = false;
     void processor.close().then(() => { closed = true; });
+    endings[1]!.resolve();
     await turn();
     expect(closed).toBe(false);
-    endings[1]!.resolve();
+    // the older ending fails: no fault, close completes
+    endings[0]!.reject(new Error("terminate failed"));
     await turn();
     expect(closed).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("plan 338: a resting worker that faults leaves no rest timer behind (second review #7)", async () => {
+    vi.useFakeTimers();
+    const h = createIncomingProcessorHarness({ idleRetireMs: INCOMING_IDLE_RETIRE_MS });
+    const pending = h.processor.run(input(), new AbortController().signal);
+    await turn(); h.answer(); await pending;
+    expect(vi.getTimerCount()).toBe(1);
+    h.hosts[0]!.events.fault();
+    await turn();
+    expect(h.hosts[0]!.terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await h.processor.close();
   });
 
   it("deduplicates whole backing buffers and refuses neighboring/pooled views before transfer", async () => {
