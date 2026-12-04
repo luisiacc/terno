@@ -188,6 +188,33 @@ What the packaged app showed:
 - **A long first sync restarted the incoming worker each pass** (passes ~40 s apart, retirement at 30 s). The
   desktop's period is 90 s, past two ticks.
 
+## Revisions after the second Codex code review
+
+Eight points on the fixes; all taken:
+
+- **#1, #2, the "written"/"rested" handshake could lose a wakeup.** The note went out before the statement ran (a
+  transaction held open past a pass, committed with nothing after it, stayed in the WAL), and a second commit in one
+  busy stretch waited for the writer's thread to read "rested". Replaced by a shared flag: the writer's thread raises it
+  after each statement run outside a transaction (a write can hide in a `RETURNING` read) and after each top-level
+  COMMIT (`Db.onCommitted`); the worker waits on it with `Atomics.waitAsync`, lowers it right before a pass and waits
+  again after one that left nothing. A commit at any moment raises it again; neither thread's loop has to turn for the
+  other. Tests: the late commit; two commits in one blocked stretch with a pass between. Both fail if the worker stops
+  listening after a pass.
+- **#3, stopping.** A worker error no longer reaches the engine as an uncaught error (its exit turns autocheckpoints
+  back on, as before); `stop` is one promise, resolves at once after an exit, and clears its fallback when the worker
+  exits. Test: stop twice, stop after the end.
+- **#4, #5, the gate's file checks.** Chunks are compared whole; every message whose files the sync captured has its
+  PDF sealed, once; none was given up.
+- **#6, the empty-view test** passed without its guard on Node (the portable codec); it now runs the guard against a
+  codec that throws on empty views, as Electron's does.
+- **#7, a resting worker that faults** left its rest timer armed; the fault clears it. Test.
+- **#8, `close`** is tested with two endings pending, the older one last.
+
+Perf gates (`perf.perf`, `store.perf`, `ingest`), each run beside `main` at the same load (3–10): their failures moved
+between the two trees run to run (each failed one different test in `perf.perf`; `store.perf`'s folder test failed on
+`main` once and passed on the branch three times; `ingest` failed on `main` and passed on the branch). None follows
+the branch.
+
 ## Result
 
 The packaged app, the gate's mailbox (`memory.perf.ts`: 2,500 messages, newsletters, quotes, PDFs), alone on the

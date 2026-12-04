@@ -176,22 +176,26 @@ test("the mail engine's memory through an IMAP sync and at rest, and every attac
     await closePackaged(app);
     app = undefined;
 
-    // what was stored: enough files to have exercised the path, and each one canonical and exact
+    // what was stored (second review #4, #5): every message whose files the sync captured has its PDF, once, sealed;
+    // none was given up; enough of them to have exercised the path; every chunk the one canonical text of its bytes
     const db = new DatabaseSync(join(profile, "terno.db"), { readOnly: true });
     try {
       const sealed = db.prepare("SELECT id, filename, size FROM attachment_assets WHERE complete = 1 AND filename LIKE 'doc%.pdf'").all() as { id: string; filename: string; size: number }[];
+      const captured = db.prepare("SELECT rfc_message_id AS id, attachments_captured AS state FROM messages WHERE rfc_message_id LIKE '%memory-%@test.local%' AND attachments_captured <> 0").all() as { id: string; state: number }[];
+      const files = captured.map((m) => `doc${/memory-(\d+)@/.exec(m.id)![1]}.pdf`).filter((name) => attachments.has(name));
+      expect(captured.filter((m) => m.state === 2).map((m) => m.id), "files given up").toEqual([]);
+      expect(sealed.map((a) => a.filename).sort(), "a sealed file per captured message, once").toEqual([...files].sort());
       expect(sealed.length, "files stored").toBeGreaterThanOrEqual(MIN_FILES);
       const chunks = db.prepare("SELECT b.data_base64 AS data FROM attachment_chunks c JOIN attachment_bytes b ON b.chunk_id = c.id WHERE c.asset_id = ? ORDER BY c.position");
       for (const asset of sealed) {
         const expected = attachments.get(asset.filename)!;
         expect(asset.size, asset.filename).toBe(expected.size);
         const stored = (chunks.all(asset.id) as { data: string }[]).map((c) => c.data);
-        stored.forEach((data, i) => {
-          const bytes = Buffer.alloc(Math.min(48 * 1024, expected.size - i * 48 * 1024), expected.byte);
-          // the engine's encoder wrote the one canonical text for these bytes
-          if (data !== bytes.toString("base64")) expect(data.slice(0, 80), `${asset.filename} chunk ${i}`).toBe(bytes.toString("base64").slice(0, 80));
-        });
         expect(stored.length, asset.filename).toBe(Math.ceil(expected.size / (48 * 1024)));
+        stored.forEach((data, i) => {
+          const canonical = Buffer.alloc(Math.min(48 * 1024, expected.size - i * 48 * 1024), expected.byte).toString("base64");
+          expect(data === canonical, `${asset.filename} chunk ${i}: the canonical text of its bytes`).toBe(true);
+        });
       }
     } finally {
       db.close();
