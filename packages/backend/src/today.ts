@@ -22,10 +22,13 @@ import {
   prepareTimeToday,
   nextTodayChange,
   laterBefore,
+  noteSaid,
   placedThreads,
   placeItems,
   projectRows,
   refKey,
+  waitingIsSaid,
+  waitingSaid,
   todayBadge,
   withEventEnds,
   withNeeds,
@@ -53,7 +56,6 @@ import {
   type RowVisibility,
   waitingRowId,
   isSemantic,
-  datedGroup,
 } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
@@ -777,9 +779,10 @@ export class TodayService {
     const ofWaiting = new Map<number, RowTarget>();
     const threads = new Map<number, ThreadSummary>();
     const reachWaiting = rules.filter((r) => r.effect === "only" || (r.effect !== "show" && (!r.kinds?.length || r.kinds.includes("waiting"))));
-    // (as `projectRows` counts a conversation represented: an item that isn't a Plan, placed outside Coming up)
-    const placedThreads = new Set(items.filter((p) => p.at.group !== "comingUp" && !(p.item.lead.source === "dated" && datedGroup(p.item.lead.row.kind) === "plans")).map((p) => p.item.lead.row.threadId));
-    const candidates = reachWaiting.length ? waiting.filter((w) => !w.removed && !placedThreads.has(w.id)) : [];
+    // (as `projectRows` counts a conversation represented: `waitingSaid`)
+    const said = new Map<number, number>();
+    for (const p of items) noteSaid(said, p.item.lead.row.threadId, waitingSaid(p.item.lead, p.at));
+    const candidates = reachWaiting.length ? waiting.filter((w) => !w.removed && !waitingIsSaid(said, w)) : [];
     if (candidates.length) {
       // their sender and subject only when a rule asks who or what (kinds alone don't: the count stays without summaries)
       const needs = reachWaiting.some((r) => r.senders?.length || r.names?.length || isSemantic(r));

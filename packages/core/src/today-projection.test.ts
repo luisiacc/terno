@@ -139,6 +139,23 @@ describe("a row per item", () => {
     expect(projectToday(facts({ promises: [later], waiting })).rows.filter((r) => r.waiting).map((r) => r.threadId)).toEqual([4, 5, 6]);
   });
 
+  it("plan 337: a Plan read from the very mail waiting on you (a shown sender's invitation) is that conversation's one row, in the list and the count; their mail since is still its own row", () => {
+    const sent = at(2026, 11, 18, 9, 12);
+    const demo = dated("event", "2026-11-18", { threadId: 8, arrivedAt: sent }, "15:20");
+    const parcel = dated("delivery", "2026-11-18", { threadId: 9, arrivedAt: sent });
+    const waiting = [
+      { id: 8, lastDate: sent, hasSent: false, waitingSince: sent },
+      { id: 9, lastDate: sent + 60_000, hasSent: false, waitingSince: sent + 60_000 },
+    ];
+    const waitingRows = (f: ProjectionFacts) => projectToday(f).rows.filter((r) => r.waiting).map((r) => r.threadId).sort();
+    const f = facts({ dated: [demo, parcel], waiting });
+    expect(waitingRows(f)).toEqual([9]);
+    expect(projectToday(f).rows.map((r) => r.id)).toContain(`dated:${demo.id}`);
+    expect(projectToday(f, { count: true }).counts.waiting).toBe(1);
+    // put off with Later (Coming up), the Plan says nothing yet: the conversation waits as its own row meanwhile
+    expect(waitingRows(facts({ dated: [{ ...demo, deferredUntil: at(2026, 11, 20, 9) }], waiting }))).toEqual([8, 9]);
+  });
+
   it("the second morning's code review: an item put off to a day ahead is Coming up's and says nothing yet, so a newer question in its conversation is its own row, counted, in the list and the count alike (round 15's second morning: never under that day's heading)", () => {
     // Wednesday's request put off to Thursday morning, then their new question in that conversation
     const ask = { ...dated("respond", "2026-11-18", { threadId: 9 }), deferredUntil: at(2026, 11, 19, 9) };

@@ -388,6 +388,28 @@ export function placeItems(dated: readonly DatedRow[], promises: readonly Needin
 export const placedThreads = (items: readonly PlacedItem[]): number[] => [...new Set(items.flatMap((p) => p.item.entries.map((e) => e.row.threadId)))];
 
 /**
+ * How much of its conversation's waiting an item placed there says. An ask, a request, a bill or your promise says all of it
+ * (Infinity). A Plan (an event, a delivery) isn't what they asked, so only the mail it was read from (its arrival): plan 337,
+ * a shown sender's invitation (plan 240) waiting on you was one email in two rows; their question since is still a row.
+ * Behind Coming up (put off with Later, or not shown yet) it says nothing yet (null).
+ */
+export function waitingSaid(lead: Logical["lead"], at: TaskPlace): number | null {
+  if (at.group === "comingUp") return null;
+  return lead.source === "dated" && datedGroup(lead.row.kind) === "plans" ? lead.row.arrivedAt : Infinity;
+}
+
+/** Notes what an item says of its conversation (`waitingSaid`), keeping the most any item says. */
+export function noteSaid(said: Map<number, number>, threadId: number, s: number | null): void {
+  if (s !== null && s > (said.get(threadId) ?? -Infinity)) said.set(threadId, s);
+}
+
+/** Whether a conversation waiting on you is already said by an item of it (`noteSaid`): its waiting message no newer than that. */
+export function waitingIsSaid(said: ReadonlyMap<number, number>, w: Pick<WaitingFact, "id" | "waitingSince">): boolean {
+  const s = said.get(w.id);
+  return s !== undefined && (s === Infinity || (w.waitingSince !== undefined && w.waitingSince <= s));
+}
+
+/**
  * Plan 210 (iteration 2): every row, in `TODAY_GROUP_ORDER` (Missed by the most recently due; Today by `sortToday`; each
  * day ahead and Coming up by their day, then the same order), and the counts. `count`: only the counts are wanted (nothing
  * ordered, no words made, no reminders).
@@ -406,11 +428,11 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
   // each day's heading once (most rows share a few days)
   const buckets = new Map<string, string>();
   const bucketOf = (day: string): string => buckets.get(day) ?? (buckets.set(day, displayBucket(day, today)), buckets.get(day)!);
-  // conversations an item of theirs shown now stands for: their ask, request or bill, or your promise to them (a Plan isn't
-  // what they asked), so a waiting row there would say the same thing twice. One behind Coming up (put off with Later, or
-  // not shown yet) says nothing yet: the conversation waiting on you is a row of its own meanwhile (their nudge on a promise
-  // due next week, their new question beside an ask put off to Thursday)
-  const represented = new Set<number>();
+  // conversations an item of theirs shown now stands for (`waitingSaid`): their ask, request or bill, or your promise to them;
+  // a Plan only for the mail it was read from. So a waiting row there would say the same thing twice. One behind Coming up
+  // (put off with Later, or not shown yet) says nothing yet: the conversation waiting on you is a row of its own meanwhile
+  // (their nudge on a promise due next week, their new question beside an ask put off to Thursday)
+  const said = new Map<number, number>();
   // plan 215: and those a non-plan item of theirs is placed in anywhere, Coming up included
   const anywhere = new Set<number>();
   for (const placedItem of items) {
@@ -426,7 +448,7 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
       at = altAt;
     }
     const plan = lead.source === "dated" && datedGroup(lead.row.kind) === "plans";
-    if (!plan && at.group !== "comingUp") represented.add(lead.row.threadId);
+    noteSaid(said, lead.row.threadId, waitingSaid(lead, at));
     // (every member's conversation: a merged row stands for each of them, Codex code review 2, #6)
     if (!plan) for (const e of item.entries) anywhere.add(e.row.threadId);
     // plan 249: hidden by the user's words, after its conversation is counted as represented (no waiting row says it instead)
@@ -481,7 +503,7 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
   // the counts (the count leaves Coming up out); at its moment it's back in Waiting on you. Any item of the conversation
   // placed, Coming up's too (the reader's request put off with it), says it already
   for (const w of f.waiting) {
-    if (w.removed || represented.has(w.id)) continue;
+    if (w.removed || waitingIsSaid(said, w)) continue;
     // plan 249: the user's words
     const seen = f.visibility?.waiting(w);
     if (seen?.hide) continue;
