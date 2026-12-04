@@ -398,9 +398,16 @@ export function waitingSaid(lead: Logical["lead"], at: TaskPlace): number | null
   return lead.source === "dated" && datedGroup(lead.row.kind) === "plans" ? lead.row.arrivedAt : Infinity;
 }
 
-/** Notes what an item says of its conversation (`waitingSaid`), keeping the most any item says. */
-export function noteSaid(said: Map<number, number>, threadId: number, s: number | null): void {
-  if (s !== null && s > (said.get(threadId) ?? -Infinity)) said.set(threadId, s);
+/**
+ * Notes what a placed item says of the conversations it's in (`waitingSaid`), keeping the most any item says of each: its
+ * lead's, and a merged Plan's other members' (a shown sender's copy of the same event in another conversation is that mail).
+ */
+export function noteSaid(said: Map<number, number>, item: Logical, lead: Logical["lead"], at: TaskPlace): void {
+  for (const e of item.entries) {
+    if (e !== lead && !(e.source === "dated" && datedGroup(e.row.kind) === "plans")) continue;
+    const s = waitingSaid(e, at);
+    if (s !== null && s > (said.get(e.row.threadId) ?? -Infinity)) said.set(e.row.threadId, s);
+  }
 }
 
 /** Whether a conversation waiting on you is already said by an item of it (`noteSaid`): its waiting message no newer than that. */
@@ -448,7 +455,7 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
       at = altAt;
     }
     const plan = lead.source === "dated" && datedGroup(lead.row.kind) === "plans";
-    noteSaid(said, lead.row.threadId, waitingSaid(lead, at));
+    noteSaid(said, item, lead, at);
     // (every member's conversation: a merged row stands for each of them, Codex code review 2, #6)
     if (!plan) for (const e of item.entries) anywhere.add(e.row.threadId);
     // plan 249: hidden by the user's words, after its conversation is counted as represented (no waiting row says it instead)

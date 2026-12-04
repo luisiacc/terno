@@ -28,7 +28,6 @@ import {
   projectRows,
   refKey,
   waitingIsSaid,
-  waitingSaid,
   todayBadge,
   withEventEnds,
   withNeeds,
@@ -781,7 +780,7 @@ export class TodayService {
     const reachWaiting = rules.filter((r) => r.effect === "only" || (r.effect !== "show" && (!r.kinds?.length || r.kinds.includes("waiting"))));
     // (as `projectRows` counts a conversation represented: `waitingSaid`)
     const said = new Map<number, number>();
-    for (const p of items) noteSaid(said, p.item.lead.row.threadId, waitingSaid(p.item.lead, p.at));
+    for (const p of items) noteSaid(said, p.item, p.item.lead, p.at);
     const candidates = reachWaiting.length ? waiting.filter((w) => !w.removed && !waitingIsSaid(said, w)) : [];
     if (candidates.length) {
       // their sender and subject only when a rule asks who or what (kinds alone don't: the count stays without summaries)

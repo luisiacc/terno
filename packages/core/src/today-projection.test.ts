@@ -152,8 +152,15 @@ describe("a row per item", () => {
     expect(waitingRows(f)).toEqual([9]);
     expect(projectToday(f).rows.map((r) => r.id)).toContain(`dated:${demo.id}`);
     expect(projectToday(f, { count: true }).counts.waiting).toBe(1);
-    // put off with Later (Coming up), the Plan says nothing yet: the conversation waits as its own row meanwhile
-    expect(waitingRows(facts({ dated: [{ ...demo, deferredUntil: at(2026, 11, 20, 9) }], waiting }))).toEqual([8, 9]);
+    // a Plan still behind Coming up (weeks ahead) says nothing yet: the conversation waits as its own row meanwhile
+    const far = dated("event", "2026-12-10", { threadId: 8, arrivedAt: sent }, "15:20");
+    expect(projectToday(facts({ dated: [far], waiting })).rows.find((r) => r.id === `dated:${far.id}`)?.group).toBe("comingUp");
+    expect(waitingRows(facts({ dated: [far], waiting }))).toEqual([8, 9]);
+    // merged: the same event read from a shown sender's copy in another conversation is that mail too; newer mail there isn't
+    const copy = dated("event", "2026-11-18", { threadId: 10, arrivedAt: sent, sameAs: `dated:${demo.id}` }, "15:20");
+    const copyWaits = (since: number) => waitingRows(facts({ dated: [demo, copy], waiting: [{ id: 10, lastDate: since, hasSent: false, waitingSince: since }] }));
+    expect(copyWaits(sent)).toEqual([]);
+    expect(copyWaits(sent + 60_000)).toEqual([10]);
   });
 
   it("the second morning's code review: an item put off to a day ahead is Coming up's and says nothing yet, so a newer question in its conversation is its own row, counted, in the list and the count alike (round 15's second morning: never under that day's heading)", () => {

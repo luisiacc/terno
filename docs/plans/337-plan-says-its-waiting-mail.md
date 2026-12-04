@@ -40,3 +40,28 @@ row. It fails without the fix.
 
 The waiting row of a shown sender whose Plan is behind Coming up (the conversation waits now, the event shows on its day):
 that's plan 240's "shown until you answer, Done it or archive it".
+
+## Revisions after the Codex code review
+
+Eight points; two changed the code:
+
+- **A merged Plan** (#2): the same event read from a shown sender's copy in another conversation left that conversation's
+  waiting row. `noteSaid` now notes a merged Plan's every member against its own conversation (its mail, not newer mail).
+  Test: the copy's waiting goes; their newer mail there stays.
+- **The test** (#8): the Coming up case put the Plan off with Later, which the stores already drop as handled; it's now a
+  Plan weeks ahead (Coming up of itself), whose conversation still waits as its own row.
+
+Left as they are:
+
+- #1, a newer question at the same millisecond as the invitation (dates compared, not ids): too rare to resolve the waiting
+  message's id in the count.
+- #3, the count and the list disagreeing when a deferred canonical is in Trash and a live duplicate leads: the count's
+  existing alternate-lead shortcut, not this change's, and rare.
+- #4, People: a shown sender never written to who sends an invitation is no longer in People (the Plan isn't a person's
+  request, and the waiting row is gone). That is what an unshown sender's invitation already does (nothing asked, no
+  waiting row), and People follows What matters.
+- #5, Done on the event leaves the Inbox's Waiting filter as it was: that filter is plan 17's fact (`waiting_since`) and no
+  What matters item's Done touches it, before this change or after.
+- #6, a waiting row held while read stays until the reader leaves it (the list's rule that a row never vanishes under you).
+- #7, the words pass judging a waiting row whose Plan is the live alternate of a canonical in Trash: an extra judgment, no
+  wrong row.
