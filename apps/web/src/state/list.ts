@@ -276,11 +276,15 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   return { ...p, items: [...rows.map((t) => fresh.get(t.id) ?? t), ...p.items.filter((t) => !ids.has(t.id))], top };
 }
 
-/** The open row the user let go of from the top, while that selection lasts (an object property: the React Compiler note). */
-const letGo: { id: number | null; revision: number } = { id: null, revision: -1 };
+/** The open row the user let go of from the top, while it stays the selection (an object property: the React Compiler note). */
+const letGo: { id: number | null } = { id: null };
+// (keyed on the selection itself, not its write revision: Escape writes it without moving it, Codex review)
+useApp.subscribe((s) => {
+  if (letGo.id !== null && s.selectedId !== letGo.id) letGo.id = null;
+});
 
 /**
- * The user ended what kept these on the Inbox's top themselves (a follow-up's Done, Dismiss or Later, a reminder set again):
+ * The user ended what kept these on the Inbox's top themselves (a follow-up's Done, Dismiss or Later, a reminder set or cleared):
  * the open one goes to its place now, as an act's row does, rather than when the selection moves on. Opening alone still
  * holds it, so the row doesn't jump away under the reader (plan 87).
  */
@@ -288,7 +292,6 @@ export function letGoOfTop(threadIds: readonly number[]): void {
   const open = getApp().selectedId;
   if (open === null || !threadIds.includes(open)) return;
   letGo.id = open;
-  letGo.revision = getSelectionWriteRevision();
   // (one the top didn't hold needs no refresh: the snapshot that follows the act moves it if it must)
   if (inPlainInbox(getApp()) && inboxTop.ids.indexOf(open) >= inboxTop.pinned) void reloadList({ keepSelection: true });
 }
@@ -300,7 +303,7 @@ export function letGoOfTop(threadIds: readonly number[]): void {
  */
 function heldInReminders(selectedId: number | null, pinnedIds: ReadonlySet<number>): { row: ThreadSummary; at: number } | null {
   if (selectedId === null || pinnedIds.has(selectedId)) return null;
-  if (letGo.id === selectedId && letGo.revision === getSelectionWriteRevision()) return null;
+  if (letGo.id === selectedId) return null;
   const st = useList.getState();
   if (st.itemsKey !== listKey()) return null;
   const at = inboxTop.ids.indexOf(selectedId);

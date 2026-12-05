@@ -296,6 +296,13 @@ The owner, 2026-12-05: a "Reminders (1)" row (a follow-up to Graciela Soto) was 
 
 Opening holds the row on the top while it is selected (§4), so it doesn't jump away under the reader. That hold also caught the user's own acts on the open row, which should take it to its place at once, as an archive's row goes.
 
-- **The rule:** opening alone holds it; an act that ends what kept it on the top lets go of it. Those acts are a follow-up's Done, Dismiss or Later (anywhere they run: the reader's card, its item line, What matters, People) and a reminder set again on it. The row goes to its date place now, or out of the Inbox if it's archived. The reader keeps the conversation, and the selection stays on it.
-- **How** (`letGoOfTop` in `state/list.ts`): the act names its threads. If the open one is in the top's Reminders part, the hold is released for that selection (keyed on the selection-write revision, so a later open holds again) and the list refreshes. Pinned rows are untouched.
+- **The rule:** opening alone holds it; an act that ends what kept it on the top lets go of it. Those acts are a follow-up's Done, Dismiss or Later (anywhere they run: the reader's card, its item line, What matters, People) and a reminder set again on it or cleared from it. The row goes to its date place now, or out of the Inbox if it's archived. The reader keeps the conversation, and the selection stays on it.
+- **How** (`letGoOfTop` in `state/list.ts`): the act names its threads. If the open one is in the top's Reminders part, the hold is released while that conversation stays selected, and the list refreshes. Pinned rows are untouched.
 - **Tests:** `followups.spec.ts` dismisses an opened due wait and expects the heading to go with the row still selected. `reminders.spec.ts` sets an opened due reminder for tomorrow from the reader's bell and expects the archived row to leave. Both failed before the fix.
+
+**Codex code review.** Two of its six points changed the fix, each with a unit test in `lib/reminders.test.ts` that fails without it:
+
+- The release was keyed on the selection-write revision. Escape writes the selection without moving it, so a refresh still on its way could hold the row again. It is now keyed on the selected conversation itself and ends when the selection moves.
+- Clearing a due reminder from the thread menu while Split's first-row pick rested on it hit the same hold. `clearReminder` lets go of what it cleared.
+
+Left as they are: Undo after the act brings the follow-up or reminder back but not the row's place under the heading (the conversation stays open and selected). Another window that has the row open keeps holding it until its selection moves. A follow-up act on a thread held for its reminder lets it go too. A released row older than the loaded page leaves the list while the reader keeps it, as unpinning an open row does (plan 179).

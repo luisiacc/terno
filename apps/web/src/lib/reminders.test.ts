@@ -8,13 +8,14 @@ const calls: { method: string; params: Params }[] = [];
 let due: ThreadSummary[] = [];
 let all: ThreadSummary[] = [];
 let page: ThreadSummary[] = [];
+let cleared: RemindersSnapshot["reminders"] = [];
 vi.mock("~/rpc/connection", () => ({
   client: {
     call: async (method: string, params: Params) => {
       calls.push({ method, params });
       if (method === "reminders.threads") return { items: params.dueOnly ? due : all };
       if (method === "threads.list") return params.cursor ? { items: [row(2), row(9)], nextCursor: null } : { items: page, nextCursor: { lastDate: 1, id: 1 } };
-      if (method === "reminders.clear") return { cleared: [] };
+      if (method === "reminders.clear") return { cleared };
       return {};
     },
   },
@@ -23,9 +24,9 @@ vi.mock("~/lib/page", () => ({ readerShown: () => true, listLayout: () => false,
 vi.mock("~/lib/select", () => ({ currentTargets: () => ({ ids: [] }), prune: () => null }));
 vi.mock("~/lib/snack", () => ({ registerUndo: () => ({}), snack: Object.assign(() => {}, { success: () => {}, error: () => {} }) }));
 
-const { getApp, navigate, setApp } = await import("~/state/app");
-const { inboxTop, loadMore, reloadList, useList } = await import("~/state/list");
-const { applyReminders, noteOpen, OPEN_DWELL_MS } = await import("./reminders");
+const { getApp, markSelectionIntent, navigate, setApp } = await import("~/state/app");
+const { inboxTop, letGoOfTop, loadMore, reloadList, useList } = await import("~/state/list");
+const { applyReminders, clearReminder, noteOpen, OPEN_DWELL_MS } = await import("./reminders");
 const { useReminders } = await import("~/state/reminders");
 
 function row(id: number, unread = false): ThreadSummary {
@@ -38,6 +39,7 @@ const snapshot = (dueIds: number[], pending: number[] = []): RemindersSnapshot =
 
 beforeEach(async () => {
   calls.length = 0;
+  cleared = [];
   useReminders.setState({ byThread: new Map(), due: 0, loaded: true });
   inboxTop.ids = [];
   setApp({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, reminders: false, folder: null, query: "", selectedId: null, checked: new Set(), listFilters: new Map() });
@@ -93,6 +95,38 @@ it("an open due one stays on top until the selection moves on", async () => {
   await new Promise((r) => setTimeout(r, 0));
   expect(ids()).toEqual([7, 1, 2]);
   setApp({ selectedId: 1 });
+  await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
+});
+
+it("an act on the open one lets it go at once, and a write of the same selection meanwhile (Escape) doesn't hold it again (Codex review)", async () => {
+  page = [row(1), row(2)];
+  due = [row(7)];
+  applyReminders(snapshot([7]));
+  await vi.waitFor(() => expect(ids()).toEqual([7, 1, 2]));
+  setApp({ selectedId: 7 });
+  due = [];
+  applyReminders(snapshot([]));
+  await vi.waitFor(() => expect(calls.filter((c) => c.method === "threads.list").length).toBeGreaterThan(1));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(ids()).toEqual([7, 1, 2]);
+  // Dismiss, Later…: to its place now, the selection staying on it
+  letGoOfTop([7]);
+  markSelectionIntent();
+  await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
+  expect(getApp().selectedId).toBe(7);
+});
+
+it("clearing a due one the selection only rests on lets it go: the snapshot's refresh doesn't hold it (Codex review)", async () => {
+  page = [row(1), row(2)];
+  due = [row(7)];
+  applyReminders(snapshot([7]));
+  await vi.waitFor(() => expect(ids()).toEqual([7, 1, 2]));
+  // Split's first-row pick: selected, never opened
+  setApp({ selectedId: 7 });
+  cleared = snapshot([7]).reminders;
+  due = [];
+  await clearReminder([7]);
+  applyReminders(snapshot([]));
   await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
 });
 

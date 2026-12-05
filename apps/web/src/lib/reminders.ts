@@ -93,6 +93,7 @@ export async function clearReminder(threadIds: readonly number[]): Promise<void>
     return;
   }
   if (cleared.length === 0) return;
+  letGoOfTop(cleared.map((r) => r.threadId));
   const undo = registerUndo(() => client.call("reminders.restore", { drop: [], put: cleared }).then(() => undefined));
   snack.success(t("remind.snack.cleared", { count: cleared.length }), { action: { label: t("common.undo"), name: t("remind.undoClear"), undo } });
 }
