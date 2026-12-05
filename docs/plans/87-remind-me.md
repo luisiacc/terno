@@ -289,3 +289,13 @@ This changes the original request, which said no notification. When reminders co
 - **Once each:** the moment it last announced up to is a setting (`reminders:notifiedUpTo`), so a restart or a wake doesn't repeat it. One that came due while Terno was closed is announced at the next start, if that is within a day.
 
 **Later:** nothing here is lazy-loaded any more, and the picker's first open is instant (plan 155). Plan 94's Send later picker is the same.
+
+### Follow-up: an act on the open row lets it go
+
+The owner, 2026-12-05: a "Reminders (1)" row (a follow-up to Graciela Soto) was opened and dismissed, and it stayed under the heading until they left the Inbox and came back.
+
+Opening holds the row on the top while it is selected (§4), so it doesn't jump away under the reader. That hold also caught the user's own acts on the open row, which should take it to its place at once, as an archive's row goes.
+
+- **The rule:** opening alone holds it; an act that ends what kept it on the top lets go of it. Those acts are a follow-up's Done, Dismiss or Later (anywhere they run: the reader's card, its item line, What matters, People) and a reminder set again on it. The row goes to its date place now, or out of the Inbox if it's archived. The reader keeps the conversation, and the selection stays on it.
+- **How** (`letGoOfTop` in `state/list.ts`): the act names its threads. If the open one is in the top's Reminders part, the hold is released for that selection (keyed on the selection-write revision, so a later open holds again) and the list refreshes. Pinned rows are untouched.
+- **Tests:** `followups.spec.ts` dismisses an opened due wait and expects the heading to go with the row still selected. `reminders.spec.ts` sets an opened due reminder for tomorrow from the reader's bell and expects the archived row to leave. Both failed before the fix.

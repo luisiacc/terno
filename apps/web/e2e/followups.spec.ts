@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { SettingsPatch } from "@terno/core/rpc";
-import { expect, fresh, focusList, ingestConversation, rows, scenario, test, type DevServerFixture } from "./fixtures";
+import { expect, fresh, focusList, ingestConversation, rows, scenario, selectedRow, test, type DevServerFixture } from "./fixtures";
 import { E2E_NOW } from "./constants";
 import { unclipped } from "./helpers/unclipped";
 import { fakeDraft } from "../../../packages/ai/src/fake";
@@ -178,6 +178,23 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(page.getByTestId("composer")).toBeVisible();
     await expect(page.getByTestId("composer")).toContainText("Tom Reed");
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
+  });
+
+  test("a due wait opened, then dismissed: it leaves the Inbox's top at once, still open in the reader", async ({ app: page, server }) => {
+    await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
+    const threadId = await tracked(server, "Lunch plans", "awaiting", true);
+    await fresh(page);
+    const label = page.getByTestId("inbox-reminders-label");
+    await expect(label).toHaveText(/\(1\)/);
+    await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
+    // opening ended its place on the top; the row stays there while it's open, so it doesn't jump under the reader (plan 87)
+    await expect.poll(async () => (await server.backend.store.followups.active())[0]!.inboxState).toBe("seen");
+    await expect(label).toHaveText(/\(1\)/);
+    // Dismiss is the user's own act: it goes to its place now, not when the selection moves on
+    await page.getByTestId("followup-dismiss").click();
+    await expect(label).toHaveCount(0);
+    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(threadId));
+    await expect(page.getByTestId("reader-subject")).toHaveText("Lunch plans");
   });
 
   test.describe("plan 161: the line's anatomy", () => {

@@ -10,7 +10,7 @@ import { noteExplicitOpen, onExplicitOpen } from "~/lib/open-dwell";
 import { readerShown } from "~/lib/page";
 import { getApp, inPlainInbox, setApp, useApp } from "~/state/app";
 import { currentTargets } from "~/lib/select";
-import { inboxTop, reloadList, useList } from "~/state/list";
+import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
 
 /**
  * Plan 87: the reminders as the windows see them (the backend's snapshot:
@@ -74,6 +74,7 @@ export async function setReminder(threadIds: readonly number[], dueAt: number, k
     snack.error(t("remind.failed"), { description: errorText(error) });
     return false;
   }
+  letGoOfTop(threadIds);
   const undo = registerUndo(() => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined));
   const count = r.rows.length;
   const when = reminderWhen(dueAt);

@@ -9,7 +9,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, navigate, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { inboxTop, reloadList, useList } from "~/state/list";
+import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
 import { dayDate, reminderDated } from "~/lib/when";
 
 /**
@@ -147,6 +147,7 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
+    letGoOfTop([row.threadId]);
     // plan 210 (iteration 2): What matters' rows it took out come back with its Undo
     const run = () => client.call("followups.undo", { undoId: undoId! }).then(() => undefined);
     const undo = undoId === null ? null : registerUndo(() => (left ? left.undo(run) : run()));

@@ -276,6 +276,23 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   return { ...p, items: [...rows.map((t) => fresh.get(t.id) ?? t), ...p.items.filter((t) => !ids.has(t.id))], top };
 }
 
+/** The open row the user let go of from the top, while that selection lasts (an object property: the React Compiler note). */
+const letGo: { id: number | null; revision: number } = { id: null, revision: -1 };
+
+/**
+ * The user ended what kept these on the Inbox's top themselves (a follow-up's Done, Dismiss or Later, a reminder set again):
+ * the open one goes to its place now, as an act's row does, rather than when the selection moves on. Opening alone still
+ * holds it, so the row doesn't jump away under the reader (plan 87).
+ */
+export function letGoOfTop(threadIds: readonly number[]): void {
+  const open = getApp().selectedId;
+  if (open === null || !threadIds.includes(open)) return;
+  letGo.id = open;
+  letGo.revision = getSelectionWriteRevision();
+  // (one the top didn't hold needs no refresh: the snapshot that follows the act moves it if it must)
+  if (inPlainInbox(getApp()) && inboxTop.ids.indexOf(open) >= inboxTop.pinned) void reloadList({ keepSelection: true });
+}
+
 /**
  * The open conversation the Reminders part held (its reminder ended by opening it, plan 87), and where in that part:
  * only on the list on screen (never carried to another account's Inbox), and never once pinned (Pinned has it).
@@ -283,6 +300,7 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
  */
 function heldInReminders(selectedId: number | null, pinnedIds: ReadonlySet<number>): { row: ThreadSummary; at: number } | null {
   if (selectedId === null || pinnedIds.has(selectedId)) return null;
+  if (letGo.id === selectedId && letGo.revision === getSelectionWriteRevision()) return null;
   const st = useList.getState();
   if (st.itemsKey !== listKey()) return null;
   const at = inboxTop.ids.indexOf(selectedId);
