@@ -181,32 +181,37 @@ test("the calm page follows the system's light or dark (plan 341)", async ({ pag
     }
 });
 
-test("every other page follows the system's light or dark, in Letter (plan 341)", async ({ page }) => {
+test("every other page is Letter in light, even when the system is dark (plan 341, the owner)", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/download/", "/download/linux/", "/waitlist/", "/no-such-page/"]) {
+    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/", "/download/", "/download/linux/", "/waitlist/", "/waitlist/#thanks", "/no-such-page/", "/es/no-such-page/"]) {
       await page.goto(path);
-      const [html, text, meta, design] = await page.evaluate(() => {
+      const [html, text, meta, design, colorScheme] = await page.evaluate(() => {
         const main = document.querySelector("main")!;
-        return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(main).color, document.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), document.documentElement.dataset.design];
+        return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(main).color, document.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), document.documentElement.dataset.design, getComputedStyle(document.documentElement).colorScheme];
       });
       const sum = (c: string) => c.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
-      expect(design, path).toBe("letter");
-      expect(meta, path).toBe("light dark");
-      if (scheme === "light") {
-        expect(sum(html), `${path} background ${html}`).toBeGreaterThan(700);
-        expect(sum(text), `${path} text ${text}`).toBeLessThan(150);
-      } else {
-        expect(sum(html), `${path} background ${html}`).toBeLessThan(100);
-        expect(sum(text), `${path} text ${text}`).toBeGreaterThan(500);
+      const where = `${path} (system ${scheme})`;
+      expect([design, meta, colorScheme], where).toEqual(["letter", "light", "light"]);
+      expect(sum(html), `${where} background ${html}`).toBeGreaterThan(700);
+      expect(sum(text), `${where} text ${text}`).toBeLessThan(150);
+      // the parts with their own surfaces too: the Linux cards' commands, the waitlist's outcome
+      for (const part of await page.locator(".site-cmd, .site-outcome:target").all()) {
+        const bg = await part.evaluate((e) => getComputedStyle(e).backgroundColor);
+        expect(sum(bg), `${where} ${bg}`).toBeGreaterThan(600);
       }
     }
   }
+  // the home page still follows the system
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const bg = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  expect(bg.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0)).toBeLessThan(100);
 });
 
 for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390])
-    test(`the download stand-in, the waitlist's outcomes and the 404 (${colorScheme}, ${width}px) are axe-clean and fit (plan 341)`, async ({ page }) => {
+    test(`the download stand-in, the waitlist's outcomes and the 404 (system ${colorScheme}, ${width}px) are axe-clean and fit (plan 341)`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       for (const path of ["/download/", "/es/download/", "/waitlist/", "/waitlist/#thanks", "/waitlist/#invalid", "/es/waitlist/#thanks", "/no-such-page/"]) {
@@ -241,7 +246,7 @@ test("on a 320 px phone each Linux command wraps beside its copy button, never u
 for (const [path, anchor] of [["/privacy/", "google"], ["/es/privacy/", "google"], ["/terms/", "acceptable-use"], ["/es/terms/", "acceptable-use"]] as const)
   for (const colorScheme of ["light", "dark"] as const)
     for (const width of [1440, 390])
-      test(`the legal page ${path} (${colorScheme}, ${width}px) is axe-clean, fits the screen and its contents scroll to each section, clear of the header`, async ({ page }) => {
+      test(`the legal page ${path} (system ${colorScheme}, ${width}px) is axe-clean, fits the screen and its contents scroll to each section, clear of the header`, async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height: 900 });
         await page.goto(path);
@@ -437,7 +442,7 @@ for (const colorScheme of ["light", "dark"] as const)
 for (const path of ["/download/linux/", "/es/download/linux/"])
   for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390])
-    test(`the Linux page ${path} (${colorScheme}, ${width}px) is axe-clean, fits, and links each package with its command (plan 254)`, async ({ page }) => {
+    test(`the Linux page ${path} (system ${colorScheme}, ${width}px) is axe-clean, fits, and links each package with its command (plan 254)`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
@@ -469,7 +474,8 @@ for (const path of ["/download/linux/", "/es/download/linux/"])
       expect(await page.evaluate(() => (window as { copied?: string }).copied)).toBe("sudo dnf install ./Terno-*-linux-aarch64.rpm");
       // the check reads in either scheme: the outcome's own green, not the dark page's light one in light (Codex review)
       const check = await arm.locator("button[data-copy] svg").last().evaluate((s) => getComputedStyle(s).color);
-      expect(check).toBe(colorScheme === "light" ? "rgb(22, 101, 52)" : "rgb(187, 247, 208)");
+      // the page is light whatever the system says
+      expect(check).toBe("rgb(22, 101, 52)");
       // the notice shows only when a package couldn't be reached (#unavailable), and links to GitHub
       await expect(page.locator("#unavailable")).toBeHidden();
       await page.goto(`${path}#unavailable`);

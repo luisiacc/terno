@@ -1,10 +1,11 @@
 import type { SiteCopy } from "../copy";
-import { designOf, GITHUB, ORIGIN, type Route, type SiteDesign } from "../site";
+import { designOf, GITHUB, ORIGIN, schemeOf, type Route, type SiteDesign } from "../site";
 
 /** Everything search engines and link previews read (plan 97 §SEO). Rendered into <head> by the prerender step. */
 export function Head({ route, copy, title, description }: { route: Route; copy: SiteCopy; title: string; description: string }) {
   // Midnight is always dark; every other design follows the system, its page colors given to the browser's bar
   const design = designOf(route);
+  const scheme = schemeOf(route);
   const dark: Record<Exclude<SiteDesign, "midnight">, string> = { letter: "#0a0a0b", lumen: "#141311" };
   const url = `${ORIGIN}${route.path === "/404.html" ? "/" : route.path}`;
   const app = {
@@ -33,7 +34,12 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
           <link rel="alternate" hrefLang="x-default" href={`${ORIGIN}${copy.lang === "en" ? route.path : route.alternate}`} />
         </>
       )}
-      {design !== "midnight" ? (
+      {scheme === "light" ? (
+        <>
+          <meta name="color-scheme" content="light" />
+          <meta name="theme-color" content="#ffffff" />
+        </>
+      ) : scheme === "system" && design !== "midnight" ? (
         <>
           <meta name="color-scheme" content="light dark" />
           <meta name="theme-color" media="(prefers-color-scheme: light)" content={design === "lumen" ? "#fbf9f5" : "#ffffff"} />

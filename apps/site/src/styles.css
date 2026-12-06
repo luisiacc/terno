@@ -51,6 +51,9 @@ html {
   html:is([data-design="lumen"], [data-design="letter"]) .site-waitlist-status[data-outcome="ok"] { color: #15803d; }
   html:is([data-design="lumen"], [data-design="letter"]) .site-waitlist-status[data-outcome="error"] { color: #b91c1c; }
 }
+/* a page pinned to light (every page but the home page, plan 341) */
+html[data-scheme="light"] .site-waitlist-status[data-outcome="ok"] { color: #15803d; }
+html[data-scheme="light"] .site-waitlist-status[data-outcome="error"] { color: #b91c1c; }
 
 /* /waitlist/'s no-JS outcomes: the Worker's 303 lands on #thanks, #invalid… and only that one shows */
 .site-outcome { display: none; scroll-margin-top: 5rem; }

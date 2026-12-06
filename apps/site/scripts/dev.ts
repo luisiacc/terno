@@ -22,11 +22,11 @@ server.on("request", (req, res) => {
       const want = path.endsWith("/") || path.endsWith(".html") ? path : `${path}/`;
       // a miss gets the nearest 404 up its folders, as Cloudflare's "404-page" does (/es/… the Spanish one)
       const route = routes.find((r) => r.path === want) ?? routes.find((r) => r.page === "404" && r.lang === (path.startsWith("/es/") ? "es" : "en"))!;
-      const { head, body, lang, design } = mod.render(route);
+      const { head, body, lang, design, scheme } = mod.render(route);
       const template = await vite.transformIndexHtml(path, readFileSync(join(root, "index.html"), "utf8"));
       res.statusCode = route.page === "404" ? 404 : 200;
       res.setHeader("content-type", "text/html; charset=utf-8");
-      res.end(template.replace("<!--lang-->", lang).replace("<!--design-->", design).replace("<!--head-->", head).replace("<!--body-->", body));
+      res.end(template.replace("<!--lang-->", lang).replace("<!--design-->", design).replace("<!--scheme-->", scheme).replace("<!--head-->", head).replace("<!--body-->", body));
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       res.statusCode = 500;

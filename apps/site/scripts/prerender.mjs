@@ -12,8 +12,8 @@ const ORIGIN = "https://terno.app";
 const template = readFileSync(join(dist, "index.html"), "utf8");
 const all = routes();
 for (const route of all) {
-  const { head, body, lang, design } = render(route);
-  const html = template.replace("<!--lang-->", lang).replace("<!--design-->", design).replace("<!--head-->", head).replace("<!--body-->", body);
+  const { head, body, lang, design, scheme } = render(route);
+  const html = template.replace("<!--lang-->", lang).replace("<!--design-->", design).replace("<!--scheme-->", scheme).replace("<!--head-->", head).replace("<!--body-->", body);
   const file = join(dist, route.file);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, html);

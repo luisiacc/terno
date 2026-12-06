@@ -5,12 +5,12 @@ import { Head } from "./parts/head";
 import { SecondaryPage } from "./parts/pages";
 import { Lightbox } from "./parts/lightbox";
 import { PreviewBar } from "./parts/preview-bar";
-import { designOf, routes, type Route } from "./site";
+import { designOf, routes, schemeOf, type Route } from "./site";
 
 export { routes };
 
 /** One route to its <head> and <body> markup (scripts/prerender.mjs puts them in the built index.html). */
-export function render(route: Route): { head: string; body: string; lang: string; design: string } {
+export function render(route: Route): { head: string; body: string; lang: string; design: string; scheme: string } {
   const copy = COPY[route.lang];
   const p = copy.pages;
   const titles: Record<Exclude<Route["page"], "home">, string> = { privacy: p.privacy.title, terms: p.terms.title, download: p.download.title, linux: p.linux.title, waitlist: p.waitlist.title, "404": p.notFound.title };
@@ -32,5 +32,6 @@ export function render(route: Route): { head: string; body: string; lang: string
     body: renderToStaticMarkup(body),
     lang: route.lang,
     design: designOf(route),
+    scheme: schemeOf(route),
   };
 }

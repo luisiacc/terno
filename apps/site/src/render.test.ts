@@ -720,14 +720,16 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
 });
 
 describe("every other page in Letter's style (plan 341)", () => {
-  it("privacy, terms, the downloads, the waitlist and 404 render in Letter, following the system's light or dark, with Letter's header and footer", () => {
+  it("privacy, terms, the downloads, the waitlist and 404 render in Letter, always light, with Letter's header and footer", () => {
     const others = routes().filter((r) => r.page !== "home");
     expect(new Set(others.map((r) => r.page))).toEqual(new Set(["privacy", "terms", "download", "linux", "waitlist", "404"]));
     for (const route of others) {
-      const { head, body, design } = render(route);
-      expect(design, route.path).toBe("letter");
+      const { head, body, design, scheme } = render(route);
+      expect([design, scheme], route.path).toEqual(["letter", "light"]);
       const doc = new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
-      expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), route.path).toBe("light dark");
+      // the owner: no dark variant on these pages (plan 341)
+      expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), route.path).toBe("light");
+      expect([...doc.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")), route.path).toEqual(["#ffffff"]);
       const header = doc.querySelector("header.letter-bar")!;
       expect(header, route.path).not.toBeNull();
       const home = route.lang === "es" ? "/es/" : "/";
@@ -737,10 +739,11 @@ describe("every other page in Letter's style (plan 341)", () => {
       expect(hrefs, route.path).toEqual(expect.arrayContaining([`${home}#pricing`, `${home}#download`]));
       if (route.alternate) expect(header.querySelector(`a[href="${route.alternate}"]`)?.getAttribute("lang"), route.path).toBe(route.lang === "es" ? "en" : "es");
     }
-    // only Midnight's own preview is still dark whatever the system says
+    // a home page follows the system, but Midnight's own preview, always dark
     for (const design of DESIGNS) {
-      const { head } = render(routes().find((r) => r.path === `/designs/${design}/`)!);
+      const { head, scheme } = render(routes().find((r) => r.path === `/designs/${design}/`)!);
       expect(head.includes('content="light dark"'), design).toBe(design !== "midnight");
+      expect(scheme, design).toBe(design === "midnight" ? "dark" : "system");
     }
   });
 
