@@ -12,6 +12,7 @@ import { buttonVariants } from "@terno/ui/components/button"
  *
  * A tag is the secondary's surface (its edge, lift and states, so it holds on every card and design) at the small
  * control's height, in the pill BoardUI's tags are, in regular weight so a row of them stays quieter than the buttons.
+ * A label longer than the row wraps and the tag grows, never cut: its words are what's picked (plan 339, Codex review 9).
  */
 function TagGroup({ className, ...props }: ToolbarPrimitive.Root.Props & { "aria-label": string }) {
   return <ToolbarPrimitive.Root data-slot="tag-group" className={cn("flex flex-wrap items-center gap-2", className)} {...props} />
@@ -21,7 +22,7 @@ function Tag({ className, ...props }: ToolbarPrimitive.Button.Props) {
   return (
     <ToolbarPrimitive.Button
       data-slot="tag"
-      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-w-full min-w-0 rounded-full px-3 font-normal text-foreground", className)}
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto min-h-7 max-w-full min-w-0 rounded-full px-3 py-1 text-start font-normal leading-snug whitespace-normal text-foreground", className)}
       {...props}
     />
   )

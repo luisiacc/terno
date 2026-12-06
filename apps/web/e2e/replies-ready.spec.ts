@@ -195,6 +195,11 @@ test.describe("replies ready (plan 144)", () => {
       await expect(block(page)).toHaveCount(0);
       await expect.poll(state).toBe("used");
       await expect(editor).toContainText("Decided (yes): Yes, that works.", { timeout: 15_000 });
+      // Codex code review 10: the answer goes in the gap and the rest of the words offered stay (the fake keeps them as
+      // the prompt asks; the prompt's words are held in writing.test.ts)
+      await expect(editor).toContainText(offered.slice(0, 20));
+      await expect(editor).toContainText("Keep the form of address they use in this thread");
+      await expect(editor).not.toContainText("[placeholder]");
       await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo the answer");
       await expect(page.getByText("From the conversation and your answer, “Yes, that works”: check it says what you mean.")).toBeVisible();
       await expect(page.getByText(/with no instruction from you/)).toHaveCount(0);
@@ -206,6 +211,10 @@ test.describe("replies ready (plan 144)", () => {
       await page.getByTestId("ai-strip-undo").click();
       await expect(editor).toContainText(offered.slice(0, 20));
       await expect(editor).not.toContainText("Decided");
+      // Codex code review 4: the version under it is the one-tap reply again, not the answer
+      await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo: remove the AI’s draft");
+      await expect(page.getByText(/with no instruction from you/)).toBeVisible();
+      await expect(page.getByText(/your answer, “Yes, that works”/)).toHaveCount(0);
       await page.getByTestId("ai-strip-undo").click();
       await expect.poll(state).toBe("ready");
       await expect(block(page)).toBeVisible();

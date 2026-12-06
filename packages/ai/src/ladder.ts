@@ -17,7 +17,11 @@ export interface StructuredTask<W, T> {
   prompt: string;
   /** Plan 291: the user turn's head, the same across calls (categorizing's labels and what they hold): it ends a cached prefix, and `prompt` follows it. */
   promptHead?: string;
-  schema: { name: string; zod: z.ZodType<W> };
+  /**
+   * `zod` is what the provider is told; `parse`, when given, is what a reply is read with instead: a laxer reading of the
+   * same shape, so a bad optional part is dropped rather than failing the whole reply (plan 339, Codex code review 6).
+   */
+  schema: { name: string; zod: z.ZodType<W>; parse?: z.ZodType<W> };
   /** domain checks after the shape parses; the error text is fed back in the repair turn */
   validate: (wire: W, attempt?: { last: boolean }) => Validation<T>;
   /** one valid instance, shown to models without native structured output */
@@ -59,7 +63,7 @@ function systemFor<W>(task: StructuredTask<W, unknown>, output: OutputMode): Pro
 function check<W, T>(task: StructuredTask<W, T>, text: string, last: boolean): Validation<T> {
   const json = parseModelJson(text);
   if (!json.ok) return json;
-  const shape = task.schema.zod.safeParse(json.value);
+  const shape = (task.schema.parse ?? task.schema.zod).safeParse(json.value);
   if (!shape.success) return { ok: false, error: shape.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ") };
   return task.validate(shape.data, { last });
 }

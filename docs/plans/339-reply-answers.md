@@ -1,6 +1,6 @@
 # Plan 339: Answers on a ready reply
 
-- **Status:** planned.
+- **Status:** built on `t3/draft-decision-suggestions`, Codex-reviewed (see the sections at the end). The real-model eval (`scripts/ai-real/replies-ready.real.ts`, "offers the ways to answer a choice") is written and not run: it waits for the owner's go-ahead to spend. "Revisions after the Codex review" overrides the design sections before it.
 - **Builds on:** plan 144 (Reply ready: the check, the prepared row, the card, Use), plan 133 (drafting, refinement with `previousDraft`, the strip), plan 161 (the card's gaps and provenance), plan 211 (per-account AI), plan 267 (flexible values in the database).
 
 ## The request
@@ -154,3 +154,30 @@ Each point, as it now stands:
 **What stays from above:** §1 (the answers come with the check), §4's look (Tag Group pills under the text, above Use and Dismiss, single Tab stop, arrows, no new shortcut, every design), §5's copy, and Out of scope. **While the reply is being written** in the card (before it's ready), there are no pills, as before.
 
 **Tests, revised:** the check and its fake (as above); conformance: answers round-trip, unknown kinds read as none, forgetting words forgets them; the migration; the service stores the check's answers with the ready row and none on a no; `ai.compose` with `decision` (the block, neutralized, never in `instruction`, no language from it, not authorized); web unit: the pills, a click lands like Use and starts one refine run with the decision, over typed words nothing runs; e2e: Yes writes in the composer, the strip's Undo returns the offered words, Undo again returns the card; axe; screenshots.
+
+## What building it changed
+
+- **The AI's rewrites of a prepared reply were taken for typing** (plan 144's give-back, before this plan too): after Use, a Shorter or Warmer changed the text, the draft was marked typed in, and an Undo back to nothing kept a blank draft, which hides the card. With a pill that's the main path, so a prepared draft now keeps every text the AI put in it (`written` in `preparedDrafts`), and only text that isn't one of them is typing. `ai-draft.test.ts` (plan 339) walks Use, the answer, Regenerate, Shorter and four Undos back to the card, and failed before.
+- **The strip says what it was asked.** After a pill it isn't "from the conversation alone, with no instruction from you": it's "From the conversation and your answer, “Yes, that works”: check it says what you mean." (`aiDraft.check.answer`, en and es). Its Undo is "Undo the answer".
+- **Regenerate keeps the answer:** the strip holds the answer and the words it rewrote (`strip.decision`), so Regenerate asks the same answer again from the reply as offered, through Shorter and Warmer, as an instruction is kept.
+- **The Tag Group is on Base UI's Toolbar, not ToggleGroup:** a pill acts when pressed and is never "selected", so a pressed state would say the wrong thing to a screen reader. BoardUI's keyboard stays (one Tab stop, arrows). Each tag is the `outline` button's surface as a pill, in regular weight (`BOARDUI.md`).
+- **The reader's language** is `summaries.readerLanguage()`, the one the summary and Ask use; the check gets today's date too, so a label's "Friday" is checked against the mail.
+- **The e2e fixture** takes what a message says (`ingestConversation`'s `says`), so the flow has a mail that asks.
+- **Screenshots,** every design, light and dark, the card with pills and the composer after one: `/tmp/terno-scratch/plan-339/shots/` (`sheet.png` has the ten cards).
+
+## What the code review changed
+
+Codex (read-only, `git diff main..HEAD`, `/tmp/terno-scratch/plan-339/review.out`) raised 10 points, all fixed, each with a test that fails without the fix (checked by reverting each).
+
+1. **A pill's words and its kind could disagree** ("yes" labelled "No, I decline"), and the fixed words told the model the kind's stance. The fixed words are one text now: the answer is what the words they pressed say, whatever the kind; a refusal is polite and brief. (`writing.test.ts`)
+2. **Formatting changed while an answer wrote** (the same text, bolded) was replaced by it: a refinement now compares the document, as a body run does, and the result becomes a suggestion. This was Shorter's too. (`ai-draft.test.ts`, 2)
+3. **An answer picked while the reply waited for its editor** (another conversation opened during Use) was lost: it's kept with the held reply and asked once the reply lands. (3)
+4. **Undo back to the words offered kept the answer** on the strip (its line, and Regenerate asked it again): each version keeps its own answer and one-tap state, and Undo brings back the one under it. (the main plan 339 test; e2e checks the strip's Undo name and line)
+5. **The AI's write could still count as typing** when the editor reads it a little differently (line ends), and a fill's words weren't recorded: a write in progress is never typing, and fills are recorded. (5)
+6. **One malformed offer failed the whole check** on providers without structured output (a null label), costing repairs and a `failed` row: a task can now be read with a laxer schema than it sends (`StructuredTask.schema.parse`), and the check reads each offer on its own; the verdict stands. (`replies.test.ts`)
+7. **A label could name a day only today's date backs,** or a bracketed gap the checker reads past: a label with brackets is dropped, and unless the mail speaks of today or tomorrow, a label must also pass on another day. (`replies.test.ts`)
+8. **Try again on a fresh take of an answer** started from the text typed since, which then became what Regenerate asked from: it keeps the words offered. (8)
+9. **A long label was cut at narrow widths:** a tag wraps and grows; the label is never truncated. (`tag-group.test.tsx`)
+10. **The e2e passed even if the rewrite dropped the rest of the reply:** the fake puts the answer in the offered words' first gap and keeps the rest, and the e2e asserts the rest is there and the gap is gone; the prompt test holds "keep the rest" and "anything else undecided stays a [placeholder]".
+
+**Tests run:** the unit files named above, `ai-draft.test.ts` whole, typecheck, lint; e2e `replies-ready.spec.ts` and `ai-draft.spec.ts` (28 passed), and the plan 339 flow in every design (Lumen, Atelier, Luma, Graphite, Relief). Not run: `pnpm test:all` (v87 only adds a nullable column; the conformance suite's replies block passed on both stores), the UI rating (plan 158), which is owed for the reader.

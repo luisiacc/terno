@@ -164,6 +164,9 @@ export interface AiCommit {
   text: string;
   /** plan 163: a fill: what Fill again starts from, what each gap said and what went in it */
   fill?: { base: FillBase; words: string[]; fills: (string | null)[] };
+  /** plan 339 (Codex code review 4): this version's answer and whether it was a one-tap draft: Undo brings back each */
+  decision?: AiStrip["decision"];
+  oneTap?: boolean;
 }
 
 export type CommitHow = "draft" | "regenerate" | "shorter" | "warmer" | "rewrite" | "fill" | "answer";
@@ -1136,7 +1139,7 @@ function finished(key: string, result: AiComposeResult) {
   const c0 = controllerFor(key);
   // (bound before its editor existed, as in a draft an answer opened: the words, as the editor reads them now)
   // (the read's instruction is the text it judged: a run started again binds later words, which it never saw)
-  const unchanged = asInstruction ? c0?.docToken() === run.read!.doc : run.spec.kind === "body" && c0 && run.binding.doc !== null ? c0.docToken() === run.binding.doc : bodyNow(key).trim() === run.binding.text.trim();
+  const unchanged = asInstruction ? c0?.docToken() === run.read!.doc : (run.spec.kind === "body" || run.spec.kind === "refine") && c0 && run.binding.doc !== null ? c0.docToken() === run.binding.doc : bodyNow(key).trim() === run.binding.text.trim();
   // plan 162 (after ai162-r04): an answer that says what the body already says is never shown beside it, nor put over it
   if (!moved && flat(result.text) === flat(bodyNow(key))) return sameAsBody(key);
   if ((run.spec.kind === "notes" && !asInstruction) || moved || !unchanged) {
@@ -1339,8 +1342,9 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   const before = c.snapshot();
   // plan 339: a rewrite of a prepared reply's words is the AI's, not typing (the editor hears it as it goes in)
   const held = how === "replace" ? preparedDrafts.get(key) : undefined;
-  held?.written.add(result.text);
+  aiWriting.key = key;
   const inserted = c.insertGenerated(result.text, how, result.checks.placeholders[0], result.checks.placeholders);
+  aiWriting.key = null;
   held?.written.add(c.snapshot().text);
   if (!inserted) {
     snack.error(t("aiDraft.cantInsert"));
@@ -1357,12 +1361,13 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   const notes = refined ? prior.notes : spec.notes;
   // plan 339: the answer picked is what Regenerate asks again, through any rewrite of its text (as the instruction is)
   const decision = spec.decision && spec.previous !== undefined ? { answer: spec.decision, from: spec.previous } : refined ? prior.decision : undefined;
-  const stack = [...(prior?.stack ?? []), { doc: inserted.doc, subject, before, beforeDoc: inserted.before, checks: result.checks, text: c.snapshot().text, instruction, how: prior ? commitHow(spec) : "draft", ...(notes !== undefined ? { notes } : {}), ...(o.stopped ? { stopped: true } : {}) }];
+  const oneTap = decision ? false : refined ? prior.oneTap : !spec.instruction && spec.kind === "draft";
+  const stack = [...(prior?.stack ?? []), { doc: inserted.doc, subject, before, beforeDoc: inserted.before, checks: result.checks, text: c.snapshot().text, instruction, how: prior ? commitHow(spec) : "draft", oneTap, ...(decision ? { decision } : {}), ...(notes !== undefined ? { notes } : {}), ...(o.stopped ? { stopped: true } : {}) }];
   restores.delete(key);
   // what the draft holds now, as a send will compare it: a replace is all of the text, an insert only what it wrote
   recordProvenance(key, how === "replace" ? c.snapshot().text : result.text);
   clearStream(key);
-  const strip: AiStrip = { used: result.used, checks: result.checks, cutOff: result.stop === "length", oneTap: decision ? false : refined ? prior.oneTap : !spec.instruction && spec.kind === "draft", ...(session(key)?.readFailed && !refined ? { readFailed: true } : {}), instruction, ...(spec.prepared ?? prior?.prepared ? { prepared: (spec.prepared ?? prior?.prepared)! } : {}), ...(notes !== undefined ? { notes } : {}), ...(decision ? { decision } : {}), ...(o.stopped ? { stopped: true } : {}), stack };
+  const strip: AiStrip = { used: result.used, checks: result.checks, cutOff: result.stop === "length", oneTap, ...(session(key)?.readFailed && !refined ? { readFailed: true } : {}), instruction, ...(spec.prepared ?? prior?.prepared ? { prepared: (spec.prepared ?? prior?.prepared)! } : {}), ...(notes !== undefined ? { notes } : {}), ...(decision ? { decision } : {}), ...(o.stopped ? { stopped: true } : {}), stack };
   update(key, { phase: "strip", strip, run: null, choice: null, held: null, error: null, guard: null, instruction: "", live: o.stopped ? t("aiDraft.live.stopped") : t("aiDraft.live.ready", { count: wordCount(result.text) }) });
   return true;
 }
@@ -1384,7 +1389,11 @@ function commitFills(key: string, c: NonNullable<ReturnType<typeof controllerFor
   }
   // the text as it is just before (typed into meanwhile, it isn't what was sent): Fill again asks from this
   const pre = f.base ? null : c.bodyText(BODY_READ_MAX);
+  aiWriting.key = key;
   const out = f.base ? c.refill(f.base.doc, f.base.gaps, fills) : c.commitFill(f.run, fills, { onlyDone: o.stopped === true });
+  aiWriting.key = null;
+  // plan 339 (Codex code review 5): the gaps filled in a prepared reply are the AI's words too
+  if (out) preparedDrafts.get(key)?.written.add(c.snapshot().text);
   clearStream(key);
   fillTexts.delete(key);
   if (!out) {
@@ -1413,8 +1422,8 @@ function commitFills(key: string, c: NonNullable<ReturnType<typeof controllerFor
 }
 
 /** What going back to a version brings with it: its checks, and what it was asked (plan 161, pass 2); plan 163: its fills. */
-function versionOf(v: AiCommit): Pick<AiStrip, "checks" | "stopped" | "fill"> & Partial<Pick<AiStrip, "instruction" | "notes">> {
-  return { checks: v.checks, stopped: v.stopped === true, fill: v.fill ? { words: v.fill.words, fills: v.fill.fills } : undefined, ...(v.instruction !== undefined ? { instruction: v.instruction } : {}), ...(v.notes !== undefined ? { notes: v.notes } : {}) };
+function versionOf(v: AiCommit): Pick<AiStrip, "checks" | "stopped" | "fill" | "decision"> & Partial<Pick<AiStrip, "instruction" | "notes" | "oneTap">> {
+  return { checks: v.checks, stopped: v.stopped === true, fill: v.fill ? { words: v.fill.words, fills: v.fill.fills } : undefined, decision: v.decision, ...(v.oneTap !== undefined ? { oneTap: v.oneTap } : {}), ...(v.instruction !== undefined ? { instruction: v.instruction } : {}), ...(v.notes !== undefined ? { notes: v.notes } : {}) };
 }
 
 /** Replace, Insert below, Insert: the suggestion goes in, one undo step. */
@@ -1468,7 +1477,9 @@ export function discard(key: string) {
 export function commitHeld(key: string) {
   const s = session(key);
   if (s?.phase !== "held" || !s.held || !controllerFor(key)) return;
-  commit(key, s.held.how, s.held.result, s.held.spec, s.held.prior, s.held.needsSubject);
+  const answer = heldAnswers.get(key);
+  heldAnswers.delete(key);
+  if (commit(key, s.held.how, s.held.result, s.held.spec, s.held.prior, s.held.needsSubject) && answer && session(key)?.phase === "strip") replacing(key, { how: "answer", answer });
 }
 
 // ── provenance (§8)
@@ -1533,8 +1544,9 @@ function specOf(strip: AiStrip, r: Replacement, key: string): RunSpec {
     case "answer":
       return { kind: "refine", instruction: "", decision: r.answer, previous: bodyNow(key) };
     // Try again: what was asked, from the text as it is now when it rewrites it
+    // plan 339 (Codex code review 8): but a fresh take on an answer starts from the words offered, whatever's there now
     case "retry":
-      return r.spec.previous !== undefined ? { ...r.spec, previous: bodyNow(key) } : r.spec;
+      return r.spec.previous !== undefined && !(r.spec.decision && r.spec.regenerate) ? { ...r.spec, previous: bodyNow(key) } : r.spec;
   }
 }
 
@@ -1621,6 +1633,8 @@ function giveBackChange(key: string, requestId: string | undefined): void {
 }
 
 const undoing: { key: string | null } = { key: null };
+/** Plan 339 (Codex code review 5): the AI's own write going in, which the editor hears at once: never typing */
+const aiWriting: { key: string | null } = { key: null };
 
 /**
  * The strip's Undo: the text as ordinary undo would take it back, and a subject this filled, if nobody has edited it
@@ -1783,7 +1797,7 @@ useDrafts.subscribe((state) => {
     const body = bodyNow(key);
     if (body.trim()) {
       held.seen = true;
-      held.typed ||= !held.written.has(body);
+      if (aiWriting.key !== key) held.typed ||= !held.written.has(body);
     } else if (held.seen && !state.drafts[key]!.sending) backToNothing(key);
   }
 });
@@ -1816,8 +1830,13 @@ function backToNothing(key: string): void {
  * rewrites it, so the strip's Undo goes back to the words offered and its Regenerate asks the same answer again.
  */
 export function answerWith(key: string, answer: ReplyAnswerOffer): void {
+  // Codex code review 3: the editor went (another conversation opened) before the reply landed: it's asked when it does
+  if (session(key)?.phase === "held") return void heldAnswers.set(key, answer);
+  heldAnswers.delete(key);
   replacing(key, { how: "answer", answer });
 }
+const heldAnswers = new Map<string, ReplyAnswerOffer>();
+discardListeners.add((key) => heldAnswers.delete(key));
 
 export function commitPrepared(key: string, row: PreparedReply, opened: boolean): boolean {
   const d = draftOf(key);
@@ -1868,7 +1887,7 @@ export function noteBody(key: string) {
     }
     if (!c0.empty()) {
       held.seen = true;
-      held.typed ||= !held.written.has(bodyNow(key));
+      if (aiWriting.key !== key) held.typed ||= !held.written.has(bodyNow(key));
     }
   }
   const s = session(key);

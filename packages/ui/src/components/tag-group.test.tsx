@@ -54,3 +54,17 @@ describe("Tag Group (plan 339)", () => {
     expect(document.activeElement).toBe(no);
   });
 });
+
+it("a long label wraps and the tag grows, never cut (plan 339, Codex code review 9)", async () => {
+  const host = await render(
+    <TagGroup aria-label="Ways to answer">
+      <Tag>Suggest another day</Tag>
+    </TagGroup>,
+  );
+  const tag = host.querySelector<HTMLElement>("[data-slot=tag]")!;
+  const classes = tag.className.split(/\s+/);
+  expect(classes).toContain("whitespace-normal");
+  expect(classes).toContain("h-auto");
+  expect(classes).not.toContain("truncate");
+  expect(classes).not.toContain("whitespace-nowrap");
+});

@@ -146,7 +146,7 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
         <TagGroup data-testid="reply-ready-answers" aria-label={t("replies.answers")} className="mt-3">
           {shown.row.answers.map((a) => (
             <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => void answerReply(threadId, a)}>
-              <span className="truncate">{a.label}</span>
+              {a.label}
             </Tag>
           ))}
         </TagGroup>

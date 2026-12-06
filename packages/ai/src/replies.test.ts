@@ -15,7 +15,13 @@ describe("does this mail want an answer (plan 144)", () => {
 
   it("says what it found, and a bad answer never fails the shape (plan 339, Codex review 10)", () => {
     const task = needsReplyTask(input);
-    expect(task.schema.zod.safeParse({ needsReply: true, answers: [{ kind: "maybe", label: "x".repeat(200) }] }).success).toBe(true);
+    const read = task.schema.parse!;
+    expect(read.safeParse({ needsReply: true, answers: [{ kind: "maybe", label: "x".repeat(200) }] }).success).toBe(true);
+    // Codex code review 6: a malformed offer, or a missing list, is dropped on its own and the verdict stands
+    expect(read.parse({ needsReply: true, answers: [{ kind: "yes", label: "Yes" }, { kind: "other", label: null }, 3] })).toEqual({ needsReply: true, answers: [{ kind: "yes", label: "Yes" }] });
+    expect(read.parse({ needsReply: true, answers: null })).toEqual({ needsReply: true, answers: [] });
+    expect(read.parse({ needsReply: true })).toEqual({ needsReply: true, answers: [] });
+    expect(read.safeParse({ answers: [] }).success).toBe(false);
     expect(task.validate({ needsReply: false, answers: [] })).toEqual({ ok: true, value: { needsReply: false, answers: [] } });
     expect(task.validate({ needsReply: true, answers: [] })).toEqual({ ok: true, value: { needsReply: true, answers: [] } });
   });
@@ -37,6 +43,10 @@ describe("does this mail want an answer (plan 144)", () => {
     expect(kept([{ kind: "yes", label: "Yes" }, { kind: "yes", label: "Sure" }, { kind: "no", label: "  " }, { kind: "other", label: "x".repeat(41) }])).toEqual([{ kind: "yes", label: "Yes" }]);
     // a date or an amount the mail doesn't have
     expect(kept([{ kind: "yes", label: "Yes, the 19th at 10:00" }, { kind: "other", label: "Offer the 21st instead" }, { kind: "no", label: "No, too much at $500" }])).toEqual([{ kind: "yes", label: "Yes, the 19th at 10:00" }]);
+    // Codex code review 7: a gap in brackets; a day only today's date backs (5 December 2026 is a Saturday)
+    expect(kept([{ kind: "yes", label: "Yes, [December 21] works" }, { kind: "no", label: "Not on Saturday" }, { kind: "other", label: "Another day" }])).toEqual([{ kind: "other", label: "Another day" }]);
+    // the mail's own "tomorrow" still backs it
+    expect(keptAnswers({ needsReply: true, answers: [{ kind: "yes", label: "Yes, Sunday works" }] }, { texts: ["Can you come tomorrow?"], today: "2026-12-05" })).toEqual([{ kind: "yes", label: "Yes, Sunday works" }]);
     // a kind it doesn't know
     expect(kept([{ kind: "maybe", label: "Maybe" }, { kind: "no", label: "No" }])).toEqual([{ kind: "no", label: "No" }]);
     // a no keeps none

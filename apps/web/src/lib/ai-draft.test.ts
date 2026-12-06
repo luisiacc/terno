@@ -1290,11 +1290,87 @@ describe("plan 339: a ready reply's pill, once Use put the reply in", () => {
     store.undoCommit(key);
     expect(c.text).toBe("Hola Ana, [tu respuesta].");
     expect(back).toEqual([]);
+    // Codex code review 4: the version under it is the one-tap reply again, its answer gone with the version that had it
+    expect(session(key)!.strip!.decision).toBeUndefined();
+    expect(session(key)!.strip!.oneTap).toBe(true);
     store.undoCommit(key);
     expect(c.text).toBe("");
     await vi.waitFor(() => expect(calls("drafts.delete").length).toBeGreaterThan(0));
     last("drafts.delete").resolve({ ok: true });
     await vi.waitFor(() => expect(back).toEqual([{ threadId: 7, rowId: "r5", revision: 1 }]));
+  });
+});
+
+describe("plan 339: what Codex's code review found", () => {
+  const yes = { kind: "yes" as const, label: "Yes, the 19th works" };
+  const OFFERED = "Hola Ana, [tu respuesta].";
+  const row = (): PreparedReply => ({ rowId: "r6", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: OFFERED, used: null, checks: { specifics: [], placeholders: ["[tu respuesta]"] }, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 1, answers: [yes] });
+  const back: unknown[] = [];
+  beforeEach(() => {
+    back.length = 0;
+    store.preparedHooks.back = (p) => back.push(p);
+  });
+  const answered = async (text = "Hola Ana, sí.") => {
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
+    const view = editor(key, "");
+    store.commitPrepared(key, row(), true);
+    store.answerWith(key, yes);
+    return { key, ...view, finish: async () => { last("ai.compose").resolve(done(text)); await tick(); } };
+  };
+
+  it("5: the editor's own reading of the answer (line ends made its own) isn't typing: Undo back to nothing still brings the card back", async () => {
+    const { key, c, finish } = await answered();
+    const insert = c.insertGenerated;
+    c.insertGenerated = (text, how, ...rest) => insert(text.replace(/\r\n/g, "\n"), how, ...rest);
+    last("ai.compose").resolve(done("Hola Ana,\r\nsí."));
+    await tick();
+    void finish;
+    expect(c.text).toBe("Hola Ana,\nsí.");
+    store.undoCommit(key);
+    store.undoCommit(key);
+    expect(c.text).toBe("");
+    await vi.waitFor(() => expect(calls("drafts.delete").length).toBeGreaterThan(0));
+    last("drafts.delete").resolve({ ok: true });
+    await vi.waitFor(() => expect(back).toEqual([{ threadId: 7, rowId: "r6", revision: 1 }]));
+  });
+
+  it("8: Try again on a fresh take of the answer starts from the words offered, not what was typed since", async () => {
+    const { key, c, finish } = await answered();
+    await finish();
+    c.type(" mine");
+    store.noteBody(key);
+    store.refine(key, "regenerate");
+    store.confirmReplace(key);
+    expect(last("ai.compose").params.previousDraft).toBe(OFFERED);
+    last("ai.compose").reject({ code: "AI", message: "Couldn't reach Claude.", details: { aiErrorKind: "unavailable" } });
+    await tick();
+    store.retry(key);
+    if (session(key)!.confirm) store.confirmReplace(key);
+    expect(last("ai.compose").params.decision).toEqual(yes);
+    expect(last("ai.compose").params.previousDraft).toBe(OFFERED);
+  });
+
+  it("3: an answer picked while the reply waits for its editor is asked once the reply lands", async () => {
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
+    const before = calls("ai.compose").length;
+    expect(store.commitPrepared(key, row(), true)).toBe(true);
+    expect(session(key)!.phase).toBe("held");
+    store.answerWith(key, yes);
+    expect(calls("ai.compose")).toHaveLength(before);
+    const { c } = editor(key, "");
+    store.commitHeld(key);
+    expect(c.text).toBe(OFFERED);
+    expect(last("ai.compose").params.decision).toEqual(yes);
+    expect(last("ai.compose").params.previousDraft).toBe(OFFERED);
+  });
+
+  it("2: formatting changed while the answer writes (the same text) makes it a suggestion, never put over the change", async () => {
+    const { key, c, finish } = await answered();
+    c.doc = { text: c.text, bold: true };
+    store.noteBody(key);
+    await finish();
+    expect(c.text).toBe(OFFERED);
+    expect(session(key)!.phase).toBe("choice");
   });
 });
 

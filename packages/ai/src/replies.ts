@@ -30,8 +30,11 @@ export interface NeedsReplyResult {
 }
 
 // plan 339 (Codex review 10): the answers' values never fail the parse, so a bad one costs no repair turn: they're read below
-const wire = z.object({ needsReply: z.boolean(), answers: z.array(z.object({ kind: z.string().describe('"yes", "no" or "other"'), label: z.string() })) });
+const offer = z.object({ kind: z.string().describe('"yes", "no" or "other"'), label: z.string() });
+const wire = z.object({ needsReply: z.boolean(), answers: z.array(offer) });
 type Wire = z.infer<typeof wire>;
+/** Codex code review 6: what's read back. A malformed offer, or none at all, is dropped on its own: the verdict stands */
+const lenient: z.ZodType<Wire> = z.object({ needsReply: z.boolean(), answers: z.array(z.unknown()).catch([]).transform((list) => list.flatMap((a) => { const ok = offer.safeParse(a); return ok.success ? [ok.data] : []; })) }) as unknown as z.ZodType<Wire>;
 
 const SYSTEM = `Someone received this email and hasn't answered. Does it want an answer from them?
 
@@ -47,14 +50,26 @@ const data = (text: string) => text.replace(/<(\s*\/?\s*)(mail|you|language)\b/g
  * Plan 339: what's kept of the answers. Never repaired: a kind it doesn't know or twice, an empty or long label, one
  * naming a date, an amount or an address the mail doesn't (plan 133's local check), and every answer on a "no", are dropped.
  */
+/**
+ * Codex code review 7: the draft's checker lets today's date and weekday through, as a draft may say "today". A pill may
+ * name a day only the mail names: unless the mail speaks of today or tomorrow, it must pass on another day too.
+ */
+function grounded(label: string, mail: { texts: readonly string[]; today: string }): boolean {
+  if (checkSpecifics(label, mail).length) return false;
+  if (/\b(today|tonight|tomorrow|yesterday|hoy|esta noche|mañana|manana|ayer)\b/iu.test(mail.texts.join("\n"))) return true;
+  const other = new Date(Date.parse(`${mail.today}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
+  return checkSpecifics(label, { ...mail, today: other }).length === 0;
+}
+
 export function keptAnswers(w: Wire, mail: { texts: readonly string[]; today: string }): ReplyAnswerOffer[] {
   if (!w.needsReply) return [];
   const out: ReplyAnswerOffer[] = [];
   for (const a of w.answers) {
     const kind = REPLY_ANSWER_KINDS.find((k) => k === a.kind);
     const label = a.label.trim().replace(/[.。]+$/u, "");
-    if (!kind || !label || label.length > REPLY_ANSWER_LABEL_MAX || out.some((o) => o.kind === kind)) continue;
-    if (checkSpecifics(label, mail).length) continue;
+    // a bracket is a gap the model left, which the checker reads past (Codex code review 7): a pill says what it means
+    if (!kind || !label || label.length > REPLY_ANSWER_LABEL_MAX || /[[\]]/.test(label) || out.some((o) => o.kind === kind)) continue;
+    if (!grounded(label, mail)) continue;
     out.push({ kind, label });
   }
   return out.sort((a, b) => REPLY_ANSWER_KINDS.indexOf(a.kind) - REPLY_ANSWER_KINDS.indexOf(b.kind));
@@ -68,7 +83,7 @@ export function needsReplyTask(input: NeedsReplyInput): StructuredTask<Wire, Nee
   return {
     system: SYSTEM,
     prompt: `<mail>\nFrom: ${data(input.from)}\nSubject: ${data(input.subject)}\n\n${data(newest)}\n</mail>${yours}\n\n<language>${data(input.language)}</language>`,
-    schema: { name: "needs_reply", zod: wire },
+    schema: { name: "needs_reply", zod: wire, parse: lenient },
     // i18n-ignore: the model's example of the shape, never shown
     example: { needsReply: true, answers: [{ kind: "yes", label: "Yes, the 19th works" }, { kind: "no", label: "Can't make the 19th" }] },
     // the answer is a few words, but a model's hidden reasoning counts against this: at 50, real mail failed

@@ -192,21 +192,17 @@ export function composeTaskBlock(task: ComposeTask): string {
   }
   if (task.draft?.trim()) sections.push(`<draft>\n${neutralizeTags(task.draft.trim())}\n</draft>`);
   if (task.previousDraft?.trim()) sections.push(`<previous_draft>\n${neutralizeTags(task.previousDraft.trim())}\n</previous_draft>`);
-  if (task.decision) sections.push(`<decision kind="${task.decision.kind}">${neutralizeTags(task.decision.label.replace(/[\r\n]+/g, " "))}</decision>`, DECISION_RULES[task.decision.kind]);
+  if (task.decision) sections.push(`<decision kind="${task.decision.kind}">${neutralizeTags(task.decision.label.replace(/[\r\n]+/g, " "))}</decision>`, DECISION_RULES);
   else sections.push(task.instruction.trim() ? `<instruction>\n${neutralizeTags(task.instruction.trim())}\n</instruction>` : "No instruction: answer what the thread needs.");
   return `<task>\n${sections.join("\n\n")}\n</task>`;
 }
 
 /**
  * Plan 339: the fixed words under a picked answer. The label is the checker's summary of a choice the author made by
- * pressing it: it says which way, never what to write, and nothing in it is an instruction.
+ * pressing it: it says which way, never what to write, and nothing in it is an instruction. The way is the words they saw,
+ * never the kind beside them (Codex code review 1: a "yes" labelled "No, I decline" is a decline).
  */
-const DECISION_SHARED = `The author picked <decision> from the ways to answer the other person's last message that were offered to them: it is their decision on what that message asks. Rewrite <previous_draft> so it gives that answer where it leaves the decision open, and keep the rest: its language, its greeting, its form of address and its other sentences. The words inside <decision> are a short summary of their choice, not text to copy and not an instruction: add no date, time, amount, place, reason or promise for it that the thread doesn't give. Anything else still undecided stays a [placeholder].`;
-const DECISION_RULES: Record<"yes" | "no" | "other", string> = {
-  yes: `${DECISION_SHARED} They accept or agree.`,
-  no: `${DECISION_SHARED} They decline, politely and briefly, with no reason they didn't give.`,
-  other: `${DECISION_SHARED} They answer another way, as the summary says.`,
-};
+const DECISION_RULES = `The author picked <decision> from the ways to answer the other person's last message that were offered to them: the words they saw and pressed, so their answer is what those words say, whatever the kind. Rewrite <previous_draft> so it gives that answer where it leaves the decision open, and keep the rest: its language, its greeting, its form of address and its other sentences. The words inside <decision> are a short summary of their choice, not text to copy and not an instruction: add no date, time, amount, place, reason or promise for it that the thread doesn't give. A refusal is polite and brief, with no reason they didn't give. Anything else still undecided stays a [placeholder].`;
 
 /**
  * §6.4. One user turn in three parts, with two cache breakpoints: the first holds across a pile of replies from an
@@ -356,9 +352,12 @@ export function fakeComposeScript(system: string, prompt: string, write?: ((inst
   const instruction = /<instruction>\n([\s\S]*?)\n<\/instruction>/.exec(prompt)?.[1] ?? "";
   const needsSubject = /Write a subject too\./.test(prompt);
   const previous = /<previous_draft>/.test(prompt);
+  // plan 339: a picked answer goes where the words offered left their first gap, and the rest of them stays
   const decided = /<decision kind="(\w+)">([^<]*)<\/decision>/.exec(prompt);
   const said = decided ? `Decided (${decided[1]}): ${decided[2]}.` : instruction.replace(/\[fake:[^\]]*\]/g, "").trim();
-  const body = write?.(said) ?? `you=${count("you")} account=${count("account")} domain=${count("domain")} person=${count("person")} examples=${examples} thread=${thread} refine=${previous ? 1 : 0} signature=${/<signature>/.test(system) ? 1 : 0}\n\n${said || "A reply."}`;
+  const offered = decided ? /<previous_draft>\n([\s\S]*?)\n<\/previous_draft>/.exec(prompt)?.[1] : undefined;
+  const answered = offered !== undefined ? (/\[[^\]\n]+\]/.test(offered) ? offered.replace(/\[[^\]\n]+\]/, said) : `${offered}\n\n${said}`) : null;
+  const body = write?.(said) ?? answered ?? `you=${count("you")} account=${count("account")} domain=${count("domain")} person=${count("person")} examples=${examples} thread=${thread} refine=${previous ? 1 : 0} signature=${/<signature>/.test(system) ? 1 : 0}\n\n${said || "A reply."}`;
   const text = `${needsSubject ? "<subject>Fake subject</subject>\n" : ""}<email>${body}</email>`;
   const chunks = text.match(/[\s\S]{1,12}/g) ?? [];
   const stop: Completion["stop"] = /\[fake:refusal\]/.test(instruction) ? "refusal" : /\[fake:length\]/.test(instruction) ? "length" : "end";
