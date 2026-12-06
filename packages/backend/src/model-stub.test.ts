@@ -124,8 +124,11 @@ describe("the model stub (plan 161)", () => {
   });
 
   it("reply ready: mail that asks wants an answer, and the prepared draft leaves the decision to the author", async () => {
-    expect(await ai.needsReply({ from: "Isabella Torres <isabella.torres@gmail.com>", subject: "Ajustes", newest: "Hubo un problema con el pago, ¿lo puedes revisar?" }, signal())).toBe(true);
-    expect(await ai.needsReply({ from: "Isabella Torres <isabella.torres@gmail.com>", subject: "Ajustes", newest: "Gracias, todo listo." }, signal())).toBe(false);
+    const check = { from: "Isabella Torres <isabella.torres@gmail.com>", subject: "Ajustes", language: "Spanish", today: "2026-10-22" };
+    expect(await ai.needsReply({ ...check, newest: "Hubo un problema con el pago, ¿lo puedes revisar?" }, signal())).toMatchObject({ needsReply: true, answers: [{ kind: "yes", label: "Sí, me parece bien" }, { kind: "no" }] });
+    expect((await ai.needsReply({ ...check, newest: "Gracias, todo listo." }, signal())).needsReply).toBe(false);
+    // plan 339: an ask to agree offers a yes and a no, another way with a day in it, in the language named
+    expect((await ai.needsReply({ ...check, newest: "¿Te va bien el jueves a las 10?" }, signal())).answers.map((a) => a.kind)).toEqual(["yes", "no", "other"]);
     const result = await ai.compose(
       { sender: { name: "Luis Cordero", address: "luis@acme.studio" }, signature: null, instructions: [], voice: [], messagesToPerson: [], pastConversations: [], thread: THREAD.map(({ from, date, own, text }) => ({ from, date, own, text })), subject: "Ajustes", task: { kind: "reply", today: "2026-10-22", timezone: "UTC", recipients: ["Isabella Torres"], instruction: "Answer what the thread needs, as far as the mail lets you. Don't accept, decline.", needsSubject: false } },
       { onDelta: () => {}, signal: signal() },

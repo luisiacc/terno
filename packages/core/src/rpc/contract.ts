@@ -31,7 +31,7 @@ import { HANDOFF_ITEMS_MAX, type Handoff, type HandoffItem } from "../handoff";
 import type { DatedMute, MuteOffer } from "../dated-mutes";
 import { PREFERENCES_TEXT_MAX, type WhatMattersPreferences } from "../preferences";
 import { DIGEST_CANDIDATES_MAX, HISTORY_PAGE, NOT_NEWSLETTERS_OVER, type DigestRow, type NotNewsletter, type ShownSender, type TodayHistoryPage, type TodayList, type TodaySetting } from "../today";
-import type { AiPrepareReply, AiReplyEvent, PreparedReply, RepliesSetting } from "../replies";
+import { REPLY_ANSWER_KINDS, REPLY_ANSWER_LABEL_MAX, type AiPrepareReply, type AiReplyEvent, type PreparedReply, type RepliesSetting } from "../replies";
 import type { ActionPreviewInfo, ActionRowTag, AiActionApplied, AiActionCheck, AiActionEvent, AiActionStart } from "../actions";
 import { ASK_QUESTION_MAX, ASK_SOURCES_MAX, type AiAskEvent, type AiAskResult, type AskConversationSummary, type AskOlderOffer, type AskSourceView, type AskTurn } from "../ask";
 import { BODY_READ_MAX } from "../writing/body";
@@ -1598,6 +1598,11 @@ export const contract = {
       draft: z.string().max(100_000).optional(),
       /** the text being refined, for Regenerate-with-changes, "Shorter" and the like */
       previousDraft: z.string().max(100_000).optional(),
+      /**
+       * Plan 339: the answer they picked on a ready reply's pill, rewriting `previousDraft` with it. Data, never an
+       * instruction: its words are a summary of their choice, and no language is read from them.
+       */
+      decision: z.object({ kind: z.enum(REPLY_ANSWER_KINDS), label: z.string().min(1).max(REPLY_ANSWER_LABEL_MAX) }).optional(),
       attachments: z.array(z.string().max(300)).max(100).optional(),
       /** IANA name, from the renderer: a backend has no idea what day it is for the user */
       timezone: z.string().max(64).default("UTC"),

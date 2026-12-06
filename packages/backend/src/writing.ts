@@ -121,7 +121,7 @@ export async function readPrefs(store: Backend["store"]): Promise<WritingPrefs> 
   return { global: { ...DEFAULT_WRITING_PREFS.global, ...saved?.global }, accounts: saved?.accounts ?? {} };
 }
 
-const dayIn = (ms: number, timezone: string): string => {
+export const dayIn = (ms: number, timezone: string): string => {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
   } catch {
@@ -574,7 +574,7 @@ export class WritingService {
     const general = voice.filter((v) => v.scope === "you" || v.scope === "account");
     const specific = voice.filter((v) => v.scope === "domain" || v.scope === "person");
     // plan 163 (Codex review): a fill's own rules and its marked draft, not a draft's
-    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, account.senderName, account.signature, ...instructions, p.instruction, p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
+    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, account.senderName, account.signature, ...instructions, p.instruction, p.decision?.label ?? "", p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
     const fitted = fitDraftBudget(
       {
         fixedTokens: estimateTokens(fixedText),
@@ -765,6 +765,8 @@ export class WritingService {
         needsSubject: p.needsSubject,
         ...(p.draft !== undefined ? { draft: p.draft } : {}),
         ...(p.previousDraft !== undefined ? { previousDraft: p.previousDraft } : {}),
+        // plan 339: a typed choice, never part of the instruction (no language is read from it, nor is it authorized)
+        ...(p.decision ? { decision: p.decision } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
       };
       // plan 211: the last look before it leaves (a snapshot reused, or a switch moved while it assembled)

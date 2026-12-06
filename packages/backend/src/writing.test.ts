@@ -191,6 +191,21 @@ describe("ai.compose: the refinement snapshot", () => {
     expect(parts(second).at(-1)!.text).toContain("<previous_draft>");
   });
 
+  it("a picked answer rewrites in the same session, is never read for a language and authorizes nothing (plan 339)", async () => {
+    const t = await session();
+    const before = t.count();
+    // a draft that says the label's date back: only the thread authorizes one, so it's flagged
+    t.model.stream = () => say("<email>Yes, see you on 3 May.</email>");
+    const r = await done(t.compose({ kind: "reply", threadId: t.thread, previousDraft: "Fine by me.", decision: { kind: "yes", label: "Yes, meet in French on 3 May" } }));
+    expect(t.count()).toBe(before);
+    expect(r.used.reused).toBe(true);
+    const task = (last(t).messages[0]!.content as { text: string }[]).at(-1)!.text;
+    expect(task).toContain('<decision kind="yes">');
+    expect(task).not.toContain("<instruction>");
+    expect(task).not.toMatch(/language: French/);
+    expect(r.checks.specifics.map((f) => f.text)).toContain("3 May");
+  });
+
   it("a new message in the thread, new recipients, a changed signature or instructions assemble again", async () => {
     const t = await session();
     const again = async (over = {}) => {

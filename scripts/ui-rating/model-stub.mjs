@@ -356,12 +356,29 @@ export function sentMail(prompt) {
   return { promises, expectsReply: asks, awaiting: asks ? people.map((p) => p.label) : [], kept: [], answers: [], theirs: [], owedKept: [] };
 }
 
-/** Plan 144: mail that asks something wants an answer; thanks, notices and receipts don't. */
+/**
+ * Plan 144: mail that asks something wants an answer; thanks, notices and receipts don't. Plan 339: one that asks them
+ * to do or agree to something ("can you", "¿puedes", "te va") offers a yes and a no, and another way when it proposes a
+ * time, in the language named.
+ */
 export function needsReply(prompt) {
   const body = /<mail>[\s\S]*?\n\n([\s\S]*?)\n<\/mail>/.exec(prompt)?.[1] ?? "";
   const from = /^From: (.*)$/m.exec(prompt)?.[1] ?? "";
-  if (/noreply|no-reply|notifications@|boletin@|crew@/i.test(from)) return { needsReply: false };
-  return { needsReply: !/^\s*(thanks|thank you|gracias|fyi|para tu informaci)[^?]*$/i.test(body) };
+  if (/noreply|no-reply|notifications@|boletin@|crew@/i.test(from)) return { needsReply: false, answers: [] };
+  const wanted = !/^\s*(thanks|thank you|gracias|fyi|para tu informaci)[^?]*$/i.test(body);
+  const es = /<language>Spanish<\/language>/.test(prompt);
+  const asks = wanted && /\b(can|could|would|will) you\b|\b(do you want|are you free|does .* work)\b|\b(puedes|podrías|podrias|te va|te viene|te parece|quieres)\b/i.test(body);
+  const proposes = /\b(monday|tuesday|wednesday|thursday|friday|tomorrow|lunes|martes|miércoles|jueves|viernes|mañana)\b/i.test(body);
+  const answers = !asks ? [] : es
+    ? [{ kind: "yes", label: "Sí, me parece bien" }, { kind: "no", label: "No voy a poder" }, ...(proposes ? [{ kind: "other", label: "Proponer otro día" }] : [])]
+    : [{ kind: "yes", label: "Yes, that works" }, { kind: "no", label: "I can't" }, ...(proposes ? [{ kind: "other", label: "Suggest another day" }] : [])];
+  return { needsReply: wanted, answers };
+}
+
+/** Plan 339: the reply offered, with its first [gap] answered the way they picked. */
+function decided(previous, kind, label, es) {
+  const said = kind === "yes" ? (es ? "Sí, me parece bien." : "Yes, that works for me.") : kind === "no" ? (es ? "Lo siento, esta vez no voy a poder." : "Sorry, I won't be able to this time.") : es ? `${label}: [qué día te propones].` : `${label}: [the day you'd suggest].`;
+  return /\[[^\]]+\]/.test(previous) ? previous.replace(/\[[^\]]+\]/, said) : previous.replace(/\n\n/, `\n\n${said} `);
 }
 
 /** What each newsletter topic in the demo argues, as its author would: a line a reader can decide on. */
@@ -463,6 +480,10 @@ export function compose(system, prompt) {
   const closes = habit("closes with");
   const signs = habit("signs with");
   const hasSignature = /<signature>\n/.test(system);
+  // plan 339: a picked answer rewrites the reply it was offered
+  const decision = /<decision kind="(\w+)">([^<]*)<\/decision>/.exec(task);
+  const previous = /<previous_draft>\n([\s\S]*?)\n<\/previous_draft>/.exec(task)?.[1];
+  if (decision && previous) return `<email>${decided(previous, decision[1], decision[2], es)}</email>`;
   let body;
   if (prepared || !instruction) {
     const said = other ? read(other.text, other.date) : { replies: [] };
