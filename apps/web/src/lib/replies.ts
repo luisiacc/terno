@@ -6,7 +6,7 @@ import { undoAction } from "~/lib/actions";
 import { answerPrepared, commitPrepared, preparedHooks } from "~/lib/ai-draft";
 import { autoRecipients } from "~/lib/compose-fields";
 import { composeHooks, composeLanding } from "~/lib/compose";
-import { discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
+import { discardIfEmpty, discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { onExplicitOpen } from "~/lib/open-dwell";
 import { readerShown } from "~/lib/page";
 import { registerUndo, snack } from "~/lib/snack";
@@ -195,7 +195,20 @@ type Mode = Exclude<Parameters<typeof composeLanding>[0], undefined>;
  * Where Use and a pill land: the composer opened in the card's mode, and the row marked used (the card goes; taking the
  * draft back to nothing brings it back). Null when there's nowhere to land, or the card was out of date.
  */
+/** the conversation a Use or a pill is landing in: a second press meanwhile (Yes then No) is the same one (Fable's review) */
+let landingOn: number | null = null;
+
 async function land(threadId: number, mode: Mode): Promise<{ key: string; row: PreparedReply; created: boolean } | null> {
+  if (landingOn === threadId) return null;
+  landingOn = threadId;
+  try {
+    return await landing(threadId, mode);
+  } finally {
+    landingOn = null;
+  }
+}
+
+async function landing(threadId: number, mode: Mode): Promise<{ key: string; row: PreparedReply; created: boolean } | null> {
   const { shown } = useReplies.getState();
   const row = shown?.threadId === threadId ? shown.row : null;
   if (!row) return null;
@@ -206,9 +219,13 @@ async function land(threadId: number, mode: Mode): Promise<{ key: string; row: P
   // the words were written for Reply's people: the backend holds Use to them, and Reply all adds the rest in Cc
   const { to, cc } = autoRecipients("reply", detail, mine());
   const used = await client.call("ai.replyAct", { threadId, rowId: row.rowId, revision: row.revision, action: "use", to, cc, timezone: timezone() }).catch(() => null);
-  useReplies.setState({ shown: null });
+  // only the card that was pressed: another conversation's may be showing by now (Astra's review)
+  const now = useReplies.getState().shown;
+  if (now?.threadId === threadId && now.row?.rowId === row.rowId) useReplies.setState({ shown: null });
   if (!used) {
-    snack.error(t("replies.stale"));
+    // the reply it opened is nobody's: it goes, unless something was written in it meanwhile (Fable's review)
+    if (landing.kind === "created") void discardIfEmpty(landing.key);
+    snack.error(t(row.body ? "replies.stale" : "replies.staleAnswers"));
     return null;
   }
   // Codex review of the owner's decision 3: the composer went, or became a forward, while that was out: nothing lands,
@@ -257,6 +274,12 @@ async function giveBack({ threadId, rowId, revision }: { threadId: number; rowId
     reading = threadId;
     composedOn = null;
     useReplies.setState({ shown: { threadId, phase: "ready", text: row.body ?? "", row } });
+    // the composer that had the keys is gone: they go to the card it came from, never to the page (Fable's review)
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      document.querySelector<HTMLElement>('[data-testid="reply-ready-answers"] [tabindex="0"], [data-testid="reply-ready-use"]')?.focus({ preventScroll: true });
+    });
   }
 }
 

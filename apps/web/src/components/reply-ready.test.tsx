@@ -18,7 +18,7 @@ const stopReply = vi.fn();
 const chooseReplyAll = vi.fn((threadId: number, all: boolean) => useReplies.setState({ all: all ? threadId : null }));
 vi.mock("~/lib/replies", () => ({ useReplies, useReply, answerReply, dismissReply, stopReply, chooseReplyAll }));
 
-const { default: ReplyReady } = await import("./reply-ready");
+const { default: ReplyReady, cardVoice } = await import("./reply-ready");
 const { AI_CARD } = await import("./ai-card");
 const { setApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
@@ -269,4 +269,10 @@ it("plan 339 (the owner): a reply that turns on a choice offers only pills, fini
   expect(q("reply-ready-title")!.textContent).toBe("Elige una respuesta");
   expect(q("reply-ready-lead")!.textContent).toBe("Escribir una respuesta que diga…");
   setLocale("en", en);
+});
+
+it("plan 339 (Fable's review): a card of answers says where they came from, and that the reply comes when one is picked", () => {
+  const answers = [{ kind: "yes" as const, label: "Yes" }, { kind: "no" as const, label: "No" }];
+  expect(cardVoice({ used: null, to: [], body: null, answers })).toEqual(["These answers come from this conversation. The reply is written when you pick one."]);
+  expect(cardVoice({ used: null, to: [], body: "Hola", answers: [] })).toEqual(["What it says comes from this conversation alone: you gave no instruction."]);
 });

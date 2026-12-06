@@ -209,3 +209,39 @@ Codex (read-only, `git show HEAD`, `/tmp/terno-scratch/plan-339/review2.out`) ra
 6. **A card of answers credited the drafting model:** it credits the check's model and provider, which wrote the pills. (`replies.test.ts`, backend)
 
 Tests run after: the unit files above, typecheck, lint, e2e `replies-ready.spec.ts` and `ai-draft.spec.ts` (28 passed).
+
+## What the Astra and Fable reviews changed (2026-12-06)
+
+The owner asked for another review by two models looking for bugs, improvements and savings, and for all of them to be done. Astra (Codex `gpt-6.2-astra`, high) and Fable (Claude Fable) each read `main..HEAD` blind to the other. Between them: 10 bugs, 9 improvements, 4 savings, some the same. Each change below has a test that fails without it (checked by reverting each fix).
+
+**Bugs**
+
+1. **A pill could lose its card for good** (both): the row was marked `used` before anything was written, so Stop or Esc before the first word, a cancelled run, or a reload while it wrote left no card and no draft for that message. A card of answers has nothing written to use up, so a pill no longer marks it used: the row stays ready. A reply on screen hides the card (as before), and a saved draft keeps the backend from preparing; anything that ends the reply before it's saved leaves the card to come back, with no new check. (backend and e2e)
+2. **A one-sided card** (Fable): an offer dropped for naming what the mail doesn't (or any other reason) could leave only "Can't make it", deciding for them. Answers are offered only as a choice: a yes and a no both, another way beside them if there is one (`keptOffers` in core, used by the check and by every read). The check's prompt says so too. (core, ai)
+3. **Cards of answers escaped the 200-row bound** (both): the bounds counted only words written; a card's answers count now, in both stores. (conformance, both stores)
+4. **A second press while the first landed** (Fable: Yes then No) showed a false "out of date": one landing per conversation at a time. (web)
+5. **A late claim cleared another conversation's card** (Astra): only the card that was pressed is cleared. (web)
+6. **A held reply could go over an image** put in while its editor was away (Astra): delivered later, a pill's reply over anything in the document is offered beside it. (ai-draft)
+7. **A card in the old reader language** (Astra): the reader's language is part of the row's key, and a stored row from an older check prompt isn't reused. (backend)
+8. **A pill refused as stale for drafting reasons** (Fable: another drafting model or instructions): a card of answers isn't held to the drafting key, which guards nothing for a reply written fresh. That also saves a key computation per pill. (backend)
+9. **Labels that could show other words than they say** (Astra): direction overrides and isolates are refused, spaces and line breaks made single, and two answers that read the same aren't both kept (`cleanAnswerLabel`). (core)
+
+**Improvements**
+
+- **Provenance on a card of answers** said "What it says comes from this conversation alone": it says "These answers come from this conversation. The reply is written when you pick one." (`cardVoice`, en and es)
+- **Undo back to the card** leaves the keys on its first pill, never on the page. (e2e)
+- **A stale card** says "Those answers are out of date. Press R to write a reply." and the empty reply it opened goes (unless something was written in it).
+- **Comments and dead code** from the "rewrite the offered reply" design are gone (the contract's and `ComposeTask`'s notes, the fakes' previous-draft branch, `answers` on a written reply's write).
+- **The real-model eval** checks that Spanish answers are in Spanish.
+- **Test gap:** the forward case now asserts the card is given back.
+
+**Savings**
+
+- **The pill prompt's last sentence** ("If the task includes <previous_draft>…") is gone: no caller sends a decision with a previous draft. About 25 input tokens a pill and a Regenerate.
+- **A pill's claim** skips the drafting key (bug 8).
+- **The AI's texts kept per draft** (to tell them from typing) are bounded to the newest 24.
+- No model is changed (the owner's rule).
+
+**Not taken:** Astra's "a recipient changed while a pill lands writes for the new one". A reply's To is the user's to change, and writing for whoever is in it is what ⌘J does.
+
+**Tests run:** the unit files named above, the replies and waiting conformance on both stores, typecheck, lint, e2e `replies-ready.spec.ts` and `ai-draft.spec.ts` (28 passed), the plan 339 flow in all six designs, and `pnpm test:all` (below).

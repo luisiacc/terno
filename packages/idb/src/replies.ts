@@ -42,7 +42,7 @@ export function finishReply(c: Ctx, w: ReplyWrite): ReplyFinish {
   if ((prior?.row_id ?? null) !== (w.expect?.rowId ?? null) || (prior && prior.revision !== w.expect?.revision)) return "moved";
   if (prior) table.delete(w.threadId);
   table.insert({ thread_id: w.threadId, row_id: w.rowId, source_stamp: w.sourceStamp, generation_key: w.generationKey, answering_message_id: w.answeringMessageId, state: w.state, body: replyBodyOf(w.body), used_json: w.used ? JSON.stringify(w.used) : null, checks_json: w.checks ? JSON.stringify(w.checks) : null, to_json: JSON.stringify(w.to), cc_json: JSON.stringify(w.cc), model: w.model, provider: w.provider, prompt_version: w.promptVersion, generated_at: w.generatedAt, revision: 0, answers_json: replyAnswersJson(w.answers) });
-  const { drop, forgetBody } = replyEvictions([...table.all()].map((r) => ({ threadId: r.thread_id, state: r.state, hasBody: r.body !== null && r.body !== undefined, generatedAt: r.generated_at })));
+  const { drop, forgetBody } = replyEvictions([...table.all()].map((r) => ({ threadId: r.thread_id, state: r.state, hasBody: (r.body !== null && r.body !== undefined) || (r.answers_json !== null && r.answers_json !== undefined), generatedAt: r.generated_at })));
   for (const id of drop) table.delete(id);
   for (const id of forgetBody) {
     const r = table.get(id);

@@ -42,6 +42,23 @@ export function defineRepliesConformance(fresh: () => Promise<MailStore>): void 
       expect((await store.replies.get(thread))!.answers).toEqual([]);
     });
 
+    it("plan 339 (Astra's and Fable's reviews): a card's answers count as words for the bounds", async () => {
+      const store = await fresh();
+      const [accountId] = await withAccounts(store, 1);
+      const n = REPLY_BODIES_MAX + 1;
+      const ms = Array.from({ length: n }, (_, i) => msg({ accountId: accountId!, date: NOW - 10_000 + i, providerMsgId: `b-${i}`, providerThreadId: `bt-${i}` }));
+      await store.sync.ingest(ms, { applyFilters: false, now: NOW, classifier: null });
+      const threads = await Promise.all(ms.map((m) => threadOf(store, m.providerMsgId!)));
+      const answers = [{ kind: "yes" as const, label: "Yes" }, { kind: "no" as const, label: "No" }];
+      for (const [i, thread] of threads.entries()) {
+        const stamp = (await store.aiSummaries.sources(thread))!.stamp;
+        expect(await store.replies.finish({ rowId: `a-${i}`, expect: null, threadId: thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: 1, state: "ready", body: null, used: null, checks: null, to: [], cc: [], model: "m", provider: "p", promptVersion: 3, generatedAt: NOW + i, clearGeneration: store.replies.clearGeneration(), answers })).toBe("written");
+      }
+      // the oldest card of answers, past the newest 200, is gone; the newest stays
+      expect(await store.replies.get(threads[0]!)).toBeNull();
+      expect((await store.replies.get(threads[n - 1]!))?.answers).toEqual(answers);
+    });
+
     it("a thread that moved since it was read refuses it, and Spam and Trash too", async () => {
       const { store, accountId, thread, write } = await setup();
       await store.sync.ingest([msg({ accountId, date: NOW, providerMsgId: "r-2", providerThreadId: "t" })], { applyFilters: false, now: NOW, classifier: null });

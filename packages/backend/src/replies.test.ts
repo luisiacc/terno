@@ -169,10 +169,16 @@ describe("what an open spends", () => {
     // reopening shows the same card and asks nothing
     expect(await prepare(t)).toMatchObject({ status: "ready", row: { answers: [{ kind: "yes" }, { kind: "no" }] } });
     expect(model.checks).toHaveLength(1);
-    // a pill lands as Use does: the row is used, and Undo's restore and Dismiss's Undo bring the card back
+    // a pill lands as Use does, but there's nothing written to use up (Fable's and Astra's reviews): the row stays ready,
+    // so a reply stopped or lost to a reload before it's saved leaves the card to come back, and nothing is asked again
     const r = (await row(t))!;
     const used = await client.call("ai.replyAct", { threadId: t, rowId: r.rowId, revision: r.revision, action: "use", to: [ANA], cc: [], timezone: "UTC" });
-    expect(used).toMatchObject({ state: "used" });
+    expect(used).toMatchObject({ state: "ready", revision: r.revision });
+    expect(await prepare(t)).toMatchObject({ status: "ready", row: { rowId: r.rowId } });
+    expect(model.checks).toHaveLength(1);
+    // a drafting setting changed meanwhile guards nothing here: a pill's reply is written fresh
+    await client.call("writing.prefs.set", { global: { instructions: "Sign as L." } });
+    expect(await client.call("ai.replyAct", { threadId: t, rowId: r.rowId, revision: r.revision, action: "use", to: [ANA], cc: [], timezone: "UTC" })).toMatchObject({ state: "ready" });
     const back = await client.call("ai.replyAct", { threadId: t, rowId: used!.rowId, revision: used!.revision, action: "restore" });
     expect(back).toMatchObject({ state: "ready" });
     const gone = await client.call("ai.replyAct", { threadId: t, rowId: back!.rowId, revision: back!.revision, action: "dismiss" });
@@ -300,6 +306,21 @@ describe("what an open spends", () => {
     model.gate = null;
     expect((await prepare(t)).status).toBe("none");
     expect(model.drafts).toEqual([]);
+  });
+
+  it("plan 339, Astra's review: another reader language, or an older check, asks again; the same reopened asks nothing", async () => {
+    const { client, model, put, prepare, row, settled } = await setup();
+    model.answers = [{ kind: "yes", label: "Yes" }, { kind: "no", label: "No" }];
+    const t = await put();
+    await prepare(t);
+    await settled(t, "ready");
+    expect(await prepare(t)).toMatchObject({ status: "ready" });
+    expect(model.checks).toHaveLength(1);
+    await client.call("settings.update", { language: "es" });
+    model.answers = [{ kind: "yes", label: "Sí" }, { kind: "no", label: "No" }];
+    expect(await prepare(t)).toEqual({ status: "started" });
+    await vi.waitFor(async () => expect((await row(t))?.answers[0]?.label).toBe("Sí"));
+    expect(model.checks).toHaveLength(2);
   });
 
   it("plan 339, Codex review of the owner's decision 6: a card of answers credits the check's model, which wrote them", async () => {

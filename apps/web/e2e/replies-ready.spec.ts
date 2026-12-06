@@ -201,9 +201,10 @@ test.describe("replies ready (plan 144)", () => {
       fakeDraft.text = (said) => (said === "Decided (yes): Yes, that works." ? "Hi Yuki,\n\nYes, the 19th works for me. Shall we keep [the same time]?\n\nBest,\nLuis" : null);
       await page.getByTestId("reply-ready-answer-yes").click();
       await expect(block(page)).toHaveCount(0);
-      await expect.poll(() => state()?.state).toBe("used");
       await expect(editor).toContainText("Yes, the 19th works for me.", { timeout: 15_000 });
       fakeDraft.text = null;
+      // nothing was written ahead to use up: the row stays as it was (Fable's and Astra's reviews)
+      expect(state()).toEqual({ state: "ready", body: null });
       await expect(page.getByText("From the conversation and your answer, “Yes, that works”: check it says what you mean.")).toBeVisible();
       await expect(page.getByText(/with no instruction from you/)).toHaveCount(0);
       expect(sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM messages WHERE is_sent = 1 AND thread_id = ?", thread)!.n).toBe(0);
@@ -212,9 +213,10 @@ test.describe("replies ready (plan 144)", () => {
 
     await scenario("the strip's Undo takes it back to nothing: the blank draft goes and the card returns", async () => {
       await page.getByTestId("ai-strip-undo").click();
-      await expect.poll(() => state()?.state).toBe("ready");
       await expect(block(page)).toBeVisible();
       await expect(page.getByTestId("reply-ready-answers")).toBeVisible();
+      // the keys go to the card it came from, never to the page (Fable's review)
+      await expect(page.getByTestId("reply-ready-answer-yes")).toBeFocused();
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM drafts")!.n).toBe(0);
     });

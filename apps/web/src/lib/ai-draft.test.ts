@@ -1354,6 +1354,19 @@ describe("plan 339 (the owner): a ready reply's pill writes the reply for that a
     expect(back).toEqual([{ threadId: 7, rowId: "r5", revision: 1 }]);
   });
 
+  it("Astra's review: held for its editor, and something put in meanwhile (an image): offered beside it, never over it", async () => {
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
+    store.answerPrepared(key, row(), yes, true);
+    last("ai.compose").resolve(done("Hola Ana, sí."));
+    await tick();
+    expect(session(key)!.phase).toBe("held");
+    const { c } = editor(key, "");
+    c.empty = () => false;
+    store.commitHeld(key);
+    expect(c.text).toBe("");
+    expect(session(key)!.phase).toBe("choice");
+  });
+
   it("asked while the editor's away (another conversation opened), it goes in once one is there", async () => {
     const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
     store.answerPrepared(key, row(), yes, true);

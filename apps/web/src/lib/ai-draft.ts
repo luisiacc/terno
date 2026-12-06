@@ -1353,7 +1353,7 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   aiWriting.key = key;
   const inserted = c.insertGenerated(result.text, how, result.checks.placeholders[0], result.checks.placeholders);
   aiWriting.key = null;
-  held?.written.add(c.snapshot().text);
+  remember(held, c.snapshot().text);
   if (!inserted) {
     snack.error(t("aiDraft.cantInsert"));
     return false;
@@ -1401,7 +1401,7 @@ function commitFills(key: string, c: NonNullable<ReturnType<typeof controllerFor
   const out = f.base ? c.refill(f.base.doc, f.base.gaps, fills) : c.commitFill(f.run, fills, { onlyDone: o.stopped === true });
   aiWriting.key = null;
   // plan 339 (Codex code review 5): the gaps filled in a prepared reply are the AI's words too
-  if (out) preparedDrafts.get(key)?.written.add(c.snapshot().text);
+  if (out) remember(preparedDrafts.get(key), c.snapshot().text);
   clearStream(key);
   fillTexts.delete(key);
   if (!out) {
@@ -1484,7 +1484,14 @@ export function discard(key: string) {
 /** The draft is on screen again, with something waiting: now it goes in. */
 export function commitHeld(key: string) {
   const s = session(key);
-  if (s?.phase !== "held" || !s.held || !controllerFor(key)) return;
+  const c = controllerFor(key);
+  if (s?.phase !== "held" || !s.held || !c) return;
+  // plan 339 (Astra's review): a pill's reply waited for its editor; something put in meanwhile (an image) is never
+  // replaced: it's offered beside it, as at the end of a run
+  if (s.held.spec.decision && s.held.spec.kind === "draft" && !c.empty()) {
+    const { result } = s.held;
+    return update(key, { phase: "choice", held: null, choice: { reason: "typed", writtenFor: null, result }, live: t("aiDraft.live.ready", { count: wordCount(result.text) }) });
+  }
   commit(key, s.held.how, s.held.result, s.held.spec, s.held.prior, s.held.needsSubject);
 }
 
@@ -1535,7 +1542,7 @@ function specOf(strip: AiStrip, r: Replacement, key: string): RunSpec {
   switch (r.how) {
     case "regenerate":
     case "rewrite": {
-      // plan 339: a fresh take on the answer picked, from the reply as it was offered
+      // plan 339: a fresh take on the answer picked
       if (r.how === "regenerate" && strip.decision) return { kind: "refine", instruction: "", decision: strip.decision, regenerate: true };
       const instruction = r.how === "rewrite" ? r.instruction : strip.instruction;
       const edited = r.how === "rewrite" ? { edited: true } : {};
@@ -1788,6 +1795,17 @@ function reinstate(key: string, r: Restore): void {
  * and their Undo are never taken for typing (plan 339): back to nothing, the card returns and the blank draft goes.
  */
 const preparedDrafts = new Map<string, { ref: PreparedRef; written: Set<string>; typed: boolean; opened: boolean; seen: boolean }>();
+/** Astra's review: the AI's texts kept for that are bounded: the newest few, as many versions as an Undo walks back through */
+const WRITTEN_KEPT = 24;
+function remember(held: { written: Set<string> } | undefined, text: string): void {
+  if (!held) return;
+  held.written.delete(text);
+  held.written.add(text);
+  for (const old of held.written) {
+    if (held.written.size <= WRITTEN_KEPT) break;
+    held.written.delete(old);
+  }
+}
 // the strip, and whatever else listens to the editor, ends at the first keystroke: this lasts as long as the draft does
 useDrafts.subscribe((state) => {
   for (const [key, held] of preparedDrafts) {

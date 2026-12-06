@@ -51,15 +51,19 @@ describe.skipIf(process.env.TERNO_AI_REPLIES !== "1")("does it want a reply, on 
     const CHOICES = ["Can you make the 19th instead?", "Would you like to join the board dinner on Thursday?", "¿Te viene bien que lo hablemos el lunes a las 10?", "We can do the job for $1,200. Shall we go ahead?"];
     const FACTS = ["What's the address of the office?", "The report is attached, let me know if anything's unclear.", "Thanks, all done!"];
     let offered = 0;
+    let spanish = 0;
     for (const text of CHOICES) {
       const { answers } = await check(text, "Spanish");
       if (answers.some((a) => a.kind === "yes") && answers.some((a) => a.kind === "no")) offered++;
+      // Astra's review: in the reader's language, English mail or not
+      if (answers.length && answers.every((a) => /^(s[ií]|no\b|claro|de acuerdo|perfecto|lo siento|mejor|prop[oó]n|otro|otra|puedo|me |te |hablemos|vale|dime)/iu.test(a.label))) spanish++;
       process.stderr.write(`${text} → ${answers.map((a) => `${a.kind}: ${a.label}`).join(" | ")}\n`);
     }
     let none = 0;
     for (const text of FACTS) if (!(await check(text)).answers.length) none++;
-    process.stderr.write(`offered ${offered}/${CHOICES.length}, none ${none}/${FACTS.length}\n${spendReport()}\n`);
+    process.stderr.write(`offered ${offered}/${CHOICES.length}, in Spanish ${spanish}/${offered}, none ${none}/${FACTS.length}\n${spendReport()}\n`);
     expect(offered).toBeGreaterThanOrEqual(CHOICES.length - 1);
+    expect(spanish).toBeGreaterThanOrEqual(offered - 1);
     expect(none).toBeGreaterThanOrEqual(FACTS.length - 1);
   }, 300_000);
 });

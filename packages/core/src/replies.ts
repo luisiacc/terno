@@ -25,6 +25,34 @@ export interface ReplyAnswerOffer {
 }
 
 /**
+ * Plan 339 (Astra's review): a pill's words as shown, or null when they can't be trusted to show what they say: one line,
+ * its spaces single, no closing period, no bracket (a gap the model left), no direction overrides that would show other
+ * words than the ones read, at most `REPLY_ANSWER_LABEL_MAX` characters.
+ */
+export function cleanAnswerLabel(raw: string): string | null {
+  if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u.test(raw)) return null;
+  const label = raw.replace(/\s+/gu, " ").trim().replace(/[.。]+$/u, "").trim();
+  return label && label.length <= REPLY_ANSWER_LABEL_MAX && !/[[\]]/.test(label) ? label : null;
+}
+
+/**
+ * Plan 339: the answers kept, in the order of their kinds. One of each kind, no two that read the same, and only as a
+ * choice: a yes and a no both (the owner's basis), with another way beside them if there is one. A card with one side
+ * only would decide for them (Fable's review), so it's none, and the reply is written with its gap as before.
+ */
+export function keptOffers(offers: readonly { kind: unknown; label: unknown }[]): ReplyAnswerOffer[] {
+  const out: ReplyAnswerOffer[] = [];
+  for (const o of offers) {
+    const kind = REPLY_ANSWER_KINDS.find((k) => k === o.kind);
+    const label = typeof o.label === "string" ? cleanAnswerLabel(o.label) : null;
+    if (!kind || !label || out.some((x) => x.kind === kind || x.label.toLocaleLowerCase() === label.toLocaleLowerCase())) continue;
+    out.push({ kind, label });
+  }
+  if (!out.some((o) => o.kind === "yes") || !out.some((o) => o.kind === "no")) return [];
+  return out.sort((a, b) => REPLY_ANSWER_KINDS.indexOf(a.kind) - REPLY_ANSWER_KINDS.indexOf(b.kind));
+}
+
+/**
  * Plan 339 (plan 267): the answers as a store reads them back. A kind it doesn't know, a second of one kind or words out
  * of bounds read as no answer, never an error; what's kept is in the order of its kinds.
  */
@@ -36,15 +64,7 @@ export function readReplyAnswers(json: string | null | undefined): ReplyAnswerOf
   } catch {
     return [];
   }
-  if (!Array.isArray(raw)) return [];
-  const out: ReplyAnswerOffer[] = [];
-  for (const a of raw) {
-    const { kind, label } = (a && typeof a === "object" ? a : {}) as Record<string, unknown>;
-    if (!(REPLY_ANSWER_KINDS as readonly unknown[]).includes(kind) || typeof label !== "string" || !label.trim() || label.length > REPLY_ANSWER_LABEL_MAX) continue;
-    if (out.some((o) => o.kind === kind)) continue;
-    out.push({ kind: kind as ReplyAnswerKind, label });
-  }
-  return out.sort((a, b) => REPLY_ANSWER_KINDS.indexOf(a.kind) - REPLY_ANSWER_KINDS.indexOf(b.kind));
+  return Array.isArray(raw) ? keptOffers(raw.map((a) => (a && typeof a === "object" ? (a as { kind: unknown; label: unknown }) : { kind: null, label: null }))) : [];
 }
 
 /** Plan 339: none stored as NULL. */

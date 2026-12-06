@@ -106,7 +106,9 @@ export class ReplyService {
     const { store } = this.b;
     const account = await store.accounts.get(p.accountId);
     if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-    return this.b.writing.snapshotKey(this.composeParams(p), ai, account, await readPrefs(store));
+    const k = await this.b.writing.snapshotKey(this.composeParams(p), ai, account, await readPrefs(store));
+    // plan 339 (Astra's review): a card of answers is in the reader's language: another language, another card
+    return { key: `${k.key}:${await this.b.summaries.readerLanguage()}`, waiting: k.waiting };
   }
 
   async prepare(p: Prepare, clientId: string): Promise<AiPrepareReply> {
@@ -133,7 +135,8 @@ export class ReplyService {
       const { key, waiting } = await this.generationKey(p, ai);
       if (stored?.sourceStamp === now.stamp) {
         // plan 215: read again after the key's wait: a conversation marked Done meanwhile gets nothing (Codex code review 2, #4)
-        if (stored.state === "ready" && stored.generationKey === key && offers(stored)) return (await this.eligible(p.threadId, now.stamp)) ? { status: "ready", row: stored } : { status: "none" };
+        // (and from today's check: a row from an older prompt has no answers to offer, Astra's review)
+        if (stored.state === "ready" && stored.generationKey === key && stored.promptVersion === REPLY_PROMPT_VERSION && offers(stored)) return (await this.eligible(p.threadId, now.stamp)) ? { status: "ready", row: stored } : { status: "none" };
         // whatever was decided at this state stands, and reopening costs nothing
         if (stored.state !== "ready") return { status: "none" };
       }
@@ -217,7 +220,7 @@ export class ReplyService {
         flush: send,
       });
       if (result.status !== "done") return this.emit(entry, { threadId, phase: "none" });
-      const row = await write("ready", result.text, { used: result.used, checks: result.checks, answers });
+      const row = await write("ready", result.text, { used: result.used, checks: result.checks });
       this.blockedBy = null;
       // a new message or a clear meanwhile: gone, and the next open starts over
       this.emit(entry, row && row.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" });
@@ -291,8 +294,13 @@ export class ReplyService {
         if (row.state !== "ready" || !offers(row)) return null;
         const sources = await store.aiSummaries.sources(p.threadId);
         if (!sources || summaryBlocked(sources) || sources.stamp !== row.sourceStamp) return null;
-        const accountId = (await store.threads.summaries([p.threadId]))[0]?.accountId;
-        if (accountId === undefined) return null;
+        const [summary] = await store.threads.summaries([p.threadId]);
+        if (summary === undefined) return null;
+        const accountId = summary.accountId;
+        // plan 339 (Fable's and Astra's reviews): a card of answers has nothing written to use up. A pill writes its reply
+        // fresh, so the drafting key guards nothing, and the row stays ready: a reply stopped, failed or lost to a reload
+        // before it's saved leaves the card to come back (a saved draft on the thread keeps it away, as for any open)
+        if (!row.body) return summary.waitingSince === null || summary.waitingSince === undefined ? null : row;
         const ai = await this.b.aiService.forTask("reply").catch(() => null);
         if (!ai) return null;
         const { key } = await this.generationKey({ threadId: p.threadId, accountId, to: p.to, cc: p.cc, timezone: p.timezone }, ai);
@@ -301,7 +309,7 @@ export class ReplyService {
       }
       // plan 215: back to ready only while the conversation still waits (the store checks it in the transition itself)
       case "restore":
-        return row.state === "used" ? store.replies.transition(p.threadId, from, "ready") : null;
+        return row.state === "used" ? store.replies.transition(p.threadId, from, "ready") : row.state === "ready" && !row.body && offers(row) ? row : null;
       case "dismiss":
         return row.state === "ready" ? store.replies.transition(p.threadId, from, "dismissed") : null;
       case "undismiss":

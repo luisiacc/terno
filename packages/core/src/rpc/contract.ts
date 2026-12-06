@@ -1599,7 +1599,7 @@ export const contract = {
       /** the text being refined, for Regenerate-with-changes, "Shorter" and the like */
       previousDraft: z.string().max(100_000).optional(),
       /**
-       * Plan 339: the answer they picked on a ready reply's pill, rewriting `previousDraft` with it. Data, never an
+       * Plan 339: the answer they picked on a ready reply's pill: the reply is written to give it. Data, never an
        * instruction: its words are a summary of their choice, and no language is read from them.
        */
       decision: z.object({ kind: z.enum(REPLY_ANSWER_KINDS), label: z.string().min(1).max(REPLY_ANSWER_LABEL_MAX) }).optional(),

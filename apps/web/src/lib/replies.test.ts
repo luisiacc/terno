@@ -16,6 +16,8 @@ vi.mock("~/state/threads", () => ({ loadThread: async () => detail, useThreads, 
 vi.mock("~/lib/page", async (real) => ({ ...(await real<object>()), readerShown: () => true }));
 const composeLanding = vi.fn(async () => ({ kind: "none" }));
 vi.mock("~/lib/compose", async (real) => ({ ...(await real<object>()), composeLanding }));
+const discardIfEmpty = vi.fn(async () => undefined);
+vi.mock("~/lib/drafts", async (real) => ({ ...(await real<object>()), discardIfEmpty }));
 const commitPrepared = vi.fn(() => true);
 const answerPrepared = vi.fn();
 vi.mock("~/lib/ai-draft", async (real) => ({ ...(await real<object>()), commitPrepared, answerPrepared }));
@@ -164,7 +166,47 @@ describe("plan 339 (the owner): a pill lands as Use does and writes that answer 
     call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] }));
     drafted("d8", "forward");
     choosing();
+    call.mockClear();
     await answerReply(7, yes);
+    expect(answerPrepared).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalledWith("ai.replyAct", expect.objectContaining({ action: "restore", rowId: "r", revision: 1 }));
+  });
+
+  it("Fable's review: a second press while the first lands (Yes, then No) is the same one: one claim, one reply", async () => {
+    composeLanding.mockImplementation(async () => ({ kind: "created", key: "d5" }) as never);
+    drafted("d5", "reply");
+    call.mockImplementation(async (method: string) => (method === "ai.replyAct" ? { rowId: "r", revision: 0, state: "ready", body: null, to: [], answers: [yes] } : { ok: true }));
+    choosing();
+    await Promise.all([answerReply(7, yes), answerReply(7, { kind: "no", label: "No" })]);
+    expect(call.mock.calls.filter(([m]) => m === "ai.replyAct")).toHaveLength(1);
+    expect(answerPrepared).toHaveBeenCalledTimes(1);
+    composeLanding.mockReset();
+    composeLanding.mockImplementation(async () => ({ kind: "none" }) as never);
+    call.mockImplementation(async (method: string): Promise<unknown> => (method === "ai.prepareReply" ? { status: "started" } : { ok: true }));
+  });
+
+  it("Astra's review: the claim answered late, with another conversation's card showing by then, leaves that card alone", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d6" }) as never);
+    drafted("d6", "reply");
+    let answer!: (v: unknown) => void;
+    call.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    choosing();
+    const pressed = answerReply(7, yes);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    const other = { threadId: 8, phase: "ready" as const, text: "", row: { rowId: "r8", revision: 0, to: [], body: null, answers: [yes] } as never };
+    useReplies.setState({ shown: other });
+    answer({ rowId: "r", revision: 0, state: "ready", body: null, to: [], answers: [yes] });
+    await pressed;
+    expect(useReplies.getState().shown).toEqual(other);
+  });
+
+  it("Fable's review: a stale card says so for answers, and the reply it opened goes unless something was written in it", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d7" }) as never);
+    call.mockImplementationOnce(async () => null);
+    discardIfEmpty.mockClear();
+    choosing();
+    await answerReply(7, yes);
+    expect(discardIfEmpty).toHaveBeenCalledWith("d7");
     expect(answerPrepared).not.toHaveBeenCalled();
   });
 

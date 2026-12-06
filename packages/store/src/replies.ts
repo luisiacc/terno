@@ -25,7 +25,10 @@ export interface ReplyStore {
 
 export const replyBodyOf = (body: string | null): string | null => (body === null ? null : body.slice(0, REPLY_BODY_MAX));
 
-/** What the bounds take: words beyond the newest 200, keeping a decision without them; decisions beyond 5,000. */
+/**
+ * What the bounds take: words beyond the newest 200, keeping a decision without them; decisions beyond 5,000. Plan 339
+ * (Astra's and Fable's reviews): a card's answers are words from someone's mail too, and count as a body here.
+ */
 export function replyEvictions(rows: readonly { threadId: number; state: ReplyState; hasBody: boolean; generatedAt: number }[]): { drop: number[]; forgetBody: number[] } {
   const newest = [...rows].sort((a, b) => b.generatedAt - a.generatedAt || b.threadId - a.threadId);
   const drop: number[] = [];

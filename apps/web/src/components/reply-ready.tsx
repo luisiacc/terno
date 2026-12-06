@@ -33,6 +33,11 @@ export function replyVoice(row: Pick<PreparedReply, "used" | "to">): string[] {
   return [style, t("aiDraft.content.alone")];
 }
 
+/** Plan 339 (Fable's review): a card of answers wrote no reply yet: its provenance says what it did suggest. */
+export function cardVoice(row: Pick<PreparedReply, "used" | "to" | "body" | "answers">): string[] {
+  return !row.body && row.answers.length ? [t("replies.answersFrom")] : replyVoice(row);
+}
+
 const named = (list: readonly Address[]): string => new Intl.ListFormat(getLocale(), { type: "conjunction" }).format(list.map((a) => a.name || a.email).filter(Boolean));
 
 /** Plan 161: who Use writes to, as the composer will have them: "To Liam Taylor", "To Liam Taylor and Ana Ruiz". */
@@ -183,7 +188,7 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
                 if (!at || at === document.body) document.querySelector<HTMLElement>("[data-testid=quick-reply]")?.focus({ preventScroll: true });
               });
             }}>{t("replies.dismiss")}</Button>
-            {shown.row && <AiProvenance model={shown.row.model ?? ""} at={shown.row.generatedAt} lines={replyVoice(shown.row)} testId="reply-ready-provenance" className="-me-1.5 ms-auto" />}
+            {shown.row && <AiProvenance model={shown.row.model ?? ""} at={shown.row.generatedAt} lines={cardVoice(shown.row)} testId="reply-ready-provenance" className="-me-1.5 ms-auto" />}
           </>
         )}
       </div>

@@ -375,10 +375,9 @@ export function needsReply(prompt) {
   return { needsReply: wanted, answers };
 }
 
-/** Plan 339: the reply offered, with its first [gap] answered the way they picked. */
-function decided(previous, kind, label, es) {
-  const said = kind === "yes" ? (es ? "Sí, me parece bien." : "Yes, that works for me.") : kind === "no" ? (es ? "Lo siento, esta vez no voy a poder." : "Sorry, I won't be able to this time.") : es ? `${label}: [qué día te propones].` : `${label}: [the day you'd suggest].`;
-  return /\[[^\]]+\]/.test(previous) ? previous.replace(/\[[^\]]+\]/, said) : previous.replace(/\n\n/, `\n\n${said} `);
+/** Plan 339: the reply a pill asks for, said the way they picked; "another way" leaves the day for them to fill. */
+function decided(kind, label, es) {
+  return kind === "yes" ? (es ? "Sí, me parece bien." : "Yes, that works for me.") : kind === "no" ? (es ? "Lo siento, esta vez no voy a poder." : "Sorry, I won't be able to this time.") : es ? `${label}: [qué día te propones].` : `${label}: [the day you'd suggest].`;
 }
 
 /** What each newsletter topic in the demo argues, as its author would: a line a reader can decide on. */
@@ -480,12 +479,9 @@ export function compose(system, prompt) {
   const closes = habit("closes with");
   const signs = habit("signs with");
   const hasSignature = /<signature>\n/.test(system);
-  // plan 339: a picked answer rewrites the reply it was offered
   const decision = /<decision kind="(\w+)">([^<]*)<\/decision>/.exec(task);
-  const previous = /<previous_draft>\n([\s\S]*?)\n<\/previous_draft>/.exec(task)?.[1];
-  if (decision && previous) return `<email>${decided(previous, decision[1], decision[2], es)}</email>`;
   // plan 339 (the owner): no draft ahead: the reply for the answer picked, written fresh, with what's left as a gap
-  const fresh = decision ? decided(es ? "[Lo demás que pregunta.]" : "[Anything else they asked.]", decision[1], decision[2], es) : null;
+  const fresh = decision ? decided(decision[1], decision[2], es) : null;
   let body;
   if (fresh) body = fresh;
   else if (prepared || !instruction) {
