@@ -128,13 +128,15 @@ export async function openApp(page: Page, webPort: number, backendUrl: string, t
 }
 
 /**
- * The settings every picture is taken in: Lumen with the GitHub palettes unless a shot says otherwise (plan 97). A design
+ * The settings every picture is taken in: Lumen with the GitHub palettes unless a shot says otherwise (plan 97), and no
+ * preview lines (plan 341). A design
  * shot without a palette is in the design's own colors, named outright: the shots share one page, and an earlier
  * shot's palette would otherwise stay.
  */
 export const pictureSettings = (mode: "light" | "dark", o: { design?: string; palette?: { light?: string; dark?: string } } = {}) => {
   const palette = o.palette ?? (o.design ? { light: DESIGN_PALETTE, dark: DESIGN_PALETTE } : { light: "github-light", dark: "github-dark" });
-  return { design: o.design ?? "lumen", theme: mode, senderIcons: false, motionMs: 0, ...(palette.light && { lightTheme: palette.light }), ...(palette.dark && { darkTheme: palette.dark }) };
+  // no preview lines under the subjects (the owner shows mail that way, plan 341)
+  return { design: o.design ?? "lumen", theme: mode, senderIcons: false, motionMs: 0, previewLines: 0, ...(palette.light && { lightTheme: palette.light }), ...(palette.dark && { darkTheme: palette.dark }) };
 };
 
 /** Pictures the site no longer shows: never encoded again from an old capture. `ai-today`: the list before plan 210. */

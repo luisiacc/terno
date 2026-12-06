@@ -196,7 +196,7 @@ try {
   };
 
   // plan 329: sender icons on, explicitly, so the real brands show their own whatever the copy had
-  await appearance({ design: "lumen", senderIcons: true, motionMs: 0, lightTheme: "github-light", darkTheme: "github-dark" });
+  await appearance({ design: "lumen", senderIcons: true, motionMs: 0, previewLines: 0, lightTheme: "github-light", darkTheme: "github-dark" });
   // plan 328: the written demo's faces, through Photos from Contacts. A demo window's only source is the demo's faces
   // (never the Mac's address book: backend-entry), so enabling asks macOS nothing; the generated mailbox has none
   const photos = mailbox.name === "the written demo mailbox" && (await contactPhotos(page));
