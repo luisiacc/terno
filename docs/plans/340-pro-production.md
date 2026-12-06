@@ -1,6 +1,6 @@
 # Plan 340: Pro's server in production
 
-- **Status:** planned.
+- **Status:** deployed 2026-12-06 (`cloud.terno.app`, version `76baa653`); selling waits on "Before selling".
 - **Branch:** t3/pro-production.
 
 ## The request
@@ -136,3 +136,10 @@ Twelve findings; nine taken, three not. Each taken one has a test that fails wit
 12. **Tests and the smoke:** the test-mode subscription behind a live checkout is varied on its own; the smoke refuses production's address without `--live`, and `--live` anywhere else.
 
 Not taken: **3**, one cloud record per profile across servers (only a developer mixing staging and production in one profile meets it; dev and release profiles are the developer's own). **6**, the local admin's cookie on `localhost` (loopback, this user, one run). **7**, staging's separate AI keys (the owner chose the same keys; the ceilings below cover both).
+
+## Deployed (2026-12-06)
+
+- **Staging first,** twice through the new script (`pnpm deploy:staging`): products checked, no migration pending, the new version serving, the signed webhook check, the smoke's checkout.
+- **Production:** `pnpm deploy:production` checked both live products with Creem (`prod`, active, $15 monthly and $144 yearly), applied migrations 0001–0006 to the empty `terno-cloud-production` (`d2c7544d-…`) with none left, made production's signing identity (`production-2026-12-06T20-37-03-752Z`, its public half committed as `apps/cloud/production-public-key.json`), uploaded `terno-cloud-production` with its secrets, waited for version `76baa653` on `https://cloud.terno.app`, proved the webhook secret (the signed `terno.deploy_check` taken, the unsigned refused), and the smoke made one install and one live monthly checkout, left unpaid. Production's database afterwards: one install, one pending claim, one deploy-check event, nothing in the outbox.
+- **A release build carries it:** `TERNO_RELEASE=1` built into a scratch folder: `backend.cjs` holds `https://cloud.terno.app` and production's public key, nothing of staging's; a non-release build holds neither.
+- Not run: `pnpm admin:production` (it opens the browser on this Mac; the owner's to try), a real code mailed by production, a paid purchase (both are in "Before selling").
