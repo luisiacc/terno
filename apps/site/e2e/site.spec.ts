@@ -176,33 +176,57 @@ test("the calm page follows the system's light or dark (plan 341)", async ({ pag
     }
 });
 
-test("every plain page of the site is dark even when the system is light", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "light" });
-  for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/download/", "/waitlist/", "/no-such-page/"]) {
-    await page.goto(path);
-    const [html, text, scheme] = await page.evaluate(() => {
-      const main = document.querySelector("main")!;
-      return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(main).color, document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")];
-    });
-    const sum = (c: string) => c.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
-    expect(sum(html), `${path} background ${html}`).toBeLessThan(100);
-    expect(sum(text), `${path} text ${text}`).toBeGreaterThan(500);
-    expect(scheme, path).toBe("dark");
+test("every other page follows the system's light or dark, in Letter (plan 341)", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/download/", "/download/linux/", "/waitlist/", "/no-such-page/"]) {
+      await page.goto(path);
+      const [html, text, meta, design] = await page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(main).color, document.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), document.documentElement.dataset.design];
+      });
+      const sum = (c: string) => c.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
+      expect(design, path).toBe("letter");
+      expect(meta, path).toBe("light dark");
+      if (scheme === "light") {
+        expect(sum(html), `${path} background ${html}`).toBeGreaterThan(700);
+        expect(sum(text), `${path} text ${text}`).toBeLessThan(150);
+      } else {
+        expect(sum(html), `${path} background ${html}`).toBeLessThan(100);
+        expect(sum(text), `${path} text ${text}`).toBeGreaterThan(500);
+      }
+    }
   }
 });
 
-for (const [path, anchor] of [["/privacy/", "google"], ["/es/privacy/", "google"], ["/terms/", "acceptable-use"], ["/es/terms/", "acceptable-use"]] as const)
+for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390])
-    test(`the legal page ${path} (${width}px) is axe-clean, fits the screen and its contents scroll to each section`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
+    test(`the download stand-in, the waitlist's outcomes and the 404 (${colorScheme}, ${width}px) are axe-clean and fit (plan 341)`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(path);
-      const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
-      expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await page.locator(`nav a[href="#${anchor}"]`).click();
-      await expect(page.locator(`section#${anchor} h2`)).toBeInViewport();
+      for (const path of ["/download/", "/es/download/", "/waitlist/", "/waitlist/#thanks", "/waitlist/#invalid", "/es/waitlist/#thanks", "/no-such-page/"]) {
+        await page.goto(path);
+        const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+        expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), path).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
+      }
     });
+
+for (const [path, anchor] of [["/privacy/", "google"], ["/es/privacy/", "google"], ["/terms/", "acceptable-use"], ["/es/terms/", "acceptable-use"]] as const)
+  for (const colorScheme of ["light", "dark"] as const)
+    for (const width of [1440, 390])
+      test(`the legal page ${path} (${colorScheme}, ${width}px) is axe-clean, fits the screen and its contents scroll to each section, clear of the header`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(path);
+        const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+        expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.locator(`main nav a[href="#${anchor}"]`).click();
+        await expect(page.locator(`section#${anchor} h2`)).toBeInViewport();
+        const [top, bar] = await page.evaluate((id) => [document.querySelector(`section#${id} h2`)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], anchor);
+        expect(top).toBeGreaterThanOrEqual(bar);
+      });
 
 test("Midnight's Pro link lands on Terno Pro, clear of a sticky header (plan 97)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -242,6 +266,13 @@ test("Midnight's “What matters” link lands on its section in Pro, clear of a
       ]);
       expect(top, `${design} ${width}`).toBeGreaterThanOrEqual(bar);
     }
+});
+
+test("the live page has no design-preview bar; a preview has it", async ({ page }) => {
+  for (const [path, count] of [["/", 0], ["/es/", 0], ["/designs/letter/", 1]] as const) {
+    await page.goto(path);
+    await expect(page.locator(".site-preview-bar"), path).toHaveCount(count);
+  }
 });
 
 test("the calm page's header links land clear of it: Pricing, and Download on the hero's buttons (plan 341)", async ({ page }) => {
@@ -378,8 +409,10 @@ for (const colorScheme of ["light", "dark"] as const)
     });
 
 for (const path of ["/download/linux/", "/es/download/linux/"])
+  for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390])
-    test(`the Linux page ${path} (${width}px) is axe-clean, fits, and links each package with its command (plan 254)`, async ({ page }) => {
+    test(`the Linux page ${path} (${colorScheme}, ${width}px) is axe-clean, fits, and links each package with its command (plan 254)`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
       const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();

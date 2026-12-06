@@ -5,7 +5,7 @@ import { Head } from "./parts/head";
 import { SecondaryPage } from "./parts/pages";
 import { Lightbox } from "./parts/lightbox";
 import { PreviewBar } from "./parts/preview-bar";
-import { routes, type Route } from "./site";
+import { designOf, routes, type Route } from "./site";
 
 export { routes };
 
@@ -31,6 +31,6 @@ export function render(route: Route): { head: string; body: string; lang: string
     head: renderToStaticMarkup(<Head route={route} copy={copy} title={title} description={description} />),
     body: renderToStaticMarkup(body),
     lang: route.lang,
-    design: route.page === "home" ? route.design : "plain",
+    design: designOf(route),
   };
 }

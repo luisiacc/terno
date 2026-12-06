@@ -153,6 +153,36 @@ html[data-design="letter"] .letter-field {
 html[data-design="letter"] .letter-field::placeholder { color: var(--l-muted); }
 html[data-design="letter"] .letter-field:focus-visible { outline-offset: 1px; border-color: transparent; }
 
+/*
+ * Every other page (parts/pages.tsx, plan 341): Letter's tokens as the pages' --plain-* ones, so the Linux packages'
+ * cards, the commands, the waitlist's outcomes and the policies' marks read in light and in dark.
+ */
+html[data-design="letter"] .site-plain {
+  --plain-bg: var(--l-bg);
+  --plain-fg: var(--l-ink);
+  --plain-muted: var(--l-muted);
+  --plain-line: var(--l-line);
+  --plain-raised: #ffffff;
+  --plain-well: var(--l-key);
+  --plain-accent: #2f5bff;
+  --plain-shadow: 0 1px 2px rgb(17 18 20 / 0.04), 0 12px 32px -16px rgb(17 18 20 / 0.18);
+  --plain-ok-bg: #ecfdf3;
+  --plain-ok-fg: #166534;
+  --plain-error-bg: #fef2f2;
+  --plain-error-fg: #991b1b;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-design="letter"] .site-plain {
+    --plain-raised: #131416;
+    --plain-well: #050506;
+    --plain-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+    --plain-ok-bg: #052e16;
+    --plain-ok-fg: #bbf7d0;
+    --plain-error-bg: #450a0a;
+    --plain-error-fg: #fecaca;
+  }
+}
+
 /* the pricing plans (parts/pricing.tsx, plan 341): the plan the keycaps' grey, its panels the page; Pro's button the
    brand blue, its one accent (the owner, 2026-11-30), white on it at AA in both modes */
 html[data-design="letter"] .letter-plans {

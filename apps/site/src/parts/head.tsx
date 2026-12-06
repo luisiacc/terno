@@ -1,9 +1,11 @@
 import type { SiteCopy } from "../copy";
-import { GITHUB, ORIGIN, type Route } from "../site";
+import { designOf, GITHUB, ORIGIN, type Route, type SiteDesign } from "../site";
 
 /** Everything search engines and link previews read (plan 97 §SEO). Rendered into <head> by the prerender step. */
 export function Head({ route, copy, title, description }: { route: Route; copy: SiteCopy; title: string; description: string }) {
-  const followsSystem = route.page === "home" && route.design !== "midnight";
+  // Midnight is always dark; every other design follows the system, its page colors given to the browser's bar
+  const design = designOf(route);
+  const dark: Record<Exclude<SiteDesign, "midnight">, string> = { letter: "#0a0a0b", lumen: "#141311" };
   const url = `${ORIGIN}${route.path === "/404.html" ? "/" : route.path}`;
   const app = {
     "@context": "https://schema.org",
@@ -31,17 +33,16 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
           <link rel="alternate" hrefLang="x-default" href={`${ORIGIN}${copy.lang === "en" ? route.path : route.alternate}`} />
         </>
       )}
-      {/* the site is dark whatever the system says; only the Lumen and Letter previews follow it */}
-      {followsSystem ? (
+      {design !== "midnight" ? (
         <>
           <meta name="color-scheme" content="light dark" />
-          <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-          <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214" />
+          <meta name="theme-color" media="(prefers-color-scheme: light)" content={design === "lumen" ? "#fbf9f5" : "#ffffff"} />
+          <meta name="theme-color" media="(prefers-color-scheme: dark)" content={dark[design]} />
         </>
       ) : (
         <>
           <meta name="color-scheme" content="dark" />
-          <meta name="theme-color" content={route.page === "home" ? "#08090b" : "#111214"} />
+          <meta name="theme-color" content="#08090b" />
         </>
       )}
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />

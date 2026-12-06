@@ -11,6 +11,13 @@ export const DESIGN_NAMES: Record<SiteDesign, string> = { lumen: "Lumen", midnig
  * line to flip to "lumen" (the same page) or back to "midnight" (the page before it)
  */
 export const SITE_DESIGN: SiteDesign = "letter";
+/**
+ * the design every other page wears (privacy, terms, the downloads, the waitlist, 404): Letter's column, header and
+ * footer, light and dark (plan 341, the owner: every public page in Letter's style, whatever the home page's design)
+ */
+export const PAGE_DESIGN = "letter" as const satisfies SiteDesign;
+/** the design a route renders in: the home page's own, every other page's Letter */
+export const designOf = (route: Pick<Route, "page" | "design">): SiteDesign => (route.page === "home" ? route.design : PAGE_DESIGN);
 
 export type Lang = "en" | "es";
 /** the site's languages, each named in itself (the language menu lists them so on every page) */

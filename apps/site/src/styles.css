@@ -44,7 +44,7 @@ html {
 /* the waitlist's honeypot: off screen, out of the accessibility tree (aria-hidden on its wrapper) */
 .site-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .site-waitlist-status:empty { display: none; }
-/* the site is dark (Midnight and the plain pages); only the Lumen and Letter previews have a light mode */
+/* Midnight is always dark; Letter (and with it every other page, plan 341) and Lumen follow the system */
 .site-waitlist-status[data-outcome="ok"] { color: #4ade80; }
 .site-waitlist-status[data-outcome="error"] { color: #f87171; }
 @media (prefers-color-scheme: light) {
@@ -55,8 +55,8 @@ html {
 /* /waitlist/'s no-JS outcomes: the Worker's 303 lands on #thanks, #invalid… and only that one shows */
 .site-outcome { display: none; }
 .site-outcome:target { display: block; }
-.site-outcome-ok { background: #052e16; color: #bbf7d0; }
-.site-outcome-error { background: #450a0a; color: #fecaca; }
+.site-outcome-ok { background: var(--plain-ok-bg); color: var(--plain-ok-fg); }
+.site-outcome-error { background: var(--plain-error-bg); color: var(--plain-error-fg); }
 
 /* a macOS window around a screenshot */
 .site-window { position: relative; overflow: hidden; background: #fff; container-type: inline-size; }
@@ -68,19 +68,13 @@ html {
 .site-window-bar span { display: block; width: max(4px, 0.94cqw); aspect-ratio: 1; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.18); }
 :where(.site-window) img { display: block; width: 100%; height: auto; }
 
-/* secondary pages (privacy, download, waitlist, 404): one quiet column, always dark like the rest of the site */
-html[data-design="plain"] { background: #111214; color-scheme: dark; }
-.site-plain {
-  --plain-bg: #111214; --plain-fg: #f2f3f5; --plain-muted: #a3a6ad; --plain-line: #34363b;
-  --plain-raised: #17181b; --plain-well: #0c0d0f; --plain-accent: #2f5bff;
-  font-family: var(--font-system);
-  color-scheme: dark;
-}
+/* secondary pages (privacy, terms, the downloads, waitlist, 404): Letter's column in its tokens, light and dark
+   (plan 341; the --plain-* tokens are letter.css's) */
 
 /* /download/linux/: a family's packages in one lifted card, a hairline between them */
 .site-pkgs {
   border-radius: 16px; background: var(--plain-raised);
-  box-shadow: inset 0 0 0 1px var(--plain-line), inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  box-shadow: inset 0 0 0 1px var(--plain-line), var(--plain-shadow);
 }
 .site-pkgs > li + li { border-top: 1px solid var(--plain-line); }
 /* the download: the site's blue, lit from above, its glow growing under the pointer and the arrow dipping */
@@ -102,14 +96,14 @@ html[data-design="plain"] { background: #111214; color-scheme: dark; }
 /* the command: a terminal line sunk into the card, its copy button at the end */
 .site-cmd {
   display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.5rem 0.5rem 1rem; min-height: 2.75rem;
-  border-radius: 10px; background: var(--plain-well); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  border-radius: 10px; background: var(--plain-well); box-shadow: inset 0 0 0 1px var(--plain-line);
   font: 400 0.875rem/1.5 var(--font-mono);
 }
 .site-copy {
   position: relative; display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; margin-left: auto;
   border-radius: 7px; color: var(--plain-muted); cursor: pointer; transition: background-color 100ms ease, color 100ms ease;
 }
-.site-copy:hover { color: var(--plain-fg); background: rgb(255 255 255 / 0.08); }
+.site-copy:hover { color: var(--plain-fg); background: color-mix(in srgb, var(--plain-fg) 8%, transparent); }
 .site-copy > svg { grid-area: 1 / 1; transition: opacity 100ms ease, transform 100ms ease; }
 .site-copy > svg:last-child, .site-copy[data-copied] > svg:first-child { opacity: 0; transform: scale(0.6); }
 .site-copy[data-copied] > svg:last-child { opacity: 1; transform: none; color: #4ade80; }

@@ -718,3 +718,36 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 });
+
+describe("every other page in Letter's style (plan 341)", () => {
+  it("privacy, terms, the downloads, the waitlist and 404 render in Letter, following the system's light or dark, with Letter's header and footer", () => {
+    const others = routes().filter((r) => r.page !== "home");
+    expect(new Set(others.map((r) => r.page))).toEqual(new Set(["privacy", "terms", "download", "linux", "waitlist", "404"]));
+    for (const route of others) {
+      const { head, body, design } = render(route);
+      expect(design, route.path).toBe("letter");
+      const doc = new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
+      expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), route.path).toBe("light dark");
+      const header = doc.querySelector("header.letter-bar")!;
+      expect(header, route.path).not.toBeNull();
+      const home = route.lang === "es" ? "/es/" : "/";
+      const hrefs = [...header.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+      // the skip link sits in the header landmark; the header leads back to the home page's pricing and downloads
+      expect(hrefs.slice(0, 2), route.path).toEqual(["#main", home]);
+      expect(hrefs, route.path).toEqual(expect.arrayContaining([`${home}#pricing`, `${home}#download`]));
+      if (route.alternate) expect(header.querySelector(`a[href="${route.alternate}"]`)?.getAttribute("lang"), route.path).toBe(route.lang === "es" ? "en" : "es");
+    }
+    // only Midnight's own preview is still dark whatever the system says
+    for (const design of DESIGNS) {
+      const { head } = render(routes().find((r) => r.path === `/designs/${design}/`)!);
+      expect(head.includes('content="light dark"'), design).toBe(design !== "midnight");
+    }
+  });
+
+  it("the design-preview bar is only on the /designs/ previews, never on the live pages", () => {
+    for (const route of routes()) {
+      const bar = new JSDOM(render(route).body).window.document.querySelector(".site-preview-bar");
+      expect(!!bar, route.path).toBe(route.path.startsWith("/designs/"));
+    }
+  });
+});

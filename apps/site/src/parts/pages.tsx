@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { ArrowLeft, Check, ChevronRight, Copy, Download } from "./icons";
+import { Check, ChevronRight, Copy, Download } from "./icons";
 import type { SiteCopy } from "../copy";
 import { GITHUB, LICENSE_URL, pathIn, type Route } from "../site";
 import { Logo } from "./logo";
@@ -7,65 +7,89 @@ import { Rich } from "./rich";
 import { Waitlist, WaitlistOutcomes } from "./waitlist";
 
 /**
- * The pages that aren't the home page (privacy, terms, the download stand-in, the waitlist's no-JS landing, 404): one
- * quiet column, the same in every design, so choosing a design only changes the home page. Its footer keeps the
- * legal pages one click from each other.
+ * The pages that aren't the home page (privacy, terms, the downloads, the waitlist's no-JS landing, 404): Letter's
+ * column, header and footer whatever the home page's design (plan 341), following the system's light or dark. The
+ * header leads back to the home page's pricing and downloads; the footer keeps the legal pages one click from each
+ * other. Colors are the `--plain-*` tokens letter.css gives `.site-plain` from Letter's own.
  */
 function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; children: ReactNode }) {
   const home = copy.lang === "es" ? "/es/" : "/";
   const otherLang = copy.lang === "es" ? "en" : "es";
+  const quiet = "text-(--plain-muted) transition-colors duration-100 hover:text-(--plain-fg)";
   return (
-    <div className="site-plain min-h-dvh bg-(--plain-bg) text-(--plain-fg)">
-      <a href="#main" className="site-skip">
-        {copy.skip}
-      </a>
-      <header className="mx-auto flex max-w-2xl items-center justify-between px-6 py-8">
-        <a href={home} className="flex items-center gap-2.5 font-semibold" aria-label={copy.nav.home}>
-          <Logo size={28} />
-          <span>Terno</span>
+    <div className="site-plain min-h-dvh bg-(--plain-bg) font-system text-(--plain-fg)">
+      <header className="letter-bar sticky top-0 z-40">
+        <a href="#main" className="site-skip">
+          {copy.skip}
         </a>
-        <a href={home} className="flex items-center gap-1.5 text-sm text-(--plain-muted) hover:text-(--plain-fg)">
-          <ArrowLeft size="1.15em" />
-          {copy.nav.home}
-        </a>
-      </header>
-      <main id="main" className="mx-auto max-w-2xl px-6 pb-24">
-        {children}
-      </main>
-      <footer className="mx-auto max-w-2xl px-6 pb-16">
-        <ul className="flex flex-wrap gap-x-5 gap-y-2 border-t border-(--plain-line) pt-6 text-sm text-(--plain-muted)">
-          <li>
-            <a href={pathIn(copy.lang, "privacy")} className="hover:text-(--plain-fg)">
-              {copy.footer.privacy}
+        <div className="mx-auto flex h-12 max-w-[40rem] items-center justify-between px-5 min-[42.5rem]:px-0">
+          <a href={home} aria-label={copy.nav.home} className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.01em]">
+            <Logo size={20} />
+            <span aria-hidden="true">Terno</span>
+          </a>
+          <nav className="flex items-center gap-5 text-[14px]">
+            <a href={`${home}#pricing`} className={quiet}>
+              {copy.nav.pricing}
             </a>
-          </li>
-          <li>
-            <a href={pathIn(copy.lang, "terms")} className="hover:text-(--plain-fg)">
-              {copy.footer.terms}
-            </a>
-          </li>
-          <li>
-            <a href={LICENSE_URL} className="hover:text-(--plain-fg)">
-              {copy.footer.license}
-            </a>
-          </li>
-          {/* the same page in the other language, where there is one */}
-          {route.alternate && (
-            <li>
-              <a href={route.alternate} hrefLang={otherLang} lang={otherLang} className="hover:text-(--plain-fg)">
+            {/* the same page in the other language, where there is one */}
+            {route.alternate && (
+              <a href={route.alternate} hrefLang={otherLang} lang={otherLang} className={quiet}>
                 {copy.nav.language}
               </a>
+            )}
+            <a href={`${home}#download`} className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--plain-fg)">
+              {copy.nav.download}
+            </a>
+          </nav>
+        </div>
+      </header>
+      <main id="main" className="mx-auto max-w-[40rem] px-5 pt-12 pb-24 min-[42.5rem]:px-0 sm:pt-20">
+        {children}
+      </main>
+      <footer className="mx-auto max-w-[40rem] px-5 pb-20 min-[42.5rem]:px-0">
+        <div className="flex flex-col gap-6 border-t border-(--plain-line) pt-8 text-[14px] sm:flex-row sm:items-baseline sm:justify-between">
+          <p className="flex items-center gap-2 text-(--l-soft)">
+            <Logo size={16} />
+            <span>Terno</span>
+          </p>
+          <ul className="flex flex-wrap gap-x-5 gap-y-2">
+            <li>
+              <a href={pathIn(copy.lang, "privacy")} className={quiet}>
+                {copy.footer.privacy}
+              </a>
             </li>
-          )}
-          <li>{copy.footer.copyright}</li>
-        </ul>
+            <li>
+              <a href={pathIn(copy.lang, "terms")} className={quiet}>
+                {copy.footer.terms}
+              </a>
+            </li>
+            <li>
+              <a href={GITHUB} className={quiet}>
+                {copy.footer.source}
+              </a>
+            </li>
+            <li>
+              <a href={LICENSE_URL} className={quiet}>
+                {copy.footer.license}
+              </a>
+            </li>
+            {route.alternate && (
+              <li>
+                <a href={route.alternate} hrefLang={otherLang} lang={otherLang} className={quiet}>
+                  {copy.nav.language}
+                </a>
+              </li>
+            )}
+            <li className="text-(--plain-muted)">{copy.footer.copyright}</li>
+          </ul>
+        </div>
       </footer>
     </div>
   );
 }
 
-const h1 = "mt-6 text-4xl font-semibold tracking-tight text-balance";
-const lead = "mt-4 text-lg text-(--plain-muted) text-pretty";
+const h1 = "mt-6 text-[2.25rem] leading-[1.08] font-semibold tracking-[-0.03em] text-balance sm:text-[2.75rem]";
+const lead = "mt-5 text-[1.1875rem] leading-[1.55] text-(--l-soft) text-pretty";
 const prose = "mt-3 leading-relaxed text-(--plain-muted) text-pretty";
 const formClasses = {
   form: "mt-10 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end",
@@ -203,7 +227,7 @@ function LegalPage({ copy, route, doc }: { copy: SiteCopy; route: Route; doc: Le
         </ol>
       </nav>
       {doc.sections.map((s) => (
-        <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`} className="mt-12 scroll-mt-8">
+        <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`} className="mt-12 scroll-mt-20">
           <h2 id={`${s.id}-title`} className="text-xl font-semibold">
             {s.title}
           </h2>
