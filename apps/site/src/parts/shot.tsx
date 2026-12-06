@@ -4,11 +4,14 @@ import { Maximize, Moon, Sun } from "./icons";
 
 export type ShotName = keyof SiteCopy["alt"];
 
-/** The app's six designs and their pictures (plan 97), in the app's order (plan 173): Lumen, the default, first; macOS last. */
+/**
+ * The app's six designs and their pictures (plan 97), in the app's order (plan 173) but led by Atelier, the design the
+ * site's pictures show (plan 341); macOS last.
+ */
 export const DESIGN_SHOTS = [
-  ["lumen", "inbox"],
-  ["graphite", "inbox-graphite"],
   ["atelier", "inbox-atelier"],
+  ["lumen", "inbox-lumen"],
+  ["graphite", "inbox-graphite"],
   ["luma", "inbox-luma"],
   ["relief", "inbox-relief"],
   ["macos", "inbox-macos"],

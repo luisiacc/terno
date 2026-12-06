@@ -85,6 +85,8 @@ const SHOTS: Shot[] = [
     details: { unified: async (p) => around([p.getByTestId("sidebar-add-account"), rows(p, 6)], { pad: 0, x: [0, (await listPane(p))[1]], top: 0 }) },
   },
   { name: "inbox-macos", design: "macos", setup: (p) => open(p, "Homepage concepts, round two") },
+  // the pictures are Atelier (plan 341), so Lumen, the app's default, has a picture of its own for the designs' range
+  { name: "inbox-lumen", design: "lumen", setup: (p) => open(p, "Homepage concepts, round two") },
   { name: "inbox-atelier", design: "atelier", setup: (p) => open(p, "Homepage concepts, round two") },
   { name: "inbox-luma", design: "luma", setup: (p) => open(p, "Homepage concepts, round two") },
   { name: "inbox-graphite", design: "graphite", setup: (p) => open(p, "Homepage concepts, round two") },
@@ -116,7 +118,8 @@ const SHOTS: Shot[] = [
     },
     // the field, what it found and the first results
     // two results: as tall as the filed newsletter beside it in Midnight's grid
-    details: { search: async (p) => around([p.getByTestId("search-button"), rows(p, 1)], { pad: 0, x: await listPane(p), top: 0 }) },
+    // (from the list's title: a design that keeps the field open, as Atelier does, has no search button)
+    details: { search: async (p) => around([p.getByTestId("list-title").first(), rows(p, 1)], { pad: 0, x: await listPane(p), top: 0 }) },
   },
   {
     name: "palette",

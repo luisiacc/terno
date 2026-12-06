@@ -321,6 +321,7 @@ export const es: SiteCopy = {
     inbox: "La bandeja unificada de Terno: conversaciones de cuatro cuentas en una lista, con una conversación abierta al lado",
     "inbox-macos": "Terno con el diseño macOS, compacto y al estilo de Apple Mail",
     "inbox-atelier": "Terno con el diseño Atelier, títulos con serifa sobre papel",
+    "inbox-lumen": "Terno con el diseño Lumen, el de la app por defecto: papel cálido y el azul de la marca",
     "inbox-luma": "Terno con el diseño Luma, entre Lumen y macOS: Inter, formas redondeadas, un acento azul",
     "inbox-graphite": "Terno con el diseño Grafito, sobrio y neutro: grises, líneas finas y botones de píldora",
     "inbox-relief": "Terno con el diseño Relieve, grises táctiles: píldoras en relieve, pistas hundidas y sombras suaves",

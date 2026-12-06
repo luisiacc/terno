@@ -127,16 +127,18 @@ export async function openApp(page: Page, webPort: number, backendUrl: string, t
   await page.waitForTimeout(500);
 }
 
+/** the design the site's pictures show the app in (plan 341, the owner: Atelier is calmer than Lumen) */
+export const PICTURE_DESIGN = "atelier";
+
 /**
- * The settings every picture is taken in: Lumen with the GitHub palettes unless a shot says otherwise (plan 97), and no
- * preview lines (plan 341). A design
- * shot without a palette is in the design's own colors, named outright: the shots share one page, and an earlier
- * shot's palette would otherwise stay.
+ * The settings every picture is taken in: Atelier in its own colors unless a shot says otherwise (plan 341; Lumen with
+ * the GitHub palettes before), and no preview lines. A shot without a palette is in its design's own colors, named
+ * outright: the shots share one page, and an earlier shot's palette would otherwise stay.
  */
 export const pictureSettings = (mode: "light" | "dark", o: { design?: string; palette?: { light?: string; dark?: string } } = {}) => {
-  const palette = o.palette ?? (o.design ? { light: DESIGN_PALETTE, dark: DESIGN_PALETTE } : { light: "github-light", dark: "github-dark" });
+  const palette = o.palette ?? { light: DESIGN_PALETTE, dark: DESIGN_PALETTE };
   // no preview lines under the subjects (the owner shows mail that way, plan 341)
-  return { design: o.design ?? "lumen", theme: mode, senderIcons: false, motionMs: 0, previewLines: 0, ...(palette.light && { lightTheme: palette.light }), ...(palette.dark && { darkTheme: palette.dark }) };
+  return { design: o.design ?? PICTURE_DESIGN, theme: mode, senderIcons: false, motionMs: 0, previewLines: 0, ...(palette.light && { lightTheme: palette.light }), ...(palette.dark && { darkTheme: palette.dark }) };
 };
 
 /** Pictures the site no longer shows: never encoded again from an old capture. `ai-today`: the list before plan 210. */

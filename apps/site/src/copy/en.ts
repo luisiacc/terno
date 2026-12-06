@@ -350,6 +350,7 @@ export const en = {
     inbox: "Terno’s unified inbox: conversations from four accounts in one list, a conversation open beside it",
     "inbox-macos": "Terno in the macOS design, compact and Apple-Mail-like",
     "inbox-atelier": "Terno in the Atelier design, with serif titles on paper",
+    "inbox-lumen": "Terno in the Lumen design, the app’s default: warm paper and the brand blue",
     "inbox-luma": "Terno in the Luma design, between Lumen and macOS: Inter, rounded shapes, a blue accent",
     "inbox-graphite": "Terno in the Graphite design, quiet and neutral: greys, hairlines and pill buttons",
     "inbox-relief": "Terno in the Relief design, tactile greys: raised pills, recessed tracks and soft shadows",

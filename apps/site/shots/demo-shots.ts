@@ -12,7 +12,7 @@
  * command seeds by default, whose conversations read as real mail; the pictures are taken on either, each window checked
  * against its own mailbox's accounts, categories and Spanish account.)
  *
- * then run this (`--port=9333` by default; `--only=ai-people` takes just the pictures named). It sets the pictures' appearance in that window (Lumen, the GitHub palettes,
+ * then run this (`--port=9333` by default; `--only=ai-people` takes just the pictures named). It sets the pictures' appearance in that window (Atelier in its own colors, plan 341,
  * no motion, as shots/lib.ts's `pictureSettings`, but sender icons on) and takes each picture light, then dark, at 2×, into .shots-raw-ai/,
  * then encodes them as the other scripts do. The window's own zoom (the app's 120 %) is undone in the capture, so a
  * picture is exactly its CSS size at 2×.
@@ -50,7 +50,8 @@ import { chromium, expect, type CDPSession, type Page } from "@playwright/test";
 import { corpusRevisionProblem, DEMO_SINCE } from "@terno/backend";
 import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, REAL_BRANDS, type MockDataset } from "@terno/mock-data";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
-import { encode, site } from "./lib";
+import { DESIGN_PALETTE } from "@terno/core";
+import { encode, PICTURE_DESIGN, site } from "./lib";
 
 const raw = join(site, ".shots-raw-ai", `run-${Date.now()}`);
 const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? 9333);
@@ -196,7 +197,7 @@ try {
   };
 
   // plan 329: sender icons on, explicitly, so the real brands show their own whatever the copy had
-  await appearance({ design: "lumen", senderIcons: true, motionMs: 0, previewLines: 0, lightTheme: "github-light", darkTheme: "github-dark" });
+  await appearance({ design: PICTURE_DESIGN, senderIcons: true, motionMs: 0, previewLines: 0, lightTheme: DESIGN_PALETTE, darkTheme: DESIGN_PALETTE });
   // plan 328: the written demo's faces, through Photos from Contacts. A demo window's only source is the demo's faces
   // (never the Mac's address book: backend-entry), so enabling asks macOS nothing; the generated mailbox has none
   const photos = mailbox.name === "the written demo mailbox" && (await contactPhotos(page));
