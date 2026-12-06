@@ -164,3 +164,28 @@ Codex reviewed `c5d7b6a5f..fe75f7a51` and raised eight points; all are fixed, ea
 6. **The Copy check** uses the outcome's green for the scheme (dark green in light).
 7. **The sticky bar is near-opaque** (94 %), so the blue Download link keeps AA with a blue button scrolling under it.
 8. **`shots:ai`'s kept captures** are thrown away when the pictures' look changes (the design and palettes join the window in its cache identity), so a kept Lumen picture can't go out beside Atelier ones.
+
+## The owner's third round (2026-12-06)
+
+> 1. Remove the organization-size limit everywhere (the owner approved this). […] Update LICENSE (keep it the Business Source License; change only the Additional Use Grant, or whatever carries the limit, so that no organization size needs a Pro seat), LICENSING.md and the Terms page (en and es). Then grep the whole repo for any other place that states the limit […]. Don't change the Change Date, the Change License or anything else in the licence.
+> 2. App pictures in Atelier's own colours. […] Retake them with the Atelier design AND Atelier's own palette: the one the app pairs with Atelier by default […]. In "A look that fits you", each design's picture should likewise use its own default palette. Still don't run the AI demo with keys.
+> 3. Every page other than the home page is light only. […] Leave the home page's behaviour as it is now.
+
+### No organization-size limit
+
+- `LICENSE`: only the Additional Use Grant changes. It was three cases ((a) personal non-business use, (b) a Small Organization, (c) a Pro subscriber or Seat) with the definitions of Organization, Small Organization (fewer than 100 people and less than US$5 million) and Seat, and a 30-day evaluation. It is now: "You may make production use of the Licensed Work, for personal or business purposes, including use by or on behalf of an organization of any size." The ban on selling Terno (the "Sell" paragraph), the Change Date and the Change License are as they were. The wording is the owner's own of bcd85cc0 (2026-10-31), when the limit was first lifted.
+- `LICENSING.md`: free for personal and work use, by anyone, at an organization of any size; Pro is a subscription for Terno AI that nobody needs to use Terno; the contact line is for permission to sell only.
+- The Terms (en and es, dated December 6, 2026): "Using the app" says anyone may use it free, for personal or business purposes, at an organization of any size, and that the licence doesn't allow selling it; "Business use" says Pro isn't needed for work and adds Terno AI.
+- Searched the repo (README, CONTRIBUTING, docs, the site's copy, the app's i18n in en and es, Settings and About, the cloud server): nothing else stated the limit. The plans keep their history.
+- `render.test.ts` holds the grant, LICENSING.md and both Terms to "any size" with no trace of the limit, and the Change Date and Change License to their words.
+
+### Each picture in its design's own palette
+
+- `pictureLook` names each picture's design and palettes outright from the design's definition (`@terno/ui` designs' `palette`: Atelier's is `atelier-light` and `atelier-dark`; Lumen's `lumen-light`/`lumen-dark`, and so on), and `shots.ts` checks, before every capture, that the app painted that design and palette (`<html data-design data-theme>`), failing the run otherwise.
+- Every picture retaken: all 42 captures painted their own. The Atelier pictures came out the same bytes as the previous run, which had used the "design's own colors" setting: they were already in Atelier's palette. In dark, Atelier's own palette is Graphite's dark (the owner's choice in ed1426d0e).
+- Still not Atelier: the AI demo's three (“What matters”, Follow-ups, People), in Lumen with the GitHub palettes, until a `shots:demo` run on a demo with the owner's keys (it takes the same names now).
+
+### Every other page always light
+
+- `schemeOf(route)` (`site.ts`): every other page `light`, a home page the system's, Midnight `dark`; it reaches `<html data-scheme>` through the template, the prerender and the dev server. Letter's dark rules skip `data-scheme="light"`; the head says `color-scheme: light` and a white bar; the waitlist's outcomes take their light colors. The pages' dark tokens, unreachable now, are gone.
+- Tests: `render.test.ts` holds every other page to `light`, its head to `color-scheme: light`; `site.spec.ts` checks every other page (both languages, the Linux commands, the waitlist outcome, the Copy check) light under a dark system, axe-clean and fitting, and that the home page still follows the system.
