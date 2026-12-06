@@ -120,3 +120,19 @@ Twelve points (the first run stopped before its answer but had found the first b
 ## Rotating the signing key (when it's needed)
 
 Make the new pair beside the old in production's state; add the new public key to `production-public-key.json` (both trusted) and release; once most installs have it, switch the Worker to sign with the new key; drop the old public key after its last tokens' grace has passed (period end plus 14 days). After a compromise: the same, at once, with the old key dropped in that release.
+
+## What the Codex code review changed
+
+Twelve findings; nine taken, three not. Each taken one has a test that fails without it where a test can hold it (checked by putting the old code back: the paid order, the network's count, the demo).
+
+1. **The deploy's target can't be moved from outside:** every `CLOUDFLARE_*`, `CF_*` and `WRANGLER_*` variable is dropped (an API address override would have taken the upload, secrets included, elsewhere), a `.env` beside `wrangler.jsonc` stops the deploy (wrangler reads it for its own settings, a Worker name override among them), and the Worker wrangler says it uploaded must be the environment's.
+2. **The published identity:** a state whose key the app doesn't trust (a stale copy, another machine's) is refused unless `--new-identity` says it's a rotation; a key id never changes key; the public key file keeps the keys already trusted beside the new one; new key ids carry the time, so two never share one.
+4. **Paid means paid:** a completed checkout counts only with its order `paid`, as Creem's real completed checkouts have (checked on staging's paid one); its time is the order's.
+5. **No server for a demo, a dev build's included;** `pnpm dev --withserver` sets staging's address and key as a pair (never an inherited address with staging's key), and `--withserver=production` is the explicit live one, said as real money (for the controlled purchase below).
+8. **A network's sign-in codes:** counted only once a code is issued (a retry the address's own limit refuses never uses the network's quota up), still counted when the provider then fails; an install that has signed in as the address before isn't held by its network; IPv6 counts by its /64.
+9. **Sign-in mail's binding** is checked with the sender before anything remote: `EMAIL`, allowed to send as exactly `MAIL_FROM`.
+10. **What a deploy keeps:** a new Creem key, webhook secret or mail list is written to the state only after a deploy and smoke that worked (a new signing identity at once, before it's used); the webhook secret is proven by a signed delivery (a `terno.deploy_check` event, answered 200 and acted on by nothing) and an unsigned one refused.
+11. **Private files:** a state or key file that isn't JSON is named, never quoted (a parse error prints part of it); a Ctrl-C during the upload still removes the secrets file.
+12. **Tests and the smoke:** the test-mode subscription behind a live checkout is varied on its own; the smoke refuses production's address without `--live`, and `--live` anywhere else.
+
+Not taken: **3**, one cloud record per profile across servers (only a developer mixing staging and production in one profile meets it; dev and release profiles are the developer's own). **6**, the local admin's cookie on `localhost` (loopback, this user, one run). **7**, staging's separate AI keys (the owner chose the same keys; the ceilings below cover both).
