@@ -4,11 +4,93 @@ import type { Lang } from "../site";
 export const en = {
   lang: "en" as Lang,
   meta: {
-    title: "Terno: instant, private email for Mac and Linux",
+    title: "Terno: the calm email app for Mac and Linux",
     description:
-      "Terno is a fast, keyboard-first email client for Mac and Linux. Every account in one inbox. Instant search. Fully local, no account needed. Terno Pro adds AI that drafts your replies and powers “What matters”: one view of only what needs you.",
+      "Terno is the calm email app for Mac and Linux. “What matters” shows the few emails that need you and keeps the rest out of your way. Your mail stays on your computer. Free, every feature, no card; Terno Pro adds AI with no keys to set up.",
   },
   skip: "Skip to content",
+  /**
+   * The calm home page (plan 341), Letter's and Lumen's: one word, calm, and one outcome, open your mail, see what
+   * needs you, close it. Few words, no hype, no rival named. The order and pictures are parts/calm.ts's. Midnight (a
+   * preview) still renders the keys after this one: hero, whatMatters, features, pro, keys, stats and closing.
+   */
+  calm: {
+    hero: {
+      title: "See what needs you. Then close it.",
+      subtitle: "Terno is the calm email app. “What matters” lists what needs you, one plain line each, and keeps the rest out of your way.",
+      note: "Free · Every feature · No card",
+    },
+    /** the pain first, then “What matters” answering it, with its picture; promises sit under it (the picture is full of them) */
+    problem: {
+      title: "Someone is waiting on you. Somewhere in there.",
+      body: "A busy inbox hides the emails that matter: the client waiting on your answer, the bill due Friday, the call you said you’d make.",
+      answer: "“What matters” finds them. It reads your mail as it arrives and lists only what needs you, with when. Press D when it’s done. Your Inbox keeps everything else.",
+      /** said once, plainly, at the first AI claim: what runs on AI and how you get it (Free can bring its own) */
+      ai: "“What matters”, promises, follow-ups and People run on AI: Terno Pro, or free with your own key or a model on your computer.",
+      aiLink: "What AI sends",
+    },
+    reasons: {
+      promises: {
+        title: "What you promised, kept in view.",
+        body: "Terno reads your sent mail for what you said you’d do, like “I’ll send it Tuesday”, and puts it on the list for its day.",
+      },
+      followups: {
+        title: "No answer? It comes back.",
+        body: "Ask someone a question and hear nothing for a few days: Terno brings it back, even if you archived it, with a follow-up one click away.",
+      },
+      people: {
+        title: "Who’s waiting, longest first.",
+        body: "People lists everyone with something open between you, longest waiting first, with how long. Choose someone to see what they asked of you and what you promised them.",
+      },
+      archive: {
+        title: "Archive one. Every one like it goes.",
+        body: "Archive a promotion, and Terno offers to archive the rest from the same sender, and the ones still to come. It’s a plain rule, not AI, and one undo takes it all back.",
+      },
+      search: {
+        title: "Found as you type.",
+        body: "Every message in every account, archive included. The results change with each letter you type.",
+      },
+      design: {
+        title: "A look that fits you.",
+        body: "Six designs and twenty-four color themes for light and dark, all checked for contrast. Change it whenever you like.",
+      },
+    },
+    /** the reasons in two groups: what runs on AI (keeps track) and what doesn't (stays out of your way) */
+    track: { title: "It keeps track, so you don’t have to." },
+    quiet: { title: "And it stays out of your way." },
+    trust: {
+      title: "Calm you can check.",
+      local: {
+        title: "Your mail stays on your computer.",
+        body: "Terno keeps your mail on your computer and syncs it straight with your mail servers, never through ours. The app needs no account. With AI on, each feature sends only what it needs, and Pro’s relay keeps none of it.",
+        link: "Read the privacy policy",
+      },
+      code: {
+        title: "Read the code.",
+        body: "Terno’s source is on GitHub, under the Business Source License, so you can see what it keeps and what it sends.",
+        link: "Terno on GitHub",
+      },
+      numbers: {
+        title: "Measured, not promised.",
+        body: "Both are typical times from Terno’s own tests, on a Mac with Apple silicon.",
+        link: "How they’re measured",
+        /** docs/PERFORMANCE.md's figures with what each times (render.test.ts finds each beside its row there) */
+        stats: [
+          { value: "0.7 ms", label: "a search while you type, in Terno’s engine, across 50,000 messages" },
+          { value: "0.5 s", label: "from a warm start to your first mail" },
+        ],
+      },
+    },
+    agents: {
+      title: "Bring your AI agents.",
+      body: "Settings → Agents sets up Claude Code, Codex or Claude Desktop in one click. Terno gives agents read-only access unless you allow more.",
+      link: "What agents can reach",
+    },
+    closing: {
+      title: "Your mail, made to measure.",
+      body: "Free on Mac and Linux. No account, no card.",
+    },
+  },
   nav: { features: "Features", pro: "Pro", pricing: "Pricing", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
   hero: {
     title: "The last email client you’ll try.",
@@ -124,7 +206,7 @@ export const en = {
     },
     open: {
       title: "Don’t take our word for it.",
-      body: "Every line of Terno is public. See exactly what’s stored and what crosses the network. Three years after each release, it’s fully open source.",
+      body: "Every line of Terno is public, under a source-available license. See exactly what’s stored and what crosses the network.",
       points: [],
       cta: "Read the source on GitHub",
     },
@@ -178,7 +260,7 @@ export const en = {
    * Each list's order and icons are in parts/pricing.ts.
    */
   pricing: {
-    title: "Free. Pro when you want AI.",
+    title: "Free. Every feature. No card.",
     body: "The email app is free, with no account and no sign-up. Pro adds Terno AI, with no keys to set up.",
     free: {
       name: "Free",

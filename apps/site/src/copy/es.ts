@@ -3,11 +3,84 @@ import type { SiteCopy } from "./en";
 export const es: SiteCopy = {
   lang: "es",
   meta: {
-    title: "Terno: correo instantáneo y privado para Mac y Linux",
+    title: "Terno: la app de correo tranquila para Mac y Linux",
     description:
-      "Terno es un cliente de correo rápido para Mac y Linux, pensado para el teclado. Todas tus cuentas en una bandeja. Búsqueda instantánea. Totalmente local, sin cuenta. Terno Pro añade IA que redacta tus respuestas y hace funcionar «Lo importante»: una vista con solo lo que te necesita.",
+      "Terno es la app de correo tranquila para Mac y Linux. «Lo importante» te muestra los pocos correos que te necesitan y aparta el resto. Tu correo se queda en tu ordenador. Gratis, con todas las funciones y sin tarjeta; Terno Pro añade IA sin claves que configurar.",
   },
   skip: "Ir al contenido",
+  calm: {
+    hero: {
+      title: "Mira lo que te necesita. Y ciérralo.",
+      subtitle: "Terno es la app de correo tranquila. «Lo importante» te muestra lo que te necesita, una línea clara para cada cosa, y aparta el resto de tu camino.",
+      note: "Gratis · Todas las funciones · Sin tarjeta",
+    },
+    problem: {
+      title: "Alguien espera tu respuesta. En algún lugar ahí dentro.",
+      body: "Una bandeja llena esconde los correos que importan: el cliente que espera tu respuesta, la factura que vence el viernes, la llamada que dijiste que harías.",
+      answer: "«Lo importante» los encuentra. Lee tu correo a medida que llega y te muestra solo lo que te necesita, con su fecha. Pulsa D cuando esté hecho. Entrada sigue guardándolo todo.",
+      ai: "«Lo importante», las promesas, los seguimientos y Personas funcionan con IA: Terno Pro, o gratis con tu propia clave o un modelo en tu ordenador.",
+      aiLink: "Qué envía la IA",
+    },
+    reasons: {
+      promises: {
+        title: "Lo que prometiste, a la vista.",
+        body: "Terno lee tu correo enviado en busca de lo que dijiste que harías, como «te lo mando el martes», y lo pone en la lista para ese día.",
+      },
+      followups: {
+        title: "¿Sin respuesta? Vuelve a ti.",
+        body: "Haz una pregunta y no oigas nada en unos días: Terno te la devuelve, aunque la hayas archivado, con un seguimiento a un clic.",
+      },
+      people: {
+        title: "Quién espera, primero quien más lleva.",
+        body: "Personas muestra a todos con algo pendiente contigo, primero quien más lleva esperando, con cuánto lleva. Elige a alguien para ver qué te pidió y qué le prometiste.",
+      },
+      archive: {
+        title: "Archiva uno. Todos los parecidos se van.",
+        body: "Archiva una promoción y Terno te ofrece archivar el resto del mismo remitente, y los que aún están por llegar. Es una regla, no IA, y un solo deshacer lo devuelve todo.",
+      },
+      search: {
+        title: "Lo encuentras mientras escribes.",
+        body: "Cada mensaje de cada cuenta, el archivo incluido. Los resultados cambian con cada letra que escribes.",
+      },
+      design: {
+        title: "Un aspecto a tu medida.",
+        body: "Seis diseños y veinticuatro temas de color para claro y oscuro, todos revisados para que se lean bien. Cámbialo cuando quieras.",
+      },
+    },
+    track: { title: "Lleva la cuenta, para que tú no tengas que hacerlo." },
+    quiet: { title: "Y no se interpone en tu camino." },
+    trust: {
+      title: "Una calma que puedes comprobar.",
+      local: {
+        title: "Tu correo se queda en tu ordenador.",
+        body: "Terno guarda tu correo en tu ordenador y lo sincroniza directamente con tus servidores de correo, nunca a través de los nuestros. La app no necesita cuenta. Con la IA activada, cada función envía solo lo que necesita, y el relé de Pro no guarda nada.",
+        link: "Leer la política de privacidad",
+      },
+      code: {
+        title: "Lee el código.",
+        body: "El código de Terno está en GitHub, con la Business Source License, para que veas qué guarda y qué envía.",
+        link: "Terno en GitHub",
+      },
+      numbers: {
+        title: "Medido, no prometido.",
+        body: "Los dos son tiempos típicos de las propias pruebas de Terno, en un Mac con Apple silicon.",
+        link: "Cómo se miden",
+        stats: [
+          { value: "0,7 ms", label: "una búsqueda mientras escribes, en el motor de Terno, entre 50.000 mensajes" },
+          { value: "0,5 s", label: "desde un arranque en caliente hasta tu primer correo" },
+        ],
+      },
+    },
+    agents: {
+      title: "Trae tus agentes de IA.",
+      body: "Ajustes → Agentes configura Claude Code, Codex o Claude Desktop con un clic. Terno da a los agentes acceso de solo lectura, salvo que les permitas más.",
+      link: "Qué pueden alcanzar los agentes",
+    },
+    closing: {
+      title: "Tu correo, hecho a medida.",
+      body: "Gratis en Mac y Linux. Sin cuenta, sin tarjeta.",
+    },
+  },
   nav: { features: "Funciones", pro: "Pro", pricing: "Precios", privacy: "Privacidad", source: "Código", download: "Descargar", language: "English", languageHref: "/", languageMenu: "Idioma", sourceOnGithub: "Código fuente en GitHub", home: "Inicio de Terno" },
   hero: {
     title: "El último cliente de correo que probarás.",
@@ -115,7 +188,7 @@ export const es: SiteCopy = {
     },
     open: {
       title: "No te fíes de nuestra palabra.",
-      body: "Cada línea de Terno es pública. Mira exactamente qué se guarda y qué viaja por la red. Tres años después de cada versión, es totalmente de código abierto.",
+      body: "Cada línea de Terno es pública, con una licencia de código disponible. Mira exactamente qué se guarda y qué viaja por la red.",
       points: [],
       cta: "Leer el código en GitHub",
     },
@@ -158,7 +231,7 @@ export const es: SiteCopy = {
     ownKey: "Pro es IA sin claves que configurar. También puedes usar estas funciones sin Pro, con tu propia clave de Claude u OpenAI o con un modelo en tu ordenador. Tu proveedor puede cobrarte por el uso.",
   },
   pricing: {
-    title: "Gratis. Pro cuando quieras IA.",
+    title: "Gratis. Todas las funciones. Sin tarjeta.",
     body: "La app de correo es gratis, sin cuenta y sin registro. Pro añade Terno AI, sin claves que configurar.",
     free: {
       name: "Gratis",

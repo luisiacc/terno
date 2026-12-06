@@ -224,13 +224,14 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 .site-peek-ai-digest { width: calc(623 / 760 * 100%); }
 .site-peek-ai-followups { width: calc(556 / 760 * 100%); }
 
-/* “What matters” (plan 224): the window whole, or on a phone the feed's column (x 376–1048, y 0–760 of the 1200×860
-   shot) at 560 px or wider, showing its start as the other wide pictures do (the sentences; the when column runs off) */
+/* “What matters” (plan 224): the window whole, or on a phone the feed's column (x 300–972, y 0–760 of the 1200×860
+   shot, the app at 125 %: its lines start at x 320) at 560 px or wider, showing its start as the other wide pictures do
+   (the sentences; the when column runs off) */
 .site-wm-shot img { display: block; width: 100%; height: auto; }
 @media (max-width: 639px) {
   .site-wm-window { container-type: inline-size; }
   .site-wm-shot { --w: max(100cqw, 560px); position: relative; overflow: hidden; height: calc(var(--w) * 760 / 672); }
-  .site-wm-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1200 / 672); left: calc(var(--w) * -376 / 672); top: 0; }
+  .site-wm-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1200 / 672); left: calc(var(--w) * -300 / 672); top: 0; }
   .site-wm-window .site-window-bar { display: none; }
 }
 

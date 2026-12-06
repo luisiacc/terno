@@ -1,13 +1,14 @@
 /** Plan 97: terno.app as deployed (the built pages behind the Worker). */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { DESIGNS } from "../src/site";
+import { COPY } from "../src/copy";
+import { DESIGNS, SITE_DESIGN } from "../src/site";
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 for (const design of DESIGNS)
   for (const colorScheme of ["light", "dark"] as const)
-    for (const width of [1440, 390])
+    for (const width of [1440, 390, 320])
       test(`${design} (${colorScheme}, ${width}px) is axe-clean and reaches the download by keyboard`, async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height: 900 });
@@ -94,7 +95,7 @@ test("routing: real 404s, trailing slashes, the download stand-in, robots and si
 test("a picture switches between light and dark and opens full size (click, double-click, Esc)", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/designs/lumen/");
-  const shot = page.locator("[data-shot]").nth(2);
+  const shot = page.locator("[data-shot]:has(img[src^='/shots/ai-people-'])");
   // the wrapper has no box (display: contents): scroll its picture
   await shot.locator("img[data-mode=light]").scrollIntoViewIfNeeded();
   await expect(shot.locator("img[data-mode=light]")).toBeVisible();
@@ -133,7 +134,7 @@ test("only the shown mode of a picture downloads; the other waits for the switch
   page.on("request", (r) => r.url().includes("/shots/") && fetched.push(new URL(r.url()).pathname));
   await page.goto("/designs/lumen/");
   await page.waitForLoadState("networkidle");
-  expect(fetched.some((f) => f.startsWith("/shots/inbox-light"))).toBe(true);
+  expect(fetched.some((f) => f.startsWith("/shots/ai-what-matters-light"))).toBe(true);
   expect(fetched.filter((f) => f.includes("-dark"))).toEqual([]);
 });
 
@@ -158,9 +159,22 @@ test("on a phone the hero picture's tools stay on screen, and Midnight's stay re
   await expect.poll(() => inactive.evaluate((b) => getComputedStyle(b).color)).toBe("rgb(255, 255, 255)");
 });
 
-test("every page of the site is dark even when the system is light", async ({ page }) => {
+test("the calm page follows the system's light or dark (plan 341)", async ({ page }) => {
+  for (const design of ["letter", "lumen"] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`/designs/${design}/`);
+      const bg = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+      const sum = bg.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
+      if (scheme === "light") expect(sum, `${design} ${bg}`).toBeGreaterThan(700);
+      else expect(sum, `${design} ${bg}`).toBeLessThan(100);
+      await expect(page.locator("[data-shot]").first().locator(`img[data-mode=${scheme}]`)).toBeAttached();
+    }
+});
+
+test("every plain page of the site is dark even when the system is light", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  for (const path of ["/", "/es/", "/privacy/", "/es/privacy/", "/terms/", "/download/", "/waitlist/", "/no-such-page/"]) {
+  for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/download/", "/waitlist/", "/no-such-page/"]) {
     await page.goto(path);
     const [html, text, scheme] = await page.evaluate(() => {
       const main = document.querySelector("main")!;
@@ -186,9 +200,9 @@ for (const [path, anchor] of [["/privacy/", "google"], ["/es/privacy/", "google"
       await expect(page.locator(`section#${anchor} h2`)).toBeInViewport();
     });
 
-test("the Pro link lands on Terno Pro in every design, clear of a sticky header (plan 97)", async ({ page }) => {
+test("Midnight's Pro link lands on Terno Pro, clear of a sticky header (plan 97)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const design of DESIGNS)
+  for (const design of ["midnight"])
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/designs/${design}/`);
@@ -207,15 +221,16 @@ test("the Pro link lands on Terno Pro in every design, clear of a sticky header 
     }
 });
 
-test("the hero's “What matters” link lands on its section in Pro, in every design, clear of a sticky header", async ({ page }) => {
+test("Midnight's “What matters” link lands on its section in Pro, clear of a sticky header", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const design of DESIGNS)
+  for (const design of ["midnight"])
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/designs/${design}/`);
       await page.getByRole("link", { name: "New “What matters”: only the email that needs you" }).click();
       await expect(page).toHaveURL(/#what-matters$/);
-      const title = page.locator("#what-matters h3").first();
+      // its title is Pro's h2 since the owner dropped Pro's own header (2026-12-01)
+      const title = page.locator("#what-matters h2").first();
       await expect(title).toBeInViewport();
       const [top, bar] = await page.evaluate(() => [
         document.querySelector("#what-matters")!.getBoundingClientRect().top,
@@ -225,8 +240,29 @@ test("the hero's “What matters” link lands on its section in Pro, in every d
     }
 });
 
+test("the calm page's header links land clear of it: Pricing, and Download on the hero's buttons (plan 341)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const design of ["letter", "lumen"])
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/designs/${design}/`);
+      for (const [href, target] of [["#pricing", "#pricing h2"], ["#download", "#download a"]] as const) {
+        const link = page.locator(`header a[href="${href}"]`);
+        // Lumen keeps the phone's bar to the language and Download
+        if (!(await link.isVisible())) continue;
+        await link.click();
+        await expect(page.locator(target).first(), `${design} ${width} ${href}`).toBeInViewport();
+        const [top, bar] = await page.evaluate((t) => [
+          document.querySelector(t)!.getBoundingClientRect().top,
+          getComputedStyle(document.querySelector("header")!).position === "sticky" ? document.querySelector("header")!.getBoundingClientRect().bottom : 0,
+        ], target);
+        expect(top, `${design} ${width} ${href}`).toBeGreaterThanOrEqual(bar);
+      }
+    }
+});
+
 test("Midnight's header: GitHub and the language menu are named icons; the menu closes on Esc and a click outside, and switches language", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/designs/midnight/");
   await expect(page.getByRole("link", { name: "Source code on GitHub" })).toHaveAttribute("href", /github\.com/);
   const menu = page.locator("header details[data-menu]");
   const button = menu.locator("summary");
@@ -240,17 +276,16 @@ test("Midnight's header: GitHub and the language menu are named icons; the menu 
   await page.locator("h1").click();
   await expect(menu).not.toHaveAttribute("open");
   await button.click();
+  // the preview is English only; its Español goes to /es/, which renders the live design
   await menu.getByRole("link", { name: "Español" }).click();
   await expect(page).toHaveURL(/\/es\/$/);
-  await page.locator("header summary").click();
-  await expect(page.locator('header a[aria-current="page"]')).toHaveText("Español");
-  await expect(page.getByRole("link", { name: "Código fuente en GitHub" })).toBeVisible();
 });
 
 test("a picture's tools stay out of its way until it's pointed at or tabbed into (plan 194)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const shot = page.locator("[data-shot]").first();
+  await shot.locator("img").filter({ visible: true }).first().scrollIntoViewIfNeeded();
   const tools = shot.locator(".site-shot-tools");
   const opacity = () => tools.evaluate((t) => getComputedStyle(t).opacity);
   await page.mouse.move(0, 0);
@@ -268,7 +303,7 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
   for (const [path, scheme] of [["/designs/lumen/", "light"], ["/designs/midnight/", "dark"]] as const) {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(path);
-    for (const shot of [page.locator("#what-matters [data-shot]"), ...["ai-followups", "ai-people"].map((name) => page.locator(`#pro [data-shot]:has(img[src^='/shots/${name}-'])`))]) {
+    for (const shot of ["ai-what-matters", "ai-followups", "ai-people"].map((name) => page.locator(`[data-shot]:has(img[src^='/shots/${name}-'])`))) {
       const other = scheme === "light" ? "dark" : "light";
       await shot.locator(`img[data-mode=${scheme}]`).scrollIntoViewIfNeeded();
       await expect(shot.locator(`img[data-mode=${scheme}]`), path).toBeVisible();
@@ -294,21 +329,21 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
   }
 });
 
-test("People's picture is as wide as the drafted reply's in every design (plan 288)", async ({ page }) => {
+test("People's picture is wide in every design (plan 288)", async ({ page }) => {
+  // the drafted reply it once matched is its portrait reading pane since 2026-11-30 (Midnight only)
   for (const design of DESIGNS) {
     await page.goto(`/designs/${design}/`);
-    const [reply, people] = await Promise.all(["ai-reply", "ai-people"].map((name) => page.locator(`.site-pro-${name}`).evaluate((b) => b.getBoundingClientRect().width)));
+    const people = await page.locator(".site-pro-ai-people").evaluate((b) => b.getBoundingClientRect().width);
     expect(people, design).toBeGreaterThan(900);
-    expect(people, design).toBeCloseTo(reply!, 0);
   }
 });
 
 for (const design of DESIGNS)
-  test(`${design}: on a phone, People's picture is the person's page, as large as the drafted reply's (plan 288)`, async ({ page }) => {
+  test(`${design}: on a phone, People's picture is the person's page (plan 288)`, async ({ page }) => {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/designs/${design}/`);
-      for (const name of ["ai-reply", "ai-people"]) {
+      for (const name of ["ai-people"]) {
         const box = page.locator(`.site-pro-${name}`);
         await box.scrollIntoViewIfNeeded();
         const fit = await box.evaluate((b) => {
@@ -331,7 +366,7 @@ for (const colorScheme of ["light", "dark"] as const)
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/es/");
-      await expect(page.locator("#pro #what-matters h3")).toHaveText("Cientos de correos. Solo unos pocos te necesitan.");
+      await expect(page.locator("h1")).toHaveText(SITE_DESIGN === "midnight" ? COPY.es.hero.title : COPY.es.calm.hero.title);
       const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
       expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

@@ -3,11 +3,22 @@ import { describe, expect, it } from "vitest";
 import { COPY } from "./copy";
 import { render, routes } from "./entry-server";
 import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
-import { DESIGNS } from "./site";
+import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
+import { CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL } from "./parts/calm";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import shots from "./shots.json";
 import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
+
+/** a home page in a language, in a design by name (the previews are English only; / and /es/ render SITE_DESIGN) */
+const homeIn = (lang: "en" | "es", design: (typeof DESIGNS)[number]): Route => ({ ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design });
+const LANGS = ["en", "es"] as const;
+/** Midnight, now a preview, keeps the page plan 341 replaced in Letter and Lumen: its tests render it by name */
+const MIDNIGHT_HOMES = LANGS.map((lang) => homeIn(lang, "midnight"));
+/** the designs that render the calm page (plan 341) */
+const CALM_DESIGNS = ["letter", "lumen"] as const;
 
 describe("prerendered pages", () => {
   for (const route of routes()) {
@@ -73,8 +84,12 @@ describe("prerendered pages", () => {
 
   it("the Spanish home page is in Spanish", () => {
     const es = routes().find((r) => r.path === "/es/")!;
-    expect(render(es).body).toContain("El último cliente de correo que probarás.");
-    expect(render(es).body).not.toContain("The last email client you’ll try.");
+    expect(render(es).body).toContain(COPY.es.skip);
+    expect(render(es).body).not.toContain(COPY.en.skip);
+    for (const design of DESIGNS) {
+      const body = render(homeIn("es", design)).body;
+      for (const title of [COPY.en.calm.hero.title, COPY.en.hero.title, COPY.en.pricing.title]) expect(body, design).not.toContain(title);
+    }
   });
 });
 
@@ -122,10 +137,9 @@ describe("screenshots", () => {
         const route = { ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design };
         const page = new JSDOM(render(route).body).window.document;
         const where = `${lang} ${design}`;
-        // Midnight gives them in its Pricing section (the owner, 2026-11-30: Pro leads the page, its price is Pricing's)
-        const prices = design === "midnight" ? page.getElementById("pricing")!.textContent! : page.body.textContent!;
-        if (design === "midnight") for (const amount of ["US$15", "US$144"]) expect(prices, where).toContain(amount);
-        else expect(prices, where).toContain(lang === "es" ? "US$15 al mes, o US$144 al año" : "US$15 a month, or US$144 a year");
+        // every design gives them in its Pricing section (Midnight since 2026-11-30, Letter and Lumen since plan 341)
+        const prices = page.getElementById("pricing")!.textContent!;
+        for (const amount of ["US$15", "US$144"]) expect(prices, where).toContain(amount);
         const guarantee = page.querySelector("[data-testid=pro-guarantee]");
         expect(guarantee?.textContent, where).toContain(lang === "es" ? "Garantía de devolución de 14 días" : "14-day money-back guarantee");
         expect(guarantee?.querySelector("a")?.getAttribute("href"), where).toBe(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
@@ -140,9 +154,10 @@ describe("screenshots", () => {
   });
 
   it("the owner (2026-11-30): the home page's pricing shows Free and Pro side by side, linked from the header, at the app's own prices, each leading to the download, in either language", () => {
-    for (const lang of ["en", "es"] as const) {
+    for (const lang of LANGS)
+      for (const design of DESIGNS) {
       const copy = COPY[lang];
-      const page = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!).body).window.document;
+      const page = new JSDOM(render(homeIn(lang, design)).body).window.document;
       expect(page.querySelector('header a[href="#pricing"]')?.textContent, lang).toBe(copy.nav.pricing);
       const pricing = page.getElementById("pricing")!;
       const free = pricing.querySelector("[data-testid=plan-free]")!;
@@ -166,7 +181,7 @@ describe("screenshots", () => {
       for (const plan of [free, pro]) expect(plan.querySelector('a[href="#download"]'), lang).not.toBeNull();
       expect(pro.textContent, lang).toContain(lang === "es" ? "Ajustes → Mi cuenta" : "Settings → My Account");
       expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), lang).toContain(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
-    }
+      }
     // Codex review: the counts the site gives are the app's (it said twenty-two palettes when there were 24)
     const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["Twenty-four", "Veinticuatro"] };
     for (const [lang, i] of [["en", 0], ["es", 1]] as const) {
@@ -205,9 +220,9 @@ describe("screenshots", () => {
 
   it("a design that shows one part of the app shows a section picture of it, never a window moved behind a frame", () => {
     const parts: Record<string, string[]> = {
-      "/designs/lumen/": ["unified", "triage", "archive", "code", "palette", "snippets"],
+      "/designs/lumen/": ["archive", "search"],
       "/designs/midnight/": ["unified", "search", "filed", "palette", "snippets", "code", "shortcuts"],
-      "/designs/letter/": ["search", "code", "palette"],
+      "/designs/letter/": ["archive", "search"],
     };
     for (const [path, names] of Object.entries(parts)) {
       const page = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
@@ -241,8 +256,8 @@ describe("screenshots", () => {
   });
 });
 
-describe("Terno Pro (plan 97)", () => {
-  const homes = routes().filter((r) => r.page === "home");
+describe("Terno Pro (plan 97), in Midnight", () => {
+  const homes = MIDNIGHT_HOMES;
   const doc = (path: string) => new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
 
   it("every home design has the section, its nav link, the six pictures with alt text, and no way to buy", () => {
@@ -288,21 +303,21 @@ describe("Terno Pro (plan 97)", () => {
   });
 
   it("is in Spanish on /es/, and the honesty fixes are in both languages", () => {
-    const es = doc("/es/");
+    const es = new JSDOM(render(homeIn("es", "midnight")).body).window.document;
     expect(es.querySelector("#pro h2")?.textContent).toBe(COPY.es.whatMatters.title);
     expect(es.querySelector("#pro")!.textContent).not.toContain(COPY.en.whatMatters.body);
     expect(COPY.en.stats[1]!.label).toBe("Terno servers storing your mail");
     expect(COPY.en.features.local.body).toContain("syncs between your computer and your mail servers");
     expect(COPY.es.stats[1]!.label).toBe("servidores de Terno que guardan tu correo");
-    for (const lang of ["en", "es"] as const) expect(COPY[lang].meta.description).toContain("Terno Pro");
+    for (const lang of LANGS) expect(COPY[lang].meta.description).toContain("Terno Pro");
   });
 });
 
-describe("People in Terno Pro (plan 288)", () => {
-  it("every home design, in each language, shows People between the pairs, with its words and its own picture", () => {
-    for (const lang of ["en", "es"] as const)
-      for (const design of DESIGNS) {
-        const route = { ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design };
+describe("People in Terno Pro (plan 288), in Midnight", () => {
+  it("Midnight, in each language, shows People between the pairs, with its words and its own picture", () => {
+    for (const lang of LANGS)
+      for (const design of ["midnight"] as const) {
+        const route = homeIn(lang, design);
         const pro = new JSDOM(render(route).body).window.document.querySelector("section#pro")!;
         const p = COPY[lang].pro;
         const where = `${lang} ${design}`;
@@ -336,10 +351,10 @@ describe("People in Terno Pro (plan 288)", () => {
   });
 });
 
-describe("“What matters” (plan 224)", () => {
-  const homes = routes().filter((r) => r.page === "home");
+describe("“What matters” (plan 224), in Midnight", () => {
+  const homes = MIDNIGHT_HOMES;
 
-  it("every home design leads Terno Pro with it (it runs on AI): before the drafted reply, with its picture, benefits and Done", () => {
+  it("Midnight leads Terno Pro with it (it runs on AI): before the drafted reply, with its picture, benefits and Done", () => {
     for (const route of homes) {
       const copy = COPY[route.lang];
       const page = new JSDOM(render(route).body).window.document;
@@ -378,7 +393,7 @@ describe("“What matters” (plan 224)", () => {
     }
   });
 
-  it("the hero's subtitle ends with the AI, in every home design, without promising a plan on sale", () => {
+  it("Midnight's hero subtitle ends with the AI, without promising a plan on sale", () => {
     for (const route of homes) {
       const copy = COPY[route.lang];
       const page = new JSDOM(render(route).body).window.document;
@@ -398,10 +413,10 @@ describe("“What matters” (plan 224)", () => {
   });
 });
 
-describe("AI agents over MCP (plan 97)", () => {
-  const homes = routes().filter((r) => r.page === "home");
+describe("AI agents over MCP (plan 97), in Midnight", () => {
+  const homes = MIDNIGHT_HOMES;
 
-  it("every home design shows it in its language: the heading, the real setup command and tool, the example, and a link to the privacy page's section on agents", () => {
+  it("Midnight shows it in its language: the heading, the real tool, the example, and a link to the privacy page's section on agents", () => {
     for (const route of homes) {
       const copy = COPY[route.lang];
       const page = new JSDOM(render(route).body).window.document;
@@ -410,7 +425,6 @@ describe("AI agents over MCP (plan 97)", () => {
       const section = heading!.closest("section, article")!;
       const text = section.textContent!;
       expect(text).toContain(copy.features.agents.body);
-      expect(text).toContain("claude mcp add terno -- /Applications/Terno.app/…/terno-mcp");
       expect(text).toContain("terno · search_emails");
       for (const line of [copy.features.agents.demo.ask, copy.features.agents.demo.answer]) expect(text).toContain(line);
       const privacy = route.lang === "es" ? "/es/privacy/" : "/privacy/";
@@ -426,20 +440,15 @@ describe("AI agents over MCP (plan 97)", () => {
   });
 
   it("is in Spanish on /es/", () => {
-    const es = new JSDOM(render(routes().find((r) => r.path === "/es/")!).body).window.document;
+    const es = new JSDOM(render(homeIn("es", "midnight")).body).window.document;
     expect(es.body.textContent).toContain(COPY.es.features.agents.demo.ask);
     expect(es.body.textContent).not.toContain(COPY.en.features.agents.demo.ask);
   });
 });
 
 describe("the main design", () => {
-  it("/ and /es/ render Midnight, without the hero keycaps", () => {
-    for (const path of ["/", "/es/"]) {
-      const route = routes().find((r) => r.path === path)!;
-      const out = render(route);
-      expect(out.design).toBe("midnight");
-      expect(out.body).not.toContain("mn-cap-big\">⌘</kbd><kbd class=\"mn-cap mn-cap-big\">K");
-    }
+  it("/ and /es/ render SITE_DESIGN", () => {
+    for (const path of ["/", "/es/"]) expect(render(routes().find((r) => r.path === path)!).design, path).toBe(SITE_DESIGN);
   });
 });
 
@@ -541,5 +550,148 @@ describe("the privacy policy", () => {
       const privacy = route.lang === "es" ? "/es/privacy/" : "/privacy/";
       expect(new JSDOM(render(route).body).window.document.querySelector(`a[href="${privacy}"]`), route.path).not.toBeNull();
     }
+  });
+});
+
+describe("the calm page (plan 341), in Letter and Lumen", () => {
+  const page = (lang: (typeof LANGS)[number], design: (typeof CALM_DESIGNS)[number]) => new JSDOM(render(homeIn(lang, design)).body).window.document;
+  const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & 4);
+  const heading = (doc: Document, text: string, tag = "h2, h3") => [...doc.querySelectorAll(tag)].find((h) => h.textContent === text);
+
+  it("runs hero, “What matters”, what keeps track, what stays out of your way, trust, agents, pricing, the closing and the waitlist, in that order", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const c = COPY[lang].calm;
+        const doc = page(lang, design);
+        const where = `${lang} ${design}`;
+        const h1 = doc.querySelector("h1")!;
+        expect(h1.textContent, where).toBe(c.hero.title);
+        const order = [
+          h1,
+          doc.getElementById("what-matters")!,
+          heading(doc, c.track.title, "h2")!,
+          heading(doc, c.quiet.title, "h2")!,
+          heading(doc, c.trust.title, "h2")!,
+          heading(doc, c.agents.title, "h2")!,
+          doc.getElementById("pricing")!,
+          heading(doc, c.closing.title, "h2")!,
+          doc.getElementById("waitlist")!,
+        ];
+        for (const [i, el] of order.entries()) expect(el, `${where} #${i}`).toBeTruthy();
+        for (let i = 1; i < order.length; i++) expect(after(order[i - 1]!, order[i]!), `${where} #${i}`).toBe(true);
+        // the problem titles “What matters”' section, and its words say what it does
+        expect(doc.getElementById("what-matters")!.querySelector("h2")?.textContent, where).toBe(c.problem.title);
+        // the hero: its words, then the two downloads (Mac first) as the one call to action, then the quiet note
+        expect([...doc.querySelectorAll("p")].some((p) => p.textContent === c.hero.subtitle), where).toBe(true);
+        expect(c.hero.subtitle, where).toContain(COPY[lang].whatMatters.name);
+        const downloads = [...doc.getElementById("download")!.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+        expect(downloads, where).toEqual([lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/es/download/linux/" : "/download/linux/"]);
+        expect(after(h1, doc.getElementById("download")!), where).toBe(true);
+        expect(doc.body.textContent, where).toContain(c.hero.note);
+        // the header: Pricing, the other language, Download; no Pro or “What matters” links, no “New” link above the title
+        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual([lang === "es" ? "/es/" : "/", "#pricing", COPY[lang].nav.languageHref, "#download"]);
+        expect(doc.querySelectorAll('a[href="#what-matters"], a[href="#pro"]'), where).toHaveLength(0);
+      }
+  });
+
+  it("each reason: its title, its words right under it, and its own real picture (light and dark) with nothing else between them", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const c = COPY[lang].calm;
+        const doc = page(lang, design);
+        const reasons = [{ id: CALM_WM.under, shot: null as string | null }, ...CALM_TRACK, ...CALM_QUIET];
+        const titles = reasons.map((r) => heading(doc, c.reasons[r.id].title, "h3")!);
+        for (const [i, r] of reasons.entries()) {
+          const where = `${lang} ${design} ${r.id}`;
+          const title = titles[i]!;
+          expect(title, where).toBeTruthy();
+          expect(title.nextElementSibling?.textContent, where).toBe(c.reasons[r.id].body);
+          if (i) expect(after(titles[i - 1]!, title), where).toBe(true);
+          if (!r.shot) continue;
+          const imgs = [...doc.querySelectorAll(`img[src^="/shots/${r.shot}-"]`)];
+          expect(imgs.map((img) => img.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
+          for (const img of imgs) expect(img.getAttribute("alt"), where).toBe(COPY[lang].alt[r.shot as keyof typeof COPY.en.alt]);
+          const [first, last] = after(title, imgs[0]!) ? [title, imgs[0]!] : [imgs[0]!, title];
+          const between = [...doc.querySelectorAll("h2, h3, img[data-mode=light]")].filter((e) => e !== first && e !== last && after(first, e) && after(e, last));
+          expect(between, where).toEqual([]);
+        }
+        // “What matters”: its picture in its section, before the promises (the picture is full of them)
+        const wm = doc.getElementById("what-matters")!;
+        expect([...wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`)].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
+        expect(wm.contains(titles[0]!), `${lang} ${design}`).toBe(true);
+        // the design reason shows every one of the app's designs, named
+        for (const [id, name] of DESIGN_SHOTS) {
+          expect(doc.querySelector(`img[src="/shots/${name}-light.webp"]`), `${lang} ${design} ${name}`).not.toBeNull();
+          expect([...doc.querySelectorAll("figcaption")].some((f) => f.textContent === COPY[lang].designs[id]), `${lang} ${design} ${id}`).toBe(true);
+        }
+      }
+  });
+
+  it("says once, at the first AI claim, what runs on AI and how to have it (Pro, or free with your own key or a local model), linked to what AI sends", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const c = COPY[lang].calm;
+        const doc = page(lang, design);
+        const wm = doc.getElementById("what-matters")!;
+        const note = [...wm.querySelectorAll("p")].find((p) => p.textContent!.startsWith(c.problem.ai))!;
+        expect(note, `${lang} ${design}`).toBeTruthy();
+        expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
+        // before the first reason that runs on AI (the promises under the picture)
+        expect(after(note, heading(doc, c.reasons.promises.title, "h3")!), `${lang} ${design}`).toBe(true);
+      }
+  });
+
+  it("trust you can check: the privacy policy, the code on GitHub, and numbers linked to how they're measured; agents in one line with what they can reach", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const c = COPY[lang].calm;
+        const doc = page(lang, design);
+        const where = `${lang} ${design}`;
+        const hrefs = [...doc.querySelectorAll("main a")].map((a) => a.getAttribute("href"));
+        const privacy = lang === "es" ? "/es/privacy/" : "/privacy/";
+        for (const href of [privacy, "https://github.com/luisiacc/terno", PERFORMANCE_URL, `${privacy}#agents`]) expect(hrefs, `${where} ${href}`).toContain(href);
+        for (const s of c.trust.numbers.stats) for (const words of [s.value, s.label]) expect(doc.body.textContent, `${where} ${words}`).toContain(words);
+        const agents = heading(doc, c.agents.title, "h2")!.closest("section")!;
+        expect(agents.textContent, where).toContain(c.agents.body);
+        expect(agents.querySelectorAll("pre, code, kbd"), where).toHaveLength(0);
+      }
+    for (const lang of LANGS) {
+      const privacy = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/privacy/" : "/privacy/"))!).body).window.document;
+      for (const id of ["ai", "agents"]) expect(privacy.querySelector(`section#${id}`), `${lang} ${id}`).not.toBeNull();
+    }
+  });
+
+  it("quotes only docs/PERFORMANCE.md's figures, each with what it times", () => {
+    const doc = readFileSync(join(import.meta.dirname, "../../../docs/PERFORMANCE.md"), "utf8");
+    // the backend's search while typing, over the 50k+ mailbox, typical on M-series
+    expect(doc).toMatch(/seeds \*\*50k\+ messages across 8 accounts\*\*/);
+    expect(doc).toMatch(/\| Search RPC while typing \(backend, end to end\) \| [^|]+ \| ~0\.7 ms \|/);
+    expect(doc).toMatch(/\| What \| Target \(p95\) \| Typical on M-series \|/);
+    // the packaged app's warm start
+    expect(doc).toContain("about 0.5 s from a warm start to the first mail painted");
+    const [search, start] = COPY.en.calm.trust.numbers.stats;
+    expect([search!.value, start!.value]).toEqual(["0.7 ms", "0.5 s"]);
+    expect(search!.label).toMatch(/while you type.*engine.*50,000 messages/);
+    expect(start!.label).toMatch(/warm start/);
+    expect(COPY.en.calm.trust.numbers.body).toMatch(/typical.*Apple silicon/);
+    const [esSearch, esStart] = COPY.es.calm.trust.numbers.stats;
+    expect([esSearch!.value, esStart!.value]).toEqual(["0,7 ms", "0,5 s"]);
+    expect(esSearch!.label).toMatch(/mientras escribes.*motor.*50\.000 mensajes/);
+    expect(esStart!.label).toMatch(/arranque en caliente/);
+  });
+
+  it("counts the app's designs and palettes as the app has them", () => {
+    const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["twenty-four", "veinticuatro"] };
+    expect(COPY.en.calm.reasons.design.body.startsWith(`${words[DESIGN_IDS.length]![0]} designs and ${words[BUILTIN_THEMES.length]![0]} color themes`)).toBe(true);
+    expect(COPY.es.calm.reasons.design.body.startsWith(`${words[DESIGN_IDS.length]![1]} diseños y ${words[BUILTIN_THEMES.length]![1]} temas de color`)).toBe(true);
+  });
+
+  it("speaks calmly: no exclamation marks in its words, and no home page says “open source”, “Nothing slips”, the old agent command or a rival's name", () => {
+    for (const lang of LANGS) expect(JSON.stringify(COPY[lang].calm), lang).not.toMatch(/[!¡]/);
+    for (const lang of LANGS)
+      for (const design of DESIGNS) {
+        const text = new JSDOM(render(homeIn(lang, design)).body).window.document.body.textContent!;
+        expect(text, `${lang} ${design}`).not.toMatch(/open source|código abierto|Nothing slips|claude mcp add|Bloop|Bytemail|GotEmail|\bTern\b|\bScape\b|Sunflower/i);
+      }
   });
 });

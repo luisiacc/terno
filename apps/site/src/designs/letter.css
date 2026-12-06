@@ -121,10 +121,10 @@ html[data-design="letter"] .letter-detail {
   box-shadow: var(--l-shadow);
 }
 
-/* stats: three figures under a hairline */
+/* the measured numbers, side by side under a hairline */
 html[data-design="letter"] .letter-stats { display: grid; gap: 2rem; border-top: 1px solid var(--l-line); padding-top: 2rem; }
 @media (min-width: 640px) {
-  html[data-design="letter"] .letter-stats { grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
+  html[data-design="letter"] .letter-stats { grid-template-columns: repeat(2, 1fr); gap: 2.5rem; }
 }
 
 /* the shortcuts, as a compact two-column list */
@@ -153,17 +153,14 @@ html[data-design="letter"] .letter-field {
 html[data-design="letter"] .letter-field::placeholder { color: var(--l-muted); }
 html[data-design="letter"] .letter-field:focus-visible { outline-offset: 1px; border-color: transparent; }
 
-/* Terno Pro (plan 97): violet on the name only; the stages are the keycaps' quiet grey */
-html[data-design="letter"] {
-  --l-pro: #6a3fe0;
-  --l-pro-soft: rgb(106 63 224 / 0.08);
+/* the pricing plans (parts/pricing.tsx, plan 341): the plan the keycaps' grey, its panels the page; Pro's button the
+   brand blue, its one accent (the owner, 2026-11-30), white on it at AA in both modes */
+html[data-design="letter"] .letter-plans {
+  --plan-surface: var(--l-key);
+  --plan-panel: var(--l-bg);
+  --plan-line: var(--l-line);
+  --plan-fg: var(--l-ink);
+  --plan-muted: var(--l-muted);
+  --plan-accent: var(--l-link);
 }
-@media (prefers-color-scheme: dark) {
-  html[data-design="letter"] {
-    --l-pro: #b9a3ff;
-    --l-pro-soft: rgb(185 163 255 / 0.12);
-  }
-}
-html[data-design="letter"] .letter-pro-chip { color: var(--l-soft); background: var(--l-pro-soft); }
-html[data-design="letter"] .letter-pro-stage { border-radius: 12px; background: var(--l-key); box-shadow: inset 0 0 0 1px var(--l-line); }
-html[data-design="letter"] .letter-pro-frame { box-shadow: var(--l-shadow); }
+html[data-design="letter"] .letter-blue { background: #2f5bff; color: #fff; }

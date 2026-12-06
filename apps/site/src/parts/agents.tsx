@@ -11,14 +11,15 @@ export interface SessionStyle {
   who: string;
   /** Terno's tool line */
   tool: string;
-  /** the setup line and the tool's result */
+  /** the tool's result */
   dim: string;
 }
 
 /**
  * Agents over MCP (plan 97, "AI agents"): an example session in a terminal window, written as text so it reads in
- * both languages and to a screen reader. The setup line is the real command, its path shortened; the tool is the
- * real one. Not a picture of any agent's own interface.
+ * both languages and to a screen reader. The tool is the real one. No setup command: Settings → Agents sets an agent up
+ * in one click (plan 330), so the site never shows the old `claude mcp add` line (plan 341). Not a picture of any
+ * agent's own interface.
  */
 export function AgentSession({ copy, s, className = "" }: { copy: SiteCopy; s: SessionStyle; className?: string }) {
   const d = copy.features.agents.demo;
@@ -26,12 +27,6 @@ export function AgentSession({ copy, s, className = "" }: { copy: SiteCopy; s: S
     <figure className={className}>
       <Window className={s.window}>
         <div className={`grid gap-5 p-5 pt-10 font-mono text-[0.8rem] leading-relaxed sm:p-6 sm:pt-11 ${s.body}`}>
-          <p className={`[overflow-wrap:anywhere] ${s.dim}`}>
-            {/* i18n-ignore: the real setup command, the same in every language */}
-            <span aria-hidden="true">$ </span>claude mcp add terno -- /Applications/Terno.app/…/<wbr />
-            {/* i18n-ignore: the sidecar's file name */}
-            <span className="whitespace-nowrap">terno-mcp</span>
-          </p>
           <div>
             <p className={s.who}>{d.you}</p>
             <p className="mt-1">{d.ask}</p>
