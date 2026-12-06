@@ -57,7 +57,7 @@ async function run(kind: "SQLite" | "IndexedDB", budget: { p95Ms: number; busyMs
       const sources = await live.aiSummaries.sources(threadId);
       if (!sources) continue;
       const hasBody = n++ < REPLY_BODIES_MAX;
-      await live.replies.finish({ rowId: `seed-${threadId}`, expect: null, threadId, sourceStamp: sources.stamp, generationKey: "k", answeringMessageId: 1, state: hasBody ? "ready" : "skipped", body: hasBody ? "Hello" : null, used: null, checks: null, to: [ANA], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW - 1000, clearGeneration: live.replies.clearGeneration() });
+      await live.replies.finish({ rowId: `seed-${threadId}`, expect: null, threadId, sourceStamp: sources.stamp, generationKey: "k", answeringMessageId: 1, state: hasBody ? "ready" : "skipped", body: hasBody ? "Hello" : null, used: null, checks: null, to: [ANA], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW - 1000, clearGeneration: live.replies.clearGeneration(), answers: [] });
     }
     expect(n).toBeGreaterThan(1000);
     // conversations waiting on an answer: what plan 17 would mark, kept to this gate's summaries
