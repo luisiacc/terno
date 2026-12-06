@@ -235,3 +235,34 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 }
 
 
+
+/*
+ * The pricing plans (parts/pricing.tsx's PricingPlans, plan 341): BoardUI's pricing, as Midnight lays it out, in the
+ * design's own tokens. The plan a surface set off from the page, its two panels inside it with no edge of their own;
+ * Pro's one accent is the primary button's blue (the owner, 2026-11-30): its hairline, its wash, the yearly chip, its
+ * mark's tile and its first check. Each design sets --plan-surface, --plan-panel, --plan-line, --plan-fg,
+ * --plan-muted and --plan-accent (a blue that reads as text on the panel), and may set --plan-dim (the second line
+ * under a price), --plan-icon (the lists' icons) and --plan-wash (the strength of Pro's blue wash).
+ */
+.site-plan { background: var(--plan-surface); box-shadow: inset 0 0 0 1px var(--plan-line); }
+.site-plan-panel { background: var(--plan-panel); }
+.site-plan-name { color: var(--plan-fg); }
+.site-plan-muted { color: var(--plan-muted); }
+.site-plan-icon { color: var(--plan-icon, var(--plan-muted)); }
+.site-plan-dim { color: var(--plan-dim, var(--plan-muted)); }
+.site-plan-accent { color: var(--plan-accent); }
+.site-plan-button { display: inline-flex; align-items: center; }
+.site-plan-mark {
+  display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 0.75rem;
+  color: var(--plan-muted); background: color-mix(in srgb, var(--plan-fg) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plan-fg) 10%, transparent);
+}
+.site-plan-mark-pro {
+  color: #fff; background: linear-gradient(180deg, #4d74ff, #2f5bff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 8px 24px -10px rgb(47 91 255 / 0.6);
+}
+.site-plan-pro {
+  background: radial-gradient(90% 45% at 50% 0%, rgb(47 91 255 / var(--plan-wash, 0.1)), transparent 75%), var(--plan-surface);
+  box-shadow: inset 0 0 0 1px rgb(47 91 255 / 0.34);
+}
+.site-plan-chip { color: var(--plan-accent); background: rgb(47 91 255 / 0.1); box-shadow: inset 0 0 0 1px rgb(47 91 255 / 0.28); }

@@ -1,9 +1,8 @@
-import { Rich } from "../parts/rich";
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
-import { Check, ChevronRight, Download, Github, Inbox, Languages, Mails, Search, Sun, Users, X } from "../parts/icons";
-import { FREE_POINTS, PRO_POINTS } from "../parts/pricing";
+import { Check, ChevronRight, Github, Inbox, Languages, Mails, Search, Users, X } from "../parts/icons";
+import { PricingPlans } from "../parts/pricing";
 import { Kbd } from "../parts/kbd";
 import { Logo } from "../parts/logo";
 import { AgentSession, agentsPrivacyLink } from "../parts/agents";
@@ -214,16 +213,11 @@ function Pro({ copy }: { copy: SiteCopy }) {
 }
 
 /**
- * Pricing (the owner, 2026-11-30), laid out like BoardUI's pricing in Midnight's own dark: each plan an outer card on
- * the raised surface holding two inner cards on the page's color, who it's for on top and what's in it below, with
- * the price and one full-width button between them. Pro's plan has one accent, the primary button's blue (its wash,
- * hairline, chip and the tile of its mark: the app's Sun of “What matters”). The lists' order and icons are parts/pricing.tsx's.
+ * Pricing (the owner, 2026-11-30): the two plans are parts/pricing.tsx's `PricingPlans` (shared with Letter and Lumen,
+ * plan 341), in Midnight's dark through its `--plan-*` tokens (midnight.css) and its pill buttons.
  */
 function Pricing({ copy }: { copy: SiteCopy }) {
   const p = copy.pricing;
-  const inner = "mn-plan-panel rounded-[1.375rem]";
-  const row = "flex items-start gap-3";
-  const icon = "mt-0.5 shrink-0 text-(--mn-dim)";
   return (
     <section id="pricing" className={`${wrap} mt-28 scroll-mt-20 sm:mt-36`} aria-labelledby="mn-pricing">
       <div className="mx-auto max-w-2xl text-center">
@@ -233,86 +227,8 @@ function Pricing({ copy }: { copy: SiteCopy }) {
         <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-pretty text-(--mn-muted)">{p.body}</p>
       </div>
 
-      <div className="mx-auto mt-14 grid max-w-4xl gap-5 md:grid-cols-2">
-        <article className="mn-plan flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-free" data-testid="plan-free">
-          <div className={`${inner} p-6`}>
-            <span className="mn-plan-mark" aria-hidden="true">
-              <Inbox size={18} />
-            </span>
-            <h3 id="mn-plan-free" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
-              {p.free.name}
-            </h3>
-            <p className="mt-1.5 leading-relaxed text-pretty text-(--mn-muted)">{p.free.blurb}</p>
-          </div>
-          <div className="flex items-center gap-3 px-5 pt-7">
-            <span className="text-5xl font-semibold tracking-[-0.04em] text-(--mn-fg)" data-testid="plan-price">
-              {p.free.price}
-            </span>
-            <span className="flex flex-col text-[0.8rem] leading-snug">
-              <span className="text-(--mn-muted)">{p.free.per}</span>
-              <span className="text-(--mn-dim)">{p.free.note}</span>
-            </span>
-          </div>
-          <a href={`#${DOWNLOAD_ANCHOR}`} className="mn-btn mn-btn-ghost mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]">
-            <Download size="1.15em" />
-            {p.free.cta}
-          </a>
-          <div className={`${inner} mt-6 flex-1 p-6`}>
-            <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
-              {FREE_POINTS.map(([id, Icon]) => (
-                <li key={id} className={row}>
-                  <Icon size="1.15em" className={icon} />
-                  <span>{p.free.points[id]}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </article>
-
-        <article className="mn-plan mn-plan-pro flex flex-col rounded-[1.75rem] p-2" aria-labelledby="mn-plan-pro" data-testid="plan-pro">
-          <div className={`${inner} relative p-6`}>
-            {/* the app's own mark for “What matters”, what Pro is for (not the sparkles every AI product wears) */}
-            <span className="mn-plan-mark mn-plan-mark-pro" aria-hidden="true">
-              <Sun size={18} />
-            </span>
-            <span className="mn-plan-chip absolute top-6 right-6 rounded-full px-3 py-1 text-[0.78rem] font-medium" data-testid="plan-save">
-              {p.pro.save}
-            </span>
-            <h3 id="mn-plan-pro" className="mt-4 text-2xl font-semibold tracking-tight text-(--mn-fg)">
-              {p.pro.name}
-            </h3>
-            <p className="mt-1.5 leading-relaxed text-pretty text-(--mn-muted)">{p.pro.blurb}</p>
-          </div>
-          <div className="flex items-center gap-3 px-5 pt-7">
-            <span className="text-5xl font-semibold tracking-[-0.04em] text-(--mn-fg)" data-testid="plan-price">
-              {p.pro.price}
-            </span>
-            <span className="flex flex-col text-[0.8rem] leading-snug">
-              <span className="text-(--mn-muted)" data-testid="plan-per">
-                {p.pro.per}
-              </span>
-              <span className="text-(--mn-dim)" data-testid="plan-yearly">
-                {p.pro.yearly}
-              </span>
-            </span>
-          </div>
-          <a href={`#${DOWNLOAD_ANCHOR}`} className="mn-btn mn-btn-primary mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]">
-            <Download size="1.15em" />
-            {p.pro.cta}
-          </a>
-          <div className={`${inner} mt-6 flex-1 p-6`}>
-            <ul role="list" className="grid gap-3.5 text-[0.95rem] leading-snug text-(--mn-muted)">
-              {PRO_POINTS.map(([id, Icon]) => (
-                <li key={id} className={row} data-testid={id === "guarantee" ? "pro-guarantee" : undefined}>
-                  <Icon size="1.15em" className={id === "everything" ? "mt-0.5 shrink-0 text-(--mn-accent)" : icon} />
-                  <span className={id === "everything" ? "text-(--mn-fg)" : undefined}>
-                    <Rich text={p.pro.points[id]} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </article>
+      <div className="mt-14">
+        <PricingPlans copy={copy} buttons={{ free: "mn-btn mn-btn-ghost", pro: "mn-btn mn-btn-primary" }} />
       </div>
     </section>
   );
