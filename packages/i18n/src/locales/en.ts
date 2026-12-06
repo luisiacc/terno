@@ -1833,6 +1833,7 @@ const en = {
   "aiDraft.check.specifics": { one: "Check: {items} isn’t in the conversation.", other: "Check: {items} aren’t in the conversation." },
   "aiDraft.check.cutOff": "This was cut off.",
   "aiDraft.check.oneTap": "From the conversation alone, with no instruction from you: check it says what you mean.",
+  "aiDraft.check.answer": "From the conversation and your answer, “{answer}”: check it says what you mean.",
   "aiDraft.settings.title": "Drafting",
   "aiDraft.settings.enabled": "Draft with AI",
   "aiDraft.settings.enabledHint": "{key} in a draft, a conversation or the list. Nothing is ever sent for you.",

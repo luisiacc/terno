@@ -8,7 +8,7 @@ import type { SettingsPatch } from "@terno/core/rpc";
 import { fakeDraft } from "../../../packages/ai/src/fake";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { expect, fresh, ingestConversation, recipientEmails, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, fresh, ingestConversation, recipientEmails, scenario, test, type DevServerFixture } from "./fixtures";
 
 /** plan 181 (Codex review): what the AI card's fill computes to here, in this mode: the same mix, painted on a probe */
 const aiFill = (page: Page, mode: "light" | "dark") =>
@@ -152,6 +152,66 @@ test.describe("replies ready (plan 144)", () => {
       await page.getByTestId("snack-action").click();
       await expect(page.getByTestId("composer")).toBeVisible();
       await expect(block(page)).toHaveCount(0);
+    });
+  });
+
+  test("plan 339: a choice offers its answers as pills; one writes that answer in the composer; Undo goes back to the words offered, then the card", { tag: "@variant" }, async ({ app: page, server }) => {
+    const subject = "The 19th instead";
+    await ingestConversation(server, { subject, count: 1, now: E2E_NOW, says: "Can you make the 19th instead?" });
+    const db = sqlDb(server.backend.store);
+    const thread = db.get<{ id: number }>("SELECT id FROM threads WHERE subject = ?", subject)!.id;
+    db.run("UPDATE threads SET waiting_since = ? WHERE id = ?", E2E_NOW - 3_600_000, thread);
+    await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, replies: { enabled: true } });
+    const state = () => sqlDb(server.backend.store).get<{ state: string }>("SELECT state FROM ai_prepared_replies WHERE thread_id = ?", thread)?.state;
+    const editor = page.locator("[contenteditable=true]").first();
+
+    await row(page, subject).click();
+    await expect(block(page)).toHaveAttribute("data-phase", "ready", { timeout: 15_000 });
+    const offered = (await page.getByTestId("reply-ready-text").innerText()).split("\n")[0]!;
+    await scenario("the pills sit under the words, above Use, one named group in the answers' order", async () => {
+      const group = page.getByTestId("reply-ready-answers");
+      await expect(group).toHaveAttribute("role", "toolbar");
+      await expect(group).toHaveAttribute("aria-label", "Ways to answer");
+      await expect(group.getByRole("button")).toHaveText(["Yes, that works", "I can't"]);
+      const text = (await page.getByTestId("reply-ready-text").boundingBox())!;
+      const pills = (await group.boundingBox())!;
+      const footer = (await page.getByTestId("reply-ready-footer").boundingBox())!;
+      expect(pills.y).toBeGreaterThanOrEqual(text.y + text.height);
+      expect(footer.y).toBeGreaterThanOrEqual(pills.y + pills.height);
+      // on the words' left edge, as Use is
+      expect(Math.abs(pills.x - text.x)).toBeLessThanOrEqual(0.5);
+      await axeBothModes(page, '[data-testid="reply-ready"]');
+      if (SHOTS) {
+        for (const scheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.getByTestId("reply-ready").screenshot({ path: `${SHOTS}/${test.info().project.name}-answers-${scheme}.png` });
+        }
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+    });
+
+    await scenario("a pill is Use, then that answer written over the words in the composer", async () => {
+      await page.getByTestId("reply-ready-answer-yes").click();
+      await expect(block(page)).toHaveCount(0);
+      await expect.poll(state).toBe("used");
+      await expect(editor).toContainText("Decided (yes): Yes, that works.", { timeout: 15_000 });
+      await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo the answer");
+      await expect(page.getByText("From the conversation and your answer, “Yes, that works”: check it says what you mean.")).toBeVisible();
+      await expect(page.getByText(/with no instruction from you/)).toHaveCount(0);
+      expect(sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM messages WHERE is_sent = 1 AND thread_id = ?", thread)!.n).toBe(0);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-answered.png` });
+    });
+
+    await scenario("the strip's Undo goes back to the words offered, and again to the card, with no draft left", async () => {
+      await page.getByTestId("ai-strip-undo").click();
+      await expect(editor).toContainText(offered.slice(0, 20));
+      await expect(editor).not.toContainText("Decided");
+      await page.getByTestId("ai-strip-undo").click();
+      await expect.poll(state).toBe("ready");
+      await expect(block(page)).toBeVisible();
+      await expect(page.getByTestId("reply-ready-answers")).toBeVisible();
+      await expect(page.getByTestId("composer")).toHaveCount(0);
+      await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM drafts")!.n).toBe(0);
     });
   });
 

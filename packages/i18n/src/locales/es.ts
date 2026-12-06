@@ -1813,6 +1813,7 @@ const es = {
   "aiDraft.check.specifics": { one: "Revisa: {items} no aparece en la conversación.", other: "Revisa: {items} no aparecen en la conversación." },
   "aiDraft.check.cutOff": "Esto quedó cortado.",
   "aiDraft.check.oneTap": "Solo a partir de la conversación, sin instrucciones tuyas: revisa que diga lo que quieres.",
+  "aiDraft.check.answer": "A partir de la conversación y tu respuesta, «{answer}»: revisa que diga lo que quieres.",
   "aiDraft.settings.title": "Redacción",
   "aiDraft.settings.enabled": "Redactar con IA",
   "aiDraft.settings.enabledHint": "{key} en un borrador, una conversación o la lista. Nunca se envía nada por ti.",

@@ -1362,7 +1362,7 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   // what the draft holds now, as a send will compare it: a replace is all of the text, an insert only what it wrote
   recordProvenance(key, how === "replace" ? c.snapshot().text : result.text);
   clearStream(key);
-  const strip: AiStrip = { used: result.used, checks: result.checks, cutOff: result.stop === "length", oneTap: refined ? prior.oneTap : !spec.instruction && spec.kind === "draft", ...(session(key)?.readFailed && !refined ? { readFailed: true } : {}), instruction, ...(spec.prepared ?? prior?.prepared ? { prepared: (spec.prepared ?? prior?.prepared)! } : {}), ...(notes !== undefined ? { notes } : {}), ...(decision ? { decision } : {}), ...(o.stopped ? { stopped: true } : {}), stack };
+  const strip: AiStrip = { used: result.used, checks: result.checks, cutOff: result.stop === "length", oneTap: decision ? false : refined ? prior.oneTap : !spec.instruction && spec.kind === "draft", ...(session(key)?.readFailed && !refined ? { readFailed: true } : {}), instruction, ...(spec.prepared ?? prior?.prepared ? { prepared: (spec.prepared ?? prior?.prepared)! } : {}), ...(notes !== undefined ? { notes } : {}), ...(decision ? { decision } : {}), ...(o.stopped ? { stopped: true } : {}), stack };
   update(key, { phase: "strip", strip, run: null, choice: null, held: null, error: null, guard: null, instruction: "", live: o.stopped ? t("aiDraft.live.stopped") : t("aiDraft.live.ready", { count: wordCount(result.text) }) });
   return true;
 }

@@ -1268,6 +1268,9 @@ describe("plan 339: a ready reply's pill, once Use put the reply in", () => {
     // the strip says what Undo takes back, and asks nothing it shows as an instruction
     expect(session(key)!.strip!.stack.at(-1)!.how).toBe("answer");
     expect(session(key)!.strip!.instruction).toBe("");
+    // it was asked something: the answer, so it isn't "from the conversation alone"
+    expect(session(key)!.strip!.oneTap).toBe(false);
+    expect(session(key)!.strip!.decision?.answer).toEqual(yes);
     // Regenerate: the same answer, from the words offered, not from scratch
     store.refine(key, "regenerate");
     const again = last("ai.compose").params;
