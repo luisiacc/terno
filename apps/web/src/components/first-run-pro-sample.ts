@@ -168,6 +168,8 @@ export function proSample(now = Date.now()): ProSample {
     answeringMessageId: ask.id,
     state: "ready",
     body: t("firstRun.pro.sample.maya.reply"),
+    // a written reply, not a choice offered as answers (plan 339)
+    answers: [],
     used: { levels: ["you", "person"], personFromOtherAccount: false, examples: 12, pastConversations: 9, mentions: 0, threadMessages: 1, history: "found", learning: false, inboundSnippetOnly: false, language: getLocale(), languageReason: "thread", provider: "anthropic", model: MODEL, reused: false },
     checks: null,
     to: [maya],
