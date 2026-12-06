@@ -447,7 +447,8 @@ describe("AI agents over MCP (plan 97), in Midnight", () => {
 });
 
 describe("the main design", () => {
-  it("/ and /es/ render SITE_DESIGN", () => {
+  it("/ and /es/ render SITE_DESIGN, one of the calm page's designs (plan 341)", () => {
+    expect(CALM_DESIGNS).toContain(SITE_DESIGN);
     for (const path of ["/", "/es/"]) expect(render(routes().find((r) => r.path === path)!).design, path).toBe(SITE_DESIGN);
   });
 });

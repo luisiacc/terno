@@ -6,8 +6,11 @@ export const LICENSE_URL = `${GITHUB}/blob/main/LICENSE`;
 export const DESIGNS = ["lumen", "midnight", "letter"] as const;
 export type SiteDesign = (typeof DESIGNS)[number];
 export const DESIGN_NAMES: Record<SiteDesign, string> = { lumen: "Lumen", midnight: "Midnight", letter: "Letter" };
-/** the design `/` and `/es/` render; the others are previews at /designs/<id>/ until one is chosen */
-export const SITE_DESIGN: SiteDesign = "midnight";
+/**
+ * the design `/` and `/es/` render; the others are previews at /designs/<id>/. Letter, the calm page (plan 341): one
+ * line to flip to "lumen" (the same page) or back to "midnight" (the page before it)
+ */
+export const SITE_DESIGN: SiteDesign = "letter";
 
 export type Lang = "en" | "es";
 /** the site's languages, each named in itself (the language menu lists them so on every page) */
