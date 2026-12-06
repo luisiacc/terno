@@ -14,6 +14,12 @@ import { parseArgs } from "node:util";
 
 const { values } = parseArgs({ options: { origin: { type: "string", default: "http://127.0.0.1:8789" }, timeout: { type: "string", default: "15" }, "no-wait": { type: "boolean", default: false }, live: { type: "boolean", default: false } } });
 const origin = new URL(values.origin).origin;
+// plan 340 (Codex's code review, 12): production is smoked only as production (one live checkout, nothing printed), and
+// --live means production
+if ((origin === "https://cloud.terno.app") !== values.live) {
+  console.error(values.live ? "smoke: --live is for https://cloud.terno.app" : "smoke: https://cloud.terno.app is Creem's live mode: pass --live (one checkout, left unpaid, not printed)");
+  process.exit(1);
+}
 
 async function post(path, body, auth) {
   const res = await fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) }, body: JSON.stringify(body), redirect: "error" });

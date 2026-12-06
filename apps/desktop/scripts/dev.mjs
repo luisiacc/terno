@@ -219,11 +219,19 @@ delete env.ELECTRON_RUN_AS_NODE;
 // plan 146: Dev mode's keys (DEV_AI_ENV), and nothing else of the repo's .env
 const dotEnv = withDotEnv(process.env);
 for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"]) if (dotEnv[name]) env[name] = dotEnv[name];
-// --withserver: staging's Pro server, its entitlements trusted by the public key committed with it (what's set wins)
-if (process.argv.includes("--withserver")) {
-  env.TERNO_CLOUD_URL ||= "https://cloud.staging.terno.app";
-  env.TERNO_ENTITLEMENT_KEYS ||= readFileSync(join(repo, "apps/cloud/staging-public-key.json"), "utf8");
-  console.log(`[dev] Pro on ${env.TERNO_CLOUD_URL} (Creem's test mode)`);
+// --withserver: staging's Pro server, its entitlements trusted by the public key committed with it. Plan 340 (Codex's
+// code review, 5): the address and the key always as a pair (never an inherited address with another's key), and
+// production only when named: --withserver=production, Creem's live mode, said as real money
+const withServer = process.argv.find((a) => a === "--withserver" || a.startsWith("--withserver="));
+if (withServer) {
+  const target = withServer === "--withserver" ? "staging" : withServer.slice("--withserver=".length);
+  if (target !== "staging" && target !== "production") {
+    console.error(`[dev] --withserver=${target}: staging or production`);
+    process.exit(1);
+  }
+  env.TERNO_CLOUD_URL = target === "staging" ? "https://cloud.staging.terno.app" : "https://cloud.terno.app";
+  env.TERNO_ENTITLEMENT_KEYS = readFileSync(join(repo, `apps/cloud/${target}-public-key.json`), "utf8");
+  console.log(target === "staging" ? `[dev] Pro on ${env.TERNO_CLOUD_URL} (Creem's test mode)` : `[dev] Pro on ${env.TERNO_CLOUD_URL}: Creem's LIVE mode, a payment here is real money`);
 }
 if (demo) {
   env.TERNO_DEMO = "1";

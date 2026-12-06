@@ -1,5 +1,6 @@
 import { codeSentResponse, errorResponse, sessionResponse } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { networkOf } from "../src/network";
 import { install, lastCode, proAccount, signIn, startWorker, type Harness, type Install } from "./harness";
 
 let h: Harness;
@@ -151,25 +152,65 @@ describe("plan 298: Astra review", () => {
   });
 });
 
-describe("plan 340: codes asked for from one network (Codex's critique, 6)", () => {
-  it("are counted together across installs and addresses: thirty an hour, then refused with when to try again; another network isn't held", async () => {
+describe("plan 340: codes asked for from one network (Codex's critique, 6; code review, 8)", () => {
+  const at = (ip: string) => ({ "cf-connecting-ip": ip });
+
+  it("are counted together across installs and addresses: thirty issued an hour, then refused until the hour is over; another network isn't held", async () => {
     const own = await startWorker();
     try {
-      const at = (ip: string) => ({ "cf-connecting-ip": ip });
       // installs are free to make: two of them, each under its own daily limit, asking for thirty different addresses
       const installs = [await install(own), await install(own)];
       for (let i = 0; i < 30; i++) {
         const res = await own.post("/v1/auth/code", { email: `n${i}@example.com` }, installs[i % 2]!.auth, at("203.0.113.7"));
         expect(res.status, `code ${i}`).toBe(200);
       }
+      const before = Date.now();
       const refused = await own.post("/v1/auth/code", { email: "n30@example.com" }, (await install(own)).auth, at("203.0.113.7"));
       expect(refused.status).toBe(429);
-      expect(errorResponse.parse(await refused.json()).error).toBe("too_many_tries");
+      const body = errorResponse.parse(await refused.json());
+      expect(body.error).toBe("too_many_tries");
+      // when to try again: the hour from the window's start, not later
+      expect(body.until).toBeGreaterThan(before + 59 * 60_000);
+      expect(body.until).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+      // the refused one was never issued
+      expect(await own.db.prepare("SELECT COUNT(*) AS n FROM email_challenges WHERE email = 'n30@example.com'").first("n")).toBe(0);
       // the network is a keyed hash in the table, never the address
       expect(JSON.stringify((await own.db.prepare("SELECT key FROM throttles").all()).results)).not.toContain("203.0.113.7");
       expect((await own.post("/v1/auth/code", { email: "n31@example.com" }, installs[0]!.auth, at("198.51.100.2"))).status).toBe(200);
     } finally {
       await own.dispose();
     }
+  });
+
+  it("only codes issued count: retries the address's own limit refuses never use the network's quota up, and a returning install isn't held by it", async () => {
+    const own = await startWorker();
+    try {
+      // a returning person: this install has signed in as owner@example.com before
+      const mine = await install(own);
+      await signIn(own, mine, "owner@example.com");
+      // someone on the same network asks for one address over and over: five issued, the rest refused by its own limit
+      const noisy = await install(own);
+      for (let i = 0; i < 40; i++) await own.post("/v1/auth/code", { email: "victim@example.com" }, noisy.auth, at("203.0.113.9"));
+      // the network still has its quota for everyone else
+      const other = await install(own);
+      for (let i = 0; i < 20; i++) expect((await own.post("/v1/auth/code", { email: `m${i}@example.com` }, other.auth, at("203.0.113.9"))).status, `code ${i}`).toBe(200);
+      // the rest of it: 30 issued in all, then the network is full for a stranger...
+      for (let i = 20; i < 25; i++) expect((await own.post("/v1/auth/code", { email: `m${i}@example.com` }, (await install(own)).auth, at("203.0.113.9"))).status).toBe(200);
+      expect((await own.post("/v1/auth/code", { email: "late@example.com" }, (await install(own)).auth, at("203.0.113.9"))).status).toBe(429);
+      // ...but not for the returning install
+      expect((await own.post("/v1/auth/code", { email: "owner@example.com" }, mine.auth, at("203.0.113.9"))).status).toBe(200);
+    } finally {
+      await own.dispose();
+    }
+  });
+
+  it("an IPv6 network is its /64: every address of one prefix counts together", () => {
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("2001:db8:aa:1::1")).toBe("2001:db8:aa:1::/64");
+    expect(networkOf("2001:0db8:00aa:0001:ffff:1:2:3")).toBe("2001:db8:aa:1::/64");
+    expect(networkOf("2001:DB8:AA:1:abcd::9")).toBe("2001:db8:aa:1::/64");
+    expect(networkOf("2001:db8::")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("::1")).toBe("0:0:0:0::/64");
+    expect(networkOf("2001:db8:aa:2::1")).not.toBe(networkOf("2001:db8:aa:1::1"));
   });
 });

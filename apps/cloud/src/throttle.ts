@@ -1,9 +1,10 @@
 import type { Ctx } from "./context";
 import { hmacHex } from "./crypto";
 import { Refusal } from "./http";
+import { networkOf } from "./network";
 
 /** The caller's network as a keyed hash, never the address itself (the privacy policy's "keyed IP code for limits"). */
-export const networkKey = (c: Ctx): Promise<string> => hmacHex(c.env.CODE_HMAC_SECRET, `ip:${c.req.headers.get("cf-connecting-ip") ?? "local"}`);
+export const networkKey = (c: Ctx): Promise<string> => hmacHex(c.env.CODE_HMAC_SECRET, `ip:${networkOf(c.req.headers.get("cf-connecting-ip") ?? "local")}`);
 
 /**
  * A fixed-window counter in one statement (atomic in D1): counts this call and refuses past `limit` with when to try

@@ -58,6 +58,10 @@ export function wranglerProblem(config, target) {
     db.database_name === want.database &&
     db.database_id === want.databaseId &&
     env.vars?.ENVIRONMENT === target &&
-    env.vars?.PUBLIC_ORIGIN === `https://${want.route}`;
-  return ok ? null : `wrangler.jsonc's env.${target} doesn't name ${target}'s own Worker, account, address and database`;
+    env.vars?.PUBLIC_ORIGIN === `https://${want.route}` &&
+    // plan 340 (Codex's code review, 9): sign-in mail's binding, allowed to send as exactly the sender the Worker uses
+    env.send_email?.length === 1 &&
+    env.send_email[0].name === "EMAIL" &&
+    JSON.stringify(env.send_email[0].allowed_sender_addresses) === JSON.stringify([env.vars.MAIL_FROM]);
+  return ok ? null : `wrangler.jsonc's env.${target} doesn't name ${target}'s own Worker, account, address, database and sign-in mail sender`;
 }

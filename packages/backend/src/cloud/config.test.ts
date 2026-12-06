@@ -13,6 +13,8 @@ describe("plan 340: the run's Pro server", () => {
     expect(chooseCloud({ devMode: true, demo: false, fromEnv: () => undefined, baked })).toBeUndefined();
     // a signed release opening the demo mailbox, and a stale environment on a release: no server either way
     expect(chooseCloud({ devMode: false, demo: true, fromEnv: () => staging, baked })).toBeUndefined();
+    // a dev build's demo too, whatever its environment says
+    expect(chooseCloud({ devMode: true, demo: true, fromEnv: () => staging, baked })).toBeUndefined();
     // a test build carries none
     expect(chooseCloud({ devMode: false, demo: false, fromEnv: () => staging, baked: "" })).toBeUndefined();
   });

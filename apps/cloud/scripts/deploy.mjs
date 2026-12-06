@@ -21,6 +21,7 @@
  * secret is printed.
  */
 import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { Resolver } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -87,7 +88,25 @@ const stateFile = stateFileOf(target);
 mkdirSync(dirname(stateFile), { recursive: true, mode: 0o700 });
 const legacy = join(cwd, ".staging.json");
 if (staging && !existsSync(stateFile) && existsSync(legacy)) renameSync(legacy, stateFile);
-const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : {};
+/** a private JSON file, or a fixed message: a parse error would print part of the file (Codex's code review, 11) */
+const readPrivateJson = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return fail(`${path} isn't readable JSON (its contents aren't shown)`);
+  }
+};
+/** written whole or not at all (a crash mid-write never leaves half a state), mode 600 */
+const writeState = (value) => {
+  const temp = `${stateFile}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
+  chmodSync(temp, 0o600);
+  renameSync(temp, stateFile);
+};
+// what's on disk, and this run's candidate: a new Creem key, webhook secret or mail list is kept only once a deploy with
+// it has succeeded (Codex's code review, 10); a new signing identity is kept at once, before anything can use it
+const saved = existsSync(stateFile) ? readPrivateJson(stateFile) : {};
+const state = structuredClone(saved);
 if (values["creem-key-file"]) state.creemKey = readSecret(values["creem-key-file"], "the Creem key file");
 const key = state.creemKey ?? "";
 if (/\s/.test(key)) fail("the Creem key has whitespace in it");
@@ -99,13 +118,23 @@ if (values["webhook-secret-file"]) state.webhookSecret = readSecret(values["webh
 if (ENV.live && state.products && (state.products.month !== vars.CREEM_PRODUCT_ID || state.products.year !== vars.CREEM_PRODUCT_ID_YEARLY)) {
   fail("wrangler.jsonc's live product ids aren't the ones made for production (its state's products)");
 }
+// the keys the app already trusts for this environment (committed): kept, and the one this deploy signs with among them
+const published = existsSync(PUBLIC_KEY_FILE) ? readPrivateJson(PUBLIC_KEY_FILE) : [];
+if (!Array.isArray(published)) fail(`${ENV.publicKeyFile} isn't a list of keys`);
 if (!state.signing) {
   // review #3: an environment that has a signing key the app trusts never gets a new one by accident
-  if (existsSync(PUBLIC_KEY_FILE) && !values["new-identity"]) fail(`${target}'s state (${stateFile}) has no signing key, but ${target} already has one (${ENV.publicKeyFile}). Restore that file, or pass --new-identity to make new ones (the app must then trust the new public key).`);
+  if (published.length && !values["new-identity"]) fail(`${target}'s state (${stateFile}) has no signing key, but ${target} already has one (${ENV.publicKeyFile}). Restore that file, or pass --new-identity to make new ones (the app must then trust the new public key).`);
   const made = await newSigningKey();
-  state.signing = { keyId: `${target}-${new Date().toISOString().slice(0, 10)}`, ...made };
+  // the key id names its moment, so two identities never share one
+  state.signing = { keyId: `${target}-${new Date().toISOString().replace(/[:.]/g, "-")}`, ...made };
+  saved.signing = state.signing;
 }
-state.codeHmac ??= Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+// plan 340 (Codex's code review, 2): a state whose key isn't one the app trusts (a stale copy, another machine's) never
+// replaces the published identity silently; adding a key is said with --new-identity, and a key id never changes key
+const listed = published.find((k) => k.keyId === state.signing.keyId);
+if (listed && listed.publicKey !== state.signing.publicKey) fail(`${ENV.publicKeyFile} trusts another key under ${state.signing.keyId}; nothing was deployed`);
+if (!listed && published.length && !values["new-identity"]) fail(`${target}'s state signs with ${state.signing.keyId}, which ${ENV.publicKeyFile} doesn't trust. Restore the state that matches it, or pass --new-identity to add this key (rotation).`);
+if (!state.codeHmac) state.codeHmac = saved.codeHmac = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 if (staging) {
   // the addresses that get real sign-in mail on staging: kept here, never in the repo
   const allowed = new Set(state.signInAllow ?? []);
@@ -121,11 +150,8 @@ if (staging) {
 const now = Date.now();
 const probe = await signEntitlement({ v: 1, keyId: state.signing.keyId, accountId: "deploy-check", plan: "pro", status: "active", periodEnd: now, graceUntil: now + 60_000, renews: false, issuedAt: now }, state.signing.privateKey);
 if (!(await verifyEntitlement(probe, [{ keyId: state.signing.keyId, publicKey: state.signing.publicKey }], now)).ok) fail(`${target}'s signing key and its public half don't match; nothing was deployed`);
-// ...and written whole or not at all (a crash mid-write never leaves half a state)
-const tempState = `${stateFile}.${process.pid}.tmp`;
-writeFileSync(tempState, JSON.stringify(state, null, 2), { mode: 0o600 });
-chmodSync(tempState, 0o600);
-renameSync(tempState, stateFile);
+// a new identity is kept before it's used, so a deploy that fails after uploading it never loses it
+writeState(saved);
 
 const envFile = values["env-file"] ? resolve(process.cwd(), values["env-file"]) : defaultEnvFile();
 const dotenv = existsSync(envFile) ? withDotEnv({}, envFile) : {};
@@ -175,9 +201,12 @@ say("Creem's products checked.");
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-// review #1 and #2: nothing in the environment picks another account or Worker, and wrangler never logs what it uploads
-for (const k of Object.keys(env)) if (k === "CLOUDFLARE_ACCOUNT_ID" || k === "CF_ACCOUNT_ID" || k.startsWith("WRANGLER_")) delete env[k];
+// review #1 and #2: nothing in the environment picks another account, Worker or API address (plan 340, Codex's code
+// review, 1: an API URL override would send the upload, secrets included, elsewhere), and wrangler never logs what it uploads
+for (const k of Object.keys(env)) if (k.startsWith("CLOUDFLARE_") || k.startsWith("CF_") || k.startsWith("WRANGLER_")) delete env[k];
 env.WRANGLER_LOG_SANITIZE = "true";
+// wrangler reads a .env beside its config for its own settings (a Worker name override among them): none may be there
+for (const name of [".env", ".env.local", `.env.${target}`, `.env.${target}.local`]) if (existsSync(join(cwd, name))) fail(`apps/cloud/${name} exists; wrangler would read it. Move it away and deploy again.`);
 const wrangler = (args, o = {}) => spawnSync("wrangler", [...args, "--config", CONFIG, "--env", target], { cwd, env, encoding: "utf8", ...o });
 
 say(`applying migrations to the ${target} database…`);
@@ -191,19 +220,30 @@ say("deploying the code with its secrets…");
 const dir = mkdtempSync(join(tmpdir(), `terno-${target}-`));
 const secretsFile = join(dir, "secrets.json");
 let deployed;
+// review #2: removed before anything can exit; Codex's code review, 11: a Ctrl-C during the upload too (the child gets the
+// same signal and ends; this process waits for it, then removes the file)
+const removeSecrets = () => rmSync(dir, { recursive: true, force: true });
+const onSignal = () => {};
+process.on("SIGINT", onSignal);
+process.on("SIGTERM", onSignal);
 try {
   writeFileSync(secretsFile, JSON.stringify(secrets), { mode: 0o600 });
   deployed = wrangler(["deploy", "--secrets-file", secretsFile], { stdio: ["ignore", "pipe", "inherit"] });
 } finally {
-  // review #2: removed before anything can exit
-  rmSync(dir, { recursive: true, force: true });
+  removeSecrets();
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
 }
 process.stdout.write(deployed.stdout ?? "");
-if (deployed.status !== 0) fail("wrangler deploy failed");
+if (deployed.status !== 0) fail(deployed.signal ? "the deploy was stopped" : "wrangler deploy failed");
+// Codex's code review, 1: the Worker wrangler says it uploaded is this environment's
+if (!new RegExp(`^Uploaded ${ENV.name} \\(`, "m").test(deployed.stdout ?? "")) fail(`wrangler didn't upload ${ENV.name}; check what it deployed`);
 const version = /Current Version ID:\s*([0-9a-f-]{36})/.exec(deployed.stdout ?? "")?.[1];
 if (!version) fail("wrangler didn't say which version it deployed");
-// the app trusts this key from now on (review #3: only once the deploy has succeeded)
-writeFileSync(PUBLIC_KEY_FILE, `${JSON.stringify([{ keyId: state.signing.keyId, publicKey: state.signing.publicKey }], null, 2)}\n`);
+// the app trusts this key from now on (review #3: only once the deploy has succeeded), beside the ones it already
+// trusted (a rotation keeps the old key until its tokens' grace is over)
+const trusted = [...published.filter((k) => k.keyId !== state.signing.keyId), { keyId: state.signing.keyId, publicKey: state.signing.publicKey }];
+writeFileSync(PUBLIC_KEY_FILE, `${JSON.stringify(trusted, null, 2)}\n`);
 
 // revision 2: the custom domain's DNS record and certificate can take a few minutes the first time. Asked through a
 // public resolver: this machine's may still hold "no such name" from before the record existed (terno.app caches that
@@ -241,9 +281,22 @@ if (!(await resolvesHere())) {
 }
 await waitFor(`${ORIGIN} didn't serve version ${version} here`, serving(undefined), 5);
 
+// plan 340 (Codex's code review, 10): the webhook secret deployed is the one Creem signs with. A signed event of a type
+// Terno doesn't act on is answered 200 and changes nothing; the same unsigned is refused
+if (state.webhookSecret) {
+  const body = JSON.stringify({ id: `evt_terno_deploy_${version}`, eventType: "terno.deploy_check", created_at: Date.now(), object: {} });
+  const post = (signature) => fetch(`${ORIGIN}/v1/billing/webhook`, { method: "POST", headers: { "content-type": "application/json", "creem-signature": signature }, body, redirect: "manual", signal: AbortSignal.timeout(15_000) }).then((r) => r.status, () => 0);
+  const signed = await post(createHmac("sha256", state.webhookSecret).update(body).digest("hex"));
+  const forged = await post("0".repeat(64));
+  if (signed !== 200 || forged !== 401) fail(`the webhook didn't take a delivery signed with ${target}'s secret (${signed}, unsigned ${forged})`);
+  say("the webhook takes Creem's signature.");
+}
+
 say(`smoke (an install and a checkout${ENV.live ? " in Creem's live mode, left unpaid" : ""}; no payment awaited)…`);
 // production's: one monthly checkout and nothing printed of it (Codex's critique, 11)
 const smoke = spawnSync(process.execPath, [join(cwd, "scripts/smoke.mjs"), "--origin", ORIGIN, "--no-wait", ...(ENV.live ? ["--live"] : [])], { cwd, env, stdio: "inherit" });
 if (smoke.status !== 0) fail("the smoke failed");
+// the deploy worked with this run's values: now they're the environment's
+writeState(state);
 say(`done. ${ORIGIN} is serving.${state.webhookSecret ? "" : " Creem's webhook isn't set up yet: register it and rerun with --webhook-secret-file."}`);
 if (staging) say(`real sign-in mail goes to ${state.signInAllow.length} address${state.signInAllow.length === 1 ? "" : "es"} (--allow-email adds one); @example.com stays in the outbox.`);

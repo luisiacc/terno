@@ -36,13 +36,14 @@ export function bakedCloud(raw: string | undefined): CloudSetup | undefined {
 }
 
 /**
- * Plan 340: which server this run talks to. A dev build: its environment (`cloudConfig`), as before. A demo, whatever
- * the binary (a signed release can still open the demo mailbox): none, so a demo never sells or reaches the server.
- * Anything else: what the build carries (none in a test build, production's in a release).
+ * Plan 340: which server this run talks to. A demo, whatever the binary (a signed release can still open the demo
+ * mailbox) and a dev build too: none, so a demo never sells or reaches a server (Codex's code review, 5). A dev build:
+ * its environment (`cloudConfig`), as before. Anything else: what the build carries (none in a test build, production's
+ * in a release).
  */
 export function chooseCloud(o: { devMode: boolean; demo: boolean; fromEnv: () => CloudSetup | undefined; baked: string | undefined }): CloudSetup | undefined {
-  if (o.devMode) return o.fromEnv();
   if (o.demo) return undefined;
+  if (o.devMode) return o.fromEnv();
   return bakedCloud(o.baked);
 }
 

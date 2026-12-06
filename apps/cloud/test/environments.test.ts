@@ -24,6 +24,10 @@ describe("plan 340: wrangler.jsonc's environments", () => {
       (c) => (c.env.production.routes[0].pattern = "cloud.staging.terno.app"),
       (c) => (c.env.production.name = "terno-cloud-staging"),
       (c) => (c.env.production.workers_dev = true),
+      // sign-in mail: the binding gone, or the sender one it may not send as
+      (c) => delete c.env.production.send_email,
+      (c) => (c.env.production.vars.MAIL_FROM = "hello@terno.app"),
+      (c) => (c.env.production.send_email[0].allowed_sender_addresses = ["signin@staging.terno.app"]),
       (c) => (c.env.staging.d1_databases[0].database_id = ENVIRONMENTS.production.databaseId),
       (c) => (c.env.staging.vars.ENVIRONMENT = "production"),
     ];

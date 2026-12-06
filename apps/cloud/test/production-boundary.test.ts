@@ -216,10 +216,35 @@ describe("plan 298 §1: production stays out of reach", () => {
       (h.creem.checkouts.get(tested.checkoutId) as unknown as { mode: string }).mode = "test";
       const refused = await h.post("/v1/claims/status", { claimId: tested.claimId, claimSecret: tested.claimSecret }, other.auth);
       expect(((await refused.json()) as { state: string }).state).not.toBe("paid");
+      // a test-mode subscription behind a live checkout: never paid either (Codex's code review, 12: each varied alone)
+      const third = await install(h);
+      const subbed = await buy(h, third);
+      const sub = h.creem.pay(subbed.checkoutId);
+      (sub as unknown as { mode: string }).mode = "test";
+      const notOurs = await h.post("/v1/claims/status", { claimId: subbed.claimId, claimSecret: subbed.claimSecret }, third.auth);
+      expect(((await notOurs.json()) as { state: string }).state).not.toBe("paid");
       // and a checkout Creem makes in the other mode is never handed to the app
       (h.creem as unknown as { mode: string }).mode = "test";
       const wrong = await h.post("/v1/checkout", {}, (await install(h)).auth);
       expect([wrong.status, await wrong.json()]).toEqual([502, { error: "upstream" }]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("plan 340 (Codex's code review, 4): a completed checkout is paid only with its order paid", async () => {
+    const h = await startWorker({ production: true });
+    try {
+      const ins = await install(h);
+      const p = await buy(h, ins);
+      h.creem.pay(p.checkoutId);
+      const checkout = h.creem.checkouts.get(p.checkoutId) as unknown as { order?: { status: string } };
+      checkout.order!.status = "pending";
+      const ask = () => h.post("/v1/claims/status", { claimId: p.claimId, claimSecret: p.claimSecret }, ins.auth).then(async (r) => ((await r.json()) as { state: string }).state);
+      expect(await ask()).toBe("pending");
+      delete checkout.order;
+      await h.db.prepare("UPDATE claims SET checked_at = 0").run();
+      expect(await ask()).toBe("pending");
     } finally {
       await h.dispose();
     }

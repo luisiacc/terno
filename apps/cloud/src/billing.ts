@@ -3,7 +3,7 @@ import { catalogOf, catalogRead, productOf } from "./catalog";
 import { z } from "zod";
 import { creemModeOk, webhookSecretOf } from "./config";
 import type { Ctx } from "./context";
-import { CreemError, revocationOf, type CreemCheckout, type CreemSubscription } from "./creem";
+import { CreemError, revocationOf, type CreemSubscription } from "./creem";
 import { hmacHex, sameText } from "./crypto";
 import { eligibility } from "./eligibility";
 import { json, readCapped, Refusal } from "./http";
@@ -136,7 +136,9 @@ export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedS
   await catalogOf(c);
   const checkout = await c.creem.getCheckout(claim.checkout_id);
   if (checkout.status === "expired") return [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)];
-  if (checkout.status !== "completed") return [checked];
+  // plan 340 (Codex's code review, 4): completed is paid only with the money taken: its order says `paid` (as Creem's
+  // completed checkouts do); anything else waits
+  if (checkout.status !== "completed" || checkout.order?.status !== "paid") return [checked];
   // plan 307 (Codex #7): for the product this claim sells, so a monthly claim is never settled by a yearly payment
   const proven = checkout.id === claim.checkout_id && ours(c, checkout) && checkout.product === claimProduct(c.env, claim) && checkout.request_id === claim.id && checkout.metadata?.claimId === claim.id;
   if (!proven || !checkout.subscription || !checkout.customer) {
@@ -148,7 +150,8 @@ export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedS
     if (sub) c.notes.push("creem_mismatch");
     return [checked];
   }
-  const paidAt = paidAtOf(checkout, c.now);
+  // when Creem took the payment (its order's creation), so the 30-day window runs from the payment; never later than now
+  const paidAt = Math.min(checkout.order.created_at, c.now);
   return [
     checked,
     ...writeSubscription(c, sub, claim.id),
@@ -163,15 +166,6 @@ export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedS
       )
       .bind(sub.id, checkout.customer, paidAt, paidAt + CLAIM_REDEEM_MS, claim.id),
   ];
-}
-
-/**
- * When Creem took the payment: the checkout's paid order's creation time (OrderEntity.created_at), so the 30-day
- * window runs from the payment, not from when Terno noticed it. Never later than now.
- */
-function paidAtOf(checkout: CreemCheckout, now: number): number {
-  const order = checkout.order;
-  return order && order.status === "paid" ? Math.min(order.created_at, now) : now;
 }
 
 /**

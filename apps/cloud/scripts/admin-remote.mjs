@@ -38,7 +38,13 @@ const database = deployed.d1_databases[0];
 
 const stateFile = stateFileOf(target);
 if (!existsSync(stateFile)) fail(`${stateFile} is missing: deploy ${target} from this machine first (pnpm deploy:${target}).`);
-const state = JSON.parse(readFileSync(stateFile, "utf8"));
+let state;
+try {
+  state = JSON.parse(readFileSync(stateFile, "utf8"));
+} catch {
+  // a parse error would print part of the file (Codex's code review, 11)
+  fail(`${stateFile} isn't readable JSON (its contents aren't shown).`);
+}
 if (!state.signing || !state.codeHmac) fail(`${stateFile} has no signing key yet: deploy ${target} from this machine first (pnpm deploy:${target}).`);
 // the local Worker runs as `dev` (the only environment with the admin); production's data takes its live key, which the
 // Worker's rule accepts only with ADMIN_TARGET=Production, serving the admin alone

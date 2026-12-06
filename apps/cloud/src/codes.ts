@@ -34,9 +34,6 @@ export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email } = await readJson(c.req, codeRequest);
   if (!mayMailCode(c.env, email)) throw new Refusal("bad_request", 400);
-  // plan 340 (Codex's critique, 6): installs are free to make, so the per-install and per-address limits alone let one
-  // network mail many addresses. Attempts from a network are counted too, and a provider failure doesn't give one back
-  await throttle(c.env.DB, `codes:${await networkKey(c)}`, CODES_PER_NETWORK_HOUR, HOUR, c.now);
   const db = c.env.DB;
   const code = sixDigits();
   const id = randomId("chl");
@@ -54,6 +51,19 @@ export async function sendCode(c: Ctx): Promise<Response> {
     .bind(...limits, id, await codeHash(c, installId, email, code), expiresAt)
     .run();
   if (made.meta.changes !== 1) throw new Refusal("too_many_tries", 429, await retryAt(c, email, installId));
+  // plan 340 (Codex's critique, 6; code review, 8): installs are free to make, so the per-install and per-address limits
+  // alone let one network mail many addresses. A code admitted above counts for its network too, and stays counted when
+  // the provider then fails; one refused by those limits never does, so retries can't use a shared network's quota up.
+  // An install that has signed in as this address before is a returning person: never held by its network
+  const returning = await db.prepare("SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE a.email = ? AND s.install_id = ? LIMIT 1").bind(email, installId).first();
+  if (!returning) {
+    try {
+      await throttle(db, `codes:${await networkKey(c)}`, CODES_PER_NETWORK_HOUR, HOUR, c.now);
+    } catch (error) {
+      await db.prepare("DELETE FROM email_challenges WHERE id = ?").bind(id).run();
+      throw error;
+    }
+  }
   await db.batch([
     db.prepare("DELETE FROM email_challenges WHERE created_at <= ?").bind(c.now - 24 * HOUR),
     // plan 302 review #6: the outbox's codes go after an hour whether or not anything else is written to it
