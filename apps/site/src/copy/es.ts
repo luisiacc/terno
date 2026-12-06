@@ -5,7 +5,7 @@ export const es: SiteCopy = {
   meta: {
     title: "Terno: la app de correo tranquila para Mac y Linux",
     description:
-      "Terno es la app de correo tranquila para Mac y Linux. «Lo importante» te muestra los pocos correos que te necesitan y aparta el resto. Tu correo se queda en tu ordenador. Gratis, con todas las funciones y sin tarjeta; Terno Pro añade IA sin claves que configurar.",
+      "Terno es la app de correo tranquila para Mac y Linux. «Lo importante» te muestra lo que te necesita y aparta el resto. Tu correo se queda en tu ordenador. Gratis, con todas las funciones y sin tarjeta; Terno Pro añade IA sin claves que configurar.",
   },
   skip: "Ir al contenido",
   calm: {
@@ -15,9 +15,9 @@ export const es: SiteCopy = {
       note: "Gratis · Todas las funciones · Sin tarjeta",
     },
     problem: {
-      title: "Alguien espera tu respuesta. En algún lugar ahí dentro.",
+      title: "Alguien te está esperando. En algún lugar ahí dentro.",
       body: "Una bandeja llena esconde los correos que importan: el cliente que espera tu respuesta, la factura que vence el viernes, la llamada que dijiste que harías.",
-      answer: "«Lo importante» los encuentra. Lee tu correo a medida que llega y te muestra solo lo que te necesita, con su fecha. Pulsa D cuando esté hecho. Entrada sigue guardándolo todo.",
+      answer: "«Lo importante» los encuentra. Lee tu correo a medida que llega y te muestra solo lo que te necesita, cada cosa con su día cuando lo tiene. Pulsa D cuando esté hecho. Entrada guarda todo lo demás.",
       ai: "«Lo importante», las promesas, los seguimientos y Personas funcionan con IA: Terno Pro, o gratis con tu propia clave o un modelo en tu ordenador.",
       aiLink: "Qué envía la IA",
     },
@@ -32,15 +32,15 @@ export const es: SiteCopy = {
       },
       people: {
         title: "Quién espera, primero quien más lleva.",
-        body: "Personas muestra a todos con algo pendiente contigo, primero quien más lleva esperando, con cuánto lleva. Elige a alguien para ver qué te pidió y qué le prometiste.",
+        body: "Personas muestra quién tiene algo pendiente contigo, primero quien más lleva esperando, y cuánto lleva; lo que dejaste para más tarde espera debajo. Elige a alguien para ver qué te pidió y qué le prometiste.",
       },
       archive: {
         title: "Archiva uno. Todos los parecidos se van.",
-        body: "Archiva una promoción y Terno te ofrece archivar el resto del mismo remitente, y los que aún están por llegar. Es una regla, no IA, y un solo deshacer lo devuelve todo.",
+        body: "Archiva una promoción y, cuando hay más parecidos, Terno te ofrece archivarlos, del mismo remitente, y los que aún están por llegar. Es una regla, no IA, y Deshacer los devuelve y detiene la regla.",
       },
       search: {
         title: "Lo encuentras mientras escribes.",
-        body: "Cada mensaje de cada cuenta, el archivo incluido. Los resultados cambian con cada letra que escribes.",
+        body: "Todo el correo sincronizado, en cada cuenta, el archivo incluido. Los resultados cambian con cada letra que escribes.",
       },
       design: {
         title: "Un aspecto a tu medida.",
@@ -66,8 +66,8 @@ export const es: SiteCopy = {
         body: "Los dos son tiempos típicos de las propias pruebas de Terno, en un Mac con Apple silicon.",
         link: "Cómo se miden",
         stats: [
-          { value: "0,7 ms", label: "una búsqueda mientras escribes, en el motor de Terno, entre 50.000 mensajes" },
-          { value: "0,5 s", label: "desde un arranque en caliente hasta tu primer correo" },
+          { value: "0,7 ms", label: "una búsqueda mientras escribes, de principio a fin en el backend de Terno, entre 50.000 mensajes" },
+          { value: "0,5 s", label: "desde un arranque en caliente hasta tu primer correo en pantalla" },
         ],
       },
     },
@@ -188,7 +188,7 @@ export const es: SiteCopy = {
     },
     open: {
       title: "No te fíes de nuestra palabra.",
-      body: "Cada línea de Terno es pública, con una licencia de código disponible. Mira exactamente qué se guarda y qué viaja por la red.",
+      body: "El código de Terno está en GitHub, con la Business Source License. Mira exactamente qué se guarda y qué viaja por la red.",
       points: [],
       cta: "Leer el código en GitHub",
     },
@@ -336,7 +336,7 @@ export const es: SiteCopy = {
     "search-detail": "Búsqueda de «hopper ride»: más de 100 resultados, al instante, con las palabras encontradas resaltadas",
     "triage-detail": "Tras clasificar un boletín en Reading, Terno ofrece clasificar los otros 84, y su correo futuro",
     "filed-detail": "Un boletín recién clasificado en Reading y, debajo, la oferta de Terno de clasificar los otros 84, y su correo futuro",
-    "archive-detail": "Tras archivar una promoción, Terno ofrece archivar las otras 14 del mismo remitente",
+    "archive-detail": "Tras archivar una promoción, Terno ofrece archivar las otras 14 del mismo remitente, y su correo nuevo",
     "palette-detail": "La paleta de comandos, con los comandos de archivar que coinciden con lo escrito",
     "snippets-detail": "La lista de plantillas, cada una con su vista previa",
     "shortcuts-detail": "La hoja de atajos de teclado",

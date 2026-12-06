@@ -6,7 +6,7 @@ export const en = {
   meta: {
     title: "Terno: the calm email app for Mac and Linux",
     description:
-      "Terno is the calm email app for Mac and Linux. “What matters” shows the few emails that need you and keeps the rest out of your way. Your mail stays on your computer. Free, every feature, no card; Terno Pro adds AI with no keys to set up.",
+      "Terno is the calm email app for Mac and Linux. “What matters” lists what needs you and keeps the rest out of your way. Your mail stays on your computer. Free, every feature, no card; Terno Pro adds AI with no keys to set up.",
   },
   skip: "Skip to content",
   /**
@@ -24,7 +24,7 @@ export const en = {
     problem: {
       title: "Someone is waiting on you. Somewhere in there.",
       body: "A busy inbox hides the emails that matter: the client waiting on your answer, the bill due Friday, the call you said you’d make.",
-      answer: "“What matters” finds them. It reads your mail as it arrives and lists only what needs you, with when. Press D when it’s done. Your Inbox keeps everything else.",
+      answer: "“What matters” finds them. It reads your mail as it arrives and lists only what needs you, each with its day when it has one. Press D when it’s done. Your Inbox keeps everything else.",
       /** said once, plainly, at the first AI claim: what runs on AI and how you get it (Free can bring its own) */
       ai: "“What matters”, promises, follow-ups and People run on AI: Terno Pro, or free with your own key or a model on your computer.",
       aiLink: "What AI sends",
@@ -40,15 +40,15 @@ export const en = {
       },
       people: {
         title: "Who’s waiting, longest first.",
-        body: "People lists everyone with something open between you, longest waiting first, with how long. Choose someone to see what they asked of you and what you promised them.",
+        body: "People lists who has something open with you, longest waiting first, and for how long; what you put off for later waits below. Choose someone to see what they asked of you and what you promised them.",
       },
       archive: {
         title: "Archive one. Every one like it goes.",
-        body: "Archive a promotion, and Terno offers to archive the rest from the same sender, and the ones still to come. It’s a plain rule, not AI, and one undo takes it all back.",
+        body: "Archive a promotion, and when there are more like it, Terno offers to archive them from the same sender, and the ones still to come. It’s a plain rule, not AI, and Undo puts them back and stops the rule.",
       },
       search: {
         title: "Found as you type.",
-        body: "Every message in every account, archive included. The results change with each letter you type.",
+        body: "All the mail you’ve synced, in every account, archive included. The results change with each letter you type.",
       },
       design: {
         title: "A look that fits you.",
@@ -76,8 +76,8 @@ export const en = {
         link: "How they’re measured",
         /** docs/PERFORMANCE.md's figures with what each times (render.test.ts finds each beside its row there) */
         stats: [
-          { value: "0.7 ms", label: "a search while you type, in Terno’s engine, across 50,000 messages" },
-          { value: "0.5 s", label: "from a warm start to your first mail" },
+          { value: "0.7 ms", label: "a search while you type, end to end in Terno’s backend, across 50,000 messages" },
+          { value: "0.5 s", label: "from a warm start to your first mail on screen" },
         ],
       },
     },
@@ -206,7 +206,7 @@ export const en = {
     },
     open: {
       title: "Don’t take our word for it.",
-      body: "Every line of Terno is public, under a source-available license. See exactly what’s stored and what crosses the network.",
+      body: "Terno’s source is on GitHub, under the Business Source License. See exactly what’s stored and what crosses the network.",
       points: [],
       cta: "Read the source on GitHub",
     },
@@ -365,7 +365,7 @@ export const en = {
     "search-detail": "Search for “hopper ride”: more than 100 results, instantly, with the matching words highlighted",
     "triage-detail": "After filing a newsletter in Reading, Terno offers to file the 84 more from it, and its future mail",
     "filed-detail": "A newsletter just filed in Reading, and under it Terno’s offer to file the 84 more from it, and its future mail",
-    "archive-detail": "After archiving a promotion, Terno offers to archive the 14 more from the same sender",
+    "archive-detail": "After archiving a promotion, Terno offers to archive the 14 more from the same sender, and its new mail",
     "palette-detail": "The command palette, with the archive commands that match what was typed",
     "snippets-detail": "The snippets list, each with a preview",
     "shortcuts-detail": "The keyboard shortcuts sheet",

@@ -589,8 +589,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(downloads, where).toEqual([lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/es/download/linux/" : "/download/linux/"]);
         expect(after(h1, doc.getElementById("download")!), where).toBe(true);
         expect(doc.body.textContent, where).toContain(c.hero.note);
-        // the header: Pricing, the other language, Download; no Pro or “What matters” links, no “New” link above the title
-        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual([lang === "es" ? "/es/" : "/", "#pricing", COPY[lang].nav.languageHref, "#download"]);
+        // the header (a landmark holding the skip link too): Pricing, the other language, Download; no Pro or “What
+        // matters” links, no “New” link above the title
+        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", COPY[lang].nav.languageHref, "#download"]);
+        // the language link's label is in its own language
+        expect(doc.querySelector(`header a[href="${COPY[lang].nav.languageHref}"]`)?.getAttribute("lang"), where).toBe(lang === "es" ? "en" : "es");
         expect(doc.querySelectorAll('a[href="#what-matters"], a[href="#pro"]'), where).toHaveLength(0);
       }
   });
@@ -637,8 +640,10 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const note = [...wm.querySelectorAll("p")].find((p) => p.textContent!.startsWith(c.problem.ai))!;
         expect(note, `${lang} ${design}`).toBeTruthy();
         expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
-        // before the first reason that runs on AI (the promises under the picture)
-        expect(after(note, heading(doc, c.reasons.promises.title, "h3")!), `${lang} ${design}`).toBe(true);
+        // the pain, then the disclosure, then the picture, then the promises it's full of (Codex code review #11)
+        const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
+        const promises = heading(doc, c.reasons.promises.title, "h3")!;
+        expect([after(wm.querySelector("h2")!, note), after(note, picture), after(picture, promises)], `${lang} ${design}`).toEqual([true, true, true]);
       }
   });
 
@@ -672,13 +677,30 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(doc).toContain("about 0.5 s from a warm start to the first mail painted");
     const [search, start] = COPY.en.calm.trust.numbers.stats;
     expect([search!.value, start!.value]).toEqual(["0.7 ms", "0.5 s"]);
-    expect(search!.label).toMatch(/while you type.*engine.*50,000 messages/);
-    expect(start!.label).toMatch(/warm start/);
+    // what each times, as the doc names it: the backend's RPC end to end (not the engine's own row, not the screen), and
+    // the first mail painted
+    expect(search!.label).toMatch(/while you type, end to end in Terno’s backend, across 50,000 messages/);
+    expect(start!.label).toMatch(/warm start to your first mail on screen/);
     expect(COPY.en.calm.trust.numbers.body).toMatch(/typical.*Apple silicon/);
     const [esSearch, esStart] = COPY.es.calm.trust.numbers.stats;
     expect([esSearch!.value, esStart!.value]).toEqual(["0,7 ms", "0,5 s"]);
-    expect(esSearch!.label).toMatch(/mientras escribes.*motor.*50\.000 mensajes/);
-    expect(esStart!.label).toMatch(/arranque en caliente/);
+    expect(esSearch!.label).toMatch(/mientras escribes, de principio a fin en el backend de Terno, entre 50\.000 mensajes/);
+    expect(esStart!.label).toMatch(/arranque en caliente hasta tu primer correo en pantalla/);
+  });
+
+  it("claims only what the app does (Codex code review): synced mail is searched, an offer needs more like it, Undo stops the rule, put-off people wait below, a day only when there is one", () => {
+    const [en, es] = [COPY.en.calm, COPY.es.calm];
+    expect(en.reasons.search.body).toContain("All the mail you’ve synced");
+    expect(es.reasons.search.body).toContain("Todo el correo sincronizado");
+    expect(en.reasons.archive.body).toMatch(/when there are more like it.*Undo puts them back and stops the rule/);
+    expect(es.reasons.archive.body).toMatch(/cuando hay más parecidos.*Deshacer los devuelve y detiene la regla/);
+    expect(en.reasons.people.body).toContain("what you put off for later waits below");
+    expect(es.reasons.people.body).toContain("lo que dejaste para más tarde espera debajo");
+    expect(en.problem.answer).toContain("each with its day when it has one");
+    expect(es.problem.answer).toContain("cada cosa con su día cuando lo tiene");
+    for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
+    // the archive offer is shown whole on a phone: its right end says it covers new mail
+    for (const design of CALM_DESIGNS) expect(page("en", design).querySelector('.site-wide img[src^="/shots/archive-detail-"]'), design).toBeNull();
   });
 
   it("counts the app's designs and palettes as the app has them", () => {

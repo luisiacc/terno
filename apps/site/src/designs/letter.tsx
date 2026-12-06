@@ -63,15 +63,15 @@ function Downloads({ copy }: { copy: SiteCopy }) {
 export const Letter: HomeDesign = ({ copy }) => {
   const c = copy.calm;
   const home = copy.lang === "es" ? "/es/" : "/";
+  const other = copy.lang === "en" ? "es" : "en";
   const [followups, people] = CALM_TRACK;
   const [archive, search, design] = CALM_QUIET;
   return (
     <div className="letter min-h-dvh bg-(--l-bg) font-system text-(--l-ink)">
-      <a href="#main" className="site-skip">
-        {copy.skip}
-      </a>
-
       <header className="letter-bar sticky top-0 z-40">
+        <a href="#main" className="site-skip">
+          {copy.skip}
+        </a>
         <div className="mx-auto flex h-12 max-w-[40rem] items-center justify-between px-5 min-[42.5rem]:px-0">
           <a href={home} aria-label={copy.nav.home} className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.01em]">
             <Logo size={20} />
@@ -81,10 +81,10 @@ export const Letter: HomeDesign = ({ copy }) => {
             <a href="#pricing" className={quiet}>
               {copy.nav.pricing}
             </a>
-            <a href={copy.nav.languageHref} hrefLang={copy.lang === "en" ? "es" : "en"} className={quiet}>
+            <a href={copy.nav.languageHref} hrefLang={other} lang={other} className={quiet}>
               {copy.nav.language}
             </a>
-            <a href={`#${DOWNLOAD_ANCHOR}`} className="font-medium text-(--l-link) transition-opacity duration-100 hover:opacity-80">
+            <a href={`#${DOWNLOAD_ANCHOR}`} className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--l-ink)">
               {copy.nav.download}
             </a>
           </nav>
@@ -145,7 +145,8 @@ export const Letter: HomeDesign = ({ copy }) => {
             {c.quiet.title}
           </h2>
           <Reason f={c.reasons[archive.id]}>
-            <Detail copy={copy} name={archive.shot} wide="site-wide" />
+            {/* whole on a phone too: its right end says the offer covers new mail */}
+            <Detail copy={copy} name={archive.shot} />
           </Reason>
           <Reason f={c.reasons[search.id]}>
             <Detail copy={copy} name={search.shot} />
@@ -220,7 +221,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           </h2>
           <p className="letter-prose mt-6">{copy.pricing.body}</p>
           <div className="letter-wide letter-plans mt-14">
-            <PricingPlans copy={copy} buttons={{ free: quietButton, pro: "letter-blue font-medium transition-opacity duration-100 hover:opacity-90" }} />
+            <PricingPlans copy={copy} buttons={{ free: quietButton, pro: "letter-blue font-medium transition-colors duration-100" }} />
           </div>
         </section>
 
@@ -235,7 +236,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           </div>
         </section>
 
-        <section id="waitlist" aria-labelledby="waitlist-title" className={section}>
+        <section id="waitlist" aria-labelledby="waitlist-title" className={`${section} scroll-mt-20`}>
           <h2 id="waitlist-title" className="text-[1.375rem] leading-tight font-semibold tracking-[-0.02em] sm:text-[1.5rem]">
             {copy.waitlist.title}
           </h2>
@@ -282,7 +283,7 @@ export const Letter: HomeDesign = ({ copy }) => {
               </a>
             </li>
             <li>
-              <a href={copy.nav.languageHref} hrefLang={copy.lang === "en" ? "es" : "en"} className={quiet}>
+              <a href={copy.nav.languageHref} hrefLang={other} lang={other} className={quiet}>
                 {copy.nav.language}
               </a>
             </li>

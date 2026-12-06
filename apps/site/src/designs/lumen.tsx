@@ -92,11 +92,10 @@ export const Lumen: HomeDesign = ({ copy }) => {
   const [archive, search, design] = CALM_QUIET;
   return (
     <div className="lumen min-h-dvh font-figtree text-(--l-fg)">
-      <a href="#main" className="site-skip">
-        {copy.skip}
-      </a>
-
       <header className={`${wrap} flex h-20 items-center justify-between gap-6`}>
+        <a href="#main" className="site-skip">
+          {copy.skip}
+        </a>
         <a href={copy.lang === "es" ? "/es/" : "/"} aria-label={copy.nav.home} className="flex items-center gap-2.5 text-[1.05rem] font-semibold tracking-tight">
           <Logo size={28} />
           <span aria-hidden="true">Terno</span>
@@ -125,7 +124,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
               <Downloads copy={copy} />
             </div>
             <p className="mt-6 text-sm text-(--l-muted)">
-              {c.hero.note} · <WaitlistLink copy={copy} className="lumen-quietlink" />
+              {c.hero.note} · <WaitlistLink copy={copy} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
             </p>
           </div>
         </section>
@@ -178,7 +177,8 @@ export const Lumen: HomeDesign = ({ copy }) => {
           <Row f={c.reasons[archive.id]}>
             <div className={stage}>
               <div className={card}>
-                <Section name={archive.shot} copy={copy} wide="site-wide" />
+                {/* whole on a phone too: its right end says the offer covers new mail */}
+                <Section name={archive.shot} copy={copy} />
               </div>
             </div>
           </Row>

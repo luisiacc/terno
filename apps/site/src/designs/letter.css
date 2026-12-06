@@ -161,6 +161,11 @@ html[data-design="letter"] .letter-plans {
   --plan-line: var(--l-line);
   --plan-fg: var(--l-ink);
   --plan-muted: var(--l-muted);
-  --plan-accent: var(--l-link);
+  /* the chip's blue on its wash: the brand blue darkened to keep AA in light */
+  --plan-accent: #2449d8;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-design="letter"] .letter-plans { --plan-accent: var(--l-link); }
 }
 html[data-design="letter"] .letter-blue { background: #2f5bff; color: #fff; }
+html[data-design="letter"] .letter-blue:hover { background: #2449d8; }

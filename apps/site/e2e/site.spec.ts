@@ -168,7 +168,11 @@ test("the calm page follows the system's light or dark (plan 341)", async ({ pag
       const sum = bg.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
       if (scheme === "light") expect(sum, `${design} ${bg}`).toBeGreaterThan(700);
       else expect(sum, `${design} ${bg}`).toBeLessThan(100);
-      await expect(page.locator("[data-shot]").first().locator(`img[data-mode=${scheme}]`)).toBeAttached();
+      // the picture shown is this scheme's, the other waits (Codex code review #11)
+      const shot = page.locator("[data-shot]").first();
+      await shot.locator(`img[data-mode=${scheme}]`).scrollIntoViewIfNeeded();
+      await expect(shot.locator(`img[data-mode=${scheme}]`), `${design} ${scheme}`).toBeVisible();
+      await expect(shot.locator(`img[data-mode=${scheme === "light" ? "dark" : "light"}]`), `${design} ${scheme}`).toBeHidden();
     }
 });
 
@@ -300,8 +304,9 @@ test("a picture's tools stay out of its way until it's pointed at or tabbed into
 });
 
 test("“What matters”, Follow-ups and People have a real light and dark picture, and the switch shows each (plans 224, 288)", async ({ page }) => {
-  for (const [path, scheme] of [["/designs/lumen/", "light"], ["/designs/midnight/", "dark"]] as const) {
-    await page.emulateMedia({ colorScheme: "light" });
+  for (const [path, scheme] of [["/designs/lumen/", "light"], ["/designs/letter/", "dark"], ["/designs/midnight/", "dark"]] as const) {
+    // Midnight is dark whatever the system says; the others follow it
+    await page.emulateMedia({ colorScheme: path.includes("midnight") ? "light" : scheme });
     await page.goto(path);
     for (const shot of ["ai-what-matters", "ai-followups", "ai-people"].map((name) => page.locator(`[data-shot]:has(img[src^='/shots/${name}-'])`))) {
       const other = scheme === "light" ? "dark" : "light";

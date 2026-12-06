@@ -108,3 +108,20 @@ Codex (read-only) raised twelve points; each changes the design above where it d
 
 - Follow-ups' picture is too short for a peek stage (it floated in an empty box): it's a section picture on the design's stage, as the archive offer is.
 - Two Midnight e2e tests were already failing at HEAD on stale selectors (the drafted reply's `.site-pro-ai-reply`, gone since the reply became its reading pane; “What matters”' `h3` title, an `h2` since 2026-12-01). They now test what Midnight is.
+
+## What the Codex code review changed
+
+Codex reviewed `f4ddefe0f..f1b02404f` and raised twelve points. Eleven are fixed, each held by a test that fails without the fix (`render.test.ts`, `e2e/site.spec.ts`); one is the owner's.
+
+1. **Not fixed, the owner's call:** "Free. Every feature. No card." against `LICENSE`, `LICENSING.md` and the Terms, which still ask a larger organization for a Pro seat. The owner lifted that limit on 2026-11-30, but the documents weren't changed; they need the owner's own edit before the page goes live.
+2. **Archive:** the offer appears when there are more like it, and Undo "puts them back and stops the rule" (mail the rule archived meanwhile stays archived, so "takes it all back" said too much).
+3. **Search:** "All the mail you've synced", not every message (the sync window can leave older mail on the server).
+4. **Letter's contrast:** the yearly chip's blue is darkened in light (`#2449d8`), Pro's button hovers to an opaque darker blue, and the header's Download hovers to ink, not to a faded blue.
+5. **The archive offer is whole on a phone** in both designs (its right end, "+ new mail", is what says future mail is covered), and its alt text says so too.
+6. **The numbers name what was timed:** the search figure is the backend's, end to end; the start figure ends at the first mail on screen. The test holds both labels in both languages.
+7. **The Windows link** is underlined in Lumen's hero; Letter's waitlist section clears the sticky header.
+8. **“What matters”' words:** each line has its day "when it has one"; the description no longer says "the few emails"; the Spanish title is "Alguien te está esperando" (not only a reply), and "Entrada guarda todo lo demás".
+9. **People:** longest waiting first "and for how long; what you put off for later waits below".
+10. **Landmarks and language:** the skip link sits inside the header in both designs, and Letter's language links carry `lang`.
+11. **Tests that could pass on a bug:** the system-scheme test checks which picture is visible and which hidden; the light/dark switch test covers Letter too; the render test holds the order pain → AI line → picture → promises.
+12. **Midnight's source line** says "Terno's source is on GitHub, under the Business Source License", as the calm page does.
