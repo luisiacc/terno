@@ -226,6 +226,11 @@ test("on a 320 px phone each Linux command wraps beside its copy button, never u
       expect(code!.x + code!.width, path).toBeLessThanOrEqual(button!.x);
     }
   }
+  // from 360 px up a file's name stays whole, on a line of its own if it must
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/download/linux/");
+  for (const word of await page.locator(".site-cmd code .site-cmd-word").all()) expect(await word.evaluate((w) => w.getClientRects().length), await word.textContent() ?? "").toBe(1);
+  await page.setViewportSize({ width: 320, height: 568 });
   for (const target of ["thanks", "invalid"]) {
     await page.goto(`/waitlist/#${target}`);
     const [top, bar] = await page.evaluate((id) => [document.getElementById(id)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], target);

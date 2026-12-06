@@ -157,7 +157,7 @@ Codex reviewed `f4ddefe0f..f1b02404f` and raised twelve points. Eleven are fixed
 Codex reviewed `c5d7b6a5f..fe75f7a51` and raised eight points; all are fixed, each with a test that fails without it.
 
 1. **Outcomes under the sticky bar:** the waitlist's outcomes and the Linux page's `#unavailable` notice keep a scroll margin (`.site-outcome`); e2e holds each clear of the bar.
-2. **Linux commands at 320 px:** the longest file name ran under the copy button. A file's name may now break after one of its hyphens (never mid-word); e2e holds every command left of its button at 320 px, in both languages.
+2. **Linux commands at 320 px:** the longest file name ran under the copy button. Below 360 px a file's name may now break after one of its hyphens, as the browser breaks text (`.site-cmd-word`); from 360 px up it stays whole, on a line of its own if it must, as plan 254 had it. e2e holds every command left of its button at 320 px in both languages, and every name on one line at 390 px.
 3. **The waitlist field's edge** reaches 3:1 in both schemes (Letter's field: the muted ink a quarter toward the page), and the plain page's field is Letter's, its placeholder in Letter's muted ink. The home page's field gets the same edge.
 4. **A Spanish 404:** `/es/404.html`, which Cloudflare's "404-page" serves for any miss under `/es/` (the nearest 404.html up the path), its way home to `/es/`; the dev server does the same.
 5. **Inline links are underlined in their own color** (policies, terms, the Linux notice, the releases link), so they stand out from the text at rest.

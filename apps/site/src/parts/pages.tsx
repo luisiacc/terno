@@ -158,24 +158,14 @@ function LinuxPage({ copy, route }: { copy: SiteCopy; route: Route }) {
                   <span aria-hidden="true" className="self-start select-none text-(--plain-muted)">
                     $
                   </span>
-                  {/* on a phone it wraps between words, and a file's name only after one of its hyphens, where a 320 px
-                      screen needs it (Codex review, plan 341): never mid-word, never under the copy button */}
+                  {/* on a phone it wraps between words, never inside the file's name, except on the narrowest screens,
+                      where the name may break after one of its hyphens rather than run under the copy button
+                      (`site-cmd-word`, Codex review, plan 341) */}
                   <code className="min-w-0 flex-1">
                     {pkg.command.split(" ").map((word, i) => (
                       <Fragment key={i}>
                         {i > 0 && " "}
-                        <span className="whitespace-nowrap">
-                          {word.split("-").map((part, j) => (
-                            <Fragment key={j}>
-                              {j > 0 && (
-                                <>
-                                  -<wbr />
-                                </>
-                              )}
-                              {part}
-                            </Fragment>
-                          ))}
-                        </span>
+                        <span className="site-cmd-word">{word}</span>
                       </Fragment>
                     ))}
                   </code>

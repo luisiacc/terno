@@ -99,6 +99,9 @@ html {
   border-radius: 10px; background: var(--plain-well); box-shadow: inset 0 0 0 1px var(--plain-line);
   font: 400 0.875rem/1.5 var(--font-mono);
 }
+/* a command's words stay whole; below 360 px a file's name may break after a hyphen, as the browser breaks text */
+.site-cmd-word { white-space: nowrap; }
+@media (max-width: 359px) { .site-cmd-word { white-space: normal; } }
 .site-copy {
   position: relative; display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; margin-left: auto;
   border-radius: 7px; color: var(--plain-muted); cursor: pointer; transition: background-color 100ms ease, color 100ms ease;
