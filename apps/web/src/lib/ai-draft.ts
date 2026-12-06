@@ -117,7 +117,7 @@ export interface RunSpec {
   edited?: boolean;
   /** plan 163 */
   fill?: FillSpec;
-  /** plan 339: the answer picked on a ready reply's pill, rewriting `previous` (the reply as offered) with it */
+  /** plan 339: the answer picked on a ready reply's pill: the reply is written to give it */
   decision?: ReplyAnswerOffer;
 }
 
@@ -169,11 +169,11 @@ export interface AiCommit {
   oneTap?: boolean;
 }
 
-export type CommitHow = "draft" | "regenerate" | "shorter" | "warmer" | "rewrite" | "fill" | "answer";
+export type CommitHow = "draft" | "regenerate" | "shorter" | "warmer" | "rewrite" | "fill";
 
 /** What a run made, from what it was asked: a first draft, a fresh take, or a rewrite of the text that was there. */
-export const commitHow = (spec: Pick<RunSpec, "kind" | "instruction" | "regenerate" | "edited" | "decision">): CommitHow =>
-  spec.kind === "fill" ? "fill" : spec.decision && !spec.regenerate ? "answer" : spec.kind !== "refine" ? "draft" : spec.regenerate ? (spec.edited ? "rewrite" : "regenerate") : spec.instruction === SHORTER ? "shorter" : spec.instruction === WARMER ? "warmer" : "rewrite";
+export const commitHow = (spec: Pick<RunSpec, "kind" | "instruction" | "regenerate" | "edited">): CommitHow =>
+  spec.kind === "fill" ? "fill" : spec.kind !== "refine" ? "draft" : spec.regenerate ? (spec.edited ? "rewrite" : "regenerate") : spec.instruction === SHORTER ? "shorter" : spec.instruction === WARMER ? "warmer" : "rewrite";
 
 export interface AiStrip {
   used: Extract<AiComposeResult, { status: "done" }>["used"];
@@ -194,8 +194,8 @@ export interface AiStrip {
   fill?: { words: string[]; fills: (string | null)[] };
   /** plan 163: the fast model couldn't say what the text was, so it was taken as the user's email */
   readFailed?: boolean;
-  /** plan 339: the answer picked, and the reply as offered that it rewrote: Regenerate asks the same again */
-  decision?: { answer: ReplyAnswerOffer; from: string };
+  /** plan 339: the answer picked on a ready reply's pill: Regenerate asks the same again */
+  decision?: ReplyAnswerOffer;
 }
 
 export interface AiChoice {
@@ -266,7 +266,7 @@ export interface AiSession {
 }
 
 /** What replaces an edited draft, built when it's answered, from the text as it is then. */
-export type Replacement = { how: "regenerate" | "shorter" | "warmer" } | { how: "refine" | "rewrite"; instruction: string } | { how: "retry"; spec: RunSpec } | { how: "answer"; answer: ReplyAnswerOffer };
+export type Replacement = { how: "regenerate" | "shorter" | "warmer" } | { how: "refine" | "rewrite"; instruction: string } | { how: "retry"; spec: RunSpec };
 
 export const useAiDraft = create<{ sessions: Readonly<Record<string, AiSession>> }>(() => ({ sessions: {} }));
 
@@ -1142,7 +1142,9 @@ function finished(key: string, result: AiComposeResult) {
   const unchanged = asInstruction ? c0?.docToken() === run.read!.doc : (run.spec.kind === "body" || run.spec.kind === "refine") && c0 && run.binding.doc !== null ? c0.docToken() === run.binding.doc : bodyNow(key).trim() === run.binding.text.trim();
   // plan 162 (after ai162-r04): an answer that says what the body already says is never shown beside it, nor put over it
   if (!moved && flat(result.text) === flat(bodyNow(key))) return sameAsBody(key);
-  if ((run.spec.kind === "notes" && !asInstruction) || moved || !unchanged) {
+  // plan 339: a pill's reply over words already in the draft is offered beside them, as Use's words are (plan 144 revision 2)
+  const over = run.spec.decision !== undefined && run.spec.kind === "draft" && run.binding.text.trim() !== "";
+  if ((run.spec.kind === "notes" && !asInstruction) || moved || !unchanged || over) {
     const writtenFor = moved && run.binding.to !== addresses(d.toText) ? run.binding.who || null : null;
     update(key, { phase: "choice", choice: { reason: run.spec.kind === "notes" && unchanged && !moved ? "notes" : "typed", writtenFor, result }, live: t("aiDraft.live.ready", { count: wordCount(result.text) }), run: { ...run, typed: true } });
     return;
@@ -1360,7 +1362,7 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   const instruction = refined ? prior.instruction : spec.instruction;
   const notes = refined ? prior.notes : spec.notes;
   // plan 339: the answer picked is what Regenerate asks again, through any rewrite of its text (as the instruction is)
-  const decision = spec.decision && spec.previous !== undefined ? { answer: spec.decision, from: spec.previous } : refined ? prior.decision : undefined;
+  const decision = spec.decision ?? (refined ? prior.decision : undefined);
   const oneTap = decision ? false : refined ? prior.oneTap : !spec.instruction && spec.kind === "draft";
   const stack = [...(prior?.stack ?? []), { doc: inserted.doc, subject, before, beforeDoc: inserted.before, checks: result.checks, text: c.snapshot().text, instruction, how: prior ? commitHow(spec) : "draft", oneTap, ...(decision ? { decision } : {}), ...(notes !== undefined ? { notes } : {}), ...(o.stopped ? { stopped: true } : {}) }];
   restores.delete(key);
@@ -1477,9 +1479,7 @@ export function discard(key: string) {
 export function commitHeld(key: string) {
   const s = session(key);
   if (s?.phase !== "held" || !s.held || !controllerFor(key)) return;
-  const answer = heldAnswers.get(key);
-  heldAnswers.delete(key);
-  if (commit(key, s.held.how, s.held.result, s.held.spec, s.held.prior, s.held.needsSubject) && answer && session(key)?.phase === "strip") replacing(key, { how: "answer", answer });
+  commit(key, s.held.how, s.held.result, s.held.spec, s.held.prior, s.held.needsSubject);
 }
 
 // ── provenance (§8)
@@ -1530,7 +1530,7 @@ function specOf(strip: AiStrip, r: Replacement, key: string): RunSpec {
     case "regenerate":
     case "rewrite": {
       // plan 339: a fresh take on the answer picked, from the reply as it was offered
-      if (r.how === "regenerate" && strip.decision) return { kind: "refine", instruction: "", decision: strip.decision.answer, previous: strip.decision.from, regenerate: true };
+      if (r.how === "regenerate" && strip.decision) return { kind: "refine", instruction: "", decision: strip.decision, regenerate: true };
       const instruction = r.how === "rewrite" ? r.instruction : strip.instruction;
       const edited = r.how === "rewrite" ? { edited: true } : {};
       return strip.notes !== undefined ? { kind: "refine", instruction, notes: strip.notes, regenerate: true, ...edited } : { kind: "refine", instruction, regenerate: true, ...edited };
@@ -1540,13 +1540,9 @@ function specOf(strip: AiStrip, r: Replacement, key: string): RunSpec {
       return { kind: "refine", instruction: r.how === "shorter" ? SHORTER : WARMER, previous: bodyNow(key) };
     case "refine":
       return { kind: "refine", instruction: r.instruction, previous: bodyNow(key) };
-    // plan 339: the reply as offered, answered the way they picked
-    case "answer":
-      return { kind: "refine", instruction: "", decision: r.answer, previous: bodyNow(key) };
     // Try again: what was asked, from the text as it is now when it rewrites it
-    // plan 339 (Codex code review 8): but a fresh take on an answer starts from the words offered, whatever's there now
     case "retry":
-      return r.spec.previous !== undefined && !(r.spec.decision && r.spec.regenerate) ? { ...r.spec, previous: bodyNow(key) } : r.spec;
+      return r.spec.previous !== undefined ? { ...r.spec, previous: bodyNow(key) } : r.spec;
   }
 }
 
@@ -1826,17 +1822,18 @@ function backToNothing(key: string): void {
  * they're only offered: the same choice as text arriving under someone's typing (revision 2).
  */
 /**
- * Plan 339: a ready reply's pill, once Use has put the reply in: it's rewritten with the answer picked, as Shorter
- * rewrites it, so the strip's Undo goes back to the words offered and its Regenerate asks the same answer again.
+ * Plan 339 (the owner): a ready reply's pill. Nothing was written ahead: the reply that gives the answer picked is written
+ * now, in the draft Use landed in, as ⌘J writes one, tied to the prepared row as Use's words are, so taking it back to
+ * nothing (its Undo, ⌘Z, Discard) brings the card back. Over words already in the draft it's offered beside them, as any
+ * draft is. Regenerate asks the same answer again.
  */
-export function answerWith(key: string, answer: ReplyAnswerOffer): void {
-  // Codex code review 3: the editor went (another conversation opened) before the reply landed: it's asked when it does
-  if (session(key)?.phase === "held") return void heldAnswers.set(key, answer);
-  heldAnswers.delete(key);
-  replacing(key, { how: "answer", answer });
+export function answerPrepared(key: string, row: PreparedReply, answer: ReplyAnswerOffer, opened: boolean): void {
+  const ref: PreparedRef = { threadId: row.threadId, rowId: row.rowId, revision: row.revision };
+  if (!session(key)) useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [key]: newSession(key, { opened, phase: "strip" }) } }));
+  const c = controllerFor(key);
+  preparedDrafts.set(key, { ref, written: new Set(), typed: !(c ? c.empty() : bodyNow(key) === ""), opened, seen: false });
+  startRun(key, { kind: "draft", instruction: "", decision: answer, prepared: ref });
 }
-const heldAnswers = new Map<string, ReplyAnswerOffer>();
-discardListeners.add((key) => heldAnswers.delete(key));
 
 export function commitPrepared(key: string, row: PreparedReply, opened: boolean): boolean {
   const d = draftOf(key);

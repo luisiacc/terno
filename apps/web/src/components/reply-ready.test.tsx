@@ -231,32 +231,42 @@ it("plan 162 (Codex review): Dismiss gives the keys to the reply bar once the di
   bar.remove();
 });
 
-it("plan 339: the ways to answer are pills under the words, in one named group; one asks for that answer; none while it writes, nor without answers", async () => {
+it("plan 339 (the owner): a reply that turns on a choice offers only pills, finishing \"Write a reply that says…\"; no draft, no Use", async () => {
   await act(async () => root.render(<ReplyReady threadId={7} />));
   const answers = [{ kind: "yes", label: "Yes, the 19th works" }, { kind: "no", label: "Can't make the 19th" }, { kind: "other", label: "Suggest another day" }];
-  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola Ana, [tu respuesta].", row: { ...row, answers } } }));
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "", row: { ...row, body: null, answers } } }));
   const card = q("reply-ready")!;
+  expect(card.getAttribute("aria-label")).toBe("Choose an answer");
+  expect(q("reply-ready-title")!.textContent).toBe("Choose an answer");
+  expect(q("reply-ready-live")!.textContent).toBe("Choose an answer");
+  expect(q("reply-ready-to")!.textContent).toBe("To Liam Baker");
+  // where the draft would be: the lead, then the pills, which it names
+  expect(q("reply-ready-text")).toBeNull();
+  expect([...card.children].filter((c) => c !== q("reply-ready-live"))).toEqual([q("reply-ready-header"), q("reply-ready-answers-row"), q("reply-ready-footer")]);
+  const lead = q("reply-ready-lead")!;
+  expect(lead.textContent).toBe("Write a reply that says…");
   const group = q("reply-ready-answers")!;
-  // between the words and the footer
-  expect([...card.children].filter((c) => c !== q("reply-ready-live"))).toEqual([q("reply-ready-header"), q("reply-ready-text"), group, q("reply-ready-footer")]);
   expect(group.getAttribute("role")).toBe("toolbar");
-  expect(group.getAttribute("aria-label")).toBe("Ways to answer");
+  expect(group.getAttribute("aria-labelledby")).toBe(lead.id);
   const pills = [...group.querySelectorAll<HTMLButtonElement>("button")];
   expect(pills.map((p) => p.textContent)).toEqual(answers.map((a) => a.label));
-  // one Tab stop for the group
+  // each with the pen, a reply to be written, not the words to send
+  expect(pills.every((p) => p.querySelector("svg[aria-hidden]"))).toBe(true);
   expect(pills.filter((p) => p.tabIndex === 0)).toHaveLength(1);
+  // nothing written to use: no Use, no R; Dismiss stays
+  expect(q("reply-ready-use")).toBeNull();
+  expect(q("reply-ready-dismiss")).not.toBeNull();
   act(() => q("reply-ready-answer-no")!.click());
   expect(answerReply).toHaveBeenCalledWith(7, answers[1]);
-  expect(useReply).not.toHaveBeenCalledWith(7, expect.anything());
-  // while a reply writes there's nothing to answer yet
-  act(() => useReplies.setState({ shown: { threadId: 7, phase: "writing", text: "Hola", row: null } }));
+  // a written reply is the card as it was: its words and Use, and no pills
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { ...row, body: "Hola", answers } } }));
   expect(q("reply-ready-answers")).toBeNull();
-  // and a reply that doesn't turn on a choice has none: the card as it was
-  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row } }));
-  expect(q("reply-ready-answers")).toBeNull();
+  expect(q("reply-ready-use")).not.toBeNull();
+  expect(q("reply-ready-title")!.textContent).toBe("Reply ready");
   // Spanish
   setLocale("es", es);
-  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { ...row, answers } } }));
-  expect(q("reply-ready-answers")!.getAttribute("aria-label")).toBe("Formas de responder");
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "", row: { ...row, body: null, answers } } }));
+  expect(q("reply-ready-title")!.textContent).toBe("Elige una respuesta");
+  expect(q("reply-ready-lead")!.textContent).toBe("Escribir una respuesta que diga…");
   setLocale("en", en);
 });

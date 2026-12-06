@@ -19,6 +19,9 @@ import { dayIn, readPrefs } from "./writing";
 const PREPARED_INSTRUCTION = "Answer what the thread needs, as far as the mail lets you. Don't accept, decline, agree to or commit to anything they haven't already said in this thread: a call, a price, a date, a yes or a no. Leave that decision as a [placeholder]. Say nothing they haven't: no apology of your own. Keep the form of address they use in this thread, tú or usted.";
 
 type Prepare = ParsedParamsOf<"ai.prepareReply">;
+
+/** Something to show: the words written, or (plan 339) the answers to write one from. */
+const offers = (row: PreparedReply): boolean => !!row.body || row.answers.length > 0;
 type Act = ParsedParamsOf<"ai.replyAct">;
 
 interface Running {
@@ -130,7 +133,7 @@ export class ReplyService {
       const { key, waiting } = await this.generationKey(p, ai);
       if (stored?.sourceStamp === now.stamp) {
         // plan 215: read again after the key's wait: a conversation marked Done meanwhile gets nothing (Codex code review 2, #4)
-        if (stored.state === "ready" && stored.generationKey === key && stored.body) return (await this.eligible(p.threadId, now.stamp)) ? { status: "ready", row: stored } : { status: "none" };
+        if (stored.state === "ready" && stored.generationKey === key && offers(stored)) return (await this.eligible(p.threadId, now.stamp)) ? { status: "ready", row: stored } : { status: "none" };
         // whatever was decided at this state stands, and reopening costs nothing
         if (stored.state !== "ready") return { status: "none" };
       }
@@ -185,6 +188,13 @@ export class ReplyService {
         return this.emit(entry, { threadId, phase: "none" });
       }
       if (!(await this.eligible(threadId, o.stamp))) return this.emit(entry, { threadId, phase: "none" });
+      // plan 339 (the owner): a reply that turns on their choice isn't written ahead: the card offers the answers, and the
+      // one they pick is written then, in the composer. Nothing more is spent until they do
+      if (answers.length) {
+        const row = await write("ready", null, { answers });
+        this.blockedBy = null;
+        return this.emit(entry, row && row.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" });
+      }
       this.emit(entry, { threadId, phase: "writing", text: "" });
       let held = "";
       let last = 0;
@@ -277,7 +287,7 @@ export class ReplyService {
     const from = { rowId: row.rowId, state: row.state, revision: row.revision };
     switch (p.action) {
       case "use": {
-        if (row.state !== "ready" || !row.body) return null;
+        if (row.state !== "ready" || !offers(row)) return null;
         const sources = await store.aiSummaries.sources(p.threadId);
         if (!sources || summaryBlocked(sources) || sources.stamp !== row.sourceStamp) return null;
         const accountId = (await store.threads.summaries([p.threadId]))[0]?.accountId;
@@ -294,7 +304,7 @@ export class ReplyService {
       case "dismiss":
         return row.state === "ready" ? store.replies.transition(p.threadId, from, "dismissed") : null;
       case "undismiss":
-        return row.state === "dismissed" && row.body ? store.replies.transition(p.threadId, from, "ready") : null;
+        return row.state === "dismissed" && offers(row) ? store.replies.transition(p.threadId, from, "ready") : null;
     }
   }
 }

@@ -484,8 +484,11 @@ export function compose(system, prompt) {
   const decision = /<decision kind="(\w+)">([^<]*)<\/decision>/.exec(task);
   const previous = /<previous_draft>\n([\s\S]*?)\n<\/previous_draft>/.exec(task)?.[1];
   if (decision && previous) return `<email>${decided(previous, decision[1], decision[2], es)}</email>`;
+  // plan 339 (the owner): no draft ahead: the reply for the answer picked, written fresh, with what's left as a gap
+  const fresh = decision ? decided(es ? "[Lo demás que pregunta.]" : "[Anything else they asked.]", decision[1], decision[2], es) : null;
   let body;
-  if (prepared || !instruction) {
+  if (fresh) body = fresh;
+  else if (prepared || !instruction) {
     const said = other ? read(other.text, other.date) : { replies: [] };
     const answers = said.replies.map((r) => (es ? r.es : r.en)).filter(Boolean);
     body = answers.length ? answers.slice(0, 3).join(" ") : es ? "Gracias por escribir. [Tu respuesta.]" : "Thanks for writing. [Your answer.]";

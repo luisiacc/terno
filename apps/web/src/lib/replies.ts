@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
 import { undoAction } from "~/lib/actions";
-import { answerWith, commitPrepared, preparedHooks } from "~/lib/ai-draft";
+import { answerPrepared, commitPrepared, preparedHooks } from "~/lib/ai-draft";
 import { autoRecipients } from "~/lib/compose-fields";
 import { composeHooks, composeLanding } from "~/lib/compose";
 import { discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
@@ -183,17 +183,19 @@ useDrafts.subscribe((state, previous) => {
   }
 });
 
+/** A written reply is ready here, for R and `a` to use. Plan 339: a card of answers alone has nothing to put in. */
 export const replyReady = (threadId: number): boolean => {
   const { shown } = useReplies.getState();
-  return on() && shown?.threadId === threadId && shown.phase === "ready" && shown.row !== null;
+  return on() && shown?.threadId === threadId && shown.phase === "ready" && shown.row !== null && !!shown.row.body;
 };
 
+type Mode = Exclude<Parameters<typeof composeLanding>[0], undefined>;
+
 /**
- * Use, `r` and `a`: the words go in, one undo step, and no request is made. Nothing can send but the composer's Send.
- * Without a mode, the card's choice (owner's decisions 2): Reply all lands with everyone, the same words. The draft's key
- * when the words went in, null when they didn't (offered beside words already there, or refused).
+ * Where Use and a pill land: the composer opened in the card's mode, and the row marked used (the card goes; taking the
+ * draft back to nothing brings it back). Null when there's nowhere to land, or the card was out of date.
  */
-export async function useReply(threadId: number, mode: Exclude<Parameters<typeof composeLanding>[0], undefined> = replyChoice(threadId)): Promise<string | null> {
+async function land(threadId: number, mode: Mode): Promise<{ key: string; row: PreparedReply; created: boolean } | null> {
   const { shown } = useReplies.getState();
   const row = shown?.threadId === threadId ? shown.row : null;
   if (!row) return null;
@@ -210,17 +212,26 @@ export async function useReply(threadId: number, mode: Exclude<Parameters<typeof
     return null;
   }
   preparedHooks.back = (prepared) => void giveBack(prepared);
-  return commitPrepared(landing.key, used, landing.kind === "created") ? landing.key : null;
+  return { key: landing.key, row: used, created: landing.kind === "created" };
 }
 
 /**
- * Plan 339: a pill is Use with an answer. The reply goes in as Use puts it, then it's rewritten with the answer picked, in
- * the composer, as Shorter rewrites it: the strip's Undo goes back to the words offered, and again to the card. Over words
- * already in the draft, Use only offers the reply, and nothing is written.
+ * Use, `r` and `a`: the words go in, one undo step, and no request is made. Nothing can send but the composer's Send.
+ * Without a mode, the card's choice (owner's decisions 2): Reply all lands with everyone, the same words.
+ */
+export async function useReply(threadId: number, mode: Mode = replyChoice(threadId)): Promise<void> {
+  if (!useReplies.getState().shown?.row?.body) return;
+  const landed = await land(threadId, mode);
+  if (landed) commitPrepared(landed.key, landed.row, landed.created);
+}
+
+/**
+ * Plan 339 (the owner): a pill. Nothing was written ahead: the composer opens as Use opens it, and the reply that gives
+ * the answer picked is written there, as ⌘J writes one. Its Undo, back to nothing, brings the card back.
  */
 export async function answerReply(threadId: number, answer: ReplyAnswerOffer): Promise<void> {
-  const key = await useReply(threadId);
-  if (key) answerWith(key, answer);
+  const landed = await land(threadId, replyChoice(threadId));
+  if (landed) answerPrepared(landed.key, landed.row, answer, landed.created);
 }
 
 /**

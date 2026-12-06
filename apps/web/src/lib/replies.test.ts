@@ -17,8 +17,8 @@ vi.mock("~/lib/page", async (real) => ({ ...(await real<object>()), readerShown:
 const composeLanding = vi.fn(async () => ({ kind: "none" }));
 vi.mock("~/lib/compose", async (real) => ({ ...(await real<object>()), composeLanding }));
 const commitPrepared = vi.fn(() => true);
-const answerWith = vi.fn();
-vi.mock("~/lib/ai-draft", async (real) => ({ ...(await real<object>()), commitPrepared, answerWith }));
+const answerPrepared = vi.fn();
+vi.mock("~/lib/ai-draft", async (real) => ({ ...(await real<object>()), commitPrepared, answerPrepared }));
 
 const { answerReply, chooseReplyAll, installReplies, replyChoice, replyReady, useReplies, useReply } = await import("./replies");
 installReplies();
@@ -39,7 +39,7 @@ describe("what a window shows of a prepared reply (plan 144)", () => {
   });
 
   it("Plan 147: what Undo brought back isn't there for r and a with Dev mode's switch off", () => {
-    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: {} as never } });
+    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { body: "Hola" } as never } });
     setApp({ devAi: null, settings: { replies: { enabled: true } } as never });
     expect(replyReady(7)).toBe(true);
     setApp({ devAi: { anthropic: true, openai: false, jev: false }, settings: { replies: { enabled: true }, devAi: false } as never });
@@ -101,17 +101,17 @@ describe("plan 144, owner's decisions (2): the card's Reply | Reply all", () => 
 
   it("Reply unless Reply all is chosen; Use (and R, which is Use) answers with the choice, `a` always with everyone", async () => {
     expect(replyChoice(7)).toBe("reply");
-    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [] } as never } });
+    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [], body: "Hola" } as never } });
     await useReply(7);
     expect(composeLanding).toHaveBeenLastCalledWith("reply", 7);
     chooseReplyAll(7, true);
     expect(replyChoice(7)).toBe("replyAll");
     // another conversation's choice isn't this one's
     expect(replyChoice(8)).toBe("reply");
-    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [] } as never } });
+    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [], body: "Hola" } as never } });
     await useReply(7);
     expect(composeLanding).toHaveBeenLastCalledWith("replyAll", 7);
-    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [] } as never } });
+    useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { rowId: "r", revision: 0, to: [], body: "Hola" } as never } });
     await useReply(7, "reply");
     expect(composeLanding).toHaveBeenLastCalledWith("reply", 7);
   });
@@ -124,45 +124,44 @@ describe("plan 144, owner's decisions (2): the card's Reply | Reply all", () => 
   });
 });
 
-describe("plan 339: a pill is Use with an answer", () => {
+describe("plan 339 (the owner): a pill lands as Use does and writes that answer there", () => {
   const yes = { kind: "yes" as const, label: "Yes, the 19th works" };
-  const ready = () => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola Ana, [tu respuesta].", row: { rowId: "r", revision: 0, to: [], answers: [yes] } as never } });
+  const choosing = () => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "", row: { rowId: "r", revision: 0, to: [], body: null, answers: [yes] } as never } });
   beforeEach(() => {
     call.mockClear();
     composeLanding.mockClear();
     commitPrepared.mockClear();
-    answerWith.mockClear();
+    answerPrepared.mockClear();
     useReplies.setState({ shown: null, all: null });
   });
 
-  it("lands as Use does, with the card's choice, then rewrites the words it put in with that answer", async () => {
+  it("lands in the card's mode, marks the row used, and asks for the reply with that answer; nothing is put in first", async () => {
     composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d1" }) as never);
-    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: "Hola Ana, [tu respuesta].", to: [], answers: [yes] }));
-    ready();
+    const used = { rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] };
+    call.mockImplementationOnce(async () => used);
+    choosing();
     chooseReplyAll(7, true);
     await answerReply(7, yes);
     expect(composeLanding).toHaveBeenCalledWith("replyAll", 7);
     expect(call).toHaveBeenCalledWith("ai.replyAct", expect.objectContaining({ action: "use", rowId: "r", revision: 0 }));
-    expect(commitPrepared).toHaveBeenCalledTimes(1);
-    expect(answerWith).toHaveBeenCalledWith("d1", yes);
+    expect(commitPrepared).not.toHaveBeenCalled();
+    expect(answerPrepared).toHaveBeenCalledWith("d1", used, yes, true);
     expect(useReplies.getState().shown).toBeNull();
-  });
-
-  it("over words already in the draft, Use only offers the reply, and nothing is written", async () => {
-    composeLanding.mockImplementationOnce(async () => ({ kind: "existing", key: "d2" }) as never);
-    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: "Hola", to: [], answers: [yes] }));
-    commitPrepared.mockImplementationOnce(() => false);
-    ready();
-    await answerReply(7, yes);
-    expect(answerWith).not.toHaveBeenCalled();
   });
 
   it("a stale card writes nothing", async () => {
     composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d3" }) as never);
     call.mockImplementationOnce(async () => null);
-    ready();
+    choosing();
     await answerReply(7, yes);
-    expect(commitPrepared).not.toHaveBeenCalled();
-    expect(answerWith).not.toHaveBeenCalled();
+    expect(answerPrepared).not.toHaveBeenCalled();
+  });
+
+  it("R and `a` have nothing to use on a card of answers: they're a plain reply", async () => {
+    setApp({ devAi: null, settings: { replies: { enabled: true } } as never });
+    choosing();
+    expect(replyReady(7)).toBe(false);
+    await useReply(7);
+    expect(composeLanding).not.toHaveBeenCalled();
   });
 });

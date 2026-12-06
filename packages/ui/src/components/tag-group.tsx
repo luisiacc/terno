@@ -14,7 +14,8 @@ import { buttonVariants } from "@terno/ui/components/button"
  * control's height, in the pill BoardUI's tags are, in regular weight so a row of them stays quieter than the buttons.
  * A label longer than the row wraps and the tag grows, never cut: its words are what's picked (plan 339, Codex review 9).
  */
-function TagGroup({ className, ...props }: ToolbarPrimitive.Root.Props & { "aria-label": string }) {
+/** named, by its own label or by the words it finishes */
+function TagGroup({ className, ...props }: ToolbarPrimitive.Root.Props & ({ "aria-label": string } | { "aria-labelledby": string })) {
   return <ToolbarPrimitive.Root data-slot="tag-group" className={cn("flex flex-wrap items-center gap-2", className)} {...props} />
 }
 

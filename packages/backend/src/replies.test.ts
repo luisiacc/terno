@@ -154,7 +154,7 @@ describe("what an open spends", () => {
   });
 
   it("plan 339: the check's ways to answer are kept with the ready reply, in the reader's language, and what the mail can't back is dropped", async () => {
-    const { client, model, put, prepare, row, settled } = await setup();
+    const { client, model, put, prepare, row, settled, ANA } = await setup();
     await client.call("settings.update", { language: "es" });
     model.answers = [{ kind: "no", label: "No puedo el 19" }, { kind: "yes", label: "Sí, el 19 me va bien" }, { kind: "other", label: "Propón el 21" }];
     const t = await put();
@@ -163,6 +163,20 @@ describe("what an open spends", () => {
     expect((await row(t))!.answers).toEqual([{ kind: "yes", label: "Sí, el 19 me va bien" }, { kind: "no", label: "No puedo el 19" }]);
     const asked = JSON.stringify(model.checks[0]!.messages);
     expect(asked).toContain("<language>Spanish</language>");
+    // the owner: a reply that turns on their choice isn't written ahead: no draft asked, no words kept
+    expect(model.drafts).toEqual([]);
+    expect((await row(t))!.body).toBeNull();
+    // reopening shows the same card and asks nothing
+    expect(await prepare(t)).toMatchObject({ status: "ready", row: { answers: [{ kind: "yes" }, { kind: "no" }] } });
+    expect(model.checks).toHaveLength(1);
+    // a pill lands as Use does: the row is used, and Undo's restore and Dismiss's Undo bring the card back
+    const r = (await row(t))!;
+    const used = await client.call("ai.replyAct", { threadId: t, rowId: r.rowId, revision: r.revision, action: "use", to: [ANA], cc: [], timezone: "UTC" });
+    expect(used).toMatchObject({ state: "used" });
+    const back = await client.call("ai.replyAct", { threadId: t, rowId: used!.rowId, revision: used!.revision, action: "restore" });
+    expect(back).toMatchObject({ state: "ready" });
+    const gone = await client.call("ai.replyAct", { threadId: t, rowId: back!.rowId, revision: back!.revision, action: "dismiss" });
+    expect(await client.call("ai.replyAct", { threadId: t, rowId: gone!.rowId, revision: gone!.revision, action: "undismiss" })).toMatchObject({ state: "ready" });
     // a no keeps none, whatever was offered
     model.wanted = false;
     const no = await put({ subject: "Another" });

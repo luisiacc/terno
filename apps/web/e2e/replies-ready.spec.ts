@@ -155,72 +155,74 @@ test.describe("replies ready (plan 144)", () => {
     });
   });
 
-  test("plan 339: a choice offers its answers as pills; one writes that answer in the composer; Undo goes back to the words offered, then the card", { tag: "@variant" }, async ({ app: page, server }) => {
+  test("plan 339 (the owner): a choice offers only pills, finishing \"Write a reply that says…\"; one writes that answer in the composer; Undo brings the card back", { tag: "@variant" }, async ({ app: page, server }) => {
     const subject = "The 19th instead";
     await ingestConversation(server, { subject, count: 1, now: E2E_NOW, says: "Can you make the 19th instead?" });
     const db = sqlDb(server.backend.store);
     const thread = db.get<{ id: number }>("SELECT id FROM threads WHERE subject = ?", subject)!.id;
     db.run("UPDATE threads SET waiting_since = ? WHERE id = ?", E2E_NOW - 3_600_000, thread);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, replies: { enabled: true } });
-    const state = () => sqlDb(server.backend.store).get<{ state: string }>("SELECT state FROM ai_prepared_replies WHERE thread_id = ?", thread)?.state;
+    const state = () => sqlDb(server.backend.store).get<{ state: string; body: string | null }>("SELECT state, body FROM ai_prepared_replies WHERE thread_id = ?", thread);
     const editor = page.locator("[contenteditable=true]").first();
+    const shoot = async (name: string, what: "card" | "page") => {
+      if (!SHOTS) return;
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        if (what === "card") await page.getByTestId("reply-ready").screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${scheme}.png` });
+        else await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${scheme}.png` });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    };
 
     await row(page, subject).click();
     await expect(block(page)).toHaveAttribute("data-phase", "ready", { timeout: 15_000 });
-    const offered = (await page.getByTestId("reply-ready-text").innerText()).split("\n")[0]!;
-    await scenario("the pills sit under the words, above Use, one named group in the answers' order", async () => {
+    await scenario("only the answers, no draft written ahead: the lead, then the pills it names; no Use", async () => {
+      await expect(block(page)).toHaveAttribute("data-choosing", "true");
+      expect(state()).toEqual({ state: "ready", body: null });
+      await expect(page.getByTestId("reply-ready-title")).toHaveText("Choose an answer");
+      await expect(page.getByTestId("reply-ready-text")).toHaveCount(0);
+      await expect(page.getByTestId("reply-ready-use")).toHaveCount(0);
+      await expect(page.getByTestId("reply-ready-lead")).toHaveText("Write a reply that says…");
       const group = page.getByTestId("reply-ready-answers");
       await expect(group).toHaveAttribute("role", "toolbar");
-      await expect(group).toHaveAttribute("aria-label", "Ways to answer");
+      await expect(group).toHaveAccessibleName("Write a reply that says…");
       await expect(group.getByRole("button")).toHaveText(["Yes, that works", "I can't"]);
-      const text = (await page.getByTestId("reply-ready-text").boundingBox())!;
-      const pills = (await group.boundingBox())!;
-      const footer = (await page.getByTestId("reply-ready-footer").boundingBox())!;
-      expect(pills.y).toBeGreaterThanOrEqual(text.y + text.height);
-      expect(footer.y).toBeGreaterThanOrEqual(pills.y + pills.height);
-      // on the words' left edge, as Use is
-      expect(Math.abs(pills.x - text.x)).toBeLessThanOrEqual(0.5);
+      // the lead starts on the title's line, as the draft did
+      const title = (await page.getByTestId("reply-ready-title").boundingBox())!;
+      const lead = (await page.getByTestId("reply-ready-lead").boundingBox())!;
+      expect(Math.abs(lead.x - title.x)).toBeLessThanOrEqual(0.5);
       await axeBothModes(page, '[data-testid="reply-ready"]');
-      if (SHOTS) {
-        for (const scheme of ["light", "dark"] as const) {
-          await page.emulateMedia({ colorScheme: scheme });
-          await page.getByTestId("reply-ready").screenshot({ path: `${SHOTS}/${test.info().project.name}-answers-${scheme}.png` });
-        }
-        await page.emulateMedia({ colorScheme: "light" });
-      }
+      await shoot("choose", "card");
+      await shoot("choose-page", "page");
     });
 
-    await scenario("a pill is Use, then that answer written over the words in the composer", async () => {
+    await scenario("a pill opens the reply and writes it with that answer; nothing sent", async () => {
+      // the offline model writes this only when it's handed the answer picked, as a decision
+      fakeDraft.text = (said) => (said === "Decided (yes): Yes, that works." ? "Hi Yuki,\n\nYes, the 19th works for me. Shall we keep [the same time]?\n\nBest,\nLuis" : null);
       await page.getByTestId("reply-ready-answer-yes").click();
       await expect(block(page)).toHaveCount(0);
-      await expect.poll(state).toBe("used");
-      await expect(editor).toContainText("Decided (yes): Yes, that works.", { timeout: 15_000 });
-      // Codex code review 10: the answer goes in the gap and the rest of the words offered stay (the fake keeps them as
-      // the prompt asks; the prompt's words are held in writing.test.ts)
-      await expect(editor).toContainText(offered.slice(0, 20));
-      await expect(editor).toContainText("Keep the form of address they use in this thread");
-      await expect(editor).not.toContainText("[placeholder]");
-      await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo the answer");
+      await expect.poll(() => state()?.state).toBe("used");
+      await expect(editor).toContainText("Yes, the 19th works for me.", { timeout: 15_000 });
+      fakeDraft.text = null;
       await expect(page.getByText("From the conversation and your answer, “Yes, that works”: check it says what you mean.")).toBeVisible();
       await expect(page.getByText(/with no instruction from you/)).toHaveCount(0);
       expect(sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM messages WHERE is_sent = 1 AND thread_id = ?", thread)!.n).toBe(0);
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-answered.png` });
+      await shoot("answered", "page");
     });
 
-    await scenario("the strip's Undo goes back to the words offered, and again to the card, with no draft left", async () => {
+    await scenario("the strip's Undo takes it back to nothing: the blank draft goes and the card returns", async () => {
       await page.getByTestId("ai-strip-undo").click();
-      await expect(editor).toContainText(offered.slice(0, 20));
-      await expect(editor).not.toContainText("Decided");
-      // Codex code review 4: the version under it is the one-tap reply again, not the answer
-      await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo: remove the AI’s draft");
-      await expect(page.getByText(/with no instruction from you/)).toBeVisible();
-      await expect(page.getByText(/your answer, “Yes, that works”/)).toHaveCount(0);
-      await page.getByTestId("ai-strip-undo").click();
-      await expect.poll(state).toBe("ready");
+      await expect.poll(() => state()?.state).toBe("ready");
       await expect(block(page)).toBeVisible();
       await expect(page.getByTestId("reply-ready-answers")).toBeVisible();
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) n FROM drafts")!.n).toBe(0);
+    });
+
+    await scenario("R on a card of answers is a plain reply: nothing written for it", async () => {
+      await page.keyboard.press("r");
+      await expect(page.getByTestId("composer")).toBeVisible();
+      await expect(editor).not.toContainText("the 19th works for me");
     });
   });
 

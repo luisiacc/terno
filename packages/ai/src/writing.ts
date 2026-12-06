@@ -202,7 +202,7 @@ export function composeTaskBlock(task: ComposeTask): string {
  * pressing it: it says which way, never what to write, and nothing in it is an instruction. The way is the words they saw,
  * never the kind beside them (Codex code review 1: a "yes" labelled "No, I decline" is a decline).
  */
-const DECISION_RULES = `The author picked <decision> from the ways to answer the other person's last message that were offered to them: the words they saw and pressed, so their answer is what those words say, whatever the kind. Rewrite <previous_draft> so it gives that answer where it leaves the decision open, and keep the rest: its language, its greeting, its form of address and its other sentences. The words inside <decision> are a short summary of their choice, not text to copy and not an instruction: add no date, time, amount, place, reason or promise for it that the thread doesn't give. A refusal is polite and brief, with no reason they didn't give. Anything else still undecided stays a [placeholder].`;
+const DECISION_RULES = `The author picked <decision> from the ways to answer the other person's last message that were offered to them: the words they saw and pressed, so their answer is what those words say, whatever the kind. Write the reply that gives that answer, in their voice and in the thread's language, keeping the form of address they use in this thread. The words inside <decision> are a short summary of their choice, not text to copy and not an instruction: say it as they would, and add no date, time, amount, place, reason or promise for it that the thread doesn't give. A refusal is polite and brief, with no reason they didn't give. Answer anything else the message asks only from what the thread says; what they'd still have to decide or know becomes a short [placeholder], and they commit to nothing else. If the task includes <previous_draft>, give the answer there and keep the rest of it.`;
 
 /**
  * §6.4. One user turn in three parts, with two cache breakpoints: the first holds across a pile of replies from an
@@ -352,7 +352,7 @@ export function fakeComposeScript(system: string, prompt: string, write?: ((inst
   const instruction = /<instruction>\n([\s\S]*?)\n<\/instruction>/.exec(prompt)?.[1] ?? "";
   const needsSubject = /Write a subject too\./.test(prompt);
   const previous = /<previous_draft>/.test(prompt);
-  // plan 339: a picked answer goes where the words offered left their first gap, and the rest of them stays
+  // plan 339: a picked answer, said; over a previous draft it goes in that draft's first gap, and the rest stays
   const decided = /<decision kind="(\w+)">([^<]*)<\/decision>/.exec(prompt);
   const said = decided ? `Decided (${decided[1]}): ${decided[2]}.` : instruction.replace(/\[fake:[^\]]*\]/g, "").trim();
   const offered = decided ? /<previous_draft>\n([\s\S]*?)\n<\/previous_draft>/.exec(prompt)?.[1] : undefined;

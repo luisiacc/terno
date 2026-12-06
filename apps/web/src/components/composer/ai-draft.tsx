@@ -424,7 +424,7 @@ function stripChecks(strip: AiStrip): string[] {
     ...(strip.cutOff ? [t("aiDraft.check.cutOff")] : []),
     ...(strip.oneTap ? [t("aiDraft.check.oneTap")] : []),
     // plan 339: what it was asked was the answer they picked, not nothing
-    ...(strip.decision ? [t("aiDraft.check.answer", { answer: strip.decision.answer.label })] : []),
+    ...(strip.decision ? [t("aiDraft.check.answer", { answer: strip.decision.label })] : []),
     ...(strip.readFailed ? [t("aiDraft.check.readFailed")] : []),
   ];
 }

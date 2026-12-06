@@ -6,7 +6,7 @@ import { SkeletonText } from "@terno/ui/components/skeleton";
 import { Tag, TagGroup } from "@terno/ui/components/tag-group";
 import { Spinner } from "@terno/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { Reply, ReplyAll } from "@terno/ui/icons";
+import { PenLine, Reply, ReplyAll } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useState } from "react";
 import { autoRecipients, reachesSeveral } from "~/lib/compose-fields";
@@ -77,6 +77,10 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
   const toAll = useReplies((s) => s.all === threadId) && everyone !== null;
   if (!shown || drafted) return null;
   const writing = shown.phase === "writing";
+  // plan 339 (the owner): a reply that turns on their choice isn't written ahead: the card offers the answers, and the one
+  // picked is written in the composer. It says so: a pill finishes "Write a reply that says…", it isn't the reply
+  const answers = !writing && shown.row && !shown.row.body ? shown.row.answers : [];
+  const choosing = answers.length > 0;
   const lines = shown.text.split("\n").length;
   const long = lines > 6 || shown.text.length > 480;
   const to = toAll ? everyone : shown.row ? replyTo(shown.row) : null;
@@ -84,7 +88,7 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
   const toFill = writing ? 0 : gapsToFill(shown.text, gaps);
   const lead = (
     <>
-      <span data-testid="reply-ready-title" className={AI_TITLE}>{writing ? t("replies.writing") : toFill > 0 ? t("replies.drafted") : t("replies.title")}</span>
+      <span data-testid="reply-ready-title" className={AI_TITLE}>{writing ? t("replies.writing") : choosing ? t("replies.choose") : toFill > 0 ? t("replies.drafted") : t("replies.title")}</span>
       {/* plan 181 (the owner): no mark; while it writes, the spinner after its words (its status and name, as before the
           card), so the title keeps its place when it's written (Codex review) */}
       {writing && <Spinner className={AI_GLYPH} />}
@@ -115,9 +119,9 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
     </ToggleGroup>
   );
   return (
-    <section data-testid="reply-ready" data-phase={shown.phase} aria-label={t("replies.title")} className={cn(AI_CARD, AI_PAD, "mt-4 animate-in fade-in-0 duration-base ease-motion")}>
+    <section data-testid="reply-ready" data-phase={shown.phase} data-choosing={choosing || undefined} aria-label={choosing ? t("replies.choose") : t("replies.title")} className={cn(AI_CARD, AI_PAD, "mt-4 animate-in fade-in-0 duration-base ease-motion")}>
       {/* once, never the deltas */}
-      <div role="status" aria-live="polite" className="sr-only" data-testid="reply-ready-live">{writing ? "" : toFill > 0 ? t("replies.drafted") : t("replies.title")}</div>
+      <div role="status" aria-live="polite" className="sr-only" data-testid="reply-ready-live">{writing ? "" : choosing ? t("replies.choose") : toFill > 0 ? t("replies.drafted") : t("replies.title")}</div>
       {/* the summary's header: its height, its glyph, its type */}
       {choice ? (
         // owner's decisions (2): the words wrap in their own block, so the switch keeps the first line's end at any width
@@ -128,7 +132,21 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
       ) : (
         <div data-testid="reply-ready-header" className={cn(AI_HEADER, "flex-wrap gap-y-0")}>{lead}</div>
       )}
-      {writing && !shown.text.trim() ? (
+      {choosing ? (
+        // the lead and the pills on one line, wrapping as one: each pill finishes the sentence. Their own row, where the
+        // draft would be, so the card is as tall as its words
+        <div data-testid="reply-ready-answers-row" className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          <span id={`reply-ready-lead-${threadId}`} data-testid="reply-ready-lead" className="text-sm text-muted-foreground">{t("replies.answersLead")}</span>
+          <TagGroup data-testid="reply-ready-answers" aria-labelledby={`reply-ready-lead-${threadId}`}>
+            {answers.map((a) => (
+              <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => void answerReply(threadId, a)}>
+                <PenLine aria-hidden className="size-[1.15em] text-muted-foreground group-hover/button:text-foreground" />
+                {a.label}
+              </Tag>
+            ))}
+          </TagGroup>
+        </div>
+      ) : writing && !shown.text.trim() ? (
         // its place held until the first words: three lines of the text's height
         <SkeletonText data-testid="reply-ready-skeleton" lines={3} className="py-1.5" lineClassName="h-3" />
       ) : (
@@ -137,20 +155,10 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
           {writing ? shown.text : gapPieces(shown.text, gaps).map((p, i) => (p.gap ? <mark key={i} data-testid="reply-ready-gap" className={AI_GAP}>{p.text}</mark> : p.text))}
         </p>
       )}
-      {long && !writing && (
+      {long && !writing && !choosing && (
         <Button variant="link-secondary" size="xs" className="mt-1" data-testid="reply-ready-all" aria-expanded={all} onClick={() => setAll(!all)}>{t(all ? "replies.showLess" : "replies.showAll")}</Button>
       )}
-      {/* plan 339: the ways to answer, as pills under the words they'd decide: one writes the reply with that answer, in
-          the composer. Only once it's ready, and only where the reply turns on a choice that's theirs */}
-      {!writing && shown.row && shown.row.answers.length > 0 && (
-        <TagGroup data-testid="reply-ready-answers" aria-label={t("replies.answers")} className="mt-3">
-          {shown.row.answers.map((a) => (
-            <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => void answerReply(threadId, a)}>
-              {a.label}
-            </Tag>
-          ))}
-        </TagGroup>
-      )}
+
       <div data-testid="reply-ready-footer" className={cn(AI_ACTIONS, "mt-3")}>
         {writing ? (
           <Button variant="outline" size="sm" className="text-foreground" data-testid="reply-ready-stop" onClick={() => stopReply(threadId)}>{t("replies.stop")}</Button>
@@ -158,11 +166,14 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
           <>
             {/* the one R on screen (plan 161, pass 2). Plan 162 (after ai162-r01): its keycap in the button it presses; the
                 sentence beside it ("Press R to reply with this draft") said the button again */}
-            {/* the keycap in the button's own ink, outlined: the field's wash vanished on the primary's fill */}
-            <Button size="sm" data-testid="reply-ready-use" aria-keyshortcuts="r" className="[&_kbd]:bg-transparent [&_kbd]:text-current [&_kbd]:shadow-[inset_0_0_0_1px_color-mix(in_oklab,currentColor_45%,transparent)]" onClick={() => void useReply(threadId)}>
-              {t("replies.use")}
-              <Shortcut keys="r" className="ml-0.5" />
-            </Button>
+            {/* the keycap in the button's own ink, outlined: the field's wash vanished on the primary's fill. Plan 339: a card
+                of answers has nothing written to use: a pill is the way in, and R is a plain reply */}
+            {!choosing && (
+              <Button size="sm" data-testid="reply-ready-use" aria-keyshortcuts="r" className="[&_kbd]:bg-transparent [&_kbd]:text-current [&_kbd]:shadow-[inset_0_0_0_1px_color-mix(in_oklab,currentColor_45%,transparent)]" onClick={() => void useReply(threadId)}>
+                {t("replies.use")}
+                <Shortcut keys="r" className="ml-0.5" />
+              </Button>
+            )}
             <Button size="sm" variant="outline" className="text-foreground" data-testid="reply-ready-dismiss" onClick={async () => {
               await dismissReply(threadId);
               // plan 162 (after ai162-r01): the keys go to the reply bar coming back in its place, never to the page; once
