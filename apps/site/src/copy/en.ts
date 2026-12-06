@@ -418,7 +418,7 @@ export const en = {
     terms: {
       title: "Terms of Service",
       intro: "These terms cover using Terno, the email app, its AI features, Terno Pro and this website. They are short, and they say plainly what you can expect from us and what we expect from you.",
-      updated: "Last updated: November 28, 2026",
+      updated: "Last updated: December 6, 2026",
       contents: "On this page",
       sections: [
         {
@@ -432,7 +432,7 @@ export const en = {
           id: "license",
           title: "Using the app",
           body: [
-            "The Terno app is source-available under the [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). That license says who may use it for free and what needs a paid subscription. In short: it is free for individuals and for Small Organizations (fewer than 100 employees and contractors combined, and less than US$5 million in revenue in the last fiscal year, counting affiliated companies), and anyone may evaluate it for 30 days. A larger organization needs a Pro subscription for each person who connects one of its email accounts to Terno. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) explains it, and the license’s own words decide. These terms add to that license and never take away a right it gives you.",
+            "The Terno app is source-available under the [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). In short: anyone may use it for free, for personal or business purposes, at an organization of any size; it doesn’t let you sell Terno, or a product or service built mainly on it, without our permission. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) explains it, and the license’s own words decide. These terms add to that license and never take away a right it gives you.",
             "“Terno” and its logo are trademarks of Luisiacc LLC; see [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) for how a fork may use them.",
           ],
         },
@@ -489,7 +489,7 @@ export const en = {
             "**Cancelling.** Cancel at any time from the app or from the link in your receipt. You won’t be charged again, and Pro keeps working until the end of the billing period you paid for.",
             "**AI use.** Pro’s AI has no monthly allowance to keep track of: use it as much as you like. To guard against faults and abuse, it pauses if an account’s use in a month goes far beyond what even heavy everyday use needs (a month of your billing period: on a yearly plan, each month of the year). The app says so when it happens, Pro’s AI resumes when the next month starts, and you can switch to your own provider meanwhile. You are never charged extra automatically.",
             "**Price changes.** If the price changes, we’ll email you at least 30 days before it applies to your subscription, so you can cancel first.",
-            "**Business use.** A Pro subscription includes using Terno for work, at an organization of any size.",
+            "**Business use.** You don’t need Pro to use Terno for work: the app is free at an organization of any size. Pro adds Terno AI.",
           ],
         },
         {

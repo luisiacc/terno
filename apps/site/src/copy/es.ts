@@ -385,7 +385,7 @@ export const es: SiteCopy = {
     terms: {
       title: "Términos del servicio",
       intro: "Estos términos cubren el uso de Terno, la app de correo, sus funciones de IA, Terno Pro y este sitio web. Son breves y dicen con claridad qué puedes esperar de nosotros y qué esperamos de ti.",
-      updated: "Última actualización: 28 de noviembre de 2026",
+      updated: "Última actualización: 6 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -399,7 +399,7 @@ export const es: SiteCopy = {
           id: "license",
           title: "Uso de la app",
           body: [
-            "La app Terno tiene el código disponible bajo la [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). Esa licencia dice quién puede usarla gratis y qué necesita una suscripción de pago. En resumen: es gratis para particulares y para Organizaciones Pequeñas (menos de 100 empleados y colaboradores en total, y menos de 5 millones de US$ de ingresos en el último ejercicio fiscal, contando las empresas vinculadas), y cualquiera puede evaluarla durante 30 días. Una organización más grande necesita una suscripción Pro por cada persona que conecte a Terno una de sus cuentas de correo. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) lo explica, y lo que decide es el texto de la licencia. Estos términos se suman a esa licencia y nunca te quitan un derecho que te dé.",
+            "La app Terno tiene el código disponible bajo la [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). En resumen: cualquiera puede usarla gratis, para fines personales o profesionales, en una organización de cualquier tamaño; no te permite vender Terno, ni un producto o servicio basado principalmente en ella, sin nuestro permiso. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) lo explica, y lo que decide es el texto de la licencia. Estos términos se suman a esa licencia y nunca te quitan un derecho que te dé.",
             "«Terno» y su logotipo son marcas de Luisiacc LLC; consulta [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) para ver cómo puede usarlas un fork.",
           ],
         },
@@ -456,7 +456,7 @@ export const es: SiteCopy = {
             "**Cancelación.** Cancela cuando quieras desde la app o desde el enlace de tu recibo. No se te volverá a cobrar, y Pro sigue funcionando hasta el final del periodo de facturación que pagaste.",
             "**Uso de la IA.** La IA de Pro no tiene una cantidad mensual que vigilar: úsala cuanto quieras. Para protegerla de fallos y abusos, se pausa si el uso de una cuenta en un mes va mucho más allá de lo que necesita incluso el uso diario más intenso (un mes de tu periodo de facturación: en el plan anual, cada mes del año). La app te lo dice cuando ocurre, la IA de Pro se reanuda cuando empieza el mes siguiente y, mientras tanto, puedes usar tu propio proveedor. Nunca se te cobra nada extra automáticamente.",
             "**Cambios de precio.** Si el precio cambia, te escribiremos al menos 30 días antes de que se aplique a tu suscripción, para que puedas cancelar antes.",
-            "**Uso profesional.** Una suscripción Pro incluye usar Terno para trabajar, en una organización de cualquier tamaño.",
+            "**Uso profesional.** No necesitas Pro para usar Terno en el trabajo: la app es gratis en una organización de cualquier tamaño. Pro añade Terno AI.",
           ],
         },
         {

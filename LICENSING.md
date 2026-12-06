@@ -2,11 +2,11 @@
 
 Terno is **source-available** under the [Business Source License 1.1](LICENSE). Each version becomes open source under the GNU AGPL-3.0 three years after its release.
 
-- **Free:** personal use, and work use at organizations with fewer than 100 employees and contractors and less than US$5 million in annual revenue; trying it out at any size for 30 days; reading, changing and forking the code.
-- **Needs a paid seat:** work use at larger organizations. Each person who connects a work email account to Terno needs a seat: a Pro subscription, bought by them or by the company for them. On Google Workspace, admins can count them in the admin console, which lists who has granted Terno access; elsewhere, through their device management or by asking their teams. A Pro subscription covers business use, at any company size.
+- **Free:** personal and work use, by anyone, at an organization of any size; reading, changing and forking the code.
+- **Terno Pro** is a subscription for Terno AI. Nobody needs it to use Terno, at home or at work.
 - **Not allowed without permission from Luisiacc LLC:** selling Terno or a fork, or offering a paid product, hosting or support service whose value comes mainly from it. Forks must use a different name than "Terno" (see [TRADEMARKS.md](TRADEMARKS.md)).
 
-Terno is made by Luisiacc LLC. For subscriptions for a larger organization or permission to sell, contact us through [GitHub](https://github.com/luisiacc). Contributions need a one-time [CLA](CLA.md); see [CONTRIBUTING.md](CONTRIBUTING.md).
+Terno is made by Luisiacc LLC. For permission to sell, contact us through [GitHub](https://github.com/luisiacc). Contributions need a one-time [CLA](CLA.md); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Fonts
 

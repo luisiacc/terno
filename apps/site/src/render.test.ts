@@ -763,3 +763,25 @@ describe("every other page in Letter's style (plan 341)", () => {
     }
   });
 });
+
+describe("no organization-size limit (the owner, 2026-11-30; plan 341)", () => {
+  it("the LICENSE's grant, LICENSING.md and the Terms in both languages let anyone use Terno free, at an organization of any size", () => {
+    const read = (file: string) => readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
+    const limit = /Small Organi[sz]ation|Organizaciones? Pequeñas?|100 employees|100 empleados|US\$5 million|US\$5,000,000|5 millones de US\$|Seat|larger organi[sz]ation|organización más grande|evaluate it for 30|evaluarla durante 30/i;
+    const license = read("LICENSE");
+    const grant = license.slice(license.indexOf("Additional Use Grant:"), license.indexOf("Change Date:"));
+    expect(grant).toMatch(/personal or business purposes,\s+including use by or on\s+behalf of an organization of any size/);
+    expect(grant).toContain('This grant does not permit you to Sell the Licensed');
+    expect(grant).not.toMatch(limit);
+    // the rest of the licence as it was: the Change Date and the Change License
+    expect(license).toMatch(/Change Date:\s+Three years after the date each version of the Licensed/);
+    expect(license).toMatch(/Change License:\s+GNU Affero General Public License, version 3/);
+    expect(read("LICENSING.md")).not.toMatch(limit);
+    expect(read("LICENSING.md")).toContain("at an organization of any size");
+    for (const lang of LANGS) {
+      const terms = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/terms/" : "/terms/"))!).body).window.document.body.textContent!;
+      expect(terms, lang).not.toMatch(limit);
+      expect(terms, lang).toContain(lang === "es" ? "en una organización de cualquier tamaño" : "at an organization of any size");
+    }
+  });
+});
