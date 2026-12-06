@@ -42,6 +42,7 @@
     "deploy:site": "pnpm --filter @terno/site run deploy",
     "deploy:site:preview": "pnpm --filter @terno/site run deploy:preview",
     "deploy:staging": "pnpm --filter @terno/cloud deploy:staging",
+    "deploy:production": "pnpm --filter @terno/cloud deploy:production",
     "admin:staging": "pnpm --filter @terno/cloud admin:staging",
     "admin:production": "pnpm --filter @terno/cloud admin:production",
     "admin:demo": "pnpm --filter @terno/cloud admin:demo",

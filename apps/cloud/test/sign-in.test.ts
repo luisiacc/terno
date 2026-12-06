@@ -150,3 +150,26 @@ describe("plan 298: Astra review", () => {
     expect([res.status, await res.json()]).toEqual([401, { error: "unauthorized" }]);
   });
 });
+
+describe("plan 340: codes asked for from one network (Codex's critique, 6)", () => {
+  it("are counted together across installs and addresses: thirty an hour, then refused with when to try again; another network isn't held", async () => {
+    const own = await startWorker();
+    try {
+      const at = (ip: string) => ({ "cf-connecting-ip": ip });
+      // installs are free to make: two of them, each under its own daily limit, asking for thirty different addresses
+      const installs = [await install(own), await install(own)];
+      for (let i = 0; i < 30; i++) {
+        const res = await own.post("/v1/auth/code", { email: `n${i}@example.com` }, installs[i % 2]!.auth, at("203.0.113.7"));
+        expect(res.status, `code ${i}`).toBe(200);
+      }
+      const refused = await own.post("/v1/auth/code", { email: "n30@example.com" }, (await install(own)).auth, at("203.0.113.7"));
+      expect(refused.status).toBe(429);
+      expect(errorResponse.parse(await refused.json()).error).toBe("too_many_tries");
+      // the network is a keyed hash in the table, never the address
+      expect(JSON.stringify((await own.db.prepare("SELECT key FROM throttles").all()).results)).not.toContain("203.0.113.7");
+      expect((await own.post("/v1/auth/code", { email: "n31@example.com" }, installs[0]!.auth, at("198.51.100.2"))).status).toBe(200);
+    } finally {
+      await own.dispose();
+    }
+  });
+});

@@ -2,12 +2,13 @@ import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, checkoutRequest, claimRequest, type Ch
 import { requireInstall, requireSession } from "./auth";
 import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import { catalogOf, sellingProduct, tierById } from "./catalog";
+import { creemModeOk } from "./config";
 import type { Ctx } from "./context";
 import { CreemError, isCreemPage } from "./creem";
-import { hmacHex, randomId, randomToken, sameText, sha256 } from "./crypto";
+import { randomId, randomToken, sameText, sha256 } from "./crypto";
 import { json, readJson, Refusal } from "./http";
 import { mint, proFor } from "./pro";
-import { throttle } from "./throttle";
+import { networkKey, throttle } from "./throttle";
 
 const HOUR = 60 * 60_000;
 /** a pending claim asks Creem at most this often (the app asks on focus) */
@@ -17,8 +18,7 @@ const PAID_RESYNC_MS = 60_000;
 
 /** `POST /v1/installs`: an install and its secret (kept hashed). Throttled per network, by a keyed hash, never the address. */
 export async function createInstall(c: Ctx): Promise<Response> {
-  const network = await hmacHex(c.env.CODE_HMAC_SECRET, `ip:${c.req.headers.get("cf-connecting-ip") ?? "local"}`);
-  await throttle(c.env.DB, `installs:${network}`, 100, HOUR, c.now);
+  await throttle(c.env.DB, `installs:${await networkKey(c)}`, 100, HOUR, c.now);
   const installId = randomId("ins");
   const installSecret = randomToken();
   await c.env.DB.prepare("INSERT INTO installs (id, secret_hash, created_at) VALUES (?, ?, ?)").bind(installId, await sha256(installSecret), c.now).run();
@@ -73,8 +73,8 @@ export async function checkout(c: Ctx): Promise<Response> {
     c.notes.push("creem_failed");
     throw new Refusal("upstream", 502);
   }
-  // the checkout Creem made is for the product asked (Codex #7), on Creem's own pages
-  if (!made.checkout_url || !isCreemPage(made.checkout_url) || made.product !== productId) {
+  // the checkout Creem made is for the product asked (Codex #7), on Creem's own pages, in this environment's mode (plan 340)
+  if (!made.checkout_url || !isCreemPage(made.checkout_url) || made.product !== productId || !creemModeOk(c.env, made.mode)) {
     await db.prepare("DELETE FROM claims WHERE id = ?").bind(claimId).run();
     c.notes.push("creem_mismatch");
     throw new Refusal("upstream", 502);

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Env } from "./env";
 
 /**
- * Creem's documented API (test mode while this runs locally, plan 298 §1), read 2026-11-28: create and retrieve a
+ * Creem's documented API (test mode locally and on staging, live in production: plan 340), read 2026-11-28: create and retrieve a
  * checkout, retrieve a subscription, and a customer's billing portal link. Nested objects come as an id or the object.
  */
 
@@ -111,8 +111,6 @@ export function revocationOf(sub: CreemSubscription): string | null {
   return REVOKING.get(sub.last_transaction?.status ?? "") ?? null;
 }
 
-/** Test mode only while this runs locally: a production object never counts. */
-export const isTestMode = (mode: string) => mode === "test" || mode === "sandbox";
 
 export function creemClient(env: Env): Creem {
   async function call<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {

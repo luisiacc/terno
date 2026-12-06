@@ -55,9 +55,11 @@ const allowedOf = (env: { SIGN_IN_ALLOW?: string }) =>
 
 /**
  * Whether a code may be made for this address here. Staging is public but isn't the product: only `@example.com` test
- * addresses (outbox) and the addresses on its list (real mail), so it can't be used to mail strangers.
+ * addresses (outbox) and the addresses on its list (real mail), so it can't be used to mail strangers. Plan 340: in
+ * production, anyone but `@example.com`, where no mail exists (a bounce costs terno.app's sender reputation).
  */
 export function mayMailCode(env: { ENVIRONMENT?: string; SIGN_IN_ALLOW?: string }, email: string): boolean {
+  if (env.ENVIRONMENT === "production") return domainOf(email) !== TEST_DOMAIN;
   if (env.ENVIRONMENT !== "staging") return true;
   return domainOf(email) === TEST_DOMAIN || allowedOf(env).has(email);
 }

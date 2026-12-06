@@ -7,10 +7,12 @@
  *   --origin <url>     the Worker (default http://127.0.0.1:8789)
  *   --timeout <min>    how long to wait for the payment (default 15)
  *   --no-wait          stop after printing the URL
+ *   --live             production (plan 340): one monthly checkout in Creem's live mode, left unpaid; its URL is
+ *                      checked (Creem's own HTTPS page) and never printed
  */
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { origin: { type: "string", default: "http://127.0.0.1:8789" }, timeout: { type: "string", default: "15" }, "no-wait": { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { origin: { type: "string", default: "http://127.0.0.1:8789" }, timeout: { type: "string", default: "15" }, "no-wait": { type: "boolean", default: false }, live: { type: "boolean", default: false } } });
 const origin = new URL(values.origin).origin;
 
 async function post(path, body, auth) {
@@ -24,6 +26,12 @@ try {
   const { installId, installSecret } = await post("/v1/installs", {});
   const auth = `Install ${installId}:${installSecret}`;
   const { claimId, claimSecret, checkoutUrl } = await post("/v1/checkout", {}, auth);
+  if (values.live) {
+    const page = new URL(checkoutUrl);
+    if (page.protocol !== "https:" || !(page.hostname === "creem.io" || page.hostname.endsWith(".creem.io"))) throw new Error("the checkout isn't on Creem's own page");
+    console.log("smoke: an install and a live monthly checkout were made (left unpaid)");
+    process.exit(0);
+  }
   console.log(checkoutUrl);
   // plan 307: yearly sells too, as its own checkout (never the monthly one offered again); made, not printed (Codex
   // review #12: the run below waits on the monthly one it printed)

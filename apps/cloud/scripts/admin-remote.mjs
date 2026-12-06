@@ -4,19 +4,20 @@
  * bindings (the developer's Cloudflare login), opened signed in. Nothing is exposed on the environment's public address;
  * the page's header says whose data it is.
  *
- * It uses the environment's private state (~/.config/terno/<env>.json, written by its deploy) for Creem's test key, so
- * "Read again from Creem" asks the same Creem account. A fresh admin secret each run, in a private temporary env file
+ * It uses the environment's private state (~/.config/terno/<env>.json, written by its deploy) for its Creem key (test
+ * for staging, live for production: plan 340), so "Read again from Creem" asks the same Creem account. A fresh admin secret each run, in a private temporary env file
  * that's removed when the admin stops (Ctrl-C). It serves the admin and nothing else (the app's routes answer 404).
  * Wrangler's DevTools inspector stays on loopback for this user (the CLI can't turn it off).
  */
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { devPort, holdIpv6 } from "./dev-port.mjs";
+import { ENVIRONMENTS, parseWranglerConfig, stateFileOf, wranglerProblem } from "./environments.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { env: { type: "string" } } });
@@ -28,17 +29,21 @@ function fail(message) {
 }
 if (target !== "staging" && target !== "production") fail("usage: admin-remote.mjs --env staging|production");
 
-const config = JSON.parse(readFileSync(join(cwd, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
-const deployed = config.env?.[target];
-if (!deployed) fail(`there's no ${target} environment yet (plan 298's "When we deploy" checklist). Nothing was started.`);
-const database = deployed.d1_databases?.[0];
-if (!database?.database_id) fail(`wrangler.jsonc's env.${target} has no D1 database`);
+const config = parseWranglerConfig(readFileSync(join(cwd, "wrangler.jsonc"), "utf8"));
+// plan 340 (Codex's critique, 1): the same check as the deploy, so the admin is on exactly this environment's database
+const problem = wranglerProblem(config, target);
+if (problem) fail(`${problem}. Nothing was started.`);
+const deployed = config.env[target];
+const database = deployed.d1_databases[0];
 
-const stateFile = join(homedir(), ".config", "terno", `${target}.json`);
+const stateFile = stateFileOf(target);
 if (!existsSync(stateFile)) fail(`${stateFile} is missing: deploy ${target} from this machine first (pnpm deploy:${target}).`);
 const state = JSON.parse(readFileSync(stateFile, "utf8"));
-// the local Worker runs as `dev` (the only environment with the admin), so it takes only a Creem test key
-if (!state.creemKey?.startsWith("creem_test_")) fail(`${target}'s Creem key isn't a test key; the local admin can't use it.`);
+if (!state.signing || !state.codeHmac) fail(`${stateFile} has no signing key yet: deploy ${target} from this machine first (pnpm deploy:${target}).`);
+// the local Worker runs as `dev` (the only environment with the admin); production's data takes its live key, which the
+// Worker's rule accepts only with ADMIN_TARGET=Production, serving the admin alone
+const live = ENVIRONMENTS[target].live;
+if (live ? !state.creemKey?.startsWith("creem_") || state.creemKey.startsWith("creem_test_") : !state.creemKey?.startsWith("creem_test_")) fail(`${target}'s Creem key isn't ${live ? "a live" : "a test"} key.`);
 
 const port = await devPort();
 const ipv6 = await holdIpv6(port);
@@ -76,6 +81,8 @@ const vars = {
   PUBLIC_ORIGIN: origin,
   CREEM_BASE_URL: deployed.vars.CREEM_BASE_URL,
   CREEM_PRODUCT_ID: deployed.vars.CREEM_PRODUCT_ID,
+  // the same catalog as the deployed Worker (Codex's critique, 2)
+  CREEM_PRODUCT_ID_YEARLY: deployed.vars.CREEM_PRODUCT_ID_YEARLY ?? "",
   CREEM_API_KEY: state.creemKey,
   CREEM_WEBHOOK_SECRET: state.webhookSecret ?? randomBytes(24).toString("hex"),
   SIGNING_KEY: state.signing.privateKey,

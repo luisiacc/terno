@@ -1,7 +1,7 @@
 /**
  * Terno's Pro server (plan 298 §3, as revised): installs, Creem checkout and reconciliation, sign-in codes, signed
- * entitlements and the AI relay. It runs only locally (`pnpm --filter @terno/cloud dev`) against Creem's test mode,
- * and refuses every request when configured otherwise.
+ * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
+ * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
@@ -59,8 +59,8 @@ export default {
       // plan 302 review #1: a local admin on a deployed environment's data serves the admin and nothing else, so the
       // app's own routes (sign-in, checkout, the relay) never run here against that environment's database
       if (env.ADMIN_TARGET && !adminPath) throw new Refusal("not_found", 404);
-      // plan 302: staging answers only at its own address (never a workers.dev or preview URL)
-      if (env.ENVIRONMENT === "staging" && url.origin !== env.PUBLIC_ORIGIN) throw new Refusal("not_found", 404);
+      // plan 302: staging answers only at its own address (never a workers.dev or preview URL); plan 340: production too
+      if ((env.ENVIRONMENT === "staging" || env.ENVIRONMENT === "production") && url.origin !== env.PUBLIC_ORIGIN) throw new Refusal("not_found", 404);
       if (configProblem(env)) {
         c.notes.push("config_refused");
         throw new Refusal("unavailable", 503);

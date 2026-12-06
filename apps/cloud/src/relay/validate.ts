@@ -36,6 +36,8 @@ export const anthropicBody = z
 
 /** the beta features anthropic.ts asks for (the SDK sends them as `anthropic-beta`); any other is refused */
 export const ANTHROPIC_BETAS: readonly string[] = ["server-side-fallback-2026-07-01", "structured-outputs-2025-12-15"];
+/** plan 340: accepted from the app, never forwarded (see parseRelay) */
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 export const ANTHROPIC_VERSION = "2023-06-01";
 
 // OpenAI Chat Completions, as openai-chat.ts builds them for OpenAI's own models
@@ -153,7 +155,12 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
     const longContext = LONG_CONTEXT_TOKENS[body.model];
     if (longContext !== undefined && size > longContext) throw new Refusal("too_large", 413);
     const out = outputCap(body.max_tokens);
-    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(body), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: [...new Set(betas)] };
+    // plan 340 (plan 298's checklist): Anthropic's server-side fallbacks are billed at the fallback model's own rate,
+    // which the reservation above didn't price, so they're never asked for: the field and its beta are dropped (an app
+    // that still sends them is served the model it named)
+    const { fallbacks: _fallbacks, ...forwarded } = body;
+    const kept = [...new Set(betas)].filter((b) => b !== FALLBACK_BETA);
+    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: kept };
   }
   if (upstream === "openai") {
     const body = checked(openaiBody, value);

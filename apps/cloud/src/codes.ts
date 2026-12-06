@@ -5,11 +5,14 @@ import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./c
 import { json, readJson, Refusal } from "./http";
 import { codeMail, languageOf } from "./copy";
 import { MailError, mayMailCode } from "./mail";
+import { networkKey, throttle } from "./throttle";
 
 const HOUR = 60 * 60_000;
 /** revision 4's limits: tries per code, codes per address an hour (any install), codes per install a day */
 export const CODE_TRIES = 5;
 export const CODES_PER_ADDRESS_HOUR = 5;
+/** plan 340: sign-in codes asked for from one network in an hour (an office behind one address included) */
+export const CODES_PER_NETWORK_HOUR = 30;
 export const CODES_PER_INSTALL_DAY = 20;
 
 /** The code's HMAC binds it to the challenge's install and address under a server secret. */
@@ -31,6 +34,9 @@ export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email } = await readJson(c.req, codeRequest);
   if (!mayMailCode(c.env, email)) throw new Refusal("bad_request", 400);
+  // plan 340 (Codex's critique, 6): installs are free to make, so the per-install and per-address limits alone let one
+  // network mail many addresses. Attempts from a network are counted too, and a provider failure doesn't give one back
+  await throttle(c.env.DB, `codes:${await networkKey(c)}`, CODES_PER_NETWORK_HOUR, HOUR, c.now);
   const db = c.env.DB;
   const code = sixDigits();
   const id = randomId("chl");

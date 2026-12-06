@@ -240,7 +240,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       for (const row of rows) {
         try {
           const sub = await fetchSubscription(c, row.id);
-          if (!sub) outcomes[row.id] = "not Terno Pro in test mode";
+          if (!sub) outcomes[row.id] = "not Terno Pro in this mode";
           else {
             const taken = revocationOf(sub);
             outcomes[row.id] =

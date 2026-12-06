@@ -1,6 +1,7 @@
 // Terno's Pro server (plan 298). `pnpm --filter @terno/cloud dev` serves it locally on 127.0.0.1:8789 with a local D1 in
 // .wrangler/ and the secrets in .dev.vars (`setup:dev`). `pnpm --filter @terno/cloud deploy:staging` deploys `env.staging`
-// (plan 302): cloud.staging.terno.app, its own D1, Creem's test mode only. There is no production environment yet.
+// (plan 302): cloud.staging.terno.app, its own D1, Creem's test mode only. `pnpm deploy:production` deploys
+// `env.production` (plan 340): cloud.terno.app, its own D1, Creem's live mode.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "terno-cloud-dev",
@@ -41,6 +42,30 @@
       // the deploy's id and time, shown on the home page
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-staging", "database_id": "ab1c0dfe-45d7-4861-bc95-8ee2927de5b0", "migrations_dir": "migrations" }]
+    },
+    // plan 340: staging's shape with production's names. Creem's live mode; configProblem accepts these values only here
+    // (and staging's only there), so neither can run with the other's.
+    "production": {
+      "name": "terno-cloud-production",
+      "account_id": "802fd788c38b61ced43dfa6721c72075",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "cloud.terno.app", "custom_domain": true }],
+      "placement": { "mode": "smart" },
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "PUBLIC_ORIGIN": "https://cloud.terno.app",
+        "CREEM_BASE_URL": "https://api.creem.io",
+        // Terno Pro, $15 a month, and Terno Pro (yearly), $144, in Creem's live mode (plan 298's checklist, 2026-11-30)
+        "CREEM_PRODUCT_ID": "prod_RYdtNdC1qlwtcfhdF0LDO",
+        "CREEM_PRODUCT_ID_YEARLY": "prod_38blXW8UkoCJuL8isFWs5w",
+        "MAIL_FROM": "signin@terno.app"
+      },
+      // terno.app is onboarded for Email Sending (SPF, DKIM, DMARC p=reject); the binding can't send as anyone else
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@terno.app"] }],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-production", "database_id": "d2c7544d-2218-40bd-8d4a-3c6f6173a743", "migrations_dir": "migrations" }]
     }
   }
 }

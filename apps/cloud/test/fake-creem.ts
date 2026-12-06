@@ -57,9 +57,11 @@ export class FakeCreem {
     readonly productId: string,
     /** plan 307: Terno Pro (yearly), its subscriptions a year long */
     readonly yearlyProductId: string | null = null,
+    /** plan 340: the mode everything here is in ("prod" is Creem's live mode) */
+    readonly mode: string = "test",
   ) {
-    this.product(productId, 1500, "every-month");
-    if (yearlyProductId) this.product(yearlyProductId, 14_400, "every-year");
+    this.product(productId, 1500, "every-month", { mode });
+    if (yearlyProductId) this.product(yearlyProductId, 14_400, "every-year", { mode });
   }
 
   /** plan 308: a product in Creem's test mode */
@@ -80,7 +82,7 @@ export class FakeCreem {
     const sub: FakeSubscription = {
       id,
       object: "subscription",
-      mode: "test",
+      mode: this.mode,
       status: o.status ?? "active",
       product: { id: checkout.product },
       customer,
@@ -123,7 +125,7 @@ export class FakeCreem {
       const body = (await req.json()) as { product_id: string; request_id?: string; metadata?: Record<string, unknown>; success_url?: string };
       if (!this.products.has(body.product_id)) return Response.json({ message: "Product not found" }, { status: 404 });
       const id = `ch_${++this.seq}`;
-      const checkout: FakeCheckout = { id, object: "checkout", mode: "test", status: "pending", product: body.product_id, request_id: body.request_id, metadata: body.metadata, success_url: body.success_url, checkout_url: `https://creem.io/test/checkout/${body.product_id}/${id}` };
+      const checkout: FakeCheckout = { id, object: "checkout", mode: this.mode, status: "pending", product: body.product_id, request_id: body.request_id, metadata: body.metadata, success_url: body.success_url, checkout_url: `https://creem.io/test/checkout/${body.product_id}/${id}` };
       this.checkouts.set(id, checkout);
       return Response.json(checkout);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { configProblem, devConfigProblem, MAIL_DOMAINS, mailFromProblem } from "../src/config";
-import { install, lastCode, startWorker } from "./harness";
+import { configProblem, creemModeOk, devConfigProblem, MAIL_DOMAINS, mailFromProblem } from "../src/config";
+import { buy, install, lastCode, PRODUCTION_VARS, startWorker } from "./harness";
 
 const good = {
   ENVIRONMENT: "dev",
@@ -107,6 +107,119 @@ describe("plan 298 §1: production stays out of reach", () => {
       }
       expect(h.creem.calls).toEqual([]);
       expect(h.logs.every((l) => (JSON.parse(l) as { notes?: string[] }).notes?.includes("config_refused"))).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("plan 340: production takes Creem's live mode at exactly https://cloud.terno.app, and nothing else takes live", () => {
+    const production = { ...good, ...PRODUCTION_VARS, CREEM_PRODUCT_ID_YEARLY: "prod_live_yearly" };
+    expect(configProblem(production)).toBeNull();
+    for (const bad of [
+      // production never runs on test values
+      { CREEM_API_KEY: "creem_test_abc" },
+      { CREEM_API_KEY: "sk_live_abc" },
+      { CREEM_BASE_URL: "https://test-api.creem.io" },
+      { CREEM_BASE_URL: "https://api.creem.io.evil.example" },
+      // nor anywhere but its own address
+      { PUBLIC_ORIGIN: "https://cloud.staging.terno.app" },
+      { PUBLIC_ORIGIN: "https://terno-cloud-production.luisiacc.workers.dev" },
+      { PUBLIC_ORIGIN: "http://cloud.terno.app" },
+      { PUBLIC_ORIGIN: "https://cloud.terno.app/" },
+      { PUBLIC_ORIGIN: "http://127.0.0.1:8789" },
+      // the webhook is how a payment is heard: never without its secret
+      { CREEM_WEBHOOK_SECRET: undefined },
+      { CREEM_WEBHOOK_SECRET: "short" },
+      // mail from terno.app itself, never staging's domain
+      { MAIL_FROM: "signin@staging.terno.app" },
+      { MAIL_FROM: "signin@mail.terno.app" },
+      { MAIL_FROM: undefined },
+      { CREEM_PRODUCT_ID_YEARLY: undefined },
+      // a local admin's mark is never a deployed Worker's
+      { ADMIN_TARGET: "Production" },
+    ]) {
+      expect(configProblem({ ...production, ...bad }), JSON.stringify(bad)).toBeTypeOf("string");
+    }
+    // dev and staging never take live values
+    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app", CREEM_PRODUCT_ID_YEARLY: "prod_test_yearly" };
+    for (const env of [good, staging]) {
+      expect(configProblem({ ...env, CREEM_API_KEY: PRODUCTION_VARS.CREEM_API_KEY })).toBeTypeOf("string");
+      expect(configProblem({ ...env, CREEM_BASE_URL: "https://api.creem.io" })).toBeTypeOf("string");
+      expect(configProblem({ ...env, CREEM_API_KEY: PRODUCTION_VARS.CREEM_API_KEY, CREEM_BASE_URL: "https://api.creem.io" })).toBeTypeOf("string");
+    }
+    expect(configProblem({ ...staging, ...PRODUCTION_VARS, ENVIRONMENT: "staging" })).toBeTypeOf("string");
+    expect(configProblem({ ...production, ENVIRONMENT: "prod" })).toBeTypeOf("string");
+  });
+
+  it("plan 340: only a local admin on production's data may hold the live key, and the local server never", () => {
+    const admin = { ...good, ADMIN_TARGET: "Production", CREEM_API_KEY: PRODUCTION_VARS.CREEM_API_KEY, CREEM_BASE_URL: "https://api.creem.io" };
+    expect(configProblem(admin)).toBeNull();
+    // staging's admin stays test mode; an unknown target is refused
+    expect(configProblem({ ...admin, ADMIN_TARGET: "Staging" })).toBeTypeOf("string");
+    expect(configProblem({ ...good, ADMIN_TARGET: "Staging" })).toBeNull();
+    expect(configProblem({ ...admin, ADMIN_TARGET: "production" })).toBeTypeOf("string");
+    // the live key without the live API, and the reverse
+    expect(configProblem({ ...admin, CREEM_BASE_URL: "https://test-api.creem.io" })).toBeTypeOf("string");
+    expect(configProblem({ ...admin, CREEM_API_KEY: "creem_test_abc" })).toBeTypeOf("string");
+    // `pnpm --filter @terno/cloud dev` never starts as anyone's admin
+    expect(devConfigProblem(admin)).toBeTypeOf("string");
+    expect(devConfigProblem({ ...good, ADMIN_TARGET: "Staging" })).toBeTypeOf("string");
+  });
+
+  it("plan 340: a Creem object counts only in its own mode: prod in production (and its admin), test elsewhere", () => {
+    expect(creemModeOk({ ENVIRONMENT: "production" }, "prod")).toBe(true);
+    expect(creemModeOk({ ENVIRONMENT: "production" }, "test")).toBe(false);
+    expect(creemModeOk({ ENVIRONMENT: "production" }, "sandbox")).toBe(false);
+    expect(creemModeOk({ ENVIRONMENT: "dev", ADMIN_TARGET: "Production" }, "prod")).toBe(true);
+    for (const env of [{ ENVIRONMENT: "dev" }, { ENVIRONMENT: "staging" }, { ENVIRONMENT: "dev", ADMIN_TARGET: "Staging" }]) {
+      expect(creemModeOk(env, "prod")).toBe(false);
+      expect(creemModeOk(env, "test")).toBe(true);
+    }
+  });
+
+  it("plan 340: in production the Worker answers only at its own address, mails codes only through Email Service, and refuses @example.com", async () => {
+    const elsewhere = await startWorker({ production: true, base: "https://terno-cloud-production.luisiacc.workers.dev" });
+    try {
+      expect((await elsewhere.post("/v1/installs", {})).status).toBe(404);
+    } finally {
+      await elsewhere.dispose();
+    }
+    const h = await startWorker({ production: true, vars: { ADMIN_TOKEN: "a".repeat(40) } });
+    try {
+      const ins = await install(h);
+      // no mail exists at @example.com: refused, never kept
+      expect((await h.post("/v1/auth/code", { email: "tester@example.com" }, ins.auth)).status).toBe(400);
+      // anyone else goes to Email Service; with no binding here, unavailable, and nothing is kept readable
+      const real = await h.post("/v1/auth/code", { email: "someone@gmail.com" }, ins.auth);
+      expect([real.status, await real.json()]).toEqual([503, { error: "unavailable" }]);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox").first("n")).toBe(0);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM email_challenges").first("n")).toBe(0);
+      // the admin is never on the public address
+      expect((await h.fetch("/admin")).status).toBe(404);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("plan 340: production sells in Creem's live mode, and a test-mode checkout or subscription never counts there", async () => {
+    const h = await startWorker({ production: true });
+    try {
+      const ins = await install(h);
+      const paid = await buy(h, ins);
+      h.creem.pay(paid.checkoutId);
+      const status = await h.post("/v1/claims/status", { claimId: paid.claimId, claimSecret: paid.claimSecret }, ins.auth);
+      expect(((await status.json()) as { state: string }).state).toBe("paid");
+      // a test-mode object reaching production (a mixed-up key or webhook): never paid
+      const other = await install(h);
+      const tested = await buy(h, other);
+      h.creem.pay(tested.checkoutId);
+      (h.creem.checkouts.get(tested.checkoutId) as unknown as { mode: string }).mode = "test";
+      const refused = await h.post("/v1/claims/status", { claimId: tested.claimId, claimSecret: tested.claimSecret }, other.auth);
+      expect(((await refused.json()) as { state: string }).state).not.toBe("paid");
+      // and a checkout Creem makes in the other mode is never handed to the app
+      (h.creem as unknown as { mode: string }).mode = "test";
+      const wrong = await h.post("/v1/checkout", {}, (await install(h)).auth);
+      expect([wrong.status, await wrong.json()]).toEqual([502, { error: "upstream" }]);
     } finally {
       await h.dispose();
     }

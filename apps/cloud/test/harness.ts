@@ -10,6 +10,10 @@ export const PRODUCT = "prod_test_terno_pro";
 export const PRODUCT_YEARLY = "prod_test_terno_pro_yearly";
 export const WEBHOOK_SECRET = "whsec_test_0123456789abcdef";
 const API_KEY = "creem_test_fake_key_for_tests";
+/** plan 340: production's shape (a live key is `creem_…`, never `creem_test_…`) */
+const LIVE_KEY = "creem_live_shaped_fake_key";
+/** plan 340: production's own values, for `startWorker({ production: true })` */
+export const PRODUCTION_VARS = { ENVIRONMENT: "production", PUBLIC_ORIGIN: "https://cloud.terno.app", CREEM_API_KEY: LIVE_KEY, CREEM_BASE_URL: "https://api.creem.io", MAIL_FROM: "signin@terno.app" };
 
 /** What the fake AI providers saw: method, URL and headers (tests look for what must and mustn't be forwarded). */
 export interface UpstreamCall {
@@ -58,8 +62,19 @@ function migration(): string[] {
     .flatMap((f) => statements(readFileSync(new URL(f, dir), "utf8")));
 }
 
-export async function startWorker(o: { vars?: Record<string, string>; base?: string } = {}): Promise<Harness> {
-  const creem = new FakeCreem(API_KEY, PRODUCT, PRODUCT_YEARLY);
+/**
+ * Plan 340: the network a request comes from, as Cloudflare says (`cf-connecting-ip`): each install on its own, as people
+ * are, so a file's many tests never add up on one network's limits; a test that's about a network passes its own header.
+ */
+function networkFor(auth: string | undefined): string {
+  const h = createHmac("sha256", "network").update(auth ?? "no-install").digest();
+  return `198.18.${h[0]}.${h[1]}`;
+}
+
+export async function startWorker(o: { vars?: Record<string, string>; base?: string; production?: boolean; email?: string[] } = {}): Promise<Harness> {
+  // plan 340: production is Creem's live API, a live key and live ("prod") objects, at production's own address
+  const creem = new FakeCreem(o.production ? LIVE_KEY : API_KEY, PRODUCT, PRODUCT_YEARLY, o.production ? "prod" : "test");
+  if (o.production) o = { ...o, vars: { ...PRODUCTION_VARS, ...o.vars }, base: o.base ?? PRODUCTION_VARS.PUBLIC_ORIGIN };
   const logs: string[] = [];
   const upstreamCalls: UpstreamCall[] = [];
   const sentryCalls: UpstreamCall[] = [];
@@ -75,6 +90,8 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
       compatibilityDate: "2026-10-01",
       compatibilityFlags: ["enable_request_signal"],
       d1Databases: { DB: "terno-cloud-test" },
+      // plan 340: a real `send_email` binding (Miniflare keeps what it's given), allowed to send as these addresses only
+      ...(o.email ? { email: { send_email: [{ name: "EMAIL", allowed_sender_addresses: o.email }] } } : {}),
       bindings: {
         ENVIRONMENT: "dev",
         PUBLIC_ORIGIN: "http://localhost:8789",
@@ -93,7 +110,7 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
       },
       outboundService: async (req: Request) => {
         const url = new URL(req.url);
-        if (url.host === "test-api.creem.io") return creem.handle(req);
+        if (url.host === (o.production ? "api.creem.io" : "test-api.creem.io")) return creem.handle(req);
         if (["api.anthropic.com", "api.openai.com", "api.typesafe.ai"].includes(url.host)) {
           const body = await req.clone().text();
           upstreamCalls.push({ url: req.url, headers: Object.fromEntries(req.headers), body });
@@ -118,7 +135,7 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
     origin,
     fetch,
     post: (path, body, auth, headers = {}) =>
-      fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}), ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }),
+      fetch(path, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": networkFor(auth), ...(auth ? { authorization: auth } : {}), ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }),
     db,
     creem,
     logs,

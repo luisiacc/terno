@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Backend, cloudConfig, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -223,8 +223,9 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,
       devAi: msg.devMode ? devAiKeys(process.env) : undefined,
-      // plan 298: Pro is sold only where a local build is pointed at Terno's server (release builds carry none)
-      ...(msg.devMode ? cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")) : {}),
+      // plan 298: a local build is pointed at Terno's server by its environment; plan 340: a release carries
+      // production's (build.mjs bakes it, test builds get none), and a demo never has one
+      ...chooseCloud({ devMode: msg.devMode, demo: msg.demo, fromEnv: () => cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")), baked: process.env.TERNO_BUILD_CLOUD }),
       demo: msg.demo,
       // plan 161: main sends these only for the demo mailbox (test-hooks.ts)
       ...(msg.testNow !== undefined ? { now: offsetClock(msg.testNow) } : {}),

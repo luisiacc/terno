@@ -5,12 +5,13 @@
  * smallest to biggest and moved with Move up / Move down (the stored rank is never shown). Each change is its own small
  * form and action, checked and logged with what it changed in the same batch; a note for the log is optional.
  *
- * A price is a Creem product: added only once Creem confirms it (test mode, active, recurring, the interval, its price
+ * A price is a Creem product: added only once Creem confirms it (this environment's mode, plan 340; active, recurring, the interval, its price
  * and currency), and taken off sale rather than deleted (whoever pays it keeps it). The app reads the catalog when a Pro
  * screen opens: no app update.
  */
 import type { Ctx } from "../context";
 import { bumpRevision, CATALOG_LANGS, catalogOf, forgetCatalog, sellingProduct, type Catalog, type Product, type Tier, type TierCopy } from "../catalog";
+import { liveBilling, creemModeOk } from "../config";
 import { CreemError } from "../creem";
 import { dollars, href, html, type Html, type PageContent } from "./html";
 import { AdminError } from "./actions";
@@ -174,10 +175,10 @@ export async function runPlanAction(c: Ctx, name: PlanAction, input: Input, reas
         product = await c.creem.getProduct(productId);
       } catch (error) {
         if (!(error instanceof CreemError)) throw error;
-        throw new AdminError(error.status === 404 ? "Creem has no product with that ID in test mode." : "Creem couldn't be reached. Try again.");
+        throw new AdminError(error.status === 404 ? `Creem has no product with that ID in ${liveBilling(c.env) ? "live" : "test"} mode.` : "Creem couldn't be reached. Try again.");
       }
       const period = interval === "month" ? "every-month" : "every-year";
-      if (product.id !== productId || !["test", "sandbox"].includes(product.mode)) throw new AdminError("That product isn't in Creem's test mode.");
+      if (product.id !== productId || !creemModeOk(c.env, product.mode)) throw new AdminError(`That product isn't in Creem's ${liveBilling(c.env) ? "live" : "test"} mode.`);
       if (product.status !== "active") throw new AdminError("That product isn't active in Creem.");
       if (product.billing_type !== "recurring" || product.billing_period !== period) throw new AdminError(`That product isn't billed ${interval === "month" ? "monthly" : "yearly"} in Creem. Pick the other option, or make a ${interval === "month" ? "monthly" : "yearly"} product.`);
       if (product.price <= 0) throw new AdminError("That product has no price in Creem.");
@@ -266,7 +267,7 @@ function priceForm(cat: Catalog, t: Tier): Html {
     <div class="steps">
       <p>To set a new price:</p>
       <ol>
-        <li>In Creem (test mode), create a product with the new price, billed monthly or yearly.</li>
+        <li>In Creem, in this data's mode (live for production's, test for the rest), create a product with the new price, billed monthly or yearly.</li>
         <li>Copy its product ID (it starts with <span class="mono">prod_</span>) and paste it below. It replaces the current price for that billing period.</li>
       </ol>
       <p class="hint">New customers pay the new price. People already paying keep the price they bought.</p>

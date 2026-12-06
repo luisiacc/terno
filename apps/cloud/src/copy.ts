@@ -43,18 +43,19 @@ export function returnPage(lang: Language, paid: boolean): string {
 }
 
 const HOME_PAGE = {
-  en: { lead: "Terno's server for Pro", next: "Nothing to open here: Pro lives in the Terno app.", site: "Go to terno.app", staging: (when: string) => `Staging · deployed ${when}` },
-  es: { lead: "El servidor de Terno para Pro", next: "No hay nada que abrir aquí: Pro está en la app de Terno.", site: "Ir a terno.app", staging: (when: string) => `Staging · desplegado el ${when}` },
+  en: { lead: "Terno's server for Pro", next: "Nothing to open here: Pro lives in the Terno app.", site: "Go to terno.app", staging: (when: string) => `Staging · deployed ${when}`, deployed: (when: string) => `Deployed ${when}` },
+  es: { lead: "El servidor de Terno para Pro", next: "No hay nada que abrir aquí: Pro está en la app de Terno.", site: "Ir a terno.app", staging: (when: string) => `Staging · desplegado el ${when}`, deployed: (when: string) => `Desplegado el ${when}` },
 } as const;
 
 /**
- * Plan 302: what the address shows in a browser: what it is and where to go, and on staging which version is serving
- * (the deploy's id and time, from Cloudflare's version metadata), so a deploy can be seen to have landed.
+ * Plan 302: what the address shows in a browser: what it is and where to go, and on a deployed environment which version
+ * is serving (the deploy's id and time, from Cloudflare's version metadata), so a deploy can be seen to have landed (plan
+ * 340: production's deploy waits for it too; staging says it's staging).
  */
-export function homePage(lang: Language, version: { id: string; timestamp: string } | null): string {
+export function homePage(lang: Language, version: { id: string; timestamp: string } | null, staging = false): string {
   const copy = HOME_PAGE[lang];
   const when = version ? new Intl.DateTimeFormat(lang === "es" ? "es" : "en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(version.timestamp)) : "";
-  const meta = version ? `<p class="meta">${copy.staging(`${when} UTC`)} · <code>${version.id.slice(0, 8)}</code></p>` : "";
+  const meta = version ? `<p class="meta">${(staging ? copy.staging : copy.deployed)(`${when} UTC`)} · <code>${version.id.slice(0, 8)}</code></p>` : "";
   return smallPage(lang, copy.lead, `<p>${copy.next}</p><p><a href="https://terno.app">${copy.site}</a></p>${meta}`);
 }
 

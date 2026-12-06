@@ -48,7 +48,7 @@ export function overviewPage(o: Overview, now: number, q: string, found: { email
   return page(
     "Overview",
     html`<h1>Overview</h1>
-      <p class="muted">Accounts, purchases and Pro. Everything here is Creem's test mode.</p>
+      <p class="muted">Accounts, purchases and Pro. Production's data is Creem's live mode (real money); every other is its test mode.</p>
       ${searchForm(q)}
       ${found === null
         ? ""

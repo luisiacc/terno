@@ -120,13 +120,25 @@ describe("plan 298: the relay's credential (revision 4)", () => {
 describe("plan 298: one wire contract per adapter (revision 9)", () => {
   it("forwards Anthropic's beta Messages call to the fixed upstream with headers the Worker builds", async () => {
     h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 10, output_tokens: 2 } }));
-    const res = await asAnthropic(pro, anthropicBody(), { "anthropic-beta": "server-side-fallback-2026-07-01", cookie: "a=b", "x-forwarded-for": "10.0.0.1", "user-agent": "Anthropic/JS 1.1.0" });
+    const res = await asAnthropic(pro, anthropicBody(), { "anthropic-beta": "server-side-fallback-2026-07-01,structured-outputs-2025-12-15", cookie: "a=b", "x-forwarded-for": "10.0.0.1", "user-agent": "Anthropic/JS 1.1.0" });
     expect(res.status).toBe(200);
     const call = h.upstreamCalls[0]!;
     expect(call.url).toBe("https://api.anthropic.com/v1/messages?beta=true");
-    expect(call.headers).toMatchObject({ "x-api-key": "sk-ant-upstream-key", "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" });
+    expect(call.headers).toMatchObject({ "x-api-key": "sk-ant-upstream-key", "anthropic-version": "2023-06-01", "anthropic-beta": "structured-outputs-2025-12-15" });
     for (const leaked of ["cookie", "x-forwarded-for", "authorization", "user-agent"]) expect(call.headers[leaked]).toBeUndefined();
-    expect(JSON.parse(call.body)).toEqual(anthropicBody());
+    // plan 340: Anthropic's server-side fallbacks are billed at another model's rate the reservation didn't price: the
+    // field and its beta are dropped, the rest forwarded as sent
+    const { fallbacks: _dropped, ...rest } = anthropicBody();
+    expect(JSON.parse(call.body)).toEqual(rest);
+  });
+
+  it("plan 340: an app that asks only for fallbacks' beta sends no beta header upstream", async () => {
+    h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 10, output_tokens: 2 } }));
+    const before = h.upstreamCalls.length;
+    expect((await asAnthropic(pro, anthropicBody(), { "anthropic-beta": "server-side-fallback-2026-07-01" })).status).toBe(200);
+    const call = h.upstreamCalls[before]!;
+    expect(call.headers["anthropic-beta"]).toBeUndefined();
+    expect(JSON.parse(call.body).fallbacks).toBeUndefined();
   });
 
   it("forwards OpenAI's and JEV's calls with Terno's key as Bearer", async () => {

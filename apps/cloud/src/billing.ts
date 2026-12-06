@@ -1,9 +1,9 @@
 import { CLAIM_REDEEM_MS, type ProInterval } from "@terno/cloud-protocol";
 import { catalogOf, catalogRead, productOf } from "./catalog";
 import { z } from "zod";
-import { webhookSecretOf } from "./config";
+import { creemModeOk, webhookSecretOf } from "./config";
 import type { Ctx } from "./context";
-import { CreemError, isTestMode, revocationOf, type CreemCheckout, type CreemSubscription } from "./creem";
+import { CreemError, revocationOf, type CreemCheckout, type CreemSubscription } from "./creem";
 import { hmacHex, sameText } from "./crypto";
 import { eligibility } from "./eligibility";
 import { json, readCapped, Refusal } from "./http";
@@ -109,12 +109,12 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
   ];
 }
 
-/** Ours: a product of Terno's catalog (any tier, either interval, retired ones too: plan 308), in test mode. */
+/** Ours: a product of Terno's catalog (any tier, either interval, retired ones too: plan 308), in this environment's mode (plan 340: live only in production). */
 function ours(c: Ctx, obj: { product: string; mode: string }): boolean {
-  return productOf(catalogRead(c), obj.product) !== null && isTestMode(obj.mode);
+  return productOf(catalogRead(c), obj.product) !== null && creemModeOk(c.env, obj.mode);
 }
 
-/** Creem's current state of a subscription of ours, or null when it isn't one (another product, production mode). */
+/** Creem's current state of a subscription of ours, or null when it isn't one (another product, the other mode). */
 export async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscription | null> {
   await catalogOf(c);
   const sub = await c.creem.getSubscription(id);
@@ -127,7 +127,7 @@ export async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscr
 
 /**
  * Revision 1: a claim is paid when Creem's checkout (the one this Worker created, by its stored id) is completed for
- * Terno Pro, carries this claim's id as request_id and metadata, and is in test mode; then its subscription is stored.
+ * Terno Pro, carries this claim's id as request_id and metadata, and is in this environment's mode; then its subscription is stored.
  */
 export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedStatement[]> {
   const db = c.env.DB;

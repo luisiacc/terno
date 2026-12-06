@@ -44,12 +44,37 @@ describe("plan 302: sign-in mail", () => {
     }
   });
 
-  it("review #8: with a deploy's version (staging), the page names it and when it was deployed; without one, nothing", () => {
-    const staged = homePage("en", { id: "178b1547-1b0e-46ec-8753-59d78bde4853", timestamp: "2026-11-28T23:45:12Z" });
+  it("review #8: with a deploy's version, the page names it and when it was deployed (staging says it's staging); without one, nothing", () => {
+    const version = { id: "178b1547-1b0e-46ec-8753-59d78bde4853", timestamp: "2026-11-28T23:45:12Z" };
+    const staged = homePage("en", version, true);
     expect(staged).toContain("<code>178b1547</code>");
     expect(staged).toContain("Staging · deployed Nov 28, 2026, 11:45 PM UTC");
-    expect(homePage("es", { id: "178b1547-1b0e-46ec-8753-59d78bde4853", timestamp: "2026-11-28T23:45:12Z" })).toContain("Staging · desplegado el");
+    expect(homePage("es", version, true)).toContain("Staging · desplegado el");
+    // plan 340: production's deploy waits for its version on the page too, without the word staging
+    const live = homePage("en", version);
+    expect(live).toContain("<code>178b1547</code>");
+    expect(live).toContain("Deployed Nov 28, 2026, 11:45 PM UTC");
+    expect(live).not.toContain("Staging");
+    expect(homePage("es", version)).toContain("Desplegado el");
     expect(homePage("en", null)).not.toContain("<code>");
+  });
+
+  it("plan 340: in production every code goes through Email Service as terno.app, never the outbox, and @example.com may not ask", async () => {
+    expect(mayMailCode({ ENVIRONMENT: "production" }, "someone@gmail.com")).toBe(true);
+    expect(mayMailCode({ ENVIRONMENT: "production" }, "tester@example.com")).toBe(false);
+    // staging's list means nothing there
+    expect(mayMailCode({ ENVIRONMENT: "production", SIGN_IN_ALLOW: "" }, "anyone@outlook.com")).toBe(true);
+    const h = await startWorker({ production: true, email: ["signin@terno.app"] });
+    try {
+      const ins = await install(h);
+      const sent = await h.post("/v1/auth/code", { email: "someone@gmail.com" }, ins.auth);
+      expect(sent.status).toBe(200);
+      // the code exists (hashed) and went to the provider; nothing readable was kept
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM email_challenges WHERE email = 'someone@gmail.com'").first("n")).toBe(1);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox").first("n")).toBe(0);
+    } finally {
+      await h.dispose();
+    }
   });
 
   it("review #5: a code whose mail fails is never kept: it retires nothing and doesn't count against the limits", async () => {

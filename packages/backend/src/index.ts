@@ -15,4 +15,4 @@ export { parseGoogleClients, parseOAuthClients, type GoogleClients, type OAuthCl
 export * from "./keychain";
 export { DemoContactPhotos, type FaceFiles } from "./icons/demo-photos";
 export type { ContactPhotoSource } from "./icons/contact-photos";
-export { cloudConfig } from "./cloud/config";
+export { chooseCloud, cloudConfig } from "./cloud/config";

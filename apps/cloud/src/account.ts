@@ -64,10 +64,11 @@ export async function aiCredential(c: Ctx): Promise<Response> {
   return json({ token, expiresAt } satisfies AiCredential);
 }
 
-/** `GET /` (plan 302): the address in a browser says what it is; on staging, which version is serving. */
+/** `GET /` (plan 302): the address in a browser says what it is; deployed (staging, production: plan 340), which version is serving. */
 export async function home(c: Ctx): Promise<Response> {
-  const version = c.env.ENVIRONMENT === "staging" && c.env.CF_VERSION_METADATA ? c.env.CF_VERSION_METADATA : null;
-  return new Response(homePage(languageOf(c.req), version), { headers: PAGE_HEADERS });
+  const deployed = c.env.ENVIRONMENT === "staging" || c.env.ENVIRONMENT === "production";
+  const version = deployed && c.env.CF_VERSION_METADATA ? c.env.CF_VERSION_METADATA : null;
+  return new Response(homePage(languageOf(c.req), version, c.env.ENVIRONMENT === "staging"), { headers: PAGE_HEADERS });
 }
 
 const PAGE_HEADERS = {

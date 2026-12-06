@@ -67,6 +67,32 @@ export function buildGoogleClients(env = withDotEnv()) {
   return clients.length ? { preferred: clients[0].clientId, clients } : null;
 }
 
+/** Plan 340: Terno's Pro server in production. */
+export const PRODUCTION_CLOUD = "https://cloud.terno.app";
+
+/**
+ * Plan 340: the Pro server a desktop build carries, `{ cloudUrl, entitlementKeys }`, or null. A release gets
+ * production's, with the public keys its entitlements are signed with (apps/cloud/production-public-key.json, written by
+ * `pnpm deploy:production` and committed); TERNO_CLOUD_URL="" says none (a fork). A release without those keys fails,
+ * and so does one whose keys aren't Ed25519 public keys (32 bytes, base64url) with an id each, every id once. Dev, demo
+ * and test builds get none (a dev run reads its environment instead).
+ */
+export function buildCloud(env = process.env, root = ROOT) {
+  if (env.TERNO_RELEASE !== "1" || env.TERNO_CLOUD_URL === "") return null;
+  const file = join(root, "apps/cloud/production-public-key.json");
+  if (!existsSync(file)) throw new Error("a release needs production's public key (apps/cloud/production-public-key.json, written by pnpm deploy:production), or TERNO_CLOUD_URL= for none");
+  let keys;
+  try {
+    keys = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error("apps/cloud/production-public-key.json isn't JSON");
+  }
+  const ids = new Set();
+  const good = Array.isArray(keys) && keys.length > 0 && keys.every((k) => typeof k?.keyId === "string" && k.keyId.length > 0 && !ids.has(k.keyId) && ids.add(k.keyId) && typeof k.publicKey === "string" && /^[A-Za-z0-9_-]{43}$/.test(k.publicKey));
+  if (!good) throw new Error("apps/cloud/production-public-key.json must list Ed25519 public keys (32 bytes, base64url), each with its own keyId");
+  return { cloudUrl: PRODUCTION_CLOUD, entitlementKeys: keys.map(({ keyId, publicKey }) => ({ keyId, publicKey })) };
+}
+
 /**
  * Plan 123: the web build's Google client ID (public), the only way the web connects Gmail.
  * A release uses prod's, anything else dev's; a release without it fails, unless
