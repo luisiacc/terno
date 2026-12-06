@@ -1,13 +1,13 @@
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { AiError, REPLY_PROMPT_VERSION, type AiTasks } from "@terno/ai";
-import { WAITING_WINDOW_MS, type AiErrorKind, type AiPrepareReply, type AiReplyEvent, type PreparedReply, type ReplyState, type WritingUsed } from "@terno/core";
+import { languageName, WAITING_WINDOW_MS, type AiErrorKind, type AiPrepareReply, type AiReplyEvent, type PreparedReply, type ReplyAnswerOffer, type ReplyState, type WritingUsed } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { summaryBlocked } from "@terno/store";
 import type { BackendCore as Backend } from "./core";
 import { readSettings } from "./settings";
 import { withoutQuotes } from "./summaries";
-import { readPrefs } from "./writing";
+import { dayIn, readPrefs } from "./writing";
 
 /**
  * Plan 144: a reply prepared when a conversation that waits for one is opened, and only then. The switch is the
@@ -164,9 +164,9 @@ export class ReplyService {
     const { signal: permitted, done: permissionDone } = this.b.writing.underPermission(p.accountId, entry.controller.signal);
     const signalAll = AbortSignal.any([permitted, this.b.abort.signal]);
     const answering = { id: 0 };
-    const write = async (state: ReplyState, body: string | null, extra: { used?: WritingUsed; checks?: PreparedReply["checks"] } = {}): Promise<PreparedReply | null> => {
+    const write = async (state: ReplyState, body: string | null, extra: { used?: WritingUsed; checks?: PreparedReply["checks"]; answers?: ReplyAnswerOffer[] } = {}): Promise<PreparedReply | null> => {
       if ((entry.dropped || permitted.aborted) && !entry.dismissed) return null;
-      const finished = await store.replies.finish({ rowId: globalThis.crypto.randomUUID(), expect: o.prior, threadId, sourceStamp: o.stamp, generationKey: o.key, answeringMessageId: answering.id, state: entry.dismissed ? "dismissed" : state, body, used: extra.used ?? null, checks: extra.checks ?? null, to: p.to, cc: p.cc, model: o.ai.model, provider: o.ai.providerId, promptVersion: REPLY_PROMPT_VERSION, generatedAt: this.b.now(), clearGeneration: o.clearGeneration });
+      const finished = await store.replies.finish({ rowId: globalThis.crypto.randomUUID(), expect: o.prior, threadId, sourceStamp: o.stamp, generationKey: o.key, answeringMessageId: answering.id, state: entry.dismissed ? "dismissed" : state, body, used: extra.used ?? null, checks: extra.checks ?? null, to: p.to, cc: p.cc, model: o.ai.model, provider: o.ai.providerId, promptVersion: REPLY_PROMPT_VERSION, generatedAt: this.b.now(), clearGeneration: o.clearGeneration, answers: extra.answers ?? [] });
       return finished === "written" ? store.replies.get(threadId) : null;
     };
     try {
@@ -177,7 +177,9 @@ export class ReplyService {
       const yours = [...context.messages].reverse().find((m) => m.own)?.text;
       const checker = await this.b.aiService.forTask("replyCheck");
       if (!(await this.eligible(threadId, o.stamp))) return this.emit(entry, { threadId, phase: "none" });
-      const wanted = await checker.needsReply({ from: newest.fromName ? `${newest.fromName} <${newest.fromEmail}>` : newest.fromEmail, subject: context.subject, newest: withoutQuotes(newest.text), ...(yours ? { lastFromYou: withoutQuotes(yours) } : {}) }, signalAll);
+      // plan 339: the ways to answer are words on Terno's screen, in the reader's language, as a summary's are
+      const reader = await this.b.summaries.readerLanguage();
+      const { needsReply: wanted, answers } = await checker.needsReply({ from: newest.fromName ? `${newest.fromName} <${newest.fromEmail}>` : newest.fromEmail, subject: context.subject, newest: withoutQuotes(newest.text), ...(yours ? { lastFromYou: withoutQuotes(yours) } : {}), language: languageName(reader) ?? reader, today: dayIn(this.b.now(), p.timezone) }, signalAll);
       if (!wanted) {
         await write("skipped", null);
         return this.emit(entry, { threadId, phase: "none" });
@@ -204,7 +206,7 @@ export class ReplyService {
         flush: send,
       });
       if (result.status !== "done") return this.emit(entry, { threadId, phase: "none" });
-      const row = await write("ready", result.text, { used: result.used, checks: result.checks });
+      const row = await write("ready", result.text, { used: result.used, checks: result.checks, answers });
       this.blockedBy = null;
       // a new message or a clear meanwhile: gone, and the next open starts over
       this.emit(entry, row && row.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" });

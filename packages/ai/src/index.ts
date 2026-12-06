@@ -5,7 +5,7 @@ export { deliveryOf, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, summa
 export * from "./writing";
 export * from "./draft-read";
 export { DIGEST_PROMPT_VERSION, digestBudget, digestPrompt, type DigestInput, type DigestOutputItem } from "./digest";
-export { REPLY_PROMPT_VERSION, type NeedsReplyInput } from "./replies";
+export { REPLY_PROMPT_VERSION, type NeedsReplyInput, type NeedsReplyResult } from "./replies";
 export { ACTION_PROMPT_VERSION, CHECK_GROUPS_MAX, CHECK_NAME_CHARS, CHECK_SUBJECT_CHARS, checkBudget, checkPrompt, type CheckCandidatesInput, type CheckGroup, type PlanActionInput } from "./actions";
 export { FOLLOWUP_PROMPT_VERSION, fitSentMail, followupBudget, FOLLOWUP_ANSWERING_CHARS, FOLLOWUP_FILES_MAX, FOLLOWUP_OPEN_MAX, FOLLOWUP_OWN_CHARS, FOLLOWUP_RECIPIENTS_MAX, FOLLOWUP_REQUESTS_MAX, REQUEST_VERDICTS, sentMailPrompt, type RequestVerdict, type SentMailInput, type SentMailResult } from "./followups";
 export { DATED_AGAIN_CHARS, DATED_AGAIN_SENTENCES, DATED_FROM_CHARS, DATED_MAX_TOKENS, DATED_PROMPT_VERSION, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, datedPrompt, fitDates, type DatedInput, type DatedResult } from "./dated";

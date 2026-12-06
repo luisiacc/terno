@@ -17,7 +17,7 @@ export function defineRepliesConformance(fresh: () => Promise<MailStore>): void 
       const thread = await threadOf(store, "r-1");
       const stamp = (await store.aiSummaries.sources(thread))!.stamp;
       let seq = 0;
-      const write = (over: Partial<ReplyWrite> = {}): ReplyWrite => ({ rowId: `row-${++seq}`, expect: null, threadId: thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: 1, state: "ready", body: "Hello", used: null, checks: null, to: [{ name: "Ana", email: "ana@x.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW, clearGeneration: store.replies.clearGeneration(), ...over });
+      const write = (over: Partial<ReplyWrite> = {}): ReplyWrite => ({ rowId: `row-${++seq}`, expect: null, threadId: thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: 1, state: "ready", body: "Hello", used: null, checks: null, to: [{ name: "Ana", email: "ana@x.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW, clearGeneration: store.replies.clearGeneration(), answers: [], ...over });
       return { store, accountId: accountId!, thread, stamp, write };
     }
 
@@ -28,6 +28,18 @@ export function defineRepliesConformance(fresh: () => Promise<MailStore>): void 
       expect(await store.replies.get(thread)).toMatchObject({ threadId: thread, generationKey: "k", state: "ready", body: "Hello", to: [{ name: "Ana", email: "ana@x.test" }], revision: 0 });
       expect(await store.drafts.list()).toEqual([]);
       expect(await store.threads.counts(NOW)).toEqual(counts);
+    });
+
+    it("keeps the ways to answer through every change of state (plan 339)", async () => {
+      const { store, thread, write } = await setup();
+      const answers = [{ kind: "yes" as const, label: "Yes, the 19th works" }, { kind: "no" as const, label: "Can't make the 19th" }];
+      await store.replies.finish(write({ answers }));
+      const row = (await store.replies.get(thread))!;
+      expect(row.answers).toEqual(answers);
+      expect((await store.replies.transition(thread, { rowId: row.rowId, state: "ready", revision: 0 }, "used"))!.answers).toEqual(answers);
+      // none is none, and a new row's replace an old row's
+      await store.replies.finish(write({ expect: { rowId: row.rowId, revision: 1 }, answers: [] }));
+      expect((await store.replies.get(thread))!.answers).toEqual([]);
     });
 
     it("a thread that moved since it was read refuses it, and Spam and Trash too", async () => {

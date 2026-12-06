@@ -74,7 +74,7 @@ const draft = (ai: AiTasks, m: Mail, account: Mail["account"] = m.account) =>
 
 /** Jobs whose prefix is too short to cache, or that run once in a while: a write would never be read. */
 const UNCACHED: Record<string, (ai: AiTasks, m: Mail) => Promise<unknown>> = {
-  "reply check": (ai, m) => ai.needsReply({ from: m.from, subject: m.subject, newest: m.text }),
+  "reply check": (ai, m) => ai.needsReply({ from: m.from, subject: m.subject, newest: m.text, language: "English", today: "2026-03-05" }),
   digest: (ai, m) => ai.digestNewsletters({ items: [{ label: "n1", from: m.from, subject: m.subject, text: m.text }], language: "English" }),
   "read draft": (ai, m) => ai.readDraft({ text: m.text, maybe: [] }),
   "parse intent": (ai, m) => ai.parseIntent({ instruction: m.text, candidates: [{ id: "p1", name: m.from }] }),

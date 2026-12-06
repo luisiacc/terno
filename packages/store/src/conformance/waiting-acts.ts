@@ -233,7 +233,7 @@ export function defineWaitingActsConformance(fresh: () => Promise<MailStore>): v
       const { store, talk } = await setup();
       const ana = await talk("Ana", NOW - DAY);
       const stamp = (await store.aiSummaries.sources(ana.thread))!.stamp;
-      const write = { rowId: "row-1", expect: null, threadId: ana.thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: ana.message, state: "ready" as const, body: "Hello", used: null, checks: null, to: [ana.them], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW, clearGeneration: store.replies.clearGeneration() };
+      const write = { rowId: "row-1", expect: null, threadId: ana.thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: ana.message, state: "ready" as const, body: "Hello", used: null, checks: null, to: [ana.them], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW, clearGeneration: store.replies.clearGeneration(), answers: [] };
       const done = await store.today.waiting.act({ threadId: ana.thread, since: NOW - DAY, message: ana.message, rev: 0, state: "done", until: null, now: NOW });
       expect((await store.aiSummaries.sources(ana.thread))!.stamp).toBe(stamp);
       expect(await store.replies.finish(write)).toBe("moved");

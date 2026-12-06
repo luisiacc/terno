@@ -257,7 +257,7 @@ async function runDay(p: Persona) {
     await tolerate(() => ai.theirs.readTheirMail({ text: m.text, subject: c.subject, from: { name: nameOf(m.from) }, reader: { name: c.reader.name, addressed: "to" }, attachments: [], owed: [], receivedAt: at(m.date, 100 + i), language: p.language }));
   }
   for (const { c, m } of take(inbound, `${seed}-reply`, day("replyCheck"))) {
-    await tolerate(() => ai.replyCheck.needsReply({ from: m.from, subject: c.subject, newest: m.text.slice(0, 4000) }));
+    await tolerate(() => ai.replyCheck.needsReply({ from: m.from, subject: c.subject, newest: m.text.slice(0, 4000), language: languageName, today }));
   }
   const newsletters = SYNTHETIC.filter((c) => c.tags.includes("newsletter") || c.tags.includes("automated"));
   for (let d = 0; d < day("digest"); d++) {

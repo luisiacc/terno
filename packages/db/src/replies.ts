@@ -1,4 +1,4 @@
-import { type PreparedReply, type ReplyState } from "@terno/core";
+import { readReplyAnswers, replyAnswersJson, type PreparedReply, type ReplyState } from "@terno/core";
 import { replyBodyOf, replyEvictions, summaryBlocked, type ReplyFinish, type ReplyWrite } from "@terno/store";
 import { summarySources } from "./ai-summaries";
 import type { Db } from "./sqlite";
@@ -22,6 +22,7 @@ interface Raw {
   prompt_version: number | null;
   generated_at: number;
   revision: number;
+  answers_json: string | null;
 }
 
 const rowOf = (r: Raw): PreparedReply => ({
@@ -41,6 +42,8 @@ const rowOf = (r: Raw): PreparedReply => ({
   promptVersion: r.prompt_version,
   generatedAt: r.generated_at,
   revision: r.revision,
+  // plan 339: rows from before have none
+  answers: readReplyAnswers(r.answers_json),
 });
 
 export function getReply(db: Db, threadId: number): PreparedReply | null {
@@ -58,14 +61,14 @@ export function finishReply(db: Db, w: ReplyWrite): ReplyFinish {
     const prior = db.get<{ row_id: string; revision: number }>("SELECT row_id, revision FROM ai_prepared_replies WHERE thread_id = ?", w.threadId);
     if ((prior?.row_id ?? null) !== (w.expect?.rowId ?? null) || (prior && prior.revision !== w.expect?.revision)) return "moved";
     db.run(
-      `INSERT OR REPLACE INTO ai_prepared_replies (thread_id, row_id, source_stamp, generation_key, answering_message_id, state, body, used_json, checks_json, to_json, cc_json, model, provider, prompt_version, generated_at, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-      w.threadId, w.rowId, w.sourceStamp, w.generationKey, w.answeringMessageId, w.state, replyBodyOf(w.body), w.used ? JSON.stringify(w.used) : null, w.checks ? JSON.stringify(w.checks) : null, JSON.stringify(w.to), JSON.stringify(w.cc), w.model, w.provider, w.promptVersion, w.generatedAt,
+      `INSERT OR REPLACE INTO ai_prepared_replies (thread_id, row_id, source_stamp, generation_key, answering_message_id, state, body, used_json, checks_json, to_json, cc_json, model, provider, prompt_version, generated_at, revision, answers_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      w.threadId, w.rowId, w.sourceStamp, w.generationKey, w.answeringMessageId, w.state, replyBodyOf(w.body), w.used ? JSON.stringify(w.used) : null, w.checks ? JSON.stringify(w.checks) : null, JSON.stringify(w.to), JSON.stringify(w.cc), w.model, w.provider, w.promptVersion, w.generatedAt, replyAnswersJson(w.answers),
     );
     const rows = db.all<{ thread_id: number; state: ReplyState; has_body: number; generated_at: number }>("SELECT thread_id, state, body IS NOT NULL AS has_body, generated_at FROM ai_prepared_replies");
     const { drop, forgetBody } = replyEvictions(rows.map((r) => ({ threadId: r.thread_id, state: r.state, hasBody: !!r.has_body, generatedAt: r.generated_at })));
     if (drop.length) db.run("DELETE FROM ai_prepared_replies WHERE thread_id IN (SELECT value FROM json_each(?))", JSON.stringify(drop));
-    if (forgetBody.length) db.run("UPDATE ai_prepared_replies SET body = NULL WHERE thread_id IN (SELECT value FROM json_each(?))", JSON.stringify(forgetBody));
+    if (forgetBody.length) db.run("UPDATE ai_prepared_replies SET body = NULL, answers_json = NULL WHERE thread_id IN (SELECT value FROM json_each(?))", JSON.stringify(forgetBody));
     return "written";
   });
 }

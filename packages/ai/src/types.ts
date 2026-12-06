@@ -7,7 +7,7 @@ import type { DatedInput, DatedResult } from "./dated";
 import type { ActionPlan } from "@terno/core";
 import type { CheckCandidatesInput, PlanActionInput } from "./actions";
 import type { DigestInput, DigestOutputItem } from "./digest";
-import type { NeedsReplyInput } from "./replies";
+import type { NeedsReplyInput, NeedsReplyResult } from "./replies";
 import type { SummarizeInput, ThreadSummaryResult } from "./summarize";
 import type { ComposeInput, ComposeOptions, ComposeResult, FillOptions, FillResult, JudgeVoiceInput, JudgeVoiceResult, ParseIntentInput, ParseIntentResult } from "./writing";
 import type { ReadDraftInput, ReadDraftResult } from "./draft-read";
@@ -190,8 +190,8 @@ export interface AiTasks {
   readWanted(input: import("./preferences").WantedInput, signal?: AbortSignal): Promise<import("./preferences").WantedResult>;
   /** plan 145: which of these are newsletters, with a line on each */
   digestNewsletters(input: DigestInput, signal?: AbortSignal): Promise<DigestOutputItem[]>;
-  /** plan 144: does this mail want an answer? */
-  needsReply(input: NeedsReplyInput, signal?: AbortSignal): Promise<boolean>;
+  /** plan 144: does this mail want an answer? Plan 339: and the ways it could be answered */
+  needsReply(input: NeedsReplyInput, signal?: AbortSignal): Promise<NeedsReplyResult>;
   /** plan 143: a sentence into a rule and an action; null: it can't be done from a sentence. Sees no mail. */
   planAction(input: PlanActionInput, signal?: AbortSignal): Promise<ActionPlan | null>;
   /** plan 143: which groups of senders and subjects don't fit: it can only remove. `budget`: the operation's requests left, repairs included. */

@@ -2021,6 +2021,10 @@ CREATE INDEX ai_owed_mail_thread ON ai_owed_mail(thread_id);
   { version: 86, name: "A category's note for the AI (plan 319)", sql: `
 ALTER TABLE categories ADD COLUMN ai_note TEXT;
 ` },
+  // plan 339: a ready reply's ways to answer, as JSON the store checks (plan 267); nothing rewritten
+  { version: 87, name: "A ready reply's answers (plan 339)", sql: `
+ALTER TABLE ai_prepared_replies ADD COLUMN answers_json TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

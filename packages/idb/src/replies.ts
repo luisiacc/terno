@@ -1,4 +1,4 @@
-import { type PreparedReply, type ReplyState } from "@terno/core";
+import { readReplyAnswers, replyAnswersJson, type PreparedReply, type ReplyState } from "@terno/core";
 import { replyBodyOf, replyEvictions, summaryBlocked, type ReplyFinish, type ReplyWrite } from "@terno/store";
 import { summarySources } from "./ai-summaries";
 import { T, type Ctx, type R } from "./mail";
@@ -22,6 +22,8 @@ const rowOf = (r: R): PreparedReply => ({
   promptVersion: r.prompt_version ?? null,
   generatedAt: r.generated_at,
   revision: r.revision,
+  // plan 339: rows from before have none
+  answers: readReplyAnswers(r.answers_json),
 });
 
 export function getReply(c: Ctx, threadId: number): PreparedReply | null {
@@ -39,12 +41,12 @@ export function finishReply(c: Ctx, w: ReplyWrite): ReplyFinish {
   const prior = table.get(w.threadId);
   if ((prior?.row_id ?? null) !== (w.expect?.rowId ?? null) || (prior && prior.revision !== w.expect?.revision)) return "moved";
   if (prior) table.delete(w.threadId);
-  table.insert({ thread_id: w.threadId, row_id: w.rowId, source_stamp: w.sourceStamp, generation_key: w.generationKey, answering_message_id: w.answeringMessageId, state: w.state, body: replyBodyOf(w.body), used_json: w.used ? JSON.stringify(w.used) : null, checks_json: w.checks ? JSON.stringify(w.checks) : null, to_json: JSON.stringify(w.to), cc_json: JSON.stringify(w.cc), model: w.model, provider: w.provider, prompt_version: w.promptVersion, generated_at: w.generatedAt, revision: 0 });
+  table.insert({ thread_id: w.threadId, row_id: w.rowId, source_stamp: w.sourceStamp, generation_key: w.generationKey, answering_message_id: w.answeringMessageId, state: w.state, body: replyBodyOf(w.body), used_json: w.used ? JSON.stringify(w.used) : null, checks_json: w.checks ? JSON.stringify(w.checks) : null, to_json: JSON.stringify(w.to), cc_json: JSON.stringify(w.cc), model: w.model, provider: w.provider, prompt_version: w.promptVersion, generated_at: w.generatedAt, revision: 0, answers_json: replyAnswersJson(w.answers) });
   const { drop, forgetBody } = replyEvictions([...table.all()].map((r) => ({ threadId: r.thread_id, state: r.state, hasBody: r.body !== null && r.body !== undefined, generatedAt: r.generated_at })));
   for (const id of drop) table.delete(id);
   for (const id of forgetBody) {
     const r = table.get(id);
-    if (r) table.update(r, { body: null });
+    if (r) table.update(r, { body: null, answers_json: null });
   }
   return "written";
 }

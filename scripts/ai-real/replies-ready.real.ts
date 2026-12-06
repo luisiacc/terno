@@ -33,7 +33,8 @@ const NOT = [
 
 describe.skipIf(process.env.TERNO_AI_REPLIES !== "1")("does it want a reply, on a small model", () => {
   const tasks = () => realTasks({ provider: "anthropic", model: "claude-haiku-5-5" }, "replies-eval");
-  const read = (newest: string) => tasks().needsReply({ from: "Ana <ana@acme.test>", subject: "The 19th", newest });
+  const check = (newest: string, language = "English") => tasks().needsReply({ from: "Ana <ana@acme.test>", subject: "The 19th", newest, language, today: "2026-11-05" });
+  const read = async (newest: string) => (await check(newest)).needsReply;
 
   it("leans to yes, and drops thanks and FYIs", async () => {
     let yes = 0;
@@ -43,5 +44,22 @@ describe.skipIf(process.env.TERNO_AI_REPLIES !== "1")("does it want a reply, on 
     process.stderr.write(`wanted ${yes}/${WANTS.length}, false yes ${falseYes}/${NOT.length}\n${spendReport()}\n`);
     expect(yes / WANTS.length).toBeGreaterThanOrEqual(0.95);
     expect(falseYes / NOT.length).toBeLessThanOrEqual(0.3);
+  }, 300_000);
+
+  // plan 339: a choice that's theirs offers its ways to answer, short and in the reader's language; facts and updates none
+  it("offers the ways to answer a choice, and none where there's no choice", async () => {
+    const CHOICES = ["Can you make the 19th instead?", "Would you like to join the board dinner on Thursday?", "¿Te viene bien que lo hablemos el lunes a las 10?", "We can do the job for $1,200. Shall we go ahead?"];
+    const FACTS = ["What's the address of the office?", "The report is attached, let me know if anything's unclear.", "Thanks, all done!"];
+    let offered = 0;
+    for (const text of CHOICES) {
+      const { answers } = await check(text, "Spanish");
+      if (answers.some((a) => a.kind === "yes") && answers.some((a) => a.kind === "no")) offered++;
+      process.stderr.write(`${text} → ${answers.map((a) => `${a.kind}: ${a.label}`).join(" | ")}\n`);
+    }
+    let none = 0;
+    for (const text of FACTS) if (!(await check(text)).answers.length) none++;
+    process.stderr.write(`offered ${offered}/${CHOICES.length}, none ${none}/${FACTS.length}\n${spendReport()}\n`);
+    expect(offered).toBeGreaterThanOrEqual(CHOICES.length - 1);
+    expect(none).toBeGreaterThanOrEqual(FACTS.length - 1);
   }, 300_000);
 });

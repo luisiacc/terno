@@ -26,6 +26,8 @@ async function setup(o: { on?: boolean; cloud?: boolean } = {}) {
     drafts: [] as CompletionRequest[],
     configs: [] as ProviderConfig[],
     wanted: true as boolean | Error,
+    /** plan 339: what the check offers as ways to answer */
+    answers: [] as { kind: string; label: string }[],
     /** held until released: what happens while it writes */
     gate: null as Promise<void> | null,
     checkGate: null as Promise<void> | null,
@@ -41,7 +43,7 @@ async function setup(o: { on?: boolean; cloud?: boolean } = {}) {
             if (model.checkGate) await model.checkGate;
             if (req.signal?.aborted) throw new Error("aborted");
             if (model.wanted instanceof Error) throw model.wanted;
-            return { text: JSON.stringify({ needsReply: model.wanted }), stop: "end" };
+            return { text: JSON.stringify({ needsReply: model.wanted, answers: model.answers }), stop: "end" };
           }
           model.drafts.push(req);
           return { text: "<email>Hola Ana, el 19 me viene bien.</email>", stop: "end" };
@@ -149,6 +151,24 @@ describe("what an open spends", () => {
     await client.call("ai.replyAct", { threadId: t, rowId: r!.rowId, revision: r!.revision, action: "dismiss" });
     expect(await prepare(t)).toEqual({ status: "none" });
     expect(model.checks).toHaveLength(1);
+  });
+
+  it("plan 339: the check's ways to answer are kept with the ready reply, in the reader's language, and what the mail can't back is dropped", async () => {
+    const { client, model, put, prepare, row, settled } = await setup();
+    await client.call("settings.update", { language: "es" });
+    model.answers = [{ kind: "no", label: "No puedo el 19" }, { kind: "yes", label: "Sí, el 19 me va bien" }, { kind: "other", label: "Propón el 21" }];
+    const t = await put();
+    await prepare(t);
+    await settled(t, "ready");
+    expect((await row(t))!.answers).toEqual([{ kind: "yes", label: "Sí, el 19 me va bien" }, { kind: "no", label: "No puedo el 19" }]);
+    const asked = JSON.stringify(model.checks[0]!.messages);
+    expect(asked).toContain("<language>Spanish</language>");
+    // a no keeps none, whatever was offered
+    model.wanted = false;
+    const no = await put({ subject: "Another" });
+    await prepare(no);
+    await settled(no, "skipped");
+    expect((await row(no))!.answers).toEqual([]);
   });
 
   it("a no is kept and sends no draft; a failure is kept too, and no retry", async () => {
