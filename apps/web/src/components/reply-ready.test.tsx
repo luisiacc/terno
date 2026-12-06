@@ -12,10 +12,11 @@ import { create } from "zustand";
 // what's shown, without the backend behind it
 const useReplies = create<{ shown: unknown; all: number | null }>(() => ({ shown: null, all: null }));
 const useReply = vi.fn();
+const answerReply = vi.fn();
 const dismissReply = vi.fn();
 const stopReply = vi.fn();
 const chooseReplyAll = vi.fn((threadId: number, all: boolean) => useReplies.setState({ all: all ? threadId : null }));
-vi.mock("~/lib/replies", () => ({ useReplies, useReply, dismissReply, stopReply, chooseReplyAll }));
+vi.mock("~/lib/replies", () => ({ useReplies, useReply, answerReply, dismissReply, stopReply, chooseReplyAll }));
 
 const { default: ReplyReady } = await import("./reply-ready");
 const { AI_CARD } = await import("./ai-card");
@@ -27,7 +28,7 @@ document.body.append(host);
 const root = createRoot(host);
 afterEach(() => act(() => useReplies.setState({ shown: null, all: null })));
 
-const row = { rowId: "r1", threadId: 7, to: [{ name: "Liam Baker", email: "liam@x.test" }], used: { learning: false, levels: ["person"], examples: 1 } };
+const row = { rowId: "r1", threadId: 7, to: [{ name: "Liam Baker", email: "liam@x.test" }], used: { learning: false, levels: ["person"], examples: 1 }, answers: [] as { kind: string; label: string }[] };
 const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 it("plan 144's addendum: ready, it's the summary's card, the label its header, the draft inside, Use and Dismiss its footer", async () => {
@@ -228,4 +229,34 @@ it("plan 162 (Codex review): Dismiss gives the keys to the reply bar once the di
   await new Promise((r) => requestAnimationFrame(r));
   expect(document.activeElement).toBe(bar);
   bar.remove();
+});
+
+it("plan 339: the ways to answer are pills under the words, in one named group; one asks for that answer; none while it writes, nor without answers", async () => {
+  await act(async () => root.render(<ReplyReady threadId={7} />));
+  const answers = [{ kind: "yes", label: "Yes, the 19th works" }, { kind: "no", label: "Can't make the 19th" }, { kind: "other", label: "Suggest another day" }];
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola Ana, [tu respuesta].", row: { ...row, answers } } }));
+  const card = q("reply-ready")!;
+  const group = q("reply-ready-answers")!;
+  // between the words and the footer
+  expect([...card.children].filter((c) => c !== q("reply-ready-live"))).toEqual([q("reply-ready-header"), q("reply-ready-text"), group, q("reply-ready-footer")]);
+  expect(group.getAttribute("role")).toBe("toolbar");
+  expect(group.getAttribute("aria-label")).toBe("Ways to answer");
+  const pills = [...group.querySelectorAll<HTMLButtonElement>("button")];
+  expect(pills.map((p) => p.textContent)).toEqual(answers.map((a) => a.label));
+  // one Tab stop for the group
+  expect(pills.filter((p) => p.tabIndex === 0)).toHaveLength(1);
+  act(() => q("reply-ready-answer-no")!.click());
+  expect(answerReply).toHaveBeenCalledWith(7, answers[1]);
+  expect(useReply).not.toHaveBeenCalledWith(7, expect.anything());
+  // while a reply writes there's nothing to answer yet
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "writing", text: "Hola", row: null } }));
+  expect(q("reply-ready-answers")).toBeNull();
+  // and a reply that doesn't turn on a choice has none: the card as it was
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row } }));
+  expect(q("reply-ready-answers")).toBeNull();
+  // Spanish
+  setLocale("es", es);
+  act(() => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola", row: { ...row, answers } } }));
+  expect(q("reply-ready-answers")!.getAttribute("aria-label")).toBe("Formas de responder");
+  setLocale("en", en);
 });

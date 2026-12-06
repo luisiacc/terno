@@ -16,8 +16,11 @@ vi.mock("~/state/threads", () => ({ loadThread: async () => detail, useThreads, 
 vi.mock("~/lib/page", async (real) => ({ ...(await real<object>()), readerShown: () => true }));
 const composeLanding = vi.fn(async () => ({ kind: "none" }));
 vi.mock("~/lib/compose", async (real) => ({ ...(await real<object>()), composeLanding }));
+const commitPrepared = vi.fn(() => true);
+const answerWith = vi.fn();
+vi.mock("~/lib/ai-draft", async (real) => ({ ...(await real<object>()), commitPrepared, answerWith }));
 
-const { chooseReplyAll, installReplies, replyChoice, replyReady, useReplies, useReply } = await import("./replies");
+const { answerReply, chooseReplyAll, installReplies, replyChoice, replyReady, useReplies, useReply } = await import("./replies");
 installReplies();
 const { noteExplicitOpen } = await import("./open-dwell");
 const { setApp } = await import("~/state/app");
@@ -118,5 +121,48 @@ describe("plan 144, owner's decisions (2): the card's Reply | Reply all", () => 
     chooseReplyAll(7, true);
     setApp({ selectedId: 8 });
     expect(useReplies.getState().all).toBeNull();
+  });
+});
+
+describe("plan 339: a pill is Use with an answer", () => {
+  const yes = { kind: "yes" as const, label: "Yes, the 19th works" };
+  const ready = () => useReplies.setState({ shown: { threadId: 7, phase: "ready", text: "Hola Ana, [tu respuesta].", row: { rowId: "r", revision: 0, to: [], answers: [yes] } as never } });
+  beforeEach(() => {
+    call.mockClear();
+    composeLanding.mockClear();
+    commitPrepared.mockClear();
+    answerWith.mockClear();
+    useReplies.setState({ shown: null, all: null });
+  });
+
+  it("lands as Use does, with the card's choice, then rewrites the words it put in with that answer", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d1" }) as never);
+    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: "Hola Ana, [tu respuesta].", to: [], answers: [yes] }));
+    ready();
+    chooseReplyAll(7, true);
+    await answerReply(7, yes);
+    expect(composeLanding).toHaveBeenCalledWith("replyAll", 7);
+    expect(call).toHaveBeenCalledWith("ai.replyAct", expect.objectContaining({ action: "use", rowId: "r", revision: 0 }));
+    expect(commitPrepared).toHaveBeenCalledTimes(1);
+    expect(answerWith).toHaveBeenCalledWith("d1", yes);
+    expect(useReplies.getState().shown).toBeNull();
+  });
+
+  it("over words already in the draft, Use only offers the reply, and nothing is written", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "existing", key: "d2" }) as never);
+    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: "Hola", to: [], answers: [yes] }));
+    commitPrepared.mockImplementationOnce(() => false);
+    ready();
+    await answerReply(7, yes);
+    expect(answerWith).not.toHaveBeenCalled();
+  });
+
+  it("a stale card writes nothing", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d3" }) as never);
+    call.mockImplementationOnce(async () => null);
+    ready();
+    await answerReply(7, yes);
+    expect(commitPrepared).not.toHaveBeenCalled();
+    expect(answerWith).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { SkeletonText } from "@terno/ui/components/skeleton";
+import { Tag, TagGroup } from "@terno/ui/components/tag-group";
 import { Spinner } from "@terno/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { Reply, ReplyAll } from "@terno/ui/icons";
@@ -10,7 +11,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useState } from "react";
 import { autoRecipients, reachesSeveral } from "~/lib/compose-fields";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
-import { chooseReplyAll, dismissReply, stopReply, useReplies, useReply } from "~/lib/replies";
+import { answerReply, chooseReplyAll, dismissReply, stopReply, useReplies, useReply } from "~/lib/replies";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
 import { AI_ACTIONS, AI_CARD, AI_GAP, AI_GAP_TINT, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, AiProvenance, gapPieces } from "./ai-card";
@@ -138,6 +139,17 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
       )}
       {long && !writing && (
         <Button variant="link-secondary" size="xs" className="mt-1" data-testid="reply-ready-all" aria-expanded={all} onClick={() => setAll(!all)}>{t(all ? "replies.showLess" : "replies.showAll")}</Button>
+      )}
+      {/* plan 339: the ways to answer, as pills under the words they'd decide: one writes the reply with that answer, in
+          the composer. Only once it's ready, and only where the reply turns on a choice that's theirs */}
+      {!writing && shown.row && shown.row.answers.length > 0 && (
+        <TagGroup data-testid="reply-ready-answers" aria-label={t("replies.answers")} className="mt-3">
+          {shown.row.answers.map((a) => (
+            <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => void answerReply(threadId, a)}>
+              <span className="truncate">{a.label}</span>
+            </Tag>
+          ))}
+        </TagGroup>
       )}
       <div data-testid="reply-ready-footer" className={cn(AI_ACTIONS, "mt-3")}>
         {writing ? (

@@ -1174,7 +1174,7 @@ describe("§5.2: a sentence's decision", () => {
 });
 
 describe("a prepared reply, used (plan 144)", () => {
-  const row = (over: Partial<PreparedReply> = {}): PreparedReply => ({ rowId: "r1", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana", used: null, checks: null, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 1, ...over });
+  const row = (over: Partial<PreparedReply> = {}): PreparedReply => ({ rowId: "r1", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana", used: null, checks: null, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 1, answers: [], ...over });
   const fresh = (toText = "Ana <ana@example.test>", body = "") => {
     const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText });
     return { key, ...editor(key, body) };
@@ -1240,6 +1240,58 @@ describe("a prepared reply, used (plan 144)", () => {
     gone.c.text = "";
     store.noteBody(gone.key);
     expect(back).toEqual([]);
+  });
+});
+
+describe("plan 339: a ready reply's pill, once Use put the reply in", () => {
+  const yes = { kind: "yes" as const, label: "Yes, the 19th works" };
+  const row = (): PreparedReply => ({ rowId: "r5", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana, [tu respuesta].", used: null, checks: { specifics: [], placeholders: ["[tu respuesta]"] }, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 1, answers: [yes] });
+  const back: unknown[] = [];
+  beforeEach(() => {
+    back.length = 0;
+    store.preparedHooks.back = (p) => back.push(p);
+  });
+
+  it("rewrites the words offered with that answer, as data; Undo goes back to them, then to the card; Regenerate asks the same answer again", async () => {
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
+    const { c } = editor(key, "");
+    expect(store.commitPrepared(key, row(), true)).toBe(true);
+    store.answerWith(key, yes);
+    expect(session(key)!.phase).toBe("writing");
+    const asked = last("ai.compose").params;
+    expect(asked.decision).toEqual(yes);
+    expect(asked.instruction).toBe("");
+    expect(asked.previousDraft).toBe("Hola Ana, [tu respuesta].");
+    last("ai.compose").resolve(done("Hola Ana, sí, el 19 me va bien."));
+    await tick();
+    expect(c.text).toBe("Hola Ana, sí, el 19 me va bien.");
+    // the strip says what Undo takes back, and asks nothing it shows as an instruction
+    expect(session(key)!.strip!.stack.at(-1)!.how).toBe("answer");
+    expect(session(key)!.strip!.instruction).toBe("");
+    // Regenerate: the same answer, from the words offered, not from scratch
+    store.refine(key, "regenerate");
+    const again = last("ai.compose").params;
+    expect(again.decision).toEqual(yes);
+    expect(again.previousDraft).toBe("Hola Ana, [tu respuesta].");
+    last("ai.compose").resolve(done("Hola Ana, el 19 perfecto."));
+    await tick();
+    // Shorter keeps the answer as what Regenerate asks
+    store.refine(key, "shorter");
+    expect(last("ai.compose").params.decision).toBeUndefined();
+    last("ai.compose").resolve(done("Sí, el 19."));
+    await tick();
+    expect(session(key)!.strip!.decision?.answer).toEqual(yes);
+    // Undo, step by step: back to the words offered, then nothing, and the card again
+    store.undoCommit(key);
+    store.undoCommit(key);
+    store.undoCommit(key);
+    expect(c.text).toBe("Hola Ana, [tu respuesta].");
+    expect(back).toEqual([]);
+    store.undoCommit(key);
+    expect(c.text).toBe("");
+    await vi.waitFor(() => expect(calls("drafts.delete").length).toBeGreaterThan(0));
+    last("drafts.delete").resolve({ ok: true });
+    await vi.waitFor(() => expect(back).toEqual([{ threadId: 7, rowId: "r5", revision: 1 }]));
   });
 });
 
@@ -1567,7 +1619,7 @@ describe("plan 161, pass 2: the instruction stays, and can be asked again", () =
 });
 
 describe("plan 161, pass 2: a prepared reply, discarded", () => {
-  const row = (): PreparedReply => ({ rowId: "r9", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana", used: null, checks: null, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 4 });
+  const row = (): PreparedReply => ({ rowId: "r9", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana", used: null, checks: null, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 4, answers: [] });
   const back: unknown[] = [];
   beforeEach(() => {
     back.length = 0;

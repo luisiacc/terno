@@ -1,9 +1,9 @@
-import { WAITING_WINDOW_MS, type PreparedReply, type ThreadDetail } from "@terno/core";
+import { WAITING_WINDOW_MS, type PreparedReply, type ReplyAnswerOffer, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
 import { undoAction } from "~/lib/actions";
-import { commitPrepared, preparedHooks } from "~/lib/ai-draft";
+import { answerWith, commitPrepared, preparedHooks } from "~/lib/ai-draft";
 import { autoRecipients } from "~/lib/compose-fields";
 import { composeHooks, composeLanding } from "~/lib/compose";
 import { discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
@@ -190,23 +190,37 @@ export const replyReady = (threadId: number): boolean => {
 
 /**
  * Use, `r` and `a`: the words go in, one undo step, and no request is made. Nothing can send but the composer's Send.
- * Without a mode, the card's choice (owner's decisions 2): Reply all lands with everyone, the same words.
+ * Without a mode, the card's choice (owner's decisions 2): Reply all lands with everyone, the same words. The draft's key
+ * when the words went in, null when they didn't (offered beside words already there, or refused).
  */
-export async function useReply(threadId: number, mode: Exclude<Parameters<typeof composeLanding>[0], undefined> = replyChoice(threadId)): Promise<void> {
+export async function useReply(threadId: number, mode: Exclude<Parameters<typeof composeLanding>[0], undefined> = replyChoice(threadId)): Promise<string | null> {
   const { shown } = useReplies.getState();
   const row = shown?.threadId === threadId ? shown.row : null;
-  if (!row) return;
+  if (!row) return null;
   const detail = await loadThread(threadId);
-  if (!detail) return;
+  if (!detail) return null;
   const landing = await composeLanding(mode, threadId);
-  if (landing.kind === "none") return;
+  if (landing.kind === "none") return null;
   // the words were written for Reply's people: the backend holds Use to them, and Reply all adds the rest in Cc
   const { to, cc } = autoRecipients("reply", detail, mine());
   const used = await client.call("ai.replyAct", { threadId, rowId: row.rowId, revision: row.revision, action: "use", to, cc, timezone: timezone() }).catch(() => null);
   useReplies.setState({ shown: null });
-  if (!used) return void snack.error(t("replies.stale"));
+  if (!used) {
+    snack.error(t("replies.stale"));
+    return null;
+  }
   preparedHooks.back = (prepared) => void giveBack(prepared);
-  commitPrepared(landing.key, used, landing.kind === "created");
+  return commitPrepared(landing.key, used, landing.kind === "created") ? landing.key : null;
+}
+
+/**
+ * Plan 339: a pill is Use with an answer. The reply goes in as Use puts it, then it's rewritten with the answer picked, in
+ * the composer, as Shorter rewrites it: the strip's Undo goes back to the words offered, and again to the card. Over words
+ * already in the draft, Use only offers the reply, and nothing is written.
+ */
+export async function answerReply(threadId: number, answer: ReplyAnswerOffer): Promise<void> {
+  const key = await useReply(threadId);
+  if (key) answerWith(key, answer);
 }
 
 /**
