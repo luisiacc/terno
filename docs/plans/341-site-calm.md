@@ -1,0 +1,110 @@
+# Plan 341: terno.app, the calm email app
+
+- **Status:** building, on `t3/calm-marketing-site`. The owner reviews the look before anything lands.
+- **Builds on:** plan 97 (terno.app), 224 (“What matters” on the site), 254 (Linux downloads), 288 (People on the site), 110 (the site's copy catalog), 330 (one-click agents), and the pricing section's owner decisions (2026-11-30 to 12-01, `git log -- apps/site`).
+
+## The request (verbatim, from the owner's brief to this agent)
+
+> Redo Terno's marketing site (apps/site) around one positioning idea: Terno is the calm email app.
+>
+> More and more rival email apps keep launching […]. They all sell the same long feature list (needs-reply, promises, MCP, AI choices), usually with busy, button-heavy screens, and they all charge or take a card for a trial. Features no longer set anyone apart. The owner loves that Terno is simple, built around the "What matters" view, and lets you change how it looks. The site's job is to make Terno own one word, **calm**, and one outcome: you open your mail, see what needs you, and close it.
+>
+> - **Hero:** the outcome, not a feature list. Working line: "See what needs you. Then close it." The brand sign-off stays "Your mail, made to measure." Never use "Nothing slips".
+> - **Problem before proof:** right after the hero, name the reader's pain in a line or two […]. Then show "What matters" answering it, with a real capture.
+> - **The reasons it works**, each tied back to the outcome, a few lines each, real UI captures only: "What matters", promises you made, follow-ups that come back on their own, people waiting on you, archive one and every email like it goes (future mail included, no AI), instant search (numbers only as docs/PERFORMANCE.md states them), a design that fits you. Fewer, finished well, beats covering everything.
+> - **Trust you can check:** mail stays on your computer, the code is readable (BSL: "source-available" or "read the code", NEVER "open source"), and real measured numbers.
+> - **Free, loudly:** "Free. Every feature. No card." Pro is $15/month and adds AI only. Keep the pricing section's existing owner decisions.
+> - **Mac and Linux** both prominent.
+> - **Agents:** a short mention that Claude Code, Codex and Claude Desktop connect in one click (Settings → Agents, plan 330). Never show the old `claude mcp add terno --` command.
+> - **Calm voice:** no hype, no exclamation marks, few words, generous space. Never name, show or compare with a rival. No eyebrow labels.
+>
+> Build the new page in both Letter and Lumen, recommend one, and set `SITE_DESIGN` to it in its own commit. Midnight may stay as a preview. Real app captures only, through the shots pipeline, `PREVIEW_LINES=0` (no preview lines). One clear call to action. Phone width, light and dark, AA, axe-clean, en and es.
+
+## What exists
+
+- Three home designs (`src/designs`): **Midnight** is `/` and `/es/` (`SITE_DESIGN`), **Lumen** and **Letter** are noindexed previews at `/designs/<id>/`. All three render the same copy: a hero ("The last email client you’ll try.", a "New · What matters" link above it), a long feature list (unified inbox, local, search, speed, triage, codes, themes, snippets, ⌘K, agents with a terminal session showing `claude mcp add terno -- …`, keyboard, source), then Terno Pro (What matters, the drafted reply, Ask, Follow-ups, People, the digest, summaries), and in Midnight only a Pricing section.
+- **Pricing** (Midnight only, `parts/pricing.tsx` holds the lists): Free and Pro side by side in BoardUI's pricing layout; features listed by name, Free's ten (the owner: snippets, ⌘K and shortcuts on their own lines; no designs, sign-in codes or source code); each plan's mark in a tile, Free's quiet, Pro's the app's Sun of “What matters” on blue; Pro's one accent is the button's blue (hairline, wash, the "Save 20% yearly" chip, its first check); both buttons go to `#download` (Pro is bought in the app); prices are core's `PRO_MONTHLY`/`PRO_YEARLY`; the 14-day guarantee links the terms' Refunds; no "Nothing slips." header.
+- **Pictures** (`public/shots`, `src/shots.json`): the free app's from `shots/shots.ts` on the showcase mailbox (no keys), the AI ones from the AI demo (`shots/demo-shots.ts`: What matters, Follow-ups, People) and `shots/ai-shots.ts`. All are taken with preview lines on (the app's default of 2); the owner shows emails without them.
+- **Measured numbers** (`docs/PERFORMANCE.md`, each enforced by a test): search while typing, backend end to end, ~0.7 ms typical (≤ 5 ms p95 target) over 50k+ messages in 8 accounts on an M-series Mac; keystroke → results rendered in the real renderer ~9 ms p50 / ~20 ms p95 (3,000 threads); packaged app about 0.5 s from a warm start to the first mail painted. Plan 338's memory figures are the engine's alone (one process of several), so they don't make a whole-app claim.
+- **What runs on AI:** “What matters”, the promises in it, Follow-ups and People run on AI (Pro, the user's own key or a model on their computer; one gate, plans 147 and 150). Archiving everything similar is a rule by sender, domain or list (`packages/backend/src/similar.ts`), no AI. The Free plan includes AI on your own key or a local model, so "every feature" is free.
+- **Agents (plan 330):** Settings → Agents has Add for Claude Code, Codex and Claude Desktop; agents start read only (plan 183).
+- The plain pages (privacy, terms, download, Linux, waitlist, 404) are always dark.
+
+## Design
+
+### The page, in order (Letter and Lumen)
+
+One content model for both designs, so they can't drift. The copy is a new top-level key, `calm`, in `copy/en.ts` and `es.ts`; the order and pictures are in a new shared part, `parts/calm.ts`. Midnight keeps the keys it uses today (`hero`, `features`, `pro`, `whatMatters`, `stats`, `keys`, `closing`), marked as Midnight's; it gets no new work beyond what the shared parts force (below).
+
+1. **Hero:** "See what needs you. Then close it." A one-sentence subtitle that says what Terno is ("the calm email app") and names “What matters”. Download for Mac and Download for Linux side by side (the page's one call to action, both prominent), and one quiet line under them: "Free · Every feature · No card" and the Windows waitlist link. No picture in the hero: the next section is the picture.
+2. **The problem, then “What matters”** (`#what-matters`): the title names the pain ("Someone is waiting on you. Somewhere in there."), one line says what a busy inbox hides, one says what “What matters” does about it, then its real capture large. Under it, **promises** (the capture is full of "You said you’d…" lines, so it is the promise reason's picture too), and one muted line saying what runs on AI and how (Pro, or free with your own key or a local model).
+3. **It keeps track for you:** Follow-ups (its capture, peeking up into a stage, as Pro's tiles do today) and People (its wide capture, cropped to the person's page on a phone, as today).
+4. **It stays out of your way:** archive one and every one like it (the real offer snackbars), instant search (its section capture), and a design that fits you (the six designs, small, two by three on a phone; the counts are the app's, tested).
+5. **Trust you can check:** three short parts: your mail stays on your computer (links the privacy policy), read the code (source-available on GitHub; the word "open source" appears nowhere on the page), and measured numbers: "0 Terno servers storing your mail", "0.7 ms" a typical search keystroke across 50,000 messages, "0.5 s" from a warm start to your mail, with a link to how they're measured (docs/PERFORMANCE.md on GitHub).
+6. **Agents:** one title and one line: Settings → Agents connects Claude Code, Codex or Claude Desktop in one click; they start read only. Text only: no command, no terminal.
+7. **Pricing** (`#pricing`): "Free. Every feature. No card." and a line under it, then the two plans exactly as the owner decided them in Midnight, in each design's colors.
+8. **Closing:** "Your mail, made to measure." with both downloads again.
+9. **Windows waitlist** (`#waitlist`), small, then the footer (Privacy, Terms, Source, License, the other language, © Luisiacc LLC).
+
+The header: the logo, Pricing, the other language, Download (to the hero's buttons).
+
+Dropped from these two designs (Midnight keeps them): the "New" link above the hero (“What matters” is the next section), unified inbox, sign-in codes, snippets, ⌘K, the keyboard grid, speed, the agents' terminal session, the drafted reply, Ask, the digest and summaries as sections (Pro's card still lists them by name), the palettes strip.
+
+### Shared parts
+
+- `parts/calm.ts`: the reasons in order with their pictures (`CALM_TRACK`, `CALM_QUIET`), the trust numbers' keys, and the link to PERFORMANCE.md.
+- `parts/pricing.tsx` gains `PricingPlans`: the two plan cards' structure (marks, price, per, yearly, chip, button, lists with icons, the test ids), with class slots each design fills (as `Waitlist` and `AgentSession` take theirs). Midnight keeps its own markup (no effort there), which the existing test holds to the same ids.
+- `parts/agents.tsx`: the setup line with `claude mcp add terno --` goes from Midnight's session too, so no page shows it.
+
+### Copy
+
+`calm` in en and es together; Spanish keeps «Lo importante», "ordenador", the app's words. `meta.title` and `meta.description` say calm; `pricing.title` becomes "Free. Every feature. No card." (Midnight shows it too). `features.open.body` loses "fully open source" (Midnight). Hero alternatives go to the report, not the page.
+
+### Pictures
+
+`pictureSettings` (`shots/lib.ts`) gains `previewLines: 0`, and the free app's pictures are retaken with `pnpm --filter @terno/site shots` (all of them, so Midnight's match). The AI demo's three (What matters, Follow-ups, People) have no preview lines in them and stay; retaking them needs the owner's keys and the demo, which this plan doesn't run.
+
+### Design choice
+
+Both designs are built in full. The report recommends one; `SITE_DESIGN` changes in its own commit, so it's one line to flip. With Letter or Lumen live, `/` and `/es/` follow the system's light or dark; the plain pages stay dark (a follow-up for the owner).
+
+## Tests
+
+- `render.test.ts`:
+  - The calm page, in Letter and Lumen, en and es: sections in order (hero h1, `#what-matters`, the two groups, trust, agents, `#pricing`, closing, `#waitlist`); each reason's title, body and its picture's light and dark with alt text; the hero's two downloads before anything else and again in the closing; the note says free; no "open source", "Nothing slips" or `claude mcp add` anywhere on any home page; no rival's name.
+  - The numbers quoted are PERFORMANCE.md's (the test reads the doc and finds each figure in it).
+  - Pricing in every design: the existing owner test, now for all three.
+  - Midnight's Pro, People and “What matters” tests run on Midnight by name.
+  - `/` and `/es/` render `SITE_DESIGN`.
+- `e2e/site.spec.ts`: axe in light and dark at 1440 and 390 px for every design (exists); `/es/` at 1440, 390 and 320; the What matters, Follow-ups and People pictures switch modes in the new page; People's phone crop in the new designs; the home page follows the system's scheme and the plain pages stay dark; Midnight's tests point at `/designs/midnight/`.
+- Typecheck (es must match en) and lint.
+
+## Perf
+
+Static HTML, fewer pictures than today (lazy, only the shown mode loads), no new script.
+
+## Out of scope
+
+- Retaking the AI pictures (needs the owner's keys and the AI demo); restyling the plain pages for light mode; Midnight's look; deploying.
+
+## Revisions after the Codex review
+
+Codex (read-only) raised twelve points; each changes the design above where it differs.
+
+1. **"Free. Every feature. No card."** stays, as the owner's line: the Free plan does include every feature, the AI ones on your own key or a local model. Codex is right that `LICENSING.md` and the Terms still ask larger organizations for a Pro seat; the owner said on 2026-11-30 that the organization limit is gone, but those two documents weren't changed. Left for the owner (the report names it); the page doesn't add a qualifier the owner has dropped.
+2. **Trust says what's true:** Terno keeps your mail on your computer and syncs it straight with your mail servers; "the app needs no account" (Pro's confirmation is an email-based account); with AI on, each feature sends only what it needs and Pro's relay keeps none of it. The code: "Terno's source is on GitHub, under the Business Source License", not "every line is public".
+3. **Numbers with what they time:** "0.7 ms, a search while you type, in Terno's engine, across 50,000 messages" and "0.5 s, from a warm start to your first mail", under "both are typical times from Terno's own tests, on a Mac with Apple silicon". "0 Terno servers" moves to the privacy words. The test matches each figure to its own row in PERFORMANCE.md, not a substring. "With no wait" is gone from search.
+4. **AI said at the first AI claim:** the line saying “What matters”, promises, follow-ups and People run on AI (Pro, or free with your own key or a local model) sits in “What matters”' section, before the picture, linked to the privacy page's AI section. The hero says "lists what needs you", not "the few emails" (the capture shows 96 items). Promises: "Terno reads your sent mail for what you said you'd do … and puts it on the list for its day."
+5. **Archive:** "Terno offers to archive the rest from the same sender, and the ones still to come. It's a plain rule, not AI, and one undo takes it all back." The picture is the offer itself (it names "+ new mail").
+6. **Agents:** "Settings → Agents sets up Claude Code, Codex or Claude Desktop in one click. Terno gives agents read-only access unless you allow more.", linked to the privacy page's agents section.
+7. **Themes:** "Six designs and twenty-four color themes for light and dark"; the new copy's counts are tested against the app's registry.
+8. **One pricing implementation:** Midnight moves onto `PricingPlans` too (its tokens and pill buttons), so all three share one markup and one set of test ids. Prices stay the copy's, held to core's by the existing test.
+9. **Midnight's tests render Midnight by name in both languages** (`homeIn(lang, "midnight")`); the browser menu test stops at the language link (the preview is English only); the interaction and network tests name the picture they use.
+10. **Phones:** the downloads stack as before in both designs; the axe matrix adds 320 px for every design. The “What matters” phone crop was stale (measured on the old picture): it now starts at the lines (x 300). It still shows the sentences and lets the when column run off, as plan 224 chose.
+11. **Preview lines:** `demo-shots.ts` sets `previewLines: 0` for its next run. Kept as they are: the AI demo's three pictures; People's person page shows its conversations' first lines (a retake needs the AI demo).
+12. **Process:** the Codex code review, screenshots of both designs light, dark and phone before the `SITE_DESIGN` commit, and no new controls (every control is an existing part).
+
+## Built
+
+- Follow-ups' picture is too short for a peek stage (it floated in an empty box): it's a section picture on the design's stage, as the archive offer is.
+- Two Midnight e2e tests were already failing at HEAD on stale selectors (the drafted reply's `.site-pro-ai-reply`, gone since the reply became its reading pane; “What matters”' `h3` title, an `h2` since 2026-12-01). They now test what Midnight is.
