@@ -432,7 +432,7 @@ export const en = {
           id: "license",
           title: "Using the app",
           body: [
-            "The Terno app is source-available under the [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). In short: anyone may use it for free, for personal or business purposes, at an organization of any size; it doesn’t let you sell Terno, or a product or service built mainly on it, without our permission. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) explains it, and the license’s own words decide. These terms add to that license and never take away a right it gives you.",
+            "The Terno app is source-available under the [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). In short: anyone may use it for free, for personal or business purposes, at an organization of any size; it doesn’t let you sell Terno, or a product or service whose value comes entirely or substantially from it, without our permission. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) explains it, and the license’s own words decide. These terms add to that license and never take away a right it gives you.",
             "“Terno” and its logo are trademarks of Luisiacc LLC; see [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) for how a fork may use them.",
           ],
         },

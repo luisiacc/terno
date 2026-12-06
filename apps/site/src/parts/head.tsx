@@ -36,7 +36,8 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
       )}
       {scheme === "light" ? (
         <>
-          <meta name="color-scheme" content="light" />
+          {/* "only": not even a browser's automatic dark theme may darken these pages */}
+          <meta name="color-scheme" content="only light" />
           <meta name="theme-color" content="#ffffff" />
         </>
       ) : scheme === "system" && design !== "midnight" ? (

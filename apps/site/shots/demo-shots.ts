@@ -50,7 +50,7 @@ import { chromium, expect, type CDPSession, type Page } from "@playwright/test";
 import { corpusRevisionProblem, DEMO_SINCE } from "@terno/backend";
 import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, REAL_BRANDS, type MockDataset } from "@terno/mock-data";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
-import { encode, pictureLook, site } from "./lib";
+import { checkLook, encode, pictureLook, site } from "./lib";
 
 const raw = join(site, ".shots-raw-ai", `run-${Date.now()}`);
 const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? 9333);
@@ -184,6 +184,8 @@ try {
     for (const mode of ["light", "dark"] as Mode[]) {
       await appearance({ theme: mode });
       await page.waitForFunction((dark) => document.documentElement.classList.contains("dark") === dark, mode === "dark");
+      // the design and palette the appearance call set, as the app painted them (plan 341): a failed call stops the run
+      await checkLook(page, mode);
       await still(page);
       const b = await frame();
       const spanish = await spanishIn(page, b);

@@ -29,7 +29,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import { devAiKeys } from "@terno/core";
 import { filesHoldingKeys, guardOutput, readKeys, redact } from "../../../scripts/ui-rating/keys.mjs";
-import { around, type Box, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
+import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw-ai");
@@ -163,6 +163,8 @@ async function shoot(page: Page) {
       await still();
       if (debug) await page.screenshot({ path: join(debug, `${name}-${mode}.png`) });
       if ((only && !only.includes(name)) || keep) continue;
+      // the picture's design and palette, as the app painted them (plan 341): never a picture in another look
+      await checkLook(page, mode);
       const clip = frame ? await frame() : undefined;
       await page.screenshot({ path: join(raw, `${name}-${mode}.png`), ...(clip && { clip }) });
     }

@@ -13,6 +13,8 @@ html[data-design="letter"] {
   background: var(--l-bg);
   color-scheme: light;
 }
+/* a page pinned to light: not even a browser's automatic dark theme may darken it */
+html[data-design="letter"][data-scheme="light"] { color-scheme: only light; }
 @media (prefers-color-scheme: dark) {
   html[data-design="letter"]:not([data-scheme="light"]) {
     --l-bg: #0a0a0b;

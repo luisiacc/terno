@@ -44,6 +44,46 @@ test("the waitlist joins in place with JS", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("on /waitlist/ under a dark system, the in-place outcome reads in light's colors (Codex review, plan 341)", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  // the outcome is the Worker's; here it's given, so both colors are seen
+  let answer: Record<string, unknown> = { ok: true };
+  await page.route("**/api/waitlist", (route) => route.fulfill({ json: answer }));
+  await page.goto("/waitlist/");
+  const form = page.locator("main form");
+  const status = form.getByRole("status");
+  for (const [json, color] of [[{ ok: true }, "rgb(21, 128, 61)"], [{ error: "busy" }, "rgb(185, 28, 28)"]] as const) {
+    answer = json;
+    await form.getByLabel("Email").fill("light@example.com");
+    await form.getByRole("button", { name: "Join the waitlist" }).click();
+    await expect(status).not.toBeEmpty();
+    await expect.poll(() => status.evaluate((s) => getComputedStyle(s).color)).toBe(color);
+  }
+});
+
+test("a light-only page stays light under Chrome's automatic dark theme (Codex review, plan 341)", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setAutoDarkModeOverride", { enabled: true });
+  await page.emulateMedia({ colorScheme: "dark" });
+  for (const path of ["/waitlist/", "/privacy/"]) {
+    await page.goto(path);
+    // a darkened page would paint its white as near-black; the screenshot is what the visitor sees
+    const shot = await page.screenshot({ clip: { x: 0, y: 200, width: 20, height: 20 } });
+    const png = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      return [...g.getImageData(5, 5, 1, 1).data].slice(0, 3);
+    }, shot.toString("base64"));
+    expect(png.reduce((a, b) => a + b, 0), path).toBeGreaterThan(700);
+  }
+});
+
 test("the waitlist works without JS and says how it went", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
@@ -192,7 +232,8 @@ test("every other page is Letter in light, even when the system is dark (plan 34
       });
       const sum = (c: string) => c.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
       const where = `${path} (system ${scheme})`;
-      expect([design, meta, colorScheme], where).toEqual(["letter", "light", "light"]);
+      // the CSS value reads back as Chrome serializes it ("light only")
+      expect([design, meta, colorScheme], where).toEqual(["letter", "only light", "light only"]);
       expect(sum(html), `${where} background ${html}`).toBeGreaterThan(700);
       expect(sum(text), `${where} text ${text}`).toBeLessThan(150);
       // the parts with their own surfaces too: the Linux cards' commands, the waitlist's outcome

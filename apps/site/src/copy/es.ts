@@ -399,7 +399,7 @@ export const es: SiteCopy = {
           id: "license",
           title: "Uso de la app",
           body: [
-            "La app Terno tiene el código disponible bajo la [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). En resumen: cualquiera puede usarla gratis, para fines personales o profesionales, en una organización de cualquier tamaño; no te permite vender Terno, ni un producto o servicio basado principalmente en ella, sin nuestro permiso. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) lo explica, y lo que decide es el texto de la licencia. Estos términos se suman a esa licencia y nunca te quitan un derecho que te dé.",
+            "La app Terno tiene el código disponible bajo la [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). En resumen: cualquiera puede usarla gratis, para fines personales o profesionales, en una organización de cualquier tamaño; no te permite vender Terno, ni un producto o servicio cuyo valor provenga total o sustancialmente de ella, sin nuestro permiso. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) lo explica, y lo que decide es el texto de la licencia. Estos términos se suman a esa licencia y nunca te quitan un derecho que te dé.",
             "«Terno» y su logotipo son marcas de Luisiacc LLC; consulta [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) para ver cómo puede usarlas un fork.",
           ],
         },

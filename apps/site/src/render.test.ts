@@ -728,7 +728,7 @@ describe("every other page in Letter's style (plan 341)", () => {
       expect([design, scheme], route.path).toEqual(["letter", "light"]);
       const doc = new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
       // the owner: no dark variant on these pages (plan 341)
-      expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), route.path).toBe("light");
+      expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), route.path).toBe("only light");
       expect([...doc.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")), route.path).toEqual(["#ffffff"]);
       const header = doc.querySelector("header.letter-bar")!;
       expect(header, route.path).not.toBeNull();
@@ -770,9 +770,12 @@ describe("every other page in Letter's style (plan 341)", () => {
 describe("no organization-size limit (the owner, 2026-11-30; plan 341)", () => {
   it("the LICENSE's grant, LICENSING.md and the Terms in both languages let anyone use Terno free, at an organization of any size", () => {
     const read = (file: string) => readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
-    const limit = /Small Organi[sz]ation|Organizaciones? Pequeñas?|100 employees|100 empleados|US\$5 million|US\$5,000,000|5 millones de US\$|Seat|larger organi[sz]ation|organización más grande|evaluate it for 30|evaluarla durante 30/i;
+    const limit = /Small Organi[sz]ations?|Organizaciones? Pequeñas?|100 employees|100 empleados|US\$5 million|US\$5,000,000|5 millones de US\$|Seat|larger organi[sz]ation|organización más grande|evaluate it for 30|evaluarla durante 30/i;
     const license = read("LICENSE");
     const grant = license.slice(license.indexOf("Additional Use Grant:"), license.indexOf("Change Date:"));
+    // nothing anywhere in the licence still names the old limit, whatever its line breaks (Codex review)
+    expect(license.replace(/\s+/g, " ")).not.toMatch(limit);
+    expect(license.replace(/\s+/g, " ")).toContain("For information about alternative licensing arrangements for the Licensed Work, including permission to Sell, contact the Licensor");
     expect(grant).toMatch(/personal or business purposes,\s+including use by or on\s+behalf of an organization of any size/);
     expect(grant).toContain('This grant does not permit you to Sell the Licensed');
     expect(grant).not.toMatch(limit);
@@ -781,6 +784,11 @@ describe("no organization-size limit (the owner, 2026-11-30; plan 341)", () => {
     expect(license).toMatch(/Change License:\s+GNU Affero General Public License, version 3/);
     expect(read("LICENSING.md")).not.toMatch(limit);
     expect(read("LICENSING.md")).toContain("at an organization of any size");
+    // the summaries keep the licence's own threshold for selling: "entirely or substantially" (Codex review)
+    expect(license.replace(/\s+/g, " ")).toContain("whose value derives entirely or substantially from the functionality of the Licensed Work");
+    expect(read("LICENSING.md")).toContain("whose value comes entirely or substantially from it");
+    expect(COPY.en.pages.terms.sections.find((s) => s.id === "license")!.body[0]).toContain("whose value comes entirely or substantially from it");
+    expect(COPY.es.pages.terms.sections.find((s) => s.id === "license")!.body[0]).toContain("cuyo valor provenga total o sustancialmente de ella");
     for (const lang of LANGS) {
       const terms = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/terms/" : "/terms/"))!).body).window.document.body.textContent!;
       expect(terms, lang).not.toMatch(limit);

@@ -189,3 +189,13 @@ Codex reviewed `c5d7b6a5f..fe75f7a51` and raised eight points; all are fixed, ea
 
 - `schemeOf(route)` (`site.ts`): every other page `light`, a home page the system's, Midnight `dark`; it reaches `<html data-scheme>` through the template, the prerender and the dev server. Letter's dark rules skip `data-scheme="light"`; the head says `color-scheme: light` and a white bar; the waitlist's outcomes take their light colors. The pages' dark tokens, unreachable now, are gone.
 - Tests: `render.test.ts` holds every other page to `light`, its head to `color-scheme: light`; `site.spec.ts` checks every other page (both languages, the Linux commands, the waitlist outcome, the Copy check) light under a dark system, axe-clean and fitting, and that the home page still follows the system.
+
+### What the Codex code review of the third round changed
+
+Codex reviewed `11ab7765f..cb834556c` and raised five points; all are fixed, each with a test that fails without it.
+
+1. **The licence's contact sentence still named the limit** ("including subscriptions for Organizations that are not Small Organizations and permission to Sell"). It now reads "including permission to Sell", as bcd85cc0 had it. The test scans the whole licence, whatever its line breaks.
+2. **The summaries narrowed the ban on selling** ("mainly"): LICENSING.md and the Terms in both languages now use the licence's own threshold, a product or service whose value comes "entirely or substantially" from Terno («total o sustancialmente»).
+3. **The AI pictures' runners** check the painted design and palette before each capture too (`ai-shots.ts`, `demo-shots.ts`), so a failed appearance call stops the run instead of publishing a picture in another look.
+4. **A browser's automatic dark theme** (Chrome's Auto Dark) could still darken a light-only page: those pages say `color-scheme: only light`, in the head and in CSS; e2e turns Chrome's automatic dark theme on and checks the page stays white.
+5. **The waitlist's in-place outcome on /waitlist/** under a dark system is held to light's green and red by an e2e test (the theme test only saw the no-JS outcome).
