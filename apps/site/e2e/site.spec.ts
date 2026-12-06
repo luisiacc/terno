@@ -59,6 +59,11 @@ test("the waitlist works without JS and says how it went", async ({ browser }) =
 
 test("routing: real 404s, trailing slashes, the download stand-in, robots and sitemap", async ({ request }) => {
   expect((await request.get("/no-such-page/")).status()).toBe(404);
+  // a Spanish miss gets the Spanish 404 (Cloudflare's nearest 404.html), its way home in Spanish (Codex review, plan 341)
+  const es = await request.get("/es/no-such-page/");
+  expect(es.status()).toBe(404);
+  expect(await es.text()).toContain(COPY.es.pages.notFound.title);
+  expect(await es.text()).toContain('href="/es/"');
   const privacy = await request.get("/privacy", { maxRedirects: 0 });
   expect(privacy.status()).toBeGreaterThanOrEqual(301);
   expect(privacy.headers().location).toBe("/privacy/");
@@ -211,6 +216,22 @@ for (const colorScheme of ["light", "dark"] as const)
         expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
       }
     });
+
+test("on a 320 px phone each Linux command wraps beside its copy button, never under it, and a waitlist outcome lands clear of the bar (Codex review, plan 341)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const path of ["/download/linux/", "/es/download/linux/"]) {
+    await page.goto(path);
+    for (const cmd of await page.locator(".site-cmd").all()) {
+      const [code, button] = await Promise.all([cmd.locator("code").boundingBox(), cmd.locator("button[data-copy]").boundingBox()]);
+      expect(code!.x + code!.width, path).toBeLessThanOrEqual(button!.x);
+    }
+  }
+  for (const target of ["thanks", "invalid"]) {
+    await page.goto(`/waitlist/#${target}`);
+    const [top, bar] = await page.evaluate((id) => [document.getElementById(id)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], target);
+    expect(top, target).toBeGreaterThanOrEqual(bar);
+  }
+});
 
 for (const [path, anchor] of [["/privacy/", "google"], ["/es/privacy/", "google"], ["/terms/", "acceptable-use"], ["/es/terms/", "acceptable-use"]] as const)
   for (const colorScheme of ["light", "dark"] as const)
@@ -412,7 +433,7 @@ for (const path of ["/download/linux/", "/es/download/linux/"])
   for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390])
     test(`the Linux page ${path} (${colorScheme}, ${width}px) is axe-clean, fits, and links each package with its command (plan 254)`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
       const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
@@ -441,10 +462,16 @@ for (const path of ["/download/linux/", "/es/download/linux/"])
       await arm.locator("button[data-copy]").click();
       await expect(arm.locator("[data-copy-status]")).toHaveText(path.startsWith("/es/") ? "Copiado" : "Copied");
       expect(await page.evaluate(() => (window as { copied?: string }).copied)).toBe("sudo dnf install ./Terno-*-linux-aarch64.rpm");
+      // the check reads in either scheme: the outcome's own green, not the dark page's light one in light (Codex review)
+      const check = await arm.locator("button[data-copy] svg").last().evaluate((s) => getComputedStyle(s).color);
+      expect(check).toBe(colorScheme === "light" ? "rgb(22, 101, 52)" : "rgb(187, 247, 208)");
       // the notice shows only when a package couldn't be reached (#unavailable), and links to GitHub
       await expect(page.locator("#unavailable")).toBeHidden();
       await page.goto(`${path}#unavailable`);
       await expect(page.locator("#unavailable")).toBeVisible();
+      // clear of the sticky bar (Codex review, plan 341)
+      const [notice, bar] = await page.evaluate(() => [document.querySelector("#unavailable")!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom]);
+      expect(notice).toBeGreaterThanOrEqual(bar);
       await expect(page.locator('#unavailable a[href="https://github.com/luisiacc/terno/releases"]')).toHaveCount(1);
       const axeNotice = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
       expect(axeNotice.violations.map((v) => v.id)).toEqual([]);

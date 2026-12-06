@@ -744,6 +744,18 @@ describe("every other page in Letter's style (plan 341)", () => {
     }
   });
 
+  it("a Spanish miss has its own 404, in Spanish, its way home to /es/ (Codex review)", () => {
+    const es = routes().find((r) => r.path === "/es/404.html")!;
+    expect(es, "route").toBeTruthy();
+    expect([es.lang, es.noindex, es.file]).toEqual(["es", true, "es/404.html"]);
+    const doc = new JSDOM(render(es).body).window.document;
+    expect(doc.querySelector("h1")?.textContent).toBe(COPY.es.pages.notFound.title);
+    expect(doc.querySelector(`main a[href="/es/"]`)?.textContent).toBe(COPY.es.pages.notFound.home);
+    // inline links are underlined in the text's own color, so they stand out at rest (Codex review)
+    const privacy = new JSDOM(render(routes().find((r) => r.path === "/privacy/")!).body).window.document;
+    for (const a of privacy.querySelectorAll("main section a")) expect(a.className, a.textContent!).toContain("decoration-current");
+  });
+
   it("the design-preview bar is only on the /designs/ previews, never on the live pages", () => {
     for (const route of routes()) {
       const bar = new JSDOM(render(route).body).window.document.querySelector(".site-preview-bar");

@@ -55,6 +55,8 @@ export function routes(): Route[] {
     }
   }
   for (const design of DESIGNS) list.push({ path: `/designs/${design}/`, file: `designs/${design}/index.html`, page: "home", lang: "en", design, noindex: true, alternate: null });
+  // Cloudflare serves the nearest 404.html up the missing path's folders ("404-page"), so /es/… misses get the Spanish one
   list.push({ path: "/404.html", file: "404.html", page: "404", lang: "en", design: SITE_DESIGN, noindex: true, alternate: null });
+  list.push({ path: "/es/404.html", file: "es/404.html", page: "404", lang: "es", design: SITE_DESIGN, noindex: true, alternate: null });
   return list;
 }

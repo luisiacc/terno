@@ -53,7 +53,7 @@ html {
 }
 
 /* /waitlist/'s no-JS outcomes: the Worker's 303 lands on #thanks, #invalid… and only that one shows */
-.site-outcome { display: none; }
+.site-outcome { display: none; scroll-margin-top: 5rem; }
 .site-outcome:target { display: block; }
 .site-outcome-ok { background: var(--plain-ok-bg); color: var(--plain-ok-fg); }
 .site-outcome-error { background: var(--plain-error-bg); color: var(--plain-error-fg); }
@@ -106,7 +106,7 @@ html {
 .site-copy:hover { color: var(--plain-fg); background: color-mix(in srgb, var(--plain-fg) 8%, transparent); }
 .site-copy > svg { grid-area: 1 / 1; transition: opacity 100ms ease, transform 100ms ease; }
 .site-copy > svg:last-child, .site-copy[data-copied] > svg:first-child { opacity: 0; transform: scale(0.6); }
-.site-copy[data-copied] > svg:last-child { opacity: 1; transform: none; color: #4ade80; }
+.site-copy[data-copied] > svg:last-child { opacity: 1; transform: none; color: var(--plain-ok-fg, #4ade80); }
 html:not(.js) .site-copy { display: none; }
 
 /* the design previews' switcher */

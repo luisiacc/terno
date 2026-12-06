@@ -125,3 +125,42 @@ Codex reviewed `f4ddefe0f..f1b02404f` and raised twelve points. Eleven are fixed
 10. **Landmarks and language:** the skip link sits inside the header in both designs, and Letter's language links carry `lang`.
 11. **Tests that could pass on a bug:** the system-scheme test checks which picture is visible and which hidden; the light/dark switch test covers Letter too; the render test holds the order pain → AI line → picture → promises.
 12. **Midnight's source line** says "Terno's source is on GitHub, under the Business Source License", as the calm page does.
+
+## The owner's second round (2026-12-06)
+
+> Letter stays the live design. […] App screenshots in the Atelier style, not Lumen. The owner finds Atelier calmer. Retake every app capture the site uses […] with the app's Atelier design, through the existing shots pipeline, with PREVIEW_LINES=0 and the showcase mailbox only. […] The exception is the "A look that fits you" section, which should still show the range of designs; you may open or lead it with Atelier. Don't run the AI demo with real keys for this. […]
+>
+> Every public page in the Letter style. Privacy, Terms, Download, Linux, the waitlist and confirmation pages, 404, and every other public page should use Letter, following light and dark like the home page, in en and es. Midnight may remain only as a /designs/ preview. […]
+>
+> Also check one thing from your screenshots: in letter-light-1440.png a dark pill sits over the heading […]. If it's the design-preview bar caught in a full-page capture, confirm it never shows on the live `/` page.
+
+### Pictures in Atelier
+
+- `pictureSettings` (`shots/lib.ts`) takes `PICTURE_DESIGN`, Atelier, in its own colors (Lumen with the GitHub palettes before); a shot that names a design or palette keeps its own. `demo-shots.ts` takes the same on its next run.
+- Every `shots.ts` picture and the OG image retaken on the showcase mailbox. Lumen gets a picture of its own (`inbox-lumen`), since `inbox` is now Atelier; "A look that fits you" leads with Atelier, then Lumen and the rest (`DESIGN_SHOTS`).
+- Search's section picture was framed from the search button, which Atelier doesn't have (its field stays open): it's framed from the list's title now, which every design has.
+- **Not retaken:** the AI demo's pictures, “What matters” (`ai-what-matters`), Follow-ups' card (`ai-followups`) and People (`ai-people`), which the calm page shows, and `shots:ai`'s (Midnight's only). They need the AI demo, which won't start without the owner's keys. They stay in Lumen until `pnpm --filter @terno/site shots:demo` runs on a demo.
+
+### Every other page in Letter
+
+- `PAGE_DESIGN = "letter"` (`site.ts`) and `designOf(route)`: the home page renders its own design, every other page Letter, whatever `SITE_DESIGN` is. `html[data-design]` and the head's color scheme follow it; only Midnight's own preview is still dark.
+- `parts/pages.tsx`: Letter's sticky bar (the skip link inside it; Pricing and Download lead back to the home page's sections; the same page in the other language), its 40rem column and its footer. Titles and leads in Letter's type.
+- The pages' `--plain-*` tokens come from Letter's (`letter.css`), in light and dark, with new ones for the Linux cards' shadow and the waitlist outcomes; the `.site-plain` dark defaults and `html[data-design="plain"]` are gone. Policy sections clear the sticky bar (`scroll-mt-20`).
+- The dark pill in the earlier capture was the design-preview bar (fixed to the viewport, so a full-page capture puts it mid-page). It renders only on `/designs/`; render and e2e tests hold that it never shows on a live page.
+
+### Tests
+
+`render.test.ts`: every other page renders in Letter with "light dark", Letter's header (skip link first, the way back to pricing and the download, the other language with `lang`); only Midnight's preview is dark-only; the preview bar only on `/designs/`. `site.spec.ts`: every other page follows the system in light and dark; the legal pages, the Linux page, the download stand-in, the waitlist's outcomes and the 404 are axe-clean and fit at 1440 and 390 px in both schemes; a policy's section lands clear of the sticky bar.
+
+### What the Codex code review of the second round changed
+
+Codex reviewed `c5d7b6a5f..fe75f7a51` and raised eight points; all are fixed, each with a test that fails without it.
+
+1. **Outcomes under the sticky bar:** the waitlist's outcomes and the Linux page's `#unavailable` notice keep a scroll margin (`.site-outcome`); e2e holds each clear of the bar.
+2. **Linux commands at 320 px:** the longest file name ran under the copy button. A file's name may now break after one of its hyphens (never mid-word); e2e holds every command left of its button at 320 px, in both languages.
+3. **The waitlist field's edge** reaches 3:1 in both schemes (Letter's field: the muted ink a quarter toward the page), and the plain page's field is Letter's, its placeholder in Letter's muted ink. The home page's field gets the same edge.
+4. **A Spanish 404:** `/es/404.html`, which Cloudflare's "404-page" serves for any miss under `/es/` (the nearest 404.html up the path), its way home to `/es/`; the dev server does the same.
+5. **Inline links are underlined in their own color** (policies, terms, the Linux notice, the releases link), so they stand out from the text at rest.
+6. **The Copy check** uses the outcome's green for the scheme (dark green in light).
+7. **The sticky bar is near-opaque** (94 %), so the blue Download link keeps AA with a blue button scrolling under it.
+8. **`shots:ai`'s kept captures** are thrown away when the pictures' look changes (the design and palettes join the window in its cache identity), so a kept Lumen picture can't go out beside Atelier ones.

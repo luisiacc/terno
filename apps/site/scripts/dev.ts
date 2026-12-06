@@ -20,7 +20,8 @@ server.on("request", (req, res) => {
       const mod = (await vite.ssrLoadModule("/src/entry-server.tsx")) as typeof import("../src/entry-server");
       const routes = mod.routes();
       const want = path.endsWith("/") || path.endsWith(".html") ? path : `${path}/`;
-      const route = routes.find((r) => r.path === want) ?? routes.find((r) => r.page === "404")!;
+      // a miss gets the nearest 404 up its folders, as Cloudflare's "404-page" does (/es/… the Spanish one)
+      const route = routes.find((r) => r.path === want) ?? routes.find((r) => r.page === "404" && r.lang === (path.startsWith("/es/") ? "es" : "en"))!;
       const { head, body, lang, design } = mod.render(route);
       const template = await vite.transformIndexHtml(path, readFileSync(join(root, "index.html"), "utf8"));
       res.statusCode = route.page === "404" ? 404 : 200;

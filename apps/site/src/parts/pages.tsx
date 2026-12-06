@@ -94,13 +94,13 @@ const prose = "mt-3 leading-relaxed text-(--plain-muted) text-pretty";
 const formClasses = {
   form: "mt-10 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end",
   label: "text-sm font-medium",
-  input: "h-11 rounded-xl border border-(--plain-line) bg-transparent px-3.5 text-base",
+  input: "letter-field h-11 px-3.5 text-base",
   button: "h-11 justify-self-start rounded-xl bg-(--plain-fg) px-5 font-medium text-(--plain-bg)",
   note: "text-sm text-(--plain-muted) sm:col-span-2",
   status: "sm:col-span-2",
 };
 
-const releasesLink = "inline-flex items-center gap-1 font-medium underline decoration-(--plain-line) underline-offset-4 hover:decoration-(--plain-fg)";
+const releasesLink = "inline-flex items-center gap-1 font-medium underline decoration-current underline-offset-4";
 
 /** the Linux packages, each a Worker path (worker/download.ts), its architecture's label, and its install command */
 const PACKAGES = {
@@ -158,12 +158,24 @@ function LinuxPage({ copy, route }: { copy: SiteCopy; route: Route }) {
                   <span aria-hidden="true" className="self-start select-none text-(--plain-muted)">
                     $
                   </span>
-                  {/* on a phone it wraps between words only, never inside the file's name */}
+                  {/* on a phone it wraps between words, and a file's name only after one of its hyphens, where a 320 px
+                      screen needs it (Codex review, plan 341): never mid-word, never under the copy button */}
                   <code className="min-w-0 flex-1">
                     {pkg.command.split(" ").map((word, i) => (
                       <Fragment key={i}>
                         {i > 0 && " "}
-                        <span className="whitespace-nowrap">{word}</span>
+                        <span className="whitespace-nowrap">
+                          {word.split("-").map((part, j) => (
+                            <Fragment key={j}>
+                              {j > 0 && (
+                                <>
+                                  -<wbr />
+                                </>
+                              )}
+                              {part}
+                            </Fragment>
+                          ))}
+                        </span>
                       </Fragment>
                     ))}
                   </code>
@@ -288,7 +300,7 @@ export function SecondaryPage({ route, copy }: { route: Route; copy: SiteCopy })
       <h1 className={h1}>{p.notFound.title}</h1>
       <p className={lead}>{p.notFound.body}</p>
       <p className="mt-8">
-        <a href="/" className="font-medium underline underline-offset-4">
+        <a href={copy.lang === "es" ? "/es/" : "/"} className="font-medium underline underline-offset-4">
           {p.notFound.home}
         </a>
       </p>

@@ -16,7 +16,7 @@ export function Rich({ text }: { text: string }) {
     else if (m[2] !== undefined) out.push(<code key={key} className="rounded-md bg-(--plain-well) px-1.5 py-0.5 font-mono text-[0.9em] text-(--plain-fg)">{m[2]}</code>);
     else
       out.push(
-        <a key={key} href={m[4]} className="text-(--plain-fg) underline decoration-(--plain-line) underline-offset-4 hover:decoration-(--plain-fg)">
+        <a key={key} href={m[4]} className="text-(--plain-fg) underline decoration-current underline-offset-4">
           {m[3]}
         </a>,
       );

@@ -55,12 +55,14 @@ async function main() {
   const keys = readKeys();
   guardOutput(keys.secrets);
   // kept between runs unless --fresh: a state whose words fall below the bar keeps an earlier run's picture (`both`)
-  // and never from another window: a kept picture of another size would go out under crops made for this one (Codex review)
+  // and never from another window or look: a kept picture of another size would go out under crops made for this one
+  // (Codex review), and one in another design beside this run's (plan 341: Atelier, Lumen before)
   const windowFile = join(raw, "window.json");
-  const otherWindow = existsSync(raw) && (!existsSync(windowFile) || readFileSync(windowFile, "utf8") !== JSON.stringify(VIEWPORT));
+  const identity = JSON.stringify({ ...VIEWPORT, look: pictureSettings("light") });
+  const otherWindow = existsSync(raw) && (!existsSync(windowFile) || readFileSync(windowFile, "utf8") !== identity);
   if (fresh || otherWindow) rmSync(raw, { recursive: true, force: true });
   mkdirSync(raw, { recursive: true });
-  writeFileSync(windowFile, JSON.stringify(VIEWPORT));
+  writeFileSync(windowFile, identity);
   mkdirSync(out, { recursive: true });
   if (debug) mkdirSync(debug, { recursive: true });
 

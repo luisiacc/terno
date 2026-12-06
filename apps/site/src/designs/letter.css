@@ -46,7 +46,8 @@ html[data-design="letter"] .letter-flow > .letter-wide,
 html[data-design="letter"] .letter-sub > .letter-wide { grid-column: wide; }
 
 html[data-design="letter"] .letter-bar {
-  background: color-mix(in srgb, var(--l-bg) 82%, transparent);
+  /* near-opaque: the Download link keeps AA over a blue button scrolling under it */
+  background: color-mix(in srgb, var(--l-bg) 94%, transparent);
   backdrop-filter: saturate(1.6) blur(14px);
   -webkit-backdrop-filter: saturate(1.6) blur(14px);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--l-line) 70%, transparent);
@@ -145,7 +146,8 @@ html[data-design="letter"] .letter-keys dd { color: var(--l-soft); }
 
 html[data-design="letter"] .letter-field {
   border-radius: 12px;
-  border: 1px solid var(--l-line);
+  /* the field's edge at 3:1 or more in both schemes (Codex review, plan 341): the muted ink, a quarter toward the page */
+  border: 1px solid color-mix(in srgb, var(--l-muted) 75%, var(--l-bg));
   background: var(--l-bg);
   color: var(--l-ink);
   font-size: 17px;
