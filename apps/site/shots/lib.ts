@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
-import { DESIGN_PALETTE } from "@terno/core";
+import { designById } from "@terno/ui/designs/index";
 import { SHOWCASE_NOW, SNIPPETS, showcaseDataset } from "./showcase";
 import { VIEWPORT } from "./windows";
 
@@ -131,15 +131,31 @@ export async function openApp(page: Page, webPort: number, backendUrl: string, t
 export const PICTURE_DESIGN = "atelier";
 
 /**
- * The settings every picture is taken in: Atelier in its own colors unless a shot says otherwise (plan 341; Lumen with
- * the GitHub palettes before), and no preview lines. A shot without a palette is in its design's own colors, named
- * outright: the shots share one page, and an earlier shot's palette would otherwise stay.
+ * The design and palette a picture is taken in, per mode: the shot's own when it names them, else Atelier, each design
+ * in its own default palette, named outright from the design's definition (`palette` in @terno/ui's designs: Atelier's
+ * is atelier-light and atelier-dark), so the picture can be checked against what the app painted (plan 341).
+ */
+export const pictureLook = (mode: "light" | "dark", o: { design?: string; palette?: { light?: string; dark?: string } } = {}) => {
+  const design = o.design ?? PICTURE_DESIGN;
+  return { design, palette: o.palette?.[mode] ?? designById(design).palette[mode] };
+};
+
+/**
+ * The settings every picture is taken in: `pictureLook`'s design and palettes, and no preview lines (plan 341; Lumen
+ * with the GitHub palettes before). Both slots are named outright: the shots share one page, and an earlier shot's
+ * palette would otherwise stay.
  */
 export const pictureSettings = (mode: "light" | "dark", o: { design?: string; palette?: { light?: string; dark?: string } } = {}) => {
-  const palette = o.palette ?? { light: DESIGN_PALETTE, dark: DESIGN_PALETTE };
-  // no preview lines under the subjects (the owner shows mail that way, plan 341)
-  return { design: o.design ?? PICTURE_DESIGN, theme: mode, senderIcons: false, motionMs: 0, previewLines: 0, ...(palette.light && { lightTheme: palette.light }), ...(palette.dark && { darkTheme: palette.dark }) };
+  const { design } = pictureLook(mode, o);
+  return { design, theme: mode, senderIcons: false, motionMs: 0, previewLines: 0, lightTheme: pictureLook("light", o).palette, darkTheme: pictureLook("dark", o).palette };
 };
+
+/** Fails the run when the app didn't paint the picture's design and palette (`<html data-design data-theme>`). */
+export async function checkLook(page: Page, mode: "light" | "dark", o: { design?: string; palette?: { light?: string; dark?: string } } = {}): Promise<void> {
+  const want = pictureLook(mode, o);
+  const painted = await page.evaluate(() => ({ design: document.documentElement.dataset.design, palette: document.documentElement.dataset.theme }));
+  if (painted.design !== want.design || painted.palette !== want.palette) throw new Error(`the app painted ${JSON.stringify(painted)}, not ${JSON.stringify(want)}`);
+}
 
 /** Pictures the site no longer shows: never encoded again from an old capture. `ai-today`: the list before plan 210. */
 const RETIRED = ["ai-today"];

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import type { DesignId } from "@terno/core";
-import { around, type Box, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
+import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
 import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
 import { SHOWCASE_NOW } from "./showcase";
 
@@ -222,6 +222,8 @@ async function main() {
           const page = await fencedPage(browser, { webPort, backendUrl: server.url, mode, blocked, viewport: shot.viewport });
           await page.clock.setFixedTime(new Date(SHOWCASE_NOW));
           await openApp(page, webPort, server.url, "shots");
+          // the app painted this picture's design in its palette (plan 341: each design in its own, Atelier's by default)
+          await checkLook(page, mode, shot);
           const target = await shot.setup?.(page);
           await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
           await page.mouse.move((shot.viewport ?? VIEWPORT).width - 1, (shot.viewport ?? VIEWPORT).height - 1);
