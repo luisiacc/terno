@@ -13,7 +13,7 @@ import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi,
 import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leaveNewDraft, sendDraft } from "./compose";
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
-import { discardDraft, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
+import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
 import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
 import { currentPage, listLayout, openThread } from "./page";
@@ -566,7 +566,12 @@ export function closeRow(key: string, o: { keepDraft?: boolean } = {}) {
   if (untouched) {
     if (d.mode === "new") draftCommands(key)?.close?.();
     else {
+      // plan 339 (Codex review of the owner's decision 4): a pill's reply closed before it wrote anything: the card is back
+      // (read first: the draft's going forgets it)
+      const held = preparedDrafts.get(key);
+      preparedDrafts.delete(key);
       forgetDraft(key);
+      if (held) preparedHooks.back?.(held.ref);
       focusSoon("[data-testid=quick-reply]", null, 12);
     }
     return;
@@ -1143,7 +1148,8 @@ function finished(key: string, result: AiComposeResult) {
   // plan 162 (after ai162-r04): an answer that says what the body already says is never shown beside it, nor put over it
   if (!moved && flat(result.text) === flat(bodyNow(key))) return sameAsBody(key);
   // plan 339: a pill's reply over words already in the draft is offered beside them, as Use's words are (plan 144 revision 2)
-  const over = run.spec.decision !== undefined && run.spec.kind === "draft" && run.binding.text.trim() !== "";
+  // (an image alone is content too: the document, not only its text, Codex review of the owner's decision 1)
+  const over = run.spec.decision !== undefined && run.spec.kind === "draft" && (run.binding.text.trim() !== "" || (c0 !== null && !c0.empty()));
   if ((run.spec.kind === "notes" && !asInstruction) || moved || !unchanged || over) {
     const writtenFor = moved && run.binding.to !== addresses(d.toText) ? run.binding.who || null : null;
     update(key, { phase: "choice", choice: { reason: run.spec.kind === "notes" && unchanged && !moved ? "notes" : "typed", writtenFor, result }, live: t("aiDraft.live.ready", { count: wordCount(result.text) }), run: { ...run, typed: true } });
@@ -1813,7 +1819,8 @@ function backToNothing(key: string): void {
   preparedDrafts.delete(key);
   const back = () => preparedHooks.back?.(held.ref);
   // only ever these words: the draft goes, and the block is back in its place. Typed in: the draft is theirs, and the reply waits behind it.
-  if (held.opened && !held.typed && !bodyNow(key).trim() && !draftOf(key)?.attachments?.length) void discardDraft(key).then(back, back);
+  // (anything else written in it, a Cc added, keeps it: the draft is theirs, Codex review of the owner's decision 2)
+  if (held.opened && !held.typed && !bodyNow(key).trim() && !draftOf(key)?.attachments?.length) void discardIfEmpty(key).then(back, back);
   else back();
 }
 

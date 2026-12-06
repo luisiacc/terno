@@ -20,6 +20,7 @@ const commitPrepared = vi.fn(() => true);
 const answerPrepared = vi.fn();
 vi.mock("~/lib/ai-draft", async (real) => ({ ...(await real<object>()), commitPrepared, answerPrepared }));
 
+const { useDrafts } = await import("~/lib/drafts");
 const { answerReply, chooseReplyAll, installReplies, replyChoice, replyReady, useReplies, useReply } = await import("./replies");
 installReplies();
 const { noteExplicitOpen } = await import("./open-dwell");
@@ -135,8 +136,11 @@ describe("plan 339 (the owner): a pill lands as Use does and writes that answer 
     useReplies.setState({ shown: null, all: null });
   });
 
+  const drafted = (key: string, mode: string) => useDrafts.setState({ drafts: { ...useDrafts.getState().drafts, [key]: { key, mode, threadId: 7 } as never } });
+
   it("lands in the card's mode, marks the row used, and asks for the reply with that answer; nothing is put in first", async () => {
     composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d1" }) as never);
+    drafted("d1", "replyAll");
     const used = { rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] };
     call.mockImplementationOnce(async () => used);
     choosing();
@@ -147,6 +151,21 @@ describe("plan 339 (the owner): a pill lands as Use does and writes that answer 
     expect(commitPrepared).not.toHaveBeenCalled();
     expect(answerPrepared).toHaveBeenCalledWith("d1", used, yes, true);
     expect(useReplies.getState().shown).toBeNull();
+  });
+
+  it("Codex review of the owner's decision 3: the composer gone (or a forward now) while the row was claimed: nothing lands, and the card is offered again", async () => {
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d9" }) as never);
+    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] }));
+    choosing();
+    await answerReply(7, yes);
+    expect(answerPrepared).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalledWith("ai.replyAct", expect.objectContaining({ action: "restore", rowId: "r", revision: 1 }));
+    composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d8" }) as never);
+    call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] }));
+    drafted("d8", "forward");
+    choosing();
+    await answerReply(7, yes);
+    expect(answerPrepared).not.toHaveBeenCalled();
   });
 
   it("a stale card writes nothing", async () => {

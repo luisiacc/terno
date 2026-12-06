@@ -211,6 +211,13 @@ async function land(threadId: number, mode: Mode): Promise<{ key: string; row: P
     snack.error(t("replies.stale"));
     return null;
   }
+  // Codex review of the owner's decision 3: the composer went, or became a forward, while that was out: nothing lands,
+  // and the card is offered again
+  const d = useDrafts.getState().drafts[landing.key];
+  if (!d || d.mode === "forward" || d.mode === "new") {
+    void giveBack({ threadId, rowId: used.rowId, revision: used.revision });
+    return null;
+  }
   preparedHooks.back = (prepared) => void giveBack(prepared);
   return { key: landing.key, row: used, created: landing.kind === "created" };
 }

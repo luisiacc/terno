@@ -196,3 +196,16 @@ This replaces "A pill is Use with an answer" in the revisions above: nothing is 
 - **What went:** the rewrite of a written reply (`answerWith`, the held answer, the answer's own Undo label), since there's never a written reply under a pill. What Codex's review fixed for it stays where it still applies: per-version answers on Undo, the AI's writes never typing, the refinement's document comparison (Shorter), the lax reading of offers, the grounding of labels, wrapping pills.
 - **Tests:** `replies.test.ts` (backend: no draft asked, no words kept, reopening asks nothing, Use, restore, dismiss and undismiss on a card of answers), `writing.test.ts` (the fixed words for a reply written from nothing), `ai-draft.test.ts` (one request with the decision and no previous draft; Regenerate, Shorter, per-version Undo, back to the card; line ends; over typed words; the editor away), `replies.test.ts` (web: lands in the card's mode, no words put in first, stale card, R is a plain reply), `reply-ready.test.tsx` (title, lead naming the pills, pens, no Use, a written reply has no pills, Spanish), e2e `replies-ready.spec.ts` in all six designs, axe in light and dark.
 - **Screenshots:** `/tmp/terno-scratch/plan-339/shots/` (`choose-sheet.png`: the card in every design, light and dark; `*-choose-page-*.png`: the reader; `*-answered-*.png`: the composer after a pill).
+
+### What the code review of the owner's decision changed
+
+Codex (read-only, `git show HEAD`, `/tmp/terno-scratch/plan-339/review2.out`) raised 6 points. Five fixed, each with a test that fails without the fix (checked by reverting each):
+
+1. **An image alone in the body was replaced** by the pill's reply (its text was empty): the document counts, not only its text. (`ai-draft.test.ts`)
+2. **Undo back to nothing deleted a draft with a Cc added:** it goes through `discardIfEmpty`, which keeps anything authored; the card waits behind it. This was Use's too. (`ai-draft.test.ts`)
+3. **The composer discarded, or made a forward, while the row was being claimed:** nothing lands, and the row is restored so the card comes back. (`replies.test.ts`, web)
+4. **A first write that failed, then Close,** closed the untouched reply without giving the card back: it does now. (`ai-draft.test.ts`)
+5. *Not taken:* rows cached by the earlier build of this branch (words and answers both) would show the old card. That build never shipped; no profile has such a row.
+6. **A card of answers credited the drafting model:** it credits the check's model and provider, which wrote the pills. (`replies.test.ts`, backend)
+
+Tests run after: the unit files above, typecheck, lint, e2e `replies-ready.spec.ts` and `ai-draft.spec.ts` (28 passed).

@@ -167,9 +167,9 @@ export class ReplyService {
     const { signal: permitted, done: permissionDone } = this.b.writing.underPermission(p.accountId, entry.controller.signal);
     const signalAll = AbortSignal.any([permitted, this.b.abort.signal]);
     const answering = { id: 0 };
-    const write = async (state: ReplyState, body: string | null, extra: { used?: WritingUsed; checks?: PreparedReply["checks"]; answers?: ReplyAnswerOffer[] } = {}): Promise<PreparedReply | null> => {
+    const write = async (state: ReplyState, body: string | null, extra: { used?: WritingUsed; checks?: PreparedReply["checks"]; answers?: ReplyAnswerOffer[]; by?: AiTasks } = {}): Promise<PreparedReply | null> => {
       if ((entry.dropped || permitted.aborted) && !entry.dismissed) return null;
-      const finished = await store.replies.finish({ rowId: globalThis.crypto.randomUUID(), expect: o.prior, threadId, sourceStamp: o.stamp, generationKey: o.key, answeringMessageId: answering.id, state: entry.dismissed ? "dismissed" : state, body, used: extra.used ?? null, checks: extra.checks ?? null, to: p.to, cc: p.cc, model: o.ai.model, provider: o.ai.providerId, promptVersion: REPLY_PROMPT_VERSION, generatedAt: this.b.now(), clearGeneration: o.clearGeneration, answers: extra.answers ?? [] });
+      const finished = await store.replies.finish({ rowId: globalThis.crypto.randomUUID(), expect: o.prior, threadId, sourceStamp: o.stamp, generationKey: o.key, answeringMessageId: answering.id, state: entry.dismissed ? "dismissed" : state, body, used: extra.used ?? null, checks: extra.checks ?? null, to: p.to, cc: p.cc, model: (extra.by ?? o.ai).model, provider: (extra.by ?? o.ai).providerId, promptVersion: REPLY_PROMPT_VERSION, generatedAt: this.b.now(), clearGeneration: o.clearGeneration, answers: extra.answers ?? [] });
       return finished === "written" ? store.replies.get(threadId) : null;
     };
     try {
@@ -191,7 +191,8 @@ export class ReplyService {
       // plan 339 (the owner): a reply that turns on their choice isn't written ahead: the card offers the answers, and the
       // one they pick is written then, in the composer. Nothing more is spent until they do
       if (answers.length) {
-        const row = await write("ready", null, { answers });
+        // what wrote the pills is the check's model, not the drafting one: nothing was drafted (Codex review of the owner's decision 6)
+        const row = await write("ready", null, { answers, by: checker });
         this.blockedBy = null;
         return this.emit(entry, row && row.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" });
       }

@@ -302,6 +302,15 @@ describe("what an open spends", () => {
     expect(model.drafts).toEqual([]);
   });
 
+  it("plan 339, Codex review of the owner's decision 6: a card of answers credits the check's model, which wrote them", async () => {
+    const { model, put, prepare, row } = await setup({ cloud: true });
+    model.answers = [{ kind: "yes", label: "Yes" }, { kind: "no", label: "No" }];
+    const t = await put();
+    await prepare(t);
+    await vi.waitFor(async () => expect((await row(t))?.state).toBe("ready"));
+    expect(await row(t)).toMatchObject({ body: null, model: "claude-haiku-5-5", provider: "anthropic" });
+  });
+
   it("charges its own task, and past the day's limit nothing goes and ⌘J still runs", async () => {
     const { backend, client, model, put, prepare, row, account, ANA } = await setup({ cloud: true });
     const t = await put();

@@ -4,6 +4,7 @@
  * the text is in composer/generated.test.ts; the whole of it, in a page, in e2e/ai-draft.spec.ts.
  */
 import type { PreparedReply } from "@terno/core";
+import { parseAddressList } from "@terno/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, AiComposeResult } from "@terno/core";
 
@@ -1176,7 +1177,8 @@ describe("§5.2: a sentence's decision", () => {
 describe("a prepared reply, used (plan 144)", () => {
   const row = (over: Partial<PreparedReply> = {}): PreparedReply => ({ rowId: "r1", threadId: 7, sourceStamp: "s", generationKey: "k", answeringMessageId: 3, state: "used", body: "Hola Ana", used: null, checks: null, to: [{ name: "Ana", email: "ana@example.test" }], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: 1, revision: 1, answers: [], ...over });
   const fresh = (toText = "Ana <ana@example.test>", body = "") => {
-    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText });
+    // To as a reply fills it: the app's, not written by anyone
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText, auto: { to: parseAddressList(toText).map((a) => a.email), cc: [], bcc: [] } });
     return { key, ...editor(key, body) };
   };
   const back: unknown[] = [];
@@ -1252,7 +1254,7 @@ describe("plan 339 (the owner): a ready reply's pill writes the reply for that a
     store.preparedHooks.back = (p) => back.push(p);
   });
   const fresh = (body = "") => {
-    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>" });
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>", auto: { to: ["ana@example.test"], cc: [], bcc: [] } });
     return { key, ...editor(key, body) };
   };
   const backToCard = async () => {
@@ -1317,6 +1319,39 @@ describe("plan 339 (the owner): a ready reply's pill writes the reply for that a
     await tick();
     expect(c.text).toBe("My own words");
     expect(session(key)!.phase).toBe("choice");
+  });
+
+  it("Codex review of the owner's decision 1: an image alone in the body is content: the reply is offered beside it", async () => {
+    const { key, c } = fresh();
+    c.empty = () => false;
+    store.answerPrepared(key, row(), yes, true);
+    last("ai.compose").resolve(done("Hola Ana, sí."));
+    await tick();
+    expect(c.text).toBe("");
+    expect(session(key)!.phase).toBe("choice");
+  });
+
+  it("Codex review of the owner's decision 2: back to nothing with a Cc added, the draft stays theirs; the card waits behind it", async () => {
+    const { key } = fresh();
+    store.answerPrepared(key, row(), yes, true);
+    last("ai.compose").resolve(done("Hola Ana, sí."));
+    await tick();
+    editDraft(key, { ccText: "bob@example.test" });
+    const deletes = calls("drafts.delete").length;
+    store.undoCommit(key);
+    await vi.waitFor(() => expect(back).toEqual([{ threadId: 7, rowId: "r5", revision: 1 }]));
+    expect(calls("drafts.delete")).toHaveLength(deletes);
+    expect(useDrafts.getState().drafts[key]?.ccText).toBe("bob@example.test");
+  });
+
+  it("Codex review of the owner's decision 4: a first write that failed, then Close: the untouched reply goes and the card is back", async () => {
+    const { key } = fresh();
+    store.answerPrepared(key, row(), yes, true);
+    last("ai.compose").reject({ code: "AI", message: "Couldn't reach Claude.", details: { aiErrorKind: "unavailable" } });
+    await tick();
+    expect(session(key)!.phase).toBe("error");
+    store.closeRow(key);
+    expect(back).toEqual([{ threadId: 7, rowId: "r5", revision: 1 }]);
   });
 
   it("asked while the editor's away (another conversation opened), it goes in once one is there", async () => {
