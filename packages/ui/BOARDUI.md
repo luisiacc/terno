@@ -68,7 +68,7 @@ Terno's shared controls (`src/components/`) are BoardUI's free **Base** componen
 | Switch | `switch.tsx` | |
 | Table | port on first use | |
 | Tabs | `tabs.tsx` | default = the segmented track; `line` = BoardUI's tabs |
-| Tag Group | port on first use | the quick filters are a ToggleGroup |
+| Tag Group | `tag-group.tsx` | action tags only (plan 339: a ready reply's ways to answer): on Base UI's Toolbar, one Tab stop, arrows between tags, a tag acts when pressed; each tag the `outline` button's surface at `sm`, a pill in regular weight. Selection and remove: port on first use. The quick filters are a ToggleGroup |
 | Textarea | `textarea.tsx` | |
 | Time Field | `time-field.tsx` | React Aria (plan 122) |
 | Toast | `snack-dock.tsx` (apps/web) | the snack's store and behaviour are the app's; the surface is BoardUI's |
