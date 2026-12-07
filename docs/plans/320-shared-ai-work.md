@@ -471,6 +471,18 @@ Without claiming and waiting, both devices call the model at the same moment and
 
 **What it doesn't prove:** the cryptography (the outside review and the draft's vectors do that); the real jobs' requests (Stage 0 measures them); real model and network distributions; the Durable Object runtime (Miniflare and staging).
 
+## Build layout (2026-12-07, the owner: "start building this … fully, build all 3 plans")
+
+The owner's go-ahead covers all three plans, the call cache and Part 2 included; Stage 0 still runs first and its numbers go in §0. The open choices take the plan's defaults: CPace with 6 digits (the outside review stays a release gate), mailbox actions on live mail only on syncing devices, and Pro sign-in from a Mac without the buyer's mailbox. Every builder works to these seams:
+
+- **`@terno/cloud-protocol`, `src/share.ts`:** the wire contract. Zod schemas for every `/v1/share/*` request and response and the new auth routes; the constants (`LEASE_MS`, `WAIT_MS`, `RECORD_MAX_BYTES`, the bounds); `frame(...parts)` (each part a 4-byte big-endian length, then its bytes; strings as UTF-8); `signedMessage(route, epoch, installId, body)` = `frame("terno/sig/<route>/v1", epoch, installId, body)`. A signed request carries `x-terno-sig: <base64url Ed25519 signature>` over the exact request body bytes. Binary fields travel base64url.
+- **`@terno/sync` (`packages/sync`, new):** pure and platform-neutral (WebCrypto and `@noble/*` only; runs in Node, the browser and workerd). Keys from `R` (§4.1), `holds` and address tokens, record ids, sealing and opening records and answers with padding (§4.2, §5.1), signing, the hybrid clock (§5.2), and CPace (§4.3) as a step-by-step state machine with the draft's test vectors.
+- **The object, `apps/cloud/src/share/`:** `AccountShare` (SQLite Durable Object) and the Worker's share routes, D1 migration `0009_share.sql` (`share_objects`, `sessions.step_up_at`), the cron, the auth routes (`step-up/verify`, `signout { unpair }`, `signout-others`), `wrangler.jsonc` for every environment.
+- **The local store, `packages/store` + `packages/db` + `packages/idb`:** a `sync` repo on `MailStore` with the mirror `sync_local`, the outbox `sync_outbox` and per-Terno-account state `sync_state` (cursors, seeded families, kinds learned, the join snapshot), in both stores with conformance tests.
+- **The engine, `packages/backend/src/sync/`:** keys in `SecretAccess` (`share:root:<accountId>:<epoch>`), the share transport over `CloudClient` (signing, the server-time offset), the clock, push and pull (§5.3, §4.5), seeding and the first join (§5.4), pairing (§4.3), Devices' service and RPC. Record kinds plug in through one adapter interface (kind, family, stable key, `holds`, read local value, apply remote value in remote mode, defaults), which plans 348 and 321 implement.
+- **The window, `apps/web/src/components/settings/`:** Devices in My Account, en and es together.
+- **Stage 0, `scripts/stage0/`** with its fixtures, and §7's cheap fixes where the jobs build prompts.
+
 ## Out of scope
 
 Sharing what a person asks for and watches; Reply ready drafts and the voice refresh (until voice profiles sync); a phone app; batch pricing (its own plan); a recovery code; provider aliases (another OAuth scope); server-side AI or anything that puts readable mail on Terno's servers.
