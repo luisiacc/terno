@@ -310,5 +310,13 @@
   "inbox-lumen-light": {
     "width": 1280,
     "height": 800
+  },
+  "ai-promise-dark": {
+    "width": 556,
+    "height": 165
+  },
+  "ai-promise-light": {
+    "width": 556,
+    "height": 165
   }
 }

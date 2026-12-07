@@ -382,6 +382,7 @@ export const en = {
     "ai-ask": "Ask your mail answering “What did Isabella say about the payment?”, with numbered links to the emails it came from",
     "ai-what-matters": "The “What matters” view: a short list of who’s waiting on your answer, one plain line each with since when, and today’s newsletters folded into one row",
     "ai-people": "One person’s page in People: what’s open between you, each with its kind and how long it’s been, then your recent conversations; beside it, the list of people with something open, longest waiting first",
+    "ai-promise": "A promise you made in a reply, “You said you’d call Daniel to go over the details”, under its conversation’s subject with the day it was due and buttons to mark it done or move it",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",
     "ai-digest": "Today’s newsletters on one page, one line each, with a button to archive them all",
     "ai-summary": "A short summary above a conversation, with a to-do and a Reply button",

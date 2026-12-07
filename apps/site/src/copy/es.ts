@@ -350,6 +350,7 @@ export const es: SiteCopy = {
     "ai-ask": "Pregunta a tu correo respondiendo a «What did Isabella say about the payment?», con enlaces numerados a los correos de donde sale",
     "ai-what-matters": "La vista «Lo importante»: una lista corta de quién espera tu respuesta, una línea clara para cada cosa con desde cuándo, y los boletines de hoy reunidos en una fila",
     "ai-people": "La página de una persona en Personas: lo pendiente entre ustedes, cada cosa con su tipo y cuánto lleva, y luego sus conversaciones recientes; al lado, la lista de quienes tienen algo pendiente, primero lo que más lleva esperando",
+    "ai-promise": "Una promesa que hiciste en una respuesta, llamar a Daniel para repasar los detalles, bajo el asunto de su conversación con el día en que vencía y botones para marcarla como hecha o moverla",
     "ai-followups": "Una pregunta sin respuesta, de vuelta en Seguimientos con un botón para escribir un seguimiento",
     "ai-digest": "Los boletines de hoy en una página, una línea cada uno, con un botón para archivarlos todos",
     "ai-summary": "Un resumen breve sobre una conversación, con una tarea por hacer y un botón Responder",
