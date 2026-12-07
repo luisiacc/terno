@@ -119,7 +119,7 @@ import { answeredReminders, deleteExactReminders, deleteReminders, listReminders
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
-import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
 import { startCheckpointWorker, type CheckpointWorker } from "./checkpoint";
@@ -1739,17 +1739,18 @@ export class SqlMailStore implements MailStore {
 
   readonly reminders: MailStore["reminders"] = {
     list: async () => listReminders(this.db),
-    put: async (rows, cap, o) => withSync(this.db, () => putReminders(this.db, rows, cap, o?.ifAbsent), (r) => r.ok && r.put.length > 0, o?.sync),
-    delete: async (threadIds, o) => withSync(this.db, () => deleteReminders(this.db, threadIds, o?.dueBy), (r) => r.length > 0, o?.sync),
-    deleteExact: async (rows, sync) => withSync(this.db, () => deleteExactReminders(this.db, rows), (r) => r.length > 0, sync),
+    // plan 321's code review, A11: the records of the threads it changed only (an exact Undo's clear of one that changed since goes nowhere)
+    put: async (rows, cap, o) => withThreadSync(this.db, () => putReminders(this.db, rows, cap, o?.ifAbsent), (r) => (r.ok ? r.put : []), o?.sync),
+    delete: async (threadIds, o) => withThreadSync(this.db, () => deleteReminders(this.db, threadIds, o?.dueBy), (r) => r.map((x) => x.threadId), o?.sync),
+    deleteExact: async (rows, sync) => withThreadSync(this.db, () => deleteExactReminders(this.db, rows), (r) => r.map((x) => x.threadId), sync),
     answered: async (rows) => answeredReminders(this.db, rows),
   };
 
   readonly pins: MailStore["pins"] = {
     list: async () => listPins(this.db),
-    add: async (rows, cap, sync) => withSync(this.db, () => addPins(this.db, rows, cap), (r) => r.ok && r.added.length > 0, sync),
-    delete: async (threadIds, sync) => withSync(this.db, () => deletePins(this.db, threadIds), (r) => r.length > 0, sync),
-    deleteExact: async (rows, sync) => withSync(this.db, () => deleteExactPins(this.db, rows), (r) => r.length > 0, sync),
+    add: async (rows, cap, sync) => withThreadSync(this.db, () => addPins(this.db, rows, cap), (r) => (r.ok ? r.added.map((p) => p.threadId) : []), sync),
+    delete: async (threadIds, sync) => withThreadSync(this.db, () => deletePins(this.db, threadIds), (r) => r.map((p) => p.threadId), sync),
+    deleteExact: async (rows, sync) => withThreadSync(this.db, () => deleteExactPins(this.db, rows), (r) => r.map((p) => p.threadId), sync),
   };
 
   // plan 320 §5.2a: what names threads and messages across devices

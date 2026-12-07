@@ -187,3 +187,17 @@ export function wonPushes(change: SyncChange, applied: readonly boolean[]): read
   const lost = new Set((change.mirror ?? []).flatMap((m, i) => (applied[i] === false ? [`${m.kind}\u0000${m.key}`] : [])));
   return lost.size ? outbox.filter((o) => !lost.has(`${o.kind}\u0000${o.key}`)) : outbox;
 }
+
+/**
+ * A thread command's records for only the threads it changed (plan 321's code review, A11): an exact Undo of two pins
+ * deletes the one still as it was, so only its clear goes, never the other's over a newer pin. Its mirror rows are bound to
+ * their threads (`threadId`); a push goes with its record. Null: nothing left.
+ */
+export function syncForThreads(change: SyncChange | null | undefined, threadIds: Iterable<number>): SyncChange | null {
+  if (!change) return null;
+  const keep = new Set(threadIds);
+  const mirror = (change.mirror ?? []).filter((m) => m.threadId != null && keep.has(m.threadId));
+  if (!mirror.length) return null;
+  const records = new Set(mirror.map((m) => `${m.kind}\u0000${m.key}`));
+  return { ...change, mirror, outbox: (change.outbox ?? []).filter((o) => records.has(`${o.kind}\u0000${o.key}`)) };
+}

@@ -235,9 +235,11 @@ export class SyncThreads {
     const anchors = change.anchors?.length ? change.anchors : split.part.startsWith("m:") ? [split.part.slice(2)] : [];
     if (!anchors.length) return null;
     const found = await store.find(account.id, lookupBy(account.kind), anchors);
+    // an IMAP Message-ID two messages here share names neither (G13): it's skipped, as a writer here never names by it
+    const shared = account.kind === "imap" && found.size ? await store.sharedRfc(account.id, [...found.keys()]) : null;
     for (const a of anchors) {
       const hit = found.get(a);
-      if (hit) return hit.threadId;
+      if (hit && !shared?.has(a)) return hit.threadId;
     }
     return null;
   }
@@ -248,7 +250,10 @@ export class SyncThreads {
     if (!split || (change.holds && split.account !== change.holds)) throw new InvalidRecord();
     const account = await this.accountOf(split.account);
     if (!account) return null;
-    return (await this.host.store.syncIdentity.find(account.id, lookupBy(account.kind), [split.part])).get(split.part) ?? null;
+    const hit = (await this.host.store.syncIdentity.find(account.id, lookupBy(account.kind), [split.part])).get(split.part) ?? null;
+    // ambiguous here (an IMAP Message-ID two messages share): none (G13)
+    if (hit && account.kind === "imap" && (await this.host.store.syncIdentity.sharedRfc(account.id, [split.part])).size) return null;
+    return hit;
   }
 
   // ───────────────────────────── local changes ─────────────────────────────
@@ -286,6 +291,11 @@ export class SyncThreads {
     if (change) this.host.engine()?.changed();
   }
 
+  /** a capped list's kinds settle again (a local clear made room), after the pull running; nothing while this Mac doesn't sync */
+  resettle(kinds: readonly string[]): void {
+    this.host.engine()?.resettle(kinds).catch((error: unknown) => this.host.log("warn", "records sync: a list couldn't settle", error instanceof Error ? error.name : error));
+  }
+
   // ───────────────────────────── kinds ─────────────────────────────
 
   /** An ungated thread kind's adapter: resolve, wait, fold, apply. */
@@ -295,6 +305,8 @@ export class SyncThreads {
       kind: spec.kind,
       family: null,
       thread: spec.mark ?? 2,
+      // a thread's or a message's state, whole: a pin after a clear, a set after an undo inherit nothing (A9)
+      whole: true,
       ...(spec.ttlMs ? { ttlMs: spec.ttlMs } : {}),
       ttlFor: (raw) => {
         const v = read(raw);
@@ -338,6 +350,8 @@ export class SyncThreads {
       kind: spec.kind,
       family: null,
       thread: spec.mark ?? 2,
+      // a thread's or a message's state, whole: a pin after a clear, a set after an undo inherit nothing (A9)
+      whole: true,
       ...(spec.ttlMs ? { ttlMs: spec.ttlMs } : {}),
       ttlFor: (raw) => {
         const v = read(raw);

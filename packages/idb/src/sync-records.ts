@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 import type { Key, MemDb, Row } from "./mem";
 
@@ -389,6 +389,13 @@ export function writeSyncChange(c: Ctx, change: SyncChange): { applied: boolean[
 /** Plan 348: a store command's result, and the records layer's write for it in the same unit when `wrote` says it changed something. */
 export function withSync<T>(c: Ctx, result: T, wrote: (result: T) => boolean, sync: SyncChange | null | undefined): T {
   if (sync && wrote(result)) writeSyncChange(c, sync);
+  return result;
+}
+
+/** `withSync` for a thread command: the records of the threads it changed only (as packages/db's) */
+export function withThreadSync<T>(c: Ctx, result: T, threads: (result: T) => readonly number[], sync: SyncChange | null | undefined): T {
+  const narrowed = syncForThreads(sync, threads(result));
+  if (narrowed) writeSyncChange(c, narrowed);
   return result;
 }
 

@@ -966,6 +966,8 @@ export class CategoriesSync {
 
 const sorted = (values: LocalValue[]) => values.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
+      // an approval whole: one made without a device's name never keeps the last approver's (A9)
+      whole: true,
 const toChange = (r: SyncRecord): RemoteChange => ({ kind: r.kind, key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors });
 
 /** a category's forward as it travels: too large to sync, it's each device's own */

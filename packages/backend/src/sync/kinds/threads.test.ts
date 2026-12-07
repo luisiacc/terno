@@ -338,4 +338,99 @@ describe("plan 348's pins, reminders and Needs you between a SQLite Mac and an I
     expect(await B.pinned()).toEqual(new Set([await B.thread("U1-0")]));
     expect((await B.store.reminders.list()).map((r) => r.dueAt)).toEqual([NOW + DAY]);
   });
+
+  it("A9: a reminder set after a clear, and Needs you after an Undo, arrive whole: nothing of the clear is kept", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await A.ingest(gmailThread(A.gmail, "W9"));
+    await B.ingest(gmailThread(B.gmail, "W9"));
+    const [a, b] = [await A.thread("W9-0"), await B.thread("W9-0")];
+    await A.backend.reminders.set([a], NOW + DAY, "always");
+    clock += 1000;
+    await A.backend.reminders.clear([a], false);
+    clock += 1000;
+    await A.backend.reminders.set([a], NOW + 2 * DAY, "always");
+    expect(JSON.parse((await A.store.syncRecords.byThread(ACCOUNT, a)).find((r) => r.kind === REMINDER_KIND)!.value)).toEqual({ due: NOW + 2 * DAY, kind: "always", set: clock });
+    await A.flush();
+    await B.pull();
+    expect((await B.store.reminders.list()).map((r) => [r.threadId, r.dueAt])).toEqual([[b, NOW + 2 * DAY]]);
+  });
+
+  it("A11: an exact Undo of two pins clears only the one it took off; the other, pinned again since, stays pinned everywhere", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    for (const [writer, reader] of [
+      [A, B],
+      [B, A],
+    ] as const) {
+      const id = `X${writer === A ? "a" : "b"}`;
+      for (const m of [A, B]) await m.ingest([...gmailThread(m.gmail, `${id}1`), ...gmailThread(m.gmail, `${id}2`)]);
+      const [w1, w2] = [await writer.thread(`${id}1-0`), await writer.thread(`${id}2-0`)];
+      clock += 1000;
+      const made = (await writer.backend.pins.add([w1, w2]))!;
+      // the second is unpinned and pinned again (a new pin), then the first act is undone, exactly
+      clock += 1000;
+      await writer.backend.pins.remove([w2]);
+      clock += 1000;
+      await writer.backend.pins.add([w2]);
+      await writer.backend.pins.restore(made, []);
+      expect(await writer.pinned()).toEqual(new Set([w2]));
+      await writer.flush();
+      await reader.pull();
+      expect(await reader.pinned()).toEqual(new Set([await reader.thread(`${id}2-0`)]));
+      await writer.backend.pins.remove([w2]);
+      await writer.flush();
+      await reader.pull();
+    }
+  });
+
+  it("A12: pins past the cap settle the same on both Macs, the newest kept; a clear brings back the one left out", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    const ids = Array.from({ length: PINS_MAX + 1 }, (_, i) => `C${i}`);
+    for (const m of [A, B]) await m.ingest(ids.map((id) => mail(m.gmail.id, { providerMsgId: `${id}-0`, providerThreadId: id })));
+    // 99 pinned on A, each a moment apart, and on B through the records
+    for (const id of ids.slice(0, PINS_MAX - 1)) {
+      clock += 1000;
+      await A.backend.pins.add([await A.thread(`${id}-0`)]);
+    }
+    await A.flush();
+    await B.pull();
+    // each pins one more while apart: A the 100th, B (later) the 101st
+    clock += 1000;
+    await A.backend.pins.add([await A.thread(`${ids[PINS_MAX - 1]}-0`)]);
+    clock += 1000;
+    await B.backend.pins.add([await B.thread(`${ids[PINS_MAX]}-0`)]);
+    await A.flush();
+    await B.flush();
+    await A.pull();
+    await B.pull();
+    const names = async (m: typeof A) => {
+      const byThread = new Map(await Promise.all(ids.map(async (id) => [await m.thread(`${id}-0`), id] as const)));
+      return new Set([...(await m.pinned())].map((t) => byThread.get(t)));
+    };
+    const newest = new Set(ids.slice(1));
+    expect(await names(A)).toEqual(newest);
+    expect(await names(B)).toEqual(newest);
+    // A unpins B's: the oldest, left out, comes back on both
+    clock += 1000;
+    await A.backend.pins.remove([await A.thread(`${ids[PINS_MAX]}-0`)]);
+    await vi.waitFor(async () => expect(await names(A)).toEqual(new Set(ids.slice(0, PINS_MAX))));
+    await A.flush();
+    await B.pull();
+    expect(await names(B)).toEqual(new Set(ids.slice(0, PINS_MAX)));
+  });
+
+  it("G13: an IMAP Message-ID two messages share here names neither: a record about it waits rather than landing on one", async () => {
+    const { A, B } = await pair();
+    await A.ingest([mail(A.imap.id, { providerMsgId: "s1", rfcMessageId: "same@i" })]);
+    // B holds two messages with that Message-ID, in two conversations
+    await B.ingest([mail(B.imap.id, { providerMsgId: "s1", rfcMessageId: "same@i", subject: "One" }), mail(B.imap.id, { providerMsgId: "s2", rfcMessageId: "same@i", subject: "Two" })]);
+    await A.backend.pins.add([await A.thread("s1")]);
+    await A.flush();
+    await B.pull();
+    expect(await B.pinned()).toEqual(new Set());
+    const key = recordKey({ kind: "imap", email: "ana@imap.example" }, "same@i");
+    expect(await B.backend.threadSync.resolveMessage({ key, holds: `imap\u0000ana@imap.example` })).toBeNull();
+  });
 });

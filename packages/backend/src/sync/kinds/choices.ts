@@ -321,6 +321,8 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
     (kind): KindAdapter => ({
       kind,
       family: SETTINGS_FAMILY,
+      // each value is the whole choice: a mute after an unmute never keeps the unmute's time (plan 321's code review, A9)
+      whole: true,
       isClear: (v) => isClear(kind, v),
       applyRemote: (c: RemoteChange) => (c.deleted ? Promise.resolve() : apply(kind, c.key, c.value)),
       localValues: (after, limit) => localValues(kind, after, limit),

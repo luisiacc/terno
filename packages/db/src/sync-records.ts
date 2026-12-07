@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /**
@@ -135,6 +135,17 @@ export function withSync<T>(db: Db, run: () => T, wrote: (result: T) => boolean,
   return db.tx(() => {
     const result = run();
     if (wrote(result)) writeSyncChange(db, sync);
+    return result;
+  });
+}
+
+/** `withSync` for a thread command: the records of the threads it changed only (`syncForThreads`, A11) */
+export function withThreadSync<T>(db: Db, run: () => T, threads: (result: T) => readonly number[], sync: SyncChange | null | undefined): T {
+  if (!sync) return run();
+  return db.tx(() => {
+    const result = run();
+    const narrowed = syncForThreads(sync, threads(result));
+    if (narrowed) writeSyncChange(db, narrowed);
     return result;
   });
 }

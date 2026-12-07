@@ -133,6 +133,19 @@ export interface KindAdapter {
   /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
   isClear?(value: unknown): boolean;
   /**
+   * The value is the whole state (a pin, a reminder or its clear, a thread's set of categories, an approval): a local change
+   * replaces the mirror's value instead of being written onto it, so nothing of an earlier state is inherited (a clear's
+   * `cleared`, an undo's `undo`; plan 321's code review, A9). Absent: written onto the mirror's raw value, so a field a newer
+   * release added survives (§5.1).
+   */
+  readonly whole?: boolean;
+  /**
+   * False: the family's values aren't kept at its first join for "Use this Mac's settings instead" (plan 348's restore is
+   * for settings and choices). Plan 321's categories and filters merge by name at the join instead, rewriting merged
+   * rows' `sync_id`s, so putting a snapshot back would make each merged category and filter twice (the code review's G8).
+   */
+  readonly restore?: false;
+  /**
    * Applies another device's record through the same store command the UI uses, in remote mode. A value this build
    * can't apply (it fails today's validation) returns `{ ignored }` or throws `InvalidRecord` (a store command's
    * BAD_REQUEST counts too): it's logged by kind and kept in the mirror as it is. Anything else thrown is a storage

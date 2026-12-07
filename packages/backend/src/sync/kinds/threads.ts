@@ -1,7 +1,8 @@
-import { REMINDER_KINDS, type Pin, type Reminder, type ReminderKind } from "@terno/core";
-import type { MailStore, SyncChange, WaitingActRecord, WaitingChoice } from "@terno/store";
-import type { KindAdapter } from "../kinds";
+import { PINS_MAX, REMINDER_KINDS, REMINDERS_MAX, type Pin, type Reminder, type ReminderKind } from "@terno/core";
+import type { MailStore, SyncChange, SyncRecord, WaitingActRecord, WaitingChoice } from "@terno/store";
+import type { KindAdapter, SettleContext } from "../kinds";
 import type { SyncThreads } from "../threads";
+import { retain } from "./bounded";
 
 /**
  * Plan 348's thread and message records (§1), on plan 320 §5.2a's identity (sync/threads.ts): `pin` (a thread pinned or
@@ -90,6 +91,9 @@ export class ThreadChoicesSync {
 
   written(change: SyncChange | null): void {
     this.threads.written(change);
+    // a clear made room: what the list left out comes back here too (A12)
+    const kinds = new Set((change?.mirror ?? []).flatMap((m) => ((m.kind === PIN_KIND && readPin(parse(m.value))?.pinned === false) || (m.kind === REMINDER_KIND && readReminder(parse(m.value))?.cleared) ? [m.kind] : [])));
+    if (kinds.size) this.threads.resettle([...kinds]);
   }
 
   adapters(): KindAdapter[] {
@@ -129,6 +133,58 @@ export class ThreadChoicesSync {
       apply: async (messageId, v) => deps.applyNeedsYou(messageId, "cleared" in v ? null : v),
       local: async () => (await store.today.waiting.recent({ since: deps.now() - THREAD_CLEAR_TTL_MS, limit: 2_000 })).map((r) => ({ messageId: r.messageId, value: choiceOf(r) })),
     });
+    // plan 348 §5's rule for capped lists (the code review's A12): every device keeps the same 100 pins and 1,000 reminders
+    pin.settle = (ctx) =>
+      settleList<PinValue>(ctx, PIN_KIND, readPin, (v) => (v.pinned ? v.at : null), PINS_MAX, async () => new Map((await store.pins.list()).map((p) => [p.threadId, p.pinnedAt])), {
+        drop: async (threadId) => void (await deps.applyPin(threadId, null)),
+        put: async (threadId, v) => void (await deps.applyPin(threadId, v.at)),
+      });
+    reminder.settle = (ctx) =>
+      settleList<ReminderValue>(ctx, REMINDER_KIND, readReminder, (v) => (v.cleared ? null : v.set), REMINDERS_MAX, async () => new Map((await store.reminders.list()).map((r) => [r.threadId, r.setAt])), {
+        drop: async (threadId) => void (await deps.applyReminder(threadId, null)),
+        put: async (threadId, v) => void (v.cleared ? undefined : await deps.applyReminder(threadId, { threadId, dueAt: v.due, kind: v.kind, setAt: v.set })),
+      });
     return [pin, reminder, needsYou];
   }
 }
+
+/**
+ * A capped thread list (pins, reminders) settled against the account's records: each thread's state is its newest record
+ * (a record whose mail isn't here counts on its own, by key, as it does on a device that has it), and what this Mac holds
+ * that no record names yet counts too; the newest `max` by when each was set are kept (`retain`, ties by key), the same on
+ * every device. Kept here and not here: applied, once the room is made; here and not kept: taken off, never pushed.
+ */
+async function settleList<V>(ctx: SettleContext, kind: string, read: (raw: unknown) => V | null, member: (v: V) => number | null, max: number, here: () => Promise<Map<number, number>>, act: { drop(threadId: number): Promise<void>; put(threadId: number, v: V): Promise<void> }): Promise<void> {
+  const threads = new Map<number, SyncRecord>();
+  const members: { key: string; at: number; threadId: number | null; v?: V }[] = [];
+  for await (const r of ctx.records(kind)) {
+    if (r.deleted) continue;
+    if (r.threadId == null) {
+      const v = read(parse(r.value));
+      const at = v === null ? null : member(v);
+      if (at !== null) members.push({ key: r.key, at, threadId: null });
+      continue;
+    }
+    const had = threads.get(r.threadId);
+    if (!had || r.hlc > had.hlc) threads.set(r.threadId, r);
+  }
+  for (const [threadId, r] of threads) {
+    const v = read(parse(r.value));
+    const at = v === null ? null : member(v);
+    if (at !== null) members.push({ key: r.key, at, threadId, v: v! });
+  }
+  const mine = await here();
+  for (const [threadId, at] of mine) if (!threads.has(threadId)) members.push({ key: `\u0000local:${threadId}`, at, threadId });
+  const kept = retain(members, max).kept;
+  const keep = new Set(kept.flatMap((m) => (m.threadId === null ? [] : [m.threadId])));
+  for (const threadId of mine.keys()) if (!keep.has(threadId)) await act.drop(threadId);
+  for (const m of kept) if (m.threadId !== null && m.v !== undefined && !mine.has(m.threadId)) await act.put(m.threadId, m.v);
+}
+
+const parse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};

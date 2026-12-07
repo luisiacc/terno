@@ -274,6 +274,21 @@ export class RecordsEngine {
 
   /** Stops for good: no timer, no request (a new epoch or a sign-out makes a new engine). */
   stop(): void {
+  /**
+   * These kinds' capped collections settle again now, after the pull running (plan 321's code review, A12: a local clear
+   * made room, so a member the list left out comes back here as it does on the device that pulls the clear).
+   */
+  async resettle(kinds: readonly string[]): Promise<void> {
+    await this.settled();
+    await this.load();
+    if (this.halted) return;
+    try {
+      await this.settle(kinds.flatMap((k) => this.host.registry.get(k) ?? []).filter((a) => this.applies(a)));
+    } catch (error) {
+      if (!(error instanceof Halted)) throw error;
+    }
+  }
+
     this.halted = true;
     this.abort.abort();
     if (this.pushTimer) clearTimeout(this.pushTimer);
@@ -380,8 +395,9 @@ export class RecordsEngine {
     let value = "null";
     if (!deleted) {
       let merged = next.value;
-      // `replace` (a restore, G3): the value whole, so nothing of the account's it replaced stays in it
-      if (!o.replace && current && !current.deleted && isObject(merged)) {
+      // `replace` (a restore, G3), or a kind whose value is the whole state (A9): the value whole, so nothing of the one it
+      // replaced stays in it
+      if (!o.replace && !adapter.whole && current && !current.deleted && isObject(merged)) {
         const raw = parseJson(current.value);
         if (isObject(raw)) merged = { ...raw, ...merged };
       }

@@ -215,7 +215,7 @@ import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
-import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -2103,18 +2103,19 @@ export class IdbMailStore implements MailStore {
   // a write that carries its sync record is a late unit (the mirror is a late table)
   readonly reminders: MailStore["reminders"] = {
     list: () => this.early(() => listReminders(this.c)),
-    put: (rows, cap, o) => this.command(() => withSync(this.c, putReminders(this.c, rows, cap, o?.ifAbsent), (r) => r.ok && r.put.length > 0, o?.sync), { early: !o?.sync }),
-    delete: (threadIds, o) => this.command(() => withSync(this.c, deleteReminders(this.c, threadIds, o?.dueBy), (r) => r.length > 0, o?.sync), { early: !o?.sync }),
-    deleteExact: (rows, sync) => this.command(() => withSync(this.c, deleteExactReminders(this.c, rows), (r) => r.length > 0, sync), { early: !sync }),
+    // the records of the threads it changed only (as packages/db's)
+    put: (rows, cap, o) => this.command(() => withThreadSync(this.c, putReminders(this.c, rows, cap, o?.ifAbsent), (r) => (r.ok ? r.put : []), o?.sync), { early: !o?.sync }),
+    delete: (threadIds, o) => this.command(() => withThreadSync(this.c, deleteReminders(this.c, threadIds, o?.dueBy), (r) => r.map((x) => x.threadId), o?.sync), { early: !o?.sync }),
+    deleteExact: (rows, sync) => this.command(() => withThreadSync(this.c, deleteExactReminders(this.c, rows), (r) => r.map((x) => x.threadId), sync), { early: !sync }),
     // reads messages: waits for them
     answered: (rows) => this.read(() => answeredReminders(this.c, rows)),
   };
 
   readonly pins: MailStore["pins"] = {
     list: () => this.early(() => listPins(this.c)),
-    add: (rows, cap, sync) => this.command(() => withSync(this.c, addPins(this.c, rows, cap), (r) => r.ok && r.added.length > 0, sync), { early: !sync }),
-    delete: (threadIds, sync) => this.command(() => withSync(this.c, deletePins(this.c, threadIds), (r) => r.length > 0, sync), { early: !sync }),
-    deleteExact: (rows, sync) => this.command(() => withSync(this.c, deleteExactPins(this.c, rows), (r) => r.length > 0, sync), { early: !sync }),
+    add: (rows, cap, sync) => this.command(() => withThreadSync(this.c, addPins(this.c, rows, cap), (r) => (r.ok ? r.added.map((p) => p.threadId) : []), sync), { early: !sync }),
+    delete: (threadIds, sync) => this.command(() => withThreadSync(this.c, deletePins(this.c, threadIds), (r) => r.map((p) => p.threadId), sync), { early: !sync }),
+    deleteExact: (rows, sync) => this.command(() => withThreadSync(this.c, deleteExactPins(this.c, rows), (r) => r.map((p) => p.threadId), sync), { early: !sync }),
   };
 
   /** plan 320's substrate review, G9: the mirror's slim rows a read picks, their values read ahead in the same unit */
