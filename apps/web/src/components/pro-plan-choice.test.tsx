@@ -40,7 +40,8 @@ describe("plan 307: setup's Get Pro", () => {
     expect(q("pro-interval-year")!.textContent).toBe("YearlySave 20%");
     // monthly keeps the line's room, unseen: choosing yearly moves nothing
     expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(true);
-    expect(host.textContent).toContain("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
+    expect(host.textContent).toContain("14-day money-back guarantee · Cancel anytime");
+    expect(q("first-run-pro-checkout")!.textContent).toBe("Opens in your browser · How your data is handled");
     await act(async () => q("pro-interval-year")!.click());
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
     expect(q("first-run-pro-per-month")!.textContent).toBe("$12 a month, billed yearly");

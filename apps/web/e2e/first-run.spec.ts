@@ -371,12 +371,28 @@ test.describe("first-run setup: Pro's offer", () => {
   test("before the account: six examples to click through; a reload comes back to it; Continue with Free goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
     await toPro(page);
     const pro = page.getByTestId("first-run-pro-preview");
-    await expect(page.getByTestId("first-run-pro-hint")).toHaveText("Click one to see it at work.");
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
-    // the owner's review (2026-11-28): the strong line leads; the terms lead with the positive; own keys named, never priced
-    await expect(page.getByRole("heading", { name: "Dozens of emails arrive. A few need you." })).toBeVisible();
-    await expect(step(page)).toContainText("Cancel anytime · Secure checkout in your browser");
-    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the whole email client without AI, and still the best way to do email. You can add your own AI keys, but then setting them up and keeping them working is on you. With Pro, AI just works.");
+    // Gemini's review (2026-12-07): the title says Terno is at its best with Pro, the line under it that Pro is the AI and
+    // why it's paid; each row leads with the feature's name; the terms are two whole lines; Free is two lines about Free
+    await expect(page.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
+    await expect(step(page)).toContainText("Pro turns on Terno’s AI to keep your inbox calm. It’s paid because it runs on paid models, with nothing for you to set up.");
+    await expect(page.getByTestId("first-run-pro-features").getByRole("radio")).toHaveText([
+      "What mattersOnly the emails that need you, urgent first",
+      "PeopleWho’s waiting on you, longest first",
+      "SummariesLong threads distilled to what’s yours",
+      "Reply readyDrafts waiting in your own voice",
+      "Follow-upsYour promises and theirs, kept until done",
+      "Ask your mailPlain-English answers citing your emails",
+    ]);
+    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("14-day money-back guarantee · Cancel anytime");
+    await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the full email client without AI, and still the best way to do email. You can add your own AI keys, with setup and upkeep on you.");
+    // the preview: no label over its headline (the tab names the feature), its notes in a row under the example
+    await expect(pro.locator("header").first().locator("> *")).toHaveText(["41 emails arrived. Six need you.", "You’d find them by reading all 41. “What matters” shows only the six, with what each one asks and when."]);
+    const notes = await pro.getByTestId("first-run-pro-notes").locator("li").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(notes).size).toBe(1);
+    expect(await pro.getByTestId("first-run-pro-notes").evaluate((el) => el.getBoundingClientRect().top >= el.parentElement!.querySelector("[data-testid=first-run-pro-example]")!.getBoundingClientRect().bottom)).toBe(true);
+    await expect(pro).toContainText("Sample mail. With Pro, your inbox works this way as soon as you connect.");
     // a 900 px-tall window holds the whole column without scrolling
     const fits = await page.getByTestId("first-run-pro-buy").evaluate((el) => {
       let box = el.parentElement;
@@ -504,7 +520,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
     await expect(page.getByTestId("first-run-pro-per-month")).toBeVisible();
     expect((await page.getByTestId("first-run-get-pro").boundingBox())!.y).toBe(before!.y);
-    await expect(step(page)).toContainText("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
+    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("14-day money-back guarantee · Cancel anytime");
     await axeBothModes(page, "[data-testid=first-run]");
     await page.getByTestId("first-run-get-pro").click();
     await expect.poll(() => server.opened).toEqual([cloud.checkoutUrl]);

@@ -3,8 +3,8 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
 import { RadioGroup, RadioRow } from "@terno/ui/components/radio-group";
+import { ListChecks, MessageSquareReply, Sparkles, SummaryDoc, Sun, Users, type Icon } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { richT } from "~/lib/i18n";
 import { readPlans } from "~/lib/pro-account";
 import { useApp } from "~/state/app";
 import type { ProInterval } from "~/lib/pro-offer";
@@ -12,8 +12,8 @@ import { getProLabel, ProPlanChoice, ProTierChoice, useProChoice, YearlyPerMonth
 import { ProRouting } from "./pro-routing";
 
 /**
- * Plan 297: the setup's last step, Pro's offer. Six things Pro takes off your hands, each said as the pain and then the
- * fix; picking one shows it in the preview, drawn by the component that draws it in the app.
+ * Plan 297: the setup's last step, Pro's offer. Six things Pro does, each its name and what it does for you; picking one
+ * shows it in the preview, drawn by the component that draws it in the app, under the pain it ends.
  */
 export const PRO_FEATURES = ["whatMatters", "people", "summary", "reply", "followups", "ask"] as const;
 export type ProFeature = (typeof PRO_FEATURES)[number];
@@ -21,15 +21,16 @@ export type ProFeature = (typeof PRO_FEATURES)[number];
 /** the catalog's number for each (firstRun.pro.<n>.*) */
 export const PRO_FEATURE_N = { whatMatters: 1, people: 2, summary: 3, reply: 4, followups: 5, ask: 6 } as const satisfies Record<ProFeature, number>;
 
-/** a feature's name in its fix: the ink in the chosen row, the row's own grey in the others */
-const strong = (chunk: React.ReactNode) => <strong className="font-medium text-foreground group-data-unchecked/radio:text-current">{chunk}</strong>;
+/** each one's mark, the app's own where it has one (the sidebar's What matters, People and Follow-ups) */
+const FEATURE_ICON = { whatMatters: Sun, people: Users, summary: SummaryDoc, reply: MessageSquareReply, followups: ListChecks, ask: Sparkles } as const satisfies Record<ProFeature, Icon>;
 
 /**
  * The six, and the tab behind the chosen one: the preview's tint, sliding from row to row on setup's curve as the example
  * cross-fades (plan 306's 240 ms). `joined` (the preview beside the column): the tab runs to the column's edge and flows
  * into the preview through two concave corners, a speech bubble's tail; under the six (a narrow window), or with a
  * scrollbar between it and the preview, it is a plain rounded fill. The tint is all but the dialog's own colour in dark
- * palettes, so the chosen row also says so in its ink: the others are grey until hovered.
+ * palettes, so the chosen row also says so in its ink and its mark: the others' names are softer and their marks muted
+ * until hovered.
  */
 export function ProChoices({ value, onValueChange, joined }: { value: ProFeature; onValueChange: (f: ProFeature) => void; joined: boolean }) {
   const group = useRef<HTMLDivElement>(null);
@@ -51,15 +52,10 @@ export function ProChoices({ value, onValueChange, joined }: { value: ProFeature
   }, []);
   return (
     <>
-      {/* the owner: say the rows open an example, or they read as a list */}
-      <p id="first-run-pro-hint" className="mb-2 text-xs text-muted-foreground" data-testid="first-run-pro-hint">
-        {t("firstRun.pro.hint")}
-      </p>
       {/* -mx-3: the rows' words on the column's line, their shapes wider */}
       <RadioGroup
         ref={group}
         aria-label={t("firstRun.pro.features")}
-        aria-describedby="first-run-pro-hint"
         value={value}
         onValueChange={(v) => onValueChange(v as ProFeature)}
         className="relative -mx-3 gap-1"
@@ -79,10 +75,13 @@ export function ProChoices({ value, onValueChange, joined }: { value: ProFeature
         </span>
         {PRO_FEATURES.map((f) => {
           const n = PRO_FEATURE_N[f];
+          const Mark = FEATURE_ICON[f];
           return (
-            <RadioRow key={f} value={f} data-feature={f} data-testid={`first-run-pro-${f}`} className="w-full flex-col items-start gap-0.5 px-3 py-1.5 data-unchecked:text-muted-foreground data-unchecked:hover:text-foreground">
-              <span className="text-sm font-medium">{t(`firstRun.pro.${n}.pain`)}</span>
-              <span className="text-xs text-muted-foreground">{richT(`firstRun.pro.${n}.fix`, { b: strong })}</span>
+            // the name, then what it does under it; the mark on the column's line beside the name
+            <RadioRow key={f} value={f} data-feature={f} data-testid={`first-run-pro-${f}`} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground/75 hover:text-foreground data-checked:text-foreground">
+              <Mark aria-hidden className="size-[1.15em] text-sm text-muted-foreground transition-colors group-hover/radio:text-current group-data-checked/radio:text-current" />
+              <span className="text-sm font-medium">{t(`firstRun.pro.${n}.label`)}</span>
+              <span className="col-start-2 text-xs text-muted-foreground">{t(`firstRun.pro.${n}.benefit`)}</span>
             </RadioRow>
           );
         })}
@@ -149,23 +148,17 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
           {error}
         </p>
       )}
-      {/* each phrase whole on its line: the line breaks only between them (plan 307: the guarantee leads) */}
-      <p className="mt-2 text-center text-xs text-muted-foreground" data-testid="first-run-pro-terms">
-        {t("firstRun.pro.terms")
-          .split(" · ")
-          .flatMap((phrase, i) => [
-            // the space before each "·" is where the line may break
-            ...(i > 0 ? [" "] : []),
-            <span key={phrase} className="whitespace-nowrap">
-              {i > 0 ? `· ${phrase}` : phrase}
-            </span>,
-          ])}
-      </p>
-      <div className="hairline-t mt-3 grid justify-items-start gap-1.5 pt-2.5 text-xs text-muted-foreground">
-        {/* the owner (2026-11-28): own keys are named, never priced against Pro */}
-        <p data-testid="first-run-pro-free">{t("firstRun.pro.free")}</p>
-        <ProData />
+      {/* two whole lines (plan 307: the guarantee leads): the promise, then where you pay and where your mail goes */}
+      <div className="mt-2 grid justify-items-center gap-0.5 text-center text-xs text-muted-foreground">
+        <p data-testid="first-run-pro-terms">{t("firstRun.pro.terms")}</p>
+        <p data-testid="first-run-pro-checkout">
+          {t("firstRun.pro.checkout")} · <ProData />
+        </p>
       </div>
+      {/* the owner (2026-11-28): own keys are named, never priced against Pro; and Free is never belittled */}
+      <p className="hairline-t mt-3 pt-2.5 text-xs text-muted-foreground" data-testid="first-run-pro-free">
+        {t("firstRun.pro.free")}
+      </p>
     </div>
   );
 }
@@ -178,7 +171,7 @@ function ProData() {
   return (
     <Popover>
       <PopoverTrigger render={<Button variant="link" className="text-xs" data-testid="first-run-pro-data" />}>{t("firstRun.pro.data")}</PopoverTrigger>
-      <PopoverContent side="top" align="start" className="gap-2 text-xs text-muted-foreground" data-testid="first-run-pro-data-popover">
+      <PopoverContent side="top" align="center" className="gap-2 text-xs text-muted-foreground" data-testid="first-run-pro-data-popover">
         <PopoverTitle className="text-sm text-foreground">{t("firstRun.pro.data")}</PopoverTitle>
         <p>{t("firstRun.pro.data.sorts")}</p>
         {/* plan 298: worked out from Pro's routing, so it can't drift from where each job goes */}

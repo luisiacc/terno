@@ -224,3 +224,17 @@ The owner: "when something is selected it would have the same background as the 
 - **#5, the slide's test** read frames in a 600 ms window; it now holds the transition halfway (`currentTime = 120`), checks it is between the rows, then finishes it and checks where it lands.
 - **#6, coverage:** the tab is checked on first entry, after a reload, in a narrow window and a short one, and with motion off (it jumps, no animation).
 - **Not changed, #4:** a choice reversed mid-slide runs CSS's shortened reverse, so the tab can land a little before the example's fresh 240 ms cross-fade. It's barely visible and both end in the right place.
+
+## Gemini's review of the offer, built in full (2026-12-07)
+
+The owner: "i think we want to say that Terno works best (or works really really good or whatever term you can find) with the pro plan, and then we lay out the benefits. how could we better accomplish that in this page and make it immediately known to the user so they are inclined to give it a shot". Gemini 4 Neon reviewed the page in a clean room (the code, the copy, the owner's rules, no conclusion handed to it); the owner: "proceed with geminis feedback fully and build it".
+
+What it found: the title sold one feature, not Pro, and said the same thing as row 1 and the preview's headline; "AI", and why Pro costs money, first appeared under the price; the rows led with six complaints, the feature names buried mid-sentence; the Free note sat under Get Pro as fine print with a Pro kicker; the preview had a label over its headline (an eyebrow) and an empty lower third beside a column of notes.
+
+Built:
+- **Title** "Terno is at its best with Pro" (no full stop, as the other steps' titles). **Line** "Pro turns on Terno’s AI to keep your inbox calm. It’s paid because it runs on paid models, with nothing for you to set up."
+- **Rows lead with the name** (`firstRun.pro.<n>.label`), the benefit under it (`.benefit`, new), each with its mark at 1.15em, muted until hovered or chosen (the sidebar's Sun, Users and ListChecks for What matters, People and Follow-ups; SummaryDoc, MessageSquareReply, Sparkles). The names are the ink at 75 % until chosen or hovered. "Click one to see it at work." is gone (the rows read as choices now). `.pain` and `.fix` are gone; the pains stay as the preview's headlines.
+- **Terms in two whole lines:** "14-day money-back guarantee · Cancel anytime" and "Opens in your browser · How your data is handled" (the data link moves here from the Free note).
+- **Free in two lines about Free alone:** "Free is the full email client without AI, and still the best way to do email. You can add your own AI keys, with setup and upkeep on you."
+- **The preview:** no label over the headline (the joined tab names the feature); the example at the page's width; its three notes, trimmed to 9–14 words, in a row under it; the caption "Sample mail. With Pro, your inbox works this way as soon as you connect." The page is 860 wide now (was 1040, the notes beside the example) and at least 800 tall, so the example scales up to fill the pane and Reply ready's and Follow-ups' buttons aren't cut (measured: 68 and 81 px over at 640).
+- **Tests:** `first-run.spec.ts` checks the title, the line, the six rows' words, both terms lines, the Free note, the preview's header (headline and line only), the notes in one row under the example and the caption; axe in light and dark and the 900 px fit still pass. The Pro offer's visual baselines are retaken.
