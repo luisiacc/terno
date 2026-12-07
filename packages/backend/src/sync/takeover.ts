@@ -342,7 +342,10 @@ export class ForwardTakeover {
     this.loaded ??= (async () => {
       const raw = (await this.host.store.syncRecords.state.all(STATE_SCOPE)).get(STATE_KEY);
       this.state = parse(raw);
-    })().catch(() => {});
+    })().catch(() => {
+      // the store wasn't open yet (a start): read again next time, never taken as nothing kept
+      this.loaded = null;
+    });
     return this.loaded;
   }
 

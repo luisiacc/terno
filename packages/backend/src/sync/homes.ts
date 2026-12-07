@@ -590,7 +590,10 @@ export class ForwardHomes {
       for (const [address, m] of Object.entries(v.moves)) this.moves.set(address, m);
       for (const address of v.managed) this.managed.add(address);
       for (const address of v.unswept) this.unswept.add(address);
-    })().catch(() => {});
+    })().catch(() => {
+      // the store wasn't open yet (a start): read again next time, never taken as nothing kept
+      this.loaded = null;
+    });
     return this.loaded;
   }
 

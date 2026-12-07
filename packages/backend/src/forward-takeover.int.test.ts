@@ -11,13 +11,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOME_HOLD_MS, HOME_STALE_MS, type HomeView, type HomesSetResponse } from "@terno/cloud-protocol";
-import { FORWARD_DELAY_MS, type ForwardSyncState } from "@terno/core";
+import { FORWARD_DELAY_MS, type DevicesStatus, type ForwardSyncState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createGmailProvider, parseRaw, type ProviderRegistry } from "@terno/mail";
 import type { IncomingMessage, SyncRecord } from "@terno/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { HomesSetBody } from "./sync/engine";
+import { HOME_RETRY_MS } from "./sync/homes";
 import type { ShareResult } from "./sync/transport";
 
 const TEST_GOOGLE = { preferred: "synthetic-client", clients: [{ clientId: "synthetic-client", clientSecret: "" }] };
@@ -41,6 +42,8 @@ interface Row {
   homeSeenAt: number | null;
   sentThrough: number | null;
   activeAfter: number;
+  /** the home a take or move replaced, kept with it (a resent take answers it again) */
+  previous?: { installId: string; homeSeenAt: number | null; sentThrough: number | null } | null;
 }
 
 /** the share object's homes, as apps/cloud/src/share/homes.ts keeps them (one clock, the test's) */
@@ -50,7 +53,7 @@ class FakeObject {
   constructor(readonly clock: { now: number }) {}
   view(token: string): HomeView | null {
     const r = this.rows.get(token);
-    return r ? { token, ...r } : null;
+    return r ? { token, installId: r.installId, released: r.released, homeSeenAt: r.homeSeenAt, sentThrough: r.sentThrough, activeAfter: r.activeAfter } : null;
   }
   set(me: string, req: HomesSetBody): ShareResult<HomesSetResponse> {
     const now = this.clock.now;
@@ -65,12 +68,16 @@ class FakeObject {
     }
     if (req.op === "take") {
       if (!row) this.rows.set(req.token, { installId: me, released: false, homeSeenAt: now, sentThrough: null, activeAfter: now });
-      else if (!isHome) {
+      else if (isHome) {
+        // a resend whose answer was lost: the home replaced as the first take set it
+        row.homeSeenAt = now;
+        previous = row.previous ?? null;
+      } else {
         const takeable = row.released || row.installId === null || !this.members.has(row.installId) || row.homeSeenAt === null ? 0 : row.homeSeenAt + HOME_STALE_MS;
         if (req.replaces !== row.installId || takeable > now) return { ok: false, failure: { kind: "homeActive", until: Math.max(takeable, now) } };
         previous = row.installId === null ? null : { installId: row.installId, homeSeenAt: row.homeSeenAt, sentThrough: row.sentThrough };
         const activeAfter = row.released ? now : Math.max(now, (row.homeSeenAt ?? 0) + HOME_HOLD_MS);
-        this.rows.set(req.token, { installId: me, released: false, homeSeenAt: now, sentThrough: null, activeAfter });
+        this.rows.set(req.token, { installId: me, released: false, homeSeenAt: now, sentThrough: null, activeAfter, previous });
       }
     }
     const home = this.view(req.token) ?? { token: req.token, installId: null, released: false, homeSeenAt: null, sentThrough: null, activeAfter: now };
@@ -84,6 +91,9 @@ class FakeEngine {
   /** what the last pull said (a Mac learns a change only by reaching Terno) */
   private pulledViews: HomeView[] = [];
   unreachable = false;
+  /** the next `homes/set` of this op reaches the object, and its answer is lost on the way back */
+  loseAnswer: HomesSetBody["op"] | null = null;
+  readonly calls: HomesSetBody[] = [];
   constructor(readonly installId: string, private readonly object: FakeObject) {}
   addressToken(address: string): string {
     return `token:${address.trim().toLowerCase()}`;
@@ -105,8 +115,13 @@ class FakeEngine {
     this.pull();
   }
   async setHome(req: HomesSetBody): Promise<ShareResult<HomesSetResponse> | null> {
+    this.calls.push(req);
     if (this.unreachable) return { ok: false, failure: { kind: "unreachable" } };
     const res = this.object.set(this.installId, req);
+    if (this.loseAnswer === req.op) {
+      this.loseAnswer = null;
+      return { ok: false, failure: { kind: "unreachable" } };
+    }
     if (res.ok) this.pulledViews = [res.value.home];
     return res;
   }
@@ -146,10 +161,27 @@ async function mac(installId: string, object: FakeObject) {
   const providers: ProviderRegistry = { create: (ctx) => createGmailProvider(ctx, { endpoints: { token: `${origin}/token`, api: `${origin}/gmail` } }), async verifyImap() {}, async connectGmail() { throw new Error("unused"); } };
   const clock = object.clock;
   const dir = mkdtempSync(join(tmpdir(), "terno-takeover-"));
-  const backend = new Backend({ googleClients: TEST_GOOGLE, dbPath: join(dir, "mail.db"), providers, version: "test", cipher: plaintextCipher, autoSync: false, instantSearch: false, iconTransport: null, now: () => clock.now, log: () => {} });
-  const [a, b] = createMemoryTransportPair();
-  backend.connect(b, { clientId: "renderer", origin: "renderer" });
-  const client = new RpcClient(a);
+  const engine = new FakeEngine(installId, object);
+  /** where this Mac stands with its devices, and whether its syncing is on (the records engine runs only while both) */
+  let standing: DevicesStatus = "paired";
+  let syncing = true;
+  /** a backend on the Mac's database, as the app starts it; the records engine and approvals as plan 321's records leave them */
+  const boot = async () => {
+    const backend = new Backend({ googleClients: TEST_GOOGLE, dbPath: join(dir, "mail.db"), providers, version: "test", cipher: plaintextCipher, autoSync: false, instantSearch: false, iconTransport: null, now: () => clock.now, log: () => {} });
+    await backend.store.ready;
+    await backend.ready;
+    const [a, b] = createMemoryTransportPair();
+    backend.connect(b, { clientId: "renderer", origin: "renderer" });
+    const client = new RpcClient(a);
+    vi.spyOn(backend.devices, "records").mockImplementation(() => (standing === "paired" && syncing ? (engine as never) : null));
+    vi.spyOn(backend.devices, "standing").mockImplementation(() => standing);
+    // a lapse's light link: the same object, confirmations only
+    vi.spyOn(backend.devices, "homesLink").mockImplementation(async () => ((standing === "paired" || standing === "lapsed") && syncing ? (engine as never) : null));
+    // the forward's approvals are plan 321's records' (categories.test.ts): here it's approved for the account everywhere
+    vi.spyOn(backend.categorySync, "unapproved").mockResolvedValue([]);
+    return { backend, client };
+  };
+  let { backend, client } = await boot();
   cleanup.push(async () => {
     client.close();
     await backend.stop();
@@ -160,10 +192,6 @@ async function mac(installId: string, object: FakeObject) {
   const { account } = await backend.store.accounts.create({ kind: "gmail", email: ADDRESS, displayName: "Synthetic", color: "brown", providerConfig: {}, now: 1 });
   await backend.setSecret(`account:${account.id}:refreshToken`, "synthetic-refresh");
   await (await backend.provider(account.id))!.verify();
-  const engine = new FakeEngine(installId, object);
-  vi.spyOn(backend.devices, "records").mockReturnValue(engine as never);
-  // the forward's approvals are plan 321's records' (categories.test.ts): here it's approved for the account everywhere
-  vi.spyOn(backend.categorySync, "unapproved").mockResolvedValue([]);
   const cat = await client.call("categories.create", { name: "Facturas", color: "amber" });
   await client.call("filters.save", { name: "Facturas", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "Factura" }], actions: [{ type: "addCategory", categoryId: cat.id }] } });
   await client.call("categories.setForward", { categoryId: cat.id, forward: { addresses: [ANA], enabled: true } });
@@ -171,35 +199,76 @@ async function mac(installId: string, object: FakeObject) {
   await backend.store.forwards.setSince({ kind: "category", id: cat.id }, NOW - 10 * 24 * H);
   await backend.forwards.rules();
   const accountId = account.id;
-  /** a pull: the homes as the object has them now, taken in */
-  const pull = async () => {
-    backend.forwardHomes.pulled(engine.pull());
-    await backend.forwardHomes.refresh();
-    await settle();
+  const m = {
+    get backend() {
+      return backend;
+    },
+    get client() {
+      return client;
+    },
+    engine,
+    accountId,
+    cat,
+    delivered,
+    /** where this Mac stands now (Pro lapsed, sharing gone, syncing off, removed); what depends on it looks again */
+    async stand(next: DevicesStatus) {
+      standing = next;
+      backend.forwardHomes.standingChanged();
+      await settle();
+    },
+    /** "Sync settings, categories and filters" off here, as Devices turns it off (leaving sync releases this Mac's homes) */
+    async syncOff() {
+      await backend.forwardHomes.leaveSync();
+      syncing = false;
+      backend.forwardHomes.standingChanged();
+      await settle();
+    },
+    /**
+     * The app quits and starts again on the same database (its first look, as Forwarding's start makes it). `late`: the
+     * records engine starts after that look, as Devices starts it, and its first pull comes then.
+     */
+    async restart(o: { late?: boolean } = {}) {
+      client.close();
+      await backend.stop();
+      const was = syncing;
+      if (o.late) syncing = false;
+      ({ backend, client } = await boot());
+      await backend.forwards.start();
+      await settle();
+      if (!o.late) return;
+      syncing = was;
+      await m.pull();
+    },
+    /** a pull: the homes as the object has them now, taken in */
+    async pull() {
+      backend.forwardHomes.pulled(engine.pull());
+      await backend.forwardHomes.refresh();
+      await settle();
+    },
+    /** an invoice arriving live here now, received by its server at `receivedAt` */
+    async arrive(subject: string, receivedAt: number, o: { file?: boolean } = {}) {
+      const message: IncomingMessage = {
+        accountId, providerMsgId: `m-${subject}`, providerThreadId: `t-${subject}`, rfcMessageId: `${subject.replace(/\W/g, "")}@shop.test`, inReplyTo: null, references: [],
+        from: { name: "Tienda", email: "facturas@shop.test" }, to: [{ name: "Me", email: ADDRESS }], cc: [], bcc: [],
+        subject: o.file === false ? `Pedido ${subject}` : `Factura ${subject}`, date: receivedAt, receivedAt, snippet: "", bodyText: "Total: 10", bodyHtml: null, bodyState: "full", listId: null,
+        isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 200,
+      };
+      const { inserted } = await backend.ingestSliced([message], true, undefined, undefined, undefined, undefined, undefined, true);
+      await settle();
+      return inserted[0]!;
+    },
+    /** the 10 s pass and the ops worker: what's due goes */
+    async send() {
+      clock.now += FORWARD_DELAY_MS;
+      backend.forwards.poke();
+      await settle();
+      await backend.runWorker();
+      await settle();
+    },
+    state: (): Promise<ForwardSyncState> => client.call("forwards.syncState", {}),
+    threadOf: async (messageId: number) => (await backend.store.debug.snapshot()).messages.find((x) => x.id === messageId)!.threadId,
   };
-  /** an invoice arriving live here now, received by its server at `receivedAt` */
-  const arrive = async (subject: string, receivedAt: number, o: { file?: boolean } = {}) => {
-    const message: IncomingMessage = {
-      accountId, providerMsgId: `m-${subject}`, providerThreadId: `t-${subject}`, rfcMessageId: `${subject.replace(/\W/g, "")}@shop.test`, inReplyTo: null, references: [],
-      from: { name: "Tienda", email: "facturas@shop.test" }, to: [{ name: "Me", email: ADDRESS }], cc: [], bcc: [],
-      subject: o.file === false ? `Pedido ${subject}` : `Factura ${subject}`, date: receivedAt, receivedAt, snippet: "", bodyText: "Total: 10", bodyHtml: null, bodyState: "full", listId: null,
-      isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 200,
-    };
-    const { inserted } = await backend.ingestSliced([message], true, undefined, undefined, undefined, undefined, undefined, true);
-    await settle();
-    return inserted[0]!;
-  };
-  /** the 10 s pass and the ops worker: what's due goes */
-  const send = async () => {
-    clock.now += FORWARD_DELAY_MS;
-    backend.forwards.poke();
-    await settle();
-    await backend.runWorker();
-    await settle();
-  };
-  const state = (): Promise<ForwardSyncState> => client.call("forwards.syncState", {});
-  const threadOf = async (messageId: number) => (await backend.store.debug.snapshot()).messages.find((m) => m.id === messageId)!.threadId;
-  return { backend, client, engine, accountId, cat, delivered, pull, arrive, send, state, threadOf };
+  return m;
 }
 
 const turn = () => new Promise((r) => setImmediate(r));
@@ -396,5 +465,236 @@ describe("plan 321 §5: a take-over between two Macs", () => {
     // the old home's dialog names the new one
     await studio.pull();
     expect((await studio.state()).accounts[0]!.home).toEqual({ self: false, device: "Laptop" });
+  }, 30_000);
+});
+
+describe("plan 321's code review: a synced forward goes from its home alone, whatever happens to syncing", () => {
+  const token = (m: Awaited<ReturnType<typeof mac>>) => m.engine.addressToken(ADDRESS);
+
+  it("A1, G1: through a Pro lapse only the home sends, confirming over its light link; the other Mac stays off, across a restart", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    for (const m of [studio, laptop]) await m.stand("lapsed");
+    // two hours on: the home confirms before its mail, as a pass does (no Pro needed), and forwards
+    clock.now += 2 * H;
+    await studio.backend.forwardHomes.beforeIngest(studio.accountId);
+    expect(object.rows.get(token(studio))!.homeSeenAt).toBe(clock.now);
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 1000);
+    await studio.send();
+    await laptop.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+    expect(laptop.delivered).toEqual([]);
+    await laptop.restart();
+    await laptop.arrive("2", clock.now - 500);
+    await laptop.send();
+    expect(laptop.delivered).toEqual([]);
+  }, 30_000);
+
+  it("A1: after share_gone only the last home goes on, locally, past its hour; the other Mac sends nothing", async () => {
+    const { clock, studio, laptop } = await pairOf();
+    for (const m of [studio, laptop]) await m.stand("gone");
+    clock.now += 3 * H;
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 1000);
+    await studio.send();
+    await laptop.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+    expect(laptop.delivered).toEqual([]);
+  }, 30_000);
+
+  it("A1: syncing off on a Mac that isn't the home keeps it off until the person turns it on here, from then on only", async () => {
+    const { clock, studio, laptop } = await pairOf();
+    await laptop.syncOff();
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 1000);
+    await studio.send();
+    await laptop.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+    expect(laptop.delivered).toEqual([]);
+    // the dialog says so and offers it, with the warning
+    expect((await laptop.state()).accounts).toMatchObject([{ accountId: laptop.accountId, notHere: true }]);
+    expect(await laptop.client.call("forwards.forwardHere", { accountId: laptop.accountId })).toEqual({ ok: true });
+    await laptop.backend.forwards.sweep();
+    await laptop.send();
+    expect(laptop.delivered).toEqual([]);
+    await laptop.arrive("2", clock.now - 500);
+    await laptop.send();
+    expect(laptop.delivered).toEqual(["Factura 2"]);
+    expect((await laptop.state()).accounts).toEqual([]);
+  }, 30_000);
+
+  it("A1: syncing off on the home releases it and stops it; the other Mac is offered it at once and sends", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    await studio.syncOff();
+    expect(object.rows.get(token(studio))).toMatchObject({ installId: STUDIO, released: true });
+    await laptop.pull();
+    expect((await laptop.state()).accounts[0]!.away).toMatchObject({ device: "Studio" });
+    expect(await laptop.client.call("forwards.takeOver", { accountId: laptop.accountId })).toEqual({ ok: true });
+    clock.now += 60_000;
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 1000);
+    await studio.send();
+    await laptop.send();
+    expect(studio.delivered).toEqual([]);
+    expect(laptop.delivered).toEqual(["Factura 1"]);
+  }, 30_000);
+
+  it("A1: a home removed from the account's devices stops at once and drops what it queued", async () => {
+    const { clock, object, studio } = await pairOf();
+    const id = await studio.arrive("1", clock.now - 1000);
+    expect((await studio.client.call("forwards.list", {})).items[0]).toMatchObject({ messageId: id, status: "waiting" });
+    object.members.delete(STUDIO);
+    await studio.stand("removed");
+    await studio.send();
+    expect(studio.delivered).toEqual([]);
+    expect((await studio.client.call("forwards.list", {})).items[0]).toMatchObject({ status: "cancelled", reason: "forward.reason.otherDevice" });
+  }, 30_000);
+
+  it("G4: a home restarted with no mail confirms twice a day from the server's last confirmation, so no other Mac is offered it", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    clock.now += 16 * 60_000;
+    await studio.backend.forwardHomes.beforeIngest(studio.accountId);
+    const t0 = clock.now;
+    expect(object.rows.get(token(studio))!.homeSeenAt).toBe(t0);
+    clock.now = t0 + 11 * H;
+    await studio.restart({ late: true });
+    expect(studio.backend.forwardHomes.nextAt).toBe(t0 + 12 * H);
+    clock.now = t0 + 12 * H;
+    await studio.backend.forwardHomes.due();
+    expect(object.rows.get(token(studio))!.homeSeenAt).toBe(t0 + 12 * H);
+    clock.now = t0 + 24 * H + 60_000;
+    await laptop.pull();
+    expect((await laptop.state()).accounts[0]!.away).toBeNull();
+  }, 30_000);
+
+  it("A14: a home offline makes one request per backoff, never a loop", async () => {
+    const { clock, studio } = await pairOf();
+    studio.engine.unreachable = true;
+    clock.now += 13 * H;
+    const before = studio.engine.calls.length;
+    await studio.backend.forwardHomes.due();
+    expect(studio.engine.calls.length - before).toBe(1);
+    expect(studio.backend.forwardHomes.nextAt).toBe(clock.now + HOME_RETRY_MS);
+    for (let i = 0; i < 5; i++) await studio.backend.forwardHomes.due();
+    expect(studio.engine.calls.length - before).toBe(1);
+    clock.now += HOME_RETRY_MS;
+    await studio.backend.forwardHomes.due();
+    expect(studio.engine.calls.length - before).toBe(2);
+    expect(studio.backend.forwardHomes.nextAt).toBe(clock.now + 2 * HOME_RETRY_MS);
+  }, 30_000);
+
+  it("A13: a first home whose take couldn't go is taken when it can", async () => {
+    const clock = { now: NOW };
+    const object = new FakeObject(clock);
+    const studio = await mac(STUDIO, object);
+    studio.engine.unreachable = true;
+    await studio.pull();
+    await vi.waitFor(() => expect(studio.engine.calls.some((c) => c.op === "take")).toBe(true));
+    expect(object.rows.size).toBe(0);
+    studio.engine.unreachable = false;
+    clock.now += HOME_RETRY_MS;
+    await studio.backend.forwardHomes.due();
+    expect(object.rows.get(token(studio))?.installId).toBe(STUDIO);
+  }, 30_000);
+
+  it("A5, G2: a take whose answer was lost holds, and its replay (here at the next start) splits the mail as the answer would have", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    const t0 = clock.now;
+    for (const m of [studio, laptop]) await m.arrive("1", t0 - 60_000);
+    await studio.send();
+    // the studio confirms what it sent (its sent-through time), then goes quiet
+    clock.now += 16 * 60_000;
+    await studio.backend.forwardHomes.passDone(studio.accountId, t0 + 15 * 60_000, false);
+    await studio.backend.forwardHomes.beforeIngest(studio.accountId);
+    const contact = clock.now;
+    clock.now = contact + HOME_STALE_MS + 60_000;
+    // the stretch the take can't be sure of (in the old home's hour), and one after it
+    await laptop.arrive("2", contact + 20 * 60_000);
+    await laptop.arrive("3", contact + 3 * H);
+    await laptop.pull();
+    laptop.engine.loseAnswer = "take";
+    expect(await laptop.backend.takeover.take(laptop.accountId)).toMatchObject({ ok: false, failure: { kind: "unreachable" } });
+    expect(object.rows.get(token(laptop))?.installId).toBe(LAPTOP);
+    // a pull says this Mac is the home: nothing goes until the take is heard
+    await laptop.pull();
+    await laptop.backend.forwards.sweep();
+    await laptop.send();
+    expect(laptop.delivered).toEqual([]);
+    await laptop.restart();
+    await laptop.send();
+    expect(laptop.delivered).toEqual(["Factura 3"]);
+    expect((await laptop.state()).accounts[0]!.unsure).toMatchObject({ device: "Studio", count: 1, from: contact + 20 * 60_000 });
+    expect(studio.delivered).toEqual(["Factura 1"]);
+  }, 30_000);
+
+  it("A4: a move whose answer was lost holds the old home; its replay learns the home moved and drops its queue", async () => {
+    const { clock, studio, laptop } = await pairOf();
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 2000);
+    await studio.send();
+    studio.engine.loseAnswer = "move";
+    expect(await studio.backend.forwardHomes.move(studio.accountId, LAPTOP)).toBe(false);
+    await laptop.pull();
+    for (const m of [studio, laptop]) await m.arrive("2", clock.now - 500);
+    await studio.send();
+    await laptop.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+    expect(laptop.delivered).toEqual(["Factura 2"]);
+    clock.now += HOME_RETRY_MS;
+    await studio.backend.forwardHomes.due();
+    expect(studio.backend.forwardHomes.home(ADDRESS)).toMatchObject({ self: false, installId: LAPTOP });
+    await studio.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+  }, 30_000);
+
+  it("A4: mail that comes while a move drains its queue is the new home's (the hand-off boundary), never lost", async () => {
+    const { clock, studio, laptop } = await pairOf();
+    for (const m of [studio, laptop]) await m.arrive("1", clock.now - 2000);
+    const moved = studio.client.call("forwards.moveHome", { accountId: studio.accountId, to: LAPTOP });
+    await settle();
+    for (const m of [studio, laptop]) await m.arrive("2", clock.now - 500);
+    await studio.send();
+    expect(await moved).toEqual({ ok: true });
+    await laptop.pull();
+    await laptop.backend.forwards.sweep();
+    await laptop.send();
+    await studio.send();
+    expect(studio.delivered).toEqual(["Factura 1"]);
+    expect(laptop.delivered).toEqual(["Factura 2"]);
+  }, 30_000);
+
+  it("G3: a home held past its hour reports no sent-through time past what it didn't plan, so an outage then a take-over loses nothing", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    const contact = clock.now;
+    // two hours on, Terno out of reach: the home holds; a pass takes in an invoice received half an hour before it
+    clock.now = contact + 2 * H;
+    studio.engine.unreachable = true;
+    const pass = clock.now;
+    for (const m of [studio, laptop]) await m.arrive("1", pass - 30 * 60_000);
+    await studio.backend.forwardHomes.passDone(studio.accountId, pass, true);
+    // Terno answers one confirmation, and the studio goes dark before it plans what it held
+    studio.engine.unreachable = false;
+    vi.spyOn(studio.backend.forwards, "sweep").mockResolvedValue();
+    await studio.backend.forwardHomes.beforeIngest(studio.accountId);
+    studio.engine.unreachable = true;
+    expect(object.rows.get(token(studio))!.sentThrough).toBeLessThan(pass - 30 * 60_000);
+    // a day on, the laptop takes over: the invoice is put to the person, never lost
+    clock.now = pass + HOME_STALE_MS + 60_000;
+    await laptop.pull();
+    expect(await laptop.client.call("forwards.takeOver", { accountId: laptop.accountId })).toEqual({ ok: true });
+    expect((await laptop.state()).accounts[0]!.unsure).toMatchObject({ count: 1, from: pass - 30 * 60_000 });
+    expect(studio.delivered).toEqual([]);
+  }, 30_000);
+
+  it("G12: a Mac that lost the home again neither shows the take-over's question nor forwards on its answer", async () => {
+    const { clock, object, studio, laptop } = await pairOf();
+    const contact = clock.now;
+    clock.now = contact + HOME_STALE_MS + 60_000;
+    await laptop.arrive("1", contact + 20 * 60_000);
+    await laptop.pull();
+    expect(await laptop.client.call("forwards.takeOver", { accountId: laptop.accountId })).toEqual({ ok: true });
+    expect((await laptop.state()).accounts[0]!.unsure).toMatchObject({ count: 1 });
+    // the studio is the home again (it took it back while the laptop was away): the question goes with the home
+    object.rows.set(token(studio), { installId: STUDIO, released: false, homeSeenAt: clock.now, sentThrough: null, activeAfter: clock.now });
+    await laptop.pull();
+    expect((await laptop.state()).accounts[0]!.unsure).toBeNull();
+    expect(await laptop.client.call("forwards.answerTakeOver", { accountId: laptop.accountId, forward: true })).toEqual({ planned: 0 });
+    await laptop.send();
+    expect(laptop.delivered).toEqual([]);
   }, 30_000);
 });

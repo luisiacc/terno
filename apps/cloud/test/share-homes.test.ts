@@ -7,7 +7,7 @@
 import { cleanup, ForwardHomes, ForwardTakeover, mailAtAdapter } from "@terno/backend/sync-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { startWorker, type Harness } from "./harness";
-import { advance, DAY, email } from "./share-kit";
+import { advance, DAY, email, objectSql } from "./share-kit";
 import { cloudMac, pair, type Mac } from "./share-macs";
 
 let h: Harness;
@@ -184,6 +184,36 @@ describe("plan 321 §5: a forward home between two Macs against the real Worker"
       expect(await n.may()).toBe(false);
       expect(await n.view()).toMatchObject({ holding: true });
       expect(n.homes.home(address)!.activeAfter).toBeGreaterThan(Date.now());
+    } finally {
+      for (const x of [o, n]) {
+        x.homes.stop();
+        x.takeover.stop();
+      }
+    }
+  }, 60_000);
+
+  it("a Pro lapse changes nothing for forwards (review A1, G1): the home confirms over its light link and may send; the other Mac stays off", async () => {
+    const { O, N, o, n } = await homed("lapse");
+    try {
+      // which accounts sync manages is kept while the engines run
+      await o.pull();
+      await n.pull();
+      await h.db.prepare("UPDATE subscriptions SET suspended_at = ?1, eligible_until = 0 WHERE account_id = ?2").bind(Date.now(), O.accountId).run();
+      for (const m of [O, N]) {
+        m.state.pro = false;
+        await m.devices.refresh();
+        expect(m.devices.standing()).toBe("lapsed");
+        expect(m.devices.records()).toBeNull();
+      }
+      const seen = async () => Number((await objectSql(h, O.accountId, "SELECT home_seen_at AS at FROM homes"))[0]!.at);
+      const before = await seen();
+      // 20 minutes on: the home's confirmation before its mail goes without Pro, and it still may send
+      O.clock.skew = 20 * 60_000;
+      await advance(h, O.accountId, 20 * 60_000);
+      await o.homes.beforeIngest(o.account);
+      expect(await seen()).toBeGreaterThan(before);
+      expect(await o.may()).toBe(true);
+      expect(await n.may()).toBe(false);
     } finally {
       for (const x of [o, n]) {
         x.homes.stop();

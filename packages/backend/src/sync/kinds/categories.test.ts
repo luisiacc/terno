@@ -621,7 +621,8 @@ describe("plan 321's code review: forwards, the records side", () => {
     // a pull said there's no home yet; approving here makes this Mac the account's first
     const take = vi.spyOn(B.backend.forwardHomes, "take").mockResolvedValue({ ok: false, failure: { kind: "notSyncing" } });
     B.backend.forwardHomes.pulled([]);
-    await vi.waitFor(async () => expect(await B.backend.categorySync.syncedForwardAccounts()).toContain(B.imap!.id));
+    await B.backend.forwardHomes.refresh();
+    expect(await B.backend.categorySync.syncedForwardAccounts()).toContain(B.imap!.id);
     expect(take).not.toHaveBeenCalled();
     expect(await B.client.call("forwards.approve", { rule: { kind: "category", id: bc.id } })).toEqual({ ok: true });
     await vi.waitFor(() => expect(take).toHaveBeenCalledWith(B.imap!.id, null));
