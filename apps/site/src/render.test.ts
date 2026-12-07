@@ -545,8 +545,9 @@ describe("the privacy policy", () => {
     // the key goes to its provider with each request; the work is split only between Claude and OpenAI, when chosen
     expect(section("ai")).toContain("is sent only to that provider");
     expect(section("ai")).toContain("If you choose Anthropic or OpenAI and save a key for both");
-    // the connector is a Mac and Linux one (a shell launcher and a Unix socket)
-    expect(section("agents")).toContain("it isn’t on Windows yet");
+    // the connector is a Mac and Linux one (a shell launcher and a Unix socket), and Terno runs on nothing else
+    expect(section("agents")).toContain("On a Mac and on Linux, Terno includes a connector (MCP)");
+    expect(section("agents")).not.toContain("Windows");
   });
 
   it("the contact is a mailbox Google's consent screen can also use (plan 124)", () => {
@@ -939,6 +940,30 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const text = new JSDOM(render(homeIn(lang, design)).body).window.document.body.textContent!;
         expect(text, `${lang} ${design}`).not.toMatch(/open source|código abierto|Nothing slips|claude mcp add|Bloop|Bytemail|GotEmail|\bTern\b|\bScape\b|Sunflower/i);
       }
+  });
+});
+
+describe("the Privacy and Terms pages say what the app does (plan 341, Codex's review of the FAQ)", () => {
+  const text = (path: string) => new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document.body.textContent!;
+  it("name only the systems Terno runs on: Mac and Linux, never Windows (a waitlist, not an app)", () => {
+    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/"]) expect(text(path), path).not.toMatch(/Windows|%APPDATA%/);
+    expect(COPY.en.pages.privacy.sections.flatMap((x) => x.body).join(" ")).toContain("on every system it runs on (Mac and Linux)");
+    expect(COPY.es.pages.privacy.sections.flatMap((x) => x.body).join(" ")).toContain("en todos los sistemas donde funciona (Mac y Linux)");
+  });
+  it("say AI runs once it has a provider, Terno AI turning on when Pro starts (plans 211, 344: no \"off until you turn it on\")", () => {
+    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/", "/designs/midnight/"]) {
+      const t = text(path);
+      expect(t, path).not.toMatch(/off until you turn|until you turn (it|them) on|Nothing runs until you turn|desactivada hasta que la activas|desactivadas hasta que las activas|No funciona nada hasta que lo activas|desactivada hasta que eliges/i);
+    }
+    for (const [lang, path] of [["en", "/privacy/"], ["es", "/es/privacy/"], ["en", "/terms/"], ["es", "/es/terms/"]] as const) {
+      const t = text(path);
+      expect(t, path).toMatch(lang === "es" ? /Terno AI, que se activa de forma predeterminada cuando empieza Terno Pro|Se activa de forma predeterminada cuando empieza Terno Pro/ : /Terno AI, which turns on by default when Terno Pro starts|It turns on by default when Terno Pro starts/);
+      // (Codex check: the app has no switch that turns Terno AI off in Settings → AI; an account is kept from it in Accounts)
+      expect(t, path).not.toMatch(/turn (it|Terno AI) off (any time )?in Settings → AI|desactivarlo (cuando quieras )?en Ajustes → IA/);
+    }
+    // the per-account switch by the app's own name
+    expect(text("/privacy/")).toContain(`“${APP_EN["account.ai"]}”`);
+    expect(text("/es/privacy/")).toContain(`«${APP_ES["account.ai"]}»`);
   });
 });
 
