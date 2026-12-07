@@ -11,3 +11,8 @@ export const SHORTCUTS_WINDOW = { width: VIEWPORT.width, height: 900 };
 export const FILED_WINDOW = { width: VIEWPORT.width, height: 510 };
 /** Settings → Agents' rows (plan 341): the desktop app's narrowest window (apps/desktop's window-size.ts), never a layout it can't reach */
 export const AGENTS_WINDOW = { width: 980, height: 800 };
+/**
+ * The hero's Inbox (plan 341, the owner's follow-up): a bigger window, so the app reads smaller and roomier in the picture
+ * the page shows at the same size, still legible at 1440 wide; its 2× file is sharp on Retina and at the browser's zoom.
+ */
+export const HERO_WINDOW = { width: 1520, height: 950 };

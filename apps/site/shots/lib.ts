@@ -369,7 +369,15 @@ export function encode(raw: string, o: { og?: boolean; only?: readonly string[] 
     manifest[base] = { width: Math.round(w / 2), height: Math.round(h / 2) };
   }
   for (const [next, file] of staged) renameSync(next, file);
-  if (o.og) execFileSync("magick", [join(raw, "inbox-dark.png"), "-resize", "1200x", "-gravity", "north", "-crop", "1200x630+0+0", "+repage", "-quality", "86", join(site, "public", "og.jpg")]);
+  if (o.og) {
+    // the Open Graph image (1200 × 630): the window's top left, down to above the reply row (Codex review: the hero's bigger
+    // window put that row on the crop's edge), its width the 1200:630 shape of that height
+    const src = join(raw, "inbox-dark.png");
+    const [w, h] = execFileSync("magick", ["identify", "-format", "%w %h", src], { encoding: "utf8" }).split(" ").map(Number) as [number, number];
+    const cropH = Math.round(h * 0.79);
+    const cropW = Math.min(w, Math.round((cropH * 1200) / 630));
+    execFileSync("magick", [src, "-crop", `${cropW}x${cropH}+0+0`, "+repage", "-resize", "1200x630!", "-quality", "86", join(site, "public", "og.jpg")]);
+  }
   const path = join(site, "src", "shots.json");
   let previous: Record<string, unknown> = {};
   try {

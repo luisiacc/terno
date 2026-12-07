@@ -17,7 +17,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import type { DesignId } from "@terno/core";
 import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
-import { AGENTS_WINDOW, FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
+import { AGENTS_WINDOW, FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw");
@@ -112,8 +112,18 @@ async function fileSimilar(p: Page) {
 const SHOTS: Shot[] = [
   {
     name: "inbox",
+    // a bigger window than the others' (the owner's follow-up: "zoom out a bit … so it looks less filled"): the app reads
+    // smaller in a picture the page shows at the same size, and its 2× file is 3040 px across, about 2.8 device pixels to
+    // each of the page's at 1440 wide, so it stays sharp on Retina and when the browser zooms
+    viewport: HERO_WINDOW,
     setup: (p) => open(p, "Homepage concepts, round two"),
-    // the accounts in the sidebar and their conversations in one list, each row naming its account
+  },
+  {
+    // the accounts in the sidebar and their conversations in one list, each row naming its account: a section picture in
+    // the others' window, not the hero's bigger one (Codex review)
+    name: "unified",
+    detailsOnly: true,
+    setup: (p) => open(p, "Homepage concepts, round two"),
     details: { unified: async (p) => around([p.getByTestId("sidebar-add-account"), rows(p, 6)], { pad: 0, x: [0, (await listPane(p))[1]], top: 0 }) },
   },
   { name: "inbox-macos", design: "macos", setup: (p) => open(p, "Homepage concepts, round two") },
