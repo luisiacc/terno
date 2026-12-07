@@ -151,6 +151,8 @@ export function enqueueSyncOutbox(c: Ctx, acct: string, items: readonly SyncOutb
     checkOutboxWrite(w);
     const current = table.by("identity", acct, w.kind, w.key)[0];
     if (current) {
+      // an older clock than the one queued never replaces it (a stale write behind a newer unsent edit)
+      if (w.hlc < (current.hlc as string)) return { kind: w.kind, key: w.key, version: current.version as number };
       const next = table.update(current, { hlc: w.hlc, payload: w.payload, version: current.version + 1 });
       return { kind: w.kind, key: w.key, version: next.version as number };
     }

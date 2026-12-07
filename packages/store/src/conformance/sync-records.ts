@@ -77,6 +77,19 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.syncRecords.outbox.count(B)).toBe(1);
     });
 
+    it("an older clock never replaces a newer queued push, alone or in a local change; an equal one is the same write", async () => {
+      const store = await fresh();
+      const push = (at: number, n = 0) => ({ kind: "setting", key: "x", hlc: hlc(at, n), payload: JSON.stringify({ at, n }) });
+      expect(await store.syncRecords.outbox.enqueue(A, [push(5)], NOW)).toEqual([{ kind: "setting", key: "x", version: 1 }]);
+      // a stale write (pulled late, or behind a newer edit): the queued push and its version stay
+      expect(await store.syncRecords.outbox.enqueue(A, [push(4)], NOW)).toEqual([{ kind: "setting", key: "x", version: 1 }]);
+      expect(await store.syncRecords.writeLocal({ acct: A, outbox: [push(3)], now: NOW })).toEqual({ applied: [], queued: [{ kind: "setting", key: "x", version: 1 }] });
+      expect((await store.syncRecords.outbox.next(A, 10)).map((e) => [e.hlc, e.version, e.payload])).toEqual([[hlc(5), 1, JSON.stringify({ at: 5, n: 0 })]]);
+      expect(await store.syncRecords.outbox.enqueue(A, [push(5)], NOW)).toEqual([{ kind: "setting", key: "x", version: 2 }]);
+      expect(await store.syncRecords.outbox.enqueue(A, [push(5, 1)], NOW)).toEqual([{ kind: "setting", key: "x", version: 3 }]);
+      expect((await store.syncRecords.outbox.next(A, 10)).map((e) => e.hlc)).toEqual([hlc(5, 1)]);
+    });
+
     it("a refused clock restamps the queued push at its version, the mirror's own copy and the clock's state together", async () => {
       const store = await fresh();
       await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 100), rec("setting", "y", 100)], outbox: [{ kind: "setting", key: "x", hlc: hlc(100), payload: "{}" }, { kind: "setting", key: "y", hlc: hlc(100), payload: "{}" }], now: NOW });

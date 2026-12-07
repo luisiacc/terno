@@ -124,7 +124,10 @@ export interface SyncRecordsStore {
   pruneWaiting(acct: string, o: { now: number; maxAgeMs?: number; max?: number; limit: number }): Promise<{ dropped: number; more: boolean }>;
 
   outbox: {
-    /** Queues these (one row per record: a newer edit replaces the queued one and moves its version on); their versions */
+    /**
+     * Queues these (one row per record: a newer or equal clock replaces the queued one and moves its version on, an older
+     * one leaves it as it is); the versions queued
+     */
     enqueue(acct: string, items: readonly SyncOutboxWrite[], now: number): Promise<SyncOutboxRef[]>;
     /** the oldest queued first, at most `limit` */
     next(acct: string, limit: number): Promise<SyncOutboxEntry[]>;

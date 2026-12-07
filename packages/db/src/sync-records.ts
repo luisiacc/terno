@@ -91,16 +91,22 @@ export function applySyncPage(db: Db, acct: string, page: SyncPage, now: number)
   });
 }
 
-/** Queues pushes inside the caller's transaction: one row per record, a newer edit moving its version on. */
+/**
+ * Queues pushes inside the caller's transaction: one row per record, a newer edit moving its version on. An older clock
+ * than the one queued leaves the queued push as it is (its version is the answer): a stale write never replaces a newer
+ * unsent edit.
+ */
 export function enqueueSyncOutbox(db: Db, acct: string, items: readonly SyncOutboxWrite[], now: number): SyncOutboxRef[] {
   return items.map((w) => {
     checkOutboxWrite(w);
-    const { version } = db.get<{ version: number }>(
+    const written = db.get<{ version: number }>(
       `INSERT INTO sync_outbox (acct, kind, stable_key, hlc, version, payload, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)
        ON CONFLICT (acct, kind, stable_key) DO UPDATE SET hlc = excluded.hlc, payload = excluded.payload, version = version + 1
+       WHERE excluded.hlc >= sync_outbox.hlc
        RETURNING version`,
       acct, w.kind, w.key, w.hlc, w.payload, now,
-    )!;
+    );
+    const version = written?.version ?? db.get<{ version: number }>("SELECT version FROM sync_outbox WHERE acct = ? AND kind = ? AND stable_key = ?", acct, w.kind, w.key)!.version;
     return { kind: w.kind, key: w.key, version };
   });
 }
