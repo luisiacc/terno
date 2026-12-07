@@ -585,7 +585,9 @@ export const authored = (d: LocalDraft): boolean => d.localRev > 0 || d.id !== n
  */
 export function nothingWritten(d: LocalDraft): boolean {
   // plan 351 (Codex critique 1): a signature chosen (none too) or edited is the user's work; the account's default isn't
-  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || d.attachments?.length || d.attachmentOwner || d.recovery || d.sending || d.signature) return false;
+  // plan 351 (Gemini review): the pictures a send made the draft's files of aren't something written
+  const files = (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
+  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || files.length || (d.attachmentOwner && !d.attachments?.length) || d.recovery || d.sending || d.signature) return false;
   return (["to", "cc", "bcc"] as const).every((field) => {
     const auto = d.auto[field].map((email) => email.toLowerCase());
     return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));

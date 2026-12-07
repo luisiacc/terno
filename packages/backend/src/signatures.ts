@@ -260,7 +260,7 @@ export class SignatureBook {
         if (!(await this.list()).some((s) => s.id === id)) {
           const html = text.split(/\r\n?|\n/).map((line) => `<div>${line ? lineHtml(line) : "<br>"}</div>`).join("");
           // revision 6: one that can't be made (too long, the list full) keeps the old field, untouched
-          await list.save(this.store, { id, base: null, name: a.email, html, text }, now).catch(() => null);
+          await list.save(this.store, { id, base: null, name: a.email.slice(0, 80), html, text }, now).catch(() => null);
           this.cached = null;
         }
         if (!(await this.list()).some((s) => s.id === id)) continue;

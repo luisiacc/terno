@@ -1,6 +1,6 @@
 import { SIGNATURE_HTML_MAX, SIGNATURE_IMAGES_PER, SIGNATURE_TEXT_MAX, signatureImageCid, signatureImageHash, signatureImages, type Signature, type SignatureFields } from "@terno/core";
 import { t } from "@terno/i18n";
-import { parseHtml, schema } from "@terno/richtext";
+import { parseHtml, schema, signatureText, SIGNATURE_PICTURE_WIDTH } from "@terno/richtext";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { Input } from "@terno/ui/components/input";
@@ -41,7 +41,7 @@ import { RichField } from "./rich-field";
 
 const field = "h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent";
 /** a picture placed in a signature shows at most this wide (a logo, at twice its pixels for sharp screens) */
-const PICTURE_WIDTH = 240;
+const PICTURE_WIDTH = SIGNATURE_PICTURE_WIDTH;
 
 function Status({ id, problem, onTheirs }: { id: string; problem: string | null; onTheirs: () => void }) {
   const status = useSaveStatus((s) => s[id] ?? "idle");
@@ -97,7 +97,8 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
 
   const save = () => {
     const view = viewRef.current;
-    const body = view ? serialize(view.state.doc) : { html: initial?.html ?? "", text: initial?.text ?? "" };
+    // its text names pictures by their alt text, never "[image: image]" (Gemini review)
+    const body = view ? { html: serialize(view.state.doc).html, text: signatureText(view.state.doc) } : { html: initial?.html ?? "", text: initial?.text ?? "" };
     const over = body.html.length > SIGNATURE_HTML_MAX || body.text.length > SIGNATURE_TEXT_MAX;
     // too large: said, and still queued: the save that's refused keeps it as unsaved work, never dropped (Codex code review 5)
     setProblem(over ? t("signatures.error.tooLarge") : null);

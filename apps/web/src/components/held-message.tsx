@@ -1,4 +1,4 @@
-import { type AttachmentInfo, type MessageDetail } from "@terno/core";
+import { messageParts, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Spinner } from "@terno/ui/components/spinner";
 import { cn } from "@terno/ui/lib/utils";
@@ -40,6 +40,7 @@ export function HeldMessage({ held, icons }: { held: HeldSend; icons: boolean })
   useLayoutEffect(() => () => cardLeaving(held.draftId), [held.draftId]);
   const bodyId = heldBodyId(held.draftId);
   const files = useMemo<AttachmentInfo[]>(() => held.attachments.map((a, i) => ({ id: -(i + 1), assetId: a.assetId, contentId: a.contentId ?? null, filename: a.filename, mime: a.mime, size: a.size })), [held.attachments]);
+  const listed = useMemo(() => messageParts(held.bodyHtml, files).files, [held.bodyHtml, files]);
   // the name on mail sent from it (From:), as its copy will carry it
   const from = { name: account?.senderName ?? "", email: account?.email ?? "" };
   // said once as it changes (never each second), through the app's one voice (plan 188: a region that arrives with its
@@ -65,11 +66,12 @@ export function HeldMessage({ held, icons }: { held: HeldSend; icons: boolean })
       </div>
       <div className="pt-2 pb-4">
         {held.bodyHtml ? (
-          <HtmlBody html={held.bodyHtml} messageId={bodyId} accountId={held.accountId} attachments={files} remoteImages={remoteImages} appearance={mailAppearance} />
+          <HtmlBody html={held.bodyHtml} messageId={bodyId} accountId={held.accountId} attachments={files} remoteImages={remoteImages} appearance={mailAppearance} inlineImages />
         ) : (
           <TextBody text={held.bodyText} />
         )}
-        {files.length > 0 && <ReaderAttachments messageId={bodyId} accountId={held.accountId} attachments={files} />}
+        {/* plan 351 (Gemini review): the pictures in its text (a signature's logo) aren't files, as the reader lists them */}
+        {listed.length > 0 && <ReaderAttachments messageId={bodyId} accountId={held.accountId} attachments={listed} />}
       </div>
     </article>
   );

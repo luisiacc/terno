@@ -165,3 +165,14 @@ it("6: an editor opened again as new (another tab and back) saves on the version
   queueSave("s_aaaaaaaa", fields("second"), true);
   expect(calls[1]!.params.base).toBe(100);
 });
+
+it("plan 351 (Gemini review): an editor opened again on a newer version (another window saved) saves on it, no false conflict", async () => {
+  beginEdit("s_aaaaaaaa", 5);
+  queueSave("s_aaaaaaaa", fields("Mine"), true);
+  calls[0]!.resolve(saved("s_aaaaaaaa", "Mine", 6));
+  await vi.waitFor(() => expect(useSaveStatus.getState()["s_aaaaaaaa"]).toBe("saved"));
+  // closed; another window saved version 9; opened again on it
+  beginEdit("s_aaaaaaaa", 9);
+  queueSave("s_aaaaaaaa", fields("Mine again"), true);
+  expect(calls[1]!.params.base).toBe(9);
+});

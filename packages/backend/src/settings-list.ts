@@ -79,6 +79,8 @@ export function settingsList<T extends ListItem, F>(spec: ListSpec<T, F>) {
         // a strictly later version, so an editor's next base always tells its own save from another window's
         const updatedAt = Math.max(now, (stored?.updatedAt ?? 0) + 1);
         const next = spec.build(p.id, p, stored?.createdAt ?? now, updatedAt);
+        // what it couldn't read back is never stored (plan 351, Gemini review: it would vanish from the list, unsaid)
+        if (!spec.schema.safeParse(next).success) throw new RpcError("BAD_REQUEST", spec.tooLarge());
         const value = stored ? list.map((s, i) => (i === at ? next : s)) : [...list, next];
         withinBudget(value);
         return { value, result: { item: next, created: !stored, list: value } };

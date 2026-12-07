@@ -324,6 +324,7 @@ const en = {
   "signatures.error.imageType": "That picture can’t go in a signature. Use a PNG, JPEG, GIF or WebP.",
   "signatures.error.imagesFull": "There’s no room for more signature pictures. Remove some from your signatures first.",
   "signatures.error.gone": "That signature was deleted. Choose another one.",
+  "signatures.error.changedWhileSending": "The signature changed while this was being sent. Press Send again.",
   "signatures.error.importUnsupported": "Only Gmail lets Terno bring in a signature. Copy yours and paste it into a new signature instead.",
   "palette.insertSnippet": "Insert snippet…",
   "palette.saveAsSnippet": "Save as snippet…",

@@ -536,7 +536,7 @@ function Message({ m, threadId, expanded, onToggle, icons, person, headless, sol
         <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
             {m.bodyHtml ? (
-              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} label={t("reader.mailFrame", { name, date: fullDate(m.date) })} />
+              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: fullDate(m.date) })} />
             ) : m.bodyText !== null ? (
               <TextBody text={m.bodyText} marks={marks} />
             ) : (

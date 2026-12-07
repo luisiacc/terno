@@ -62,3 +62,20 @@ it("queue RPC cannot silently omit an existing draft's attachments", async () =>
   expect(await b.store.drafts.list()).toHaveLength(1);
   expect(await b.store.ops.recent(20)).toHaveLength(0);
 });
+
+it("plan 351 (Gemini review): a part keeps its Content-ID only when the HTML shows it; another goes as a file", async () => {
+  const { b, client, a } = await setup();
+  const make = async (contentId: string) => {
+    const ref = await client.call("attachments.create", { accountId: a, filename: "photo.png", mime: "image/png", size: 0, contentId });
+    await client.call("attachments.seal", { accountId: a, assetId: ref.assetId });
+    return ref;
+  };
+  const shown = await make("terno-sig-0123456789abcdef0123456789abcdef@terno");
+  const forwarded = await make("ii_photo@mail");
+  const html = `<div>Hi</div><img src="cid:${shown.contentId}">`;
+  const out = await hydrateSendAttachments(b.store, a, { ...payload, html, attachments: [shown, forwarded] }, async () => {});
+  expect(out.attachments!.map((x) => x.contentId)).toEqual([shown.contentId, null]);
+  // a message with no HTML shows nothing inline
+  const plain = await hydrateSendAttachments(b.store, a, { ...payload, attachments: [shown] }, async () => {});
+  expect(plain.attachments![0]!.contentId).toBeNull();
+});

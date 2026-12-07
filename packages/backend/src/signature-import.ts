@@ -13,7 +13,8 @@ import { sniffImage } from "./signatures";
  * pictures, keeps them and reads the HTML through the schema.
  */
 
-export const IMPORT_IMAGE_MAX = 1024 * 1024;
+/** a picture as fetched, before it is scaled down to a signature's (an unresized logo is often a few MB; Gemini review) */
+export const IMPORT_IMAGE_MAX = 4 * 1024 * 1024;
 const IMPORT_IMAGE_TIMEOUT_MS = 10_000;
 const REDIRECTS_MAX = 3;
 
@@ -38,14 +39,31 @@ export function pickSignature(list: readonly ProviderSignature[], email: string)
 /** An IP written as the host ("1.2.3.4", "[::1]"): the transport's DNS check never sees it, so it is checked here. */
 const literalIp = (host: string): string | null => (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : /^\[.*\]$/.test(host) ? host.slice(1, -1) : null);
 
-const decodeAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const NAMED: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\u00a0" };
+/** An attribute's character references read as a browser reads them (named, decimal, hex). */
+const decodeAttr = (v: string) =>
+  v.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (whole, ref: string) => {
+    if (ref[0] === "#") {
+      const n = ref[1] === "x" || ref[1] === "X" ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
+    }
+    return NAMED[ref.toLowerCase()] ?? whole;
+  });
 
-/** The URLs a signature's pictures are named by, once each, in order. */
+/**
+ * The URLs a signature's pictures are named by, once each, in order: each <img>'s own src attribute (never data-src,
+ * whatever the order of its attributes, a ">" inside a quoted value read as text: Gemini review), trimmed as a
+ * browser trims it.
+ */
 export function imageUrls(html: string): string[] {
   const out = new Set<string>();
-  for (const m of html.matchAll(/<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-    const raw = (m[1] ?? m[2] ?? m[3] ?? "").trim();
-    if (raw) out.add(decodeAttr(raw));
+  for (const tag of html.matchAll(/<img\b((?:"[^"]*"|'[^']*'|[^'">])*)>?/gi)) {
+    for (const a of tag[1]!.matchAll(/(?:^|\s)([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+      if (a[1]!.toLowerCase() !== "src") continue;
+      const raw = decodeAttr(a[2] ?? a[3] ?? a[4] ?? "").trim();
+      if (raw) out.add(raw);
+      break;
+    }
   }
   return [...out];
 }

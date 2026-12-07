@@ -316,6 +316,7 @@ const es = {
   "signatures.error.imageType": "Esa imagen no puede ir en una firma. Usa PNG, JPEG, GIF o WebP.",
   "signatures.error.imagesFull": "No caben más imágenes de firma. Quita algunas de tus firmas primero.",
   "signatures.error.gone": "Esa firma se eliminó. Elige otra.",
+  "signatures.error.changedWhileSending": "La firma cambió mientras se enviaba. Pulsa Enviar otra vez.",
   "signatures.error.importUnsupported": "Solo Gmail deja que Terno traiga una firma. Copia la tuya y pégala en una firma nueva.",
   "palette.insertSnippet": "Insertar plantilla…",
   "palette.saveAsSnippet": "Guardar como plantilla…",

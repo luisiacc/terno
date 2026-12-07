@@ -1,4 +1,4 @@
-import { attachmentMessageBudgetAsync } from "@terno/core";
+import { attachmentCid, attachmentCidUri, attachmentMessageBudgetAsync, cidImageSources } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { attachmentData } from "@terno/store";
 import { ProviderError, type SendPayload } from "@terno/mail/portable";
@@ -8,9 +8,15 @@ import { L } from "@terno/i18n";
 export async function hydrateSendAttachments(store: MailStore, accountId: number, payload: SendPayload, yieldTo: () => Promise<void>): Promise<SendPayload> {
   if (typeof payload.text !== "string" || (payload.html !== undefined && typeof payload.html !== "string") || !await attachmentMessageBudgetAsync(payload.text, payload.html, payload.attachments ?? [], yieldTo)) throw new ProviderError(L("attachments.tooLarge"), false);
   if (!payload.attachments?.length) return payload;
+  // plan 351 (Gemini review): a part is inline only when the HTML shows it; any other (a forward's photo the quote
+  // doesn't show, a signature picture no longer named) goes as a file every client lists, never hidden
+  const shown = new Set(payload.html ? cidImageSources(payload.html).map(attachmentCidUri).filter((c): c is string => c !== null) : []);
   try {
     const attachments = [];
-    for (const ref of payload.attachments) attachments.push({ ...ref, dataBase64: await attachmentData(store, accountId, ref, yieldTo) });
+    for (const ref of payload.attachments) {
+      const cid = attachmentCid(ref.contentId);
+      attachments.push({ ...ref, contentId: cid && shown.has(cid) ? ref.contentId : null, dataBase64: await attachmentData(store, accountId, ref, yieldTo) });
+    }
     return { ...payload, attachments };
   } catch {
     // This is before submission. Even an I/O refusal keeps the captured snapshot failed and recoverable;

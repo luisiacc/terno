@@ -121,7 +121,15 @@ export function autosavedList<T extends Item, F, R>(backend: ListBackend<T, F, R
    */
   function beginEdit(id: string, base: number | null): void {
     const s = sessions.get(id);
-    if (s && !s.closed) return;
+    if (s && !s.closed) {
+      // nothing of its own waiting: it starts from what the editor opened (another window's save since included;
+      // plan 351, Gemini review: the first keystroke was a false conflict)
+      if (base !== null && (s.base === null || base > s.base) && !s.pending && !s.sending && !s.inFlight && !s.timer && useSaveStatus.getState()[id] !== "conflict") {
+        s.base = base;
+        setStatus(id, "idle");
+      }
+      return;
+    }
     sessions.set(id, { base, pending: null, sending: null, inFlight: null, timer: null, force: false, closed: false, paused: false });
     setStatus(id, "idle");
   }

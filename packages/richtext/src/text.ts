@@ -11,6 +11,9 @@ import { schema } from "./schema";
 
 const INDENT = "    ";
 
+/** how a picture reads: "[image: name]" in a message's text, its alt text alone in a signature's (plan 351) */
+let pictures: "label" | "alt" = "label";
+
 /** The inline content of a textblock as text: links as "text (url)" (the URL alone when that is the text, or spells it). */
 function inlineText(block: PMNode): string {
   let out = "";
@@ -25,7 +28,7 @@ function inlineText(block: PMNode): string {
   spelledLinks(block).forEach((child) => {
     const mark = child.marks.find((m) => m.type === schema.marks.link);
     if (link && !(mark && link.mark.eq(mark))) flush();
-    const text = child.isText ? child.text! : child.type === schema.nodes.hard_break ? "\n" : child.type === schema.nodes.image ? `[image: ${(child.attrs.alt as string) || "image"}]` : "";
+    const text = child.isText ? child.text! : child.type === schema.nodes.hard_break ? "\n" : child.type === schema.nodes.image ? (pictures === "alt" ? (child.attrs.alt as string) : `[image: ${(child.attrs.alt as string) || "image"}]`) : "";
     if (mark) {
       link ??= { mark, href: mark.attrs.href as string, text: "" };
       link.text += text;
@@ -40,7 +43,12 @@ function blockLines(node: PMNode, prefix: string, out: string[]): void {
   switch (node.type.name) {
     case "paragraph": {
       const indent = INDENT.repeat(node.attrs.indent as number);
-      for (const line of inlineText(node).split("\n")) out.push(prefix + indent + line);
+      const text = inlineText(node);
+      // a signature's line of pictures alone (a logo) is no line in its text
+      let picture = false;
+      node.forEach((c) => { if (c.type === schema.nodes.image) picture = true; });
+      if (pictures === "alt" && picture && !text.trim()) return;
+      for (const line of text.split("\n")) out.push(prefix + indent + line);
       return;
     }
     case "blockquote": {
@@ -64,6 +72,19 @@ function blockLines(node: PMNode, prefix: string, out: string[]): void {
     }
     default:
       node.forEach((child) => blockLines(child, prefix, out));
+  }
+}
+
+/**
+ * Plan 351: a signature's plain text: its pictures by their alt text (a logo with none is nothing, never
+ * "[image: image]": it would go out in every message's text part, and never match the user's sent mail).
+ */
+export function signatureText(doc: PMNode): string {
+  pictures = "alt";
+  try {
+    return toPlainText(doc).replace(/^(\s*\n)+|(\n\s*)+$/g, "");
+  } finally {
+    pictures = "label";
   }
 }
 

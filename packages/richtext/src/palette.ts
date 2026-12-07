@@ -83,6 +83,27 @@ const byHex = <T extends string>(table: Record<T, string>) => {
 
 /** a CSS color back to its token: only exact palette values (Terno's own mail and copies) */
 export const textColorOf = byHex(TEXT_HEX);
+
+/**
+ * Plan 351 (Gemini review): a foreign color (an imported signature's) as the palette's nearest, so its look comes
+ * across in colors every theme reads; near-black and near-white are the text's own ink (none).
+ */
+export function nearestTextColor(value: string): TextColor | null {
+  const hex = toHex(value);
+  if (!hex) return null;
+  const rgb = (h: string) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = rgb(hex) as [number, number, number];
+  const lum = luminance(hex);
+  if (lum < 0.03 || lum > 0.85) return null;
+  let best: TextColor | null = null;
+  let distance = Infinity;
+  for (const [token, h] of Object.entries(TEXT_HEX) as [TextColor, string][]) {
+    const [r2, g2, b2] = rgb(h) as [number, number, number];
+    const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < distance) { distance = d; best = token; }
+  }
+  return best;
+}
 export const highlightOf = byHex(HIGHLIGHT_HEX);
 
 // ── contrast (WCAG relative luminance), for the palette's own tests and the toolbar's swatches
@@ -143,6 +164,12 @@ export function sizeOf(value: string): Size | null {
   if (em) {
     const n = Number(em[1]);
     return n < 0.95 ? "small" : n >= 1.75 ? "huge" : n > 1.1 ? "large" : null;
+  }
+  // plan 351 (Gemini review): pixels and points, as Gmail's and Outlook's signatures size text (14 px is the body's)
+  const abs = /^([\d.]+)(px|pt)$/.exec(v);
+  if (abs) {
+    const px = Number(abs[1]) * (abs[2] === "pt" ? 4 / 3 : 1);
+    return px < 13 ? "small" : px >= 24 ? "huge" : px >= 17 ? "large" : null;
   }
   return null;
 }

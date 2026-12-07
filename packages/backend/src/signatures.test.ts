@@ -225,6 +225,10 @@ describe("plan 351: importing from Gmail", () => {
     expect(imageUrls(`<img src="https://a.test/1.png?x=1&amp;y=2"><img alt='' src='https://a.test/1.png?x=1&y=2'><img src=https://b.test/2.gif>`)).toEqual(["https://a.test/1.png?x=1&y=2", "https://b.test/2.gif"]);
   });
 
+  it("reads an <img>'s own src as a browser does (Gemini review): never data-src, a > in a quoted alt, numeric references, spaces trimmed", () => {
+    expect(imageUrls(`<img data-src="https://lazy.test/x.png" alt="A > B" src=" https://a.test/logo.png?a=1&#38;b=2&#x26;c=3 ">`)).toEqual(["https://a.test/logo.png?a=1&b=2&c=3"]);
+  });
+
   it("fetches https pictures through the transport (redirects each through it), and counts the ones it couldn't bring", async () => {
     const t = transport({
       "https://a.test/logo.png": { status: 301, location: "/real.png", bytes: null, tooLarge: false },

@@ -7,7 +7,8 @@ import { contrast, HIGHLIGHT_HEX, HIGHLIGHT_INK, HIGHLIGHTS, inverted, TEXT_COLO
 import { cleanPastedHtml, parseHtml, parseImportedHtml } from "./parse";
 import { emailDocument, textToHtml, textToHtmlChunks } from "./quote";
 import { schema } from "./schema";
-import { fromPlainText, toPlainText } from "./text";
+import { fromPlainText, signatureText, toPlainText } from "./text";
+import { nearestTextColor, sizeOf } from "./palette";
 
 const { window } = new JSDOM("<!doctype html><html><body></body></html>");
 const impl = window.document.implementation;
@@ -336,13 +337,31 @@ describe("quote, signature and the document around them", () => {
     expect(out).not.toMatch(/tracker|data:|https:\/\/x\.test/);
   });
 
-  it("plan 351 (Astra review): an imported picture sized by height alone keeps its shape; a relative width is no width", () => {
+  it("plan 351 (Astra review): an imported picture sized by height alone keeps its shape; a relative width is no width (a small one at its own, a wide one at a signature's width)", () => {
     const byHeight = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" height="32">', new Map([["https://x.test/a.png", pic(400, 200)]]), impl));
     expect(byHeight).toContain('width="64"');
-    const relative = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" style="width:100%">', new Map([["https://x.test/a.png", pic()]]), impl));
+    const relative = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" style="width:100%">', new Map([["https://x.test/a.png", pic(120, 40)]]), impl));
     expect(relative).not.toContain("width=");
     const px = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" style="width: 120px">', new Map([["https://x.test/a.png", pic()]]), impl));
     expect(px).toContain('width="120"');
+  });
+
+  it("plan 351 (Gemini review): a signature's text names pictures by their alt text; a line of a logo alone is no line", () => {
+    const doc = parseImportedHtml('<div><img src="https://x.test/a.png"></div><div>Luis</div><div>Acme <img src="https://x.test/b.png" alt="in"></div>', new Map([["https://x.test/a.png", pic()], ["https://x.test/b.png", { ...pic(), cid: CID.replace("0123", "4567") }]]), impl);
+    expect(signatureText(doc)).toBe("Luis\nAcme in");
+    // a message's own text part still says what's there
+    expect(toPlainText(doc)).toContain("[image: image]");
+  });
+
+  it("plan 351 (Gemini review): an import's px/pt sizes and colors come across as the palette has them; a table cell's look stays; a wide picture with no size is a signature's width", () => {
+    expect([sizeOf("11px"), sizeOf("14px"), sizeOf("18px"), sizeOf("10pt"), sizeOf("24px")]).toEqual(["small", null, "large", null, "huge"]);
+    expect(nearestTextColor("#000000")).toBeNull();
+    expect(nearestTextColor("#cc0000")).not.toBeNull();
+    const out = toEmailHtml(parseImportedHtml('<table><tr><th>Luis</th><td style="color:#cc0000;font-size:11px">CEO</td></tr></table><div align="center">Acme</div><img src="https://x.test/wide.png">', new Map([["https://x.test/wide.png", pic(1200, 300)]]), impl));
+    expect(out).toContain("<b>Luis</b>");
+    expect(out).toMatch(/color:#[0-9a-f]{6}[^"]*">CEO|font-size:[^"]+">.*CEO/);
+    expect(out).toContain("text-align:center");
+    expect(out).toContain('width="240"');
   });
 
   it("plan 351 (Astra review): a linked picture (a logo, a social icon) keeps its link through import, save and send", () => {

@@ -18,6 +18,7 @@ import { registerUndo, snack, useSnack } from "./snack";
 import { answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
 import { sentRefs, withSentImages } from "./inline-images";
 import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp } from "./signatures";
+import { signatureImageCid } from "@terno/core";
 import { textToHtml } from "@terno/richtext/quote";
 import { ensureForwardFiles, fetchForwardFiles, setForwardOpenProbe } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
@@ -1192,7 +1193,9 @@ export async function bodyParts(d: Pick<LocalDraft, "bodyText" | "bodyHtml" | "c
  * the send, a schedule, a hold) owns it like any image in its text. False, said, when it can't.
  */
 async function stageSignatureImages(key: string, asked: boolean): Promise<boolean> {
-  const d = useDrafts.getState().drafts[key];
+  // the text as the editor has it now (Gemini review: what was typed in the last moments isn't in the store yet, and an
+  // unread body looked empty, so nothing was staged and the picture went unowned)
+  const d = materialize(key) ?? useDrafts.getState().drafts[key];
   // a message with nothing in it is asked about first: its answer may be not to send (Codex code review round 2 #4)
   if (!d || (!asked && emptyMessage(d))) return true;
   let refs: AttachmentRef[];
@@ -1203,10 +1206,11 @@ async function stageSignatureImages(key: string, asked: boolean): Promise<boolea
     return false;
   }
   if (!refs.length) return true;
-  // a From changed and not saved yet goes first: a store never takes an account change and new files in one save (#2)
+  // a From changed and not saved yet goes first: a store never takes an account change and new files in one save (#2);
+  // a save that didn't go stops here (Gemini review)
   if (useDrafts.getState().drafts[key]?.savedRev !== useDrafts.getState().drafts[key]?.localRev) await flushDraft(key);
   const live = useDrafts.getState().drafts[key];
-  if (!live || !addSendFiles(key, mergeAttachmentRefs(live.attachments ?? [], refs))) {
+  if (!live || live.savedRev !== live.localRev || live.status === "error" || live.recovery || !addSendFiles(key, mergeAttachmentRefs(live.attachments ?? [], refs))) {
     snack.error(t("attachments.unavailable"));
     return false;
   }
@@ -1343,9 +1347,17 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     const sig = signatureParts(resolved);
     // plan 351 (revision 4): a plain body under a rich signature goes as HTML too
     const html = body.html ?? (sig.html ? textToHtml(body.text) : null);
-    // plan 351 (Codex code review 2): the signature that goes now is the one whose pictures go (one changed while the
-    // draft saved, in Settings or another window, has its own made the send's files here)
-    const files = mergeAttachmentRefs(d.attachments ?? [], await signatureAttachments(d.accountId, resolved, d.attachments ?? []));
+    // plan 351 (Codex code review 2): the signature that goes now is the one whose pictures go. One changed while the
+    // draft saved (Settings, another window) has pictures the saved draft doesn't own: this Send stops, says so, and
+    // the next stages them (Gemini review: a file made here would be no draft's, gone before a later send went)
+    const missing = (resolved?.images ?? []).filter((h) => !(d.attachments ?? []).some((a) => a.contentId === signatureImageCid(h)));
+    if (missing.length) {
+      markSending(key, false);
+      resumeDraft(key);
+      snack.error(t("signatures.error.changedWhileSending"));
+      return false;
+    }
+    const files = d.attachments ?? [];
     // plan 76: an image taken out of the text (and not put back) isn't sent; plan 351: nor a signature's no longer in it
     const attachments = sentRefs(files, `${html ?? ""}${sig.html}`);
     const bodyHtml = html === null ? undefined : sendHtml(withSentImages(html, attachments), d, sig.html);

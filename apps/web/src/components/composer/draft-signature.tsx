@@ -1,6 +1,6 @@
 import { draftSignatureSchema, SIGNATURE_IMAGES_PER, signatureImageHash, signatureImages } from "@terno/core";
 import { t } from "@terno/i18n";
-import { parseHtml } from "@terno/richtext";
+import { parseHtml, signatureText } from "@terno/richtext";
 import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -87,7 +87,8 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
         onChange={() => {
           const view = viewRef.current;
           if (!view) return;
-          const { html, text } = serialize(view.state.doc);
+          const { html } = serialize(view.state.doc);
+          const text = signatureText(view.state.doc);
           // one the draft couldn't keep (too long, too many pictures) is said here and not written: the draft's saves
           // never stop over it (Codex code review 7, Astra review)
           const problem = !draftSignatureSchema.safeParse({ id: sig.id, html, text }).success
@@ -95,8 +96,12 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
             : null;
           setProblem(problem);
           if (problem) return;
-          // the first change makes it this message's own copy (Settings' edits no longer reach it)
-          editDraft(draftKey, { signature: { id: sig.id, html, text } });
+          // the first change makes it this message's own copy (Settings' edits no longer reach it); a picture taken out
+          // lets go of the file a send made of it (Gemini review: unseen, it would hold From)
+          const named = signatureImages(html);
+          const files = useDrafts.getState().drafts[draftKey]?.attachments ?? [];
+          const kept = files.filter((a) => { const h = signatureImageHash(a.contentId ?? ""); return h === null || named.includes(h); });
+          editDraft(draftKey, { signature: { id: sig.id, html, text }, ...(kept.length !== files.length ? { attachments: kept } : {}) });
         }}
         viewRef={viewRef}
         label={t("compose.signature")}
@@ -123,7 +128,7 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
         onBlur={(e) => {
           // into the format bar or one of its popovers: still this editor's
           const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-          if (to?.closest("[data-testid=format-bar], [data-slot=popover-content], [data-testid=compose-link]")) return;
+          if (to?.closest("[data-testid=format-bar], [data-slot=popover-content], [data-slot=dropdown-menu-content], [data-testid=compose-link]")) return;
           setFormatTarget(draftKey, null);
         }}
       />

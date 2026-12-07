@@ -151,9 +151,9 @@ function paint(root: HTMLElement, look: MailLook): void {
   root.dataset.mail = look.mail;
 }
 
-export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles }
+export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles; /** plan 351: the user's own mail (sent, held): its inline pictures show at once */ inlineImages?: boolean }
 
-export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given }: HtmlBodyProps) {
+export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given, inlineImages = false }: HtmlBodyProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const loaded = useRef<{ markup: string; doc: Document; tabs: WeakMap<Node, string | null> } | null>(null);
   const hydrateRef = useRef(hydrate);
@@ -202,7 +202,9 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // read from what the frame gets (parsed once per message, not per render)
   const remote = useMemo(() => hasRemoteContent(folded ? main : clean, WEB), [clean, main, folded]);
   const blocked = !allowRemote && remote;
-  const [cidAllowed, setCidAllowed] = useState(false);
+  // plan 351 (Gemini review): the user's own mail (sent, or held for Undo) shows its pictures at once: a signature's logo
+  // isn't something to be asked about; others' wait for the click, as before
+  const [cidAllowed, setCidAllowed] = useState(inlineImages);
   const [cidResult, setCidResult] = useState<{ key: string; html: string } | null>(null);
   const cidKey = `${accountId}\0${html}\0${attachments.map((a) => `${a.assetId}:${a.contentId}`).join("|")}`;
   // plan 220: also by the reading that lists its pictures, so one left out of the files is always offered here

@@ -14,7 +14,7 @@ import {
   type SignatureFields,
 } from "@terno/core";
 import { t } from "@terno/i18n";
-import { parseHtml, parseImportedHtml, toEmailHtml, toPlainText, type ImportedPicture } from "@terno/richtext";
+import { parseHtml, parseImportedHtml, signatureText, toEmailHtml, type ImportedPicture } from "@terno/richtext";
 import { client } from "~/rpc/connection";
 import { getApp } from "~/state/app";
 import { patchAccount } from "./accounts";
@@ -211,14 +211,26 @@ export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture
     // WebP is drawn again: Terno's reader shows PNG, GIF and JPEG inline (Codex code review 13)
     const fitsAsIs = TYPES.has(file.type) && file.type !== "image/webp" && file.size <= SIGNATURE_IMAGE_MAX && Math.max(bitmap.width, bitmap.height) <= LONG_SIDE * 2;
     if (fitsAsIs) return { bytes: new Uint8Array(await file.arrayBuffer()), width: bitmap.width, height: bitmap.height };
-    const png = file.type === "image/png" || file.type === "image/gif" || file.type === "image/webp";
     for (let side = LONG_SIDE; side >= 100; side = Math.floor(side * 0.75)) {
       const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      for (const [type, quality] of png ? ([["image/png", undefined]] as const) : ([["image/jpeg", 0.9], ["image/jpeg", 0.8]] as const)) {
+      const g = canvas.getContext("2d", { willReadFrequently: true })!;
+      g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      // PNG while it has transparency to keep; an opaque one (a photo, a screenshot) may go as JPEG, drawn on white so
+      // nothing turns black (Gemini review: never a blurred thumbnail where a JPEG fits)
+      const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let transparent = false;
+      for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) { transparent = true; break; }
+      const tries: [string, number | undefined][] = transparent ? [["image/png", undefined]] : [["image/png", undefined], ["image/jpeg", 0.9], ["image/jpeg", 0.8]];
+      for (const [type, quality] of tries) {
+        if (type === "image/jpeg") {
+          g.globalCompositeOperation = "destination-over";
+          g.fillStyle = "#ffffff";
+          g.fillRect(0, 0, canvas.width, canvas.height);
+          g.globalCompositeOperation = "source-over";
+        }
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
         if (blob && blob.size <= SIGNATURE_IMAGE_MAX) return { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
       }
@@ -238,11 +250,12 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
   const fetched = await client.call("signatures.fetchFrom", { accountId: account.id });
   if (!fetched) return "none";
   let skipped = fetched.skipped;
-  const sources = fetched.images.map((img) => ({ url: img.url, blob: new Blob([base64Bytes(img.dataBase64, 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: img.mime }) }));
+  const sources = fetched.images.map((img) => ({ url: img.url, blob: new Blob([base64Bytes(img.dataBase64, IMPORT_PICTURE_MAX) as Uint8Array<ArrayBuffer>], { type: img.mime }) }));
   // pictures carried in the HTML itself (data: URLs) need no network (Astra review)
   for (const url of dataPictureUrls(fetched.html)) {
     const blob = dataUrlBlob(url);
     if (blob) sources.push({ url, blob });
+    // one this can't read (an SVG, say) is said, never silently left out (Gemini review)
     else skipped++;
   }
   const pictures = new Map<string, ImportedPicture>();
@@ -259,29 +272,32 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
     }
   }
   const doc = parseImportedHtml(fetched.html, pictures);
-  const html = toEmailHtml(doc), text = toPlainText(doc);
+  const html = toEmailHtml(doc), text = signatureText(doc);
   // its account's defaults where empty (Codex code review 11), never others'; a name within the editor's limit (Astra review)
   const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name: name.slice(0, 80), html, text, forAccount: account.id });
   signatures.put(signature);
   return { signature, skipped };
 }
 
-/** The data: pictures an HTML names (PNG, JPEG, GIF or WebP, base64), once each. */
+/** a picture brought in, before it is scaled down to a signature's (the backend's IMPORT_IMAGE_MAX) */
+const IMPORT_PICTURE_MAX = 4 * 1024 * 1024;
+
+/** The data: pictures an HTML names, once each (every one: those this can't read are counted as left out). */
 export function dataPictureUrls(html: string): string[] {
   const out = new Set<string>();
   for (const img of new DOMParser().parseFromString(html, "text/html").querySelectorAll("img[src]")) {
-    const src = img.getAttribute("src")!;
-    if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) out.add(src);
+    const src = img.getAttribute("src")!.trim();
+    if (/^data:/i.test(src)) out.add(src);
   }
   return [...out];
 }
 
-/** A data: picture's bytes, at most 1 MB; null when it isn't one. */
+/** A data: picture's bytes (PNG, JPEG, GIF or WebP, base64, parameters allowed), at most 4 MB; null when it isn't one. */
 export function dataUrlBlob(url: string): Blob | null {
-  const m = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(url);
+  const m = /^data:(image\/(?:png|jpe?g|gif|webp))((?:;[^;,]*)*);base64,([A-Za-z0-9+/=\s]+)$/i.exec(url);
   if (!m) return null;
   try {
-    return new Blob([base64Bytes(m[2]!.replace(/\s+/g, ""), 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: m[1]!.toLowerCase().replace("jpg", "jpeg") });
+    return new Blob([base64Bytes(m[3]!.replace(/\s+/g, ""), IMPORT_PICTURE_MAX) as Uint8Array<ArrayBuffer>], { type: m[1]!.toLowerCase().replace("jpg", "jpeg") });
   } catch {
     return null;
   }

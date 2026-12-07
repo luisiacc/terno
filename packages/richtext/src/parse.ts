@@ -1,6 +1,7 @@
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from "prosemirror-model";
 import { isSafeHref } from "./links";
 import { imageCid, schema } from "./schema";
+import { nearestTextColor, TEXT_HEX } from "./palette";
 
 /**
  * HTML into the composer's document (plan 16 §3): a draft's stored HTML and
@@ -199,6 +200,9 @@ export function parseHtml(html: string, impl?: DOMImplementation): PMNode {
   return parsed.copy(restoreText(parsed.content));
 }
 
+/** Plan 351: how wide a signature's picture shows at most when nothing says otherwise (a logo, at twice its pixels for sharp screens). */
+export const SIGNATURE_PICTURE_WIDTH = 240;
+
 /** A picture made ours for an import: its content id and its own size in pixels. */
 export interface ImportedPicture {
   cid: string;
@@ -221,18 +225,46 @@ const pixels = (v: string | null | undefined): number | null => {
 export function parseImportedHtml(html: string, pictures: ReadonlyMap<string, ImportedPicture>, impl?: DOMImplementation): PMNode {
   const doc = inert(html, impl);
   for (const img of Array.from(doc.body.querySelectorAll("img"))) {
-    const picture = pictures.get(img.getAttribute("src") ?? "");
+    // the URL as the fetch read it (trimmed: Gemini review)
+    const picture = pictures.get((img.getAttribute("src") ?? "").trim());
     if (!picture) {
       img.remove();
       continue;
     }
     const height = pixels(img.getAttribute("height")) ?? pixels(img.style.height);
-    const width = pixels(img.getAttribute("width")) ?? pixels(img.style.width) ?? (height && picture.height ? Math.round((height * picture.width) / picture.height) : null);
+    // no size of its own: a wide one at the signature's width for a picture, never its full pixels (Outlook ignores
+    // max-width: a 1200 px logo would take the message's width; Gemini review)
+    const width = pixels(img.getAttribute("width")) ?? pixels(img.style.width) ?? (height && picture.height ? Math.round((height * picture.width) / picture.height) : picture.width > SIGNATURE_PICTURE_WIDTH ? SIGNATURE_PICTURE_WIDTH : null);
     for (const attr of Array.from(img.attributes)) if (attr.name !== "alt") img.removeAttribute(attr.name);
     img.setAttribute("src", `cid:${picture.cid}`);
     if (width && width > 0) img.setAttribute("width", String(width));
   }
+  // a table's cells carry the look of what's in them (bold headers, a cell's color and size), and an old align="…"
+  // is the alignment it means (Gemini review): kept before the cells become lines
+  for (const el of Array.from(doc.body.querySelectorAll("[align]"))) {
+    const align = (el.getAttribute("align") ?? "").toLowerCase();
+    const html = el as HTMLElement;
+    if ((align === "center" || align === "right") && html.style && !html.style.textAlign) html.style.textAlign = align;
+  }
+  for (const cell of Array.from(doc.body.querySelectorAll("td[style], th"))) {
+    const span = doc.createElement(cell.localName === "th" ? "b" : "span");
+    const style = cell.getAttribute("style");
+    if (style) span.setAttribute("style", style);
+    span.append(...Array.from(cell.childNodes));
+    cell.appendChild(span);
+  }
   cleanDom(doc.body, { own: false, pictures: true, typography: true });
+  // its colors as the palette's nearest (the schema reads only those; near-black and near-white are the text's ink)
+  for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>("[style], font[color]"))) {
+    const raw = el.localName === "font" ? el.getAttribute("color") : el.style.color;
+    if (!raw) continue;
+    const token = nearestTextColor(raw);
+    if (el.localName === "font") {
+      if (token) el.setAttribute("color", TEXT_HEX[token]);
+      else el.removeAttribute("color");
+    } else if (token) el.style.color = TEXT_HEX[token];
+    else el.style.removeProperty("color");
+  }
   const parsed = parser.parse(doc.body);
   return parsed.copy(restoreText(parsed.content));
 }
