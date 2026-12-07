@@ -1,5 +1,5 @@
 /**
- * `pnpm --filter @terno/site shots:demo` (plans 224, 288): the site's pictures of “What matters”, Follow-ups and People, taken from
+ * `pnpm --filter @terno/site shots:demo` (plans 224, 288): the site's pictures of Follow-ups and People, taken from
  * the AI demo's own window (`./run.sh demoai`, plan 167): its mailbox, prepared on real models, with the feed and the
  * follow-ups those models found. The owner's rule for AI pictures holds: nothing in them is canned or edited by hand.
  *
@@ -17,8 +17,7 @@
  * then encodes them as the other scripts do. The window's own zoom (the app's 120 %) is undone in the capture, so a
  * picture is exactly its CSS size at 2×.
  *
- * - `ai-what-matters`: the window at 1200×860, on What matters (sidebar and feed), the app at 125 % inside it (plan 324):
- *   the site shows it about 1,050 px wide, where the app's own size reads small.
+ * (`ai-what-matters` was taken here until plan 341: it's shots:ai's now, on the showcase mailbox, whose list is short.)
  * - `ai-followups`: the reading pane's head (subject and the unanswered question's card) of the first unanswered question whose head
  *   holds nothing else, at 1180×900: never a sender's line (a one-message conversation shows it between the two) or the
  *   messages under the card, where the demo account's own name and address are; no address at all in the picture.
@@ -50,11 +49,12 @@ import { chromium, expect, type CDPSession, type Page } from "@playwright/test";
 import { corpusRevisionProblem, DEMO_SINCE } from "@terno/backend";
 import { CONTACTS_ACCOUNT, DEMO_CATEGORIES, DEMO_SPANISH_ACCOUNT, demoCorpusDataset, demoSpanishWords, generateDataset, REAL_BRANDS, type MockDataset } from "@terno/mock-data";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node";
-import { checkLook, encode, pictureLook, site } from "./lib";
+import { checkedFollowupHead, checkLook, encode, openFollowup, pictureLook, site } from "./lib";
 
 const raw = join(site, ".shots-raw-ai", `run-${Date.now()}`);
 const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? 9333);
-const PICTURES = ["ai-what-matters", "ai-followups", "ai-people"] as const;
+// “What matters” is shots:ai's since plan 341: the showcase mailbox's short list, not the demo's busy one
+const PICTURES = ["ai-followups", "ai-people"] as const;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",") ?? [...PICTURES];
 const unknown = only.filter((n) => !(PICTURES as readonly string[]).includes(n));
 if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (these are ${PICTURES.join(", ")})`);
@@ -204,43 +204,14 @@ try {
   const photos = mailbox.name === "the written demo mailbox" && (await contactPhotos(page));
   if (mailbox.name === "the written demo mailbox" && !photos) throw new Error("the written demo's faces aren't available in this window (Photos from Contacts has no source): nothing taken");
 
-  // --- What matters: the window, sidebar and feed ---
-  if (wanted("ai-what-matters")) {
-  const MAGNIFY = 1.25;
-  await size(1200, 860, MAGNIFY);
-  await page.getByTestId("nav-today").click();
-  await page.getByTestId("wm-item").first().waitFor();
-  console.log(`  what matters: ${(await page.getByTestId("wm-feed").innerText()).split("\n").slice(0, 8).join(" · ")}`);
-  await both("ai-what-matters", async () => ({ x: 0, y: 0, width: 1200 / MAGNIFY, height: 860 / MAGNIFY }));
-  }
-
   // --- Follow-ups: the first one open, its card under the subject ---
   if (wanted("ai-followups")) {
   await size(1180, 900);
-  await page.getByTestId("nav-followups").click();
-  const rows = page.getByTestId("thread-row");
-  await rows.first().waitFor();
-  // the toolbar above the subject and the messages under the card stay out
-  const head = async (): Promise<Box> => {
-    const [subject, card] = (await page.evaluate(() => ["reader-subject", "followup-line"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect];
-    const x = Math.min(subject.x, card.x) - 28;
-    const y = subject.y - 12;
-    return { x, y, width: Math.max(subject.right, card.right) + 28 - x, height: card.bottom + 18 - y };
-  };
-  let found = false;
-  for (let i = 0, n = await rows.count(); i < n && !found; i++) {
-    // a second click on the open conversation would close it
-    if ((await rows.nth(i).getAttribute("data-opened")) === null) await rows.nth(i).click();
-    await page.waitForTimeout(600);
-    // a promise of yours shows What matters' card instead: only an unanswered question's card is pictured
-    if (!(await page.getByTestId("followup-line").first().isVisible())) continue;
-    // one on the Spanish account is passed over: its head names the account, and its words may carry no accent
-    const box = await head();
-    found = (await safeHead(page, box)) && !(await spanishIn(page, box)) && !(await page.getByTestId("reader").innerText()).includes(SPANISH_LABEL);
-  }
+  // one on the Spanish account is passed over: its head names the account, and its words may carry no accent
+  const found = await openFollowup(page, async (box) => !(await spanishIn(page, box)) && !(await page.getByTestId("reader").innerText()).includes(SPANISH_LABEL));
   if (!found) throw new Error("no follow-up whose head holds only its subject and card: nothing taken");
   console.log(`  follow-up: ${(await page.getByTestId("followup-line").first().innerText()).replace(/\s+/g, " ")}`);
-  await both("ai-followups", head);
+  await both("ai-followups", () => checkedFollowupHead(page));
   }
 
   // --- People: the window, the list and one person's page ---
@@ -395,26 +366,6 @@ async function peopleProblem(page: Page, key: string, W: number, H: number): Pro
  * The follow-up's head is only its subject, the line under it (account, messages) and the card: nothing between the
  * subject's line and the card (a sender's line would be), and no address anywhere in the box.
  */
-async function safeHead(page: Page, box: Box): Promise<boolean> {
-  return page.evaluate((box) => {
-    const subject = document.querySelector("[data-testid=reader-subject]")!.getBoundingClientRect();
-    const card = document.querySelector("[data-testid=followup-line]")!.getBoundingClientRect();
-    if (card.top - subject.bottom > 48) return false;
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      const r = range.getBoundingClientRect();
-      const inside = r.width > 0 && r.right > box.x && r.x < box.x + box.width && r.bottom > box.y && r.y < box.y + box.height;
-      // painted text only: a screen reader's line (sr-only, a clipped 1 px box) never shows in a picture
-      const own = n.parentElement?.getBoundingClientRect();
-      const painted = !!own && own.width > 1 && own.height > 1;
-      if (inside && painted && /@/.test(n.textContent ?? "")) return false;
-    }
-    return true;
-  }, box);
-}
-
 /**
  * Plan 289: what in `box` isn't English, or null: a Spanish letter, or a word only the demo's Spanish account says (whole
  * words, so "Ana" never matches "Analytics"), in painted text. Says why, never the words.

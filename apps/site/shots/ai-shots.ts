@@ -21,7 +21,7 @@
  */
 process.env.TZ = "America/Los_Angeles";
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,7 +29,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import { devAiKeys } from "@terno/core";
 import { filesHoldingKeys, guardOutput, readKeys, redact } from "../../../scripts/ui-rating/keys.mjs";
-import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
+import { around, type Box, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw-ai");
@@ -71,8 +71,13 @@ async function main() {
   const profile = mkdtempSync(join(tmpdir(), "terno-shots-ai-"));
   // the proof, before the profile goes, that nothing the app wrote holds a key (its database, its logs)
   cleanup.push(() => {
-    const leaked = filesHoldingKeys(profile, keys.secrets).length;
-    rmSync(profile, { recursive: true, force: true });
+    let leaked = 0;
+    try {
+      leaked = filesHoldingKeys(profile, keys.secrets).length;
+    } finally {
+      // the profile goes whatever the scan met (Codex review, plan 341)
+      rmSync(profile, { recursive: true, force: true });
+    }
     if (leaked) throw new Error(`${leaked} file(s) the app wrote in its throwaway profile held a key (deleted)`);
   });
   try {
@@ -90,15 +95,19 @@ async function main() {
     await page.clock.install({ time: now() });
     await openApp(page, webPort, server.url, "shots");
     await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
-    await shoot(page).catch(async (error: unknown) => {
-      // what the window showed when a state wasn't reached, for whoever reads the failure
-      if (debug) await page.screenshot({ path: join(debug, "FAILED.png") }).catch(() => {});
-      throw error;
-    });
-    const spent = usage(profile);
-    const total = Object.values(spent).reduce((a, t) => ({ requests: a.requests + t.requests, usd: a.usd + t.usd }), { requests: 0, usd: 0 });
-    console.log(`AI spend (the app's usage book): ${total.requests} requests, US$${total.usd.toFixed(4)}`);
-    for (const [task, t] of Object.entries(spent)) console.log(`  ${task}: ${t.requests} requests, US$${t.usd.toFixed(4)}`);
+    try {
+      await shoot(page).catch(async (error: unknown) => {
+        // what the window showed when a state wasn't reached, for whoever reads the failure
+        if (debug) await page.screenshot({ path: join(debug, "FAILED.png") }).catch(() => {});
+        throw error;
+      });
+    } finally {
+      // what the run spent, by the app's usage book, a failed run's too (plan 341): the profile goes with the run
+      const spent = usage(profile);
+      const total = Object.values(spent).reduce((a, t) => ({ requests: a.requests + t.requests, usd: a.usd + t.usd }), { requests: 0, usd: 0 });
+      console.log(`AI spend (the app's usage book): ${total.requests} requests, US$${total.usd.toFixed(4)}`);
+      for (const [task, t] of Object.entries(spent)) console.log(`  ${task}: ${t.requests} requests, US$${t.usd.toFixed(4)}`);
+    }
   } finally {
     await dispose(cleanup);
   }
@@ -158,6 +167,9 @@ async function shoot(page: Page) {
     // a model's words below the bar (see each state's check): an earlier run's picture of it stays, if there is one
     const keep = !good && existsSync(join(raw, `${name}-light.png`)) && existsSync(join(raw, `${name}-dark.png`));
     if (!good) console.log(`  ${name}: below the bar${keep ? ", keeping the earlier picture" : ", the only picture so far"}`);
+    // the two modes are taken aside and kept together, or not at all: a run that fails between them never leaves this
+    // run's light beside an earlier run's dark (Codex review, plan 341)
+    const taken: string[] = [];
     for (const mode of ["light", "dark"] as const) {
       await setMode(mode);
       await still();
@@ -166,8 +178,11 @@ async function shoot(page: Page) {
       // the picture's design and palette, as the app painted them (plan 341): never a picture in another look
       await checkLook(page, mode);
       const clip = frame ? await frame() : undefined;
-      await page.screenshot({ path: join(raw, `${name}-${mode}.png`), ...(clip && { clip }) });
+      const file = join(raw, `${name}-${mode}.png`);
+      await page.screenshot({ path: `${file}.pending`, type: "png", ...(clip && { clip }) });
+      taken.push(file);
     }
+    for (const file of taken) renameSync(`${file}.pending`, file);
     await setMode("light");
     console.log(`✓ ${name}`);
   };
@@ -222,11 +237,16 @@ async function shoot(page: Page) {
   // --- Reply ready: Isabella moves the walkthrough and asks for the address; the drafted reply under her message ---
   await open("Thursday’s walkthrough");
   await page.locator("[data-testid=reply-ready][data-phase=ready]").waitFor({ timeout: MODEL_MS });
-  await visible("reply-ready-use");
+  // plan 339: when only Sam can decide (move the date or not), the card offers answers to choose from instead of a draft;
+  // the picture shows whichever the app gives
+  const choosing = (await page.locator("[data-testid=reply-ready][data-choosing]").count()) > 0;
+  if (!choosing) await visible("reply-ready-use");
   await say("reply ready", page.getByTestId("reply-ready"));
-  // the bar: one gap, and it reads as a blank to fill (a few words), not a question to the user
+  // the bar: answers, two or three short ones; or a draft with one gap that reads as a blank to fill (a few words), not
+  // a question to the user
+  const answers = await page.getByTestId("reply-ready-answers").locator("button").allInnerTexts();
   const gaps = await page.getByTestId("reply-ready-gap").allInnerTexts();
-  const replyGood = gaps.length === 1 && gaps[0]!.length <= 26 && !gaps[0]!.includes("?");
+  const replyGood = choosing ? answers.length >= 2 && answers.length <= 4 && answers.every((a) => a.length <= 40) : gaps.length === 1 && gaps[0]!.length <= 26 && !gaps[0]!.includes("?");
   // the whole draft, sign-off included: there's room for it under her message
   if (await page.getByTestId("reply-ready-all").isVisible().catch(() => false)) await page.getByTestId("reply-ready-all").click();
   // the card's foot (Use as draft, Dismiss, Written with AI) in the picture: the window grows to it when the draft is long
@@ -334,23 +354,26 @@ async function shoot(page: Page) {
   await both("ai-rule", () => around([page.getByTestId("filters-dialog")], { pad: 20 }), ruleGood);
   await closeRules();
 
-  // --- the digest's row, at the foot of What matters (its feed's picture comes from the AI demo: shots/demo-shots.ts) ---
+  // --- What matters, then the digest's row at its foot ---
   await go("today");
-  await page.getByTestId("wm-heading").first().waitFor();
+  // plan 324's calm list has no headings: its lines are the view's
+  await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
   // the bar: the digest's row, once prepared, counts its newsletters. A model that put every issue under "other" leaves
-  // none: the digest is turned off and on in Settings, as a person would (which prepares today's again), once. Short of
-  // it, the digest keeps the previous run's picture, and what the digest's page says is printed.
+  // none: the digest is turned off and on in Settings, as a person would (which prepares today's again), up to four
+  // times (plan 341: What matters' picture needs it). Short of it, the digest keeps the previous run's picture, and what
+  // the digest's page says is printed.
+  const ATTEMPTS = 5;
   const digestRow = page.locator("[data-testid=wm-item][data-digest]").first();
   let digestGood = false;
-  for (let n = 0; n < 2 && !digestGood; n++) {
+  for (let n = 0; n < ATTEMPTS && !digestGood; n++) {
     await page.waitForFunction(() => !/Preparing/.test(document.querySelector("[data-testid=wm-item][data-digest]")?.textContent ?? "Preparing"), null, { timeout: JOB_MS });
-    digestGood = /\d+ newsletters? · today/.test(await digestRow.innerText());
+    digestGood = /\d+ newsletters? · today/.test((await digestRow.innerText()).replace(/\s+/g, " "));
     if (digestGood) break;
     await say("digest row", digestRow);
     await digestRow.click();
     await say("digest page", page.getByTestId("digest-page"));
     await go("today");
-    if (n) break;
+    if (n === ATTEMPTS - 1) break;
     await blur();
     await page.keyboard.press("Meta+,");
     await page.getByTestId("tab-whatMatters").click();
@@ -361,6 +384,36 @@ async function shoot(page: Page) {
     await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
     await go("today");
   }
+
+  // --- What matters (plan 341, the owner: a calm one): the showcase mailbox's own list, short, as the app built it on
+  // real models, with the digest's row at its foot. The width of the AI demo's earlier picture, 1200 with the app at 125 %
+  // (960 CSS pixels), so the site's frames and phone crop hold; a little taller (740), so the sidebar's last account
+  // isn't cut to a sliver. The bar: a short list (a handful of lines) with its digest's row counting newsletters; short of
+  // it, the earlier run's picture stays (as the other states'), never a busy one or a digest that came out empty ---
+  await page.setViewportSize({ width: 960, height: 740 });
+  await page.waitForTimeout(300);
+  // counted in the window it's taken in, with the digest's row in view (Codex review)
+  const lines = await page.locator("[data-testid=wm-item]:not([data-digest])").count();
+  const digestInView = await digestRow.isVisible();
+  const wmGood = digestGood && digestInView && lines >= 3 && lines <= 8;
+  await say("what matters", page.getByTestId("wm-feed"));
+  // below the bar with no earlier picture of it, nothing is taken: a busy one or an empty digest never ships
+  if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
+  else console.log(`  ai-what-matters: below the bar (${lines} lines, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
+  await page.setViewportSize(VIEWPORT);
+
+  // --- Follow-ups (plan 341): the showcase's unanswered request, its card under the subject, in the window the demo's
+  // picture had (1180×900); shots:demo takes it instead when this mailbox has none ---
+  await page.setViewportSize({ width: 1180, height: 900 });
+  if (await openFollowup(page)) {
+    await say("follow-up", page.getByTestId("followup-line").first());
+    await both("ai-followups", () => checkedFollowupHead(page));
+  } else {
+    console.log("  ai-followups: no unanswered question here whose head can be pictured: shots:demo takes it");
+    if (debug) await page.screenshot({ path: join(debug, "followups-none.png") });
+  }
+  await page.setViewportSize(VIEWPORT);
+  await go("today");
 
   // --- the digest page ---
   if (digestGood) {

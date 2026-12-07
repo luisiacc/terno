@@ -61,8 +61,24 @@ export async function serveWeb(cleanup: (() => unknown)[]): Promise<number> {
   const dist = `dist-shots-${webPort}`;
   cleanup.push(() => rmSync(join(web, dist), { recursive: true, force: true }));
   execFileSync("pnpm", ["vite", "build", "--outDir", dist], { cwd: web, stdio: "inherit" });
-  const preview: ChildProcess = spawn("pnpm", ["vite", "preview", "--outDir", dist, "--port", String(webPort), "--strictPort", "--host", "127.0.0.1"], { cwd: web, stdio: "ignore" });
-  cleanup.push(() => preview.kill());
+  // its own process group, so the cleanup stops pnpm and the vite server under it (killing pnpm alone left vite running).
+  // The group is signalled only while its leader, ours, still runs: its id can't belong to anyone else then (Codex
+  // review, plan 341); Ctrl-C stops it too, since a detached group isn't the terminal's
+  const preview: ChildProcess = spawn("pnpm", ["vite", "preview", "--outDir", dist, "--port", String(webPort), "--strictPort", "--host", "127.0.0.1"], { cwd: web, stdio: "ignore", detached: true });
+  const stop = () => {
+    if (preview.pid && preview.exitCode === null && preview.signalCode === null) process.kill(-preview.pid);
+  };
+  const interrupted = () => {
+    stop();
+    process.exit(130);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  cleanup.push(() => {
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    stop();
+  });
   for (let i = 0; i < 100; i++) {
     const up = await fetch(`http://127.0.0.1:${webPort}`).then((r) => r.ok, () => false);
     if (up) break;
@@ -155,6 +171,71 @@ export async function checkLook(page: Page, mode: "light" | "dark", o: { design?
   const want = pictureLook(mode, o);
   const painted = await page.evaluate(() => ({ design: document.documentElement.dataset.design, palette: document.documentElement.dataset.theme }));
   if (painted.design !== want.design || painted.palette !== want.palette) throw new Error(`the app painted ${JSON.stringify(painted)}, not ${JSON.stringify(want)}`);
+}
+
+/**
+ * Follow-ups' picture (plans 224, 341), shared by shots:ai (the showcase mailbox) and shots:demo: the reading pane's head,
+ * the subject and an unanswered question's card, with the toolbar above and the messages under it left out.
+ */
+export async function followupHead(page: Page): Promise<Box> {
+  const [subject, card] = (await page.evaluate(() => ["reader-subject", "followup-line"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect];
+  const x = Math.min(subject.x, card.x) - 28;
+  const y = subject.y - 12;
+  return { x, y, width: Math.max(subject.right, card.right) + 28 - x, height: card.bottom + 18 - y };
+}
+
+/**
+ * The head holds only its subject and an unanswered question's card ("awaiting": never someone's promise to you, which
+ * shares the card), nothing between (where a one-message conversation names its sender), and no painted address.
+ */
+export async function safeFollowupHead(page: Page, box: Box): Promise<boolean> {
+  return page.evaluate((box) => {
+    const subject = document.querySelector("[data-testid=reader-subject]")!.getBoundingClientRect();
+    const line = document.querySelector<HTMLElement>("[data-testid=followup-line]");
+    if (!line || line.dataset.kind !== "awaiting") return false;
+    const card = line.getBoundingClientRect();
+    if (card.top - subject.bottom > 48) return false;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      const inside = r.width > 0 && r.right > box.x && r.x < box.x + box.width && r.bottom > box.y && r.y < box.y + box.height;
+      // painted text only: a screen reader's line (sr-only, a clipped 1 px box) never shows in a picture
+      const own = n.parentElement?.getBoundingClientRect();
+      const painted = !!own && own.width > 1 && own.height > 1;
+      if (inside && painted && /@/.test(n.textContent ?? "")) return false;
+    }
+    return true;
+  }, box);
+}
+
+/**
+ * Opens Follow-ups (under More when the sidebar keeps it folded, plan 282) and the first conversation whose head can be
+ * pictured: an unanswered question's card (a promise of yours shows What matters' card instead), a safe head, and
+ * whatever `fits` adds (the demo passes over its Spanish account). False when there's none.
+ */
+export async function openFollowup(page: Page, fits: (box: Box) => Promise<boolean> = async () => true): Promise<boolean> {
+  if (!(await page.getByTestId("nav-followups").isVisible())) await page.getByTestId("nav-more").click();
+  await page.getByTestId("nav-followups").click();
+  const rows = page.getByTestId("thread-row");
+  await rows.first().waitFor({ timeout: 10_000 }).catch(() => {});
+  for (let i = 0, n = await rows.count(); i < n; i++) {
+    // a second click on the open conversation would close it
+    if ((await rows.nth(i).getAttribute("data-opened")) === null) await rows.nth(i).click();
+    await page.waitForTimeout(600);
+    if (!(await page.getByTestId("followup-line").first().isVisible())) continue;
+    const box = await followupHead(page);
+    if ((await safeFollowupHead(page, box)) && (await fits(box))) return true;
+  }
+  return false;
+}
+
+/** The frame of the follow-up `openFollowup` chose, checked again as it is now, right before each capture (Codex review). */
+export async function checkedFollowupHead(page: Page): Promise<Box> {
+  const box = await followupHead(page);
+  if (!(await safeFollowupHead(page, box))) throw new Error("the follow-up's head no longer holds only its subject and an unanswered question's card: nothing taken");
+  return box;
 }
 
 /** Pictures the site no longer shows: never encoded again from an old capture. `ai-today`: the list before plan 210. */
