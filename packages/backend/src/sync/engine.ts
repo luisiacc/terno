@@ -400,6 +400,30 @@ export class RecordsEngine {
     };
   }
 
+  /**
+   * Plan 321 §5: a maker of records a store unit decides on while it runs (the done records of a filter's mailbox actions
+   * at ingest, which can't be known before it): synchronous, for inside the unit; write-once values, never merged onto the
+   * mirror's. Null once stopped. Loaded first, so a call never waits.
+   */
+  async recordMaker(kind: string): Promise<((items: readonly { key: string; value: unknown; holds: string }[]) => SyncChange | null) | null> {
+    const adapter = this.host.registry.get(kind);
+    if (!adapter) throw new Error(`${kind} isn't a registered record kind`);
+    await this.load();
+    if (this.halted) return null;
+    return (items) => {
+      if (this.halted || !items.length) return null;
+      const hlc = this.clock.now();
+      const rows = items.map((i) => ({ key: i.key, holds: i.holds, value: JSON.stringify(i.value) }));
+      return {
+        acct: this.host.acct,
+        mirror: rows.map((r) => ({ kind, key: r.key, hlc, deleted: false, value: r.value, holds: r.holds })),
+        outbox: rows.map((r) => ({ kind, key: r.key, hlc, payload: payloadOf(adapter, { value: r.value, deleted: false, holds: r.holds, anchors: null }) })),
+        state: [this.clock.write()],
+        now: this.host.now(),
+      };
+    };
+  }
+
   /** the mirror's record of a value (plan 348: what a local edit keeps of addresses this Mac doesn't hold) */
   current(kind: string, key: string): Promise<SyncRecord | null> {
     return this.host.store.get(this.host.acct, kind, key);

@@ -73,6 +73,8 @@ import { DevicesService } from "./sync/devices";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
 import { ThreadChoicesSync } from "./sync/kinds/threads";
+import { CategoriesSync } from "./sync/kinds/categories";
+import { FilingsSync } from "./sync/kinds/filings";
 import { SyncThreads } from "./sync/threads";
 import { SettingsCommands } from "./settings-commands";
 import { sinkChanges } from "./sync/changes";
@@ -389,6 +391,10 @@ export class BackendCore {
   readonly threadSync: SyncThreads;
   /** plan 348: pins, reminders and Needs you on every device */
   readonly threadChoices: ThreadChoicesSync;
+  /** plan 321: categories, their order, filters, kept senders and forward approvals on every device (`recorded`: their commands) */
+  readonly categorySync: CategoriesSync;
+  /** plan 321: a thread's categories, the machine's decisions, rejections and filters' done records on every device */
+  readonly filings: FilingsSync;
   /** the general settings' writes, one at a time, each with what it sets off (Settings' own, another device's) */
   readonly settingsCommands = new SettingsCommands(this);
   readonly aiService: AiService;
@@ -671,6 +677,38 @@ export class BackendCore {
       now: () => this.now(),
     });
     for (const k of this.threadChoices.adapters()) this.syncKinds.register(k);
+    this.categorySync = new CategoriesSync({
+      store: this.store,
+      sink: () => this.devices,
+      uuid: () => globalThis.crypto.randomUUID(),
+      now: () => this.now(),
+      categoriesChanged: async () => {
+        this.server.emit("categories", await this.store.categories.list());
+        this.notifyChanged([]);
+      },
+      categoryDropped: (id) => this.categorizer.dropCategory(id),
+      rulesChanged: async () => {
+        await this.forwards.rules();
+        this.putAwayChanged({ rules: true });
+      },
+      categoryArrived: () => this.filings.categoryArrived(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    this.filings = new FilingsSync({
+      store: this.store,
+      engine: () => this.devices.records(),
+      threads: this.threadSync,
+      now: () => this.now(),
+      yieldTurn: () => this.platform.yield(),
+      applied: (threadId, deltas) => {
+        this.categorizer.apply([...deltas]);
+        this.notifyChanged([threadId]);
+      },
+      // §5: a person's filing on another device plans a category's forward here as a local one would (only the home plans)
+      filed: (threadId, o) => this.planForwards({ threadIds: [threadId], filed: o.one && !o.agent ? [threadId] : [] }),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    for (const k of [...this.categorySync.adapters(), ...this.filings.adapters()]) this.syncKinds.register(k);
     this.tabs = new TabsBackfill(this);
     this.scheduled = new ScheduledSends({
       store: this.store,
@@ -705,6 +743,8 @@ export class BackendCore {
       heldAccounts: () => this.forwardHomes.heldAccounts(),
       keepAccounts: () => this.forwardHomes.keepAccounts(),
       beforeFirstLook: () => this.forwardHomes.ready(),
+      // plan 321 §5: a synced rule no device holding the account approved as it is now isn't planned for its mail
+      unapproved: () => this.categorySync.unapproved(),
     });
     this.forwardHomes = new ForwardHomes({
       store: this.store,
@@ -724,6 +764,9 @@ export class BackendCore {
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    // plan 321 §5: an account's forwards are gated by its home exactly when a synced forward rule exists for it (none while
+    // this Mac doesn't sync: plan 116 as today)
+    this.forwardHomes.useSyncedForwards(async (accountId) => (await this.categorySync.syncedForwardAccounts()).has(accountId));
     const web = options.host?.kind === "web";
     this.autocomplete = new Autocomplete({
       source: this.store.autocomplete,
@@ -1089,6 +1132,8 @@ export class BackendCore {
     if (this.stopped) return;
     // plan 17: old mail's facts, and threads requeued before a quit, in slices
     this.facts.wake();
+    // plan 321 §1: categories and filters made before v90 get their name on every device, in slices
+    void this.fillSyncIds().catch((error: unknown) => this.log("warn", "categories' sync ids couldn't be filled", error instanceof Error ? error.message : error));
     // the digest's timer, and anything a quit left pending
     void this.today.start().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
     // plan 87: reminders come due whether or not mail syncs (what came due while it was closed shows at once)
@@ -2109,7 +2154,10 @@ export class BackendCore {
       // plan 280 (revision 1): live mail you got, for promises owed to you, by Follow-ups' own gate (the account's switch is
       // the worker's to read, as for what you send)
       const owedMail = live && reads && this.followups.isActive ? { since: this.followups.since } : undefined;
-      const ingest = async (batch: IncomingMessage[]) => (batch.length ? this.store.sync.ingest(batch, { applyFilters, now: this.now(), classifier, observation, check: checkCurrent, forwardEligible, newMail, liveSent, datedMail, owedMail }) : null);
+      // plan 321 §5: on a syncing device a filter's mailbox actions run on live mail only, once across devices (done records)
+      const synced = applyFilters ? await this.filings.filterSync() : null;
+      const filterSync = synced ? { ...synced, live } : undefined;
+      const ingest = async (batch: IncomingMessage[]) => (batch.length ? this.store.sync.ingest(batch, { applyFilters, now: this.now(), classifier, observation, check: checkCurrent, forwardEligible, newMail, liveSent, datedMail, owedMail, filterSync }) : null);
       // plan 69: a sync pass's slice never overlaps a storage removal unit, and leaves out what one removed
       const write = () => (pass ? this.evictions.ingest(pass.accountId, pass.pass, chunk, ingest) : ingest(chunk));
       const r = await (life ? this.accountWrite(life, write) : write());
@@ -2153,6 +2201,11 @@ export class BackendCore {
     return model ? { model, mode: await readAutoCategorize(this.store) } : null;
   }
 
+  /** Plan 321 §1: the background fill of categories' and filters' `sync_id`, a slice a turn (plan 112), resumable (only unnamed rows) */
+  private async fillSyncIds(): Promise<void> {
+    while (!this.stopped && this.store.isOpen && (await this.store.categories.fillSyncIds(50)).more) await this.platform.yield();
+  }
+
   /** Plan 134: the AI filed it; announced like the engine's. */
   announceFiled(categoryId: number, threadId: number): void {
     this.announceAuto(new Map([[categoryId, [threadId]]]));
@@ -2160,6 +2213,8 @@ export class BackendCore {
 
   /** One "Terno added N conversations to X" per category at most every 30 s. */
   private announceAuto(auto: Map<number, number[]>): void {
+    // plan 321 §2: the machine's filings are decisions on every device (after their unit; nothing while this Mac doesn't sync)
+    if (auto.size) void this.filings.decided([...auto.values()].flat()).catch((error: unknown) => this.log("warn", "records sync: decisions couldn't be recorded", error instanceof Error ? error.name : error));
     for (const [categoryId, threadIds] of auto) {
       let n = this.autoNotices.get(categoryId);
       if (!n) this.autoNotices.set(categoryId, (n = { threadIds: new Set(), timer: null, lastAt: 0 }));
@@ -2201,11 +2256,12 @@ export class BackendCore {
         await this.runBudgeted(pending, async (chunk) => {
             const now = this.now();
             if (phase === "moving") {
-              const r = await this.store.categories.applyMoveSlice(batchId, chunk, now);
+              // plan 321 §2: the person's move recorded with each slice
+              const r = await this.filings.slice(batchId, chunk, (sync) => this.store.categories.applyMoveSlice(batchId, chunk, now, sync));
               this.categorizer.apply(r.deltas);
               this.notifyChanged(r.touched);
             } else if (phase === "unmoving") {
-              const r = await this.store.categories.undoMoveSlice(batchId, chunk, now);
+              const r = await this.filings.slice(batchId, chunk, (sync) => this.store.categories.undoMoveSlice(batchId, chunk, now, sync));
               this.categorizer.apply(r.deltas);
               for (const t of r.removed) tally?.removed.add(t);
               for (const t of r.restored) tally?.restored.add(t);
@@ -2699,9 +2755,10 @@ export class BackendCore {
     try {
       check();
       const classifier = await this.classifier();
+      const filterSync = (await this.filings.filterSync()) ?? undefined;
       const result = await this.evictions.write(() => this.accountWrite(life, () => this.store.sync.setBody(messageId, body.parsed.text, body.parsed.html, {
         now: this.now(), classifier, bodyParts: body.parsed.bodyParts, preparedBodyTokens: body.parsed.preparedBodyTokens, attachments: body.parsed.captureUnavailable ? undefined : body.parsed.attachments, captureUnavailable: body.parsed.captureUnavailable,
-        expected: { accountId: message.accountId, threadId, providerMsgId }, check,
+        expected: { accountId: message.accountId, threadId, providerMsgId }, check, filterSync,
       })));
       this.categorizer.apply(result.deltas);
       this.announceAuto(result.auto);
@@ -2883,7 +2940,8 @@ export class BackendCore {
           checkBody();
           const classifier = await this.classifier();
           checkBody();
-          const r = await this.accountWrite(life, () => this.store.sync.setBody(messageId, text, html, { now: this.now(), classifier, attachments, bodyParts: capture?.bodyParts, preparedBodyTokens: capture?.preparedBodyTokens, captureUnavailable: capture?.captureUnavailable, repair: capture?.repair, check: checkBody }));
+          const filterSync = (await this.filings.filterSync()) ?? undefined;
+          const r = await this.accountWrite(life, () => this.store.sync.setBody(messageId, text, html, { now: this.now(), classifier, attachments, bodyParts: capture?.bodyParts, preparedBodyTokens: capture?.preparedBodyTokens, captureUnavailable: capture?.captureUnavailable, repair: capture?.repair, check: checkBody, filterSync }));
           this.categorizer.apply(r.deltas);
           this.announceAuto(r.auto);
           // plan 282: something was put away: the windows ask for the Inbox's line again
@@ -3228,7 +3286,8 @@ export class BackendCore {
           checkBody();
           const classifier = await this.classifier();
           checkBody();
-          const r = await this.accountWrite(life, () => this.store.sync.setBody(messageId, text, html, { now: this.now(), classifier, attachments, bodyParts: capture?.bodyParts, preparedBodyTokens: capture?.preparedBodyTokens, captureUnavailable: capture?.captureUnavailable, repair: capture?.repair, check: checkBody }));
+          const filterSync = (await this.filings.filterSync()) ?? undefined;
+          const r = await this.accountWrite(life, () => this.store.sync.setBody(messageId, text, html, { now: this.now(), classifier, attachments, bodyParts: capture?.bodyParts, preparedBodyTokens: capture?.preparedBodyTokens, captureUnavailable: capture?.captureUnavailable, repair: capture?.repair, check: checkBody, filterSync }));
           this.categorizer.apply(r.deltas);
           this.announceAuto(r.auto);
           // plan 282: something was put away: the windows ask for the Inbox's line again

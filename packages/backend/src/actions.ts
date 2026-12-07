@@ -691,7 +691,7 @@ export class ActionsService {
         else {
           const color = nextColor(list.map((c) => c.color));
           // as a category made by hand is: its mail leaves the Inbox, and the preview said so
-          const made = await store.categories.create(action.name, color, { showInInbox: false });
+          const made = await this.b.categorySync.recorded.categories.create(action.name, color, { showInInbox: false });
           categoryId = made.id;
           steps.push({ kind: "category", made });
           await ops.categoriesChanged();
@@ -817,7 +817,7 @@ export class ActionsService {
     if (!c || c.name !== made.name || c.color !== made.color || c.showInInbox !== made.showInInbox || c.autoApply !== made.autoApply || c.forward) return;
     if (await store.categories.hasThreads(made.id)) return;
     if ((await store.filters.list()).some((f) => f.rule.actions.some((a) => a.type === "addCategory" && a.categoryId === made.id))) return;
-    await store.categories.delete(made.id);
+    await this.b.categorySync.recorded.categories.delete(made.id);
     await this.ops!.categoriesChanged();
   }
 }

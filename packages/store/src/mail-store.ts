@@ -913,15 +913,16 @@ export interface MailStore {
     trainMoveSlice(batchId: number, threadIds: readonly number[], now: number): Promise<ModelDelta[]>;
     /** starts an undo (false: nothing left to undo); undoMoveSlice then restores memberships and decisions */
     undoMoveBegin(batchId: number, now: number): Promise<boolean>;
-    undoMoveSlice(batchId: number, threadIds: readonly number[], now: number): Promise<{ removed: number[]; restored: number[]; deltas: ModelDelta[] }>;
-    /** the undo's last step: what the move took them out of, back (`sync`: their categories as they are after, plan 321) */
-    restoreMoveSlice(batchId: number, threadIds: readonly number[], sync?: SyncChange | null): Promise<ModelDelta[]>;
+    undoMoveSlice(batchId: number, threadIds: readonly number[], now: number, sync?: SyncChange | null): Promise<{ removed: number[]; restored: number[]; deltas: ModelDelta[] }>;
+    restoreMoveSlice(batchId: number, threadIds: readonly number[]): Promise<ModelDelta[]>;
     /** plan 321 §1: categories and filters without a `sync_id` get one, at most `limit` of them a call (the background fill) */
     fillSyncIds(limit: number): Promise<import("./category-sync").SyncIdFill>;
     /** plan 321 §4: a category or filter takes the account's name for it at a first join (false: it's gone, or the name is taken) */
     setSyncId(kind: import("./category-sync").SyncedRuleKind, id: number, syncId: string): Promise<boolean>;
     /** these threads' categories, and who filed each */
     memberships(threadIds: readonly number[]): Promise<import("./category-sync").ThreadMembership[]>;
+    /** plan 321: threads a person filed (user, agent, suggestion, bulk), by id after `after`, at most `limit` (the first upload) */
+    personFiled(after: number, limit: number): Promise<number[]>;
     /** plan 321: what a batch's next slice (a move's, its undo's, an add's undo) will leave these threads in; [] for a batch with nothing to do */
     slicePreview(batchId: number, threadIds: readonly number[]): Promise<import("./category-sync").BatchSlice[]>;
     /** plan 321 §3: a thread's categories as another device's record says, training as a local act would, in one unit */

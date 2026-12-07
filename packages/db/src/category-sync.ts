@@ -109,3 +109,10 @@ export function batchSlicePreview(db: Db, batchId: number, threadIds: readonly n
     return { threadId: t, set, removed: leaves && !set.includes(b.to) ? [b.to] : [], addedBy: "auto", undo: true };
   });
 }
+
+/** threads a person filed, by id after `after` (the thread-ordered primary key: a walk, once, for the first upload) */
+export function personFiledThreads(db: Db, after: number, limit: number): number[] {
+  return db
+    .all<{ thread_id: number }>("SELECT DISTINCT thread_id FROM thread_categories WHERE thread_id > ? AND added_by IN ('user', 'agent', 'suggestion', 'bulk') ORDER BY thread_id LIMIT ?", after, limit)
+    .map((r) => r.thread_id);
+}

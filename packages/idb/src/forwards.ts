@@ -141,7 +141,7 @@ export function markEligible(c: Ctx, messageIds: readonly number[], now: number,
   }
 }
 
-export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[] }): ForwardRow[] {
+export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[] }): ForwardRow[] {
   const rules = liveRules(c);
   if (!rules.length) return [];
   const floor = p.now - FORWARD_ELIGIBLE_MS;
@@ -151,6 +151,7 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   for (const t of p.threadIds ?? []) for (const k of messages.keysBy("fk_thread_id", t)) candidates.add(Number(k));
   const filed = new Set(p.filed ?? []);
   const skip = new Set(p.skipAccounts ?? []);
+  const unapproved = new Set((p.skipRules ?? []).map((r) => `${r.kind}:${r.id}:${r.accountId}`));
   const forwards = T(c, "forwards");
   const made: ForwardRow[] = [];
   for (const messageId of [...candidates].sort((a, b) => a - b)) {
@@ -158,7 +159,7 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
     const m = messages.get(messageId);
     if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id)) continue;
     for (const rule of rules) {
-      if (e.arrived_at < rule.state.since) continue;
+      if (e.arrived_at < rule.state.since || unapproved.has(`${rule.ref.kind}:${rule.ref.id}:${m.account_id}`)) continue;
       if (rule.ref.kind === "category") {
         const membership = T(c, "thread_categories").get(m.thread_id, rule.ref.id);
         if (!membership || !membershipForwards({ addedBy: membership.added_by as AddedBy, addedAt: membership.added_at ?? 0 }, e.arrived_at, { filed: filed.has(m.thread_id), agentFiles: p.agentFiles })) continue;

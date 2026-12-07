@@ -11,6 +11,8 @@ import { readSettings, readSmartCategorize, stampSmartCategorize } from "./setti
 export interface AiAssistHost {
   readonly store: MailStore;
   readonly categorizer: Categorizer;
+  /** plan 321 §3: a thread with a synced filing record is another device's decided (absent: none, as on a Mac on its own) */
+  readonly filings?: { decidedElsewhere(threadId: number): Promise<boolean> };
   /** plan 211: the accounts' "Use AI" switches */
   readonly gate: AccountGate;
   now(): number;
@@ -360,6 +362,8 @@ export class AiAssist {
     if (!this.current(generation) || !settings.aiCategorize || settings.autoCategorize === "off") return "stop";
     if (!model) return "later";
     if (!store.isOpen || !(await store.categorize.aiCandidate(threadId))) return "done";
+    // plan 321 §3: the device that saw it first decided (its record arrived): AI categorizing runs once per account
+    if (await this.host.filings?.decidedElsewhere(threadId)) return "done";
     // plan 211: its mark goes unread (turned back on, new mail is read)
     if (!(await this.accountAllows(threadId))) return "done";
     // the engine's turn, for mail that arrived before a model was ready: what it settles, nothing is sent for

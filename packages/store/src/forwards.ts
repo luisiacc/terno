@@ -185,7 +185,7 @@ export interface ForwardsStore {
    * match them now, due in FORWARD_DELAY_MS. `filed`: threads the user filed
    * one at a time; `agentFiles`: an agent's filing counts (agents may send).
    */
-  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; /** plan 321 §5: accounts whose forwards this device may not plan now (another device is their home, or it's past its hour) */ skipAccounts?: readonly number[] }): Promise<ForwardRow[]>;
+  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; /** plan 321 §5: accounts whose forwards this device may not plan now (another device is their home, or it's past its hour) */ skipAccounts?: readonly number[]; /** plan 321 §5: a rule a device holding the account hasn't approved for it (as it is now): not planned for that account's mail */ skipRules?: readonly (ForwardRuleRef & { accountId: number })[] }): Promise<ForwardRow[]>;
   /** eligible messages after `after` (by id), for the sweep at start */
   eligiblePage(now: number, after: number, limit: number): Promise<number[]>;
   /** waiting, held, sending and queued, and what settled lately (newest first, at most `limit`) */

@@ -73,6 +73,8 @@ export interface ForwardingHost {
   keepAccounts?(): Promise<readonly number[]>;
   /** the first look waits for this: the pull that says who the home is (2 s at most) */
   beforeFirstLook?(): Promise<void>;
+  /** plan 321 §5: rules a device holding the account hasn't approved for it as they are now (`fwd.allowed`): not planned for its mail */
+  unapproved?(): Promise<readonly (ForwardRuleRef & { accountId: number })[]>;
 }
 
 const isStale = (error: unknown) => error instanceof RpcError && error.code === "STALE";
@@ -131,7 +133,7 @@ export class Forwarding {
       for (let after = 0; !this.stopped; ) {
         const page = await this.host.store.forwards.eligiblePage(this.host.now(), after, SWEEP_PAGE);
         if (!page.length) break;
-        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [] }));
+        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [], skipRules: (await this.host.unapproved?.()) ?? [] }));
         after = page[page.length - 1]!;
         await this.host.yieldTurn();
       }
@@ -177,7 +179,7 @@ export class Forwarding {
    */
   async plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[] }): Promise<void> {
     if (!this.isActive || (!p.messageIds?.length && !p.threadIds?.length)) return;
-    const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [] }))());
+    const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [], skipRules: (await this.host.unapproved?.()) ?? [] }))());
     if (made.length) this.poke();
   }
 

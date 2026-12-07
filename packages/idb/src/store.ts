@@ -214,7 +214,7 @@ import { answeredReminders, deleteExactReminders, deleteReminders, listReminders
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
-import { batchSlicePreview, fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
+import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
@@ -2659,12 +2659,13 @@ export class IdbMailStore implements MailStore {
     abandonMove: (batchId) => this.command(() => abandonMove(this.c, batchId)),
     applyMoveSlice: (batchId, threadIds, now, sync) => this.command(() => withSync(this.c, applyMoveSlice(this.c, batchId, threadIds, now), () => true, sync)),
     undoMoveBegin: (batchId, now) => this.command(() => undoMoveBegin(this.c, batchId, now)),
-    undoMoveSlice: (batchId, threadIds, now) => this.command(() => undoMoveSlice(this.c, batchId, threadIds, now), { prefetch: () => this.prefetchRoots(threadIds) }),
-    restoreMoveSlice: (batchId, threadIds, sync) => this.command(() => withSync(this.c, restoreMoveSlice(this.c, batchId, threadIds), () => true, sync)),
+    undoMoveSlice: (batchId, threadIds, now, sync) => this.command(() => withSync(this.c, undoMoveSlice(this.c, batchId, threadIds, now), () => true, sync), { prefetch: () => this.prefetchRoots(threadIds) }),
+    restoreMoveSlice: (batchId, threadIds) => this.command(() => restoreMoveSlice(this.c, batchId, threadIds)),
     fillSyncIds: (limit) => this.command(() => fillSyncIds(this.c, limit)),
     setSyncId: (kind, id, syncId) => this.command(() => setSyncId(this.c, kind, id, syncId)),
     memberships: (threadIds) => this.early(() => threadMemberships(this.c, threadIds)),
     slicePreview: (batchId, threadIds) => this.read(() => batchSlicePreview(this.c, batchId, threadIds)),
+    personFiled: (after, limit) => this.early(() => personFiledThreads(this.c, after, limit)),
     reconcileThread: (r, sync) => this.command(() => withSync(this.c, reconcileThreadCategories(this.c, r), () => true, sync), { prefetch: () => this.prefetchRoots([r.threadId]) }),
   };
 

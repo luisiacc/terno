@@ -160,8 +160,9 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
     exportedAt: b.now(),
     app: b.options.version,
     accounts: accounts.map((a) => ({ id: a.id, email: a.email, kind: a.kind, displayName: a.displayName })),
-    categories: await store.categories.list(),
-    filters: await store.filters.list(),
+    // plan 321's names and times are this account's devices' own: a file carries what it always did
+    categories: (await store.categories.list()).map(({ syncId: _s, forward, ...c }) => ({ ...c, ...(forward && { forward: { addresses: forward.addresses, enabled: forward.enabled } }) })),
+    filters: (await store.filters.list()).map(({ syncId: _s, forwardSince: _f, learnedKey: _l, ...f }) => f),
     settings: await exportedSettings(store),
     drafts,
     snippets: await listSnippets(store),
@@ -274,7 +275,8 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
         continue;
       }
       same.add(key);
-      const saved = await store.filters.save({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule }, now);
+      // plan 321 §4: recorded for the account's other devices (resolved by name to local ids, which carry their names everywhere)
+      const saved = await b.categorySync.recorded.filters.save({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule }, now);
       // plan 116: forwarding comes in turned off (the user turns it on where it is): an import never sends mail elsewhere
       if (rule.actions.some((a) => a.type === "forward")) await store.forwards.stop({ kind: "filter", id: saved.id }, now);
       filters++;
@@ -434,10 +436,12 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
   await b.runSliced(toCreate, 50, async (chunk) => {
     for (const c of chunk) {
       // a category you already have keeps your settings; a new one comes with the file's (one from before plan 83 was shown)
-      const made = await store.categories.create(c.name, c.color, { showInInbox: c.showInInbox !== false });
-      if (c.autoApply === false) await store.categories.update(made.id, { autoApply: false });
-      if (c.aiNote) await store.categories.update(made.id, { aiNote: c.aiNote });
-      if (c.forward) await store.forwards.setCategory(made.id, { addresses: c.forward.addresses, enabled: false }, b.now());
+      // plan 321 §4: recorded for the account's other devices; its forward comes in off, as always
+      const recorded = b.categorySync.recorded;
+      const made = await recorded.categories.create(c.name, c.color, { showInInbox: c.showInInbox !== false });
+      if (c.autoApply === false) await recorded.categories.update(made.id, { autoApply: false });
+      if (c.aiNote) await recorded.categories.update(made.id, { aiNote: c.aiNote });
+      if (c.forward) await recorded.forwards.setCategory(made.id, { addresses: c.forward.addresses, enabled: false }, b.now());
       byName.set(c.name.toLocaleLowerCase(), made.id);
       added++;
     }

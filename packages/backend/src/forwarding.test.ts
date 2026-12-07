@@ -259,7 +259,8 @@ describe("forwarding (plan 116)", () => {
       const { client: fresh } = await setup({ trigger: false, name: "Otra" });
       await fresh.call("app.import", { data: { ...data, categories: data.categories.map((c) => ({ ...c, name: c.id === cat.id ? "Facturas importadas" : c.name })) } });
       const imported = (await fresh.call("app.bootstrap", {})).categories.find((c) => c.name === "Facturas importadas");
-      expect(imported?.forward).toEqual({ addresses: [ANA], enabled: false });
+      // (with when it was set, plan 321: read with every category)
+      expect(imported?.forward).toMatchObject({ addresses: [ANA], enabled: false });
     });
   });
 

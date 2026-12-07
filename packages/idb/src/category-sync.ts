@@ -106,3 +106,10 @@ export function batchSlicePreview(c: Ctx, batchId: number, threadIds: readonly n
     return { threadId: t, set, removed: leaves && !set.includes(to) ? [to] : [], addedBy: "auto" as const, undo: true };
   });
 }
+
+/** threads a person filed, by id after `after` (as packages/db's) */
+export function personFiledThreads(c: Ctx, after: number, limit: number): number[] {
+  const out = new Set<number>();
+  for (const m of T(c, "thread_categories").all()) if ((m.thread_id as number) > after && (m.added_by === "user" || m.added_by === "agent" || m.added_by === "suggestion" || m.added_by === "bulk")) out.add(m.thread_id as number);
+  return [...out].sort((a, b) => a - b).slice(0, limit);
+}

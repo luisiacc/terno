@@ -200,7 +200,8 @@ export function createHandlers(b: Backend): Handlers {
     const added: number[] = [];
     let done = 0;
     await sliced([...new Set(threadIds)], async (chunk) => {
-      const r = await store.categories.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
+      // plan 321 §2: a person's filing recorded with it (a filter's and the machine's aren't)
+      const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
       b.categorizer.apply(r.deltas);
       added.push(...r.added);
       b.notifyChanged(chunk);
@@ -414,7 +415,10 @@ export function createHandlers(b: Backend): Handlers {
     await b.finishMove(batchId, tally);
     return { removed: tally.removed.size, restored: tally.restored.size };
   };
-  const similarFilters = new SimilarFilters(store, () => b.now());
+  // plan 321: its filter writes are recorded for the account's other devices
+  const similarFilters = new SimilarFilters(b.categorySync.recordedFilters(), () => b.now());
+  /** plan 321: the category, filter, forward and kept-sender commands, each recording its change with it */
+  const rules = b.categorySync.recorded;
   // plan 145: the same journal as any archive, read again right before each change
   b.today.bind({
     archive: async (ids, narrow, progress) => {
@@ -914,12 +918,12 @@ export function createHandlers(b: Backend): Handlers {
       return { restored: await undoActs(undoId, jobId) };
     },
     "categories.create": async ({ name, color, showInInbox }) => {
-      const c = await store.categories.create(name, color ?? nextColor((await store.categories.list()).map((x) => x.color)), { showInInbox });
+      const c = await rules.categories.create(name, color ?? nextColor((await store.categories.list()).map((x) => x.color)), { showInInbox });
       b.server.emit("categories", await store.categories.list());
       return c;
     },
     "categories.update": async ({ id, ...patch }) => {
-      const c = await store.categories.update(id, patch);
+      const c = await rules.categories.update(id, patch);
       if (!c) throw new RpcError("NOT_FOUND", L("errors.categoryGone"));
       b.server.emit("categories", await store.categories.list());
       // plan 83: the Inbox's lists and counts (and the Dock) follow what it shows
@@ -927,12 +931,12 @@ export function createHandlers(b: Backend): Handlers {
       return c;
     },
     "categories.reorder": async ({ ids }) => {
-      const list = await store.categories.reorder(ids);
+      const list = await rules.categories.reorder(ids);
       b.server.emit("categories", list);
       return list;
     },
     "categories.delete": async ({ id }) => {
-      await store.categories.delete(id);
+      await rules.categories.delete(id);
       await rulesChanged();
       b.categorizer.dropCategory(id);
       b.server.emit("categories", await store.categories.list());
@@ -972,7 +976,7 @@ export function createHandlers(b: Backend): Handlers {
     "categories.removeThreads": async ({ categoryId, threadIds, reason }) => {
       let removed = 0;
       await sliced([...new Set(threadIds)], async (chunk) => {
-        const r = await store.categories.remove({ categoryId, threadIds: chunk, reason, now: b.now() });
+        const r = await b.filings.remove({ categoryId, threadIds: chunk, reason, now: b.now() });
         b.categorizer.apply(r.deltas);
         removed += r.removed.length;
         b.notifyChanged(chunk);
@@ -1049,7 +1053,7 @@ export function createHandlers(b: Backend): Handlers {
         }
         batchId = await store.categories.createBatch(categoryId, always ? "always" : "snackbar", scope, b.now());
         await b.runSliced(ids, 100, async (chunk) => {
-          const r = await store.categories.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
+          const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
           b.categorizer.apply(r.deltas);
           added += r.added.length;
           b.notifyChanged(r.added);
@@ -1127,7 +1131,7 @@ export function createHandlers(b: Backend): Handlers {
         await fileThreads(categoryId, [threadId], "suggestion", "suggestion");
         return { ok: true as const };
       }
-      b.categorizer.apply(await store.categorize.reject(threadId, categoryId, b.now()));
+      b.categorizer.apply(await b.filings.reject(threadId, categoryId, b.now()));
       b.notifyChanged([threadId]);
       return { ok: true as const };
     },
@@ -1140,7 +1144,7 @@ export function createHandlers(b: Backend): Handlers {
       try {
         await sliced([...new Set(threadIds)], async (chunk) => {
           for (const threadId of chunk) {
-            b.categorizer.apply(await store.categorize.reject(threadId, categoryId, b.now()));
+            b.categorizer.apply(await b.filings.reject(threadId, categoryId, b.now()));
             done.push(threadId);
           }
         });
@@ -1158,7 +1162,7 @@ export function createHandlers(b: Backend): Handlers {
         }
         let removed = 0;
         await sliced(await store.categories.batchThreads(batchId), async (chunk) => {
-          const r = await store.categories.undoBatchPart(batchId, chunk, b.now());
+          const r = await b.filings.slice(batchId, chunk, (sync) => store.categories.undoBatchPart(batchId, chunk, b.now(), sync));
           b.categorizer.apply(r.deltas);
           removed += r.removed.length;
           b.notifyChanged(r.removed);
@@ -1204,7 +1208,7 @@ export function createHandlers(b: Backend): Handlers {
       // plan 128: a new target has to be there; one that went away since doesn't stop the filter being renamed
       const before = p.id === undefined ? [] : ((await store.filters.get(p.id))?.rule.actions ?? []);
       for (const a of p.rule.actions) if (a.type === "moveToFolder" && !before.some((x) => x.type === "moveToFolder" && x.accountId === a.accountId && x.folder === a.folder)) await requireFolder(a.accountId, a.folder);
-      const f = await store.filters.save(p, b.now());
+      const f = await rules.filters.save(p, b.now());
       await rulesChanged();
       return f;
     },
@@ -1226,7 +1230,7 @@ export function createHandlers(b: Backend): Handlers {
       return { filters: found };
     },
     "filters.delete": async ({ id }) => {
-      await store.filters.delete(id);
+      await rules.filters.delete(id);
       // a learned filter gone: its offer may come back
       b.learningChanged();
       await rulesChanged();
@@ -1260,8 +1264,10 @@ export function createHandlers(b: Backend): Handlers {
         let done = 0;
         // time-sliced so a huge bulk apply doesn't freeze list/search
         const capturedRule = JSON.stringify(filter.rule);
+        // plan 321 §5: what it does to the mailbox here is recorded (done), so no other device does it again; it never forwards
+        const filterSync = (await b.filings.filterSync()) ?? undefined;
         await b.runSliced(matched, 20, async (chunk) => {
-          const r = await store.filters.applyChunk(id, capturedRule, chunk, b.now());
+          const r = await store.filters.applyChunk(id, capturedRule, chunk, b.now(), { filterSync });
           for (const t of r.touched) touched.add(t);
           applied += r.applied;
           placed ||= r.placed.length > 0;
@@ -1293,7 +1299,7 @@ export function createHandlers(b: Backend): Handlers {
       const proposal = proposeLearnedFilters(await store.learning.actionsSince(b.now() - 60 * 86_400_000), { now: b.now() }).find((p) => p.key === key);
       if (!proposal) throw new RpcError("NOT_FOUND", L("errors.suggestionGone"));
       const fallback = capFilterName(L(LEARNED_FILTER_NAME[proposal.action], { value: proposal.value }).message);
-      const filter = await store.filters.save({ name: name ?? fallback, enabled: true, source: "learned", rule: proposal.rule, learnedKey: key }, b.now());
+      const filter = await rules.filters.save({ name: name ?? fallback, enabled: true, source: "learned", rule: proposal.rule, learnedKey: key }, b.now());
       b.learningChanged();
       return filter;
     },
@@ -1355,7 +1361,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "categories.setForward": async ({ categoryId, forward }) => {
       if (forward && JSON.stringify(forward.addresses).length > FORWARD_ADDRESSES_MAX_CHARS) throw new RpcError("BAD_REQUEST", L("filters.invalid.forwardTooMany"));
-      if (!(await store.forwards.setCategory(categoryId, forward, b.now()))) throw new RpcError("NOT_FOUND", L("errors.categoryGone"));
+      if (!(await rules.forwards.setCategory(categoryId, forward, b.now()))) throw new RpcError("NOT_FOUND", L("errors.categoryGone"));
       await rulesChanged();
       b.forwards.poke();
       const list = await store.categories.list();
@@ -1516,6 +1522,8 @@ export function createHandlers(b: Backend): Handlers {
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
       const added = await b.personal.accountAdded(account);
+      // plan 321 §3: synced filters for this account resolve here now
+      await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
       return (await b.accountViews([added]))[0]!;
     },
@@ -1577,6 +1585,8 @@ export function createHandlers(b: Backend): Handlers {
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
       const added = await b.personal.accountAdded(account);
+      // plan 321 §3: synced filters for this account resolve here now
+      await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
       return (await b.accountViews([added]))[0]!;
     },
@@ -1623,6 +1633,8 @@ export function createHandlers(b: Backend): Handlers {
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
       const added = await b.personal.accountAdded(account);
+      // plan 321 §3: synced filters for this account resolve here now
+      await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
       return (await b.accountViews([added]))[0]!;
     },
@@ -1691,6 +1703,8 @@ export function createHandlers(b: Backend): Handlers {
         await restorePending(b);
         // plan 348: what the Terno account's other devices set for this mailbox
         const added = await b.personal.accountAdded(account);
+        // plan 321 §3: synced filters for this account resolve here now
+        await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
         b.startAccount(added);
         return (await b.accountViews([added]))[0]!;
       } finally { if (flow && flowId !== undefined) await endSignIn(b, flowId, flow); }
@@ -1856,7 +1870,7 @@ export function createHandlers(b: Backend): Handlers {
       const placed = await placedAt(threadId, at);
       if (placed.detail.by !== "terno" || !placed.detail.sender) throw new RpcError("BAD_REQUEST", L("errors.putAway.changed"));
       const { categoryId, sender } = placed.detail;
-      const r = await store.putAway.keep({ categoryId, sender, threadId, now: b.now() });
+      const r = await rules.putAway.keep({ categoryId, sender, threadId, now: b.now() });
       const undoId = crypto.randomUUID();
       keptUndos.set(undoId, { categoryId, sender, ...r });
       for (const key of keptUndos.keys()) if (keptUndos.size > 16) keptUndos.delete(key);
@@ -1875,7 +1889,7 @@ export function createHandlers(b: Backend): Handlers {
     "putAway.keepUndo": async ({ undoId }) => {
       const kept = keptUndos.get(undoId);
       if (!kept) throw new RpcError("NOT_FOUND", L("errors.undoGone"));
-      await store.putAway.unkeep(kept);
+      await rules.putAway.unkeep(kept);
       keptUndos.delete(undoId);
       if (kept.withdrawn) b.notifyChanged([kept.withdrawn.threadId]);
       return { ok: true as const };
@@ -1900,7 +1914,7 @@ export function createHandlers(b: Backend): Handlers {
       return { items: await store.putAway.byRule(placed.detail.filterId, placed.detail.ruleHash, b.now(), accounts) };
     },
     "putAway.kept": async () => ({ senders: await store.putAway.kept() }),
-    "putAway.removeKept": async ({ categoryId, sender }) => ({ removed: await store.putAway.removeKept(categoryId, sender) }),
+    "putAway.removeKept": async ({ categoryId, sender }) => ({ removed: await rules.putAway.removeKept(categoryId, sender) }),
 
     // plan 281
     "people.list": ({ known, filter }) => b.people.list(known, filter),

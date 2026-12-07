@@ -169,7 +169,7 @@ interface Eligible {
   account_id: number;
 }
 
-export function planForwards(db: Db, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[] }): ForwardRow[] {
+export function planForwards(db: Db, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[] }): ForwardRow[] {
   return db.tx(() => {
     const rules = liveRules(db);
     if (!rules.length) return [];
@@ -181,13 +181,14 @@ export function planForwards(db: Db, p: { messageIds?: readonly number[]; thread
     if (!eligible.length) return [];
     const filed = new Set(p.filed ?? []);
     const skip = new Set(p.skipAccounts ?? []);
+    const unapproved = new Set((p.skipRules ?? []).map((r) => `${r.kind}:${r.id}:${r.accountId}`));
     const made: ForwardRow[] = [];
     const seen = new Set<number>();
     for (const e of eligible) {
       if (seen.has(e.message_id) || skip.has(e.account_id)) continue;
       seen.add(e.message_id);
       for (const rule of rules) {
-        if (e.arrived_at < rule.state.since) continue;
+        if (e.arrived_at < rule.state.since || unapproved.has(`${rule.ref.kind}:${rule.ref.id}:${e.account_id}`)) continue;
         if (rule.ref.kind === "category") {
           const m = db.get<{ added_by: AddedBy; added_at: number }>("SELECT added_by, added_at FROM thread_categories WHERE thread_id = ? AND category_id = ?", e.thread_id, rule.ref.id);
           if (!m || !membershipForwards({ addedBy: m.added_by, addedAt: m.added_at }, e.arrived_at, { filed: filed.has(e.thread_id), agentFiles: p.agentFiles })) continue;
