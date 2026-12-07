@@ -6,6 +6,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Input } from "@terno/ui/components/input";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ImagePlus, Trash2 } from "@terno/ui/icons";
+import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -107,26 +108,29 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
   };
 
   /** Pictures dropped, pasted or chosen: prepared, kept, placed at the caret (at most SIGNATURE_IMAGES_PER in all). */
-  const addPictures = async (files: readonly File[]) => {
+  const addPictures = async (files: readonly File[], coords: { x: number; y: number } | null = null) => {
     const view = viewRef.current;
     if (!view) return;
+    // where it goes: the drop's point, else the caret, as the text is now (Astra review: never over text selected meanwhile)
+    let start = view.state.doc;
+    let at = (coords && view.posAtCoords({ left: coords.x, top: coords.y })?.pos) ?? view.state.selection.to;
     for (const file of files.filter((f) => f.type.startsWith("image/"))) {
       if (signatureImages(serialize(view.state.doc).html).length >= SIGNATURE_IMAGES_PER) {
         setProblem(t("signatures.picture.tooMany", { max: SIGNATURE_IMAGES_PER }));
         return;
       }
       try {
-        const bytes = await prepareSignatureImage(file);
-        const hash = await keepSignatureImage(bytes);
-        const natural = await new Promise<number>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve(img.naturalWidth);
-          img.onerror = () => resolve(0);
-          void signatureImageUrl(hash).then((u) => (u ? (img.src = u) : resolve(0)));
-        });
+        const prepared = await prepareSignatureImage(file);
+        const hash = await keepSignatureImage(prepared.bytes);
+        const natural = prepared.width;
         const node = schema.nodes.image.create({ cid: signatureImageCid(hash), alt: "", width: natural > PICTURE_WIDTH ? PICTURE_WIDTH : null });
         if (viewRef.current !== view) return;
-        view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
+        // the text changed while it was prepared: at the caret now (inserted, never over a selection)
+        if (view.state.doc !== start) at = view.state.selection.to;
+        const tr = view.state.tr.insert(at, node);
+        view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + node.nodeSize))).scrollIntoView());
+        at += node.nodeSize;
+        start = view.state.doc;
         view.focus();
         setProblem(null);
       } catch (error) {
@@ -208,7 +212,7 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
             // kept for the session (signatureImageUrl): never revoked with a view
             release: () => {},
           }}
-          files={(files) => void addPictures(files)}
+          files={(files, coords) => void addPictures(files, coords)}
         />
       </div>
       {said && <p role="status" className="mt-1.5 px-1 text-xs text-muted-foreground" data-testid="signature-said">{said}</p>}

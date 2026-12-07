@@ -6,6 +6,7 @@ import {
   signatureImages,
   signatureKind,
   SIGNATURE_IMAGE_MAX,
+  SIGNATURE_IMAGES_PER,
   type Account,
   type AttachmentRef,
   type DraftSignature,
@@ -13,7 +14,7 @@ import {
   type SignatureFields,
 } from "@terno/core";
 import { t } from "@terno/i18n";
-import { parseHtml, parseImportedHtml, toEmailHtml, toPlainText } from "@terno/richtext";
+import { parseHtml, parseImportedHtml, toEmailHtml, toPlainText, type ImportedPicture } from "@terno/richtext";
 import { client } from "~/rpc/connection";
 import { getApp } from "~/state/app";
 import { patchAccount } from "./accounts";
@@ -136,7 +137,7 @@ export const signatureStamp = (d: Parameters<typeof resolveSignature>[0]): strin
 /** What the attachment budget counts for a draft's signature: its parts, and each picture not yet its file at its largest. */
 export function signatureBudget(d: Parameters<typeof resolveSignature>[0] & { attachments?: readonly AttachmentRef[] }): { text: string; html: string; pictures: AttachmentRef[] } {
   const sig = draftSignatureNow(d);
-  const pictures = (sig?.images ?? []).filter((h) => !d.attachments?.some((r) => r.contentId === signatureImageCid(h))).map((h): AttachmentRef => ({ assetId: `signature-${h}`, filename: "signature", mime: "image/png", size: SIGNATURE_IMAGE_MAX, contentId: signatureImageCid(h) }));
+  const pictures = (sig?.images ?? []).filter((h) => !d.attachments?.some((r) => r.contentId === signatureImageCid(h))).map((h): AttachmentRef => ({ assetId: `signature-${h}`, filename: "signature", mime: "image/png", size: pictureSizes.get(h) ?? SIGNATURE_IMAGE_MAX, contentId: signatureImageCid(h) }));
   // its stored HTML as it is (a budget needs its size, not the schema's reading: that is Send's)
   return { text: sig?.text ?? "", html: sig?.html ?? "", pictures };
 }
@@ -162,12 +163,19 @@ export async function signatureAttachments(accountId: number, sig: ResolvedSigna
 }
 
 const urls = new Map<string, Promise<string | null>>();
+/** each picture's bytes, once read or kept here: what the budget counts (the largest one can be until then; Astra review) */
+const pictureSizes = new Map<string, number>();
 /** A picture's URL for the editors (kept for the session: the pictures are few and small). */
 export function signatureImageUrl(hash: string): Promise<string | null> {
   let url = urls.get(hash);
   if (!url) {
     url = client.call("signatures.image", { hash }).then(
-      (img) => (img ? URL.createObjectURL(new Blob([base64Bytes(img.dataBase64, SIGNATURE_IMAGE_MAX) as Uint8Array<ArrayBuffer>], { type: img.mime })) : null),
+      (img) => {
+        if (!img) return null;
+        const bytes = base64Bytes(img.dataBase64, SIGNATURE_IMAGE_MAX);
+        pictureSizes.set(hash, bytes.length);
+        return URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: img.mime }));
+      },
       () => null,
     );
     urls.set(hash, url);
@@ -180,6 +188,13 @@ export function signatureImageUrl(hash: string): Promise<string | null> {
 const LONG_SIDE = 800;
 const TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
+/** A picture ready to keep: its bytes and its size in pixels. */
+export interface PreparedPicture {
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+}
+
 /** Thrown with words the editor shows. */
 export class SignatureImageError extends Error {}
 
@@ -189,13 +204,13 @@ export class SignatureImageError extends Error {}
  * animated GIF stays animated); another is drawn again, as PNG when it has
  * transparency to keep, else JPEG, smaller until it fits.
  */
-export async function prepareSignatureImage(file: Blob): Promise<Uint8Array> {
+export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new SignatureImageError(t("signatures.error.imageType"));
   try {
     // WebP is drawn again: Terno's reader shows PNG, GIF and JPEG inline (Codex code review 13)
     const fitsAsIs = TYPES.has(file.type) && file.type !== "image/webp" && file.size <= SIGNATURE_IMAGE_MAX && Math.max(bitmap.width, bitmap.height) <= LONG_SIDE * 2;
-    if (fitsAsIs) return new Uint8Array(await file.arrayBuffer());
+    if (fitsAsIs) return { bytes: new Uint8Array(await file.arrayBuffer()), width: bitmap.width, height: bitmap.height };
     const png = file.type === "image/png" || file.type === "image/gif" || file.type === "image/webp";
     for (let side = LONG_SIDE; side >= 100; side = Math.floor(side * 0.75)) {
       const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
@@ -205,7 +220,7 @@ export async function prepareSignatureImage(file: Blob): Promise<Uint8Array> {
       canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       for (const [type, quality] of png ? ([["image/png", undefined]] as const) : ([["image/jpeg", 0.9], ["image/jpeg", 0.8]] as const)) {
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-        if (blob && blob.size <= SIGNATURE_IMAGE_MAX) return new Uint8Array(await blob.arrayBuffer());
+        if (blob && blob.size <= SIGNATURE_IMAGE_MAX) return { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
       }
     }
     throw new SignatureImageError(t("signatures.picture.tooLarge"));
@@ -223,26 +238,59 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
   const fetched = await client.call("signatures.fetchFrom", { accountId: account.id });
   if (!fetched) return "none";
   let skipped = fetched.skipped;
-  const pictures = new Map<string, string>();
-  for (const img of fetched.images) {
+  const sources = fetched.images.map((img) => ({ url: img.url, blob: new Blob([base64Bytes(img.dataBase64, 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: img.mime }) }));
+  // pictures carried in the HTML itself (data: URLs) need no network (Astra review)
+  for (const url of dataPictureUrls(fetched.html)) {
+    const blob = dataUrlBlob(url);
+    if (blob) sources.push({ url, blob });
+    else skipped++;
+  }
+  const pictures = new Map<string, ImportedPicture>();
+  for (const { url, blob } of sources) {
+    if (pictures.size >= SIGNATURE_IMAGES_PER) {
+      skipped++;
+      continue;
+    }
     try {
-      const bytes = await prepareSignatureImage(new Blob([base64Bytes(img.dataBase64, 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: img.mime }));
-      pictures.set(img.url, signatureImageCid(await keepSignatureImage(bytes)));
+      const prepared = await prepareSignatureImage(blob);
+      pictures.set(url, { cid: signatureImageCid(await keepSignatureImage(prepared.bytes)), width: prepared.width, height: prepared.height });
     } catch {
       skipped++;
     }
   }
   const doc = parseImportedHtml(fetched.html, pictures);
   const html = toEmailHtml(doc), text = toPlainText(doc);
-  // its account's defaults where empty (Codex code review 11), never others'
-  const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name, html, text, forAccount: account.id });
+  // its account's defaults where empty (Codex code review 11), never others'; a name within the editor's limit (Astra review)
+  const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name: name.slice(0, 80), html, text, forAccount: account.id });
   signatures.put(signature);
   return { signature, skipped };
+}
+
+/** The data: pictures an HTML names (PNG, JPEG, GIF or WebP, base64), once each. */
+export function dataPictureUrls(html: string): string[] {
+  const out = new Set<string>();
+  for (const img of new DOMParser().parseFromString(html, "text/html").querySelectorAll("img[src]")) {
+    const src = img.getAttribute("src")!;
+    if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) out.add(src);
+  }
+  return [...out];
+}
+
+/** A data: picture's bytes, at most 1 MB; null when it isn't one. */
+export function dataUrlBlob(url: string): Blob | null {
+  const m = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(url);
+  if (!m) return null;
+  try {
+    return new Blob([base64Bytes(m[2]!.replace(/\s+/g, ""), 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: m[1]!.toLowerCase().replace("jpg", "jpeg") });
+  } catch {
+    return null;
+  }
 }
 
 /** Keeps a prepared picture; its hash, and its URL already known (no read back). */
 export async function keepSignatureImage(bytes: Uint8Array): Promise<string> {
   const { hash, mime } = await client.call("signatures.putImage", { dataBase64: bytesBase64(bytes) });
+  pictureSizes.set(hash, bytes.length);
   if (!urls.has(hash)) urls.set(hash, Promise.resolve(URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }))));
   return hash;
 }

@@ -36,6 +36,8 @@ export interface ParseOptions {
   own: boolean;
   /** plan 351: foreign HTML whose pictures were made ours (`cid:`) before: those stay */
   pictures?: boolean;
+  /** plan 351: foreign HTML whose colors, fonts, sizes and alignment are read as Terno's own are (an imported signature) */
+  typography?: boolean;
 }
 
 /** An inert document for markup we don't trust: nothing in it loads or runs. */
@@ -61,7 +63,7 @@ function unwrap(el: Element): void {
 }
 
 /** The cleaning pass, in place. */
-export function cleanDom(body: HTMLElement, { own, pictures = false }: ParseOptions): void {
+export function cleanDom(body: HTMLElement, { own, pictures = false, typography = false }: ParseOptions): void {
   const doc = body.ownerDocument;
   // comments (Word's conditional ones included) and processing instructions
   const walker = doc.createTreeWalker(body, 128 /* SHOW_COMMENT */);
@@ -94,11 +96,11 @@ export function cleanDom(body: HTMLElement, { own, pictures = false }: ParseOpti
       else unwrap(el);
       continue;
     }
-    if (html.style) filterStyle(html, own ? OWN_STYLE : FOREIGN_STYLE);
+    if (html.style) filterStyle(html, own || typography ? OWN_STYLE : FOREIGN_STYLE);
     for (const attr of Array.from(el.attributes)) {
       const n = attr.name.toLowerCase();
       // data-rt-auto / data-rt-manual (Terno's copy of a link): which kind it is; an autolink only ever follows its text, so harmless from anywhere
-      const keep = (ownImage && (n === "src" || n === "alt" || n === "width")) || n === "style" || n === "data-pm-slice" || (name === "a" && ((n === "href" && isSafeHref(attr.value)) || n === "data-rt-auto" || n === "data-rt-manual")) || (n === "start" && name === "ol") || (own && name === "font" && (n === "face" || n === "size" || n === "color"));
+      const keep = (ownImage && (n === "src" || n === "alt" || n === "width")) || n === "style" || n === "data-pm-slice" || (name === "a" && ((n === "href" && isSafeHref(attr.value)) || n === "data-rt-auto" || n === "data-rt-manual")) || (n === "start" && name === "ol") || ((own || typography) && name === "font" && (n === "face" || n === "size" || n === "color"));
       if (!keep) el.removeAttribute(attr.name);
     }
   }
@@ -197,25 +199,40 @@ export function parseHtml(html: string, impl?: DOMImplementation): PMNode {
   return parsed.copy(restoreText(parsed.content));
 }
 
+/** A picture made ours for an import: its content id and its own size in pixels. */
+export interface ImportedPicture {
+  cid: string;
+  width: number;
+  height: number;
+}
+
+/** A length in pixels ("96", "96px"); null for anything relative ("100%", "auto", "2em"). */
+const pixels = (v: string | null | undefined): number | null => {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(px)?\s*$/i.exec(v ?? "");
+  return m ? Math.round(Number(m[1])) : null;
+};
+
 /**
- * Plan 351: a signature brought in from a provider (foreign HTML, read with a paste's rules) as a document. Each
- * picture whose URL `pictures` maps to a content id (fetched and kept) becomes ours; any other picture goes.
+ * Plan 351: a signature brought in from a provider as a document: read with a paste's rules for what it is, but its
+ * colors, fonts, sizes and alignment as ours (a signature is mostly its look). Each picture whose URL `pictures` maps
+ * (fetched and kept) becomes ours, shown at the width the signature gave it, or at the width its given height makes
+ * (a logo sized by height alone); any other picture goes. Tables become lines, as for a paste (the schema has none).
  */
-export function parseImportedHtml(html: string, pictures: ReadonlyMap<string, string>, impl?: DOMImplementation): PMNode {
+export function parseImportedHtml(html: string, pictures: ReadonlyMap<string, ImportedPicture>, impl?: DOMImplementation): PMNode {
   const doc = inert(html, impl);
   for (const img of Array.from(doc.body.querySelectorAll("img"))) {
-    const cid = pictures.get(img.getAttribute("src") ?? "");
-    if (!cid) {
+    const picture = pictures.get(img.getAttribute("src") ?? "");
+    if (!picture) {
       img.remove();
       continue;
     }
-    // the width it was shown at in the provider's signature (its height follows)
-    const width = Math.round(Number(img.getAttribute("width")) || parseFloat(img.style.width) || 0);
+    const height = pixels(img.getAttribute("height")) ?? pixels(img.style.height);
+    const width = pixels(img.getAttribute("width")) ?? pixels(img.style.width) ?? (height && picture.height ? Math.round((height * picture.width) / picture.height) : null);
     for (const attr of Array.from(img.attributes)) if (attr.name !== "alt") img.removeAttribute(attr.name);
-    img.setAttribute("src", `cid:${cid}`);
-    if (width > 0) img.setAttribute("width", String(width));
+    img.setAttribute("src", `cid:${picture.cid}`);
+    if (width && width > 0) img.setAttribute("width", String(width));
   }
-  cleanDom(doc.body, { own: false, pictures: true });
+  cleanDom(doc.body, { own: false, pictures: true, typography: true });
   const parsed = parser.parse(doc.body);
   return parsed.copy(restoreText(parsed.content));
 }

@@ -104,11 +104,18 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date } =
     checkMimeSize(size);
     chunks.push(bytes);
   };
-  const mixed = attachments.length ? boundary(p.messageId) + "mixed" : null;
-  const alternative = p.html ? boundary(p.messageId) : null;
-  const contentHeaders = alternative ? [`Content-Type: multipart/alternative; boundary="${alternative}"`] : ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64"];
+  // plan 351 (Astra review): the pictures the HTML shows by cid go with it in multipart/related (RFC 2387), so clients
+  // show them in place, not as files; other files (and a plain message's) in the outer multipart/mixed
+  const inline = p.html ? attachments.filter((a) => a.contentId) : [];
+  const files = attachments.filter((a) => !inline.includes(a));
+  const mixed = files.length ? boundary(p.messageId) + "mixed" : null;
+  const related = inline.length ? boundary(p.messageId) + "related" : null;
+  const alternative = p.html ? boundary(p.messageId) + "alt" : null;
+  const alternativeHeaders = alternative ? [`Content-Type: multipart/alternative; boundary="${alternative}"`] : ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64"];
+  const contentHeaders = related ? [`Content-Type: multipart/related; type="multipart/alternative"; boundary="${related}"`] : alternativeHeaders;
   write([...headers, ...(mixed ? [`Content-Type: multipart/mixed; boundary="${mixed}"`] : contentHeaders)].join(CRLF) + CRLF + CRLF);
   if (mixed) write(`--${mixed}` + CRLF + contentHeaders.join(CRLF) + CRLF + CRLF);
+  if (related) write(`--${related}` + CRLF + alternativeHeaders.join(CRLF) + CRLF + CRLF);
   if (alternative) {
     for (const [type, content] of [["text/plain", p.text], ["text/html", p.html!]]) {
       write(`--${alternative}` + CRLF + `Content-Type: ${type}; charset=utf-8` + CRLF + "Content-Transfer-Encoding: base64" + CRLF + CRLF);
@@ -119,12 +126,17 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date } =
   } else {
     await writeFolded(textBase64(p.text), write);
   }
-  for (const a of attachments) {
+  const part = async (within: string, a: (typeof attachments)[number]) => {
     const filename = encodeWord(a.filename).replace(/["\\]/g, "\\$&");
     const cid = a.contentId?.replace(/[<>\r\n]/g, "");
-    write(CRLF + `--${mixed}` + CRLF + [`Content-Type: ${a.mime}`, `Content-Disposition: ${cid ? "inline" : "attachment"}; filename="${filename}"`, ...(cid ? [`Content-ID: <${cid}>`] : []), "Content-Transfer-Encoding: base64", "", ""].join(CRLF));
+    write(CRLF + `--${within}` + CRLF + [`Content-Type: ${a.mime}`, `Content-Disposition: ${cid ? "inline" : "attachment"}; filename="${filename}"`, ...(cid ? [`Content-ID: <${cid}>`] : []), "Content-Transfer-Encoding: base64", "", ""].join(CRLF));
     await writeFolded(attachmentBase64(a.dataBase64), write);
+  };
+  if (related) {
+    for (const a of inline) await part(related, a);
+    write(CRLF + `--${related}--`);
   }
+  for (const a of files) await part(mixed!, a);
   if (mixed) write(CRLF + `--${mixed}--`);
   write(CRLF);
   // The only full wire allocation is capped; copies yield instead of joining a huge string.

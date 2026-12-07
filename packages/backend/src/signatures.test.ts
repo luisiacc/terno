@@ -197,15 +197,28 @@ describe("plan 351: importing from Gmail", () => {
   };
   const provider = (list: ProviderSignature[]): MailProvider => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, signatures: async () => list });
 
-  it("picks the account's own address, else the primary one, else any with text", () => {
+  it("picks the account's own address (none when it has none: never an alias's), else the primary one", () => {
     const list = [
       { email: "alias@x.test", html: "<b>Alias</b>", primary: false },
       { email: "me@x.test", html: "", primary: true },
       { email: "Luis@X.test", html: "<b>Mine</b>", primary: false },
     ];
     expect(pickSignature(list, "luis@x.test")?.html).toBe("<b>Mine</b>");
-    expect(pickSignature(list, "other@x.test")?.html).toBe("<b>Alias</b>");
+    // Astra review: the primary address has none; the alias's work signature isn't taken for it
+    expect(pickSignature(list, "me@x.test")).toBeNull();
+    expect(pickSignature([{ email: "p@x.test", html: "<b>P</b>", primary: true }], "unlisted@x.test")?.html).toBe("<b>P</b>");
     expect(pickSignature([{ email: "a@x.test", html: " ", primary: true }], "a@x.test")).toBeNull();
+  });
+
+  it("never asks a private address written as the host, at the start or after a redirect (Astra review)", async () => {
+    const t = transport({
+      "https://a.test/logo.png": { status: 302, location: "https://10.0.0.7/logo.png", bytes: null, tooLarge: false },
+      "https://10.0.0.7/logo.png": { status: 200, location: null, bytes: PNG, tooLarge: false },
+    });
+    const html = `<img src="https://a.test/logo.png"><img src="https://[::1]/x.png"><img src="https://127.0.0.1/y.png">`;
+    const r = await fetchSignature({ provider: provider([{ email: "l@x.test", html, primary: true }]), email: "l@x.test", transport: t, signal: new AbortController().signal });
+    expect(r).toMatchObject({ images: [], skipped: 3 });
+    expect(t.asked).toEqual(["https://a.test/logo.png"]);
   });
 
   it("names each picture's URL once, entities read", () => {

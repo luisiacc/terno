@@ -138,6 +138,17 @@ it("Codex code review 2: a signature changed while the draft saved for Send has 
   expect(sent().attachments).toEqual([expect.objectContaining({ contentId: signatureImageCid(other) })]);
 });
 
+it("Astra review: an imported signature's data: pictures are read from its HTML (no network), within 1 MB", async () => {
+  const { dataPictureUrls, dataUrlBlob } = await import("./signatures");
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  expect(dataPictureUrls(`<img src="${png}"><img src="${png}"><img src="data:image/svg+xml;base64,PHN2Zy8+"><img src="https://x.test/a.png">`)).toEqual([png]);
+  const blob = dataUrlBlob(png)!;
+  expect(blob.type).toBe("image/png");
+  expect(new Uint8Array(await blob.arrayBuffer()).slice(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  expect(dataUrlBlob("data:image/jpg;base64,/9j/")!.type).toBe("image/jpeg");
+  expect(dataUrlBlob("data:text/html;base64,PGI+")).toBeNull();
+});
+
 it("Codex code review round 2 #4: Send on an empty draft asks before its signature's pictures become files", async () => {
   const key = createDraft({ ...newFields(1), toText: "to@example.test", bodyText: "", bodyHtml: "", signature: { id: logo.id } });
   setDraftTransport(async (_method, params) => ({ ...(params as object), id: 49, generation: "g", revision: 1, updatedAt: 0 }) as Draft);

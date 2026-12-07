@@ -64,7 +64,10 @@ function inlineHtml(textblock: PMNode): string {
       // plan 76: one of the mail's inline parts; the reader's own max-width scales a wide one down
       const { cid, alt, width } = child.attrs as { cid: string; alt: string; width: number | null };
       while (open.length) out += closeTag(open.pop()!);
-      out += `<img src="cid:${escapeHtml(cid)}" alt="${escapeHtml(alt)}"${width ? ` width="${width}"` : ""} style="${IMAGE_STYLE}">`;
+      const img = `<img src="cid:${escapeHtml(cid)}" alt="${escapeHtml(alt)}"${width ? ` width="${width}"` : ""} style="${IMAGE_STYLE}">`;
+      // plan 351: a linked picture (a signature's logo, its social icons) keeps where it goes
+      const link = child.marks.find((m) => m.type.name === "link");
+      out += link ? `${openTag(link)}${img}</a>` : img;
       lineStart = false;
       afterSpace = false;
       continue;

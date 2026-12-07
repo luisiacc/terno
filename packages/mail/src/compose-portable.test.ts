@@ -102,6 +102,31 @@ it("both MIME builders preserve exact attachments, duplicate Unicode names, empt
   }
 });
 
+it("plan 351: both builders put the pictures the HTML shows by cid in multipart/related with it; other files outside", async () => {
+  const { buildRaw } = await import("./compose");
+  const logo = { assetId: crypto.randomUUID(), filename: "signature.png", mime: "image/png", size: 3, dataBase64: "AQID", contentId: "terno-sig-0123456789abcdef0123456789abcdef@terno" };
+  const file = { assetId: crypto.randomUUID(), filename: "plan.pdf", mime: "application/pdf", size: 3, dataBase64: "AP+A" };
+  const withLogo = `${html}<div><img src="cid:${logo.contentId}" alt="" width="96"></div>`;
+  const ascii = (raw: Uint8Array) => new TextDecoder().decode(raw);
+  for (const build of [(p: typeof base & { html: string; text: string; attachments: (typeof logo | typeof file)[] }) => buildRawPortable(p), (p: typeof base & { html: string; text: string; attachments: (typeof logo | typeof file)[] }) => buildRaw(p)]) {
+    // a logo and a file: mixed [ related [ alternative, logo ], file ]
+    const both = ascii(await build({ ...base, text, html: withLogo, attachments: [logo, file] }));
+    expect(both).toMatch(/^Content-Type: multipart\/mixed/im);
+    const rel = /Content-Type: multipart\/related;[^\r\n]*(?:\r\n[ \t][^\r\n]*)*boundary="?([^";\r\n]+)"?/i.exec(both)?.[1];
+    expect(rel).toBeTruthy();
+    const end = both.indexOf(`--${rel}--`);
+    expect(both.indexOf(`Content-ID: <${logo.contentId}>`)).toBeGreaterThan(both.indexOf(`--${rel}`));
+    expect(both.indexOf(`Content-ID: <${logo.contentId}>`)).toBeLessThan(end);
+    expect(both.indexOf("plan.pdf")).toBeGreaterThan(end);
+    // a logo alone: the message is multipart/related
+    const alone = ascii(await build({ ...base, text, html: withLogo, attachments: [logo] }));
+    expect(alone).not.toMatch(/multipart\/mixed/i);
+    expect(alone).toMatch(/Content-Type: multipart\/related/i);
+    const parsed = await parseRaw(await build({ ...base, text, html: withLogo, attachments: [logo] }));
+    expect(parsed.attachments.find((a) => a.contentId === logo.contentId)?.bytes).toEqual(new Uint8Array([1, 2, 3]));
+  }
+});
+
 it("both builders fail closed for unresolved refs and size mismatch before transport", async () => {
   const { buildRaw } = await import("./compose");
   const ref = { assetId: crypto.randomUUID(), filename: "file", mime: "application/octet-stream", size: 3 };

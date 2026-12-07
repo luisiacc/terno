@@ -320,18 +320,36 @@ describe("quote, signature and the document around them", () => {
     expect(textToHtml("a <b>\n\nhttps://e.com/x.")).toBe('<div>a &lt;b&gt;</div><div><br></div><div><a href="https://e.com/x">https://e.com/x</a>.</div>');
   });
 
-  it("plan 351: an imported signature keeps its formatting and links by a paste's rules, the pictures fetched as ours (their width), no other", () => {
-    const html = '<div dir="ltr"><b>Luis</b> · <a href="https://acme.test">Acme</a><div style="color:#888;font-family:Comic Sans">CEO</div><img src="https://x.test/logo.png?a=1&amp;b=2" width="96" height="40" style="border:0"><img src="https://tracker.test/p.gif"><img src="data:image/png;base64,AAAA"></div>';
-    const doc = parseImportedHtml(html, new Map([["https://x.test/logo.png?a=1&b=2", "terno-sig-0123456789abcdef0123456789abcdef@terno"]]), impl);
-    const out = toEmailHtml(doc);
+  const CID = "terno-sig-0123456789abcdef0123456789abcdef@terno";
+  const pic = (width = 400, height = 400) => ({ cid: CID, width, height });
+
+  it("plan 351: an imported signature keeps its formatting, links and look (colors, sizes, fonts as the palette has them), the pictures fetched as ours, no other", () => {
+    const html = '<div dir="ltr"><b>Luis</b> · <a href="https://acme.test">Acme</a><div><span style="color:#b3261e;font-size:large">CEO</span></div><img src="https://x.test/logo.png?a=1&amp;b=2" width="96" height="40" style="border:0"><img src="https://tracker.test/p.gif"><img src="data:image/png;base64,AAAA"></div>';
+    const out = toEmailHtml(parseImportedHtml(html, new Map([["https://x.test/logo.png?a=1&b=2", pic()]]), impl));
     expect(out).toContain("<b>Luis</b>");
     expect(out).toContain('<a href="https://acme.test">Acme</a>');
-    // a paste's rules: no foreign colors or fonts
-    expect(out).not.toMatch(/color|Comic/);
+    // Astra review: a signature is mostly its look: its color is read as Terno's own HTML's is
+    expect(out).toMatch(/color:/);
     expect(out.match(/<img /g)).toHaveLength(1);
-    expect(out).toContain('src="cid:terno-sig-0123456789abcdef0123456789abcdef@terno"');
+    expect(out).toContain(`src="cid:${CID}"`);
     expect(out).toContain('width="96"');
     expect(out).not.toMatch(/tracker|data:|https:\/\/x\.test/);
+  });
+
+  it("plan 351 (Astra review): an imported picture sized by height alone keeps its shape; a relative width is no width", () => {
+    const byHeight = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" height="32">', new Map([["https://x.test/a.png", pic(400, 200)]]), impl));
+    expect(byHeight).toContain('width="64"');
+    const relative = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" style="width:100%">', new Map([["https://x.test/a.png", pic()]]), impl));
+    expect(relative).not.toContain("width=");
+    const px = toEmailHtml(parseImportedHtml('<img src="https://x.test/a.png" style="width: 120px">', new Map([["https://x.test/a.png", pic()]]), impl));
+    expect(px).toContain('width="120"');
+  });
+
+  it("plan 351 (Astra review): a linked picture (a logo, a social icon) keeps its link through import, save and send", () => {
+    const out = toEmailHtml(parseImportedHtml('<a href="https://acme.test"><img src="https://x.test/a.png" width="24"></a>', new Map([["https://x.test/a.png", pic()]]), impl));
+    expect(out).toMatch(/<a href="https:\/\/acme\.test"><img src="cid:[^"]+"[^>]*><\/a>/);
+    // and it reads back the same (a stored signature's HTML through the schema)
+    expect(toEmailHtml(parseHtml(out, impl))).toBe(out);
   });
 
   it("the document has no <style> and says its charset", () => {

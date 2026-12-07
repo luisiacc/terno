@@ -2,7 +2,7 @@ import { bytesBase64, SIGNATURE_IMAGES_PER } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailProvider, ProviderSignature } from "@terno/mail";
-import type { IconTransport } from "./icons/transport";
+import { isPublicAddress, type IconTransport } from "./icons/transport";
 import { sniffImage } from "./signatures";
 
 /**
@@ -26,11 +26,17 @@ export interface FetchedSignature {
   skipped: number;
 }
 
-/** The address's own signature, else the primary one's, else any (none: null). */
+/**
+ * The account's own address's signature; none when that address has none (Astra review: an alias's work signature
+ * never becomes a personal account's). Only an address Gmail doesn't list falls back to the primary one.
+ */
 export function pickSignature(list: readonly ProviderSignature[], email: string): ProviderSignature | null {
-  const withText = list.filter((s) => s.html.trim() !== "");
-  return withText.find((s) => s.email.toLowerCase() === email.toLowerCase()) ?? withText.find((s) => s.primary) ?? withText[0] ?? null;
+  const own = list.find((s) => s.email.toLowerCase() === email.toLowerCase()) ?? list.find((s) => s.primary) ?? null;
+  return own && own.html.trim() !== "" ? own : null;
 }
+
+/** An IP written as the host ("1.2.3.4", "[::1]"): the transport's DNS check never sees it, so it is checked here. */
+const literalIp = (host: string): string | null => (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : /^\[.*\]$/.test(host) ? host.slice(1, -1) : null);
 
 const decodeAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
@@ -54,6 +60,9 @@ async function fetchImage(transport: IconTransport, url: string, signal: AbortSi
   }
   for (let hop = 0; hop <= REDIRECTS_MAX; hop++) {
     if (at.protocol !== "https:") return null;
+    // a literal address (at the start or after a redirect) is public, or nothing is asked of it (Astra review)
+    const ip = literalIp(at.hostname);
+    if (ip !== null && !isPublicAddress(ip)) return null;
     const res = await transport.get({ url: at, accept: "image/png,image/jpeg,image/gif,image/webp", maxBytes: IMPORT_IMAGE_MAX, timeoutMs: IMPORT_IMAGE_TIMEOUT_MS, signal }).catch(() => null);
     if (!res) return null;
     if (res.status >= 300 && res.status < 400 && res.location) {
@@ -74,7 +83,8 @@ export async function fetchSignature(o: { provider: MailProvider; email: string;
   if (!o.provider.signatures) throw new RpcError("BAD_REQUEST", L("signatures.error.importUnsupported"));
   const chosen = pickSignature(await o.provider.signatures({ signal: o.signal }), o.email);
   if (!chosen) return null;
-  const urls = imageUrls(chosen.html);
+  // data: pictures are in the HTML already: the renderer reads them (Astra review)
+  const urls = imageUrls(chosen.html).filter((u) => !/^data:/i.test(u));
   const images: FetchedSignature["images"] = [];
   let skipped = 0;
   for (const url of urls) {

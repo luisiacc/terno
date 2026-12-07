@@ -1,4 +1,4 @@
-import { SIGNATURE_HTML_MAX, SIGNATURE_TEXT_MAX, signatureImageHash } from "@terno/core";
+import { draftSignatureSchema, SIGNATURE_IMAGES_PER, signatureImageHash, signatureImages } from "@terno/core";
 import { t } from "@terno/i18n";
 import { parseHtml } from "@terno/richtext";
 import { Button } from "@terno/ui/components/button";
@@ -65,7 +65,7 @@ export function DraftSignature({ d, className }: { d: LocalDraft; className?: st
 
 function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSignature }) {
   const viewRef = useRef<EditorView | null>(null);
-  const [tooLong, setTooLong] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const editorKey = signatureKey(draftKey);
   const canMutate = () => !draftEditsHeld() && useDrafts.getState().drafts[draftKey]?.sending !== true;
 
@@ -88,10 +88,13 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
           const view = viewRef.current;
           if (!view) return;
           const { html, text } = serialize(view.state.doc);
-          // too long to keep with the draft: said here, the draft's save not held up by it (Codex code review 7)
-          const over = html.length > SIGNATURE_HTML_MAX || text.length > SIGNATURE_TEXT_MAX;
-          setTooLong(over);
-          if (over) return;
+          // one the draft couldn't keep (too long, too many pictures) is said here and not written: the draft's saves
+          // never stop over it (Codex code review 7, Astra review)
+          const problem = !draftSignatureSchema.safeParse({ id: sig.id, html, text }).success
+            ? signatureImages(html).length > SIGNATURE_IMAGES_PER ? t("signatures.picture.tooMany", { max: SIGNATURE_IMAGES_PER }) : t("compose.signature.tooLong")
+            : null;
+          setProblem(problem);
+          if (problem) return;
           // the first change makes it this message's own copy (Settings' edits no longer reach it)
           editDraft(draftKey, { signature: { id: sig.id, html, text } });
         }}
@@ -124,7 +127,7 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
           setFormatTarget(draftKey, null);
         }}
       />
-      {tooLong && <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid="compose-signature-too-long">{t("compose.signature.tooLong")}</p>}
+      {problem && <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid="compose-signature-too-long">{problem}</p>}
     </div>
   );
 }
@@ -138,7 +141,7 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
   const saved = sig?.edited && sig.id !== null && list.some((s) => s.id === sig.id);
   return (
     <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
-      {list.length > 0 && (
+      {(list.length > 0 || sig) && (
         <DropdownMenuRadioGroup value={value} onValueChange={(v) => choose(String(v))}>
           {list.map((s) => (
             <DropdownMenuRadioItem key={s.id} value={s.id} closeOnClick data-testid="compose-signature-option">
@@ -150,7 +153,7 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       )}
-      {list.length > 0 && <DropdownMenuSeparator />}
+      {(list.length > 0 || sig) && <DropdownMenuSeparator />}
       {saved && (
         <DropdownMenuItem onClick={() => choose(sig.id!)} data-testid="compose-signature-saved">
           {t("compose.signature.saved")}
