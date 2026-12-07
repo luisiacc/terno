@@ -1,4 +1,5 @@
 import type { DatedKind, DatedRow, PreferenceVerdict, PreferencesDraft, WhatMattersPreferences } from "@terno/core";
+import type { SyncChange } from "./sync-records";
 
 /**
  * Plan 249: What matters, in the user's own words, as both stores keep it.
@@ -150,8 +151,11 @@ export interface WhatMattersStore {
   preferences: {
     /** `NO_PREFERENCES` when nothing was ever saved */
     get(): Promise<WhatMattersPreferences>;
-    /** the record as `next`, at `expect + 1`; null when the stored revision isn't `expect` (another window saved) */
-    save(next: Omit<WhatMattersPreferences, "revision">, expect: number): Promise<WhatMattersPreferences | null>;
+    /**
+     * the record as `next`, at `expect + 1`; null when the stored revision isn't `expect` (another window saved). `sync`
+     * (plan 348): the records layer's write for it, in the same unit, when it was saved
+     */
+    save(next: Omit<WhatMattersPreferences, "revision">, expect: number, sync?: SyncChange | null): Promise<WhatMattersPreferences | null>;
     draft: {
       get(): Promise<PreferencesDraft | null>;
       /** false: a newer `seq` is stored */

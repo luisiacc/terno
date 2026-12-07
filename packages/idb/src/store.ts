@@ -2241,7 +2241,8 @@ export class IdbMailStore implements MailStore {
   readonly whatMatters: MailStore["whatMatters"] = {
     preferences: {
       get: () => this.early(() => getPreferences(this.c)),
-      save: (next, expect, sync) => this.command(() => withSync(this.c, savePreferences(this.c, next, expect), (r) => r !== null, sync), { early: true }),
+      // with a records write, after the late tables (the mirror and the outbox) are loaded
+      save: (next, expect, sync) => this.command(() => withSync(this.c, savePreferences(this.c, next, expect), (r) => r !== null, sync), { early: !sync }),
       draft: {
         get: () => this.early(() => getDraft(this.c)),
         put: (draft) => this.command(() => putDraft(this.c, draft), { early: true }),
