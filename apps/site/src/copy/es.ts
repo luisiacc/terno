@@ -274,6 +274,7 @@ export const es: SiteCopy = {
       alsoLinux: "También para Linux (.deb · .rpm)",
       points: {
         everything: "Todo lo de Gratis",
+        devices: "Dispositivos ilimitados",
         whatMatters: "«Lo importante», con un resumen de boletines opcional",
         replies: "Respuestas redactadas con IA, con tu estilo",
         followups: "Promesas y seguimientos",

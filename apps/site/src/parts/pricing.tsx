@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
 import { linuxHref, macHref } from "./download";
-import { Archive, Bot, CheckCheck, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Palette, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
+import { Archive, Bot, CheckCheck, Download, Focus, HardDrive, Inbox, Keyboard, Laptop, Mails, MessageSquareText, Palette, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
 /**
@@ -27,6 +27,7 @@ export const FREE_POINTS = [
 
 export const PRO_POINTS = [
   ["everything", CheckCheck],
+  ["devices", Laptop],
   ["whatMatters", Focus],
   ["replies", PenLine],
   ["followups", Repeat],

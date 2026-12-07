@@ -325,6 +325,8 @@ export const en = {
       alsoLinux: "Also for Linux (.deb · .rpm)",
       points: {
         everything: "Everything in Free",
+        /** Pro is on every device at once (the owner, 2026-12-06; apps/cloud/src/codes.ts) */
+        devices: "Unlimited devices",
         whatMatters: "“What matters”, with an optional newsletter digest",
         replies: "Replies drafted with AI, in your style",
         followups: "Promises and follow-ups",
