@@ -245,3 +245,34 @@ Left: an earlier capture kept by a later run isn't checked against the mailbox i
 - `schemeOf(route)` is `light` for every live page, the home page included; only the previews under `/designs/` keep their own (Midnight always dark, Letter's and Lumen's the system's).
 - A light page shows its pictures' light captures whatever the system says (`styles.css` and the switch's state in `client.ts`), its picture frames and their tools in their light look; each picture's switch still shows the other mode on a click.
 - Tests: `render.test.ts` holds `/` and `/es/` to `light` with `color-scheme: only light`, the previews to their own; `site.spec.ts` checks the home page in both languages light under a dark system (with every other page), axe-clean and fitting, its first picture the light capture with its switch saying so.
+
+## The owner's sixth round (2026-12-06): honest about what's free and what's Pro
+
+> we do charge for the pro plan with ai, we need to make that clear. we need to say the things that make the app really really good is the ai in the pro plan, and its costs because it uses ai.
+
+"Free. Every feature. No card." said more than is true: the calm the page sells ("What matters", promises, follow-ups, People's waiting, drafted replies, summaries, Ask, the digest) runs on AI, and Terno's AI is Terno Pro, US$15 a month (US$144 a year; `PRO_MONTHLY`/`PRO_YEARLY` in `@terno/core`'s plan.ts, Pro's list `PRO_POINTS`).
+
+### What the page says now (en; es the same in its words)
+
+- **Description** (also what link previews show): "Terno is the calm email app for Mac and Linux. The email app is free and keeps your mailbox on your computer. Terno Pro, US$15 a month, adds the AI behind “What matters”: one calm list of what needs you."
+- **Under the hero's buttons**, in place of "Free · Every feature · No card": "The email app is free. “What matters” and the AI behind it come with Terno Pro, US$15 a month." with See pricing, then the Windows waitlist on its own line.
+- **“What matters”' section**, its AI line: "“What matters”, the promises in it, follow-ups and People run on AI, with Terno Pro." (was "… run on AI: Terno Pro, or free with your own key or a model on your computer.")
+- **The group with Follow-ups and People**, a quiet line under its title: "Follow-ups and People run on AI, with Terno Pro."
+- **Pricing's title**: "A free email app. Its AI is Terno Pro." (was "Free. Every feature. No card."), and its body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month."
+- **Free's card**: "The email app, on your computer, with no account and no sign-up." (was "The whole email app …"), "the email app, without AI" (was "everything but Terno AI"), "Keyboard shortcuts for your everyday mail" (was "… for everything": a shortcut to an AI view needs AI), and no "AI with your own key or a local model" point.
+- **Pro's card**: "Everything in Free, plus the AI that makes Terno calm: no keys to set up and no usage bills."
+- **Own keys, one quiet line under both plans**: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model."
+- **The closing**: "The email app is free for Mac and Linux, with no account and no card. Terno Pro adds the AI." (was "Free on Mac and Linux. No account, no card.")
+- **Midnight's preview**: its hero note "The email app is free · macOS on Apple silicon and Linux", its closing "The email app is free. No account. No sign-up.", and its own-key note in the same honest words.
+
+### Own keys in a release build, as checked in the code
+
+A release build has no Dev mode (`devAi` is null), so the AI gate (`aiAllowed` in `apps/web/src/lib/ai.ts`) lets any user's own provider run; features turn on once a provider is ready (`aiFeaturesAvailable`). Settings → AI shows the provider picker (Claude, OpenAI, a local server) to anyone without Pro (`ai-tab.tsx`); under Pro, Terno AI is the only provider. So the own-key line stays, once, under Pro, without promising the same results: a local model may do less, and only a cloud provider bills.
+
+### Tests
+
+`render.test.ts`: no page, title, description or alt text in either language says every feature ("todas las funciones de IA", what Terno AI runs, aside); "no card" appears only about the free app; right under the hero, a line names Terno Pro at the app's price with a way to pricing; each section with an AI feature says it's Terno Pro's; pricing says why Pro costs money, gives own keys exactly one line, under the plans and never as a Free point; Free's list names no key or model; the review's corrections below hold.
+
+### What the Codex review of the copy changed
+
+Eight points against the app's behaviour; six taken: the description says the mailbox stays on the computer (with AI on, a feature sends what it needs); Midnight's hero note no longer puts "Free" under its AI pitch; the own-key line no longer promises "the same features" and says only a cloud provider bills; Midnight's own-key note says the same; "agents are free" became "the connector for your AI agents" (the agents are other apps); "Keyboard shortcuts for everything" became "for your everyday mail". Left: the Terms' Pro pause wording (accurate about the pause, not about this change) and Midnight's digest and summary lines (a preview's, unchanged here).
