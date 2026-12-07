@@ -496,9 +496,14 @@ test.describe("first-run setup: Pro's offer", () => {
     await toPro(page);
     const cloud = server.cloud!;
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    // the line under the button keeps its room unseen: choosing yearly moves nothing (the owner)
+    await expect(page.getByTestId("first-run-pro-per-month")).toBeHidden();
+    const before = await page.getByTestId("first-run-get-pro").boundingBox();
     await page.getByTestId("pro-interval-year").click();
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
     await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(page.getByTestId("first-run-pro-per-month")).toBeVisible();
+    expect((await page.getByTestId("first-run-get-pro").boundingBox())!.y).toBe(before!.y);
     await expect(step(page)).toContainText("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
     await axeBothModes(page, "[data-testid=first-run]");
     await page.getByTestId("first-run-get-pro").click();

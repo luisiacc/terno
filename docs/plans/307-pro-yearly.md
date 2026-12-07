@@ -171,3 +171,7 @@ Twelve points: eight taken, four declined.
 10. **The yearly relay test passed with a guard stuck on the first month:** taken. The stored dates are fixed 40 days into the year, and the second month's key and refusal date are asserted.
 11. **The "no body" test sent `{}`:** taken. It now sends a literal POST without a body.
 12. **The interactive smoke printed the yearly link but waited on the monthly one:** taken. It makes the yearly checkout without printing it.
+
+## The line under the button keeps its room (2026-12-07)
+
+The owner: "when i click this, the button jumps because a line is added, lets not do that". "$12 a month, billed yearly" came and went with the interval, and setup's buy block sits at the column's foot, so Get Pro jumped up a line. `YearlyPerMonth` now draws its own line for both intervals, unseen for monthly (`invisible`: no box change, nothing read out), in setup and My Account alike. Monthly shows a line's more air between the button and the terms. Tests: the unit test checks the line is there and unseen for monthly; `first-run.spec.ts` checks Get Pro's position doesn't change on choosing yearly.

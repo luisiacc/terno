@@ -1,6 +1,7 @@
 import { BUILT_IN_PRO, type OfferTier } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useState } from "react";
+import { cn } from "@terno/ui/lib/utils";
 import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { proPrice, type ProInterval } from "~/lib/pro-offer";
@@ -53,10 +54,17 @@ export function getProLabel(interval: ProInterval, prices: ProPrices): string {
   return yearly ? t("pro.getYearly", { price: proPrice(prices.yearly) }) : t("pro.get", { price: proPrice(prices.monthly) });
 }
 
-/** under the button, for yearly: what a month of it is */
-export function YearlyPerMonth({ prices }: { prices: ProPrices }) {
+/**
+ * Under the button, for yearly: what a month of it is. Its line is kept for monthly too, unseen, so choosing either
+ * moves nothing (the owner: the button jumped as the line came and went).
+ */
+export function YearlyPerMonth({ prices, interval, className, testId }: { prices: ProPrices; interval: ProInterval; className?: string; testId: string }) {
   if (!prices.yearly) return null;
-  return t("pro.yearlyPerMonth", { price: proPrice({ amount: Math.round((prices.yearly.amount / 12) * 100) / 100, currency: prices.yearly.currency }) });
+  return (
+    <p className={cn("text-center text-xs text-muted-foreground", interval !== "year" && "invisible", className)} data-testid={testId}>
+      {t("pro.yearlyPerMonth", { price: proPrice({ amount: Math.round((prices.yearly.amount / 12) * 100) / 100, currency: prices.yearly.currency }) })}
+    </p>
+  );
 }
 
 export function ProPlanChoice({ prices, value, onValueChange, disabled, className }: { prices: ProPrices; value: ProInterval; onValueChange: (v: ProInterval) => void; disabled?: boolean; className?: string }) {

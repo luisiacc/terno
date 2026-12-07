@@ -38,11 +38,13 @@ describe("plan 307: setup's Get Pro", () => {
     const { root, onBuy, q, host } = await mounted({ monthly: MONTHLY, yearly: YEARLY });
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $15 a month");
     expect(q("pro-interval-year")!.textContent).toBe("YearlySave 20%");
-    expect(q("first-run-pro-per-month")).toBeNull();
+    // monthly keeps the line's room, unseen: choosing yearly moves nothing
+    expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(true);
     expect(host.textContent).toContain("14-day money-back guarantee · Cancel anytime · Secure checkout in your browser");
     await act(async () => q("pro-interval-year")!.click());
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
     expect(q("first-run-pro-per-month")!.textContent).toBe("$12 a month, billed yearly");
+    expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(false);
     await act(async () => q("first-run-get-pro")!.click());
     expect(onBuy).toHaveBeenCalledWith("year", "pro", 1, { amount: 144, currency: "USD" });
     await act(async () => q("pro-interval-month")!.click());

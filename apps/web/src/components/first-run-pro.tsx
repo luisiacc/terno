@@ -143,11 +143,7 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
       <Button size="lg" className="w-full" loading={pending} disabled={!tier} onClick={() => void buy()} data-testid="first-run-get-pro">
         {getProLabel(interval, prices)}
       </Button>
-      {interval === "year" && (
-        <p className="mt-1.5 text-center text-xs text-muted-foreground" data-testid="first-run-pro-per-month">
-          <YearlyPerMonth prices={prices} />
-        </p>
-      )}
+      <YearlyPerMonth prices={prices} interval={interval} className="mt-1.5" testId="first-run-pro-per-month" />
       {error && (
         <p role="alert" className="mt-2 text-center text-xs text-destructive-ink" data-testid="first-run-pro-error">
           {error}

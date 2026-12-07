@@ -197,11 +197,7 @@ function PlanGroup() {
             <Button data-testid="plan-get-pro" loading={buying} disabled={!tier} onClick={() => void buyPro()}>
               {getProLabel(interval, prices)}
             </Button>
-            {interval === "year" && (
-              <p className="text-center text-xs text-muted-foreground" data-testid="plan-per-month">
-                <YearlyPerMonth prices={prices} />
-              </p>
-            )}
+            <YearlyPerMonth prices={prices} interval={interval} testId="plan-per-month" />
           </div>
         </div>
       )}
