@@ -18,6 +18,7 @@
 //   stagger5/10/20  lookupPut, with live mail due later by the device's rank among the account's holders
 //   simple    Fable's middle way: claim when the call goes, one fixed 2-minute lease, no renewals, no stepping aside
 //   draft9    final without stepping aside: the plan's draft 9
+//   noSolo    draft9 without the put-only publish for accounts no other device holds (tried, rejected)
 //   --poll    every device sees mail by its own 40 s poll (Gmail), not by push
 // Deterministic: a seed replays exactly, and the model's latency, failures and answers come from per-(device, mail,
 // attempt, call) streams, so sharing on and off draw the same model behaviour.
@@ -54,9 +55,14 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   // draft 9: Fable's middle way: claim when the call goes, one fixed 2-minute lease (no renewals), wait while it lives,
   // no stepping aside
   simple: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true, claimAfterLimiter: true, fixedLeaseMs: 2 * MIN },
+  // Gemini's second pass: one fixed lease of 110 s taken at the claim (no renewals, no claim after the limiter)
+  fixedLease: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true, fixedLeaseMs: 110 * SEC },
   // draft 9: final without stepping aside (Fable, Gemini): every ordinary world unchanged; the firehose's median
   // 1 min → 71 min, still far under unshared (4 h)
   draft9: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true },
+  // tried in the second-opinion round's second pass (Fable): nothing published for an account no other device holds.
+  // Rejected: the laptop adding an account the desktop always had: backfill hits 99% → 0%, diverged 4% → 22%
+  noSolo: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlap", syncedIdentity: true, claimAttemptIds: true },
   // mail accounts on different devices (§4.6), each on top of final
   gate: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlap" },
   gateSolo: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo" },

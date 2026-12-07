@@ -46,6 +46,10 @@ interface Variant {
   /** draft 9 (Gemini): restamp a provisional act from the monotonic clock (the server's time now, less the monotonic
    *  time since the act); after a restart, when that's lost, at the server's time now */
   monoRestamp: boolean;
+  /** draft 10 (Fable's second round): a plain hybrid clock on the server-corrected wall time, the offset learned from
+   *  every response (pairing is the first), no provisional acts, no jump detection; a stamp the object refuses as
+   *  more than 5 minutes ahead is restamped at the server's time and sent again */
+  simpleClock: boolean;
 }
 interface DeviceSpec {
   name: string;
@@ -114,6 +118,8 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
     }
   };
   for (const d of devs) {
+    // pairing is a contact: a device that can sync has heard the server's time
+    if (v.simpleClock) sim.at(d.spec.joinAt, () => learn(d));
     for (const t of d.spec.restarts ?? []) sim.at(t, () => (d.bootAt = sim.now));
     for (const j of d.spec.jumps ?? []) {
       sim.at(j.at, () => {
@@ -140,6 +146,13 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
       for (const a0 of batch) {
         let a = a0;
         if (v.refuseFuture && a.hlc.l > sim.now + 5 * MIN) {
+          if (v.simpleClock) {
+            // restamped at the server's time, keeping its order among the refused by its counter
+            a.hlc = { l: sim.now, c: a.hlc.c, by: a.hlc.by };
+            a.refusals++;
+            refused.push(a);
+            continue;
+          }
           if (++a.refusals < 30) refused.push(a); // past 30, the simulation calls it stuck
           else dropped++;
           continue;
@@ -159,7 +172,13 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
         learn(d);
         if (refused.length) {
           // refused as from the future: relearned the offset; restamp them (and the local copy) and send again
-          for (const a of refused) a.provisional = true;
+          if (v.simpleClock) {
+            for (const a of refused) if (d.items.get(a.item)?.id === a.id) d.items.set(a.item, a);
+            let top = wall(d);
+            for (const a of d.items.values()) top = Math.max(top, a.hlc.l);
+            d.clock = { l: Math.min(top, sim.now + 5 * MIN), c: 0 };
+          }
+          for (const a of refused) a.provisional = !v.simpleClock;
           d.outbox.push(...refused);
           push(d);
         }
@@ -194,7 +213,7 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
       pull(d);
       sim.after(rng.int(4 * SEC), () => {
         const item = rng.int(items);
-        const provisional = v.offset && d.offset === null;
+        const provisional = v.offset && !v.simpleClock && d.offset === null;
         const act: Act = { id: ++actId, item, state: rng.pick(["done", "later", "open"] as const), hlc: tick(d), realAt: sim.now, raw: raw(d), provisional, mono: sim.now, refusals: 0 };
         d.items.set(item, act);
         d.outbox.push(act);
@@ -279,6 +298,8 @@ const VARIANTS: Variant[] = [
   V("the same + rollback server", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, rollback: true }),
   V("draft 9: + monotonic restamp", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, monoRestamp: true }),
   V("draft 9 + rollback server", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, monoRestamp: true, rollback: true }),
+  V("draft 10: plain hybrid clock, refused → now", { offset: true, refuseFuture: true, simpleClock: true }),
+  V("draft 10 + rollback server", { offset: true, refuseFuture: true, simpleClock: true, rollback: true }),
 ];
 
 const args = process.argv.slice(2);

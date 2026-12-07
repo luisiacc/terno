@@ -14,12 +14,15 @@
 //            actions run at ingest against the done-records this device has already pulled (a catch-up pulls first; a
 //            sync pass pulls when the last pull is over 5 minutes old) and write their own done-record (outbox when
 //            unreachable); unreachable, they run anyway
+//   draft10  draft9, and a home that's been away a day is reported on the other devices; the person takes over there
+//            (within 8 hours here), and the new home forwards what arrived after the old one's watermark (the arrival
+//            time of the last mail it forwarded, pushed with each send). Mail older than plan 116's 3 days is never sent.
 // Worlds have reachability per device (a laptop on a captive network reaches the mail server but not Terno), restores
 // from 30 s after arrival, a device whose mail lands minutes late, crashes after the provider accepted a send but
 // before Sent shows it, people pressing Cancel, and a category and a filter forwarding the same mail to one address.
 import { DAY, HOUR, MIN, Rng, SEC, Sim, type Window, within } from "./core.ts";
 
-type Strategy = "today" | "draft7" | "plan321" | "draft9";
+type Strategy = "today" | "draft7" | "plan321" | "draft9" | "draft10";
 interface Dev {
   name: string;
   sleeps: Window[];
@@ -101,6 +104,11 @@ function run(w: World, strategy: Strategy, seed: number) {
     return !!r && (r.holder === d.name || (r.at ?? 0) <= (lastPull.get(d.name) ?? -1));
   };
   const homeQueue = new Map<string, "waiting" | "sent" | "cancelled">();
+  let homeOf = w.devices.find((x) => x.home)!.name;
+  /** draft10: the arrival time of the last mail the home forwarded, as the server has it */
+  let watermark = -Infinity;
+  const pendingMark = new Map<string, number>();
+  const isHome = (d: Dev) => (strategy === "draft10" ? homeOf === d.name : d.home);
   const record = (d: Dev, key: string, state: Rec["state"]) => {
     if (reach(d)) once.set(key, { state, holder: d.name, until: Infinity, at: sim.now });
     else (outbox.get(d.name) ?? outbox.set(d.name, []).get(d.name)!).push(`${key}|${state}`);
@@ -159,21 +167,28 @@ function run(w: World, strategy: Strategy, seed: number) {
   const forward = async (d: Dev, msg: string, arrivedAt: number, trigger: string): Promise<void> => {
     const key = trigKey(msg, trigger);
     const sendKey = `${msg}|${strategy === "plan321" ? "*" : trigger}`;
-    if (strategy === "draft9") {
-      if (!d.home) return;
+    if (strategy === "draft9" || strategy === "draft10") {
+      if (!isHome(d)) return;
+      if (sim.now - arrivedAt > 3 * DAY) return; // plan 116: never mail older than 3 days
       const k = `${msg}|*`;
-      if (homeQueue.get(k) && homeQueue.get(k) !== "waiting") return; // plan 116: one per message and address
-      homeQueue.set(k, "waiting");
+      const q = `${d.name}|${k}`; // each device's own durable queue
+      if (homeQueue.get(q) && homeQueue.get(q) !== "waiting") return; // plan 116: one per message and address
+      homeQueue.set(q, "waiting");
       await sim.sleep(NOTICE);
       if (!up(d)) return; // crashed or slept in the 10 s: the durable queue resumes it on wake
-      if (homeQueue.get(k) !== "waiting") return;
+      if (homeQueue.get(q) !== "waiting") return;
+      if (strategy === "draft10" && !isHome(d)) return; // it learned it isn't the home any more
       if (rng.chance(w.cancelRate)) {
-        homeQueue.set(k, "cancelled");
+        homeQueue.set(q, "cancelled");
         return void cancelled.add(k);
       }
-      homeQueue.set(k, "sent");
+      homeQueue.set(q, "sent");
       acceptSend(k); // a crash after the provider took it: the op is durable and never resent (plan 116)
       delays.push(sim.now - arrivedAt);
+      if (strategy === "draft10") {
+        if (reach(d)) watermark = Math.max(watermark, arrivedAt);
+        else pendingMark.set(d.name, Math.max(pendingMark.get(d.name) ?? -Infinity, arrivedAt));
+      }
       return;
     }
     if (strategy === "today") {
@@ -283,12 +298,17 @@ function run(w: World, strategy: Strategy, seed: number) {
   const wake = (d: Dev) => {
     if (!up(d)) return; // a window that ends inside a longer sleep wakes nothing
     flush(d);
-    if (strategy === "draft9") {
-      pull(d); // a catch-up pulls before it ingests
-      if (d.home) for (const [k, st] of [...homeQueue]) if (st === "waiting") {
+    if (strategy === "draft10" && reach(d) && pendingMark.has(d.name)) {
+      watermark = Math.max(watermark, pendingMark.get(d.name)!);
+      pendingMark.delete(d.name);
+    }
+    if (strategy === "draft9" || strategy === "draft10") {
+      pull(d); // a catch-up pulls before it ingests (and learns whether it's still the home)
+      if (isHome(d)) for (const [q, st] of [...homeQueue]) if (st === "waiting" && q.startsWith(`${d.name}|`)) {
+        const k = q.slice(d.name.length + 1);
         const id = k.slice(0, k.indexOf("|"));
         const e = eligible.find((x) => x.id === id);
-        homeQueue.delete(k);
+        homeQueue.delete(q);
         if (e && sim.now - e.at <= 3 * DAY) void forward(d, id, e.at, "category");
       }
     }
@@ -315,6 +335,28 @@ function run(w: World, strategy: Strategy, seed: number) {
     for (const c of d.cut) sim.at(c.to + 1, () => flush(d));
   }
   for (const o of w.outages) sim.at(o.to + 1, () => w.devices.forEach(flush));
+  // draft10: the server's last-seen for the home; another device reports a home away for a day, and the person takes over
+  let homeSeen = 0;
+  let takeoverAt: number | null = null;
+  if (strategy === "draft10") {
+    for (let t = 0; t < (w.days + 1) * DAY; t += 5 * MIN) {
+      sim.at(t, () => {
+        const home = w.devices.find((x) => x.name === homeOf)!;
+        if (reach(home)) homeSeen = sim.now;
+        if (takeoverAt !== null || sim.now - homeSeen < DAY) return;
+        const other = w.devices.find((x) => x.name !== homeOf && reach(x));
+        if (!other) return;
+        takeoverAt = sim.now + rng.int(8 * HOUR);
+        sim.at(takeoverAt, () => {
+          takeoverAt = null;
+          if (!reach(other) || sim.now - homeSeen < DAY) return;
+          homeOf = other.name;
+          // the new home forwards what arrived after the old home's watermark, within plan 116's 3 days
+          for (const e of eligible) if (e.at > watermark && sim.now - e.at <= 3 * DAY && ingested.get(e.id)?.has(other.name)) void forward(other, e.id, e.at, "category");
+        });
+      });
+    }
+  }
   // leases a crashed holder left in "held": the next device that has the mail takes them (never one in "sending")
   for (let t = 0; t < (w.days + 1) * DAY; t += 10 * MIN) {
     sim.at(t, () => {
@@ -368,6 +410,8 @@ const WORLDS: World[] = [
   { name: "down-home-asleep", about: "Terno down while the home device sleeps", ...base, devices: [mac("desktop", { sleeps: daily(14, 9, 18) }), mac("laptop", { home: true, sleeps: nights(14, 20, 32) })], outages: daily(14, 9, 13) },
   { name: "crash-after-accept", about: "a send's device crashes after the provider took it, 5% of sends, Sent shows it 2 min later", ...base, crashAfterAccept: 0.05, devices: [mac("desktop", { home: true, crashes: Array.from({ length: 14 * 16 }, (_, i) => i * 90 * MIN + 7 * MIN) }), mac("laptop")] },
   { name: "two-triggers", about: "a category and a filter forward the same mail to the same address", ...base, twoTriggers: true, devices: [mac("desktop", { home: true }), mac("laptop")] },
+  { name: "home-away", about: "the home desktop is off for 5 days from day 3; the laptop is in use", ...base, devices: [mac("desktop", { home: true, sleeps: [{ from: 3 * DAY + 2 * HOUR, to: 8 * DAY }] }), mac("laptop")] },
+  { name: "home-gone", about: "the home desktop dies on day 3 for good", ...base, devices: [mac("desktop", { home: true, sleeps: [{ from: 3 * DAY + 2 * HOUR, to: 30 * DAY }] }), mac("laptop")] },
   { name: "three", about: "desktop, sleeping laptop, a tablet awake 2 h a day with late mail", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: nights(14) }), mac("tablet", { sleeps: daily(14, 9, 31), lagMs: 3 * MIN })] },
 ];
 
@@ -378,7 +422,7 @@ console.log(`Plan 321, once per account: forwards and archives, ${seeds} seeds a
 let problems = 0;
 for (const w of WORLDS) {
   console.log(`\n${w.name}: ${w.about}`);
-  for (const strategy of ["today", "plan321", "draft9"] as const) {
+  for (const strategy of ["today", "plan321", "draft9", "draft10"] as const) {
     const t = { e: 0, dup: 0, missed: 0, cs: 0, re: 0, restored: 0, skipped: 0, late: 0, p50: [] as number[], p95: [] as number[] };
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(w, strategy, seed * 101);
@@ -394,10 +438,10 @@ for (const w of WORLDS) {
       t.p95.push(r.p95);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (strategy === "draft9" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
+    if (strategy === "draft10" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
     console.log(
       `  ${strategy.padEnd(8)} forwards ${t.e}  sent twice ${t.dup}  never sent ${t.missed}  cancelled but sent ${t.cs}  delay p50 ${fmt(avg(t.p50))} p95 ${fmt(avg(t.p95))}  restores undone ${t.re} of ${t.restored}  archives never run ${t.skipped}  archived late ${t.late}`,
     );
   }
 }
-console.log(problems ? `\n${problems} world(s) where draft 9's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 9's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
+console.log(problems ? `\n${problems} world(s) where draft 10's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 10's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
