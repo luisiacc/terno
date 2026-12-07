@@ -84,7 +84,9 @@ What the capture needed: even read in its place, Leo's question waits behind the
 
 Atelier sets the conversation's line (its account, Hide follow-ups) above the subject, and the frame, 12 px above the subject, cut it in half. `followupHead` (shared with `shots:demo`) now moves its top edge above any line of text it would cut.
 
-The result (`apps/site/public/shots/ai-followups-{light,dark}{,@2x}.webp`, 556×252): Studio's “Raw files from the workshop shoot”, archived, with its card “Leo Martins hasn't replied in 6 days · Due Wed, Oct 28, 9:00 AM · Write a follow-up · Later · Dismiss · Found with AI”, in atelier-light and atelier-dark. The site's alt text (en and es) already says what it shows. The run found the wait 32 s after the other pictures were done.
+The result (`apps/site/public/shots/ai-followups-{light,dark}{,@2x}.webp`): Studio's “Raw files from the workshop shoot”, archived, with its card “Leo Martins hasn't replied in 6 days · Due Wed, Oct 28, 9:00 AM · Write a follow-up · Later · Dismiss · Found with AI”, in atelier-light and atelier-dark (556×243). The site's alt text (en and es) already says what it shows. The last run found the wait 26 s after the other pictures were done.
+
+Codex's review of the capture's changes (`/tmp/terno-scratch/review342c.out`) raised 2, both taken: caught up also needs every account's two checks recorded (both queues can be empty between one account's check and the next), and the frame measures only painted text inside the reader and stays inside it (a hidden sticky subject had pushed the top edge up; a narrow reader could take the margin past the window).
 
 A second fix in the same script: when the model's rule matched nothing, the retry closed Rules and opened it again onto the unsaved draft, which has no request field, and the run failed. The retry now discards the unsaved draft first.
 
@@ -92,3 +94,7 @@ A second fix in the same script: when the model's rule matched nothing, the retr
 
 - Why one received message takes ~47 s at the provider (a provider's latency, not the order).
 - The AI demo's Follow-ups (`shots:demo`): its scan recorded promises and no wait; the site's picture comes from the showcase.
+
+## Spend
+
+Real models through Dev mode's Pro AI, counted by the app's usage book in each throwaway profile (the `TERNO_AI_LEDGER` file stayed empty: this path doesn't write it): the diagnosis runs US$0.06 measured plus one unmeasured run of about US$0.02, five `shots:ai` runs US$0.17 (two fell short of Follow-ups: a crash on the Rules retry, then the wait this plan added). About US$0.25 in all.
