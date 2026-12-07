@@ -113,7 +113,7 @@ export const en = {
       body: "The email app is free for Mac and Linux. Terno Pro adds the AI.",
     },
   },
-  nav: { features: "Features", pro: "Pro", pricing: "Pricing", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
+  nav: { features: "Features", pro: "Pro", pricing: "Pricing", faq: "FAQ", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
   hero: {
     title: "The last email client you’ll try.",
     /** its last sentence is the AI, on the user's own key, a local model or Pro (Pro and its price are in their own sections) */
@@ -334,6 +334,66 @@ export const en = {
         ask: "Ask your mail",
       },
     },
+  },
+  /**
+   * The home page's questions (plan 341, the owner's follow-up), after pricing: the topics email apps' own FAQs ask most
+   * (who can read my mail, which accounts, devices and phones, cancelling and refunds, what the AI costs), each answer
+   * checked in the app's code or the terms. One answer may link (`[words](href)`); FAQPage JSON-LD gives the same words.
+   */
+  faq: {
+    title: "Questions, answered.",
+    items: [
+      {
+        id: "stored",
+        q: "Where is my mail kept? Does Terno work offline?",
+        a: "On your computer. Terno syncs your mail straight from your provider into a database on this computer; your mailbox is never stored on our servers. What it has synced reads and searches offline, and what you send or archive waits in a queue and is retried when you’re back online.",
+      },
+      {
+        id: "read",
+        q: "Can anyone at Terno read my mail? Does the AI train on it?",
+        a: "Your mailbox stays on your computer. Once you have Terno Pro, the text an AI feature needs passes through our server to its provider (Anthropic, OpenAI, or TypeSafe AI for sorting), and we don’t keep it. Under their API terms, Anthropic and OpenAI don’t train on it. You can turn AI off for any account. [Privacy policy](/privacy/#ai)",
+      },
+      {
+        id: "accounts",
+        q: "Which email accounts work?",
+        a: "Gmail, Outlook.com and Microsoft 365 work or school mailboxes, iCloud, and other providers that offer IMAP and SMTP with a password or an app password, such as Fastmail or Yahoo. Shared or delegated Microsoft mailboxes aren’t supported.",
+      },
+      {
+        id: "switch",
+        q: "Do I have to stop using my current email app?",
+        a: "No. Add one account beside the app you use now. Archiving, folders and labels sync back to your provider, so your phone and other apps stay in step. Remove the account any time, and Terno deletes its copy on this computer.",
+      },
+      {
+        id: "platforms",
+        q: "Is there a Windows, iPhone or Android version?",
+        a: "Terno runs on Macs with Apple silicon (M1 or later, macOS 13 or later) and on Linux. Windows has a waitlist. There’s no phone app; your phone’s mail app keeps working with the same accounts. [Windows waitlist](/waitlist/)",
+      },
+      {
+        id: "free",
+        q: "What’s free, and what does Terno Pro add?",
+        a: "The email app is free, for personal and work email: all your accounts in one inbox, search, rules, the designs and themes, and the connector for AI tools. Terno Pro gives you the AI with nothing to set up: “What matters”, drafted replies, promises and follow-ups, People and Ask. One subscription covers all your accounts and devices.",
+      },
+      {
+        id: "cancel",
+        q: "How do I cancel? Can I get a refund?",
+        a: "You subscribe to Pro in the app and can cancel any time in Settings → My Account → Manage subscription. If it isn’t for you, email support@terno.app within 14 days of paying and you get your money back. [How refunds work](/terms/#refunds)",
+      },
+      {
+        id: "keys",
+        q: "Can I use my own AI key or a local model?",
+        a: "Yes, without Pro. In Settings → AI, add your own Claude or OpenAI key, or choose a compatible model running on your computer. A cloud provider bills you for its use, and results depend on the model.",
+      },
+      {
+        id: "code",
+        q: "Can I see Terno’s code?",
+        a: "Yes. It’s public on GitHub under the Business Source License: anyone can use Terno for personal and work email, and selling it, or paid services built substantially on it, needs our permission. [Read the code](https://github.com/luisiacc/terno)",
+      },
+      {
+        id: "apple",
+        q: "Why doesn’t Terno use Apple Intelligence?",
+        a: "We tested Apple’s on-device model on Terno’s own tasks (macOS 26, December 2026). In our tests, about half the summaries it wrote held a claim that could make you act wrongly, two in three of its drafts added a fact or a promise you never made, and it put mail in the right category about 3 times in 10. “What matters” didn’t fit in its 4,096-token window at all. A wrong summary is worse than none, so Terno uses the models that did best in our tests. We’ll test it again as it improves.",
+      },
+    ],
   },
   keys: [
     { keys: ["J", "K"], label: "Next, previous" },

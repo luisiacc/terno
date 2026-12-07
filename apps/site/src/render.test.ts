@@ -9,6 +9,7 @@ import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import { APP_CROPS } from "./parts/app-crop";
+import { plainAnswer } from "./parts/faq";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -632,12 +633,16 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // Windows' waitlist is its own page: the hero and the closing link there, and the home page has no waitlist section
         expect(doc.getElementById("waitlist"), where).toBeNull();
         expect(doc.querySelectorAll('a[href="#waitlist"]'), where).toHaveLength(0);
-        expect([...doc.querySelectorAll(`main a[href="${waitlist(lang)}"]`)].length, where).toBe(2);
-        // the header: Pricing, the other language, Download; no Pro or “What matters” links, no “New” link above the title
-        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", COPY[lang].nav.languageHref, "#download"]);
+        // (the hero, the questions' platforms answer and the closing)
+        expect([...doc.querySelectorAll(`main a[href="${waitlist(lang)}"]`)].length, where).toBe(3);
+        // the header (the owner, plan 341): Pricing, the questions, Privacy, Download, and no language link (the footer has
+        // it); no Pro or “What matters” links, no “New” link above the title
+        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", "#faq", lang === "es" ? "/es/privacy/" : "/privacy/", "#download"]);
+        expect(doc.querySelectorAll("header [hreflang], header [lang]"), where).toHaveLength(0);
+        expect(doc.querySelector(`footer a[href="${COPY[lang].nav.languageHref}"]`)?.getAttribute("hreflang"), where).toBe(lang === "es" ? "en" : "es");
+        expect(doc.getElementById("faq")?.querySelector("h2")?.textContent, where).toBe(COPY[lang].faq.title);
         // its Download goes to the downloads nearest what's on screen (client.ts), the hero's without the script
         expect(doc.querySelector('header a[href="#download"]')?.hasAttribute("data-nearest"), where).toBe(true);
-        expect(doc.querySelector(`header a[href="${COPY[lang].nav.languageHref}"]`)?.getAttribute("lang"), where).toBe(lang === "es" ? "en" : "es");
         expect(doc.querySelectorAll('a[href="#what-matters"], a[href="#pro"]'), where).toHaveLength(0);
       }
   });
@@ -937,6 +942,48 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
   });
 });
 
+describe("the questions (plan 341, the owner's follow-up)", () => {
+  it("render after pricing in both languages and both calm designs, each a native disclosure, its words the copy's, and the same words in FAQPage JSON-LD", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const where = `${lang} ${design}`;
+        const { head, body } = render(homeIn(lang, design));
+        const doc = new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
+        const faq = doc.getElementById("faq")!;
+        const items = COPY[lang].faq.items;
+        expect(items.length, where).toBeGreaterThanOrEqual(8);
+        expect(items.length, where).toBeLessThanOrEqual(10);
+        // after pricing, before the closing
+        const closing = doc.getElementById("closing-title")!;
+        expect([!!(doc.getElementById("pricing")!.compareDocumentPosition(faq) & 4), !!(faq.compareDocumentPosition(closing) & 4)], where).toEqual([true, true]);
+        const details = [...faq.querySelectorAll("details")];
+        expect(details.map((d) => d.querySelector("summary")?.textContent), where).toEqual(items.map((i) => i.q));
+        expect(details.every((d) => !d.hasAttribute("open")), where).toBe(true);
+        const answers = details.map((d) => d.querySelector("p")!.textContent);
+        expect(answers, where).toEqual(items.map((i) => plainAnswer(i.a)));
+        // the same words for search engines
+        const ld = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent!)).find((j) => j["@type"] === "FAQPage");
+        expect(ld?.mainEntity.map((q: { name: string; acceptedAnswer: { text: string } }) => [q.name, q.acceptedAnswer.text]), where).toEqual(items.map((i) => [i.q, plainAnswer(i.a)]));
+        expect(ld?.inLanguage, where).toBe(lang);
+      }
+    // Midnight, a preview with no questions, has no FAQPage
+    const mn = render(homeIn("en", "midnight")).head;
+    expect(mn, "midnight").not.toContain("FAQPage");
+  });
+
+  it("answers about Apple Intelligence with plan 336's measurements, never an adjective", () => {
+    // Plan 336 (branch t3/benchmark-apple-intelligence, docs/plans/336-apple-intelligence-benchmark.md), macOS 26.6.2 on an
+    // M2 Max, December 2026: summaries with a high-severity invented claim 50% (Claude judge) / 53% (GPT judge) → "about
+    // half"; drafts with any invention 73% / 67% → "two in three"; categorize exact 31% / 26% → "about 3 times in 10";
+    // "What matters": 100% didn't fit, its system prompt alone about 7,250 tokens against a 4,096-token window
+    const en = COPY.en.faq.items.find((i) => i.id === "apple")!.a;
+    const es = COPY.es.faq.items.find((i) => i.id === "apple")!.a;
+    for (const fact of ["about half the summaries it wrote", "two in three of its drafts", "about 3 times in 10", "4,096-token window", "macOS 26, December 2026"]) expect(en, fact).toContain(fact);
+    for (const fact of ["cerca de la mitad de los resúmenes que escribió", "dos de cada tres borradores", "unas 3 veces de cada 10", "4.096 tokens", "macOS 26, diciembre de 2026"]) expect(es, fact).toContain(fact);
+    for (const a of [en, es]) expect(a, a).not.toMatch(/terrible|awful|bad\b|horrible|malísim|pésim/i);
+  });
+});
+
 describe("no “calm” (the owner, 2026-12-07: another app uses the word; Terno owns “what matters”)", () => {
   it("no page, in either language, says calm, calma or tranquil in its title, descriptions, text or alt text", () => {
     for (const route of routes()) {
@@ -969,8 +1016,10 @@ describe("every other page in Letter's style (plan 341)", () => {
       const hrefs = [...header.querySelectorAll("a")].map((a) => a.getAttribute("href"));
       // the skip link sits in the header landmark; the header leads back to the home page's pricing and downloads
       expect(hrefs.slice(0, 2), route.path).toEqual(["#main", home]);
-      expect(hrefs, route.path).toEqual(expect.arrayContaining([`${home}#pricing`, `${home}#download`]));
-      if (route.alternate) expect(header.querySelector(`a[href="${route.alternate}"]`)?.getAttribute("lang"), route.path).toBe(route.lang === "es" ? "en" : "es");
+      expect(hrefs, route.path).toEqual(expect.arrayContaining([`${home}#pricing`, `${home}#faq`, `${home}#download`]));
+      // no language link in the header (the owner, plan 341): the footer has the same page in the other language
+      expect(header.querySelectorAll("[hreflang]"), route.path).toHaveLength(0);
+      if (route.alternate) expect(doc.querySelector(`footer a[href="${route.alternate}"]`)?.getAttribute("lang"), route.path).toBe(route.lang === "es" ? "en" : "es");
     }
     // the live home page is light only too (the owner, plan 341), in both languages
     for (const path of ["/", "/es/"]) {

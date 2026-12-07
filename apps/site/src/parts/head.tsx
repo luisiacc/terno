@@ -1,5 +1,6 @@
 import type { SiteCopy } from "../copy";
 import { designOf, GITHUB, ORIGIN, schemeOf, type Route, type SiteDesign } from "../site";
+import { faqJsonLd } from "./faq";
 
 /** Everything search engines and link previews read (plan 97 §SEO). Rendered into <head> by the prerender step. */
 export function Head({ route, copy, title, description }: { route: Route; copy: SiteCopy; title: string; description: string }) {
@@ -67,6 +68,8 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
       <meta property="og:locale" content={copy.lang === "es" ? "es_ES" : "en_US"} />
       <meta name="twitter:card" content="summary_large_image" />
       {route.page === "home" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(app).replace(/</g, "\\u003c") }} />}
+      {/* the questions the page shows (Letter and Lumen), the same words (plan 341) */}
+      {route.page === "home" && design !== "midnight" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd(copy)).replace(/</g, "\\u003c") }} />}
     </>
   );
 }

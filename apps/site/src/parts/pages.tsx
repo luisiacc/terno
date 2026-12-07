@@ -27,16 +27,17 @@ function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; childr
             <Logo size={20} />
             <span aria-hidden="true">Terno</span>
           </a>
-          <nav className="flex items-center gap-5 text-[14px]">
+          <nav className="flex items-center gap-4 text-[14px] sm:gap-5">
             <a href={`${home}#pricing`} className={quiet}>
               {copy.nav.pricing}
             </a>
-            {/* the same page in the other language, where there is one */}
-            {route.alternate && (
-              <a href={route.alternate} hrefLang={otherLang} lang={otherLang} className={quiet}>
-                {copy.nav.language}
-              </a>
-            )}
+            {/* the owner (plan 341): no language link up here (the footer keeps the same page in the other language) */}
+            <a href={`${home}#faq`} className={quiet}>
+              {copy.nav.faq}
+            </a>
+            <a href={pathIn(copy.lang, "privacy")} className={`max-sm:hidden ${quiet}`}>
+              {copy.nav.privacy}
+            </a>
             <a href={`${home}#download`} className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--plain-fg)">
               {copy.nav.download}
             </a>

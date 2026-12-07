@@ -496,24 +496,45 @@ test("the calm page's Pricing link lands clear of the header (plan 341; Download
     }
 });
 
-test("Midnight's header: GitHub and the language menu are named icons; the menu closes on Esc and a click outside, and switches language", async ({ page }) => {
+test("Midnight's header: GitHub is a named icon, and no language menu (the owner, plan 341: the footer has the language)", async ({ page }) => {
   await page.goto("/designs/midnight/");
   await expect(page.getByRole("link", { name: "Source code on GitHub" })).toHaveAttribute("href", /github\.com/);
-  const menu = page.locator("header details[data-menu]");
-  const button = menu.locator("summary");
-  await expect(button).toHaveAccessibleName("Language");
-  await button.click();
-  await expect(menu.locator('a[aria-current="page"]')).toHaveText("English");
-  await page.keyboard.press("Escape");
-  await expect(menu).not.toHaveAttribute("open");
-  await expect(button).toBeFocused();
-  await button.click();
-  await page.locator("h1").click();
-  await expect(menu).not.toHaveAttribute("open");
-  await button.click();
-  // the preview is English only; its Español goes to /es/, which renders the live design
-  await menu.getByRole("link", { name: "Español" }).click();
+  await expect(page.locator("header details[data-menu], header [hreflang]")).toHaveCount(0);
+  await page.locator("footer").getByRole("link", { name: "Español" }).click();
   await expect(page).toHaveURL(/\/es\/$/);
+});
+
+// the owner (plan 341): the header holds Pricing, the questions, (Privacy from 640 px) and Download, on one row, never
+// wrapped or past the screen's edge, in either language; the questions open and close by keyboard, each on its own
+test("the header stays one row on a phone, and the questions open and close by keyboard (plan 341)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const path of ["/", "/es/", "/designs/lumen/", "/privacy/", "/es/privacy/"])
+    for (const width of [390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(path);
+      const fit = await page.evaluate(() => {
+        const nav = document.querySelector("header nav")!;
+        const links = [...nav.querySelectorAll("a")].filter((a) => a.checkVisibility());
+        const tops = new Set(links.map((a) => Math.round(a.getBoundingClientRect().top)));
+        return { rows: tops.size, right: Math.max(...links.map((a) => a.getBoundingClientRect().right)) <= innerWidth, count: links.length };
+      });
+      // (Lumen, a preview, keeps its phone bar to the questions and Download: with Pricing it overflows at 320 px)
+      expect(fit, `${path} ${width}`).toEqual({ rows: 1, right: true, count: width < 640 ? (path.includes("lumen") ? 2 : 3) : 4 });
+    }
+  for (const path of ["/", "/es/"]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(path);
+    await page.locator('header a[href="#faq"]').click();
+    await expect(page.locator("#faq h2")).toBeInViewport();
+    const first = page.locator("#faq details").first();
+    await first.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(first, path).toHaveAttribute("open", "");
+    await expect(first.locator("p"), path).toBeVisible();
+    await expect(page.locator("#faq details[open]"), path).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(first, path).not.toHaveAttribute("open");
+  }
 });
 
 test("a picture's tools stay out of its way until it's pointed at or tabbed into (plan 194)", async ({ page }) => {

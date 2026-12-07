@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
+import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { Logo } from "../parts/logo";
@@ -113,12 +114,17 @@ export const Letter: HomeDesign = ({ copy }) => {
             <Logo size={20} />
             <span aria-hidden="true">Terno</span>
           </a>
-          <nav className="flex items-center gap-5 text-[14px]">
+          {/* the owner (plan 341): no language link up here (it's in the footer); Pricing, the questions, Privacy (in the
+              footer too, so a phone's bar leaves it out), Download */}
+          <nav className="flex items-center gap-4 text-[14px] sm:gap-5">
             <a href="#pricing" className={quiet}>
               {copy.nav.pricing}
             </a>
-            <a href={copy.nav.languageHref} hrefLang={other} lang={other} className={quiet}>
-              {copy.nav.language}
+            <a href={`#${FAQ_ANCHOR}`} className={quiet}>
+              {copy.nav.faq}
+            </a>
+            <a href={privacyPath(copy)} className={`max-sm:hidden ${quiet}`}>
+              {copy.nav.privacy}
             </a>
             <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--l-ink)">
               {copy.nav.download}
@@ -246,6 +252,22 @@ export const Letter: HomeDesign = ({ copy }) => {
           <div className="letter-wide letter-plans mt-10">
             <PricingPlans copy={copy} buttons={{ free: quietButton, pro: "letter-blue font-medium transition-colors duration-100" }} />
           </div>
+        </section>
+
+        {/* the questions people ask (the owner's follow-up), each a native disclosure, after pricing */}
+        <section id={FAQ_ANCHOR} aria-labelledby="faq-title" className={`${section} scroll-mt-20`}>
+          <h2 id="faq-title" className={h2}>
+            {copy.faq.title}
+          </h2>
+          <Faq
+            copy={copy}
+            classes={{
+              list: "mt-8 border-t border-(--l-line)",
+              item: "border-b border-(--l-line)",
+              summary: "py-4 text-[17px] font-medium leading-snug text-(--l-ink) sm:text-[18px]",
+              answer: "letter-prose -mt-1 pb-5 text-[16px]! sm:text-[17px]!",
+            }}
+          />
         </section>
 
         <section aria-labelledby="closing-title" className={section}>

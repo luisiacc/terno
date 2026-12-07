@@ -87,7 +87,7 @@ export const es: SiteCopy = {
       body: "La app de correo es gratis para Mac y Linux. Terno Pro añade la IA.",
     },
   },
-  nav: { features: "Funciones", pro: "Pro", pricing: "Precios", privacy: "Privacidad", source: "Código", download: "Descargar", language: "English", languageHref: "/", languageMenu: "Idioma", sourceOnGithub: "Código fuente en GitHub", home: "Inicio de Terno" },
+  nav: { features: "Funciones", pro: "Pro", pricing: "Precios", faq: "Preguntas", privacy: "Privacidad", source: "Código", download: "Descargar", language: "English", languageHref: "/", languageMenu: "Idioma", sourceOnGithub: "Código fuente en GitHub", home: "Inicio de Terno" },
   hero: {
     title: "El último cliente de correo que probarás.",
     subtitle: "Bandeja unificada. Búsqueda instantánea. Archiva un correo y todos los parecidos se van con él. Totalmente local, sin registrarte. Activa la IA, y Terno lleva la cuenta de lo que te necesita: quién espera tu respuesta, qué prometiste y quién no te ha respondido.",
@@ -282,6 +282,61 @@ export const es: SiteCopy = {
         ask: "Pregunta a tu correo",
       },
     },
+  },
+  faq: {
+    title: "Preguntas frecuentes.",
+    items: [
+      {
+        id: "stored",
+        q: "¿Dónde se guarda mi correo? ¿Terno funciona sin conexión?",
+        a: "En tu ordenador. Terno sincroniza tu correo directamente desde tu proveedor a una base de datos en este ordenador; tu buzón nunca se guarda en nuestros servidores. Lo sincronizado se lee y se busca sin conexión, y lo que envías o archivas espera en una cola y se reintenta cuando vuelves a estar en línea.",
+      },
+      {
+        id: "read",
+        q: "¿Alguien en Terno puede leer mi correo? ¿Se usa para entrenar modelos de IA?",
+        a: "Tu buzón se queda en tu ordenador. Con Terno Pro, el texto que necesita una función de IA pasa por nuestro servidor hacia su proveedor (Anthropic, OpenAI, o TypeSafe AI para ordenar), y no lo guardamos. Según sus condiciones de API, Anthropic y OpenAI no entrenan con él. Puedes apagar la IA en cualquier cuenta. [Política de privacidad](/es/privacy/#ai)",
+      },
+      {
+        id: "accounts",
+        q: "¿Qué cuentas de correo funcionan?",
+        a: "Gmail, buzones de Outlook.com y de trabajo o centro educativo de Microsoft 365, iCloud y otros proveedores que ofrezcan IMAP y SMTP con contraseña o contraseña de aplicación, como Fastmail o Yahoo. Los buzones compartidos o delegados de Microsoft no son compatibles.",
+      },
+      {
+        id: "switch",
+        q: "¿Tengo que dejar mi app de correo actual?",
+        a: "No. Puedes añadir a Terno una cuenta que ya usas, junto a tu app de siempre. Lo que hagas al archivar mensajes o gestionar carpetas y etiquetas se sincroniza con tu proveedor, así que tu móvil y tus otras apps siguen al día. Quita la cuenta cuando quieras y Terno borra su copia en este ordenador.",
+      },
+      {
+        id: "platforms",
+        q: "¿Hay versión para Windows, iPhone o Android?",
+        a: "Terno funciona en Mac con Apple silicon (M1 o posterior, macOS 13 o posterior) y en Linux. Windows tiene lista de espera. No hay app móvil; la app de correo de tu móvil sigue funcionando con las mismas cuentas. [Lista de espera de Windows](/es/waitlist/)",
+      },
+      {
+        id: "free",
+        q: "¿Qué es gratis y qué añade Terno Pro?",
+        a: "La app de correo es gratis, para correo personal y de trabajo: todas tus cuentas en una bandeja, búsqueda, reglas, los diseños y temas, y el conector para herramientas de IA. Terno Pro te da la IA sin nada que configurar: «Lo importante», respuestas redactadas, promesas y seguimientos, Personas y Pregunta a tu correo. Una suscripción cubre todas tus cuentas y dispositivos.",
+      },
+      {
+        id: "cancel",
+        q: "¿Cómo cancelo? ¿Me devuelven el dinero?",
+        a: "Te suscribes a Pro en la app y cancelas cuando quieras en Ajustes → Mi cuenta → Gestionar suscripción. Si no es para ti, escribe a support@terno.app en los 14 días siguientes al pago y te devolvemos el dinero. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
+      },
+      {
+        id: "keys",
+        q: "¿Puedo usar mi propia clave de IA o un modelo local?",
+        a: "Sí, sin Pro. En Ajustes → IA, añade tu propia clave de Claude u OpenAI, o elige un modelo compatible que funcione en tu ordenador. Un proveedor en la nube te cobra por su uso, y los resultados dependen del modelo.",
+      },
+      {
+        id: "code",
+        q: "¿Puedo ver el código de Terno?",
+        a: "Sí. Es público en GitHub bajo la Business Source License: cualquiera puede usar Terno para correo personal y de trabajo, y venderlo, o vender servicios basados sustancialmente en él, necesita nuestro permiso. [Lee el código](https://github.com/luisiacc/terno)",
+      },
+      {
+        id: "apple",
+        q: "¿Por qué Terno no usa Apple Intelligence?",
+        a: "Probamos el modelo de Apple en el dispositivo con las tareas de Terno (macOS 26, diciembre de 2026). En nuestras pruebas, cerca de la mitad de los resúmenes que escribió contenían algo que podía hacerte actuar mal, dos de cada tres borradores añadían un dato o una promesa que nunca hiciste, y acertaba la categoría del correo unas 3 veces de cada 10. «Lo importante» ni siquiera cabía en su ventana de 4.096 tokens. Un resumen equivocado es peor que ninguno, así que Terno usa los modelos que mejor lo hicieron en nuestras pruebas. Volveremos a probarlo cuando mejore.",
+      },
+    ],
   },
   keys: [
     { keys: ["J", "K"], label: "Siguiente, anterior" },

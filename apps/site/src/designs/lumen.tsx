@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
+import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
@@ -129,8 +130,12 @@ export const Lumen: HomeDesign = ({ copy }) => {
           <a href="#pricing" className="lumen-navlink max-sm:hidden">
             {copy.nav.pricing}
           </a>
-          <a href={copy.nav.languageHref} hrefLang={otherLang} lang={otherLang} className="lumen-navlink">
-            {copy.nav.language}
+          {/* the owner (plan 341): no language link up here (it's in the footer) */}
+          <a href={`#${FAQ_ANCHOR}`} className="lumen-navlink">
+            {copy.nav.faq}
+          </a>
+          <a href={privacyPath(copy)} className="lumen-navlink max-sm:hidden">
+            {copy.nav.privacy}
           </a>
           <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="lumen-btn ml-2 h-9 rounded-full px-4 text-[0.9rem]">
             {copy.nav.download}
@@ -324,6 +329,22 @@ export const Lumen: HomeDesign = ({ copy }) => {
               <PricingPlans copy={copy} buttons={{ free: "lumen-btn-quiet", pro: "lumen-btn" }} />
             </div>
           </div>
+        </section>
+
+        {/* the questions people ask (the owner's follow-up), each a native disclosure, after pricing */}
+        <section id={FAQ_ANCHOR} aria-labelledby="faq-title" className={`${wrap} ${section} scroll-mt-6`}>
+          <h2 id="faq-title" className={`mx-auto max-w-3xl text-center ${h2}`}>
+            {copy.faq.title}
+          </h2>
+          <Faq
+            copy={copy}
+            classes={{
+              list: "mx-auto mt-10 max-w-3xl border-t border-(--l-line)",
+              item: "border-b border-(--l-line)",
+              summary: "py-5 text-[1.1rem] font-semibold leading-snug",
+              answer: `-mt-1 pb-6 ${lead}`,
+            }}
+          />
         </section>
 
         <section aria-labelledby="closing-title" className={`${wrap} ${section} text-center`}>
