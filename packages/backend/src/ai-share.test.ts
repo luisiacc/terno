@@ -79,7 +79,7 @@ async function start(o: { pro?: boolean } = {}) {
   });
   const calls = new FakeCalls();
   const keys = await deriveShareKeys(new Uint8Array(32).fill(3));
-  const access = vi.spyOn(backend.devices, "aiShare").mockImplementation(async () => ({ transport: calls.transport("inst_aaaaaaaa"), keys, epoch: 1 }));
+  const access = vi.spyOn(backend.devices, "aiShare").mockImplementation(async () => ({ acct: "acct_12345678", transport: calls.transport("inst_aaaaaaaa"), keys, epoch: 1, stopped: new AbortController().signal, refused: () => {} }));
   return { backend, built, optionsOf, asked, calls, access };
 }
 
@@ -115,6 +115,20 @@ describe("plan 320 §1.3: a hit in AiService", () => {
     // nothing reserved or spent for the hit
     expect(await t.backend.store.settings.get("ai:usage:managed", null)).toEqual(usage);
     expect(t.calls.routes()).toEqual(["calls/claim", "calls/put", "calls/claim"]);
+  });
+
+  it("Clear AI data says whether the shared answers went (A8): one the object can't take now is kept for the account and sent when sharing settles", async () => {
+    const t = await start();
+    const clear = () => t.backend.server.invoke("ai.summaries.clear", {}, { clientId: "r", origin: "renderer" });
+    t.calls.refuse.set("clear", { kind: "unreachable" });
+    expect(await clear()).toEqual({ ok: true, shared: "pending" });
+    expect(await t.backend.store.syncRecords.state.get("acct_12345678", "calls:clearPending")).toBe("1");
+    t.calls.refuse.delete("clear");
+    await t.backend.callShare.resume();
+    expect(await t.backend.store.syncRecords.state.get("acct_12345678", "calls:clearPending")).toBeNull();
+    expect(await clear()).toEqual({ ok: true, shared: "cleared" });
+    t.access.mockResolvedValue(null);
+    expect(await clear()).toEqual({ ok: true });
   });
 
   it("not paired, the switch off or not Pro (Devices gives no way in): nothing is asked of the object", async () => {

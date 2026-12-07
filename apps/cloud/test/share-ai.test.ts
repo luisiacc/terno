@@ -51,7 +51,7 @@ function model() {
 const ai = (mac: Mac, transport: ModelTransport) =>
   createAi(config, {
     transport,
-    share: new CallShareClient({ access: (o) => mac.devices.aiShare(o), localGuard: () => {}, refused: () => {}, now: Date.now, log: () => {} }).hook(ROUTE, new AbortController().signal, async () => true),
+    share: new CallShareClient({ access: (o) => mac.devices.aiShare(o), localGuard: () => {}, clearPending: { get: async () => false, set: async () => {} }, now: Date.now, log: () => {} }).hook(ROUTE, new AbortController().signal, async () => true),
   });
 
 async function twoMacs(tag: string) {
@@ -91,6 +91,25 @@ describe("plan 320: the call cache between two Macs against the real Worker", ()
     expect(await second).toEqual(await first);
     expect(m.asked).toBe(1);
     expect(routesLogged(h, from).map((l) => l.route)).toContain("calls/wait");
+  });
+
+  it("\"Share AI work between devices\" turned off on A while its model call runs (A4): its lease is released, nothing is put, B asks itself at once", SLOW, async () => {
+    const { A, B } = await twoMacs("calls-off-mid");
+    const m = model();
+    let open!: () => void;
+    m.gate = new Promise<void>((r) => (open = r));
+    const from = h.logs.length;
+    const first = ai(A, m.transport).readDates(input);
+    await expect.poll(() => m.asked).toBe(1);
+    await A.devices.setSwitch("shareAiWork", false);
+    await expect.poll(() => routesLogged(h, from).map((l) => l.route)).toContain("calls/release");
+    open();
+    await first;
+    await new Promise((r) => setTimeout(r, 300));
+    expect(routesLogged(h, from).map((l) => l.route)).not.toContain("calls/put");
+    m.gate = null;
+    await ai(B, m.transport).readDates(input);
+    expect(m.asked).toBe(2);
   });
 
   it("with \"Share AI work between devices\" off on B, B asks the model itself and sends the object nothing", SLOW, async () => {

@@ -21,6 +21,10 @@ export class FakeCalls {
   readonly refuse = new Map<string, ShareFailure>();
   /** waits are held until the test says (or the caller stops) instead of moving the clock */
   holdWaits: { release: () => void } | null = null;
+  /** keys another device claims again the moment its lease lapses (each time with a fresh LEASE_MS): held past any cap */
+  readonly retake = new Set<string>();
+  /** called as each request arrives, before the object acts (a test's switch-off between two puts) */
+  onCall: ((route: string) => void) | null = null;
   private leases = 0;
 
   transport(install: string): ShareTransport {
@@ -37,11 +41,17 @@ export class FakeCalls {
 
   private live(key: string): CallRow | undefined {
     const row = this.rows.get(key);
+    if (row?.state === "held" && row.until <= this.t && this.retake.has(key)) {
+      const again = { ...row, lease: `lse_${++this.leases}xxxxxx`, until: this.t + LEASE_MS };
+      this.rows.set(key, again);
+      return again;
+    }
     return row && (row.state === "stored" || row.until > this.t) ? row : undefined;
   }
 
   private async call(install: string, route: string, body: Record<string, unknown>, o: CallOptions): Promise<ShareResult<unknown>> {
     this.sent.push({ route, install, body, o });
+    this.onCall?.(route);
     if (o.signal?.aborted) throw o.signal.reason;
     const refused = this.refuse.get(route);
     if (refused) return { ok: false, failure: refused };
@@ -112,6 +122,8 @@ export class FakeCalls {
     }
     if (this.lost[0] === route) {
       this.lost.shift();
+      // a lost answer is waited for to the end of its budget
+      this.t += o.budgetMs ?? 0;
       return { ok: false, failure: { kind: "unreachable" } };
     }
     return { ok: true, value: { ...this.meta(), ...value } };

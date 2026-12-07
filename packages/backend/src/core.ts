@@ -71,7 +71,7 @@ import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubs
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
-import { CallShareClient } from "./sync/calls";
+import { CallShareClient, CLEAR_PENDING_KEY } from "./sync/calls";
 import { promptIdentity } from "./prompt-identity";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
@@ -528,6 +528,8 @@ export class BackendCore {
       // plan 321 §5: what each pull says of the forward homes, and leaving sync releasing them
       homes: (views) => this.forwardHomes.pulled(views),
       leavingSync: () => this.forwardHomes.leaveSync(),
+      // plan 320 §3.5 (A8): a Clear AI data kept from before goes once this Mac is a member again
+      sharingSettled: () => void this.callShare.resume().catch(() => {}),
       now: () => this.now(),
       yieldTurn: () => this.platform.yield(),
       log: (level, message, extra) => this.log(level, message, extra),
@@ -535,7 +537,11 @@ export class BackendCore {
     this.callShare = new CallShareClient({
       access: (o) => this.devices.aiShare(o),
       localGuard: (until) => this.devices.localGuard(until),
-      refused: (failure) => this.devices.callsRefused(failure),
+      // A8: kept per Terno account, beside its other sync state
+      clearPending: {
+        get: async (acct) => (await this.store.syncRecords.state.get(acct, CLEAR_PENDING_KEY)) === "1",
+        set: (acct, pending) => this.store.syncRecords.state.set(acct, [{ k: CLEAR_PENDING_KEY, v: pending ? "1" : null }]),
+      },
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });

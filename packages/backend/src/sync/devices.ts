@@ -7,6 +7,7 @@ import type { MailStore } from "@terno/store";
 import type { ShareAccess } from "../cloud/pro";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
+import type { CallsAccess } from "./calls";
 import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import type { HomesEngine } from "./homes";
 import { HomesLink } from "./homes-link";
@@ -91,6 +92,8 @@ export interface DevicesHost {
    * holds are released and their queues drop
    */
   leavingSync?(): Promise<void>;
+  /** plan 320 §3.5 (A8): this Mac is a member again (a start, a sign-in, Pro back, Devices opened): a Clear AI data kept from before goes */
+  sharingSettled?(): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -119,6 +122,10 @@ export class DevicesService {
   private membersGen = 0;
   /** the call cache's transport, for the access it was made under */
   private callsTransport: ShareTransport | null = null;
+  /** A4: what the call cache was let in under, aborted the moment it no longer holds (the switch, the account, Pro, the epoch) */
+  private readonly shareGate = new Revocable();
+  /** Clear AI data's way in: a member's under this account and epoch, whatever the switch or Pro */
+  private readonly memberGate = new Revocable();
   /** plan 321 §5 (review G1): a forward home's confirmations while Pro is lapsed (no records engine) */
   private link: HomesLink | null = null;
   /**
@@ -178,20 +185,35 @@ export class DevicesService {
    * Mac is paired under Pro with "Share AI work between devices" on (`clear`: Clear AI data's, a member's whatever the
    * switch or Pro); null otherwise. No request of its own.
    */
-  async aiShare(o: { clear?: boolean } = {}): Promise<{ transport: ShareTransport; keys: ShareKeys; epoch: number } | null> {
+  async aiShare(o: { clear?: boolean } = {}): Promise<CallsAccess | null> {
+    const gate = o.clear ? this.memberGate : this.shareGate;
+    const key = o.clear ? this.memberKey() : this.shareKey();
     const access = this.access;
     const epoch = this.local.epoch;
-    if (!access || epoch === null || this.local.stopped) return null;
-    if (o.clear ? this.status !== "paired" && this.status !== "lapsed" : !this.sharesAiWork() || !access.pro) return null;
+    if (key === null || !access || epoch === null) return null;
     const keys = await this.keyring.keys(access.accountId, epoch);
-    if (!keys || this.access !== access || this.local.epoch !== epoch) return null;
+    if (!keys || (o.clear ? this.memberKey() : this.shareKey()) !== key) return null;
     if (this.callsTransport?.access !== access) {
       this.callsTransport = new ShareTransport(access, this.time, (meta) => {
         this.checkEpoch(meta);
         this.records()?.noteSeq(meta.seq);
       }, () => this.host.now());
     }
-    return { transport: this.callsTransport, keys, epoch };
+    const origin = { access, epoch };
+    return { acct: access.accountId, transport: this.callsTransport, keys, epoch, stopped: gate.take(key), refused: (failure) => this.callsRefused(failure, origin) };
+  }
+
+  /** the call cache runs under this (paired, Pro, the switch on, not stopped): its account, session and epoch; null: it doesn't */
+  private shareKey(): string | null {
+    return this.sharesAiWork() && this.access?.pro ? this.memberKey() : null;
+  }
+
+  /** Clear AI data reaches the account's answers under this: a member's account, session and epoch */
+  private memberKey(): string | null {
+    const access = this.access;
+    const epoch = this.local.epoch;
+    if (!access || epoch === null || this.local.stopped || (this.status !== "paired" && this.status !== "lapsed")) return null;
+    return `${access.accountId}\u0000${access.session}\u0000${epoch}`;
   }
 
   /**
@@ -220,9 +242,19 @@ export class DevicesService {
     return list;
   }
 
-  /** the call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals */
-  callsRefused(failure: ShareFailure): void {
-    void this.refusedWith(failure).catch(() => {});
+  /**
+   * The call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals.
+   * A7: with `origin`, only while it's still the account, session and epoch the request went under (a late answer to a
+   * request from before a sign-in never signs out the new session, nor stops another account's or epoch's sharing).
+   */
+  callsRefused(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): void {
+    if (origin && !this.stillUnder(origin)) return;
+    void this.refusedWith(failure, origin).catch(() => {});
+  }
+
+  private stillUnder(origin: { access: ShareAccess; epoch: number }): boolean {
+    const a = this.access;
+    return !!a && a.accountId === origin.access.accountId && a.session === origin.access.session && this.local.epoch === origin.epoch;
   }
 
   /** the call cache's local guard (§3.3): past the day's limit, unshared until `until` (null: sharing again); Devices says so */
@@ -371,10 +403,15 @@ export class DevicesService {
   private become(status: DevicesStatus): void {
     this.status = status;
     this.publish();
+    // A8: a member here again: a Clear AI data kept from before goes now
+    if (status === "paired" || status === "lapsed") this.host.sharingSettled?.();
   }
 
   /** the windows hear a change (never twice the same) */
   private publish(): DevicesState {
+    // A4: what the call cache runs under ends the moment it no longer holds (the switch, the account, Pro, the epoch)
+    this.shareGate.check(this.shareKey());
+    this.memberGate.check(this.memberKey());
     const state = this.view();
     const key = JSON.stringify(state);
     if (key !== this.emitted) {
@@ -500,22 +537,27 @@ export class DevicesService {
     return this.refusedWith(failure);
   }
 
-  /** a refusal about this Mac's standing, from the engine or the call cache */
-  private async refusedWith(failure: ShareFailure): Promise<void> {
+  /** a refusal about this Mac's standing, from the engine or the call cache (`origin`: what it was asked under, checked again in turn) */
+  private async refusedWith(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): Promise<void> {
+    const stale = () => !!origin && !this.stillUnder(origin);
     switch (failure.kind) {
       case "gone":
-        return this.serial(() => this.stopWith("gone"));
+        return this.serial(async () => (stale() ? undefined : this.stopWith("gone")));
       case "notMember":
         return this.serial(async () => {
+          if (stale()) return;
           // the epoch this Mac asked to start, the answer lost: it moves there (A1)
           if (failure.epoch !== null && failure.epoch === this.local.starting) return this.resumeStarting();
           if (this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(failure.epoch));
         });
       case "badSignature":
-        return this.serial(() => this.stopWith("setUpElsewhere"));
-      case "signedOut":
-        if (this.access) await this.host.pro.shareSessionRefused(this.access.session).catch(() => {});
+        return this.serial(async () => (stale() ? undefined : this.stopWith("setUpElsewhere")));
+      case "signedOut": {
+        // the session the request went under, never one signed in since
+        const session = origin?.access.session ?? this.access?.session;
+        if (session) await this.host.pro.shareSessionRefused(session).catch(() => {});
         return this.refresh();
+      }
       default:
         // A10: Pro ended on the server: syncing waits, Pro is asked for once, and only a change to it starts syncing again
         this.stopEngine();
@@ -1125,6 +1167,23 @@ export class DevicesService {
 }
 
 /** a share refusal as the person reads it */
+/** A4: a signal that holds while what it was taken under (a key) still does; another key, or none, aborts it */
+class Revocable {
+  private current: { key: string; controller: AbortController } | null = null;
+
+  take(key: string): AbortSignal {
+    this.check(key);
+    this.current ??= { key, controller: new AbortController() };
+    return this.current.controller.signal;
+  }
+
+  check(key: string | null): void {
+    if (!this.current || this.current.key === key) return;
+    this.current.controller.abort();
+    this.current = null;
+  }
+}
+
 function shareError(f: ShareFailure): RpcError {
   const details = { share: f.kind, ...("until" in f && f.until ? { until: f.until } : {}) };
   switch (f.kind) {

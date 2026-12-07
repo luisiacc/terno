@@ -33,7 +33,7 @@ it("the task layer adds ≤ 1 ms of local work per task at a 20k-character promp
   const keys = await deriveShareKeys(new Uint8Array(32).fill(9));
   const calls = new FakeCalls();
   const client = (install: string) =>
-    new CallShareClient({ access: async () => ({ transport: calls.transport(install), keys, epoch: 1 }), localGuard: () => {}, refused: () => {}, now: () => calls.t, log: () => {} });
+    new CallShareClient({ access: async () => ({ acct: "acct_12345678", transport: calls.transport(install), keys, epoch: 1, stopped: new AbortController().signal, refused: () => {} }), localGuard: () => {}, clearPending: { get: async () => false, set: async () => {} }, now: () => calls.t, log: () => {} });
   const plain = createAi(config, { transport: model });
   const asker = createAi(config, { transport: model, share: client("inst_aaaaaaaa").hook("terno-ai/openai/gpt-test", new AbortController().signal, async () => true) });
   const hitter = createAi(config, { transport: model, share: client("inst_bbbbbbbb").hook("terno-ai/openai/gpt-test", new AbortController().signal, async () => true) });

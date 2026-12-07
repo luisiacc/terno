@@ -1382,9 +1382,9 @@ export function createHandlers(b: Backend): Handlers {
     },
     "forwards.answerTakeOver": async ({ accountId, forward }) => ({ planned: await b.takeover.answer(accountId, forward) }),
     "forwards.moveHome": async ({ accountId, to }) => {
-      const ok = await b.forwardHomes.move(accountId, to);
+      const r = await b.forwardHomes.move(accountId, to);
       b.forwardSyncChanged();
-      return { ok };
+      return r;
     },
     "categories.setForward": async ({ categoryId, forward }) => {
       if (forward && JSON.stringify(forward.addresses).length > FORWARD_ADDRESSES_MAX_CHARS) throw new RpcError("BAD_REQUEST", L("filters.invalid.forwardTooMany"));
@@ -1844,9 +1844,13 @@ export function createHandlers(b: Backend): Handlers {
       await b.words.clearAiData();
       await b.replies.clear();
       await b.today.clear();
-      // plan 320 §3.5: and the answers shared between this account's devices (in the background: offline, it's done here)
-      void b.callShare.clear().catch((error: unknown) => b.log("warn", "shared AI answers not cleared", error instanceof Error ? error.name : error));
-      return { ok: true };
+      // plan 320 §3.5: and the answers shared between this account's devices; one this Mac can't reach now is kept and goes
+      // when it can (A8), none is used meanwhile, and the window says which
+      const shared = await b.callShare.clear().catch((error: unknown): "pending" => {
+        b.log("warn", "shared AI answers not cleared", error instanceof Error ? error.name : error);
+        return "pending";
+      });
+      return shared === "none" ? { ok: true as const } : { ok: true as const, shared };
     },
     // plan 142: renderer only; none of these is in MCP_ALLOWED
     // plan 282: Put away

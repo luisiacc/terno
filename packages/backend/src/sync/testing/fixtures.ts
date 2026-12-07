@@ -170,18 +170,26 @@ export function testMac(o: TestMacHost) {
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
 export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number }) {
-  const acc = access(share, o.install, { pro: o.pro });
+  let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
+  const sessionsRefused: string[] = [];
   const store = openStore();
-  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => void refreshes.push(share.now()) });
+  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => void refreshes.push(share.now()), sessionRefused: async (session) => void sessionsRefused.push(session) });
   const mac = testMac(host());
   return {
     ...mac,
     access: acc,
     refreshes,
+    sessionsRefused,
     signOut: () => {
       signedIn = false;
+    },
+    /** signed in again: the same account and install under a new session */
+    signInAgain: (session: string) => {
+      share.session(session, o.install, o.pro ?? true);
+      acc = { ...acc, session };
+      signedIn = true;
     },
     again: (kinds?: KindAdapter[]) => testMac(host(kinds)),
   };

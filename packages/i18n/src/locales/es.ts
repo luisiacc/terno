@@ -4420,6 +4420,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "storage.clearAi.hint": "Los resúmenes y el estilo de escritura guardados en {device}. Tu correo se queda.",
   "storage.clearAi.button": "Borrar los datos de IA",
   "storage.clearAi.done": "Datos de IA borrados",
+  "storage.clearAi.donePending": "Datos de IA borrados en {device}. Las respuestas compartidas con tus otros dispositivos se borran cuando vuelva a estar en línea",
   "storage.done": { one: "Se quitó # conversación de {device}.", other: "Se quitaron # conversaciones de {device}." },
   "storage.doneLater": "El espacio vuelve a tu Mac la próxima vez que abras Terno.",
   "storage.nothingRemoved": "No se quitó nada: lo que queda está destacado, respondido o todavía cambiando.",

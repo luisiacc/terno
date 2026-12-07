@@ -211,12 +211,13 @@ export function revealSummaryMessage(messageId: number): void {
   useSummaries.setState({ reveal: { messageId, seq: ++revealSeq } });
 }
 
-/** Settings → Storage → Clear AI data: nothing shown is kept either. */
-export async function clearSummaries(): Promise<void> {
-  await client.call("ai.summaries.clear", {});
+/** Settings → Storage → Clear AI data: nothing shown is kept either. Pending: the answers shared between devices go later (plan 320 §3.5). */
+export async function clearSummaries(): Promise<{ sharedPending: boolean }> {
+  const done = await client.call("ai.summaries.clear", {});
   useSummaries.setState({ byThread: new Map() });
   // plan 141: what the palette shows
   forgetAsk();
+  return { sharedPending: done.shared === "pending" };
 }
 
 /** Never offered in spam or trash, nor with one spam message in the thread (plan 132 revision 1). */

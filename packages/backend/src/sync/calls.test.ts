@@ -18,28 +18,36 @@ const ANSWER = '{"items":[]}';
 const keys = await deriveShareKeys(new Uint8Array(32).fill(7));
 afterEach(cleanup);
 
-/** a device: its client over the object, and what it told Devices */
-function device(s: Calls, install: string, o: { dayLimit?: number; access?: () => boolean } = {}) {
+/**
+ * a device: its client over the object, and what it told Devices. `sharing` stands for what Devices lets the cache in
+ * under (aborted: the switch off, signed out, Pro ended); `kept` is its sync_state, across a restart (`again`).
+ */
+function device(s: Calls, install: string, o: { dayLimit?: number; access?: () => boolean; kept?: Map<string, boolean> } = {}) {
   const guard: (number | null)[] = [];
   const refused: ShareFailure[] = [];
   const revoked = new AbortController();
+  const kept = o.kept ?? new Map<string, boolean>();
+  const it = { sharing: new AbortController() };
   const client = new CallShareClient({
-    access: async () => (o.access?.() === false ? null : { transport: s.transport(install), keys, epoch: s.epoch }),
+    access: async (a) => (o.access?.() === false ? null : { acct: "acct_12345678", transport: s.transport(install), keys, epoch: s.epoch, stopped: a?.clear ? new AbortController().signal : it.sharing.signal, refused: (f) => void refused.push(f) }),
     localGuard: (until) => guard.push(until),
-    refused: (f) => refused.push(f),
+    clearPending: { get: async (acct) => kept.get(acct) === true, set: async (acct, on) => void kept.set(acct, on) },
     now: () => s.t,
     log: () => {},
     ...(o.dayLimit !== undefined ? { dayLimit: o.dayLimit } : {}),
   });
   const hook = client.hook(ROUTE, revoked.signal, async () => true);
   const obtain = (o2: { signal?: AbortSignal; priority?: ReturnType<typeof newPriority>; request?: string } = {}) => hook.obtain(o2.request ?? REQUEST, o2);
-  return { client, hook, obtain, guard, refused, revoked, install };
+  return { client, hook, obtain, guard, refused, revoked, install, kept, it, again: () => device(s, install, { ...o, kept }) };
 }
 
 /** a request's key, as every device computes it */
 const keyFor = (request = REQUEST) => toBase64Url(callKey(keys.kIndex, ROUTE, request));
-/** another device holds the key and keeps taking it again: held past the cap */
-const heldElsewhere = (s: Calls, request = REQUEST) => s.rows.set(keyFor(request), { state: "held", lease: "lse_other", holder: "inst_aaaaaaaa", attempt: "other", until: s.t + 10 * SHARE_CAP_MS });
+/** another device holds the key (the object's own 110 s lease) and claims it again each time it lapses: held past the cap */
+const heldElsewhere = (s: Calls, request = REQUEST) => {
+  s.rows.set(keyFor(request), { state: "held", lease: "lse_other", holder: "inst_aaaaaaaa", attempt: "other", until: s.t + LEASE_MS });
+  s.retake.add(keyFor(request));
+};
 
 const granted = (o: ShareOutcome) => {
   if (o.kind !== "granted") throw new Error(`not granted: ${o.kind}`);
@@ -224,6 +232,51 @@ describe("plan 320 §2.2–2.3: what ends the sharing step", () => {
     expect(await device(s, "inst_cccccccc").obtain({ priority })).toEqual({ kind: "unshared" });
   });
 
+  it("sharing turned off here (A4) ends a wait at once", async () => {
+    const { s, b } = await waiting();
+    const out = b.obtain();
+    await vi.waitFor(() => expect(s.routes(b.install)).toContain("calls/wait"));
+    b.it.sharing.abort();
+    expect(await out).toEqual({ kind: "unshared" });
+  });
+
+  it("sharing turned off mid-grant (A4): the grant is released at once and its answer is never put", async () => {
+    const s = new Calls();
+    const a = device(s, "inst_aaaaaaaa");
+    const grant = granted(await a.obtain());
+    a.it.sharing.abort();
+    await vi.waitFor(() => expect(s.routes(a.install)).toEqual(["calls/claim", "calls/release"]));
+    grant.publish(ANSWER);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(s.routes(a.install)).toEqual(["calls/claim", "calls/release"]);
+    expect(s.rows.size).toBe(0);
+  });
+
+  it("sharing turned off between a put and its resend (A4): the put isn't sent again, the lease is released", async () => {
+    const s = new Calls();
+    const a = device(s, "inst_aaaaaaaa");
+    s.lost.push("calls/put");
+    s.onCall = (route) => {
+      if (route === "calls/put") a.it.sharing.abort();
+    };
+    granted(await a.obtain()).publish(ANSWER);
+    await vi.waitFor(() => expect(s.routes(a.install)).toContain("calls/release"));
+    expect(s.routes(a.install).filter((r) => r === "calls/put")).toHaveLength(1);
+  });
+
+  it("one deadline for the whole step (A14): a lease ending just before the cap is claimed within what's left, and a lost claim isn't sent again past it", async () => {
+    const s = new Calls();
+    const started = s.t;
+    s.rows.set(keyFor(), { state: "held", lease: "lse_other", holder: "inst_aaaaaaaa", attempt: "other", until: s.t + SHARE_CAP_MS - 500 });
+    const b = device(s, "inst_bbbbbbbb");
+    s.onCall = (route) => {
+      if (route === "calls/claim" && s.t > started) s.lost.push("calls/claim");
+    };
+    expect(await b.obtain()).toEqual({ kind: "unshared" });
+    expect(s.sent.filter((c) => c.route === "calls/claim").map((c) => c.o.budgetMs)).toEqual([2_000, 500]);
+    expect(s.t - started).toBeLessThanOrEqual(SHARE_CAP_MS);
+  });
+
   it("waits at most SHARE_CAP_MS in all, never past it, while another device keeps the key", async () => {
     const s = new Calls();
     heldElsewhere(s);
@@ -268,7 +321,32 @@ describe("plan 320 §2.2 item 4: the breaker", () => {
   });
 });
 
+describe("plan 320 §2.2 item 4: only a hit resets the breaker (G2, the object's own LEASE_MS)", () => {
+  it("a wait that ends free and a grant between two capped waits don't reset it", async () => {
+    const s = new Calls();
+    const b = device(s, "inst_bbbbbbbb");
+    heldElsewhere(s, `${REQUEST}#1`);
+    expect(await b.obtain({ request: `${REQUEST}#1` })).toEqual({ kind: "unshared" });
+    // a holder that quit: B waits until its lease lapses, then asks itself
+    s.rows.set(keyFor(`${REQUEST}#2`), { state: "held", lease: "lse_dead", holder: "inst_aaaaaaaa", attempt: "dead", until: s.t + LEASE_MS });
+    granted(await b.obtain({ request: `${REQUEST}#2` })).release();
+    expect(b.client.waitsStopped()).toBe(false);
+    heldElsewhere(s, `${REQUEST}#3`);
+    expect(await b.obtain({ request: `${REQUEST}#3` })).toEqual({ kind: "unshared" });
+    expect(b.client.waitsStopped()).toBe(true);
+  });
+});
+
 describe("plan 320 §3.3: the local guard", () => {
+  it("waits count against it (G3): a long wait stops once the day's requests are spent", async () => {
+    const s = new Calls();
+    heldElsewhere(s);
+    const b = device(s, "inst_bbbbbbbb", { dayLimit: 4 });
+    expect(await b.obtain()).toEqual({ kind: "unshared" });
+    expect(s.routes()).toEqual(["calls/claim", "calls/wait", "calls/wait", "calls/wait"]);
+    expect(b.guard).toHaveLength(1);
+  });
+
   it("past the day's requests, unshared until midnight with no request, Devices told; the next day shares again", async () => {
     const s = new Calls();
     const a = device(s, "inst_aaaaaaaa", { dayLimit: 3 });
@@ -315,6 +393,41 @@ describe("plan 320 §3.5, §9: the gate and Clear AI data", () => {
   });
 });
 
+describe("plan 320 §3.5 (A8): a Clear AI data this Mac can't send now", () => {
+  it("is kept: nothing of the account is used or put until the object takes it, after a restart too; sharing settling sends it", async () => {
+    const s = new Calls();
+    const a = device(s, "inst_aaaaaaaa");
+    granted(await a.obtain()).publish(ANSWER);
+    await stored(s, keyOf(s));
+    s.refuse.set("clear", { kind: "unreachable" });
+    expect(await a.client.clear()).toBe("pending");
+    expect(s.rows.size).toBe(1);
+    // the Mac quits; started again it still holds the clear: the stored answer isn't used, nothing is claimed
+    const again = a.again();
+    s.sent.length = 0;
+    expect(await again.obtain()).toEqual({ kind: "unshared" });
+    await vi.waitFor(() => expect(s.routes()).toContain("clear"));
+    expect(s.routes()).not.toContain("calls/claim");
+    // reachable again: the next settle sends it, and sharing goes on
+    s.refuse.delete("clear");
+    await again.client.resume();
+    expect(s.rows.size).toBe(0);
+    expect(again.kept.get("acct_12345678")).toBe(false);
+    granted(await again.obtain());
+  });
+
+  it("a grant from before the clear is released, never put, while the clear waits", async () => {
+    const s = new Calls();
+    const a = device(s, "inst_aaaaaaaa");
+    const grant = granted(await a.obtain());
+    s.refuse.set("clear", { kind: "unreachable" });
+    expect(await a.client.clear()).toBe("pending");
+    grant.publish(ANSWER);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(s.routes(a.install)).not.toContain("calls/put");
+  });
+});
+
 describe("plan 320 §9: \"Share AI work between devices\" gates the call cache", () => {
   it("one device: no way in; paired with the switch on: the epoch's keys and a transport; the switch off or Pro ended: none", async () => {
     const share = new FakeShare();
@@ -336,5 +449,38 @@ describe("plan 320 §9: \"Share AI work between devices\" gates the call cache",
     expect(await n.devices.aiShare({ clear: true })).toMatchObject({ epoch: 1 });
     await n.devices.setSwitch("shareAiWork", true);
     expect(await n.devices.aiShare()).not.toBeNull();
+  });
+
+  it("what the cache runs under ends with the switch or a sign-out (A4); a refusal heard under an earlier session never acts on the new one (A7)", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop" });
+    await o.devices.start();
+    await n.devices.start();
+    await o.devices.add().catch(() => null);
+    await o.devices.verifyCode("123456");
+    await n.devices.join((await o.devices.add()).pairing!.code!);
+    const first = (await n.devices.aiShare())!;
+    await n.devices.setSwitch("shareAiWork", false);
+    expect(first.stopped.aborted).toBe(true);
+    await n.devices.setSwitch("shareAiWork", true);
+    const second = (await n.devices.aiShare())!;
+    expect(second.stopped.aborted).toBe(false);
+    // signed out, then in again under a new session
+    n.signOut();
+    await n.devices.refresh();
+    expect(second.stopped.aborted).toBe(true);
+    n.signInAgain("sess-new");
+    await n.devices.refresh();
+    expect(n.last().status).toBe("paired");
+    // late answers to the old session's requests
+    second.refused({ kind: "signedOut" });
+    second.refused({ kind: "notMember", epoch: 1 });
+    await n.devices.refresh();
+    expect(n.sessionsRefused).toEqual([]);
+    expect(n.last().status).toBe("paired");
+    // one under the session now is heard
+    (await n.devices.aiShare())!.refused({ kind: "signedOut" });
+    await vi.waitFor(() => expect(n.sessionsRefused).toEqual(["sess-new"]));
   });
 });

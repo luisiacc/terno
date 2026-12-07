@@ -1514,7 +1514,8 @@ export const contract = {
   /** What the automatic summaries are doing, for Settings → AI. */
   "ai.summaries.status": m<AiSummariesStatus>()(empty),
   /** Settings → Storage → Clear AI data. */
-  "ai.summaries.clear": m<{ ok: true }>()(empty),
+  /** plan 320 §3.5 (A8): `shared`, the answers shared between this Terno account's devices: cleared, or pending until this Mac reaches them */
+  "ai.summaries.clear": m<{ ok: true; shared?: "cleared" | "pending" }>()(empty),
 
   // plan 282: Put away. All renderer-only: none of these is in MCP_ALLOWED.
   /** what Terno and the user's rules took out of the Inbox in the last 7 days, Needs a look first, then newest */

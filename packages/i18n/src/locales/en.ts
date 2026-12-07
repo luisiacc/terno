@@ -4487,6 +4487,7 @@ It contains none of your mail, contacts, settings or keys.
   "storage.clearAi.hint": "The summaries and writing style kept on {device}. Your mail stays.",
   "storage.clearAi.button": "Clear AI data",
   "storage.clearAi.done": "AI data cleared",
+  "storage.clearAi.donePending": "AI data cleared on {device}. Answers shared with your other devices go once it's back online",
   "storage.done": { one: "Removed # conversation from {device}.", other: "Removed # conversations from {device}." },
   "storage.doneLater": "The space goes back to your Mac the next time Terno opens.",
   "storage.nothingRemoved": "Nothing was removed: what’s left is starred, replied to or still changing.",
