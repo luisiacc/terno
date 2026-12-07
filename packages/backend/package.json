@@ -23,6 +23,7 @@
     "@terno/mock-data": "workspace:*",
     "@terno/richtext": "workspace:*",
     "@terno/store": "workspace:*",
+    "@terno/sync": "workspace:*",
     "tldts": "7.4.19",
     "ws": "^8.22.0"
   },

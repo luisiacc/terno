@@ -42,6 +42,9 @@ function offerTier(t: CatalogTier, lang: string): OfferTier {
   return { id: t.id, rank: t.rank, name: own ? t.name : null, tagline: own && t.tagline ? t.tagline : null, benefits: own && t.benefits.length ? t.benefits : null, monthly: price(t.month), yearly: price(t.year) };
 }
 
+/** Plan 320: what the share routes are called with (`shareAccess`) */
+export type ShareAccess = { client: CloudClient; accountId: string; email: string; installId: string; session: string; pro: boolean };
+
 /** an answer whose body says nothing more than that it worked */
 const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
 const normal = (email: string) => email.trim().toLowerCase();
@@ -1090,6 +1093,34 @@ export class ProService implements ProAccess {
         if (record.welcomeAt && record.welcomeAt === at) await this.save({ ...record, welcomeAt: 0 });
       });
     return this.publish();
+  }
+
+  // ───────────────────────────── plan 320: sharing ─────────────────────────────
+
+  /**
+   * Plan 320: who the share routes are called as: the linked Terno account, this install and its session (null: none
+   * linked, signed out, or no server). Read fresh each time; no request.
+   */
+  async shareAccess(): Promise<ShareAccess | null> {
+    if (!this.client) return null;
+    const record = await this.verify();
+    if (!this.linked(record) || !record.signedIn || !record.installId || !record.accountId || !record.email) return null;
+    const session = await this.secret(this.names.session);
+    return session ? { client: this.client, accountId: record.accountId, email: record.email, installId: record.installId, session, pro: this.pro(record) !== null } : null;
+  }
+
+  /** Plan 320: a share route refused the session (`unauthorized`): signed out, as an entitlement refresh would find */
+  async shareSessionRefused(session: string): Promise<void> {
+    await this.serial(async () => {
+      const record = await this.load();
+      if (record.signedIn && (await this.secret(this.names.session)) === session) await this.signedOut(record);
+    });
+    await this.publish();
+  }
+
+  /** Plan 320: a code sent for a step-up was used (or given up): its watch ends */
+  codeUsed(): void {
+    this.endChallenge();
   }
 
   // ───────────────────────────── ProAccess ─────────────────────────────

@@ -590,6 +590,9 @@ importers:
       '@terno/store':
         specifier: workspace:*
         version: link:../store
+      '@terno/sync':
+        specifier: workspace:*
+        version: link:../sync
       tldts:
         specifier: 7.4.19
         version: 7.4.19

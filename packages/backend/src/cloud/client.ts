@@ -18,6 +18,8 @@ export class CloudRequestError extends Error {
     readonly status: number,
     /** for `ai_guard` and `too_many_tries`: when it may be tried again (ms) */
     readonly until?: number,
+    /** plan 320 §5.2: the server's clock, on `clock` */
+    readonly time?: number,
   ) {
     super(`Terno's server: ${code} (${status})`);
     this.name = "CloudRequestError";
@@ -65,16 +67,24 @@ export class CloudClient {
     return this.request("POST", path, JSON.stringify(body ?? {}), schema, auth, signal);
   }
 
+  /**
+   * Plan 320 §4.2: POSTs `body` exactly as given (a signature covers its bytes), with the share routes' own headers
+   * (`x-terno-sig`).
+   */
+  postText<T>(path: `/v1/${string}`, body: string, schema: Schema<T>, auth: CloudAuth, o: { signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
+    return this.request("POST", path, body, schema, auth, o.signal, o.headers);
+  }
+
   /** Plan 308: GETs what Terno's server says to anyone (its plans): no credential is ever sent with it. */
   get<T>(path: `/v1/${string}`, schema: Schema<T>, signal?: AbortSignal): Promise<T> {
     return this.request("GET", path, undefined, schema, null, signal);
   }
 
-  private async request<T>(method: "GET" | "POST", path: `/v1/${string}`, body: string | undefined, schema: Schema<T>, auth: CloudAuth, signal?: AbortSignal): Promise<T> {
+  private async request<T>(method: "GET" | "POST", path: `/v1/${string}`, body: string | undefined, schema: Schema<T>, auth: CloudAuth, signal?: AbortSignal, extra?: Record<string, string>): Promise<T> {
     const url = new URL(path, this.origin);
     // pinned: whatever the path, the request stays on the configured server
     if (url.origin !== this.origin) throw new CloudRequestError("bad_request", 0);
-    const headers: Record<string, string> = { accept: "application/json" };
+    const headers: Record<string, string> = { ...extra, accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
     const credential = authorization(auth);
     if (credential) headers.authorization = credential;
@@ -95,7 +105,7 @@ export class CloudClient {
     }
     if (!res.ok) {
       const parsed = errorResponse.safeParse(json);
-      if (parsed.success) throw new CloudRequestError(parsed.data.error, res.status, parsed.data.until);
+      if (parsed.success) throw new CloudRequestError(parsed.data.error, res.status, parsed.data.until, parsed.data.time);
       // review 2026-11-28 (Astra #6): only the server's own words change the app's state; a gateway's bare 403 or 404 is
       // something in the way, retried later, never a sign-out or "no Pro"
       throw new CloudRequestError("unavailable", res.status);

@@ -1,0 +1,271 @@
+import {
+  CLOCK_SKEW_MAX_MS,
+  compareHlc,
+  devicesRemoveRequest,
+  fromBase64Url,
+  hlcTooFar,
+  PAIR_STEP_SENDER,
+  PAIR_STEPS,
+  PAIR_TTL_MS,
+  pairCommitRequest,
+  pairJoinRequest,
+  pairMsgRequest,
+  pairOpenRequest,
+  pairWaitRequest,
+  PULL_PAGE_RECORDS,
+  recordsPullRequest,
+  recordsPushRequest,
+  SHARE_SIG_HEADER,
+  SHARE_SIGNED_ROUTES,
+  startOverRequest,
+  STEP_UP_MS,
+  stepUpVerifyRequest,
+  verifySharedSignature,
+  type PairStep,
+  type ShareRoute,
+  type ShareSignedRoute,
+} from "@terno/cloud-protocol";
+
+/**
+ * An in-memory share object for tests: the wire contract's semantics (plan 320 §3–5) as `fetch`, so the real
+ * `CloudClient`, transport, signatures and clocks run against it. One account; sessions name their install. Not the
+ * Worker: no D1, no limits but the ones a test turns on, no expiry sweep.
+ */
+
+type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; ct: string; expires?: number; thread?: number };
+type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number };
+
+export interface FakeSession {
+  installId: string;
+  pro: boolean;
+  stepUpUntil: number;
+}
+
+export class FakeShare {
+  now = () => Date.now();
+  epoch = 0;
+  seq = 0;
+  verifyKey: Uint8Array | null = null;
+  readonly seeded = new Set<string>();
+  readonly devices = new Map<string, { addedAt: number; seenAt: number | null }>();
+  readonly records = new Map<string, Rec>();
+  pairing: Pairing | null = null;
+  readonly sessions = new Map<string, FakeSession>();
+  /** every request: its path and install */
+  readonly calls: { route: string; installId: string }[] = [];
+  /** a test's hook before a route answers (a delay, a refusal) */
+  before: ((route: string, body: unknown, installId: string) => Promise<Response | void> | Response | void) | null = null;
+  private waiters: (() => void)[] = [];
+  readonly fetch: typeof fetch = (input, init) => this.handle(String(input), init ?? {});
+
+  session(token: string, installId: string, pro = true): this {
+    this.sessions.set(token, { installId, pro, stepUpUntil: 0 });
+    return this;
+  }
+
+  private meta() {
+    return { time: this.now(), gen: 0, seq: this.seq, epoch: this.epoch };
+  }
+
+  private ok(extra: object = {}): Response {
+    return Response.json({ ...this.meta(), ...extra });
+  }
+
+  private err(status: number, error: string, extra: object = {}): Response {
+    return Response.json({ error, ...extra }, { status });
+  }
+
+  private wake(): void {
+    const w = this.waiters;
+    this.waiters = [];
+    for (const f of w) f();
+  }
+
+  private async handle(url: string, init: RequestInit): Promise<Response> {
+    const path = new URL(url).pathname;
+    const auth = new Headers(init.headers).get("authorization") ?? "";
+    const s = this.sessions.get(auth.replace(/^Session /, ""));
+    if (!s) return this.err(401, "unauthorized");
+    const text = typeof init.body === "string" ? init.body : "";
+    const body = JSON.parse(text || "{}") as Record<string, unknown>;
+    const route = path.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+    this.calls.push({ route, installId: s.installId });
+    const early = await this.before?.(route, body, s.installId);
+    if (early) return early;
+    if (route === "auth/step-up/verify") {
+      if (!stepUpVerifyRequest.safeParse(body).success || body.code !== "123456") return this.err(400, "code_invalid");
+      s.stepUpUntil = this.now() + STEP_UP_MS;
+      return Response.json({ until: s.stepUpUntil });
+    }
+    if (route === "auth/signout-others") {
+      if (s.stepUpUntil <= this.now()) return this.err(403, "step_up_required");
+      let ended = 0;
+      for (const [token, other] of this.sessions) {
+        if (other === s) continue;
+        this.sessions.delete(token);
+        ended++;
+      }
+      return Response.json({ ended });
+    }
+    const member = this.devices.has(s.installId);
+    const signed = (SHARE_SIGNED_ROUTES as readonly string[]).includes(route);
+    if (signed) {
+      const epoch = typeof body.epoch === "number" ? body.epoch : 1;
+      const key = body.bootstrap === true && typeof body.verifyKey === "string" ? fromBase64Url(body.verifyKey) : this.verifyKey;
+      if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSignedRoute, epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
+    }
+    const stepUp = s.stepUpUntil > this.now();
+    switch (route as ShareRoute) {
+      case "records/pull": {
+        if (!member) return this.err(403, "not_member");
+        const p = recordsPullRequest.parse(body);
+        const rows = [...this.records.values()].filter((r) => p.kinds.includes(r.kind)).sort((a, b) => a.seq - b.seq);
+        const out: Rec[] = [];
+        let more = false;
+        const cursors = p.cursors.map((c) => {
+          const mine = rows.filter((r) => r.holds === c.holds && r.seq > c.after);
+          const room = PULL_PAGE_RECORDS - out.length;
+          const take = mine.slice(0, Math.max(0, room));
+          out.push(...take);
+          if (mine.length > take.length) {
+            more = true;
+            return { holds: c.holds, after: take.at(-1)?.seq ?? c.after };
+          }
+          return { holds: c.holds, after: this.seq };
+        });
+        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [] });
+      }
+      case "records/push": {
+        if (!member) return this.err(403, "not_member");
+        if (!s.pro) return this.err(403, "not_pro");
+        const p = recordsPushRequest.parse(body);
+        if (p.epoch !== this.epoch) return this.err(403, "not_member");
+        if (p.records.some((r) => hlcTooFar(r.hlc, this.now()))) return this.err(409, "clock", { time: this.now() });
+        if (p.seedFamily && this.seeded.has(p.seedFamily)) return this.err(409, "already_seeded");
+        for (const r of p.records) {
+          const had = this.records.get(r.id);
+          if (had && compareHlc(had.hlc, r.hlc) >= 0) continue;
+          this.records.set(r.id, { ...r, seq: ++this.seq });
+        }
+        if (p.seedFamily) this.seeded.add(p.seedFamily);
+        return this.ok();
+      }
+      case "devices/list": {
+        if (!member && !stepUp) return this.err(403, "not_member");
+        const devices = [...this.devices].map(([id, d]) => ({ ...(member ? { installId: id } : {}), addedAt: d.addedAt, seenAt: d.seenAt }));
+        return this.ok({ member, initialized: this.verifyKey !== null, devices });
+      }
+      case "devices/remove": {
+        if (!member) return this.err(403, "not_member");
+        if (!stepUp) return this.err(403, "step_up_required");
+        const p = devicesRemoveRequest.parse(body);
+        this.devices.delete(p.installId);
+        if (p.lostOrStolen) this.newEpoch(p.lostOrStolen.epoch, p.lostOrStolen.verifyKey, s.installId);
+        return this.ok();
+      }
+      case "start-over": {
+        if (!stepUp) return this.err(403, "step_up_required");
+        const p = startOverRequest.parse(body);
+        this.newEpoch(p.epoch, p.verifyKey, s.installId);
+        return this.ok();
+      }
+      case "pair/open": {
+        if (!s.pro) return this.err(403, "not_pro");
+        const p = pairOpenRequest.parse(body);
+        if ("bootstrap" in p) {
+          if (!stepUp) return this.err(403, "step_up_required");
+          if (this.verifyKey) {
+            if (p.verifyKey !== b64(this.verifyKey)) return this.err(409, "already_initialized");
+          } else {
+            this.verifyKey = fromBase64Url(p.verifyKey);
+            this.epoch = 1;
+            this.devices.set(s.installId, { addedAt: this.now(), seenAt: null });
+          }
+        } else if (!member || p.epoch !== this.epoch) return this.err(403, "not_member");
+        this.pairing = { id: p.pairingId, opener: s.installId, nO: p.nO, joiner: null, nN: null, msgs: [], state: "open", commit: null, until: this.now() + PAIR_TTL_MS };
+        return this.ok({ until: this.pairing.until });
+      }
+      case "pair/join": {
+        if (!s.pro) return this.err(403, "not_pro");
+        const p = pairJoinRequest.parse(body);
+        const pr = this.live();
+        if (!pr || pr.joiner || pr.opener === s.installId) return this.err(404, "pairing_gone");
+        pr.joiner = s.installId;
+        pr.nN = p.nN;
+        pr.state = "joined";
+        this.wake();
+        return this.ok({ pairingId: pr.id, nO: pr.nO, installO: pr.opener, until: pr.until });
+      }
+      case "pair/msg": {
+        const p = pairMsgRequest.parse(body);
+        const pr = this.pairing;
+        const role = pr?.id === p.pairingId ? (pr.opener === s.installId ? "opener" : pr.joiner === s.installId ? "joiner" : null) : null;
+        if (!pr || !role || pr.state !== "joined") return this.err(404, "pairing_gone");
+        if (PAIR_STEPS[pr.msgs.length] !== p.step || PAIR_STEP_SENDER[p.step] !== role) {
+          pr.state = "ended";
+          this.wake();
+          return this.err(409, "pairing_gone");
+        }
+        pr.msgs.push({ step: p.step, data: p.data });
+        this.wake();
+        return this.ok();
+      }
+      case "pair/wait": {
+        const p = pairWaitRequest.parse(body);
+        const pr = this.pairing;
+        if (!pr || pr.id !== p.pairingId || (pr.opener !== s.installId && pr.joiner !== s.installId)) return this.err(404, "pairing_gone");
+        const ready = () => pr.msgs.length > p.after || pr.state === "ended" || pr.state === "committed" || (pr.state === "joined" && pr.opener === s.installId && p.after === 0 && !this.toldJoined.has(pr.id));
+        if (!ready()) await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 2_000);
+          this.waiters.push(() => (clearTimeout(timer), resolve()));
+        });
+        if (pr.state === "joined" && pr.opener === s.installId) this.toldJoined.add(pr.id);
+        if (this.now() > pr.until && pr.state !== "committed") pr.state = "ended";
+        return this.ok({
+          state: pr.state,
+          ...(pr.opener === s.installId && pr.joiner ? { installN: pr.joiner, nN: pr.nN } : {}),
+          msgs: pr.msgs.slice(p.after),
+          ...(pr.joiner === s.installId && pr.commit ? { commit: pr.commit } : {}),
+          until: pr.until,
+        });
+      }
+      case "pair/commit": {
+        const p = pairCommitRequest.parse(body);
+        const pr = this.pairing;
+        if (!pr || pr.id !== p.pairingId || pr.opener !== s.installId || pr.joiner !== p.installN || pr.msgs.length < PAIR_STEPS.length) return this.err(404, "pairing_gone");
+        this.devices.set(p.installN, { addedAt: this.now(), seenAt: null });
+        pr.state = "committed";
+        pr.commit = { epoch: p.epoch, sealed: p.sealed };
+        this.wake();
+        return this.ok();
+      }
+      default:
+        return this.err(404, "not_found");
+    }
+  }
+
+  private readonly toldJoined = new Set<string>();
+
+  private live(): Pairing | null {
+    const pr = this.pairing;
+    return pr && (pr.state === "open" || pr.state === "joined") && pr.until > this.now() ? pr : null;
+  }
+
+  private newEpoch(epoch: number, verifyKey: string, starter: string): void {
+    this.epoch = epoch;
+    this.verifyKey = fromBase64Url(verifyKey);
+    this.records.clear();
+    this.seeded.clear();
+    this.devices.clear();
+    this.devices.set(starter, { addedAt: this.now(), seenAt: null });
+  }
+
+  /** the records of a kind as stored (sealed) */
+  ofKind(kind: string): Rec[] {
+    return [...this.records.values()].filter((r) => r.kind === kind);
+  }
+}
+
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** the skew the object allows, for tests that move a clock past it */
+export const SKEW_MS = CLOCK_SKEW_MAX_MS;

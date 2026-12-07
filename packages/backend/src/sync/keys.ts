@@ -1,0 +1,81 @@
+import { fromBase64Url, toBase64Url } from "@terno/cloud-protocol";
+import type { MailStore } from "@terno/store";
+import { deriveShareKeys, newRoot, ROOT_BYTES, type ShareKeys } from "@terno/sync";
+import type { SecretAccess } from "../secret-access";
+
+/**
+ * Plan 320 §3.5, §4.1: the account key `R`, one per Terno account and epoch, in the secret store as
+ * `share:root:<accountId>:<epoch>`, and what's derived from it, kept in memory while it's used. A new `R` is stored
+ * **before** any call that registers it (the bootstrap, Start over, a lost-or-stolen removal), so a lost response never
+ * leaves the account set up with a key no device has.
+ */
+
+const PREFIX = "share:root:";
+export const rootName = (accountId: string, epoch: number) => `${PREFIX}${accountId}:${epoch}`;
+
+export class ShareKeyring {
+  /** derived keys by secret name: HKDF and Ed25519 once per epoch, not per request */
+  private readonly derived = new Map<string, Promise<ShareKeys>>();
+
+  constructor(
+    private readonly secrets: SecretAccess,
+    private readonly store: Pick<MailStore, "secrets">,
+  ) {}
+
+  /** The epoch's keys, or null when this Mac doesn't hold its `R` (never paired into it, or signed out). */
+  async keys(accountId: string, epoch: number): Promise<ShareKeys | null> {
+    const name = rootName(accountId, epoch);
+    const cached = this.derived.get(name);
+    if (cached) return cached;
+    const blob = await this.store.secrets.get(name);
+    if (!blob) return null;
+    const root = fromBase64Url(await this.secrets.open(name, blob, "other"));
+    if (!root || root.length !== ROOT_BYTES) return null;
+    const keys = deriveShareKeys(root);
+    root.fill(0);
+    this.derived.set(name, keys);
+    keys.catch(() => this.derived.delete(name));
+    return keys;
+  }
+
+  /** whether this Mac holds the epoch's `R` (no secret opened) */
+  has(accountId: string, epoch: number): Promise<boolean> {
+    return this.store.secrets.has(rootName(accountId, epoch));
+  }
+
+  /** Keeps `root` for the epoch (before any call names it) and returns its keys. */
+  async keep(accountId: string, epoch: number, root: Uint8Array): Promise<ShareKeys> {
+    const name = rootName(accountId, epoch);
+    await this.secrets.put(name, toBase64Url(root), "other");
+    const keys = deriveShareKeys(root);
+    this.derived.set(name, keys);
+    return keys;
+  }
+
+  /** A new `R` for an epoch this Mac starts (the bootstrap, Start over, lost or stolen), stored first. */
+  async create(accountId: string, epoch: number): Promise<ShareKeys> {
+    const root = newRoot();
+    try {
+      return await this.keep(accountId, epoch, root);
+    } finally {
+      root.fill(0);
+    }
+  }
+
+  /** Forgets one epoch's `R` (an older one once a newer is kept, or one the server refused to register). */
+  async drop(accountId: string, epoch: number): Promise<void> {
+    const name = rootName(accountId, epoch);
+    this.derived.delete(name);
+    if (await this.store.secrets.has(name)) await this.secrets.delete(name, "other");
+  }
+
+  /** Every epoch's `R` this Mac holds for the account but `keep` (signing out: none kept). */
+  async forget(accountId: string, keep?: number): Promise<void> {
+    const prefix = `${PREFIX}${accountId}:`;
+    for (const name of await this.store.secrets.names()) {
+      if (!name.startsWith(prefix) || (keep !== undefined && name === rootName(accountId, keep))) continue;
+      this.derived.delete(name);
+      await this.secrets.delete(name, "other");
+    }
+  }
+}
