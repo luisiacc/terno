@@ -17,15 +17,24 @@ const sub = (item: MenuItemConstructorOptions) => item.submenu as MenuItemConstr
 const labels = (items: MenuItemConstructorOptions[]): string[] => items.flatMap((i) => [...(i.label ? [i.label] : []), ...(Array.isArray(i.submenu) ? labels(i.submenu) : [])]);
 
 describe("main: the menu bar", () => {
-  it("plan 297: Help shows the setup again on a local build only, by a whitelisted command", () => {
-    const help = (local: boolean, send: (c: string) => void = () => {}) => sub(menuTemplate({ ...actions, local, send }).at(-1)!);
-    expect(help(false).find((i) => i.id === "show-setup")).toBeUndefined();
-    const sent: string[] = [];
-    const item = help(true, (c) => sent.push(c)).find((i) => i.id === "show-setup")!;
-    expect(item.label).toBe("Show Setup Again");
-    (item.click as () => void)();
-    expect(sent).toEqual(["setup.show"]);
-    expect(MENU_COMMANDS).toContain("setup.show");
+  it("plan 345: Dev Stuff on a local build only (macOS and elsewhere): a simulated Pro purchase and the setup again, by whitelisted commands; Help no longer has the setup", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const bar = (local: boolean, send: (c: string) => void = () => {}) => menuTemplate({ ...actions, platform, local, send });
+      expect(bar(false).find((m) => m.id === "dev-stuff")).toBeUndefined();
+      expect(labels(bar(false))).not.toContain("Show Setup Again");
+      const sent: string[] = [];
+      const menus = bar(true, (c) => sent.push(c));
+      const dev = menus.find((m) => m.id === "dev-stuff")!;
+      expect(dev.label).toBe("Dev Stuff");
+      // before Window and Help
+      expect(menus.indexOf(dev)).toBe(menus.length - (platform === "darwin" ? 3 : 2));
+      const items = sub(dev).filter((i) => i.type !== "separator");
+      expect(items.map((i) => i.label)).toEqual(["Simulate a Pro Purchase", "Show Setup Again"]);
+      for (const item of items) (item.click as () => void)();
+      expect(sent).toEqual(["dev.simulatePurchase", "setup.show"]);
+      for (const c of sent) expect(MENU_COMMANDS).toContain(c);
+      expect(labels([menus.at(-1)!])).not.toContain("Show Setup Again");
+    }
   });
 
   it("has Check for Updates… right under About, and keeps Quit", () => {

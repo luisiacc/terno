@@ -111,6 +111,11 @@ export interface BackendCoreOptions {
   /** plan 146: a local build: the environment's keys, for Dev mode. Never set in a packaged app or the web build. */
   devAi?: DevAiKeys;
   /**
+   * Plan 345: a dev run's stand-in for Terno's server (cloud/stand-in.ts), when it's the run's Pro server: Dev Stuff's
+   * simulated purchase pays its checkouts. Never set in a packaged app, a test build or the web build.
+   */
+  devStandIn?: { pay(claimId?: string): void };
+  /**
    * Plan 298: Terno's server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with. Unset (every release
    * build until the server is deployed), nothing offers or sells Pro and nothing is ever asked of it; a local build or
    * a test sets them.
@@ -435,6 +440,7 @@ export class BackendCore {
       now: () => this.now(),
       cloudUrl: options.cloudUrl,
       entitlementKeys: options.entitlementKeys,
+      standIn: Boolean(options.devStandIn),
       opener: () => this.options.openExternal,
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
       // plan 304: the code was confirmed, or the owner changed: nothing watches for it any more

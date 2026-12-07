@@ -1,6 +1,6 @@
 import { t } from "@terno/i18n";
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
-import type { FindCommand, HelpCommand, MenuCommand, PrintCommand } from "./print-commands";
+import type { DevCommand, FindCommand, HelpCommand, MenuCommand, PrintCommand } from "./print-commands";
 
 /**
  * The menu bar, in the active locale, kept apart from Electron so it's
@@ -14,7 +14,7 @@ export interface MenuActions {
   /** process.platform: macOS gets its app and Window menus; elsewhere the menu bar sits in the window (plan 189) */
   platform: NodeJS.Platform;
   dev: boolean;
-  /** plan 297: a local build (Dev mode's): Help can show the setup again, as a preview */
+  /** plan 297, plan 345: a local build (Dev mode's): the Dev Stuff menu (the setup again, a simulated Pro purchase) */
   local: boolean;
   send: (command: MenuCommand) => void;
   reload: (ignoreCache: boolean, focusedWindow?: BaseWindow) => void;
@@ -162,7 +162,7 @@ export function windowMenu(): MenuItemConstructorOptions {
  * Forward's), the shortcuts, and the tips seen so far brought back; then diagnostics for a problem report. Off macOS it
  * also holds what the app menu would: Check for Updates… first, About last.
  */
-export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void; local?: boolean; send: (command: HelpCommand | "setup.show") => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
+export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => void; sendFeedback: () => void; send: (command: HelpCommand) => void }, app?: { appName: string; checkForUpdates: () => void }): MenuItemConstructorOptions {
   const help: MenuItemConstructorOptions[] = [
     { id: "send-feedback", label: t("menu.sendFeedback"), click: o.sendFeedback },
     { type: "separator" },
@@ -172,8 +172,6 @@ export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => voi
     { type: "separator" },
     { id: "export-diagnostics", label: t("menu.exportDiagnostics"), click: o.exportDiagnostics },
     { id: "show-logs", label: t("menu.showLogs"), click: o.showLogs },
-    // plan 297: a local build's way to look at the setup again, its appearance steps and Pro's offer (never shipped)
-    ...(o.local ? ([{ type: "separator" }, { id: "show-setup", label: t("menu.showSetup"), click: () => o.send("setup.show") }] as const) : []),
   ];
   return {
     role: "help",
@@ -190,7 +188,25 @@ export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => voi
   };
 }
 
+/**
+ * Plan 345: Dev Stuff, a local build's only (never shipped, never a test build): a simulated Pro purchase (Settings →
+ * My Account, Get Pro clicked, paid a few seconds later on a local stand-in for Terno's server), and the setup again
+ * (plan 297, moved here from Help).
+ */
+export function devMenu(send: (command: DevCommand) => void): MenuItemConstructorOptions {
+  return {
+    id: "dev-stuff",
+    label: t("menu.devStuff"),
+    submenu: [
+      { id: "simulate-purchase", label: t("menu.simulatePurchase"), click: () => send("dev.simulatePurchase") },
+      { type: "separator" },
+      { id: "show-setup", label: t("menu.showSetup"), click: () => send("setup.show") },
+    ],
+  };
+}
+
 export function menuTemplate(a: MenuActions): MenuItemConstructorOptions[] {
-  if (a.platform !== "darwin") return [fileMenu(a.send, a), editMenu(a.send, false), viewMenu(a.send, a.dev, a.reload), helpMenu(a, a)];
-  return [appMenu(a.appName, a.checkForUpdates), fileMenu(a.send), editMenu(a.send), viewMenu(a.send, a.dev, a.reload), windowMenu(), helpMenu(a)];
+  const dev = a.local ? [devMenu(a.send)] : [];
+  if (a.platform !== "darwin") return [fileMenu(a.send, a), editMenu(a.send, false), viewMenu(a.send, a.dev, a.reload), ...dev, helpMenu(a, a)];
+  return [appMenu(a.appName, a.checkForUpdates), fileMenu(a.send), editMenu(a.send), viewMenu(a.send, a.dev, a.reload), ...dev, windowMenu(), helpMenu(a)];
 }

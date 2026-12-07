@@ -883,6 +883,10 @@ export const contract = {
   "plan.consentAi": m<PlanState>()(z.object({ consent: z.boolean() }).strict()),
   /** plan 344: the welcome to Pro was seen (the `welcome` it showed) */
   "plan.welcomeSeen": m<PlanState>()(z.object({ at: z.number().int().nonnegative() }).strict()),
+  /** plan 345: Dev Stuff's simulated purchase: this Mac's newest checkout paid at the dev run's stand-in, then asked about */
+  "dev.simulatePayment": m<PlanState>()(z.object({}).strict()),
+  /** plan 345: whether this run's Pro server is its local stand-in (a purchase can be simulated) */
+  "dev.standIn": m<{ on: boolean }>()(z.object({}).strict()),
   /** plan 116: the windows' language (what a forward is written in while the setting follows the system) */
   "app.locale": m<{ ok: true }>()(z.object({ locale: z.enum(LOCALE_IDS) }).strict()),
   "app.export": m<MailboxExport>()(empty),

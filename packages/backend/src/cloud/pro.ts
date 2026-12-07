@@ -6,7 +6,7 @@ import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
 import { CloudClient, CloudRequestError, cloudOrigin, type CloudAuth } from "./client";
-import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, saveRecord, SECRET, type Claim, type CloudRecord } from "./record";
+import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, RECORD_KEY, saveRecord, SECRET, STAND_IN_RECORD_KEY, STAND_IN_SECRET, type Claim, type CloudRecord, type SecretNames } from "./record";
 
 /** Plan 298 rev. 3: a pending checkout this young is opened again rather than a second one made. */
 export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
@@ -48,6 +48,8 @@ const normal = (email: string) => email.trim().toLowerCase();
 
 export interface ProHost {
   store: Pick<MailStore, "settings" | "secrets" | "owner">;
+  /** plan 345: the server is a dev run's stand-in: its record and credentials are kept apart from the real ones */
+  standIn?: boolean;
   secrets: SecretAccess;
   /** the network policy's fetch for purpose "cloud" */
   fetch: typeof fetch;
@@ -133,7 +135,13 @@ export class ProService implements ProAccess {
    */
   private session = 0;
 
+  /** plan 345: where the record and credentials are kept (a dev run's stand-in has its own) */
+  private readonly recordKey: string;
+  private readonly names: SecretNames;
+
   constructor(private readonly host: ProHost) {
+    this.recordKey = host.standIn ? STAND_IN_RECORD_KEY : RECORD_KEY;
+    this.names = host.standIn ? STAND_IN_SECRET : SECRET;
     this.origin = cloudOrigin(host.cloudUrl);
     this.keys = host.entitlementKeys ?? [];
     // no keys to verify with: nothing bought could ever become Pro, so nothing is sold
@@ -150,12 +158,12 @@ export class ProService implements ProAccess {
   /** read from storage every time (one key's row): what's verified is what's kept, never a copy that drifted */
   private async load(): Promise<CloudRecord> {
     if (!this.origin) return emptyRecord("");
-    this.record = await loadRecord(this.host.store, this.origin);
+    this.record = await loadRecord(this.host.store, this.origin, this.recordKey);
     return this.record;
   }
 
   private async save(record: CloudRecord): Promise<void> {
-    await saveRecord(this.host.store, record);
+    await saveRecord(this.host.store, record, this.recordKey);
     this.record = record;
   }
 
@@ -339,7 +347,7 @@ export class ProService implements ProAccess {
   private async activatePaid(): Promise<CloudRequestError | null> {
     let record = await this.verify();
     if (!record.claims.some((c) => c.state === "paid")) return null;
-    const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+    const session = this.refreshable(record) ? await this.secret(this.names.session) : null;
     if (session) {
       try {
         await this.redeemClaims(record, session, false);
@@ -363,7 +371,7 @@ export class ProService implements ProAccess {
    */
   private async startClaims(record: CloudRecord): Promise<CloudRequestError | null> {
     const owner = await this.host.store.owner.get();
-    const install = record.installId ? await this.secret(SECRET.install) : null;
+    const install = record.installId ? await this.secret(this.names.install) : null;
     if (!owner || !record.installId || !install) return null;
     let refused: CloudRequestError | null = null;
     const auth: CloudAuth = { install: { id: record.installId, secret: install } };
@@ -391,7 +399,7 @@ export class ProService implements ProAccess {
       const check = started.token ? await verifyEntitlement(started.token, this.keys, now) : null;
       const entitlement = check?.ok && check.payload.accountId === started.accountId ? started.token : null;
       // the session before the record that uses it: a crash between leaves the purchase, whose start is retried
-      await this.host.secrets.put(SECRET.session, started.session, "other");
+      await this.host.secrets.put(this.names.session, started.session, "other");
       this.sessionEnded();
       const same = record.accountId === started.accountId;
       record = {
@@ -431,9 +439,9 @@ export class ProService implements ProAccess {
       this.sessionEnded();
       if (record.signedIn) {
         // review 2026-11-28 (Fable #12): the server's session ends too (best effort: deleted here either way)
-        const session = await this.secret(SECRET.session);
+        const session = await this.secret(this.names.session);
         if (session) await this.need().post("/v1/auth/signout", {}, anyBody, { session }).catch(() => {});
-        await this.host.secrets.delete(SECRET.session, "other");
+        await this.host.secrets.delete(this.names.session, "other");
       }
       await this.save({ ...record, signedIn: false });
       this.changed();
@@ -458,11 +466,11 @@ export class ProService implements ProAccess {
 
   /** The install's credential, registering it now if it has none (only ever from something the user did). */
   private async install(record: CloudRecord): Promise<{ record: CloudRecord; auth: CloudAuth }> {
-    const secret = record.installId ? await this.secret(SECRET.install) : null;
+    const secret = record.installId ? await this.secret(this.names.install) : null;
     if (record.installId && secret) return { record, auth: { install: { id: record.installId, secret } } };
     const made = await this.need().post("/v1/installs", {}, installResponse, null);
     // the secret before the id that names it: a crash between leaves an id-less secret, replaced next time
-    await this.host.secrets.put(SECRET.install, made.installSecret, "other");
+    await this.host.secrets.put(this.names.install, made.installSecret, "other");
     // a new install has no purchase or account the server knows of; the plans read are the server's, kept (plan 308)
     const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog };
     await this.save(next);
@@ -642,7 +650,7 @@ export class ProService implements ProAccess {
     return this.serial(async () => {
       const record = await this.verify();
       if (!this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
-      const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+      const session = this.refreshable(record) ? await this.secret(this.names.session) : null;
       if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
       try {
         // Codex code review #1: on the plans and the price the window showed, never ones read since
@@ -727,7 +735,7 @@ export class ProService implements ProAccess {
    */
   private async reconcile(record: CloudRecord): Promise<CloudRecord> {
     this.claimAskedAt = this.host.now();
-    const install = record.installId ? await this.secret(SECRET.install) : null;
+    const install = record.installId ? await this.secret(this.names.install) : null;
     if (!install || !record.installId) return record;
     const auth: CloudAuth = { install: { id: record.installId, secret: install } };
     const kept: Claim[] = [], gone: Claim[] = [];
@@ -802,14 +810,14 @@ export class ProService implements ProAccess {
         if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
         email = owner.email;
         let record = await this.load();
-        const install = record.installId ? await this.secret(SECRET.install) : null;
+        const install = record.installId ? await this.secret(this.names.install) : null;
         if (!record.installId || !install) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
         const installAuth: CloudAuth = { install: { id: record.installId, secret: install } };
         const signed = await client.post("/v1/auth/code/verify", { email: owner.email, code }, sessionResponse, installAuth);
         // plan 304 (Codex review #4): the server took the code: nothing watches for it any more, whatever follows
         this.endChallenge();
         if (normal(signed.email) !== normal(owner.email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
-        await this.host.secrets.put(SECRET.session, signed.session, "other");
+        await this.host.secrets.put(this.names.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
         record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }) };
@@ -906,7 +914,7 @@ export class ProService implements ProAccess {
     return this.serial(async () => {
       const record = await this.verify();
       if (!this.refreshable(record)) return;
-      const session = await this.secret(SECRET.session);
+      const session = await this.secret(this.names.session);
       if (!session) return this.signedOut(record);
       try {
         await this.fetchEntitlement(record, session);
@@ -920,7 +928,7 @@ export class ProService implements ProAccess {
   /** the server no longer takes the session (expired, revoked): Pro holds on its token; signing in again renews it */
   private async signedOut(record: CloudRecord): Promise<void> {
     this.sessionEnded();
-    await this.host.secrets.delete(SECRET.session, "other");
+    await this.host.secrets.delete(this.names.session, "other");
     await this.save({ ...record, signedIn: false });
     this.changed();
   }
@@ -931,7 +939,7 @@ export class ProService implements ProAccess {
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     const url = await this.serial(async () => {
       const record = await this.load();
-      const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+      const session = this.refreshable(record) ? await this.secret(this.names.session) : null;
       if (!session) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
       try {
         const { url } = await this.need().post("/v1/portal", {}, portalResponse, { session });
@@ -959,6 +967,12 @@ export class ProService implements ProAccess {
       await this.save({ ...record, aiConsent: consent, aiOff: !consent });
     });
     return this.publish();
+  }
+
+  /** Plan 345: this Mac's newest checkout still being paid (Dev Stuff's simulated payment pays that one), or null. */
+  async newestPendingClaim(): Promise<string | null> {
+    if (!this.client) return null;
+    return (await this.load()).claims.filter((c) => c.state === "pending").at(-1)?.id ?? null;
   }
 
   /** Plan 344: the welcome for the purchase that started Pro at `at` was seen (a newer one's stays). */
@@ -1000,7 +1014,7 @@ export class ProService implements ProAccess {
     const generation = this.session;
     const current = () => generation === this.session;
     const fetching = (async () => {
-      const session = await this.secret(SECRET.session);
+      const session = await this.secret(this.names.session);
       if (!session) throw new ProAccessError("signedOut");
       try {
         const credential = await this.need().post("/v1/ai/credential", {}, aiCredentialResponse, { session });

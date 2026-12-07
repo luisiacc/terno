@@ -38,7 +38,7 @@ async function cloud(): Promise<FakeCloud> {
 
 const clock = { now: NOW };
 
-function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void> } = {}) {
+function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
   const backend: Backend = new Backend({
@@ -51,6 +51,7 @@ function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; o
     now: () => clock.now,
     devAi: o.devAi ? { anthropic: "env-anthropic" } : undefined,
     ...(o.cloud ? { cloudUrl: o.cloud.url, entitlementKeys: o.cloud.keys } : {}),
+    ...(o.cloud && o.standIn ? { devStandIn: o.cloud } : {}),
     openExternal:
       o.open === false
         ? undefined
@@ -920,5 +921,57 @@ describe("plan 308: Terno's plans, from its server", () => {
     clock.now = NOW + 30 * DAY + 60_000;
     backend.pro.noteHint();
     await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.suggestUpgrade).toBe(true);
+  });
+});
+
+describe("plan 345: Dev Stuff's simulated purchase", () => {
+  it("only on a dev run whose Pro server is its stand-in, and only for the window", async () => {
+    const fake = await cloud();
+    const plain = setup({ cloud: fake });
+    expect(await plain.client.call("dev.standIn", {})).toEqual({ on: false });
+    expect((await errorOf(plain.client.call("dev.simulatePayment", {})))?.code).toBe("FORBIDDEN");
+    const dev = setup({ cloud: fake, standIn: true });
+    expect(await dev.client.call("dev.standIn", {})).toEqual({ on: true });
+    // an agent can't reach either (not in the agents' methods at all)
+    expect(await errorOf(dev.mcp.call("dev.standIn", {}))).not.toBeNull();
+    expect(await errorOf(dev.mcp.call("dev.simulatePayment", {}))).not.toBeNull();
+  });
+
+  it("pays this Mac's newest checkout, and Pro starts with Terno AI on and its welcome due; with no checkout open it says so", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake, standIn: true });
+    await client.call("accounts.addImap", imap("dev@example.com"));
+    expect((await errorOf(client.call("dev.simulatePayment", {})))?.message).toContain("no checkout open");
+    await client.call("plan.checkout", {});
+    // another install's checkout at the same server is never the one paid
+    const other = setup({ cloud: fake });
+    await other.client.call("plan.checkout", {});
+    const state = await client.call("dev.simulatePayment", {});
+    expect(state.plan.tier).toBe("pro");
+    expect(state.purchase).toMatchObject({ aiConsent: true, welcome: NOW });
+    expect((await other.client.call("plan.claimStatus", {})).purchase?.claim).toBe("pending");
+  });
+
+  it("keeps the stand-in's purchase apart: a dev run on the real profile never touches the real Pro record or credentials", async () => {
+    const fake = await cloud();
+    const dir = profile();
+    // the real Pro, as the installed app left it in this profile
+    const real = setup({ cloud: fake, dir });
+    await real.backend.start();
+    await real.client.call("plan.checkout", {});
+    const before = await real.backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {});
+    const install = await real.backend.store.secrets.get(SECRET.install);
+    await real.stop();
+    // a dev run on that profile, its stand-in as Pro's server: a simulated purchase all the way to Pro
+    const local = await cloud();
+    const dev = setup({ cloud: local, dir, standIn: true });
+    await dev.backend.start();
+    await dev.client.call("accounts.addImap", imap("dev@example.com"));
+    await dev.client.call("plan.checkout", {});
+    expect((await dev.client.call("dev.simulatePayment", {})).plan.tier).toBe("pro");
+    expect(await dev.backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {})).toEqual(before);
+    expect(await dev.backend.store.secrets.get(SECRET.install)).toEqual(install);
+    expect(await dev.backend.store.secrets.get(SECRET.session)).toBeNull();
+    await dev.stop();
   });
 });

@@ -834,6 +834,7 @@ const es = {
   "errors.cloud.refused": "El servidor de Terno no lo aceptó. Inténtalo de nuevo en un momento.",
   "errors.cloud.claimUsed": "Esta compra ya pertenece a otra cuenta de Terno.",
   "errors.cloud.startNotPro": "Tu pago se ha completado, pero aún no aparece como Pro. Vuelve a intentarlo en un minuto o escribe a support@terno.app.",
+  "errors.dev.noCheckout": "No hay ningún pago abierto: pulsa antes Obtener Pro.",
   "errors.cloud.notPaid": "El pago aún no ha llegado. Termínalo en tu navegador y vuelve a intentarlo.",
   "errors.cloud.codeInvalid": "Ese código no es correcto. Escribe los 6 dígitos del último correo de Terno.",
   "errors.cloud.codeExpired": "Ese código ha caducado. Envía uno nuevo.",
@@ -3088,6 +3089,13 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "menu.showLogs": "Mostrar registros",
   "menu.sendFeedback": "Enviar comentarios…",
   "menu.showSetup": "Mostrar la configuración inicial",
+  "menu.devStuff": "Desarrollo",
+  "menu.simulatePurchase": "Simular una compra de Pro",
+  "dev.purchase.noStandIn": "Esta sesión usa un servidor de Pro real: arráncala con pnpm dev sin más para simular una compra.",
+  "dev.purchase.alreadyPro": "Pro ya está activo. Reinicia Terno para simular otra compra.",
+  "dev.purchase.noButton": "Aquí no se ofrece Obtener Pro (un buzón de demostración o Pro ya comprado).",
+  "dev.purchase.noCheckout": "El pago no se abrió.",
+  "dev.purchase.failed": "La compra simulada no terminó: {reason}",
 
   // ── desktop (dialogs, save panels)
   // @desktop

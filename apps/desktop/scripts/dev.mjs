@@ -11,8 +11,8 @@
 //   add --cleandb to any of these → that profile (database, settings, first-run progress)
 //                                 goes to the Trash first, so the app starts as a fresh install
 //   add --withserver to any of these → Pro on staging's server (plan 302): setup offers Pro before the account,
-//                                 and checkout is Creem's test mode; without it a dev build has no Pro server and no
-//                                 Pro step
+//                                 and checkout is Creem's test mode; without it (not the demo) Pro's server is a local
+//                                 stand-in the backend starts (plan 345), where Dev Stuff → Simulate a Pro Purchase pays
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { withDotEnv } from "../../../scripts/release-env.mjs";

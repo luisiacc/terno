@@ -443,6 +443,8 @@ function startBackend() {
     demo,
     dev: isDev,
     devMode,
+    // plan 345: main's own isDev (never a packaged app), and never a test build
+    proStandIn: isDev && TEST_BUILD === undefined,
     ...agentPaths(),
     version: app.getVersion(),
     diag: { session: diagSession(), build: BUILD_ID, channel: mainDiag.channel },

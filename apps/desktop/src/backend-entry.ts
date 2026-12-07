@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, startStandIn, type StandIn, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -131,6 +131,8 @@ const MAIN_CLIENT = "main";
 let opening: { abort: AbortController; done: Promise<void> } | null = null;
 /** plan 328: the Mac's Contacts through main's reader (not for the demo mailbox); main's answers are routed here */
 let contacts: MainContactPhotos | null = null;
+/** plan 345: a dev run's stand-in for Terno's server, when it's the run's Pro server */
+let standIn: StandIn | null = null;
 
 parentPort.on("message", async (event) => {
   const msg = event.data;
@@ -202,6 +204,16 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     const registry = createRegistry(msg.demo && msg.testSmtpPort ? { demoSmtpPort: msg.testSmtpPort } : {});
     // plan 328: the demo's source is chosen below, from the profile's edition (revision 11); it never reads the Mac's
     contacts = msg.contacts && !msg.demo ? new MainContactPhotos(send) : null;
+    // plan 298: a local build is pointed at Terno's server by its environment; plan 340: a release carries
+    // production's (build.mjs bakes it, test builds get none), and a demo never has one
+    let cloud = chooseCloud({ devMode: msg.devMode, demo: msg.demo, fromEnv: () => cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")), baked: process.env.TERNO_BUILD_CLOUD });
+    // plan 345: a dev run with none (no --withserver) gets a stand-in on loopback, its key made for this run, so Dev
+    // Stuff can simulate a purchase with no Creem and no Terno server; Terno AI under it goes through Dev mode's keys
+    if (!cloud && msg.proStandIn && !msg.demo) {
+      standIn = await startStandIn({ record: false, checkoutUrl: "http://127.0.0.1/simulated-checkout", portalUrl: "http://127.0.0.1/simulated-portal", relay: { keys: devAiKeys(process.env) } });
+      cloud = { cloudUrl: standIn.url, entitlementKeys: standIn.keys };
+    }
+    const local = standIn;
     backend = new Backend({
       dbPath: msg.dbPath,
       version: msg.version,
@@ -216,6 +228,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       providers: msg.demo && msg.testImapInsecure ? loopbackInsecure(registry, createRegistry({ imap: { allowInsecure: true } })) : registry,
       // main opens HTTPS only: anything else fails here, where the caller hears it (plan 297, the Codex code review #2)
       openExternal: async (url) => {
+        // plan 345: the stand-in's checkout and portal are simulated: nothing opens (Dev Stuff pays it)
+        if (local && url.startsWith("http://127.0.0.1/simulated-")) return;
         if (!/^https:\/\//i.test(url)) throw new Error("Only HTTPS opens in the browser");
         send({ type: "open-external", url });
       },
@@ -223,9 +237,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       microsoftClients: parseOAuthClients(process.env.TERNO_MICROSOFT_CLIENTS),
       demoAi: msg.demo || msg.dev,
       devAi: msg.devMode ? devAiKeys(process.env) : undefined,
-      // plan 298: a local build is pointed at Terno's server by its environment; plan 340: a release carries
-      // production's (build.mjs bakes it, test builds get none), and a demo never has one
-      ...chooseCloud({ devMode: msg.devMode, demo: msg.demo, fromEnv: () => cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")), baked: process.env.TERNO_BUILD_CLOUD }),
+      ...cloud,
+      ...(local ? { devStandIn: { pay: (claimId?: string) => local.pay(claimId) } } : {}),
       demo: msg.demo,
       // plan 161: main sends these only for the demo mailbox (test-hooks.ts)
       ...(msg.testNow !== undefined ? { now: offsetClock(msg.testNow) } : {}),
@@ -375,6 +388,7 @@ async function shutdown(msg: Extract<MainToBackend, { type: "shutdown" }>): Prom
   if (closing) await closing;
   else closing = b.stop().catch((error: unknown) => void captureError(error, { code: "backend.fatal", expected: false }));
   await closing;
+  await standIn?.close().catch(() => {});
   flushDiag();
   send({ type: "shutdown-result", id: msg.id, outcome: outcome === "sending" ? "forced" : "closed" });
 }

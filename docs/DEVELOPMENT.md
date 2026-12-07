@@ -18,6 +18,9 @@ pnpm dev:demo-ai         # the demo mailbox with every AI feature already holdin
 pnpm dev:desktop:seeded  # 8 accounts / ~21k messages, seeded once (--reseed to regenerate)
 pnpm dev:desktop --cleandb  # any of the three, from a fresh install: its profile goes to the Trash first
 pnpm dev:desktop --withserver  # any of them with Pro on staging's server (Creem test mode): setup offers Pro before the account
+                         # without it (not the demo), Pro's server is a local stand-in (plan 345): Dev Stuff → Simulate a
+                         # Pro Purchase opens My Account, clicks Get Pro and pays 3 s later, no Creem, no Terno server;
+                         # Terno AI then goes through your .env keys. Its purchase is kept apart from the profile's real one
                          # (the renderer runs on localhost:5847, or the next free port; TERNO_VITE_PORT picks one)
 
 pnpm dev:web             # the web build with a demo mailbox seeded into OPFS on first load: http://127.0.0.1:5175

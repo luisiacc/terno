@@ -576,6 +576,16 @@ export function createHandlers(b: Backend): Handlers {
     "plan.refresh": () => b.pro.refresh(),
     "plan.consentAi": ({ consent }) => b.pro.consentAi(consent),
     "plan.welcomeSeen": ({ at }) => b.pro.welcomeSeen(at),
+    "dev.standIn": async (_p, ctx) => ({ on: Boolean(b.options.devStandIn) && ctx.origin === "renderer" }),
+    // plan 345: only a dev run with its stand-in as Pro's server, and only the window (never an agent)
+    "dev.simulatePayment": async (_p, ctx) => {
+      const standIn = b.options.devStandIn;
+      if (!standIn || ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("errors.pro.unavailable"));
+      const claim = await b.pro.newestPendingClaim();
+      if (!claim) throw new RpcError("BAD_REQUEST", L("errors.dev.noCheckout"));
+      standIn.pay(claim);
+      return b.pro.claimStatus();
+    },
 
     "app.export": () => exportMailbox(b),
 

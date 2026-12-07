@@ -844,6 +844,7 @@ const en = {
   "errors.cloud.refused": "Terno’s server didn’t accept that. Try again in a moment.",
   "errors.cloud.claimUsed": "This purchase already belongs to another Terno account.",
   "errors.cloud.startNotPro": "Your payment went through, but it doesn’t show as Pro just yet. Try again in a minute, or write to support@terno.app.",
+  "errors.dev.noCheckout": "There’s no checkout open to pay: press Get Pro first.",
   "errors.cloud.notPaid": "The payment hasn’t come through yet. Finish it in your browser, then try again.",
   "errors.cloud.codeInvalid": "That code isn’t right. Type the 6 digits from Terno’s latest email.",
   "errors.cloud.codeExpired": "That code has expired. Send a new one.",
@@ -3118,6 +3119,13 @@ It contains none of your mail, contacts, settings or keys.
   "menu.showLogs": "Show Logs",
   "menu.sendFeedback": "Send Feedback…",
   "menu.showSetup": "Show Setup Again",
+  "menu.devStuff": "Dev Stuff",
+  "menu.simulatePurchase": "Simulate a Pro Purchase",
+  "dev.purchase.noStandIn": "This run talks to a real Pro server: start it with plain pnpm dev to simulate a purchase.",
+  "dev.purchase.alreadyPro": "Pro is already on. Restart Terno to simulate a purchase again.",
+  "dev.purchase.noButton": "Get Pro isn’t offered here (a demo mailbox, or Pro already bought).",
+  "dev.purchase.noCheckout": "The checkout didn’t open.",
+  "dev.purchase.failed": "The simulated purchase didn’t finish: {reason}",
 
   // ── desktop (dialogs, save panels)
   // @desktop

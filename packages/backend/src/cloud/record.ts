@@ -64,6 +64,14 @@ export const RECORD_KEY = "cloud";
 
 /** The secret store's names for the credentials (plan 293 records every access to them). */
 export const SECRET = { install: "cloud:install", session: "cloud:session" } as const;
+
+/**
+ * Plan 345: a dev run's stand-in keeps its own record and credentials under names of their own. A plain `pnpm dev`
+ * runs on the real profile, and its simulated Pro must never replace the real purchase, install or session there.
+ */
+export const STAND_IN_RECORD_KEY = "cloud:stand-in";
+export const STAND_IN_SECRET = { install: "cloud:stand-in:install", session: "cloud:stand-in:session" } as const;
+export type SecretNames = typeof SECRET | typeof STAND_IN_SECRET;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
@@ -116,10 +124,10 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
   };
 }
 
-export async function loadRecord(store: Pick<MailStore, "settings">, origin: string): Promise<CloudRecord> {
-  return readRecord(await store.settings.get<unknown>(RECORD_KEY, null), origin);
+export async function loadRecord(store: Pick<MailStore, "settings">, origin: string, key: string = RECORD_KEY): Promise<CloudRecord> {
+  return readRecord(await store.settings.get<unknown>(key, null), origin);
 }
 
-export function saveRecord(store: Pick<MailStore, "settings">, record: CloudRecord): Promise<void> {
-  return store.settings.set(RECORD_KEY, record);
+export function saveRecord(store: Pick<MailStore, "settings">, record: CloudRecord, key: string = RECORD_KEY): Promise<void> {
+  return store.settings.set(key, record);
 }
