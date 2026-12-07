@@ -1,4 +1,4 @@
-import type { ReconcileOutcome, ReconcileThread, SyncedRuleKind, SyncIdFill, ThreadMembership } from "@terno/store";
+import type { AddedBy, BatchSlice, ReconcileOutcome, ReconcileThread, SyncedRuleKind, SyncIdFill, ThreadMembership } from "@terno/store";
 import { addToCategory, dropMembership, learnRemoval, removeFromCategory } from "./categorize";
 import { T, type Ctx } from "./mail";
 
@@ -71,5 +71,38 @@ export function reconcileThreadCategories(c: Ctx, r: ReconcileThread): Reconcile
       out.deltas.push(...res.deltas);
     }
     return out;
+  });
+}
+
+/** what a batch's next slice will leave these threads in (as packages/db's) */
+export function batchSlicePreview(c: Ctx, batchId: number, threadIds: readonly number[]): BatchSlice[] {
+  const b = T(c, "cat_batches").get(batchId);
+  if (!b) return [];
+  const scope = JSON.parse(b.scope_json as string) as { kind?: string; phase?: string; addedBy?: AddedBy; leave?: boolean };
+  const to = b.category_id as number;
+  const wanted = [...new Set(threadIds)].sort((x, y) => x - y);
+  const memberships = T(c, "thread_categories");
+  const cats = (t: number) => memberships.by("fk_thread_id", t).map((m) => m.category_id as number).sort((x, y) => x - y);
+  if (scope.kind !== "move") {
+    if (b.undone_at !== null) return [];
+    return wanted.filter((t) => memberships.get(t, to)?.batch_id === batchId).map((t) => ({ threadId: t, set: cats(t).filter((x) => x !== to), removed: [to], addedBy: "auto" as const, undo: true }));
+  }
+  const journal = T(c, "cat_move_threads");
+  const pending = wanted.filter((t) => journal.get(batchId, t)?.done === 0);
+  const addedBy = scope.addedBy ?? "user";
+  if (scope.phase === "moving") {
+    return pending.map((t) => {
+      const here = cats(t);
+      return scope.leave ? { threadId: t, set: here.filter((x) => x !== to), removed: here.includes(to) ? [to] : [], addedBy, undo: false } : { threadId: t, set: [to], removed: here.filter((x) => x !== to), addedBy, undo: false };
+    });
+  }
+  if (scope.phase !== "unmoving") return [];
+  const categories = T(c, "categories");
+  const rows = T(c, "cat_move_rows").by("fk_batch_id", batchId);
+  return pending.map((t) => {
+    const leaves = memberships.get(t, to)?.batch_id === batchId;
+    const back = rows.filter((r) => r.thread_id === t && categories.has(r.category_id)).map((r) => r.category_id as number);
+    const set = [...new Set([...cats(t).filter((x) => !(leaves && x === to)), ...back])].sort((x, y) => x - y);
+    return { threadId: t, set, removed: leaves && !set.includes(to) ? [to] : [], addedBy: "auto" as const, undo: true };
   });
 }

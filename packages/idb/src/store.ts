@@ -214,7 +214,7 @@ import { answeredReminders, deleteExactReminders, deleteReminders, listReminders
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
-import { fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
+import { batchSlicePreview, fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
@@ -2664,6 +2664,7 @@ export class IdbMailStore implements MailStore {
     fillSyncIds: (limit) => this.command(() => fillSyncIds(this.c, limit)),
     setSyncId: (kind, id, syncId) => this.command(() => setSyncId(this.c, kind, id, syncId)),
     memberships: (threadIds) => this.early(() => threadMemberships(this.c, threadIds)),
+    slicePreview: (batchId, threadIds) => this.read(() => batchSlicePreview(this.c, batchId, threadIds)),
     reconcileThread: (r, sync) => this.command(() => withSync(this.c, reconcileThreadCategories(this.c, r), () => true, sync), { prefetch: () => this.prefetchRoots([r.threadId]) }),
   };
 

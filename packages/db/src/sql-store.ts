@@ -118,7 +118,7 @@ import { deleteScheduled, failScheduled, getScheduled, listScheduled, putSchedul
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
-import { fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
+import { batchSlicePreview, fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
@@ -1726,6 +1726,7 @@ export class SqlMailStore implements MailStore {
     fillSyncIds: async (limit) => fillSyncIds(this.db, limit),
     setSyncId: async (kind, id, syncId) => setSyncId(this.db, kind, id, syncId),
     memberships: async (threadIds) => threadMemberships(this.db, threadIds),
+    slicePreview: async (batchId, threadIds) => batchSlicePreview(this.db, batchId, threadIds),
     reconcileThread: async (r, sync) => withSync(this.db, () => reconcileThreadCategories(this.db, r), () => true, sync),
   };
 

@@ -1,4 +1,4 @@
-import type { ReconcileOutcome, ReconcileThread, SyncedRuleKind, SyncIdFill, ThreadMembership } from "@terno/store";
+import type { BatchSlice, ReconcileOutcome, ReconcileThread, SyncedRuleKind, SyncIdFill, ThreadMembership } from "@terno/store";
 import { addToCategory, dropMembership, learnRemoval, removeFromCategory, type AddedBy } from "./categorize";
 import type { Db } from "./sqlite";
 
@@ -72,5 +72,40 @@ export function reconcileThreadCategories(db: Db, r: ReconcileThread): Reconcile
       out.deltas.push(...res.deltas);
     }
     return out;
+  });
+}
+
+/** what a batch's next slice will leave these threads in (see `BatchSlice`), read as the slice will read it */
+export function batchSlicePreview(db: Db, batchId: number, threadIds: readonly number[]): BatchSlice[] {
+  const b = db.get<{ to: number; addedBy: AddedBy | null; phase: string | null; leave: number | null; kind: string | null; undone_at: number | null }>(
+    "SELECT category_id AS 'to', scope_json ->> '$.addedBy' AS addedBy, scope_json ->> '$.phase' AS phase, scope_json ->> '$.leave' AS leave, scope_json ->> '$.kind' AS kind, undone_at FROM cat_batches WHERE id = ?",
+    batchId,
+  );
+  if (!b) return [];
+  const ids = JSON.stringify([...new Set(threadIds)]);
+  const current = new Map<number, ThreadMembership[]>();
+  for (const m of threadMemberships(db, threadIds)) current.set(m.threadId, [...(current.get(m.threadId) ?? []), m]);
+  const cats = (t: number) => (current.get(t) ?? []).map((m) => m.categoryId);
+  if (b.kind !== "move") {
+    if (b.undone_at !== null) return [];
+    return db
+      .all<{ thread_id: number }>("SELECT thread_id FROM thread_categories WHERE batch_id = ? AND category_id = ? AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY thread_id", batchId, b.to, ids)
+      .map(({ thread_id: t }) => ({ threadId: t, set: cats(t).filter((c) => c !== b.to), removed: [b.to], addedBy: "auto", undo: true }));
+  }
+  const pending = db.all<{ thread_id: number }>("SELECT thread_id FROM cat_move_threads WHERE batch_id = ? AND done = 0 AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY thread_id", batchId, ids).map((r) => r.thread_id);
+  const addedBy = b.addedBy ?? "user";
+  if (b.phase === "moving") {
+    return pending.map((t) => {
+      const here = cats(t);
+      return b.leave ? { threadId: t, set: here.filter((c) => c !== b.to), removed: here.includes(b.to) ? [b.to] : [], addedBy, undo: false } : { threadId: t, set: [b.to], removed: here.filter((c) => c !== b.to), addedBy, undo: false };
+    });
+  }
+  if (b.phase !== "unmoving") return [];
+  const back = new Map<number, number[]>();
+  for (const r of db.all<{ thread_id: number; category_id: number }>("SELECT thread_id, category_id FROM cat_move_rows WHERE batch_id = ? AND thread_id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM categories WHERE id = category_id)", batchId, ids)) back.set(r.thread_id, [...(back.get(r.thread_id) ?? []), r.category_id]);
+  return pending.map((t) => {
+    const leaves = (current.get(t) ?? []).some((m) => m.categoryId === b.to && db.get("SELECT 1 FROM thread_categories WHERE thread_id = ? AND category_id = ? AND batch_id = ?", t, b.to, batchId));
+    const set = [...new Set([...cats(t).filter((c) => !(leaves && c === b.to)), ...(back.get(t) ?? [])])].sort((x, y) => x - y);
+    return { threadId: t, set, removed: leaves && !set.includes(b.to) ? [b.to] : [], addedBy: "auto", undo: true };
   });
 }

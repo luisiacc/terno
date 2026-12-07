@@ -922,6 +922,8 @@ export interface MailStore {
     setSyncId(kind: import("./category-sync").SyncedRuleKind, id: number, syncId: string): Promise<boolean>;
     /** these threads' categories, and who filed each */
     memberships(threadIds: readonly number[]): Promise<import("./category-sync").ThreadMembership[]>;
+    /** plan 321: what a batch's next slice (a move's, its undo's, an add's undo) will leave these threads in; [] for a batch with nothing to do */
+    slicePreview(batchId: number, threadIds: readonly number[]): Promise<import("./category-sync").BatchSlice[]>;
     /** plan 321 §3: a thread's categories as another device's record says, training as a local act would, in one unit */
     reconcileThread(r: import("./category-sync").ReconcileThread, sync?: SyncChange | null): Promise<import("./category-sync").ReconcileOutcome>;
   };

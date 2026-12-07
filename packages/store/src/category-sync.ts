@@ -42,6 +42,18 @@ export interface ReconcileOutcome {
   deltas: ModelDelta[];
 }
 
+/**
+ * What a batch's next slice will leave each of these threads in (a move's, its undo's, or an undo of an add), read just
+ * before the slice, so the person's act is recorded with it (plan 321 §2: `threadCats`).
+ */
+export interface BatchSlice {
+  threadId: number;
+  set: number[];
+  removed: number[];
+  addedBy: AddedBy;
+  undo: boolean;
+}
+
 /** what the background fill gave a name to; `more`: rows without one are left */
 export interface SyncIdFill {
   filled: number;

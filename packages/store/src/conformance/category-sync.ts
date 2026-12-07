@@ -185,6 +185,38 @@ export function defineCategorySyncConformance(fresh: () => Promise<MailStore>): 
       expect(await queued(s)).toContain(`${DONE_KIND}:${doneKey("gmail\u0000me0@example.com", "b-old", g.syncId!)}`);
     });
 
+    it("a batch's next slice, previewed: a move, a move that leaves, its undo, an add's undo", async () => {
+      const s = await fresh();
+      const [acct] = await withAccounts(s, 1);
+      await ingest(s, [msg({ accountId: acct!, providerMsgId: "p1" }), msg({ accountId: acct!, providerMsgId: "p2" })], NOW);
+      const [t1, t2] = [await threadOf(s, "p1"), await threadOf(s, "p2")];
+      const [a, b, c] = await Promise.all(["A", "B", "C"].map((name) => s.categories.create(name, "cyan")));
+      await s.categories.add({ categoryId: a!.id, threadIds: [t1], addedBy: "auto", now: NOW });
+      await s.categories.add({ categoryId: b!.id, threadIds: [t1, t2], addedBy: "user", now: NOW });
+      const { batchId } = await s.categories.beginMove({ to: c!.id, threadIds: [t1, t2], addedBy: "agent", now: NOW, source: "drag" });
+      expect(await s.categories.slicePreview(batchId, [t2, t1])).toEqual([
+        { threadId: t1, set: [c!.id], removed: [a!.id, b!.id], addedBy: "agent", undo: false },
+        { threadId: t2, set: [c!.id], removed: [b!.id], addedBy: "agent", undo: false },
+      ]);
+      await s.categories.applyMoveSlice(batchId, [t1, t2], NOW);
+      await s.categories.trainMoveSlice(batchId, [t1, t2], NOW);
+      // nothing left to move
+      expect(await s.categories.slicePreview(batchId, [t1])).toEqual([]);
+      expect(await s.categories.undoMoveBegin(batchId, NOW)).toBe(true);
+      expect(await s.categories.slicePreview(batchId, [t1, t2])).toEqual([
+        { threadId: t1, set: [a!.id, b!.id], removed: [c!.id], addedBy: "auto", undo: true },
+        { threadId: t2, set: [b!.id], removed: [c!.id], addedBy: "auto", undo: true },
+      ]);
+      await s.categories.undoMoveSlice(batchId, [t1, t2], NOW);
+      // a move that only leaves
+      const leave = await s.categories.beginMove({ to: b!.id, threadIds: [t1], addedBy: "user", now: NOW, source: "sender", leave: true });
+      expect(await s.categories.slicePreview(leave.batchId, [t1])).toEqual([{ threadId: t1, set: [a!.id], removed: [b!.id], addedBy: "user", undo: false }]);
+      // an add's undo
+      const batch = await s.categories.createBatch(c!.id, "snackbar", { kind: "threads" }, NOW);
+      await s.categories.add({ categoryId: c!.id, threadIds: [t2], addedBy: "bulk", now: NOW, batchId: batch });
+      expect(await s.categories.slicePreview(batch, [t1, t2])).toEqual([{ threadId: t2, set: [b!.id], removed: [c!.id], addedBy: "auto", undo: true }]);
+    });
+
     it("an undo arriving as the set it restored takes back the add's example, learning no \"not this\"", async () => {
       const s = await fresh();
       const [acct] = await withAccounts(s, 1);
