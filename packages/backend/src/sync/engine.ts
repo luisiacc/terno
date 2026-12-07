@@ -11,6 +11,9 @@ import {
   SEED_PUSH_MAX_RECORDS,
   recordsPushResponse,
   toBase64Url,
+  homesSetResponse,
+  type HomesSetRequest,
+  type HomesSetResponse,
   type HomeView,
   type RecordsPullResponse,
   type WireRecord,
@@ -21,7 +24,10 @@ import { addressToken, holdsToken, openRecord, recordId, sealRecord, SealTooLarg
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "../slicer";
 import { CLOCK_KEY, readClock, SyncClock } from "./clock";
 import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type RemoteChange } from "./kinds";
-import type { ShareFailure, ShareTransport, TimeSync } from "./transport";
+import type { ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
+
+/** a `homes/set` as the engine sends it (its epoch added) */
+export type HomesSetBody = HomesSetRequest extends infer R ? (R extends unknown ? Omit<R, "epoch"> : never) : never;
 
 /**
  * Plan 320 §4.5, §5: the records engine of one Terno account and epoch on this Mac. It runs only while this Mac is
@@ -253,6 +259,40 @@ export class RecordsEngine {
   /** what every pull last said about this Mac's addresses' forward homes (plan 321) */
   homes(): readonly HomeView[] {
     return this.lastHomes;
+  }
+
+  /** this Mac, as the share object names it (plan 321: whose a forward home is) */
+  get installId(): string {
+    return this.host.installId;
+  }
+
+  /** a mail address's token in this epoch: its forward home's key (plan 321 §5) */
+  addressToken(address: string): string {
+    return b64(addressToken(this.host.keys.kIndex, address));
+  }
+
+  /**
+   * Plan 321 §5: a signed `homes/set` for an address token of this Mac's, in this epoch; the home it answers takes the
+   * place of what the last pull said of it (the listener hears). Null once stopped, signed out or without Pro.
+   */
+  async setHome(req: HomesSetBody): Promise<ShareResult<HomesSetResponse> | null> {
+    if (this.halted) return null;
+    const t = await this.host.transport();
+    if (!t || this.halted) return null;
+    const body = { ...req, epoch: this.host.epoch } as HomesSetRequest;
+    let res: ShareResult<HomesSetResponse>;
+    try {
+      res = await t.call("homes/set", body, homesSetResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "homes/set" }, signal: this.abort.signal });
+    } catch {
+      // stopped meanwhile
+      return null;
+    }
+    if (res.ok) {
+      const home = res.value.home;
+      this.lastHomes = [...this.lastHomes.filter((h) => h.token !== home.token), home];
+      this.host.homes?.(this.lastHomes);
+    } else if (isTerminal(res.failure)) this.halt(res.failure);
+    return res;
   }
 
   /** whether "Use this Mac's settings instead" is still offered, and until when */
@@ -1076,8 +1116,8 @@ export class RecordsEngine {
     return ms;
   }
 
-  /** the server's time now, as the last answer put it (its `until`s are on its clock, G4) */
-  private serverNow(): number {
+  /** the server's time now, as the last answer put it (its `until`s are on its clock, G4; plan 321's hour runs on it) */
+  serverNow(): number {
     return this.host.now() + this.host.time.offset;
   }
 

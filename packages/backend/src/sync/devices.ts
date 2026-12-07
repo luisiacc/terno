@@ -81,6 +81,11 @@ export interface DevicesHost {
   emit(state: DevicesState): void;
   /** plan 321: the forward homes of this Mac's addresses, from each pull */
   homes?(homes: HomeView[]): void;
+  /**
+   * plan 321 §5: this Mac is leaving sync (the switch off, before the engine stops; signing out, after): the homes it
+   * holds are released and their queues drop
+   */
+  leavingSync?(): Promise<void>;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -138,6 +143,11 @@ export class DevicesService {
   /** plan 321: what the last pull said about this Mac's addresses' forward homes */
   homes(): readonly HomeView[] {
     return this.engine?.homes() ?? [];
+  }
+
+  /** where this Mac stands with the account (plan 321: after `share_gone` its home goes on forwarding locally) */
+  standing(): DevicesStatus {
+    return this.status;
   }
 
   /** Plan 320 §4.5: before a sync pass ingests new mail (a no-op unless syncing and the last pull is over 30 s old). */
@@ -752,6 +762,8 @@ export class DevicesService {
     return this.serial(async () => {
       if (!this.acct) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
       if (this.local.switches[name] === on) return this.view();
+      // plan 321 §5: leaving sync releases this Mac's forward homes while it can still sign
+      if (name === "syncSettings" && !on) await this.host.leavingSync?.().catch(() => {});
       await this.saveLocal(this.acct, { ...this.local, switches: { ...this.local.switches, [name]: on } });
       if (name === "syncSettings") {
         this.stopEngine();
@@ -925,6 +937,8 @@ export class DevicesService {
       await this.keyring.forget(accountId);
       await this.settle();
     });
+    // plan 321 §5: the server released this Mac's homes with its unpairing; their queues drop here
+    await this.host.leavingSync?.().catch(() => {});
     void this.clearLeft().catch((error: unknown) => this.host.log("warn", "Devices couldn't clear an account it left", error instanceof Error ? error.name : error));
   }
 

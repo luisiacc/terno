@@ -64,6 +64,15 @@ export interface ForwardingHost {
   signature(accountId: number): Promise<string>;
   yieldTurn(): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+  /**
+   * Plan 321 §5: the accounts whose forwards this device may not plan or send now (another device is their home, or it
+   * hasn't confirmed within the hour); none for an account without a synced forward
+   */
+  heldAccounts?(): Promise<readonly number[]>;
+  /** …and the accounts whose eligibility marks are kept for a take-over */
+  keepAccounts?(): Promise<readonly number[]>;
+  /** the first look waits for this: the pull that says who the home is (2 s at most) */
+  beforeFirstLook?(): Promise<void>;
 }
 
 const isStale = (error: unknown) => error instanceof RpcError && error.code === "STALE";
@@ -83,6 +92,10 @@ export class Forwarding {
   private active = false;
   /** op ids of the forwards last shown: an op of one settling is news */
   private ops = new Set<string>();
+  /** plans under way (a home's sent-through time is read after them) */
+  private planning = new Set<Promise<unknown>>();
+  /** waiting for the next look to end */
+  private looked: (() => void)[] = [];
 
   constructor(private readonly host: ForwardingHost) {}
 
@@ -96,21 +109,61 @@ export class Forwarding {
     return this.armedAt;
   }
 
-  /** At start: whether anything forwards, what is old goes, and new mail a crash left unlooked-at is planned. */
+  /**
+   * At start: whether anything forwards, what is old goes, and new mail a crash left unlooked-at is planned. Plan 321:
+   * the first look waits for the pull that says which accounts' home this device is.
+   */
   async start(): Promise<void> {
     await this.rules();
     if (this.stopped) return;
-    await this.host.store.forwards.prune(this.host.now());
+    await this.host.beforeFirstLook?.().catch(() => {});
+    if (this.stopped) return;
+    await this.host.store.forwards.prune(this.host.now(), { keepAccounts: (await this.host.keepAccounts?.()) ?? [] });
+    await this.sweep();
+  }
+
+  /**
+   * New mail marked but not looked at is planned (a crash, or plan 321: an account this device couldn't forward from
+   * until now, its home confirmed), then the queue is looked at.
+   */
+  async sweep(): Promise<void> {
     if (this.active) {
       for (let after = 0; !this.stopped; ) {
         const page = await this.host.store.forwards.eligiblePage(this.host.now(), after, SWEEP_PAGE);
         if (!page.length) break;
-        await this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now() });
+        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [] }));
         after = page[page.length - 1]!;
         await this.host.yieldTurn();
       }
     }
     this.poke();
+  }
+
+  /** Plan 321 §5: every plan started so far is written (a home's sent-through time is read after them). */
+  async planned(): Promise<void> {
+    await Promise.allSettled(this.planning);
+  }
+
+  /**
+   * Plan 321 §5, a planned move of the home: the account's forwards waiting, being queued or sending have finished (the
+   * store's sent-through rule), or `ms` has passed. Looked at again after each look of the queue, never polled.
+   */
+  async drained(accountId: number, ms: number): Promise<void> {
+    const until = this.host.now() + ms;
+    while (!this.stopped && this.host.now() < until && (await this.host.store.forwards.unfinishedSince(accountId, { bodies: false })) !== null) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      await new Promise<void>((resolve) => {
+        this.looked.push(resolve);
+        timer = setTimeout(resolve, Math.max(0, until - this.host.now()));
+      });
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private track<T>(work: Promise<T>): Promise<T> {
+    this.planning.add(work);
+    void work.finally(() => this.planning.delete(work)).catch(() => {});
+    return work;
   }
 
   /** A rule was saved, deleted, turned on or off: whether anything forwards now. */
@@ -124,7 +177,7 @@ export class Forwarding {
    */
   async plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[] }): Promise<void> {
     if (!this.isActive || (!p.messageIds?.length && !p.threadIds?.length)) return;
-    const made = await this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now() });
+    const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [] }))());
     if (made.length) this.poke();
   }
 
@@ -201,6 +254,7 @@ export class Forwarding {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.armedAt = null;
+    for (const resolve of this.looked.splice(0)) resolve();
     await this.queued?.catch(() => {});
     await this.running?.catch(() => {});
   }
@@ -208,6 +262,8 @@ export class Forwarding {
   private async look(): Promise<ForwardSnapshot> {
     const store = this.host.store;
     const now = this.host.now();
+    // plan 321 §5: an account's forwards wait while this device may not send them (its home confirms, then they go)
+    const held = new Set((await this.host.heldAccounts?.()) ?? []);
     // what to do comes from its own query, never the windows' list (a burst bigger than it waits all the same)
     let worked = 0;
     let stuck = false;
@@ -220,6 +276,7 @@ export class Forwarding {
       after = { dueAt: last.dueAt, id: last.id };
       for (const row of work) {
         if (this.stopped) break;
+        if (held.has(row.accountId)) continue;
         worked++;
         try {
           // looks run one at a time: a forward still "sending" here is one a quit, a crash or a full queue interrupted
@@ -236,11 +293,12 @@ export class Forwarding {
       await this.host.yieldTurn();
     }
     // held past their wait are cancelled; history past its time goes
-    if (worked || ((await store.forwards.nextDue()) ?? Infinity) <= now) await store.forwards.prune(this.host.now());
+    if (worked || ((await store.forwards.nextDue({ skipAccounts: [...held] })) ?? Infinity) <= now) await store.forwards.prune(this.host.now(), { keepAccounts: (await this.host.keepAccounts?.()) ?? [] });
     const rows = await store.forwards.list(this.host.now(), LIST_LIMIT);
     const snapshot = await this.snapshot(rows);
+    for (const resolve of this.looked.splice(0)) resolve();
     if (this.stopped) return snapshot;
-    await this.arm(stuck);
+    await this.arm(stuck, [...held]);
     const text = JSON.stringify(snapshot);
     if (text !== this.sent) {
       this.sent = text;
@@ -373,12 +431,13 @@ export class Forwarding {
   }
 
   /** One timer, for the soonest due forward or held one's expiry; a minute on while a send waits for room. */
-  private async arm(stuck: boolean): Promise<void> {
+  private async arm(stuck: boolean, held: readonly number[]): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.armedAt = null;
     const now = this.host.now();
-    let next = (await this.host.store.forwards.nextDue()) ?? Infinity;
+    // a held account's forwards make no timer: its home's confirmation looks again (plan 321)
+    let next = (await this.host.store.forwards.nextDue({ skipAccounts: held })) ?? Infinity;
     if (stuck) next = Math.min(next, now + LOOK_RETRY_MS);
     if (next === Infinity) return;
     // still due right after a look (a store that refused): a minute on, never a spin

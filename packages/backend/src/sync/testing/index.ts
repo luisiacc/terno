@@ -12,3 +12,4 @@ export { DEVICE_KIND, SEED_KIND, type KindAdapter, type MailAccountRef } from ".
 export { choicesOn } from "./choices";
 export { settingsOn } from "./settings";
 export { threadsOn } from "./threads";
+export { ForwardHomes, type ForwardHomesHost } from "../homes";

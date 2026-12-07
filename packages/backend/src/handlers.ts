@@ -488,6 +488,8 @@ export function createHandlers(b: Backend): Handlers {
   };
   /** accounts.remove's work; a Gmail account's grant is withdrawn at Google after it's gone here (plan 125) */
   const removeAccount = async (id: number, wasOwner: boolean, gmail: boolean): Promise<{ ok: true; google?: "revoked" | "failed" }> => {
+    // plan 321 §5: its forward home is released first (signed, bounded), so the account's other devices may take it at once
+    await b.forwardHomes.release(id).catch(() => {});
     await b.dropAccount(id, { remove: true });
     // plan 125: read once nothing can replace it (dropAccount ended the account's sign-ins and renewals)
     const grant = gmail ? await googleGrantOf(b, id) : undefined;

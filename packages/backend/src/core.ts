@@ -1,6 +1,6 @@
 import { AccountStatus, type StatusAuthority } from "./account-status";
 import { observeRefusals } from "./refusals";
-import { captureLocator } from "@terno/store";
+import { captureLocator, forwardOfTarget } from "@terno/store";
 import { ProviderCooldown } from "./provider-cooldown";
 import { savedAccountRequests, type SavedAccountRequests } from "./account-requests";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, rejectedRecipients, type CooldownStamp, type KindAdmission, type OAuthServices, type OpAdmission, type OpPark } from "@terno/store";
@@ -50,6 +50,7 @@ import { Pins } from "./pins";
 import { TabsBackfill } from "./tabs";
 import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { Forwarding } from "./forwarding";
+import { ForwardHomes } from "./sync/homes";
 import { createHandlers } from "./handlers";
 import { forgetOwnGoogleClient, oauthClientFor, rememberedClient, type GoogleClients, type OAuthClientSet } from "./oauth-clients";
 import { restorePending } from "./import";
@@ -192,6 +193,11 @@ export interface BackendCoreOptions {
 
 class StatusHeld extends RequestNotDispatchedError {
   constructor() { super(L("errors.waitingForSignIn")); }
+}
+
+/** plan 321 §5: a forward's send this Mac may not make now (not its account's home, or past its hour): it waits for the home */
+class HomeHeld extends RequestNotDispatchedError {
+  constructor() { super(L("errors.waitingForHome")); }
 }
 
 interface AccountLifetime {
@@ -441,6 +447,8 @@ export class BackendCore {
   readonly scheduled: ScheduledSends;
   /** plan 116: forwards of new mail: one timer for the next one, sent through compose's own durable path */
   readonly forwards: Forwarding;
+  /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
+  readonly forwardHomes: ForwardHomes;
   /** plan 96 */
   readonly unsubscribeTransport: UnsubscribeTransport | null;
   private warming: Promise<void> | null = null;
@@ -491,6 +499,9 @@ export class BackendCore {
       // none (the web): the windows word it
       deviceName: () => options.deviceName ?? "",
       emit: (state) => this.server.emit("devices", state, { origins: ["renderer", "dev"] }),
+      // plan 321 §5: what each pull says of the forward homes, and leaving sync releasing them
+      homes: (views) => this.forwardHomes.pulled(views),
+      leavingSync: () => this.forwardHomes.leaveSync(),
       now: () => this.now(),
       yieldTurn: () => this.platform.yield(),
       log: (level, message, extra) => this.log(level, message, extra),
@@ -689,6 +700,28 @@ export class BackendCore {
       agentsMaySend: async () => agentsMaySend(await readAgents(this.store)),
       language: async () => (await readPolicy(this.store)).language,
       yieldTurn: () => this.yieldTurn(),
+      log: (level, message, extra) => this.log(level, message, extra),
+      // plan 321 §5: only an account's home plans and sends its synced forwards; every holding device keeps marks
+      heldAccounts: () => this.forwardHomes.heldAccounts(),
+      keepAccounts: () => this.forwardHomes.keepAccounts(),
+      beforeFirstLook: () => this.forwardHomes.ready(),
+    });
+    this.forwardHomes = new ForwardHomes({
+      store: this.store,
+      engine: () => this.devices.records(),
+      gone: () => this.devices.standing() === "gone",
+      bodiesRead: async () => (await this.store.filters.list()).some((f) => f.enabled && ruleAwaitsBody(f.rule) && f.rule.actions.some((a) => a.type === "forward")),
+      forwardsPlanned: () => this.forwards.planned(),
+      drained: (accountId, ms) => this.forwards.drained(accountId, ms),
+      resumed: (accountId) => {
+        void this.store.ops.resumeHome(accountId, this.now()).then((ids) => ids.length && this.kickWorker(), () => {});
+        void this.forwards.sweep().catch(() => {});
+      },
+      dropped: (_accountId, touched) => {
+        if (touched.length) this.notifyChanged(touched);
+        this.forwards.poke();
+      },
+      now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     const web = options.host?.kind === "web";
@@ -1285,7 +1318,9 @@ export class BackendCore {
       this.refreshReminders();
       this.today.wake();
       this.scheduled.poke();
+      // plan 321 §5: the look sends only what this Mac may (a home past its hour holds until it confirms, here)
       this.forwards.poke();
+      this.forwardHomes.wake();
     }
     // plan 132: what waited for the provider to be reachable
     if (online) {
@@ -1541,6 +1576,7 @@ export class BackendCore {
     // plan 94: no new scheduled send starts; the one in flight finishes before the store closes (awaited below)
     const scheduledStopped = this.scheduled.stop();
     const forwardsStopped = this.forwards.stop();
+    this.forwardHomes.stop();
     for (const n of this.autoNotices.values()) if (n.timer) clearTimeout(n.timer);
     this.categorizer.stop();
     // the slice in flight finishes; the next start resumes where the store's progress says
@@ -2056,9 +2092,10 @@ export class BackendCore {
       const classifier = await this.classifier();
       checkCurrent?.();
       // plan 116: live mail may be forwarded (marked with its insertion), only while a rule forwards
-      const forwardEligible = live && this.forwards.isActive;
       // plan 211: one question a slice (a pass is one account's): an account the AI may not read is marked for nothing
       const account = pass?.accountId ?? chunk[0]?.accountId;
+      // plan 321 §5: and while a synced forward exists for the account, whether or not this device is its home
+      const forwardEligible = live && (this.forwards.isActive || (account !== undefined && (await this.forwardHomes.marks(account))));
       const ai = account === undefined || this.gate.ai(account);
       const reads = account === undefined || this.gate.reads(account);
       // plan 131 revision 5: and it's new mail the AI features may want, with the message or never (off: this one boolean)
@@ -2771,6 +2808,9 @@ export class BackendCore {
       const backfill = before?.backfillSince != null ? (await this.store.accounts.config<AccountPrefs>(accountId))?.config.backfill : undefined;
       // plan 101/102: more of this account's sync remains (older mail, or a first sync's next chunk)
       let more = false;
+      // plan 321 §5: when this pass began, and whether it took in new mail (the home's sent-through time follows it)
+      const passStartedAt = this.now();
+      let newMail = false;
       // plan 103: progress, written at most every PROGRESS_EVERY_MS (a batch can report many times a second)
       let progress: SyncProgress | null = null, progressAt = Number.NEGATIVE_INFINITY;
       let backfillFinished = false;
@@ -2792,6 +2832,11 @@ export class BackendCore {
           // plan 320 §4.5: new mail waits (≤ 1 s) for a pull when the last is over 30 s old, so a rule changed on another
           // device applies to it; nothing for an unpaired Mac
           if (o?.live && messages.length) await this.devices.beforeIngest();
+          // plan 321 §5: an account's forward home confirms it still is before its new mail (≤ 1 s, when stale)
+          if (o?.live && messages.length) {
+            newMail = true;
+            await this.forwardHomes.beforeIngest(accountId);
+          }
           await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
         },
         // the account's own window, else the general one
@@ -2924,6 +2969,7 @@ export class BackendCore {
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
+        void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
         this.evictions.passDone(accountId, pass);
         this.attention.prime(accountId);
         this.connectivity.succeeded(accountId);
@@ -3500,11 +3546,15 @@ export class BackendCore {
     const sending = op.kind === "send";
     if (sending) this.sendsInFlight.add(op.id);
     let target = JSON.parse(op.target_json) as { messageIds?: number[]; recoveryParentId?: string };
+    // plan 321 §5: a forward's send names its forward
+    const forward = sending && forwardOfTarget(op.target_json) !== null;
     const started = performance.now();
     let accepted = false, transportStarted = false, remoteDispatched = false, submissionDispatched = false;
     let sendAccepted: import("@terno/store").AcceptedRecipientEvidence | undefined;
     try {
       if (!provider) throw new ProviderError(L("errors.accountGone"), false);
+      // plan 321 §5: a forward's send goes only from its account's home, within its hour
+      if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
       if (operationFlagFields(op.kind).length) {
         await this.accountWrite(life, () => this.store.sync.beginObservation(life.id, { authoritativeFlags: provider.flagSnapshots === true, signal: life.abort.signal }));
         if (!this.current(life)) return this.parkClosedOp(op);
@@ -3559,6 +3609,7 @@ export class BackendCore {
       if (sending && (!currentSend || currentSend.state !== "running")) return;
       if (!this.current(life) || hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) { await this.store.ops.release(op.id, this.now()); return; }
       if (this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
+      if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
       const execution = await provider.execute({ id: op.id, kind: op.kind, target, payload,
         requestRun: { markDispatched: () => { remoteDispatched = true; }, markSubmissionDispatched: () => { submissionDispatched = true; } },
         submissionAccepted: () => { accepted = true; sendAccepted ??= { warning: null }; },
@@ -3579,6 +3630,8 @@ export class BackendCore {
           if (!current || current.state !== "running") throw new ProviderError(L("errors.sentCopy.unavailable"), false);
           this.assertCurrent(life);
           if (this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
+          // plan 321 §5: the last moment, on every provider (another device may have taken the home meanwhile)
+          if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
           if (hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) throw new ProviderError(L("errors.sentCopy.unavailable"), true);
         } }),
         ...(receipt && { sentCopyRequested: receipt.copyRequested, sentCopy: {
@@ -3629,6 +3682,11 @@ export class BackendCore {
         else if (error instanceof StatusHeld) {
           await this.store.ops.awaitAuth(op.id, message, this.now());
           if (!this.statuses.get(op.account_id)?.holds(op.kind)) await this.resumeAuth(op.account_id);
+        }
+        // plan 321 §5: parked for the home (no timer, the account's other sends going on); another device's is taken back
+        else if (error instanceof HomeHeld) {
+          await this.store.ops.awaitHome(op.id, message, this.now());
+          await this.forwardHomes.parked(op.account_id);
         }
         else if (error instanceof RequestNotDispatchedError && !this.current(life)) await this.parkClosedOp(op);
         else if (error instanceof ProviderAuthError && credentials !== this.credentialsOf(op.account_id)) {
