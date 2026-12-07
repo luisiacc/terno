@@ -674,10 +674,10 @@ describe("the editor's body (plan 16)", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("the HTML sent: the written part (trailing empty lines dropped), the signature, then the quote as nested blockquotes", () => {
-    const html = sendHtml("<div><b>Sí</b></div><div><br></div><div><br></div>", { quotedText: "El lunes, Ana escribió:\n> hola", includeQuote: true }, "Luis\nAcme");
+  it("the HTML sent: the written part (trailing empty lines dropped), the signature (plan 351: its HTML, no visible dashes), then the quote as nested blockquotes", () => {
+    const html = sendHtml("<div><b>Sí</b></div><div><br></div><div><br></div>", { quotedText: "El lunes, Ana escribió:\n> hola", includeQuote: true }, "<div>Luis</div><div><i>Acme</i></div><div><br></div>");
     expect(html).toBe(
-      '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body><div><b>Sí</b></div><div><br></div><div>-- <br>Luis<br>Acme</div><div><br></div><div>El lunes, Ana escribió:</div><blockquote style="margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex"><div>hola</div></blockquote></body></html>',
+      '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body><div><b>Sí</b></div><div><br></div><div><div>Luis</div><div><i>Acme</i></div></div><div><br></div><div>El lunes, Ana escribió:</div><blockquote style="margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex"><div>hola</div></blockquote></body></html>',
     );
     expect(sendHtml("<div>x</div>", { quotedText: "> q", includeQuote: false })).not.toContain("blockquote");
   });

@@ -346,6 +346,11 @@ export interface EditorHooks {
   /** plan 76: the draft's images, and files dropped or pasted into the text (at these coordinates, or the caret) */
   images?: ImageHooks;
   files?(files: File[], coords: { x: number; y: number } | null): void;
+  /**
+   * Plan 351: ↓ on the last line or ↑ on the first: another editor below or above takes the caret (the draft's
+   * signature under its text); true when one did.
+   */
+  leave?(direction: "up" | "down"): boolean;
 }
 
 /** The files a drop or paste carries (none for text, or ProseMirror's own drag). */
@@ -388,6 +393,17 @@ export function createPlugins(): Plugin[] {
     "Mod-l": (_state, _dispatch, view) => {
       if (view) viewHooks.get(view)?.onLink();
       return true;
+    },
+    // plan 351: past the first or last line, to the editor there (the text and its signature read as one message)
+    ArrowDown: (state, _dispatch, view) => {
+      const { $head, empty } = state.selection;
+      if (!view || !empty || $head.index(0) !== state.doc.childCount - 1 || !view.endOfTextblock("down")) return false;
+      return viewHooks.get(view)?.leave?.("down") ?? false;
+    },
+    ArrowUp: (state, _dispatch, view) => {
+      const { $head, empty } = state.selection;
+      if (!view || !empty || $head.index(0) !== 0 || !view.endOfTextblock("up")) return false;
+      return viewHooks.get(view)?.leave?.("up") ?? false;
     },
     // in a list, Tab moves the item (elsewhere it leaves the editor, as everywhere in the app)
     Tab: (state, dispatch) => (listAt(state.selection.$from) ? sinkListItem(nodes.list_item)(state, dispatch) || true : false),

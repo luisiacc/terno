@@ -126,7 +126,7 @@ describe("plan 299: searching as agents do", () => {
     }
     const listed = (await call("list_accounts")).json;
     expect(listed).toMatchObject({ now: expect.stringMatching(/[+-]\d\d:\d\d$/), timeZone: expect.any(String) });
-    expect(listed.accounts[0]).toMatchObject({ signature: expect.any(Boolean), sync: expect.any(String) });
+    expect(listed.accounts[0]).toMatchObject({ signatureNew: expect.any(Boolean), signatureReply: expect.any(Boolean), sync: expect.any(String) });
   });
 });
 
@@ -199,7 +199,9 @@ describe("plan 299: drafts and sending", () => {
   });
 
   it("a send carries the account's signature, as the composer's does, and says where it went", async () => {
-    await backend.server.invoke("accounts.update", { id: accounts[0]!.id, signature: "Luis\nAcme" }, renderer);
+    // plan 351: the first signature made is every account's; the backend adds it to an agent's send
+    await backend.server.invoke("signatures.save", { id: "g_luisacme", base: null, name: "Work", html: "<div>Luis</div><div>Acme</div>", text: "Luis\nAcme" }, renderer);
+    expect((await call("list_accounts", {})).json.accounts[0]).toMatchObject({ signatureNew: true, signatureReply: true });
     const sent = await call("send_email", { account: accounts[0]!.id, to: [{ name: "Ana", email: "ana@x.test" }], subject: "Signed", body: "Hello.\n", userAskedToSend: "send Ana a hello" });
     expect(sent.json).toMatchObject({ sent: "queued", account: accounts[0]!.email, signatureAdded: true, threadId: expect.any(Number) });
     expect((await backend.store.threads.get(sent.json.threadId))!.messages.at(-1)!.bodyText).toBe("Hello.\n\n-- \nLuis\nAcme");

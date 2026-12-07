@@ -10,8 +10,11 @@ const { getApp, setApp, useApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
 const { forwardFilesHeld } = await import("./forward-files");
 const { resetSnacks } = await import("./snack");
+const { useSignatures } = await import("./signatures");
+// plan 351: the account's signature, one of the list it names
+useSignatures.setState({ list: [{ id: "g_budget0001", name: "Short", html: "<div>a short signature</div>", text: "a short signature", createdAt: 0, updatedAt: 0 }] });
 
-const account = { id: 1, email: "me@test.com", signature: "a short signature" } as Account;
+const account = { id: 1, email: "me@test.com", signatureNew: "g_budget0001", signatureReply: "g_budget0001" } as Account;
 const ref: AttachmentRef = { assetId: "sealed-empty", filename: "empty.txt", mime: "text/plain", size: 0 };
 const infoCall = ["attachments.info", { accountId: 1, assetId: ref.assetId }];
 const contextCall = ["drafts.sourceContext", { messageId: 3 }];

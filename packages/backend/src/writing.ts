@@ -254,6 +254,7 @@ export class WritingService {
       forVoice: () => b.aiService.forTask("voice", { foreground: false }),
       begin: (requestId, clientId) => b.aiService.begin(requestId, clientId),
       studyProgress: (clientId, progress) => b.server.emitTo(clientId, "aiStudy", progress),
+      signatures: () => b.signatures.texts(),
       log: (level, message, extra) => b.log(level, message, extra),
     });
   }
@@ -489,8 +490,19 @@ export class WritingService {
     return add(add(voice, "account", account), "person", person);
   }
 
+  /**
+   * Plan 351: the signature the text goes above: the draft's own (the renderer sends it, null for none), else the
+   * account's default for the kind (a prepared reply's).
+   */
+  private signatureOf(p: Pick<ComposeParams, "signature" | "kind">, account: Account): Promise<string> {
+    return p.signature !== undefined ? Promise.resolve(p.signature ?? "") : this.b.signatures.textFor(account, p.kind === "new" ? "new" : "reply");
+  }
+
   private async assemble(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs, key: string): Promise<Snapshot | { waiting: number }> {
     const { store } = this.b;
+    const signature = await this.signatureOf(p, account);
+    // every signature of the user's comes off their sent mail before it is read
+    const signatures = await this.b.signatures.texts();
     const useMail = usesSentMail(prefs, account.id);
     const address = addressesOf(p.to)[0] ?? addressesOf(p.cc)[0] ?? null;
 
@@ -520,7 +532,7 @@ export class WritingService {
             const r = sentRefs.get(t.id);
             return r ? [{ id: r.id, to: r.to, cc: r.cc, at: r.date, isReply: r.isReply, body: t.text }] : [];
           }),
-          { signature: account.signature, selfNames: [account.senderName, account.displayName].filter(Boolean) },
+          { signature: signatures, selfNames: [account.senderName, account.displayName].filter(Boolean) },
         );
       }
     }
@@ -533,7 +545,7 @@ export class WritingService {
       // what they wrote, not their signature or a quote: "Thanks!" over a Spanish signature says nothing about Spanish
       threadOwn: readCorpus(
         (context?.messages ?? []).filter((m) => m.own && m.text).sort((a, b) => b.date - a.date).map((m) => ({ id: m.id, to: [], cc: [], at: m.date, isReply: true, body: m.text ?? "" })),
-        { signature: account.signature, selfNames: [account.senderName, account.displayName].filter(Boolean) },
+        { signature: signatures, selfNames: [account.senderName, account.displayName].filter(Boolean) },
       ).sort((a, b) => b.at - a.at).map((m) => m.language),
       inbound: inboundText ? detectWritingLanguage(leadOfMail(inboundText)) : "",
       toPerson: [...mails].sort((a, b) => b.at - a.at).map((m) => m.language),
@@ -574,7 +586,7 @@ export class WritingService {
     const general = voice.filter((v) => v.scope === "you" || v.scope === "account");
     const specific = voice.filter((v) => v.scope === "domain" || v.scope === "person");
     // plan 163 (Codex review): a fill's own rules and its marked draft, not a draft's
-    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, account.senderName, account.signature, ...instructions, p.instruction, p.decision?.label ?? "", p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
+    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, account.senderName, signature, ...instructions, p.instruction, p.decision?.label ?? "", p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
     const fitted = fitDraftBudget(
       {
         fixedTokens: estimateTokens(fixedText),
@@ -593,7 +605,7 @@ export class WritingService {
 
     const input: Omit<ComposeInput, "task"> = {
       sender: { name: account.senderName || account.displayName, address: account.email },
-      signature: account.signature || null,
+      signature: signature || null,
       instructions,
       voice: [...general.slice(0, fitted.voiceGeneral.length), ...specific.slice(0, fitted.voiceSpecific.length)],
       messagesToPerson: examples.slice(0, fitted.messagesToPerson.length),
@@ -620,7 +632,7 @@ export class WritingService {
       provider: ai.providerId,
       model: ai.model,
     };
-    const authorized = [...thread.map((t) => t.text), ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...instructions, account.signature, account.email, account.senderName, context?.subject ?? ""];
+    const authorized = [...thread.map((t) => t.text), ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...instructions, signature, account.email, account.senderName, context?.subject ?? ""];
     return { key, input, used, authorized, maxTokens: outputTokens, mentionSources: mentions.slice(0, fitted.mentions.length).map(({ threadId, stamp }) => ({ threadId, stamp })) };
   }
 
@@ -683,7 +695,7 @@ export class WritingService {
         to: addressesOf(p.to),
         cc: addressesOf(p.cc),
         subject: p.subject,
-        account: { id: account.id, sender: account.senderName, signature: account.signature },
+        account: { id: account.id, sender: account.senderName, signature: await this.signatureOf(p, account) },
         prefs: { global: prefs.global, account: prefs.accounts[String(account.id)] ?? null },
         target: { provider: ai.providerId, model: ai.model, endpoint: ai.endpoint, capacity: ai.contextTokens },
         zone: p.timezone,

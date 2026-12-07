@@ -14,6 +14,7 @@ import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leave
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
 import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
+import { signatureTextFor } from "./signatures";
 import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
 import { currentPage, listLayout, openThread } from "./page";
@@ -1084,6 +1085,8 @@ function startRun(key: string, spec: RunSpec): void {
     session: sessionId(key),
     accountId: d.accountId,
     kind: d.mode === "new" || d.mode === "forward" ? "new" : "reply",
+    // plan 351 (Codex critique 10): the signature this draft goes with (its own choice, a forward's too), apart from the kind
+    signature: signatureTextFor(d),
     ...(thread !== null ? { threadId: thread } : {}),
     ...(d.mode !== "new" && d.mode !== "forward" && d.inReplyToMessageId !== null ? { answeringMessageId: d.inReplyToMessageId } : {}),
     to,

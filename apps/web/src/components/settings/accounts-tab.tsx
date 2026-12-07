@@ -21,13 +21,15 @@ import { canStart, clearAttemptError, needsGoogleScript, needsSignIn, prepareGoo
 import SignInPanel from "../sign-in-panel";
 import { retryIn } from "../connection-pill";
 import { getApp, setApp, useApp } from "~/state/app";
-import { reopenedRows } from "~/lib/settings-place";
+import { openSettings, reopenedRows } from "~/lib/settings-place";
+import { useSignatures } from "~/lib/signatures";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { DaysField } from "./days-field";
 import { AccountWriting } from "./ai-drafting";
 import { AccountRemoveDialog } from "../account-remove-dialog";
-import { ColorPicker, CommitInput, findAttrs, SettingsGroup, SettingsRow, type SettingsUpdate } from "./parts";
+import { ColorPicker, CommitInput, findAttrs, SettingsGroup, SettingsRow, type RowA11y, type SettingsUpdate } from "./parts";
 import CaptureRecovery from "./capture-recovery";
 
 
@@ -182,6 +184,38 @@ function Reconnect({ account }: { account: Account }) {
   );
 }
 
+/** Plan 351: one of the signatures, or none. */
+function SignatureSelect({ a11y, testId, value, onChange }: { a11y: RowA11y; testId: string; value: string | null; onChange: (id: string | null) => Promise<unknown> }) {
+  const list = useSignatures((s) => s.list) ?? [];
+  const items = [...list.map((s) => ({ value: s.id, label: s.name || t("signatures.untitled") })), { value: NONE, label: t("account.signature.none") }];
+  // one deleted since reads as none, as a draft resolves it
+  const current = value && list.some((s) => s.id === value) ? value : NONE;
+  return (
+    <Select value={current} onValueChange={(v) => void onChange(v === NONE ? null : String(v)).catch((e: unknown) => snack.error(errorText(e)))} items={items}>
+      <SelectTrigger {...a11y} size="sm" className="w-auto max-w-56 min-w-40" data-testid={testId}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((i) => (
+          <SelectItem key={i.value} value={i.value}>
+            {i.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+const NONE = "none";
+
+/** "Edit signatures…": to Settings → Signatures. */
+function EditSignaturesLink() {
+  return (
+    <Button variant="link-secondary" className="text-xs" onClick={() => openSettings("signatures")} data-testid="account-signatures-edit">
+      {t("account.signature.edit")}
+    </Button>
+  );
+}
+
 function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: Account; generalWindow: number; isOwner: boolean; /** the account's name in its row: each part is named by it too */ nameId: string }) {
   const [removing, setRemoving] = useState(false);
   // the text fields keep what was typed and say a failure under it: the account changes once the backend has it
@@ -203,8 +237,12 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         <SettingsRow find="account.color" label={t("settings.color")}>
           {(a) => <ColorPicker a11y={a} name={`account-color-${account.id}`} testId="account-color" value={account.color} onChange={(color) => save({ color }).catch((e: unknown) => { snack.error(errorText(e)); throw e; })} />}
         </SettingsRow>
-        <SettingsRow find="account.signature" stacked labelFor label={t("account.signature")} hint={t("account.signature.hint")}>
-          {(a) => <CommitInput multiline a11y={a} data-testid="account-signature" value={account.signature} placeholder={t("account.signature.placeholder")} maxLength={10_000} onCommit={(v) => save({ signature: v })} />}
+        {/* plan 351: which of the signatures its mail gets (they're made in Settings → Signatures) */}
+        <SettingsRow find="account.signatureNew" label={t("account.signatureNew")}>
+          {(a) => <SignatureSelect a11y={a} testId="account-signature-new" value={account.signatureNew} onChange={(id) => save({ signatureNew: id })} />}
+        </SettingsRow>
+        <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
+          {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
         </SettingsRow>
       </AccountPart>
       <AccountPart title={t("account.part.mailbox")} nameId={nameId} testId="account-part-mailbox">

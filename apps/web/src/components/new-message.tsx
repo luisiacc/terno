@@ -10,7 +10,8 @@ import { registerUndo, snack } from "~/lib/snack";
 import { composeFocusPending, finishComposeFocus, leaveNewDraft, leaveNewDraftWithFocus, resumeTarget, sendDraft, showNewDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
 import { setApp, useApp } from "~/state/app";
-import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState, SignaturePreview } from "./inline-draft";
+import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState } from "./inline-draft";
+import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
 import { SnippetsTip } from "./snippets-tip";
@@ -143,7 +144,7 @@ export function NewMessage() {
               <DraftFieldsForm d={d} accounts={accounts} showSubject />
               <RichBody draftKey={key} placeholder={t("compose.bodyPlaceholder.new")} className="rt-measure block min-h-[max(180px,28vh)] w-full px-3.5 pt-3 pb-3" />
               <DraftAttachments d={d} />
-              <SignaturePreview accountId={d.accountId} className="px-3.5 pb-2" />
+              <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
               <Quote d={d} />
             </div>
             <div className="mt-auto shrink-0">
@@ -158,6 +159,7 @@ export function NewMessage() {
                   <FormatToggle controls={formatId} />
                   <AttachButton d={d} />
                   <LinkButton draftKey={key} disabled={d.sending} />
+                  <SignatureMenu d={d} />
                   <span className="ml-1.5 flex min-w-0">
                     <SaveState d={d} />
                   </span>

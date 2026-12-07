@@ -1,7 +1,8 @@
 import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, base64Bytes, browserPreviewType, bytesBase64, opensInPlace, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
-import { textToHtmlChunks } from "@terno/richtext/quote";
+import { textToHtml, textToHtmlChunks } from "@terno/richtext/quote";
+import { signatureBudget, signatureStamp } from "./signatures";
 import { getApp, useApp } from "~/state/app";
 import { mergeAttachmentRefs } from "./compose-fields";
 import { client } from "~/rpc/connection";
@@ -19,13 +20,18 @@ export const attachmentUploading = (key: string) => useAttachmentUploads.getStat
 /** The same as `attachmentUploading`, for a component to follow (Send's look, the strip). */
 export const useFilesOnTheirWay = (key: string): boolean => useAttachmentUploads((s) => s.keys.has(key) || s.waiting.has(key));
 
-/** Use the same body, quote, signature and MIME-envelope rules as Send. */
-export async function draftAttachmentBudget(d: DraftFields, signature = ""): Promise<boolean> {
+/**
+ * Use the same body, quote, signature and MIME-envelope rules as Send (plan 351: the draft's signature, its pictures
+ * not yet the draft's counted at their largest).
+ */
+export async function draftAttachmentBudget(d: DraftFields): Promise<boolean> {
   const yieldTo = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-  const text = sendBody(d, signature);
-  if (!await attachmentMessageBudgetAsync(text, undefined, d.attachments ?? [], yieldTo)) return false;
+  const sig = signatureBudget(d);
+  const files = [...(d.attachments ?? []), ...sig.pictures];
+  const text = sendBody(d, sig.text);
+  if (!await attachmentMessageBudgetAsync(text, undefined, files, yieldTo)) return false;
   let quotedHtml: string | undefined;
-  if (d.bodyHtml && d.includeQuote && d.quotedText) {
+  if ((d.bodyHtml || sig.html) && d.includeQuote && d.quotedText) {
     const pieces: string[] = [];
     let length = 0;
     for (const piece of textToHtmlChunks(d.quotedText)) {
@@ -37,7 +43,8 @@ export async function draftAttachmentBudget(d: DraftFields, signature = ""): Pro
     }
     quotedHtml = pieces.join("");
   }
-  return attachmentMessageBudgetAsync(text, d.bodyHtml ? sendHtml(d.bodyHtml, d, signature, quotedHtml) : undefined, d.attachments ?? [], yieldTo);
+  const html = d.bodyHtml || (sig.html ? textToHtml(d.bodyText) : "");
+  return attachmentMessageBudgetAsync(text, html ? sendHtml(html, d, sig.html, quotedHtml) : undefined, files, yieldTo);
 }
 
 /**
@@ -124,16 +131,15 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     // plan 76: one file mail can't carry at all is named, with the limit (nothing to remove would help)
     const huge = files.find((f) => f.size > MAX_ATTACHMENT_BYTES);
     if (huge) throw new Error(t("attachments.fileTooLarge", { name: huge.name, size: formatBytes(huge.size), limit: formatBytes(MAX_ATTACHMENT_BYTES) }));
-    const signature = getApp().accounts.find((a) => a.id === draft.accountId)?.signature;
     const contentId = (i: number) => o.contentIds?.[i] ?? null;
     const incoming = files.map((f, i) => ({ assetId: "", filename: f.name, mime: f.type || "application/octet-stream", size: f.size, contentId: contentId(i) }));
     // plan 76: images taken out of the text are kept for Undo, until a drop needs their room
     const spare = outOfText(draft.attachments ?? [], materialize(key)?.bodyHtml);
-    if (spare.length && !await draftAttachmentBudget({ ...fieldsOf(draft), attachments: [...(draft.attachments ?? []), ...incoming] }, signature)) {
+    if (spare.length && !await draftAttachmentBudget({ ...fieldsOf(draft), attachments: [...(draft.attachments ?? []), ...incoming] })) {
       editDraft(key, { attachments: (current(true).attachments ?? []).filter((a) => !spare.some((x) => x.assetId === a.assetId)) });
     }
     // plan 76: typing while the budget is checked doesn't refuse the files: it is checked again against what is there now
-    const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }, getApp().accounts.find((a) => a.id === d.accountId)?.signature ?? signature));
+    const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }));
     if (!admitted) throw new Error(t("attachments.tooLarge"));
     for (const [i, file] of files.entries()) {
       current();
@@ -149,7 +155,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
       await client.call("attachments.seal", { accountId: draft.accountId, assetId: ref.assetId });
       current();
     }
-    const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }, getApp().accounts.find((a) => a.id === d.accountId)?.signature));
+    const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }));
     if (!fits) throw new Error(t("attachments.tooLarge"));
     const live = current(true);
     if (!editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], staged) })) throw new Error(t("attachments.unavailable"));
@@ -178,7 +184,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
  */
 async function settledBudget(read: () => LocalDraft, check: (d: LocalDraft) => Promise<boolean>): Promise<boolean> {
   const same = (a: LocalDraft, b: LocalDraft) => a.localRev === b.localRev && a.bodyVersion === b.bodyVersion && a.bodyText === b.bodyText && a.bodyHtml === b.bodyHtml && a.attachments === b.attachments && a.accountId === b.accountId;
-  const signatureOf = (d: LocalDraft) => getApp().accounts.find((a) => a.id === d.accountId)?.signature;
+  const signatureOf = (d: LocalDraft) => signatureStamp(d);
   for (let attempt = 0; attempt < 5; attempt++) {
     const before = read();
     const signature = signatureOf(before);

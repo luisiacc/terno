@@ -304,7 +304,18 @@ export interface ProviderHit {
   place?: { mailbox: string; uidvalidity: number; uid: number };
 }
 
+/** Plan 351: an address's signature as its provider keeps it (Gmail's sendAs). */
+export interface ProviderSignature {
+  email: string;
+  /** HTML as the provider gives it ("" for none) */
+  html: string;
+  /** the address the account signs in with */
+  primary: boolean;
+}
+
 export interface MailProvider {
+  /** Plan 351: the signatures the provider keeps, read on a person's click (Gmail only: Graph and IMAP document none). */
+  signatures?(input: { signal: AbortSignal }): Promise<ProviderSignature[]>;
   /**
    * Plan 141: asks the server, on a person's click, which older messages match. Reads no body and stores nothing.
    * `partial`: part of the mailbox wasn't searched (a deadline, a folder that refused).

@@ -77,6 +77,7 @@ import {
   type MessageCategory,
   type TabMessage,
   parseHandoff,
+  draftSignatureSchema,
 } from "@terno/core";
 import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "@terno/core";
 import type { OwnerIdentity } from "@terno/core/rpc";
@@ -2163,12 +2164,20 @@ const draftRow = (r: R): DraftRow => ({
   updated_at: r.updated_at,
   // plan 210 (iteration 4): a draft stored before it has none
   handoff_json: r.handoff_json ?? null,
+  // plan 351: a draft stored before it follows its account's default
+  signature_json: r.signature_json ?? null,
 });
 
 /** As SQL's: a hand-off as a draft keeps it, checked and bounded, else none. */
 const draftHandoff = (h: import("@terno/core").Handoff | null): string | null => {
   const checked = h ? parseHandoff(h) : null;
   return checked ? JSON.stringify(checked) : null;
+};
+
+/** As SQL's (plan 351): a draft's signature, checked, else none. */
+const draftSignatureJson = (s: import("@terno/core").DraftSignature | null): string | null => {
+  const checked = s ? draftSignatureSchema.safeParse(s) : null;
+  return checked?.success ? JSON.stringify(checked.data) : null;
 };
 
 /** The same contract as SQL's saveDraft: revisions, stale edits become new drafts, null when gone. */
@@ -2233,6 +2242,7 @@ export function saveDraft(c: Ctx, d: DraftInput, now: number): DraftRow | null {
     ui_state: d.uiState ?? row?.ui_state ?? "open",
     // plan 210 (iteration 4): as SQL's: a hand-off rides only on a forward
     handoff_json: mode !== "forward" ? null : d.handoff !== undefined ? draftHandoff(d.handoff) : (row?.handoff_json ?? null),
+    signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
     updated_at: now,
   };
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {

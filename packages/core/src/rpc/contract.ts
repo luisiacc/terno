@@ -51,6 +51,7 @@ import { filterRuleSchema, type Filter, type FilterRule } from "../rules/schema"
 import { LIST_FILTERS, type ListFilter } from "../list-filter";
 import type { PersonRule } from "../people";
 import { snippetFieldsSchema, snippetIdSchema, type Snippet } from "../snippets";
+import { draftSignatureSchema, signatureFieldsSchema, signatureIdSchema, signatureImageHashSchema, SIGNATURE_IMAGE_MAX, SIGNATURE_TEXT_MAX, type DraftSignature, type Signature } from "../signatures";
 import { customThemesSchema, DESIGN_IDS, isStyleFont, type CustomTheme, type DesignFonts, type DesignId, type DesignPalettes, type MotionMs } from "../themes";
 import {
   CATEGORY_AI_NOTE_MAX,
@@ -392,6 +393,8 @@ export interface Bootstrap {
   owner: OwnerIdentity | null;
   /** demo builds have no owner (and say so) */
   demo: boolean;
+  /** plan 351: the signatures (not to agents) */
+  signatures?: Signature[];
   /**
    * plan 329 (revision 7): the written demo mailbox's revision a demo profile was seeded from, so the site's pictures
    * can refuse an older one; null elsewhere (and to agents)
@@ -437,6 +440,8 @@ export interface ExportedDraft {
   forwardOf: string | null;
   uiState: "open" | "collapsed";
   updatedAt: number;
+  /** plan 351: its own signature choice (absent or null: its account's default) */
+  signature?: DraftSignature | null;
 }
 
 export interface MailboxExport {
@@ -454,6 +459,10 @@ export interface MailboxExport {
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
+  /** plan 351: the signatures, the pictures they (and the drafts' own copies) name, and each account's defaults by address */
+  signatures: Signature[];
+  signatureImages: Record<string, { mime: string; data: string }>;
+  signatureDefaults: { email: string; new: string | null; reply: string | null }[];
   /** provider operations not yet done (sends included, with their message) */
   ops: { accountEmail: string | null; kind: string; state: string; createdAt: number; lastError: string | null; target: unknown; payload: unknown }[];
 }
@@ -465,6 +474,8 @@ export interface ImportResult {
   drafts: number;
   /** plan 93: snippets added (one whose id or name is already here is kept as it is) */
   snippets: number;
+  /** plan 351: signatures added (likewise) */
+  signatures?: number;
   /** drafts and filters of mailboxes not connected here yet: they go in when those are connected */
   pending: { drafts: number; filters: number };
   /** the settings were applied (local mode and agent sending only ever become stricter) */
@@ -544,6 +555,8 @@ export interface Draft {
   updatedAt: number;
   /** plan 210 (iteration 4): a forward that hands an item of What matters to its recipient (null: none) */
   handoff?: Handoff | null;
+  /** plan 351: the draft's own signature choice; null follows its account's default */
+  signature?: DraftSignature | null;
 }
 
 export interface AiTestResult {
@@ -671,6 +684,8 @@ export const exportDraftSchema = z.object({
   inReplyTo: z.string().max(1000).nullable().default(null),
   forwardOf: z.string().max(1000).nullable().default(null),
   uiState: z.enum(["open", "collapsed"]).default("open"),
+  // plan 351 (files from before carry none: the account's default)
+  signature: draftSignatureSchema.nullable().optional(),
 });
 export type ExportCategory = z.output<typeof exportCategorySchema>;
 export type ExportFilter = z.output<typeof exportFilterSchema>;
@@ -689,6 +704,10 @@ const exportFile = z.object({
   drafts: z.array(z.unknown()).max(5000).default([]),
   /** plan 93 (files from before carry none) */
   snippets: z.array(z.unknown()).max(1000).default([]),
+  /** plan 351 (likewise): checked item by item */
+  signatures: z.array(z.unknown()).max(1000).default([]),
+  signatureImages: z.record(z.string(), z.unknown()).optional(),
+  signatureDefaults: z.array(z.unknown()).max(1000).default([]),
 });
 export type ExportFile = z.output<typeof exportFile>;
 
@@ -1020,6 +1039,21 @@ export const contract = {
   "snippets.save": m<Snippet>()(snippetFieldsSchema.extend({ id: snippetIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional() })),
   "snippets.delete": m<{ ok: true }>()(z.object({ id: snippetIdSchema })),
 
+  /** Plan 351: signatures, by name (every account's; each account names its defaults). */
+  "signatures.list": m<Signature[]>()(empty),
+  /** As snippets.save: `base` null creates (or puts back a deleted one), else must be the stored version; `force` saves over it. */
+  "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional() })),
+  /** deletes it; the defaults it was, now none (Undo puts back those still empty) */
+  "signatures.delete": m<{ cleared: { accountId: number; kind: "new" | "reply" }[] }>()(z.object({ id: signatureIdSchema })),
+  /** keeps a picture (PNG, JPEG, GIF or WebP by its bytes, already prepared); its hash */
+  "signatures.putImage": m<{ hash: string; mime: string }>()(z.object({ dataBase64: z.string().min(1).max(Math.ceil(SIGNATURE_IMAGE_MAX / 3) * 4 + 4) })),
+  /** a picture's bytes; null when it isn't kept (any more) */
+  "signatures.image": m<{ mime: string; dataBase64: string } | null>()(z.object({ hash: signatureImageHashSchema })),
+  /** a picture as an attachment of this account's (content id terno-sig-<hash>@terno), for a draft about to go */
+  "signatures.attach": m<AttachmentRef>()(z.object({ accountId: id, hash: signatureImageHashSchema })),
+  /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
+  "signatures.fetchFrom": m<{ html: string; images: { url: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
+
   /** plan 96: what Unsubscribe would do for this conversation; null: nothing found (no menu item) */
   "unsubscribe.find": m<import("../unsubscribe").UnsubscribeOffer | null>()(z.object({ threadId: id })),
   /** plan 96: does what `find` offered, only if the conversation still offers exactly that */
@@ -1240,6 +1274,8 @@ export const contract = {
       uiState: z.enum(["open", "collapsed"]).optional(),
       // plan 210 (iteration 4): kept only on a forward; absent keeps what's stored, null clears it
       handoff: handoff.nullable().optional(),
+      // plan 351: absent keeps what's stored, null clears it (the account's default again)
+      signature: draftSignatureSchema.nullable().optional(),
     }),
   ),
   /** plan 18: a draft or a recipient field opened: the autocomplete models restore or build (once) */
@@ -1289,7 +1325,9 @@ export const contract = {
       displayName: z.string().trim().min(1).max(200).optional(),
       color: categoryColorSchema.optional(),
       senderName: z.string().trim().max(200).optional(),
-      signature: z.string().max(10_000).optional(),
+      /** plan 351: the signature its new messages get, and its replies and forwards (null: none) */
+      signatureNew: signatureIdSchema.nullable().optional(),
+      signatureReply: signatureIdSchema.nullable().optional(),
       /** null: the general setting */
       syncWindowDays: syncWindow.nullable().optional(),
       /** plan 86 (Gmail): Promotions and Social apart from the Inbox */
@@ -1653,6 +1691,8 @@ export const contract = {
       instruction: z.string().max(WRITING_ONE_OFF_MAX).default(""),
       /** words already in the body: what the author means to say */
       draft: z.string().max(100_000).optional(),
+      /** plan 351: the text of the signature the draft will be sent with (null: none); absent: the account's default for `kind` */
+      signature: z.string().max(SIGNATURE_TEXT_MAX).nullable().optional(),
       /** the text being refined, for Regenerate-with-changes, "Shorter" and the like */
       previousDraft: z.string().max(100_000).optional(),
       /**
@@ -1868,6 +1908,8 @@ export interface Events {
   scheduledSent: ScheduledSent;
   /** plan 116: the forwards changed (made, cancelled, held, sent, failed) */
   forwards: import("../forwarding").ForwardSnapshot;
+  /** plan 351: the signatures, whenever they changed; never MCP */
+  signatures: Signature[];
   /**
    * plan 103: a long sync's progress, at most every 2 s an account; null: it's over. Its own event (only the sync
    * card listens): the accounts event would re-render everything that reads accounts (the reader, the composer).

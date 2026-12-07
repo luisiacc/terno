@@ -2025,6 +2025,10 @@ ALTER TABLE categories ADD COLUMN ai_note TEXT;
   { version: 87, name: "A ready reply's answers (plan 339)", sql: `
 ALTER TABLE ai_prepared_replies ADD COLUMN answers_json TEXT;
 ` },
+  // plan 351: a draft's own signature choice, as JSON the store checks (plan 267); null follows the account's default
+  { version: 88, name: "A draft's signature (plan 351)", sql: `
+ALTER TABLE drafts ADD COLUMN signature_json TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

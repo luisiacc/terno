@@ -58,10 +58,22 @@ const dropTrailingBlank = (lines: string[]) => {
   return end === lines.length ? lines : lines.slice(0, end);
 };
 
-/** The account's exact signature, only as a suffix: the same words in a sentence are the user's. */
-function stripSignature(lines: string[], signature: string | null | undefined): string[] {
-  const sig = (signature ?? "").split(/\r?\n/).map(flatten).filter(Boolean);
+/** Plan 351: the user's signatures (one, or every one of the list), each matched whole. */
+export type Signatures = string | readonly string[] | null | undefined;
+
+/** One of the user's exact signatures, only as a suffix: the same words in a sentence are the user's. */
+function stripSignature(lines: string[], signature: Signatures): string[] {
   const kept = dropTrailingBlank(lines);
+  const list = typeof signature === "string" ? [signature] : [...(signature ?? [])].sort((a, b) => b.length - a.length);
+  for (const one of list) {
+    const stripped = stripOne(kept, one);
+    if (stripped !== kept) return stripped;
+  }
+  return kept;
+}
+
+function stripOne(kept: string[], signature: string): string[] {
+  const sig = signature.split(/\r?\n/).map(flatten).filter(Boolean);
   if (sig.length === 0) return kept;
   const nonBlank: number[] = [];
   for (let i = kept.length - 1; i >= 0 && nonBlank.length < sig.length; i--) if (kept[i]!.trim()) nonBlank.unshift(i);
@@ -74,7 +86,7 @@ function stripSignature(lines: string[], signature: string | null | undefined): 
 const isBoilerplate = (line: string) => line.split(" ").length >= 3 && !CLOSING.test(line);
 
 /** Lines that keep ending this account's mail (a role, a phone, a slogan), to take off along with the signature. */
-export function repeatedTrailers(bodies: readonly string[], signature?: string | null): ReadonlySet<string> {
+export function repeatedTrailers(bodies: readonly string[], signature?: Signatures): ReadonlySet<string> {
   const counts = new Map<string, number>();
   for (const body of bodies) {
     const lines = stripSignature(firstPass(body), signature).map(flatten).filter(Boolean);
@@ -112,7 +124,7 @@ export class TrailerCounter {
 }
 
 export interface ExtractContext {
-  signature?: string | null;
+  signature?: Signatures;
   trailers?: ReadonlySet<string>;
 }
 
@@ -302,7 +314,7 @@ export function isOwnName(phrase: string, selfNames: readonly string[]): boolean
 export const countWords = (text: string): number => text.match(/\p{L}[\p{L}\p{M}\p{N}'’-]*|\p{N}+(?:[.,:]\p{N}+)*/gu)?.length ?? 0;
 
 export interface CorpusContext {
-  signature?: string | null;
+  signature?: Signatures;
   /** the sender's name, for sign-offs */
   selfNames?: readonly string[];
   /** a recipient's name tokens, for greetings */

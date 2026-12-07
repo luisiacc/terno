@@ -187,6 +187,37 @@ export function useController(key: string | null | undefined): ComposerControlle
   return useSyncExternalStore(subscribeControllers, () => controllerFor(key));
 }
 
+/**
+ * Plan 351 (Codex critique 12): what the format bar and Link act on, per draft: the text's editor (its controller
+ * under the draft's key), unless the signature's has the caret (`target`, its own key). Focus, AI, snippets and the
+ * palette keep the text's.
+ */
+const formatTargets = new Map<string, string>();
+export function setFormatTarget(draftKey: string, target: string | null): void {
+  if ((formatTargets.get(draftKey) ?? null) === target) return;
+  if (target === null) formatTargets.delete(draftKey);
+  else formatTargets.set(draftKey, target);
+  notify();
+}
+export const formatTarget = (draftKey: string): string => formatTargets.get(draftKey) ?? draftKey;
+/** The controller the format bar acts on now. */
+export function useFormatController(draftKey: string | null | undefined): ComposerController | null {
+  return useSyncExternalStore(subscribeControllers, () => (draftKey ? controllerFor(formatTarget(draftKey)) ?? controllerFor(draftKey) : null));
+}
+
+/** Plan 351: the signature editor under a draft's text: where ↓ on its last line goes. */
+const signatureFocus = new Map<string, () => void>();
+export function registerSignatureFocus(draftKey: string, focus: () => void): () => void {
+  signatureFocus.set(draftKey, focus);
+  return () => { if (signatureFocus.get(draftKey) === focus) signatureFocus.delete(draftKey); };
+}
+export function focusSignature(draftKey: string): boolean {
+  const f = signatureFocus.get(draftKey);
+  if (!f) return false;
+  f();
+  return true;
+}
+
 const noop = () => () => {};
 /** The toolbar's state; re-renders only when it changes. */
 export function useFormatState(c: ComposerController | null): FormatState {

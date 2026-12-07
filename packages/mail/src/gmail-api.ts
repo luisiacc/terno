@@ -14,7 +14,7 @@ import { deadlineSignal, download, inlineCandidate, IncomingCaptureRefusal, Inco
 import { failedBeforeRequest, isFetchNetworkFailure, ProviderCooldownError, RequestNotDispatchedError } from "./net-errors";
 import { createQuotaPacer, gmailUnits, type QuotaPacer } from "./gmail-quota";
 import { nameTaken, planLabelCreate, planLabelDelete, planLabelRename, refusedBy } from "./folder-changes";
-import { BACKFILL_CHUNK_MS, ProviderAuthError, ProviderError, type ProviderHit, type ProviderQuery, type FlagUpdate, type HttpRequestContext, type HttpResponseEvidence, type RequestRun, type MailAdmission, type MailProvider, type ProviderContext, type ProviderOp, type SendPayload, type SyncSink } from "./types";
+import { BACKFILL_CHUNK_MS, ProviderAuthError, ProviderError, type ProviderHit, type ProviderQuery, type FlagUpdate, type HttpRequestContext, type HttpResponseEvidence, type RequestRun, type MailAdmission, type MailProvider, type ProviderContext, type ProviderOp, type ProviderSignature, type SendPayload, type SyncSink } from "./types";
 
 export interface GmailEndpoints {
   auth: string;
@@ -183,6 +183,21 @@ function readBackfill(value: unknown, request: { since: number; until: number })
  * (Codex R15: 7,000 CJK names were over the 4 MiB this was)
  */
 export const LABELS_BYTES = (FOLDERS_PER_ACCOUNT_MAX + 100) * (FOLDER_NAME_MAX * 6 + 512);
+
+/** Plan 351: /settings/sendAs read bounded: a few hundred addresses, each signature 10,000 characters at most as JSON */
+export const SEND_AS_BYTES = 8 * 1024 * 1024;
+
+/** Plan 351: Gmail's sendAs list as the addresses and their signatures (anything else in it is ignored). */
+export function readSendAs(raw: unknown): ProviderSignature[] {
+  const list = (raw as { sendAs?: unknown } | null)?.sendAs;
+  if (!Array.isArray(list)) return [];
+  const out: ProviderSignature[] = [];
+  for (const item of list as Record<string, unknown>[]) {
+    if (!item || typeof item.sendAsEmail !== "string") continue;
+    out.push({ email: item.sendAsEmail, html: typeof item.signature === "string" ? item.signature : "", primary: item.isPrimary === true });
+  }
+  return out;
+}
 
 interface GmailLabel {
   id: string;
@@ -673,6 +688,8 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
         if (responseMode === "original") return await originalResponse(res, incomingId!, deadline, preparationSignal, admission) as T;
         if (path === "/profile" || path === "/messages/send") return JSON.parse(await readResponseText(res, 65_536, deadline.signal, yieldPage)) as T;
         if (path === "/labels") return JSON.parse(await readResponseText(res, LABELS_BYTES, deadline.signal, yieldPage)) as T;
+        // plan 351: every address's signature, each at most 10,000 characters by Gmail's own limit
+        if (path === "/settings/sendAs") return JSON.parse(await readResponseText(res, SEND_AS_BYTES, deadline.signal, yieldPage)) as T;
         if (path.startsWith("/history?") || path.startsWith("/messages?")) return JSON.parse(await readResponseText(res, HISTORY_BYTES, deadline.signal, yieldPage)) as T;
         if (path.startsWith("/messages/") && path.endsWith("?format=minimal")) return JSON.parse(await readResponseText(res, 65_536, deadline.signal, yieldPage)) as T;
         // plan 267: a few named headers, read within a bound (a message refused for its huge headers is the reason to ask)
@@ -1533,6 +1550,11 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
      * Plan 141: Google documents `q` as the search box's own format and that `includeSpamTrash` defaults to false. The
      * list isn't documented to have an order, so each new id's date is read from its metadata (no body).
      */
+    /** Plan 351: Gmail's sendAs list (gmail.modify reads it): each address and its HTML signature. */
+    async signatures({ signal }) {
+      ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
+      return readSendAs(await api<unknown>("/settings/sendAs", { signal, preparationSignal: signal }));
+    },
     async search({ queries, before, limit, signal }) {
       ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
       const ids = new Set<string>();

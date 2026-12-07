@@ -17,6 +17,8 @@ import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { registerUndo, snack, useSnack } from "./snack";
 import { answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
 import { sentRefs, withSentImages } from "./inline-images";
+import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp } from "./signatures";
+import { textToHtml } from "@terno/richtext/quote";
 import { ensureForwardFiles, fetchForwardFiles, setForwardOpenProbe } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
 import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
@@ -988,8 +990,8 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   converted.showSourceContext = true;
   converted.attachments = mergeAttachmentRefs([], converted.attachments ?? []);
   const snapshot = existing;
-  const signature = getApp().accounts.find((a) => a.id === converted.accountId)?.signature;
-  const admitted = await draftAttachmentBudget(converted, signature);
+  const signature = signatureStamp(converted);
+  const admitted = await draftAttachmentBudget(converted);
   if (!currentIntent()) return;
   if (!canonicalNullSource && await loadThread(threadId) !== detail) return stillAsked() ? "stale" : undefined;
   const sourceId = converted.mode === "forward" ? converted.forwardOfMessageId : converted.inReplyToMessageId;
@@ -1009,7 +1011,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   existing = proof ? readDraftAck(proof) : existingKey ? materialize(existingKey) : undefined;
   if (existingKey && (!existing || existing.sending || existing.recovery || (!proof && (existing.accountId !== snapshot?.accountId || existing.id !== snapshot?.id || existing.generation !== snapshot?.generation || existing.revision !== snapshot?.revision || existing.threadId !== snapshot?.threadId || existing.mode !== snapshot?.mode || existing.inReplyToMessageId !== snapshot?.inReplyToMessageId || existing.forwardOfMessageId !== snapshot?.forwardOfMessageId || existing.showSourceContext !== snapshot?.showSourceContext || existing.presentationEpoch !== snapshot?.presentationEpoch || existing.localRev !== snapshot?.localRev || existing.bodyVersion !== snapshot?.bodyVersion || existing.bodyText !== snapshot?.bodyText || existing.bodyHtml !== snapshot?.bodyHtml)))) return;
   if (!getApp().accounts.some((a) => a.id === converted.accountId)) { snack.error(t("errors.accountGone")); return; }
-  if (getApp().accounts.find((a) => a.id === converted.accountId)?.signature !== signature) return;
+  if (signatureStamp(converted) !== signature) return;
   if (!admitted) { snack.error(t("attachments.tooLarge")); return; }
   takeFocus = takeFocus && focusUnchanged();
   if (proof) { if (readDraftAck(proof) !== existing) return; endDraftAckRead(proof); if (lease?.ackRead === proof) lease.ackRead = undefined; proof = undefined; }
@@ -1185,6 +1187,29 @@ export async function bodyParts(d: Pick<LocalDraft, "bodyText" | "bodyHtml" | "c
   return { text: toPlainText(doc), html: toEmailHtml(doc) };
 }
 
+/**
+ * Plan 351 (revision 3): each picture the draft's signature names becomes one of its files, so the draft (and then
+ * the send, a schedule, a hold) owns it like any image in its text. False, said, when it can't.
+ */
+async function stageSignatureImages(key: string): Promise<boolean> {
+  const d = useDrafts.getState().drafts[key];
+  if (!d) return true;
+  let refs: AttachmentRef[];
+  try {
+    refs = await signatureAttachments(d.accountId, draftSignatureNow(d), d.attachments ?? []);
+  } catch (error) {
+    snack.error(t("signatures.error.imageMissing"), { description: error instanceof Error ? error.message : undefined });
+    return false;
+  }
+  if (!refs.length) return true;
+  const live = useDrafts.getState().drafts[key];
+  if (!live || !editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], refs) })) {
+    snack.error(t("attachments.unavailable"));
+    return false;
+  }
+  return true;
+}
+
 /** Sends in flight, per draft: a second send of the same draft (a remounted pane, a double ⌘↩) gets the first one's outcome. */
 const pendingSends = new Map<string, Promise<boolean>>();
 
@@ -1271,6 +1296,8 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     return false;
   }
   clearEmptySend(key);
+  // plan 351 (revision 3): the signature's pictures become the draft's files before it's saved for the send
+  if (!(await stageSignatureImages(key))) return false;
   // plan 170 (Codex critique #2): still in the click or the key, where WebKit lets an element play later
   primeSendSound();
   // read-only from here: nothing typed while the save in flight settles can fall between it and the send
@@ -1305,17 +1332,19 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     breadcrumb("action", "action.send");
     await aiDraftHooks.provenance(key);
     const body = await bodyParts(d);
-    const signature = getApp().accounts.find((a) => a.id === d.accountId)?.signature;
-    // plan 76: an image taken out of the text (and not put back) isn't sent
-    const attachments = sentRefs(d.attachments ?? [], body.html ?? undefined);
-    const bodyHtml = body.html === null ? undefined : sendHtml(withSentImages(body.html, attachments), d, signature);
+    const sig = signatureParts(draftSignatureNow(d));
+    // plan 351 (revision 4): a plain body under a rich signature goes as HTML too
+    const html = body.html ?? (sig.html ? textToHtml(body.text) : null);
+    // plan 76: an image taken out of the text (and not put back) isn't sent; plan 351: nor a signature's no longer in it
+    const attachments = sentRefs(d.attachments ?? [], `${html ?? ""}${sig.html}`);
+    const bodyHtml = html === null ? undefined : sendHtml(withSentImages(html, attachments), d, sig.html);
     const params = {
       accountId: d.accountId,
       to,
       cc,
       bcc,
       subject: d.subject,
-      bodyText: sendBody({ ...d, bodyText: body.text }, signature),
+      bodyText: sendBody({ ...d, bodyText: body.text }, sig.text),
       bodyHtml,
       inReplyToMessageId: d.inReplyToMessageId ?? undefined,
       forwardOfMessageId: d.forwardOfMessageId ?? undefined,

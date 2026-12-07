@@ -10,6 +10,7 @@ import {
   accountPrefs,
   canonicalMessageId,
   parseHandoff,
+  draftSignatureSchema,
   withAccountPrefs,
   patchesAccountPrefs,
   type Account,
@@ -775,6 +776,12 @@ const draftHandoff = (h: import("@terno/core").Handoff | null): string | null =>
   return checked ? JSON.stringify(checked) : null;
 };
 
+/** Plan 351: a draft's signature as stored: checked (`draftSignatureSchema`), else none (its account's default). */
+const draftSignatureJson = (s: import("@terno/core").DraftSignature | null): string | null => {
+  const checked = s ? draftSignatureSchema.safeParse(s) : null;
+  return checked?.success ? JSON.stringify(checked.data) : null;
+};
+
 /**
  * Saves a draft (see DraftInput): an insert starts at revision 1 in format 2;
  * an update bumps the revision, unless the stored one isn't the one the edit
@@ -841,6 +848,7 @@ export function saveDraft(db: Db, d: DraftInput, now = Date.now()): DraftRow | n
     ui_state: d.uiState ?? row?.ui_state ?? "open",
     // plan 210 (iteration 4): a hand-off rides only on a forward (a draft turned into a reply, or whose message went, drops it)
     handoff_json: mode !== "forward" ? null : d.handoff !== undefined ? draftHandoff(d.handoff) : (row?.handoff_json ?? null),
+    signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
   };
   const cols = Object.keys(values);
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {

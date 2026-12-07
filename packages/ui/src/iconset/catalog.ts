@@ -139,6 +139,8 @@ export const ICONS = {
   Send: "SentIcon",
   Settings2: "Settings02Icon",
   ShieldCheck: "SecurityCheckIcon",
+  // plan 351: the composer's signature menu and Settings → Signatures
+  Signature: "SignatureIcon",
   // plan 164: the AI strip's Shorter and Warmer, icon-only
   Shrink: "ArrowShrink02Icon",
   SlidersHorizontal: "SlidersHorizontalIcon",

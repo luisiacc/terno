@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
-import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, signatureBlock, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
+import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
 import { RecipientInput, recipientSummary } from "./recipient-input";
 import { restoreRemoved } from "~/lib/recipient-field";
 import { warmAutocomplete } from "~/lib/autocomplete";
@@ -30,6 +30,7 @@ import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-but
 import { controllerFor, popupOpen } from "./composer/controller";
 import { DraftCommandsHost } from "~/lib/draft-commands";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
+import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { SnippetsTip } from "./snippets-tip";
 import { RichBody } from "./composer/rich";
 import { QuoteToggle } from "./mail-body";
@@ -358,17 +359,6 @@ export function SaveState({ d }: { d: LocalDraft }) {
       )}
     </span>
     </>
-  );
-}
-
-/** The From account's signature, as it will be sent below the text (edited in Settings → Accounts). */
-export function SignaturePreview({ accountId, className }: { accountId: number; className?: string }) {
-  const signature = useApp((s) => s.accounts.find((a) => a.id === accountId)?.signature ?? "");
-  if (!signature.trim()) return null;
-  return (
-    <div className={cn("text-sm whitespace-pre-wrap text-muted-foreground", className)} data-testid="compose-signature" aria-label={t("compose.signature")}>
-      {signatureBlock(signature)}
-    </div>
   );
 }
 
@@ -701,7 +691,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             />
             <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
-            <SignaturePreview accountId={d.accountId} className="px-3.5 pb-2" />
+            <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
             <Quote d={d} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
@@ -715,6 +705,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                 <FormatToggle controls={formatId} />
                 <AttachButton d={d} />
                 <LinkButton draftKey={d.key} disabled={d.sending} />
+                <SignatureMenu d={d} />
                 {/* plan 162 (after ai162-r05): a narrow foot keeps one line (Save and close and the bin wrapped under Send at
                     1100): the plain "Saved" is said to assistive tech only; a problem saving always shows */}
                 <span className={cn("ml-1.5 flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:sr-only")} data-testid="draft-status-slot">

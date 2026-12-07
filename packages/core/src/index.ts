@@ -50,6 +50,7 @@ export * from "./codes";
 export * from "./capture-repair";
 export * from "./tabs";
 export * from "./snippets";
+export * from "./signatures";
 export * from "./mailto";
 export * from "./unsubscribe";
 export * from "./forwarding";

@@ -43,6 +43,7 @@ import { applyFollowups, loadFollowups } from "~/lib/followups";
 import { applyReminders, loadReminders } from "~/lib/reminders";
 import { applyPins, loadPins } from "~/lib/pins";
 import { snippetsSaved } from "~/lib/snippets";
+import { installSignatures, signaturesSaved } from "~/lib/signatures";
 import { applyForwards, loadForwards, shareLocale } from "~/lib/forwards";
 import { summaryReady } from "~/lib/summaries";
 import { loadDraftingEnabled } from "~/lib/ai-draft-state";
@@ -56,7 +57,7 @@ export async function boot(): Promise<void> {
   installNativeReload();
   // Registered before readiness: an update cannot miss a document still starting.
   // plan 93: snippets an editor hasn't saved yet go too
-  window.ternoDesktop?.onFlushDrafts?.(async () => (await Promise.all([draftsSaved(4000), snippetsSaved(4000)])).every(Boolean), acquireDraftHold);
+  window.ternoDesktop?.onFlushDrafts?.(async () => (await Promise.all([draftsSaved(4000), snippetsSaved(4000), signaturesSaved(4000)])).every(Boolean), acquireDraftHold);
   try {
     await connectBackend();
     const b = await client.call("app.bootstrap", {});
@@ -76,6 +77,8 @@ export async function boot(): Promise<void> {
     rememberFocus();
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
     installSpaces();
+    // plan 351: the signatures, there before any composer opens, and as the backend changes them
+    installSignatures(b.signatures);
     // a remembered open account that's no longer there (plan 67)
     reconcileAccounts(b.accounts);
     // plan 293 (CASA 6.6.1): what storage keeps of an account that's gone goes
@@ -87,6 +90,7 @@ export async function boot(): Promise<void> {
     window.addEventListener("pagehide", () => {
       void flushAllDrafts();
       void snippetsSaved();
+      void signaturesSaved();
     });
     // desktop: main pushes the update state (nothing is checked here)
     startUpdates();

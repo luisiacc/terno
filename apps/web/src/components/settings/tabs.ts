@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText } from "@terno/ui/icons";
+import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
@@ -12,6 +12,7 @@ const LABEL_KEYS = {
   categories: "settings.tab.categories",
   filters: "settings.tab.filters",
   snippets: "settings.tab.snippets",
+  signatures: "settings.tab.signatures",
   ai: "settings.tab.ai",
   agents: "settings.tab.agents",
   storage: "settings.tab.storage",
@@ -48,6 +49,7 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("categories", Tag),
   tab("filters", ListFilter),
   tab("snippets", NotepadText),
+  tab("signatures", Signature),
   tab("ai", Sparkles),
   tab("agents", Bot),
   tab("storage", HardDrive),

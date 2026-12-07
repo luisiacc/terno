@@ -16,7 +16,8 @@ import { draftMaxHeight, usePinned } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { registerUndo, snack, useSnack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
-import { DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState, SignaturePreview } from "./inline-draft";
+import { DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState } from "./inline-draft";
+import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
@@ -175,7 +176,7 @@ export function PinnedDraft({ overList, beside }: {
           <DraftFieldsForm d={d} accounts={accounts} showSubject={d.mode === "forward" || d.mode === "new"} />
           <RichBody draftKey={key} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-[132px] w-full px-3.5 pt-3 pb-3" />
           <DraftAttachments d={d} />
-          <SignaturePreview accountId={d.accountId} className="px-3.5 pb-2" />
+          <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
           <Quote d={d} />
         </div>
         <div className="shrink-0">
@@ -187,6 +188,7 @@ export function PinnedDraft({ overList, beside }: {
               <FormatToggle controls={formatId} />
               <AttachButton d={d} />
               <LinkButton draftKey={key} disabled={d.sending} />
+              <SignatureMenu d={d} />
               <span className="ml-1.5 flex min-w-0">
                 <SaveState d={d} />
               </span>

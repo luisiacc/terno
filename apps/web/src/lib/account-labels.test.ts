@@ -9,7 +9,7 @@ const account = (id: number, email: string, displayName: string, color: Category
   displayName,
   color,
   senderName: displayName,
-  signature: "",
+  signatureNew: null, signatureReply: null,
   syncWindowDays: null,
   syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null },
 });

@@ -3,7 +3,7 @@ import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { CaseSensitive, Link2 } from "@terno/ui/icons";
-import { controllerFor, toggleFormatBar, useFormatBar } from "./controller";
+import { controllerFor, formatTarget, toggleFormatBar, useFormatBar } from "./controller";
 import { FormatBar } from "./rich";
 
 /** The format bar, when shown (Aa). */
@@ -46,7 +46,7 @@ export function LinkButton({ draftKey, disabled }: { draftKey: string; disabled?
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onMouseDown={keepSelection} onClick={() => controllerFor(draftKey)?.openLink()} data-testid="compose-link" className={quiet}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onMouseDown={keepSelection} onClick={() => controllerFor(formatTarget(draftKey))?.openLink()} data-testid="compose-link" className={quiet}>
             <Link2 />
           </Button>
         }

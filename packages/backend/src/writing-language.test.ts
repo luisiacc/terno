@@ -87,7 +87,8 @@ describe("the language of a draft", () => {
   it("a signature in another language doesn't set the conversation's", async () => {
     const t = await setup();
     const signature = "Atentamente, gracias por todo\nDepartamento de ventas de la empresa";
-    await t.client.call("accounts.update", { id: t.account.id, signature });
+    // plan 351: the first signature made is every account's
+    await t.client.call("signatures.save", { id: "g_ventas001", base: null, name: "Ventas", html: "<div>Atentamente</div>", text: signature });
     const { thread, m } = await t.received({ bodyText: EN });
     await t.sent({ bodyText: `Thanks!\n\n${signature}`, providerThreadId: m.providerThreadId, subject: m.subject, inReplyTo: m.rfcMessageId, references: [m.rfcMessageId!], date: START - 30_000 });
     const context = await t.backend.store.writing.threadContext(thread, { maxBodies: 10, maxChars: 4000 });

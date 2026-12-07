@@ -40,7 +40,7 @@ const { resetSignIn } = await import("~/lib/sign-in");
 const { getApp, setApp, useApp } = await import("~/state/app");
 
 const outlook = (patch: Partial<Account["syncState"]> = {}): Account =>
-  ({ id: 7, kind: "outlook", email: "ana@outlook.com", displayName: "Ana", color: "brown", senderName: "Ana", signature: "", syncWindowDays: null, syncState: { status: "idle", authScope: null, ...patch } }) as unknown as Account;
+  ({ id: 7, kind: "outlook", email: "ana@outlook.com", displayName: "Ana", color: "brown", senderName: "Ana", signatureNew: null, signatureReply: null, syncWindowDays: null, syncState: { status: "idle", authScope: null, ...patch } }) as unknown as Account;
 
 let cleanup: (() => void) | null = null;
 beforeEach(() => {

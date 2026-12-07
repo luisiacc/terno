@@ -22,18 +22,21 @@ const inText = new Set<string>();
 export const markInText = (cid: string): void => void inText.add(cid);
 const shownBy = (ref: AttachmentRef, html: string | undefined) => (html ?? "").includes(`cid:${ref.contentId}`);
 
-/** The draft's files as chips: everything but the images in (or taken out of) its text. */
+/** Plan 351: a signature's picture made one of the draft's files for a send (never a chip, never the text's). */
+export const isSignaturePicture = (ref: Pick<AttachmentRef, "contentId">): boolean => /^terno-sig-[0-9a-f]{32}@terno$/.test(ref.contentId ?? "");
+
+/** The draft's files as chips: everything but the images in (or taken out of) its text, and its signature's pictures. */
 export const chipRefs = (refs: readonly AttachmentRef[], html: string | undefined): AttachmentRef[] =>
-  refs.filter((r) => !isOwnImage(r) || !(inText.has(r.contentId!) || shownBy(r, html)));
+  refs.filter((r) => !isSignaturePicture(r) && (!isOwnImage(r) || !(inText.has(r.contentId!) || shownBy(r, html))));
 
 /** Images taken out of the text (kept for Undo): not sent, and the first to go when a drop needs the room. */
 export const outOfText = (refs: readonly AttachmentRef[], html: string | undefined): AttachmentRef[] =>
   refs.filter((r) => isOwnImage(r) && inText.has(r.contentId!) && !shownBy(r, html));
 
-/** What a send carries: all but the images taken out of the text. */
+/** What a send carries: all but the images taken out of the text (plan 351: and the signature's pictures it no longer names). */
 export const sentRefs = (refs: readonly AttachmentRef[], html: string | undefined): AttachmentRef[] => {
   const out = new Set(outOfText(refs, html));
-  return refs.filter((r) => !out.has(r));
+  return refs.filter((r) => (isSignaturePicture(r) ? shownBy(r, html) : !out.has(r)));
 };
 
 /** A send's HTML without an image whose file isn't sent (one let go for room, then brought back by Undo). */

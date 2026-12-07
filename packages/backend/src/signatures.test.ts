@@ -1,0 +1,229 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bytesBase64, signatureImageCid, type Signature } from "@terno/core";
+import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
+import type { MailProvider, ProviderRegistry, ProviderSignature } from "@terno/mail";
+import { afterEach, describe, expect, it } from "vitest";
+import { Backend, plaintextCipher } from "./backend";
+import type { IconRequest, IconResponse, IconTransport } from "./icons/transport";
+import { fetchSignature, imageUrls, pickSignature } from "./signature-import";
+import { sniffImage } from "./signatures";
+
+const NOW = Date.UTC(2026, 11, 7, 12);
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6]);
+const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
+
+function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { sendAs?: ProviderSignature[] } = {}) {
+  const registry: ProviderRegistry = {
+    create: (): MailProvider => ({
+      async verify() {},
+      async sync() {},
+      async execute() {},
+      async close() {},
+      ...(o.sendAs ? { signatures: async () => o.sendAs! } : {}),
+    }),
+    async verifyImap() {},
+    connectGmail: () => Promise.reject(new Error("no gmail here")),
+  };
+  const backend = new Backend({ dbPath: join(dir, "u.db"), version: "t", cipher: plaintextCipher, providers: registry, now: () => NOW, autoSync: false, openExternal: async () => {}, googleClients: { preferred: "id.apps.googleusercontent.com", clients: [{ clientId: "id.apps.googleusercontent.com", clientSecret: "" }] } });
+  const [c, s] = createMemoryTransportPair();
+  backend.connect(s, { clientId: "r", origin: "renderer" });
+  const client = new RpcClient(c);
+  const [mc, ms] = createMemoryTransportPair();
+  backend.connect(ms, { clientId: "m", origin: "mcp" });
+  const mcp = new RpcClient(mc);
+  const stop = async () => backend.stop();
+  cleanups.push(async () => {
+    await stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { backend, client, mcp, dir, stop };
+}
+
+const imap = (email: string) => ({
+  email,
+  displayName: "Luis Cordero",
+  imap: { host: "imap.fastmail.com", port: 993, secure: true, user: email },
+  smtp: { host: "smtp.fastmail.com", port: 465, secure: true, user: email },
+  password: `pw-${email}`,
+});
+const sig = (id: string, name: string, text: string, html = `<div>${text}</div>`) => ({ id, base: null, name, html, text });
+
+describe("plan 351: signatures", () => {
+  it("the first one made is every account's (new and replies); later ones aren't; defaults name only signatures there are", async () => {
+    const { client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const b = await client.call("accounts.addImap", imap("luis@home.test"));
+    const events: Signature[][] = [];
+    client.on("signatures", (list) => events.push(list));
+    const work = await client.call("signatures.save", sig("g_work0001", "Work", "Luis · Acme"));
+    expect(work).toMatchObject({ id: "g_work0001", name: "Work", text: "Luis · Acme", createdAt: NOW, updatedAt: NOW });
+    const accounts = (await client.call("app.bootstrap", {})).accounts;
+    for (const id of [a.id, b.id]) expect(accounts.find((x) => x.id === id)).toMatchObject({ signatureNew: "g_work0001", signatureReply: "g_work0001" });
+    await client.call("signatures.save", sig("g_home0001", "Home", "Luis"));
+    expect(((await client.call("app.bootstrap", {})).accounts).find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_work0001" });
+    expect((await client.call("signatures.list", {})).map((s) => s.name)).toEqual(["Home", "Work"]);
+    expect(events.at(-1)!.map((s) => s.id)).toEqual(["g_home0001", "g_work0001"]);
+    await client.call("accounts.update", { id: b.id, signatureNew: "g_home0001", signatureReply: null });
+    expect(((await client.call("app.bootstrap", {})).accounts).find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_home0001", signatureReply: null });
+    expect(await errorOf(client.call("accounts.update", { id: b.id, signatureNew: "g_nothere01" }))).toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("saves are optimistic as snippets' are, and a delete clears the defaults that named it (what Undo puts back)", async () => {
+    const { client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const saved = await client.call("signatures.save", sig("g_work0001", "Work", "Luis"));
+    expect(await errorOf(client.call("signatures.save", { ...sig("g_work0001", "Work", "Luis C."), base: saved.updatedAt - 1 }))).toMatchObject({ code: "STALE" });
+    const next = await client.call("signatures.save", { ...sig("g_work0001", "Work", "Luis C."), base: saved.updatedAt });
+    expect(next.updatedAt).toBeGreaterThan(saved.updatedAt);
+    expect(await client.call("signatures.delete", { id: "g_work0001" })).toEqual({ cleared: [{ accountId: a.id, kind: "new" }, { accountId: a.id, kind: "reply" }] });
+    expect(((await client.call("app.bootstrap", {})).accounts)[0]).toMatchObject({ signatureNew: null, signatureReply: null });
+    expect(await client.call("signatures.list", {})).toEqual([]);
+  });
+
+  it("keeps pictures by their bytes (one for the same bytes), refuses what isn't an image, and refuses a signature naming one it hasn't", async () => {
+    const { client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const { hash, mime } = await client.call("signatures.putImage", { dataBase64: bytesBase64(PNG) });
+    expect(mime).toBe("image/png");
+    expect((await client.call("signatures.putImage", { dataBase64: bytesBase64(PNG) })).hash).toBe(hash);
+    expect(await client.call("signatures.image", { hash })).toEqual({ mime: "image/png", dataBase64: bytesBase64(PNG) });
+    expect(await errorOf(client.call("signatures.putImage", { dataBase64: bytesBase64(new TextEncoder().encode("<svg/>")) }))).toMatchObject({ code: "BAD_REQUEST" });
+    const img = (h: string) => `<div>Luis</div><div><img src="cid:${signatureImageCid(h)}" alt="" width="120"></div>`;
+    expect(await errorOf(client.call("signatures.save", sig("g_logo0001", "Logo", "Luis", img("0".repeat(32)))))).toMatchObject({ code: "BAD_REQUEST" });
+    await client.call("signatures.save", sig("g_logo0001", "Logo", "Luis", img(hash)));
+    // §2.6: an attachment of the account's own, sealed, with the picture's content id
+    const ref = await client.call("signatures.attach", { accountId: a.id, hash });
+    expect(ref).toMatchObject({ mime: "image/png", size: PNG.length, contentId: signatureImageCid(hash), filename: "signature.png" });
+    expect(await client.call("attachments.read", { accountId: a.id, assetId: ref.assetId, index: 0 })).toEqual({ dataBase64: bytesBase64(PNG) });
+  });
+
+  it("a draft keeps its own signature choice; an agent's save never sets one", async () => {
+    const { client, mcp } = start();
+    await client.call("settings.update", { agents: { enabled: true, access: "organize" } });
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const d = (await client.call("drafts.save", { accountId: a.id, to: [], subject: "Hi", bodyText: "x", signature: { id: null } }))!;
+    expect(d.signature).toEqual({ id: null });
+    const edited = (await client.call("drafts.save", { id: d.id, generation: d.generation, accountId: a.id, to: [], subject: "Hi", bodyText: "x", signature: { id: "g_work0001", html: "<div>Luis, today</div>", text: "Luis, today" } }))!;
+    expect(edited.signature).toEqual({ id: "g_work0001", html: "<div>Luis, today</div>", text: "Luis, today" });
+    // absent keeps it
+    expect((await client.call("drafts.save", { id: d.id, generation: d.generation, accountId: a.id, to: [], subject: "Hi", bodyText: "y" }))!.signature).toEqual(edited.signature);
+    const agents = (await mcp.call("drafts.save", { id: d.id, generation: d.generation, accountId: a.id, to: [], subject: "Hi", bodyText: "z", signature: { id: null } }))!;
+    expect(agents.signature).toEqual(edited.signature);
+    // null: the account's default again
+    expect((await client.call("drafts.save", { id: d.id, generation: d.generation, accountId: a.id, to: [], subject: "Hi", bodyText: "y", signature: null }))!.signature).toBeNull();
+  });
+
+  it("an agent's send gets the signature for its kind, from the backend", async () => {
+    const { client, mcp, backend } = start();
+    await client.call("settings.update", { agents: { enabled: true, access: "send" } });
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    await client.call("signatures.save", sig("g_work0001", "Work", "Luis\nAcme"));
+    await client.call("accounts.update", { id: a.id, signatureReply: null });
+    const r = await mcp.call("compose.send", { accountId: a.id, to: [{ name: "", email: "ana@x.test" }], cc: [], bcc: [], subject: "Hi", bodyText: "Hello.\n" });
+    expect((await backend.store.threads.get(r.threadId))!.messages.at(-1)!.bodyText).toBe("Hello.\n\n-- \nLuis\nAcme");
+  });
+
+  it("an old plain-text signature joins the list once at start, as both defaults, and leaves the account's preferences", async () => {
+    const first = start();
+    const a = await first.client.call("accounts.addImap", imap("luis@work.test"));
+    const config = (await first.backend.store.accounts.config<Record<string, unknown>>(a.id))!.config;
+    await first.backend.store.accounts.setProviderConfig(a.id, { ...config, signature: "Luis <ceo>\n\nAcme & Co" });
+    await first.stop();
+    const again = start(first.dir);
+    await again.client.call("app.bootstrap", {});
+    const list = await again.client.call("signatures.list", {});
+    expect(list).toEqual([expect.objectContaining({ id: `g_legacy${a.id}`, name: "luis@work.test", text: "Luis <ceo>\n\nAcme & Co", html: "<div>Luis &lt;ceo&gt;</div><div><br></div><div>Acme &amp; Co</div>" })]);
+    expect(((await again.client.call("app.bootstrap", {})).accounts)[0]).toMatchObject({ signatureNew: `g_legacy${a.id}`, signatureReply: `g_legacy${a.id}` });
+    expect((await again.backend.store.accounts.config<Record<string, unknown>>(a.id))!.config).not.toHaveProperty("signature");
+  });
+
+  it("export carries the signatures, their pictures and the defaults; an import adds them where they aren't", async () => {
+    const one = start();
+    const a = await one.client.call("accounts.addImap", imap("luis@work.test"));
+    const { hash } = await one.client.call("signatures.putImage", { dataBase64: bytesBase64(PNG) });
+    await one.client.call("signatures.save", sig("g_logo0001", "Logo", "Luis", `<div><img src="cid:${signatureImageCid(hash)}"></div>`));
+    const file = await one.client.call("app.export", {});
+    expect(file.signatures).toHaveLength(1);
+    expect(Object.keys(file.signatureImages)).toEqual([hash]);
+    expect(file.signatureDefaults).toEqual([{ email: a.email, new: "g_logo0001", reply: "g_logo0001" }]);
+    const two = start();
+    const b = await two.client.call("accounts.addImap", imap("luis@work.test"));
+    const result = await two.client.call("app.import", { data: file });
+    expect(result.signatures).toBe(1);
+    expect(await two.client.call("signatures.image", { hash })).toEqual({ mime: "image/png", dataBase64: bytesBase64(PNG) });
+    expect(((await two.client.call("app.bootstrap", {})).accounts).find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_logo0001", signatureReply: "g_logo0001" });
+  });
+
+  it("signatures are the app's: an agent can't list or change them, and its bootstrap has none", async () => {
+    const { client, mcp } = start();
+    await client.call("signatures.save", sig("g_work0001", "Work", "Luis"));
+    expect(await errorOf(mcp.call("signatures.list", {}))).toMatchObject({ code: "FORBIDDEN" });
+    expect(await errorOf(mcp.call("signatures.save", sig("g_x0000001", "X", "x")))).toMatchObject({ code: "FORBIDDEN" });
+    expect((await mcp.call("app.bootstrap", {})).signatures).toBeUndefined();
+    expect((await client.call("app.bootstrap", {})).signatures).toHaveLength(1);
+  });
+});
+
+describe("plan 351: importing from Gmail", () => {
+  const transport = (pages: Record<string, IconResponse>): IconTransport & { asked: string[] } => {
+    const asked: string[] = [];
+    return {
+      asked,
+      async get(r: IconRequest) {
+        asked.push(r.url.href);
+        return pages[r.url.href] ?? { status: 404, location: null, bytes: null, tooLarge: false };
+      },
+    };
+  };
+  const provider = (list: ProviderSignature[]): MailProvider => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, signatures: async () => list });
+
+  it("picks the account's own address, else the primary one, else any with text", () => {
+    const list = [
+      { email: "alias@x.test", html: "<b>Alias</b>", primary: false },
+      { email: "me@x.test", html: "", primary: true },
+      { email: "Luis@X.test", html: "<b>Mine</b>", primary: false },
+    ];
+    expect(pickSignature(list, "luis@x.test")?.html).toBe("<b>Mine</b>");
+    expect(pickSignature(list, "other@x.test")?.html).toBe("<b>Alias</b>");
+    expect(pickSignature([{ email: "a@x.test", html: " ", primary: true }], "a@x.test")).toBeNull();
+  });
+
+  it("names each picture's URL once, entities read", () => {
+    expect(imageUrls(`<img src="https://a.test/1.png?x=1&amp;y=2"><img alt='' src='https://a.test/1.png?x=1&y=2'><img src=https://b.test/2.gif>`)).toEqual(["https://a.test/1.png?x=1&y=2", "https://b.test/2.gif"]);
+  });
+
+  it("fetches https pictures through the transport (redirects each through it), and counts the ones it couldn't bring", async () => {
+    const t = transport({
+      "https://a.test/logo.png": { status: 301, location: "/real.png", bytes: null, tooLarge: false },
+      "https://a.test/real.png": { status: 200, location: null, bytes: PNG, tooLarge: false },
+      "https://a.test/page.html": { status: 200, location: null, bytes: new TextEncoder().encode("<html>"), tooLarge: false },
+      "https://a.test/huge.png": { status: 200, location: null, bytes: null, tooLarge: true },
+    });
+    const html = `<div>Luis</div><img src="https://a.test/logo.png"><img src="http://a.test/plain.png"><img src="https://a.test/page.html"><img src="https://a.test/huge.png">`;
+    const r = await fetchSignature({ provider: provider([{ email: "luis@x.test", html, primary: true }]), email: "luis@x.test", transport: t, signal: new AbortController().signal });
+    expect(r).toEqual({ html, images: [{ url: "https://a.test/logo.png", dataBase64: bytesBase64(PNG) }], skipped: 3 });
+    expect(t.asked).not.toContain("http://a.test/plain.png");
+  });
+
+  it("with no transport (the web) the pictures are left out and counted; with no signature, null; a provider without any refuses", async () => {
+    const html = `<div>Luis</div><img src="https://a.test/logo.png">`;
+    expect(await fetchSignature({ provider: provider([{ email: "l@x.test", html, primary: true }]), email: "l@x.test", transport: null, signal: new AbortController().signal })).toEqual({ html, images: [], skipped: 1 });
+    expect(await fetchSignature({ provider: provider([]), email: "l@x.test", transport: null, signal: new AbortController().signal })).toBeNull();
+    await expect(fetchSignature({ provider: { async verify() {}, async sync() {}, async execute() {}, async close() {} }, email: "l@x.test", transport: null, signal: new AbortController().signal })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("knows the four picture types by their bytes", () => {
+    expect(sniffImage(PNG)).toBe("image/png");
+    expect(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(sniffImage(new TextEncoder().encode("GIF89a"))).toBe("image/gif");
+    expect(sniffImage(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]))).toBe("image/webp");
+    expect(sniffImage(new TextEncoder().encode("<svg"))).toBeNull();
+  });
+});

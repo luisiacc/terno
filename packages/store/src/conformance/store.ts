@@ -2193,6 +2193,26 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect((await store.drafts.list()).find((x) => x.id === d.id)!.body_text).toBe("uno dos");
       });
 
+      it("plan 351: a draft's signature choice is kept as checked JSON: absent keeps it, null clears it, an invalid one is none; it survives a reopen", async () => {
+        let store = await fresh();
+        const [a] = await withAccounts(store);
+        const d = (await store.drafts.save({ accountId: a!, to: [], cc: [], subject: "s", bodyText: "x" }, NOW))!;
+        expect(d.signature_json ?? null).toBeNull();
+        const none = (await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "x", signature: { id: null } }, NOW + 1))!;
+        expect(JSON.parse(none.signature_json!)).toEqual({ id: null });
+        const own = { id: "g_work0001", html: "<div>Luis, today</div>", text: "Luis, today" };
+        const edited = (await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "x", signature: own }, NOW + 2))!;
+        expect(JSON.parse(edited.signature_json!)).toEqual(own);
+        expect(JSON.parse((await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "y" }, NOW + 3))!.signature_json!)).toEqual(own);
+        store = await harness.reopen(store);
+        open.push(store);
+        expect(JSON.parse((await store.drafts.list()).find((x) => x.id === d.id)!.signature_json!)).toEqual(own);
+        // an edited copy without its text isn't one: none (the account's default)
+        expect((await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "y", signature: { id: "g_work0001", html: "<div>x</div>" } }, NOW + 4))!.signature_json ?? null).toBeNull();
+        expect((await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "y", signature: own }, NOW + 5))!.signature_json).not.toBeNull();
+        expect((await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "y", signature: null }, NOW + 6))!.signature_json ?? null).toBeNull();
+      });
+
       it("plan 16: a rich body is kept beside its text; a save without one (an agent's, plain) leaves no stale HTML behind", async () => {
         const store = await fresh();
         const [a] = await withAccounts(store);
@@ -2275,24 +2295,26 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
     });
 
     describe("what settings edit", () => {
-      it("an account's name, color, sender name, signature and sync window round-trip, survive a reopen and leave the provider's own config alone", async () => {
+      it("an account's name, color, sender name, signature defaults and sync window round-trip, survive a reopen and leave the provider's own config alone", async () => {
         let store = await fresh();
         const [a] = await withAccounts(store, 1);
-        expect(await store.accounts.get(a!)).toMatchObject({ displayName: "Account 0", senderName: "Account 0", signature: "", syncWindowDays: null });
+        expect(await store.accounts.get(a!)).toMatchObject({ displayName: "Account 0", senderName: "Account 0", signatureNew: null, signatureReply: null, syncWindowDays: null });
         await store.accounts.setProviderConfig(a!, { senderName: "Luis", cursor: { historyId: "42" } });
-        const edited = await store.accounts.update(a!, { displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signature: "Luis\nAcme Studio", syncWindowDays: 365 });
-        expect(edited).toMatchObject({ displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signature: "Luis\nAcme Studio", syncWindowDays: 365 });
+        const edited = await store.accounts.update(a!, { displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signatureNew: "g_work0001", signatureReply: "g_work0001", syncWindowDays: 365 });
+        expect(edited).toMatchObject({ displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signatureNew: "g_work0001", signatureReply: "g_work0001", syncWindowDays: 365 });
         store = await harness.reopen(store);
         open.push(store);
-        expect((await store.accounts.list())[0]).toMatchObject({ displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signature: "Luis\nAcme Studio", syncWindowDays: 365 });
+        expect((await store.accounts.list())[0]).toMatchObject({ displayName: "Trabajo", color: "emerald", senderName: "Luis Cordero", signatureNew: "g_work0001", signatureReply: "g_work0001", syncWindowDays: 365 });
         expect((await store.accounts.config<{ cursor: unknown; senderName: string }>(a!))!.config).toMatchObject({ cursor: { historyId: "42" }, senderName: "Luis Cordero" });
         // the sync cursor and the preferences never overwrite each other, whatever the interleaving
-        await Promise.all([store.accounts.setCursor(a!, { historyId: "43" }), store.accounts.update(a!, { signature: "Otra firma" }), store.accounts.setCursor(a!, { historyId: "44" })]);
+        await Promise.all([store.accounts.setCursor(a!, { historyId: "43" }), store.accounts.update(a!, { signatureReply: "g_other001" }), store.accounts.setCursor(a!, { historyId: "44" })]);
         expect((await store.accounts.config<{ cursor: unknown; senderName: string }>(a!))!.config).toMatchObject({ cursor: { historyId: "44" }, senderName: "Luis Cordero" });
-        expect(await store.accounts.get(a!)).toMatchObject({ signature: "Otra firma", syncWindowDays: 365 });
-        await store.accounts.update(a!, { signature: "Luis\nAcme Studio" });
+        expect(await store.accounts.get(a!)).toMatchObject({ signatureNew: "g_work0001", signatureReply: "g_other001", syncWindowDays: 365 });
+        // plan 351: null is none (the preference goes)
+        expect(await store.accounts.update(a!, { signatureReply: null })).toMatchObject({ signatureNew: "g_work0001", signatureReply: null });
+        expect((await store.accounts.config<Record<string, unknown>>(a!))!.config).not.toHaveProperty("signatureReply");
         // null goes back to the general window; an untouched field stays
-        expect(await store.accounts.update(a!, { syncWindowDays: null })).toMatchObject({ syncWindowDays: null, signature: "Luis\nAcme Studio", displayName: "Trabajo" });
+        expect(await store.accounts.update(a!, { syncWindowDays: null })).toMatchObject({ syncWindowDays: null, signatureNew: "g_work0001", displayName: "Trabajo" });
         expect(await store.accounts.update(9999, { displayName: "x" })).toBeNull();
       });
 

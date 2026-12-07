@@ -40,6 +40,7 @@ import { PersonRules } from "./person-rules";
 import { WhatMattersWords } from "./preferences";
 import { SummaryWorker } from "./summaries";
 import { WritingService } from "./writing";
+import { SignatureBook } from "./signatures";
 import { Attention, type AttentionHost } from "./attention";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
 import { Categorizer } from "./categorizer";
@@ -386,6 +387,8 @@ export class BackendCore {
   readonly words: WhatMattersWords;
   /** plan 133: drafting: what goes into a draft, and the learner, asleep until the feature is used */
   readonly writing: WritingService;
+  /** plan 351: the signatures and their pictures, and what each account's mail gets */
+  readonly signatures: SignatureBook;
   /** plan 18: recipient suggestions, in memory, built on first use (plan 316 removed the body's) */
   readonly autocomplete: Autocomplete;
   /** plan 17: the thread facts' backfill, woken at start and by changes */
@@ -477,6 +480,10 @@ export class BackendCore {
     this.replies = new ReplyService(this);
     this.today = new TodayService(this);
     this.people = new PeopleService(this);
+    this.signatures = new SignatureBook(this.store, {
+      signatures: (list) => this.server.emit("signatures", list, { origins: ["renderer", "dev"] }),
+      accounts: () => (this.store.isOpen ? this.emitAccounts() : Promise.resolve()),
+    });
     this.followups = new FollowupWorker({
       store: this.store,
       now: () => this.now(),
@@ -487,7 +494,7 @@ export class BackendCore {
       accountWanted: (accountId) => this.followupsWanted(accountId),
       inFeed: (accountId) => this.gate.reads(accountId),
       allowed: async (settings) => aiFeaturesAvailable(settings) && (await aiAllowed(this.store)),
-      signature: async (accountId) => (await this.store.accounts.get(accountId))?.signature ?? "",
+      signature: () => this.signatures.texts(),
       templated: (accountId) => this.writing.learner.templatedIn(accountId),
       emit: (snapshot) => {
         this.server.emit("followups", snapshot, { origins: ["renderer", "dev"] });
@@ -603,6 +610,10 @@ export class BackendCore {
     this.forwards = new Forwarding({
       store: this.store,
       now: () => this.now(),
+      signature: async (accountId) => {
+        const account = await this.store.accounts.get(accountId);
+        return account ? this.signatures.textFor(account, "reply") : "";
+      },
       emit: (snapshot) => this.server.emit("forwards", snapshot),
       queued: ({ threadId, deltas }) => {
         this.categorizer.apply(deltas);
@@ -772,6 +783,8 @@ export class BackendCore {
     // plan 211: before any worker asks
     this.gate.set(await this.store.accounts.list());
     await this.categorizer.load();
+    // plan 351 §2.3: an old plain-text signature joins the list once (a few accounts; never a reason not to start)
+    await this.signatures.adoptLegacy(this.now()).catch((error: unknown) => this.log("warn", "Old signatures could not be moved", { error: String(error) }));
     const recovered = await this.store.ops.recover(this.now());
     if (recovered.requeued || recovered.unknown) {
       log.info("ops.recovered", { count: recovered.requeued + recovered.unknown });

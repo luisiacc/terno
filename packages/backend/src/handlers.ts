@@ -2,7 +2,7 @@ import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -22,6 +22,7 @@ import { StorageMaintenance } from "./storage";
 import { AGENT_ATTACHMENT, AgentFileCancelled, locateForAgent } from "./agent-attachments";
 import { FolderExports } from "./folder-export";
 import { deleteSnippet, listSnippets, saveSnippet } from "./snippets";
+import { fetchSignature } from "./signature-import";
 import { linksOf, resolveLink } from "./links";
 import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readSettings, SettingsError, updateSettings, setContactPhotos } from "./settings";
 import { NoContactsSource } from "./icons/contact-photos";
@@ -83,6 +84,8 @@ function toDraft(r: DraftRow): Draft {
     updatedAt: r.updated_at,
     // plan 210 (iteration 4): a forward's hand-off, as stored (only a forward keeps one)
     handoff: parseHandoff(r.handoff_json ?? null),
+    // plan 351: its own signature choice (null: its account's default)
+    signature: parseDraftSignature(r.signature_json ?? null),
   };
 }
 
@@ -542,6 +545,7 @@ export function createHandlers(b: Backend): Handlers {
         settings,
         owner,
         demo: b.demo,
+        signatures: ctx.origin === "mcp" ? undefined : await b.signatures.list(),
         demoCorpus: b.demo && ctx.origin !== "mcp" ? await store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null) : null,
         devAi: b.options.devAi && ctx.origin !== "mcp" ? { anthropic: Boolean(b.options.devAi.anthropic), openai: Boolean(b.options.devAi.openai), jev: Boolean(b.options.devAi.jev) } : null,
         plan: ctx.origin === "mcp" ? undefined : await planState(b),
@@ -1146,6 +1150,22 @@ export function createHandlers(b: Backend): Handlers {
 
     "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts), accounts),
 
+    "signatures.list": () => b.signatures.list(),
+    "signatures.save": ({ id, base, force, name, html, text }) => b.signatures.save({ id, base, force, name, html, text }, b.now()),
+    "signatures.delete": async ({ id }) => ({ cleared: await b.signatures.remove(id) }),
+    "signatures.putImage": ({ dataBase64 }) => b.signatures.putImage(dataBase64),
+    "signatures.image": async ({ hash }) => {
+      const img = await b.signatures.image(hash);
+      return img && { mime: img.mime, dataBase64: img.data };
+    },
+    "signatures.attach": ({ accountId, hash }) => b.signatures.attach(accountId, hash, b.now()),
+    "signatures.fetchFrom": async ({ accountId }) => {
+      const account = await store.accounts.get(accountId);
+      if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+      const signal = AbortSignal.timeout(100_000);
+      return b.runForAccount(accountId, (provider) => fetchSignature({ provider, email: account.email, transport: b.options.iconTransport ?? null, signal }));
+    },
+
     "snippets.list": () => listSnippets(store),
     "snippets.save": (p) => saveSnippet(store, p, b.now()),
     "snippets.delete": async ({ id }) => {
@@ -1265,6 +1285,12 @@ export function createHandlers(b: Backend): Handlers {
     },
 
     "compose.send": async (p, ctx) => {
+      // plan 351 (Codex critique 11): an agent's send gets the account's signature here, as the composer adds it at Send
+      if (ctx.origin === "mcp") {
+        const account = await store.accounts.get(p.accountId);
+        const sig = account ? await b.signatures.textFor(account, p.inReplyToMessageId !== undefined || p.forwardOfMessageId !== undefined ? "reply" : "new") : "";
+        p = { ...p, bodyText: [p.bodyText.replace(/\s+$/, ""), signatureBlock(sig)].filter(Boolean).join("\n\n") };
+      }
       const r = await b.queueComposeSend(p, { renderer: ctx.origin === "renderer" });
       // a scheduled draft sent now (another window's Send): its row went with it
       if (p.draftId !== undefined && b.scheduled.has(p.draftId)) b.scheduled.poke();
@@ -1368,7 +1394,8 @@ export function createHandlers(b: Backend): Handlers {
     "drafts.save": async (p, ctx) => {
       // a rich body only from the renderer (an agent's save is plain text, and rewrites the body)
       // (plan 210, iteration 4: a hand-off is set only by Hand to… in the app; an agent's save keeps what's stored)
-      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined }, b.now());
+      // (plan 351: and a signature is chosen only in the app's composer)
+      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined }, b.now());
       // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again
       if (saved && (b.scheduled.has(saved.id) || (p.id !== undefined && b.scheduled.has(p.id)))) {
         if (await store.scheduled.delete(saved.id)) b.server.emit("drafts", { reason: "scheduled" });
@@ -1645,6 +1672,8 @@ export function createHandlers(b: Backend): Handlers {
     "accounts.reconnect": async ({ id, password }) => (await b.accountViews([await reconnectAccount(b, id, password)]))[0]!,
 
     "accounts.update": async ({ id, ...patch }) => {
+      // plan 351: a default names a signature there is (one deleted meanwhile resolves to none anyway)
+      for (const sig of [patch.signatureNew, patch.signatureReply]) if (sig !== undefined && !(await b.signatures.exists(sig))) throw new RpcError("BAD_REQUEST", L("signatures.error.gone"));
       const before = patch.syncWindowDays !== undefined ? await store.accounts.get(id) : null;
       // plan 211: a switch turned off records when (the store keeps the first moment while it stays off)
       const account = await store.accounts.update(id, patch.ai === false || patch.feed === false ? { ...patch, offAt: b.now() } : patch);

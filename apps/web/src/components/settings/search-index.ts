@@ -96,7 +96,9 @@ export const SETTINGS_INDEX = [
   { id: "account.name", tab: "accounts", label: "account.name", hint: "account.name.hint", scope: "account" },
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },
-  { id: "account.signature", tab: "accounts", label: "account.signature", hint: "account.signature.hint", scope: "account" },
+  // plan 351: each account's default signatures (the signatures themselves are their own section)
+  { id: "account.signatureNew", tab: "accounts", label: "account.signatureNew", words: "settings.find.words.signatures", scope: "account" },
+  { id: "account.signatureReply", tab: "accounts", label: "account.signatureReply", words: "settings.find.words.signatures", scope: "account" },
   { id: "account.syncWindow", tab: "accounts", label: "account.syncWindow", words: "settings.find.words.syncWindow", scope: "account" },
   { id: "account.allInbox", tab: "accounts", label: "account.allInbox", hint: "account.allInbox.hint", words: "settings.find.words.allInbox", scope: "account", when: (ctx, a) => !!a && allInboxOffered(a, ctx.accounts) },
   { id: "account.separateTabs", tab: "accounts", label: "account.separateTabs", hint: "account.separateTabs.hint", words: "settings.find.words.separateTabs", scope: "account", when: (_c, a) => a?.kind === "gmail" },
@@ -166,6 +168,7 @@ export const SETTINGS_INDEX = [
   // Rules, Snippets
   { id: "filters.yours", tab: "filters", label: "filters.group.yours", hint: "filters.footer", words: "settings.find.words.filters" },
   { id: "snippets.list", tab: "snippets", label: "snippets.yours", words: "settings.find.words.snippets" },
+  { id: "signatures.list", tab: "signatures", label: "signatures.yours", hint: "signatures.import.hint", words: "settings.find.words.signatures" },
 
   // AI
   { id: "ai.devNote", tab: "ai", label: "settings.dev.aiNote", hint: "settings.dev.aiNote.hint", when: (c) => c.settings.ai.fromEnv === true },

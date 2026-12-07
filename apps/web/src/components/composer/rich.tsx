@@ -47,7 +47,7 @@ import { exposeForTests } from "~/lib/render-probe";
 import { openLink } from "../mail-body";
 import { togglePalette } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
-import { EMPTY_FORMAT, registerController, useController, useFormatBar, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
+import { EMPTY_FORMAT, focusSignature, registerController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
 import { addPlaceholders, dropPlaceholders, dropPos, inlineFile, placeImages, type ImageHooks } from "./images";
 import { attachFilesInTurn } from "~/lib/attachments";
 import { imageUrl, isInlineImage, newImageCid, seedImageUrl } from "~/lib/inline-images";
@@ -249,6 +249,8 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           openLink,
           images: imageHooks(draftKey),
           files: (files, coords) => { if (viewRef.current) void placeFiles(draftKey, viewRef.current, files, coords, canMutate); },
+          // plan 351: ↓ on the last line, into the signature
+          leave: (direction) => direction === "down" && focusSignature(draftKey),
         },
       });
       const view = editor.view;
@@ -1080,7 +1082,8 @@ const FOLD_ORDER = ["clear", "strike", "font", "quote", "indent", "size", "align
  * trailing groups fold into "More formatting".
  */
 export function FormatBar({ draftKey, className }: { draftKey: string; className?: string }) {
-  const c = useController(draftKey);
+  // plan 351: the signature's editor when it has the caret
+  const c = useFormatController(draftKey);
   const s = useFormatState(c);
   const ref = useRef<HTMLDivElement>(null);
   const widths = useRef<number[] | null>(null);

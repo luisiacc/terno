@@ -23,7 +23,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const stored = new Map<number, Partial<Account>>();
 const strip = ({ id: _id, ...rest }: Record<string, unknown>) => rest;
-const base = (id: number): Account => ({ id, kind: "imap", email: `a${id}@example.com`, displayName: `A${id}`, color: "brown", senderName: "", signature: "", syncWindowDays: null, syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null } });
+const base = (id: number): Account => ({ id, kind: "imap", email: `a${id}@example.com`, displayName: `A${id}`, color: "brown", senderName: "", signatureNew: null, signatureReply: null, syncWindowDays: null, syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null } });
 
 const { patchAccount, resetAccountEdits, withPendingEdits } = await import("./accounts");
 const { getApp, setApp } = await import("~/state/app");
@@ -116,17 +116,17 @@ describe("patchAccount", () => {
   });
 
   it("not optimistic: the account changes only once the backend has it, and a failure changes nothing (Codex code review round 2 #1)", async () => {
-    const done = patchAccount(1, { signature: "Hi" }, { optimistic: false });
-    expect(getApp().accounts[0]!.signature).toBe("");
+    const done = patchAccount(1, { senderName: "Hi" }, { optimistic: false });
+    expect(getApp().accounts[0]!.senderName).toBe("");
     // an event meanwhile doesn't show it either
-    expect(withPendingEdits([base(1)])[0]!.signature).toBe("");
+    expect(withPendingEdits([base(1)])[0]!.senderName).toBe("");
     calls[0]!.settle();
     await done;
-    expect(getApp().accounts[0]!.signature).toBe("Hi");
-    const failed = patchAccount(1, { signature: "Bye" }, { optimistic: false });
+    expect(getApp().accounts[0]!.senderName).toBe("Hi");
+    const failed = patchAccount(1, { senderName: "Bye" }, { optimistic: false });
     calls[1]!.settle(new Error("no"));
     await expect(failed).rejects.toThrow();
-    expect(getApp().accounts[0]!.signature).toBe("Hi");
+    expect(getApp().accounts[0]!.senderName).toBe("Hi");
   });
 
   it("an account event before a late answer keeps what it said about the rest (Codex code review round 3 #1)", async () => {

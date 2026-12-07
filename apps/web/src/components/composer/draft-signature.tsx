@@ -1,0 +1,172 @@
+import { signatureImageHash } from "@terno/core";
+import { t } from "@terno/i18n";
+import { parseHtml } from "@terno/richtext";
+import { Button } from "@terno/ui/components/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
+import { cn } from "@terno/ui/lib/utils";
+import { Signature as SignatureIcon } from "@terno/ui/icons";
+import { Selection } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
+import { useEffect, useRef } from "react";
+import { draftEditsHeld, editDraft, useDrafts, type LocalDraft } from "~/lib/drafts";
+import { openSettings } from "~/lib/settings-place";
+import { openSignatureEditor, newSignatureId, resolveSignature, signatureImageUrl, useSignatures, type ResolvedSignature } from "~/lib/signatures";
+import { useApp } from "~/state/app";
+import { controllerFor, registerSignatureFocus, setFormatTarget } from "./controller";
+import { serialize } from "./editor";
+import { RichField } from "./rich-field";
+
+/**
+ * Plan 351 §2.5: a draft's signature in its composer, as it will be sent,
+ * under the text and its files: its own small editor (the text stays the
+ * text: AI, snippets and checks never see it). The first change makes it
+ * this message's own copy; the Signature button picks another, or none.
+ */
+
+/** The draft's signature now (its choice, else its account's default), following Settings and its From. */
+export function useDraftSignature(d: Pick<LocalDraft, "signature" | "accountId" | "mode">): ResolvedSignature | null {
+  const accounts = useApp((s) => s.accounts);
+  const list = useSignatures((s) => s.list);
+  return resolveSignature(d, accounts, list);
+}
+
+const signatureKey = (draftKey: string) => `${draftKey}#signature`;
+
+/**
+ * What the editor starts from: it is made again when the signature comes from somewhere else (picked, the From,
+ * Settings, Use saved version), never when the user's own typing made it the draft's copy.
+ */
+function useEpoch(sig: ResolvedSignature | null): number {
+  const last = useRef<{ source: string; epoch: number } | null>(null);
+  const source = sig ? (sig.edited ? "edited" : `${sig.id}\u0000${sig.html}`) : "none";
+  if (!last.current) last.current = { source, epoch: 0 };
+  else if (last.current.source !== source) last.current = { source, epoch: source === "edited" ? last.current.epoch : last.current.epoch + 1 };
+  return last.current.epoch;
+}
+
+export function DraftSignature({ d, className }: { d: LocalDraft; className?: string }) {
+  const sig = useDraftSignature(d);
+  const epoch = useEpoch(sig);
+  if (!sig) return null;
+  return <SignatureField key={`${d.key}:${epoch}`} draftKey={d.key} sig={sig} className={className} />;
+}
+
+function SignatureField({ draftKey, sig, className }: { draftKey: string; sig: ResolvedSignature; className?: string }) {
+  const viewRef = useRef<EditorView | null>(null);
+  const editorKey = signatureKey(draftKey);
+  const canMutate = () => !draftEditsHeld() && useDrafts.getState().drafts[draftKey]?.sending !== true;
+
+  useEffect(() => registerSignatureFocus(draftKey, () => {
+    const view = viewRef.current;
+    if (!view) return;
+    // from the text's last line: the signature's first
+    view.dispatch(view.state.tr.setSelection(Selection.atStart(view.state.doc)));
+    view.focus();
+  }), [draftKey]);
+  // gone (none picked, the draft closed): the format bar acts on the text again
+  useEffect(() => () => setFormatTarget(draftKey, null), [draftKey]);
+
+  return (
+    <div className={className} data-testid="compose-signature">
+      <RichField
+        editorKey={editorKey}
+        doc={() => parseHtml(sig.html)}
+        onChange={() => {
+          const view = viewRef.current;
+          if (!view) return;
+          const { html, text } = serialize(view.state.doc);
+          // the first change makes it this message's own copy (Settings' edits no longer reach it)
+          editDraft(draftKey, { signature: { id: sig.id, html, text } });
+        }}
+        viewRef={viewRef}
+        label={t("compose.signature")}
+        placeholder={t("compose.signature")}
+        testId="compose-signature-body"
+        className="rt-body type-body outline-none"
+        editable={canMutate}
+        images={{
+          url: (cid) => {
+            const hash = signatureImageHash(cid);
+            return hash ? signatureImageUrl(hash) : null;
+          },
+          // a paste brings only this signature's own pictures (a draft's images are its text's)
+          known: (cid) => signatureImageHash(cid) !== null,
+        }}
+        leave={(direction) => {
+          if (direction !== "up") return false;
+          controllerFor(draftKey)?.focus("last");
+          return true;
+        }}
+        onFocus={() => setFormatTarget(draftKey, editorKey)}
+        onBlur={(e) => {
+          // into the format bar or one of its popovers: still this editor's
+          const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+          if (to?.closest("[data-testid=format-bar], [data-slot=popover-content], [data-testid=compose-link]")) return;
+          setFormatTarget(draftKey, null);
+        }}
+      />
+    </div>
+  );
+}
+
+/** The action row's Signature button: which one this message goes with, or none. */
+export function SignatureMenu({ d }: { d: LocalDraft }) {
+  const sig = useDraftSignature(d);
+  const list = useSignatures((s) => s.list) ?? [];
+  const label = t("compose.signature");
+  const value = sig?.id ?? "none";
+  const choose = (id: string) => editDraft(d.key, { signature: { id: id === "none" ? null : id } });
+  const saved = sig?.edited && sig.id !== null && list.some((s) => s.id === sig.id);
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={d.sending} data-testid="compose-signature-menu" className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]" />}
+            />
+          }
+        >
+          <SignatureIcon />
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
+        {list.length > 0 && (
+          <DropdownMenuRadioGroup value={value} onValueChange={(v) => choose(String(v))}>
+            {list.map((s) => (
+              <DropdownMenuRadioItem key={s.id} value={s.id} data-testid="compose-signature-option">
+                <span className={cn("truncate", !s.name && "text-muted-foreground")}>{s.name || t("signatures.untitled")}</span>
+              </DropdownMenuRadioItem>
+            ))}
+            <DropdownMenuRadioItem value="none" data-testid="compose-signature-none">
+              {t("compose.signature.none")}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        )}
+        {list.length > 0 && <DropdownMenuSeparator />}
+        {saved && (
+          <DropdownMenuItem onClick={() => choose(sig.id!)} data-testid="compose-signature-saved">
+            {t("compose.signature.saved")}
+          </DropdownMenuItem>
+        )}
+        {list.length > 0 ? (
+          <DropdownMenuItem onClick={() => openSettings("signatures")} data-testid="compose-signature-edit">
+            {t("compose.signature.editAll")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            onClick={() => {
+              openSignatureEditor(newSignatureId(), true);
+              openSettings("signatures");
+            }}
+            data-testid="compose-signature-create"
+          >
+            {t("compose.signature.create")}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

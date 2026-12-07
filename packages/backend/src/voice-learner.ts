@@ -128,6 +128,8 @@ export interface VoiceLearnerHost {
   /** to the one connection that asked */
   studyProgress(clientId: string, progress: AiStudyProgress): void;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+  /** plan 351: every signature of the user's, taken off their sent mail before it is read */
+  signatures(): Promise<readonly string[]>;
   sliceMs?: number;
 }
 
@@ -159,8 +161,8 @@ async function sha256(text: string): Promise<string> {
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const contextOf = (account: Account, names: ReadonlyMap<string, string>): CorpusContext => ({
-  signature: account.signature,
+const contextOf = (account: Account, names: ReadonlyMap<string, string>, signatures: readonly string[]): CorpusContext => ({
+  signature: signatures,
   selfNames: [account.senderName, account.displayName, account.senderName.split(/\s+/)[0] ?? ""].filter(Boolean),
   namesOf: (address) => {
     const name = names.get(address);
@@ -510,6 +512,7 @@ export class VoiceLearner {
     const counter = new TrailerCounter();
     const finder = new TemplateFinder();
     const toOf = new Map(headers.map((h) => [h.id, h.to]));
+    const signatures = await this.host.signatures();
     for (const h of headers) for (const [address, name] of Object.entries(h.names)) names.set(address, name);
     for (let i = 0; i < headers.length; i += BODY_PAGE) {
       if (!live()) return null;
@@ -517,7 +520,7 @@ export class VoiceLearner {
       const texts = await this.host.store.writing.corpus.texts(headers.slice(i, i + BODY_PAGE).map((h) => h.id));
       await this.clock.tick();
       for (const t of texts) {
-        const base = writtenText(t.text, { signature: account.signature }).slice(0, WRITTEN_CHARS);
+        const base = writtenText(t.text, { signature: signatures }).slice(0, WRITTEN_CHARS);
         bases.set(t.id, base);
         finder.add(t.id, toOf.get(t.id) ?? [], base);
         await this.clock.tick();
@@ -539,7 +542,7 @@ export class VoiceLearner {
       await this.clock.tick();
     }
     const trailers = counter.trailers();
-    const context = contextOf(account, names);
+    const context = contextOf(account, names, signatures);
     const out: CountedMail[] = [];
     for (const h of headers) {
       const base = bases.get(h.id);

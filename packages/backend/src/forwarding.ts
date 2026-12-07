@@ -60,6 +60,8 @@ export interface ForwardingHost {
   agentsMaySend(): Promise<boolean>;
   /** the UI language ("system", or a locale id) */
   language(): Promise<string>;
+  /** plan 351: the text of the signature this account's forwards get ("" for none) */
+  signature(accountId: number): Promise<string>;
   yieldTurn(): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
 }
@@ -273,7 +275,6 @@ export class Forwarding {
     const store = this.host.store;
     if (!message) return store.forwards.fail(row.id, "forward.reason.gone", this.host.now());
     const files = filesOf(message);
-    const account = await store.accounts.get(row.accountId);
     const wording = await this.wording();
     const quote = forwardQuote({ from: message.from, to: message.to, subject: message.subject, date: message.date, text: message.bodyText ?? message.snippet }, wording);
     const base: Omit<SendCommand, "to" | "forward" | "attachments" | "now"> = {
@@ -281,7 +282,7 @@ export class Forwarding {
       cc: [],
       bcc: [],
       subject: forwardSubject(message.subject, wording),
-      bodyText: forwardBody(quote, account?.signature ?? ""),
+      bodyText: forwardBody(quote, await this.host.signature(row.accountId)),
       recordReply: false,
     };
     for (const [chunk, to] of forwardChunks(row.to).entries()) {

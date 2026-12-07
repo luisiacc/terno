@@ -34,6 +34,8 @@ const TAB = "";
 export interface ParseOptions {
   /** Terno's own HTML: its colors, fonts, sizes, alignment and indents are read */
   own: boolean;
+  /** plan 351: foreign HTML whose pictures were made ours (`cid:`) before: those stay */
+  pictures?: boolean;
 }
 
 /** An inert document for markup we don't trust: nothing in it loads or runs. */
@@ -59,7 +61,7 @@ function unwrap(el: Element): void {
 }
 
 /** The cleaning pass, in place. */
-export function cleanDom(body: HTMLElement, { own }: ParseOptions): void {
+export function cleanDom(body: HTMLElement, { own, pictures = false }: ParseOptions): void {
   const doc = body.ownerDocument;
   // comments (Word's conditional ones included) and processing instructions
   const walker = doc.createTreeWalker(body, 128 /* SHOW_COMMENT */);
@@ -71,7 +73,7 @@ export function cleanDom(body: HTMLElement, { own }: ParseOptions): void {
     if (!el.isConnected) continue;
     const name = el.localName.toLowerCase();
     // plan 76: Terno's own image (one of the draft's inline parts, by cid) stays; any other image goes
-    const ownImage = own && name === "img" && imageCid(el.getAttribute("src") ?? "") !== null;
+    const ownImage = (own || pictures) && name === "img" && imageCid(el.getAttribute("src") ?? "") !== null;
     if (DROP.has(name) && !ownImage) {
       el.remove();
       continue;
@@ -191,6 +193,29 @@ const parser = PMDOMParser.fromSchema(schema);
 export function parseHtml(html: string, impl?: DOMImplementation): PMNode {
   const doc = inert(html, impl);
   cleanDom(doc.body, { own: true });
+  const parsed = parser.parse(doc.body);
+  return parsed.copy(restoreText(parsed.content));
+}
+
+/**
+ * Plan 351: a signature brought in from a provider (foreign HTML, read with a paste's rules) as a document. Each
+ * picture whose URL `pictures` maps to a content id (fetched and kept) becomes ours; any other picture goes.
+ */
+export function parseImportedHtml(html: string, pictures: ReadonlyMap<string, string>, impl?: DOMImplementation): PMNode {
+  const doc = inert(html, impl);
+  for (const img of Array.from(doc.body.querySelectorAll("img"))) {
+    const cid = pictures.get(img.getAttribute("src") ?? "");
+    if (!cid) {
+      img.remove();
+      continue;
+    }
+    // the width it was shown at in the provider's signature (its height follows)
+    const width = Math.round(Number(img.getAttribute("width")) || parseFloat(img.style.width) || 0);
+    for (const attr of Array.from(img.attributes)) if (attr.name !== "alt") img.removeAttribute(attr.name);
+    img.setAttribute("src", `cid:${cid}`);
+    if (width > 0) img.setAttribute("width", String(width));
+  }
+  cleanDom(doc.body, { own: false, pictures: true });
   const parsed = parser.parse(doc.body);
   return parsed.copy(restoreText(parsed.content));
 }

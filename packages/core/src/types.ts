@@ -42,8 +42,10 @@ export interface Account {
   color: CategoryColor;
   /** the name on mail sent from it (From:) */
   senderName: string;
-  /** added below what is written when sending from it ("-- \n" + signature); empty: none */
-  signature: string;
+  /** plan 351: the signature new messages from it get (an id in the signatures list); null: none */
+  signatureNew: string | null;
+  /** plan 351: the one its replies and forwards get; null: none */
+  signatureReply: string | null;
   /** days of mail its first sync downloads; null: the general setting */
   syncWindowDays: number | null;
   /** plan 101: older mail is downloading back to this (ms); null: nothing pending */
@@ -66,7 +68,11 @@ export interface AccountPatch {
   displayName?: string;
   color?: CategoryColor;
   senderName?: string;
-  signature?: string;
+  /** plan 351: null: none */
+  signatureNew?: string | null;
+  signatureReply?: string | null;
+  /** plan 351: backend only (never in the RPC schema): the old plain-text signature, now a signature of the list, goes */
+  dropLegacySignature?: true;
   syncWindowDays?: number | null;
   separateTabs?: boolean;
   /** plan 142: absent: on */
@@ -95,7 +101,11 @@ export interface BackfillRequest {
 /** The account preferences kept in its provider config, beside what the provider stores there. */
 export interface AccountPrefs {
   senderName?: string;
+  /** before plan 351: the one plain-text signature; read once at start into the signatures list, then dropped */
   signature?: string;
+  /** plan 351: absent: none */
+  signatureNew?: string;
+  signatureReply?: string;
   syncWindowDays?: number | null;
   /** plan 86: absent: on */
   separateTabs?: boolean;
@@ -117,12 +127,12 @@ export interface AccountPrefs {
 
 /** Whether a patch changes anything kept in the provider config (the stores' one test, so a new preference can't miss one). */
 export function patchesAccountPrefs(patch: AccountPatch): boolean {
-  return patch.senderName !== undefined || patch.signature !== undefined || patch.syncWindowDays !== undefined || patch.separateTabs !== undefined || patch.followups !== undefined || patch.ai !== undefined || patch.feed !== undefined || patch.unified !== undefined || patch.backfill !== undefined;
+  return patch.senderName !== undefined || patch.signatureNew !== undefined || patch.signatureReply !== undefined || patch.dropLegacySignature !== undefined || patch.syncWindowDays !== undefined || patch.separateTabs !== undefined || patch.followups !== undefined || patch.ai !== undefined || patch.feed !== undefined || patch.unified !== undefined || patch.backfill !== undefined;
 }
 
 /** An account's preferences as the renderer sees them, from its stored config. */
-export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "senderName" | "signature" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
-  return { senderName: config.senderName || displayName, signature: config.signature ?? "", syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
+export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
+  return { senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
 }
 
 /** Plan 238: the account's mail is in the all-accounts Inbox and its unread count (unless the user took it out). */
@@ -135,7 +145,13 @@ export const allInboxOffered = (account: { unified?: boolean }, accounts: number
 export function withAccountPrefs<T extends AccountPrefs>(config: T, patch: AccountPatch): T {
   const next = { ...config };
   if (patch.senderName !== undefined) next.senderName = patch.senderName;
-  if (patch.signature !== undefined) next.signature = patch.signature;
+  for (const key of ["signatureNew", "signatureReply"] as const) {
+    const v = patch[key];
+    if (v === undefined) continue;
+    if (v === null) delete next[key];
+    else next[key] = v;
+  }
+  if (patch.dropLegacySignature) delete next.signature;
   if (patch.syncWindowDays !== undefined) {
     if (patch.syncWindowDays === null) delete next.syncWindowDays;
     else next.syncWindowDays = patch.syncWindowDays;

@@ -18,6 +18,8 @@ import { MyAccountTab } from "./settings/my-account-tab";
 import { AgentsTab } from "./settings/agents-tab";
 import { FiltersTab } from "./settings/filters-tab";
 import { SnippetsTab } from "./settings/snippets-tab";
+import { SignaturesTab } from "./settings/signatures-tab";
+import { useSignatureEditor } from "~/lib/signatures";
 import { closeSnippetEditor, setDeletedSnippet, useSnippetEditor } from "~/lib/snippet-editor-state";
 import { trackSettingsPane, type PaneState } from "~/lib/settings-place";
 import { GeneralTab } from "./settings/general-tab";
@@ -135,6 +137,8 @@ export function SettingsDialog() {
   const signIns = useApp((s) => s.accounts.filter(needsSignIn).length);
   const stylePage = useAiDraftUi((s) => s.stylePage) && tab === "ai";
   const snippetPage = useSnippetEditor((s) => s.editing !== null) && tab === "snippets";
+  // plan 351: a signature's editor is a page of its own, as a snippet's
+  const signaturePage = useSignatureEditor((s) => s.editing !== null) && tab === "signatures";
 
   // back to Drafting, focus on the button that opened Writing style (pass 3), as the palette's pages go back
   const backFromStyle = () => {
@@ -225,7 +229,7 @@ export function SettingsDialog() {
             back={stylePage ? { label: t("aiDraft.style.back"), onClick: backFromStyle, testId: "writing-style-back" } : undefined}
             open={open && !fatalModal}
             tab={tab}
-            page={stylePage || snippetPage}
+            page={stylePage || snippetPage || signaturePage}
           >
             {/* a section that fails to render stays a section: the sheet and the other tabs keep working */}
             <PaneBoundary area="settings" resetKey={tab} title={t("settings.sectionError")}>
@@ -271,6 +275,10 @@ export function SettingsDialog() {
 
               <TabsContent value="snippets">
                 <SnippetsTab />
+              </TabsContent>
+
+              <TabsContent value="signatures">
+                <SignaturesTab />
               </TabsContent>
 
               <TabsContent value="ai">

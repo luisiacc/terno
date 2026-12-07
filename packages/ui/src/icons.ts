@@ -114,6 +114,7 @@ export { Send } from "./iconset/generated/Send";
 export { Settings2 } from "./iconset/generated/Settings2";
 export { ShieldCheck } from "./iconset/generated/ShieldCheck";
 export { Shrink } from "./iconset/generated/Shrink";
+export { Signature } from "./iconset/generated/Signature";
 export { SlidersHorizontal } from "./iconset/generated/SlidersHorizontal";
 export { Smile } from "./iconset/generated/Smile";
 export { Sparkles } from "./iconset/generated/Sparkles";

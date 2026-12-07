@@ -217,7 +217,8 @@ describe("ai.compose: the refinement snapshot", () => {
     await again({ to: [{ name: "Ana", email: "ana@acme.test" }] });
     await t.client.call("writing.prefs.set", { global: { instructions: "New rule" } });
     await again({ to: [{ name: "Ana", email: "ana@acme.test" }] });
-    await t.backend.store.accounts.update(t.account.id, { signature: "New signature" } as never);
+    // plan 351: a new default signature is a new prompt
+    await t.client.call("signatures.save", { id: "g_newsig001", base: null, name: "New", html: "<div>New signature</div>", text: "New signature" });
     await again({ to: [{ name: "Ana", email: "ana@acme.test" }] });
     // same recipients, same settings, one new message in the thread
     const before = t.count();

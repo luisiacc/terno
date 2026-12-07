@@ -70,17 +70,17 @@ it("draft discard RPC requires the acknowledged generation for fresh targets, wh
 });
 
 describe("accounts.update", () => {
-  it("renames, recolors and sets the sender name, signature and sync window; announces it; null goes back to the general window", async () => {
+  it("renames, recolors and sets the sender name and sync window; announces it; null goes back to the general window", async () => {
     const { client, windows } = setup();
     const a = await client.call("accounts.addImap", imap("luis@fastmail.com"));
     // its first sync settles before (it changes the sync state)
     await until(() => windows.length === 1);
     await new Promise((r) => setTimeout(r, 20));
-    expect(a).toMatchObject({ displayName: "Luis Cordero", senderName: "Luis Cordero", signature: "", syncWindowDays: null });
+    expect(a).toMatchObject({ displayName: "Luis Cordero", senderName: "Luis Cordero", signatureNew: null, signatureReply: null, syncWindowDays: null });
     const events: unknown[] = [];
     client.on("accounts", (list) => events.push(list));
-    const edited = await client.call("accounts.update", { id: a.id, displayName: "Personal", color: "rose", senderName: "Luis C.", signature: "--\nLuis", syncWindowDays: 30 });
-    expect(edited).toMatchObject({ displayName: "Personal", color: "rose", senderName: "Luis C.", signature: "--\nLuis", syncWindowDays: 30 });
+    const edited = await client.call("accounts.update", { id: a.id, displayName: "Personal", color: "rose", senderName: "Luis C.", syncWindowDays: 30 });
+    expect(edited).toMatchObject({ displayName: "Personal", color: "rose", senderName: "Luis C.", syncWindowDays: 30 });
     expect((await client.call("app.bootstrap", {})).accounts[0]).toMatchObject(edited);
     await until(() => events.length > 0);
     expect(events.at(-1)).toEqual([edited]);
@@ -153,7 +153,7 @@ describe("accounts.reconnect", () => {
     const { client, mcp } = setup();
     const a = await client.call("accounts.addImap", imap("luis@fastmail.com"));
     expect(await errorOf(mcp.call("accounts.reconnect", { id: a.id, password: "pw-luis@fastmail.com" }))).toMatchObject({ code: "FORBIDDEN" });
-    expect(await errorOf(mcp.call("accounts.update", { id: a.id, signature: "x" }))).toMatchObject({ code: "FORBIDDEN" });
+    expect(await errorOf(mcp.call("accounts.update", { id: a.id, senderName: "x" }))).toMatchObject({ code: "FORBIDDEN" });
   });
 });
 
@@ -243,7 +243,7 @@ describe("app.import", () => {
     await to.client.call("categories.create", { name: "facturas", color: "rose" });
     const result = await to.client.call("app.import", { data: dump });
     // the filter on a mailbox that isn't connected here waits for it
-    expect(result).toEqual({ categories: { added: 1, merged: 1 }, filters: { added: 2, existing: 0, skipped: [] }, drafts: 1, pending: { drafts: 0, filters: 1 }, settings: true, snippets: 0 });
+    expect(result).toEqual({ categories: { added: 1, merged: 1 }, filters: { added: 2, existing: 0, skipped: [] }, drafts: 1, pending: { drafts: 0, filters: 1 }, settings: true, snippets: 0, signatures: 0 });
 
     const boot = await to.client.call("app.bootstrap", {});
     expect(boot.categories.map((c) => [c.name, c.color, c.autoApply])).toEqual([["facturas", "rose", true], ["Viajes", "cyan", false]]);
@@ -425,7 +425,7 @@ describe("AI keys are bound to the endpoint they were saved for", () => {
 });
 
 describe("an account's preferences and its sync cursor", () => {
-  it("a cursor saved while the user edits the signature never undoes the edit", async () => {
+  it("a cursor saved while the user edits the sender name never undoes the edit", async () => {
     let ctx: Parameters<ProviderRegistry["create"]>[0] | null = null;
     const registry: ProviderRegistry = {
       create: (c): MailProvider => ((ctx = c), { async verify() {}, async sync() {}, async execute() {}, async close() {} }),
@@ -455,11 +455,11 @@ describe("an account's preferences and its sync cursor", () => {
     };
     const saving = ctx!.saveCursor({ uidNext: 42 });
     await new Promise((r) => setTimeout(r, 5));
-    await client.call("accounts.update", { id: a.id, signature: "Luis", syncWindowDays: 30 });
+    await client.call("accounts.update", { id: a.id, senderName: "Luis", syncWindowDays: 30 });
     release();
     await saving;
     store.config = config;
-    expect(await store.get(a.id)).toMatchObject({ signature: "Luis", syncWindowDays: 30 });
+    expect(await store.get(a.id)).toMatchObject({ senderName: "Luis", syncWindowDays: 30 });
     expect((await store.config<{ cursor: unknown }>(a.id))!.config.cursor).toEqual({ uidNext: 42 });
   });
 });

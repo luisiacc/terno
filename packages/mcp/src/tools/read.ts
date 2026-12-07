@@ -31,7 +31,7 @@ export function registerReadTools(server: McpServer, session: Session): void {
 
   server.registerTool(
     "list_accounts",
-    { title: "List accounts", description: "Lists connected email accounts (id, address, name, unread in the inbox, whether Terno adds a signature when sending, sync state), the categories, and the user's current time and zone.", annotations: { readOnlyHint: true } },
+    { title: "List accounts", description: "Lists connected email accounts (id, address, name, unread in the inbox, whether Terno adds a signature to new messages and to replies when sending, sync state), the categories, and the user's current time and zone.", annotations: { readOnlyHint: true } },
     async () => {
       try {
         const b = await session.bootstrap(true);
@@ -39,7 +39,7 @@ export function registerReadTools(server: McpServer, session: Session): void {
         return answer({
           now: localTime(now),
           timeZone: timeZone(),
-          accounts: b.accounts.map((a) => ({ id: a.id, email: a.email, name: a.displayName, kind: a.kind, unreadInbox: b.counts.inboxUnreadByAccount[a.id] ?? 0, signature: Boolean(a.signature.trim()), sync: syncWords(a.syncState, now) })),
+          accounts: b.accounts.map((a) => ({ id: a.id, email: a.email, name: a.displayName, kind: a.kind, unreadInbox: b.counts.inboxUnreadByAccount[a.id] ?? 0, signatureNew: Boolean(a.signatureNew), signatureReply: Boolean(a.signatureReply), sync: syncWords(a.syncState, now) })),
           categories: b.categories.map((c) => ({ id: c.id, name: c.name, threads: b.counts.categoryTotal[c.id] ?? 0 })),
           unreadInbox: b.counts.inboxUnread,
         });

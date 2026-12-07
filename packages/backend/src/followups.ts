@@ -43,7 +43,8 @@ export interface FollowupHost {
   accountWanted(accountId: number): Promise<boolean>;
   /** the gate (plans 147, 150): AI can run at all */
   allowed(settings: AppSettings): Promise<boolean>;
-  signature(accountId: number): Promise<string>;
+  /** plan 351: every signature of the user's, to take off their sent mail */
+  signature(accountId: number): Promise<readonly string[]>;
   templated(accountId: number): Promise<ReadonlySet<number>>;
   emit(snapshot: FollowupsSnapshot): void;
   /** why it stopped reading, or that it's going again: to Settings, while it's open */

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { toEmailHtml } from "./html";
 import { isSafeHref, normalizeHref, urlIn } from "./links";
 import { contrast, HIGHLIGHT_HEX, HIGHLIGHT_INK, HIGHLIGHTS, inverted, TEXT_COLORS, TEXT_HEX, toHex } from "./palette";
-import { cleanPastedHtml, parseHtml } from "./parse";
-import { emailDocument, signatureHtml, textToHtml, textToHtmlChunks } from "./quote";
+import { cleanPastedHtml, parseHtml, parseImportedHtml } from "./parse";
+import { emailDocument, textToHtml, textToHtmlChunks } from "./quote";
 import { schema } from "./schema";
 import { fromPlainText, toPlainText } from "./text";
 
@@ -320,9 +320,18 @@ describe("quote, signature and the document around them", () => {
     expect(textToHtml("a <b>\n\nhttps://e.com/x.")).toBe('<div>a &lt;b&gt;</div><div><br></div><div><a href="https://e.com/x">https://e.com/x</a>.</div>');
   });
 
-  it("the signature keeps the -- separator and its lines", () => {
-    expect(signatureHtml("Luis\nAcme <Studio>\n\n")).toBe("<div>-- <br>Luis<br>Acme &lt;Studio&gt;</div>");
-    expect(signatureHtml("  \n")).toBe("");
+  it("plan 351: an imported signature keeps its formatting and links by a paste's rules, the pictures fetched as ours (their width), no other", () => {
+    const html = '<div dir="ltr"><b>Luis</b> · <a href="https://acme.test">Acme</a><div style="color:#888;font-family:Comic Sans">CEO</div><img src="https://x.test/logo.png?a=1&amp;b=2" width="96" height="40" style="border:0"><img src="https://tracker.test/p.gif"><img src="data:image/png;base64,AAAA"></div>';
+    const doc = parseImportedHtml(html, new Map([["https://x.test/logo.png?a=1&b=2", "terno-sig-0123456789abcdef0123456789abcdef@terno"]]), impl);
+    const out = toEmailHtml(doc);
+    expect(out).toContain("<b>Luis</b>");
+    expect(out).toContain('<a href="https://acme.test">Acme</a>');
+    // a paste's rules: no foreign colors or fonts
+    expect(out).not.toMatch(/color|Comic/);
+    expect(out.match(/<img /g)).toHaveLength(1);
+    expect(out).toContain('src="cid:terno-sig-0123456789abcdef0123456789abcdef@terno"');
+    expect(out).toContain('width="96"');
+    expect(out).not.toMatch(/tracker|data:|https:\/\/x\.test/);
   });
 
   it("the document has no <style> and says its charset", () => {

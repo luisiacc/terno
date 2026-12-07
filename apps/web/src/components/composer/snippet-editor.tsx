@@ -1,5 +1,4 @@
 import { SNIPPET_HTML_MAX, SNIPPET_TEXT_MAX, SNIPPET_VARIABLES, type Snippet, type SnippetFields } from "@terno/core";
-import { schema } from "@terno/richtext";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
@@ -7,17 +6,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@terno/ui/components/input";
 import { cn } from "@terno/ui/lib/utils";
 import { Braces, ChevronDown, ChevronLeft, Trash2 } from "@terno/ui/icons";
-import { TextSelection, type EditorState } from "prosemirror-state";
+import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { openLink } from "../mail-body";
+import { useEffect, useId, useRef, useState } from "react";
 import { beginEdit, flushSave, keepMine, loadTheirs, queueSave, retrySave, unsavedContent, useSaveStatus, useSnippets } from "~/lib/snippets";
 import { closeSnippetEditor } from "~/lib/snippet-editor-state";
 import { removeSnippet } from "../settings/snippets-tab";
-import { EMPTY_FORMAT, registerController, type ComposerController, type FormatState } from "./controller";
-import { COMMANDS, createEditor, formatState, isEmpty, linkAt, newState, sameFormat, serialize, setAlign, setMark } from "./editor";
-import { FormatBar, LinkPopover, type LinkDraft } from "./rich";
+import { serialize } from "./editor";
+import { FormatBar } from "./rich";
+import { RichField } from "./rich-field";
 import { snippetDoc, withoutImages } from "./snippets";
 
 /**
@@ -28,119 +25,6 @@ import { snippetDoc, withoutImages } from "./snippets";
  */
 
 const field = "h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent";
-
-function Body({ editorKey, initial, onChange, viewRef }: { editorKey: string; initial: Pick<Snippet, "bodyHtml" | "bodyText">; onChange: () => void; viewRef: React.RefObject<EditorView | null> }) {
-  const mountRef = useRef<HTMLDivElement>(null);
-  const [link, setLink] = useState<LinkDraft | null>(null);
-  const changed = useRef(onChange);
-  changed.current = onChange;
-  const openLinkRef = useRef<() => void>(() => {});
-
-  useLayoutEffect(() => {
-    let format: FormatState = EMPTY_FORMAT;
-    const listeners = new Set<() => void>();
-    let frame = 0;
-    const publish = () => {
-      frame = 0;
-      const next = formatState(view.state, true);
-      if (sameFormat(next, format)) return;
-      format = next;
-      for (const l of listeners) l();
-    };
-    const placeholder = t("snippets.bodyPlaceholder");
-    const editor = createEditor(mountRef.current!, {
-      state: newState(snippetDoc(initial.bodyHtml, initial.bodyText)),
-      editable: () => true,
-      attributes: { role: "textbox", tabindex: "0", "aria-multiline": "true", "aria-label": t("snippets.body"), "aria-placeholder": placeholder, "data-placeholder": placeholder, "data-testid": "snippet-body", spellcheck: "true", class: "rt-body type-body min-h-40 px-3 py-2.5 outline-none" },
-      hooks: {
-        onChange: () => {
-          view.dom.classList.toggle("is-empty", isEmpty(view.state.doc));
-          changed.current();
-        },
-        onUpdate: () => {
-          if (!frame) frame = requestAnimationFrame(publish);
-        },
-        onLink: () => openLinkRef.current(),
-        openLink,
-      },
-    });
-    const view = editor.view;
-    viewRef.current = view;
-    view.dom.classList.toggle("is-empty", isEmpty(view.state.doc));
-    format = formatState(view.state, true);
-    const run = (cmd: (s: EditorState, d?: EditorView["dispatch"]) => boolean, focus = true) => {
-      cmd(view.state, view.dispatch);
-      if (focus) view.focus();
-    };
-    const controller: ComposerController = {
-      run: (command) => run(COMMANDS[command]),
-      setFont: (v) => run(setMark(schema.marks.font, v)),
-      setSize: (v) => run(setMark(schema.marks.size, v)),
-      setColor: (v, f) => run(setMark(schema.marks.color, v), f),
-      setHighlight: (v, f) => run(setMark(schema.marks.highlight, v), f),
-      setAlign: (v) => run(setAlign(v)),
-      openLink: () => openLinkRef.current(),
-      dropFiles: () => {},
-      dropCaret: () => {},
-      insertSnippet: () => null,
-      snapshot: () => serialize(withoutImages(view.state.doc)),
-      // no AI in a snippet's editor
-      insertGenerated: () => null,
-      undoGenerated: () => null,
-      restoreGenerated: () => null,
-      selectText: () => false,
-      sameDoc: () => false,
-      // plan 163: a snippet isn't drafted or filled with AI
-      bodyText: () => ({ text: "", images: false, truncated: false, runs: [], quoted: [] }),
-      startFill: () => false,
-      streamFill: () => {},
-      commitFill: () => null,
-      refill: () => null,
-      endFill: () => {},
-      fillRun: () => null,
-      fillsSoFar: () => [],
-      clearFilled: () => {},
-      docToken: () => view.state.doc,
-      subscribeDoc: () => () => {},
-      empty: () => false,
-      focus: () => view.focus(),
-      dom: view.dom as HTMLElement,
-      getState: () => format,
-      subscribe: (l) => {
-        listeners.add(l);
-        return () => listeners.delete(l);
-      },
-    };
-    const unregister = registerController(editorKey, controller);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      unregister();
-      viewRef.current = null;
-      editor.destroy();
-    };
-    // the editor is made once per snippet (and key): its later content is its own
-  }, [editorKey]);
-
-  openLinkRef.current = () => {
-    const view = viewRef.current;
-    if (!view) return;
-    const existing = linkAt(view.state);
-    const { from, to, $from, $to } = view.state.selection;
-    const range = existing ?? { from, to };
-    setLink({ ...range, text: view.state.doc.textBetween(range.from, range.to), href: existing?.href ?? "", textEditable: existing !== null || $from.parent === $to.parent, editing: existing !== null });
-  };
-  const closeLink = () => {
-    flushSync(() => setLink(null));
-    viewRef.current?.focus();
-  };
-
-  return (
-    <div className="relative">
-      <div ref={mountRef} className="relative" />
-      {link && viewRef.current && <LinkPopover view={viewRef.current} draft={link} onClose={closeLink} canEdit={() => true} palette={false} />}
-    </div>
-  );
-}
 
 function Status({ id, tooLong, onTheirs }: { id: string; tooLong: boolean; onTheirs: () => void }) {
   const status = useSaveStatus((s) => s[id] ?? "idle");
@@ -302,7 +186,18 @@ export default function SnippetEditor({ id, fresh, selectName }: { id: string; f
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <Body key={editorKey} editorKey={editorKey} initial={initial ?? { bodyHtml: "", bodyText: "" }} onChange={save} viewRef={viewRef} />
+        <RichField
+          key={editorKey}
+          editorKey={editorKey}
+          doc={() => snippetDoc(initial?.bodyHtml ?? "", initial?.bodyText ?? "")}
+          onChange={save}
+          viewRef={viewRef}
+          label={t("snippets.body")}
+          placeholder={t("snippets.bodyPlaceholder")}
+          testId="snippet-body"
+          className="rt-body type-body min-h-40 px-3 py-2.5 outline-none"
+          snapshot={() => serialize(withoutImages(viewRef.current!.state.doc))}
+        />
       </div>
       <p className="mt-1.5 px-1 text-xs text-muted-foreground">{t("snippets.variables.help")}</p>
 

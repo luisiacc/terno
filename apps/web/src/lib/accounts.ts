@@ -8,7 +8,7 @@ import { getApp, setAccounts } from "~/state/app";
  * all-accounts Inbox (plan 238, through `setInAllInbox`). Gmail tabs regroup lists and go through `setSeparateTabs`;
  * a backfill is a request, not a field shown.
  */
-export type AccountEdit = Pick<AccountPatch, "displayName" | "color" | "senderName" | "signature" | "syncWindowDays" | "unified">;
+export type AccountEdit = Pick<AccountPatch, "displayName" | "color" | "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "unified">;
 type Field = keyof AccountEdit;
 
 /**

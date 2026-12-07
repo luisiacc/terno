@@ -2,6 +2,7 @@ import type { AttachmentRef, ThreadDetail } from "@terno/core";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { getApp } from "~/state/app";
+import { signatureStamp } from "./signatures";
 import { loadThread, useThreads } from "~/state/threads";
 import { draftAttachmentBudget } from "./attachments";
 import { mergeAttachmentRefs } from "./compose-fields";
@@ -300,10 +301,10 @@ async function adopt(s: Session, refs: readonly AttachmentRef[]): Promise<"adopt
     const attachments = mergeAttachmentRefs(snapshot.attachments ?? [], refs);
     const seen = offered.get(offeredKey(s.key, s.messageId))!;
     if (attachments.length === (snapshot.attachments?.length ?? 0)) { for (const ref of refs) seen.add(ref.assetId); return "adopted"; }
-    const signature = getApp().accounts.find((a) => a.id === snapshot.accountId)?.signature;
-    const fits = await draftAttachmentBudget({ ...fieldsOf(snapshot), attachments }, signature);
+    const signature = signatureStamp(snapshot);
+    const fits = await draftAttachmentBudget({ ...fieldsOf(snapshot), attachments });
     const live = materialize(s.key);
-    if (!alive(s) || opening() || !takes(live) || !unchanged(snapshot, live) || getApp().accounts.find((a) => a.id === live.accountId)?.signature !== signature) return "wait";
+    if (!alive(s) || opening() || !takes(live) || !unchanged(snapshot, live) || signatureStamp(live) !== signature) return "wait";
     if (!fits) return "tooLarge";
     if (!editDraft(s.key, { attachments })) return "wait";
     for (const ref of refs) seen.add(ref.assetId);

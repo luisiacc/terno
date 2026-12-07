@@ -8,6 +8,9 @@ const { openCompose: compose, supersedeCompose } = await import("./compose");
 const { convertFields, newFields, replyFields } = await import("./compose-fields");
 const { acquireDraftHold, attachBody, createDraft, draftWorkPending, editDraft, fieldsOf, flushDraft, forgetDraft, markDraftMissing, recipients, setDraftTransport: applyDraftTransport, useDrafts } = await import("./drafts");
 const { getApp, setApp, useApp } = await import("~/state/app");
+const { useSignatures } = await import("./signatures");
+/** plan 351: the account's signature, as one of the list it names */
+const signatureOf = (text: string) => ({ id: "g_budget0001", name: "Budget", html: `<div>${text}</div>`, text, createdAt: 0, updatedAt: 0 });
 const { invalidateThreads, useThreads } = await import("~/state/threads");
 const { resetSnacks, useSnack } = await import("./snack");
 const { useForwardFiles } = await import("./forward-files");
@@ -124,7 +127,7 @@ function saveParams(key: string, patch: Partial<DraftInput> = {}): DraftInput {
   return structuredClone({ id: d.id ?? undefined, generation: d.generation, baseRevision: d.id !== null ? d.revision : undefined,
     accountId: d.accountId, threadId: d.threadId, mode: d.mode, to: recipients(d.toText, d.auto.to), cc: recipients(d.ccText, d.auto.cc), bcc: recipients(d.bccText, d.auto.bcc),
     subject: d.subject, subjectEdited: d.subjectEdited, bodyText: d.bodyText, bodyHtml: d.bodyHtml, attachments: d.attachments ?? [], quotedText: d.quotedText,
-    includeQuote: d.includeQuote, replyContext: d.replyContext ?? null, inReplyToMessageId: d.inReplyToMessageId, forwardOfMessageId: d.forwardOfMessageId, showSourceContext: d.showSourceContext ?? false, uiState: d.uiState, ...patch });
+    includeQuote: d.includeQuote, replyContext: d.replyContext ?? null, inReplyToMessageId: d.inReplyToMessageId, forwardOfMessageId: d.forwardOfMessageId, showSourceContext: d.showSourceContext ?? false, uiState: d.uiState, signature: d.signature ?? null, ...patch });
 }
 function later(change: () => void, settled: () => boolean) {
   let count = 0, during = false;
@@ -158,7 +161,8 @@ function thread(parts: AttachmentRef[] = [ref]): ThreadDetail {
   return { thread: { id: 7, accountId: 1, subject: "source", snippet: "", lastDate: 0, fromName: "Sender", fromEmail: "sender@test.com", messageCount: 1, unread: false, starred: false, hasAttachments: true, categoryIds: [], inInbox: true, inTrash: false, inSpam: false }, messages: [{ id: 3, threadId: 7, replyTo: [], snippet: "", bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, hasAttachments: true, rfcMessageId: null, references: [], listId: null, accountId: 1, attachmentState: "complete", isSent: false, from: { name: "Sender", email: "sender@test.com" }, to: [], cc: [], subject: "source", date: 0, bodyText: "source", attachments: parts.map((a, id) => ({ id, ...a })) }] };
 }
 function setup(signature = "") {
-  setApp({ accounts: [{ ...account, signature }], selectedId: 7, checked: new Set(), scope: null, draftShown: null, draftFocus: null, compose: null, dialog: null, fatal: null });
+  useSignatures.setState({ list: signature ? [signatureOf(signature)] : [] });
+  setApp({ accounts: [{ ...account, signatureNew: signature ? "g_budget0001" : null, signatureReply: signature ? "g_budget0001" : null }], selectedId: 7, checked: new Set(), scope: null, draftShown: null, draftFocus: null, compose: null, dialog: null, fatal: null });
   let revision = 0;
   setDraftTransport(async (_method, p) => ({ ...(p as DraftInput), id: 9, generation: "first", revision: ++revision, updatedAt: 0 }));
 }
@@ -352,7 +356,7 @@ it.each(["body", "recipients", "account", "recovery", "signature", "navigation",
       if (scenario === "recipients") editDraft(key, { bccText: "late@test.com" });
       if (scenario === "account") editDraft(key, { accountId: 2 });
       if (scenario === "recovery") markDraftMissing(key);
-      if (scenario === "signature") setApp({ accounts: [{ ...account, signature: "changed signature" }] });
+      if (scenario === "signature") { useSignatures.setState({ list: [signatureOf("changed signature")] }); setApp({ accounts: [{ ...account, signatureNew: "g_budget0001", signatureReply: "g_budget0001" }] }); }
       if (scenario === "navigation") setApp({ selectedId: 8 });
       if (scenario === "source") invalidateThreads([7]);
       expected = fieldsOf(useDrafts.getState().drafts[key]!);

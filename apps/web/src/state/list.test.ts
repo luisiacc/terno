@@ -299,7 +299,7 @@ it("plan 195 (Codex code review #2): a refresh while another mailbox is still on
 });
 
 it("plan 238: an account leaving the all-accounts Inbox ends its \"select all N\", and a next page asked before is asked again", async () => {
-  const account = (id: number, unified = true) => ({ id, kind: "imap", email: `${id}@x.test`, displayName: `A${id}`, color: "brown", senderName: "", signature: "", syncWindowDays: null, unified, syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null } }) as never;
+  const account = (id: number, unified = true) => ({ id, kind: "imap", email: `${id}@x.test`, displayName: `A${id}`, color: "brown", senderName: "", signatureNew: null, signatureReply: null, syncWindowDays: null, unified, syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null } }) as never;
   const { getApp, setAccounts } = await import("~/state/app");
   const mail = (id: number, accountId: number) => ({ ...row(id, true), accountId }) as ThreadSummary;
   // the next page answers late with account 2's row, asked of the Inbox as it was; the one after knows it's out

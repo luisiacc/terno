@@ -139,12 +139,6 @@ export function textToHtml(text: string): string {
   return out;
 }
 
-/** The signature block below the text ("-- " marks it, so clients can fold it). */
-export function signatureHtml(signature: string): string {
-  const sig = signature.replace(/\s+$/, "");
-  return sig ? `<div>-- <br>${sig.replace(/\r\n?/g, "\n").split("\n").map(lineHtml).join("<br>")}</div>` : "";
-}
-
 /** The empty line between parts, as the composer writes one. */
 export const GAP = "<div><br></div>";
 

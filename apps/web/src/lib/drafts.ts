@@ -2,7 +2,7 @@ import { formatAddressList, isValidEmail, parseAddressList, signatureBlock, type
 import { t } from "@terno/i18n";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
-import { emailDocument, GAP, signatureHtml, textToHtml } from "@terno/richtext/quote";
+import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 import { client } from "~/rpc/connection";
 import { exposeForTests } from "~/lib/render-probe";
 
@@ -108,11 +108,13 @@ export interface LocalDraft {
   tooLong: boolean;
   /** plan 210 (iteration 4): Hand to…'s hand-off, saved with the forward (only a forward keeps one) */
   handoff?: import("@terno/core").Handoff | null;
+  /** plan 351: its own signature choice (another, none, or its own copy); null follows its account's default */
+  signature?: import("@terno/core").DraftSignature | null;
 }
 
 export type DraftFields = Pick<
   LocalDraft,
-  "showSourceContext" | "attachments" | "accountId" | "threadId" | "mode" | "toText" | "ccText" | "bccText" | "auto" | "subject" | "subjectEdited" | "bodyText" | "bodyHtml" | "quotedText" | "includeQuote" | "replyContext" | "inReplyToMessageId" | "forwardOfMessageId" | "uiState" | "handoff"
+  "showSourceContext" | "attachments" | "accountId" | "threadId" | "mode" | "toText" | "ccText" | "bccText" | "auto" | "subject" | "subjectEdited" | "bodyText" | "bodyHtml" | "quotedText" | "includeQuote" | "replyContext" | "inReplyToMessageId" | "forwardOfMessageId" | "uiState" | "handoff" | "signature"
 >;
 
 interface DraftsState {
@@ -221,17 +223,21 @@ export function validRecipients(text: string): Address[] {
 /** The signature block appended below what is written (core's, shared with plan 116's forwards). */
 export { signatureBlock };
 
-/** What is sent: what the user wrote, the From account's signature, then the quoted original when it is kept. */
+/** What is sent: what the user wrote, the draft's signature (its text), then the quoted original when it is kept. */
 export function sendBody(d: Pick<LocalDraft, "bodyText" | "quotedText" | "includeQuote">, signature = ""): string {
   const parts = [d.bodyText.replace(/\s+$/, ""), signatureBlock(signature)].filter(Boolean);
   const body = parts.join("\n\n");
   return d.includeQuote && d.quotedText ? `${body}\n\n${d.quotedText}` : body;
 }
 
-/** sendBody's HTML twin (plan 16): the written part's mail HTML (trailing empty lines dropped), the signature, the quote. */
-export function sendHtml(bodyHtml: string, d: Pick<LocalDraft, "quotedText" | "includeQuote">, signature = "", quotedHtml?: string): string {
+/**
+ * sendBody's HTML twin (plan 16): the written part's mail HTML (trailing empty lines dropped), the signature's HTML
+ * (plan 351: schema HTML, under no visible "-- ": the text part keeps that), the quote.
+ */
+export function sendHtml(bodyHtml: string, d: Pick<LocalDraft, "quotedText" | "includeQuote">, signatureHtml = "", quotedHtml?: string): string {
   const body = bodyHtml.replace(/(<div><br><\/div>)+$/, "");
-  let html = [body, signatureHtml(signature)].filter(Boolean).join(GAP);
+  const sig = signatureHtml.replace(/(<div><br><\/div>)+$/, "");
+  let html = [body, sig && `<div>${sig}</div>`].filter(Boolean).join(GAP);
   if (d.includeQuote && d.quotedText) html += (html ? GAP : "") + (quotedHtml ?? textToHtml(d.quotedText));
   return emailDocument(html);
 }
@@ -274,14 +280,15 @@ export function fromServer(d: Draft): LocalDraft {
     canonical: false,
     tooLong: false,
     handoff: d.handoff ?? null,
+    signature: d.signature ?? null,
   };
 }
 
 /** A draft's content, without its identity or save state (its body as the editor has it now). */
 export function fieldsOf(d: LocalDraft): DraftFields {
   const cur = materialize(d.key) ?? d;
-  const { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff } = cur;
-  return { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null };
+  const { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature } = cur;
+  return { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null };
 }
 
 // ───────────────────────────── the editor's body ─────────────────────────────
@@ -577,7 +584,8 @@ export const authored = (d: LocalDraft): boolean => d.localRev > 0 || d.id !== n
  * isn't kept when it closes, however it got an id on the way (plan 158). Pass what `materialize` returns.
  */
 export function nothingWritten(d: LocalDraft): boolean {
-  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || d.attachments?.length || d.attachmentOwner || d.recovery || d.sending) return false;
+  // plan 351 (Codex critique 1): a signature chosen (none too) or edited is the user's work; the account's default isn't
+  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || d.attachments?.length || d.attachmentOwner || d.recovery || d.sending || d.signature) return false;
   return (["to", "cc", "bcc"] as const).every((field) => {
     const auto = d.auto[field].map((email) => email.toLowerCase());
     return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));
@@ -913,6 +921,8 @@ function save(key: string, copy = false, persistNew = false): Promise<void> {
     uiState: d.uiState,
     // plan 210 (iteration 4): only a forward keeps one (the store drops it from anything else, so nothing else says it)
     ...(d.mode === "forward" && { handoff: d.handoff ?? null }),
+    // plan 351: the draft's own signature choice (null: its account's default)
+    signature: d.signature ?? null,
   };
   if (get(key) !== d || writers.get(key) !== w || w.operation !== operation) return Promise.resolve();
   publishWriter(w, d, saving, !copy);

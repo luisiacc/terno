@@ -1,0 +1,267 @@
+import {
+  ATTACHMENT_CHUNK,
+  base64Bytes,
+  bytesBase64,
+  parseDraftSignature,
+  signatureImageCid,
+  signatureImages,
+  signatureImageSchema,
+  signatureSchema,
+  SIGNATURE_IMAGE_MAX,
+  SIGNATURE_IMAGES_BYTES_MAX,
+  SIGNATURES_BYTES_MAX,
+  SIGNATURES_MAX,
+  type Account,
+  type AccountPatch,
+  type AttachmentRef,
+  type Signature,
+  type SignatureFields,
+  type SignatureImage,
+} from "@terno/core";
+import { RpcError } from "@terno/core/rpc";
+import { L } from "@terno/i18n";
+import { lineHtml } from "@terno/richtext/quote";
+import type { MailStore } from "@terno/store";
+import { settingsList, type SaveItem } from "./settings-list";
+
+/**
+ * Plan 351: signatures, one list for every account under the settings key
+ * "signatures" (plan 93's settings-list), their pictures apart under
+ * "signature-images" (content-addressed), and each account's defaults in its
+ * preferences. `SignatureBook` is what the rest of the backend reads.
+ */
+
+const list = settingsList<Signature, SignatureFields>({
+  key: "signatures",
+  schema: signatureSchema,
+  max: SIGNATURES_MAX,
+  bytesMax: SIGNATURES_BYTES_MAX,
+  tooMany: () => L("signatures.error.tooMany", { max: SIGNATURES_MAX }),
+  tooLarge: () => L("signatures.error.tooLarge"),
+  changed: () => L("signatures.error.changed"),
+  build: (id, f, createdAt, updatedAt) => ({ id, name: f.name, html: f.html, text: f.text, createdAt, updatedAt }),
+});
+
+const IMAGES_KEY = "signature-images";
+
+type Store = Pick<MailStore, "settings" | "accounts" | "drafts" | "attachments">;
+export type Kind = "new" | "reply";
+export type DefaultsCleared = { accountId: number; kind: Kind }[];
+
+const defaultOf = (a: Pick<Account, "signatureNew" | "signatureReply">, kind: Kind) => (kind === "new" ? a.signatureNew : a.signatureReply);
+const patchOf = (kind: Kind, id: string | null): AccountPatch => (kind === "new" ? { signatureNew: id } : { signatureReply: id });
+
+/** The image type its bytes say, if it is one a signature may hold. */
+export function sniffImage(bytes: Uint8Array): SignatureImage["mime"] | null {
+  const at = (i: number, ...b: number[]) => b.every((x, k) => bytes[i + k] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  return null;
+}
+
+async function hashOf(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
+  return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function readImages(raw: unknown): Record<string, SignatureImage> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, SignatureImage> = {};
+  for (const [hash, value] of Object.entries(raw as Record<string, unknown>)) {
+    const r = signatureImageSchema.safeParse(value);
+    if (r.success && /^[0-9a-f]{32}$/.test(hash)) out[hash] = r.data;
+  }
+  return out;
+}
+const imageBytes = (img: SignatureImage) => Math.floor((img.data.length * 3) / 4);
+
+export class SignatureBook {
+  private cached: Signature[] | null = null;
+  private images: Record<string, SignatureImage> | null = null;
+
+  constructor(
+    private readonly store: Store,
+    /** told after every change of the list (the `signatures` event) or of an account's defaults (`accounts`) */
+    private readonly changed: { signatures(list: Signature[]): void; accounts(): Promise<void> },
+  ) {}
+
+  async list(): Promise<Signature[]> {
+    this.cached ??= await list.list(this.store);
+    return this.cached;
+  }
+
+  /** The text an account's mail of this kind gets ("" for none): the AI's prompt, an agent's send, a forward. */
+  async textFor(account: Pick<Account, "signatureNew" | "signatureReply">, kind: Kind): Promise<string> {
+    const id = defaultOf(account, kind);
+    if (!id) return "";
+    return (await this.list()).find((s) => s.id === id)?.text ?? "";
+  }
+
+  /** Every signature's text: what to strip from sent mail before reading how the user writes. */
+  async texts(): Promise<string[]> {
+    return (await this.list()).map((s) => s.text).filter((t) => t.trim() !== "");
+  }
+
+  private async put(saved: Signature[]): Promise<void> {
+    this.cached = [...saved].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.createdAt - b.createdAt);
+    this.changed.signatures(this.cached);
+  }
+
+  async save(p: SignatureFields & SaveItem, now: number): Promise<Signature> {
+    const missing = await this.missingImages(p.html);
+    if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
+    const r = await list.save(this.store, p, now);
+    await this.put(r.list);
+    // §2.2: the first one made is every account's, where none is set yet
+    if (r.created && r.list.length === 1) {
+      let touched = false;
+      for (const a of await this.store.accounts.list()) {
+        if (a.signatureNew || a.signatureReply) continue;
+        await this.store.accounts.update(a.id, { signatureNew: r.item.id, signatureReply: r.item.id });
+        touched = true;
+      }
+      if (touched) await this.changed.accounts();
+    }
+    return r.item;
+  }
+
+  /** Deletes one and clears it from the defaults that named it (what Undo puts back). */
+  async remove(id: string): Promise<DefaultsCleared> {
+    await list.remove(this.store, id);
+    this.cached = null;
+    this.changed.signatures(await this.list());
+    const cleared: DefaultsCleared = [];
+    for (const a of await this.store.accounts.list()) {
+      for (const kind of ["new", "reply"] as const) {
+        if (defaultOf(a, kind) !== id) continue;
+        await this.store.accounts.update(a.id, patchOf(kind, null));
+        cleared.push({ accountId: a.id, kind });
+      }
+    }
+    if (cleared.length) await this.changed.accounts();
+    return cleared;
+  }
+
+  async importItems(items: readonly Signature[]): Promise<number> {
+    const added = await list.importItems(this.store, items);
+    this.cached = null;
+    if (added) this.changed.signatures(await this.list());
+    return added;
+  }
+
+  /** Whether a default may name this id (null always may). */
+  async exists(id: string | null): Promise<boolean> {
+    return id === null || (await this.list()).some((s) => s.id === id);
+  }
+
+  // ── pictures
+
+  private async allImages(): Promise<Record<string, SignatureImage>> {
+    this.images ??= readImages(await this.store.settings.get<unknown>(IMAGES_KEY, {}));
+    return this.images;
+  }
+
+  private async missingImages(html: string): Promise<boolean> {
+    const named = signatureImages(html);
+    if (!named.length) return false;
+    const have = await this.allImages();
+    return named.some((h) => !have[h]);
+  }
+
+  /**
+   * Keeps a picture (its bytes, base64); its hash. The same bytes twice are
+   * one picture. One that wouldn't fit first drops the pictures nothing names
+   * (revision 2: never at a delete, so its Undo still finds them).
+   */
+  async putImage(dataBase64: string): Promise<{ hash: string; mime: SignatureImage["mime"] }> {
+    const bytes = base64Bytes(dataBase64, SIGNATURE_IMAGE_MAX);
+    const mime = sniffImage(bytes);
+    if (!mime) throw new RpcError("BAD_REQUEST", L("signatures.error.imageType"));
+    const hash = await hashOf(bytes);
+    const data = bytesBase64(bytes);
+    const fits = (images: Record<string, SignatureImage>) => Object.values(images).reduce((n, img) => n + imageBytes(img), 0) + bytes.length <= SIGNATURE_IMAGES_BYTES_MAX;
+    const have = await this.allImages();
+    const named = have[hash] || fits(have) ? null : await this.namedImages();
+    this.images = await this.store.settings.update<unknown, Record<string, SignatureImage>>(IMAGES_KEY, {}, (raw) => {
+      let images = readImages(raw);
+      if (images[hash]) return { value: images, result: images };
+      if (!fits(images) && named) images = Object.fromEntries(Object.entries(images).filter(([h]) => named.has(h)));
+      if (!fits(images)) throw new RpcError("BAD_REQUEST", L("signatures.error.imagesFull"));
+      const next = { ...images, [hash]: { mime, data } };
+      return { value: next, result: next };
+    });
+    return { hash, mime };
+  }
+
+  /** The pictures a signature or a draft's own copy names. */
+  private async namedImages(): Promise<Set<string>> {
+    const named = new Set<string>();
+    for (const s of await this.list()) for (const h of signatureImages(s.html)) named.add(h);
+    for (const d of await this.store.drafts.list()) {
+      const sig = parseDraftSignature(d.signature_json ?? null);
+      if (sig?.html) for (const h of signatureImages(sig.html)) named.add(h);
+    }
+    return named;
+  }
+
+  async image(hash: string): Promise<SignatureImage | null> {
+    return (await this.allImages())[hash] ?? null;
+  }
+
+  /**
+   * §2.6: a picture as an inline part of a message about to go from this
+   * account: a sealed attachment of its own, so a scheduled send keeps it
+   * whatever happens to the signature.
+   */
+  async attach(accountId: number, hash: string, now: number): Promise<AttachmentRef> {
+    const img = await this.image(hash);
+    if (!img) throw new RpcError("NOT_FOUND", L("signatures.error.imageMissing"));
+    const bytes = base64Bytes(img.data, SIGNATURE_IMAGE_MAX);
+    const ext = img.mime.slice("image/".length).replace("jpeg", "jpg");
+    const ref = await this.store.attachments.create({ accountId, filename: `signature.${ext}`, mime: img.mime, size: bytes.length, contentId: signatureImageCid(hash), now });
+    for (let offset = 0, index = 0; offset < bytes.length; offset += ATTACHMENT_CHUNK, index++) {
+      await this.store.attachments.append(accountId, ref.assetId, index, bytesBase64(bytes.subarray(offset, offset + ATTACHMENT_CHUNK)));
+    }
+    await this.store.attachments.seal(accountId, ref.assetId);
+    return ref;
+  }
+
+  // ── before plan 351
+
+  /**
+   * §2.3, once at start: an account's old plain-text signature becomes one of
+   * the list (its id from the account, so a run cut short and repeated makes
+   * one), its defaults where unset, and leaves its preferences.
+   */
+  async adoptLegacy(now: number): Promise<number> {
+    let adopted = 0;
+    for (const a of await this.store.accounts.list()) {
+      const stored = await this.store.accounts.config<{ signature?: unknown }>(a.id);
+      const text = typeof stored?.config.signature === "string" ? stored.config.signature.replace(/\s+$/, "") : "";
+      if (!stored || stored.config.signature === undefined) continue;
+      const patch: AccountPatch = { dropLegacySignature: true };
+      if (text.trim()) {
+        const id = `g_legacy${a.id}`;
+        if (!(await this.list()).some((s) => s.id === id)) {
+          const html = text.split(/\r\n?|\n/).map((line) => `<div>${line ? lineHtml(line) : "<br>"}</div>`).join("");
+          // revision 6: one that can't be made (too long, the list full) keeps the old field, untouched
+          await list.save(this.store, { id, base: null, name: a.email, html, text }, now).catch(() => null);
+          this.cached = null;
+        }
+        if (!(await this.list()).some((s) => s.id === id)) continue;
+        if (!a.signatureNew) patch.signatureNew = id;
+        if (!a.signatureReply) patch.signatureReply = id;
+      }
+      await this.store.accounts.update(a.id, patch);
+      adopted++;
+    }
+    if (adopted) {
+      this.changed.signatures(await this.list());
+      await this.changed.accounts();
+    }
+    return adopted;
+  }
+}
+

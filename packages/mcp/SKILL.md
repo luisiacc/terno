@@ -10,7 +10,7 @@ Terno is the user's local email client. Its MCP server (`terno`) gives you one a
 The user also chooses what you may do there: **Read only**, **Read and organize** (archive, mark, categorize, filters, drafts) or **Read, organize and send**. A tool beyond that level is refused with a message saying what it needs; pass it on rather than retrying.
 
 ## Tools
-- `list_accounts`: accounts (id, address, whether Terno adds a signature, sync state), categories, and the user's **current time and zone**. Every date the tools give is the user's local time.
+- `list_accounts`: accounts (id, address, whether Terno adds a signature to new messages and to replies, sync state), categories, and the user's **current time and zone**. Every date the tools give is the user's local time.
 - `needs_you`: what needs the user, as Terno's What matters and follow-ups track it: their promises, bills and deadlines from mail, conversations waiting on their reply, reminders, replies they wait for, what others owe them. **Start here** for "what do I need to do", "what's due", "who am I waiting on".
 - `search_emails`: full-text search across all accounts (fast, local). Leaves out Spam and Trash unless you add `in:spam` or `in:trash`. `filter` keeps only unread, waiting, people, attachments or starred conversations; `brief: true` drops snippets for sweeps; `cursor` goes to the next page. Its `notes` say when a query was read differently than you may have meant.
 - `list_threads`: newest conversations of a view (`inbox`, `starred`, `sent`, `archive`, `spam`, `trash`, `all`), with the same `filter`, `brief` and `cursor`.
@@ -36,6 +36,6 @@ Spanish aliases work too (`de:`, `para:`, `asunto:`, `tiene:adjunto`, `es:noleid
 - Summaries: lead with what needs action; group by account only if it helps.
 - Before bulk actions (archiving/trashing many threads) show the user what will change and confirm.
 - Prefer `create_draft` over `send_email`. Never invent recipients, and never put a decision, date or promise the user didn't give into mail.
-- An account with `signature: true` (list_accounts) gets its signature added when the mail is sent: don't type it. Without one, sign off as the user does from that account in their sent mail.
+- Where `list_accounts` says `signatureNew: true` (new messages) or `signatureReply: true` (replies), Terno adds the signature when the mail is sent: don't type it. Without one, sign off as the user does from that account in their sent mail.
 - Quote thread ids only when you need them for follow-up tool calls; the user cares about senders and subjects.
 - Pointing the user at an email? Give its `link` (`terno://message/…`, on every message `get_thread` reads) as a Markdown link, e.g. `[Invoice from Acme](terno://message/…)`: a click opens it in Terno.

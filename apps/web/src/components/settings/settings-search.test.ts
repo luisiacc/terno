@@ -121,8 +121,9 @@ describe("the entries a search runs on", async () => {
 
   it("has one result per account for an account's setting, found by the account's name too", () => {
     const entries = findEntries(ctx, accounts, categories);
-    expect(findSettings(entries, "signature").map((f) => f.entry.key)).toEqual(["account.signature:1", "account.signature:2"]);
-    expect(findSettings(entries, "home signature").map((f) => f.entry.key)).toEqual(["account.signature:2"]);
+    // plan 351: each account's two defaults, and the signatures themselves
+    expect(findSettings(entries, "signature").map((f) => f.entry.key).sort()).toEqual(["account.signatureNew:1", "account.signatureNew:2", "account.signatureReply:1", "account.signatureReply:2", "signatures.list"]);
+    expect(findSettings(entries, "home signature").map((f) => f.entry.key).sort()).toEqual(["account.signatureNew:2", "account.signatureReply:2"]);
     // Gmail's tabs only on the Gmail account, Sent copies only on the IMAP one
     expect(entries.filter((e) => e.data.id === "account.separateTabs").map((e) => e.key)).toEqual(["account.separateTabs:1"]);
     expect(entries.filter((e) => e.data.id === "account.sentCopies").map((e) => e.key)).toEqual(["account.sentCopies:2"]);

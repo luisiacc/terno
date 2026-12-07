@@ -1,7 +1,7 @@
 import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment, importAttachments, validateExportedAttachments } from "./attachments";
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, snippetSchema, switchDesign, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule } from "@terno/core";
+import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule } from "@terno/core";
 import { draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
@@ -135,6 +135,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       forwardOf: await ref(d.forward_of_message_id),
       uiState: d.ui_state,
       updatedAt: d.updated_at,
+      signature: parseDraftSignature(d.signature_json ?? null),
     });
   }
   for (const pending of (await pendingOf(store)).drafts) {
@@ -164,8 +165,50 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
     settings: await exportedSettings(store),
     drafts,
     snippets: await listSnippets(store),
+    ...(await exportedSignatures(b, drafts)),
     ops,
   };
+}
+
+/** Plan 351: the signatures, the pictures they and the drafts' own copies name, and each account's defaults by address. */
+async function exportedSignatures(b: Backend, drafts: readonly { signature?: DraftSignature | null }[]): Promise<Pick<MailboxExport, "signatures" | "signatureImages" | "signatureDefaults">> {
+  const list = await b.signatures.list();
+  const named = new Set([...list.map((s) => s.html), ...drafts.map((d) => d.signature?.html ?? "")].flatMap((html) => signatureImages(html)));
+  const signatureImagesOut: Record<string, { mime: string; data: string }> = {};
+  for (const hash of named) {
+    const img = await b.signatures.image(hash);
+    if (img) signatureImagesOut[hash] = img;
+  }
+  const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply }));
+  return { signatures: list, signatureImages: signatureImagesOut, signatureDefaults };
+}
+
+/** Plan 351: a file's signatures (as snippets: one whose id or name is here stays as it is), pictures first, then defaults. */
+async function importSignatures(b: Backend, file: ExportFile, items: readonly Signature[]): Promise<number> {
+  for (const value of Object.values(file.signatureImages ?? {})) {
+    const img = signatureImageSchema.safeParse(value);
+    // each picture is checked again by its bytes; one that won't go in leaves its signature without it
+    if (img.success) await b.signatures.putImage(img.data.data).catch(() => null);
+    await b.yieldTurn();
+  }
+  const added = items.length ? await b.signatures.importItems(items) : 0;
+  const ids = new Set((await b.signatures.list()).map((s) => s.id));
+  const wanted = new Map<string, { new: string | null; reply: string | null }>();
+  for (const raw of file.signatureDefaults) {
+    const d = raw as { email?: unknown; new?: unknown; reply?: unknown } | null;
+    if (typeof d?.email !== "string") continue;
+    const pick = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : null);
+    wanted.set(d.email.toLowerCase(), { new: pick(d.new), reply: pick(d.reply) });
+  }
+  let touched = false;
+  for (const a of await b.store.accounts.list()) {
+    const w = wanted.get(a.email.toLowerCase());
+    if (!w || a.signatureNew || a.signatureReply || (!w.new && !w.reply)) continue;
+    await b.store.accounts.update(a.id, { signatureNew: w.new, signatureReply: w.reply });
+    touched = true;
+  }
+  if (touched) await b.emitAccounts();
+  return added;
 }
 
 type ExportDraft = ExportDraftItem;
@@ -289,9 +332,9 @@ async function draftKey(b: Backend, d: DraftInput | DraftRow, portableKeys?: unk
   const norm = (list: unknown) => (list as DraftAddress[]).map((a) => [a.name, a.email, a.auto === true]);
   const contextKey = (c: import("@terno/core/rpc").ReplyContext | null | undefined) => c ? [c.subject, c.sourceId, c.sourceAccountId] : null;
   if ("account_id" in d) {
-    return JSON.stringify([d.account_id, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null)]);
+    return JSON.stringify([d.account_id, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
   }
-  return JSON.stringify([d.accountId, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext)]);
+  return JSON.stringify([d.accountId, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
 }
 
 /**
@@ -305,7 +348,7 @@ async function draftFrom(b: Backend, accountId: number, d: ExportDraft, sourceAc
   const cc = addresses.safeParse(d.cc);
   const bcc = addresses.safeParse(d.bcc ?? []);
   if (!to.success || !cc.success || !bcc.success) return null;
-  const base = { accountId, to: to.data, cc: cc.data, bcc: bcc.data, subject: d.subject, subjectEdited: d.subjectEdited, uiState: d.uiState };
+  const base = { accountId, to: to.data, cc: cc.data, bcc: bcc.data, subject: d.subject, subjectEdited: d.subjectEdited, uiState: d.uiState, signature: d.signature ?? null };
   const ref = d.mode === "forward" ? d.forwardOf : d.mode === "new" ? null : d.replyContext?.rfcMessageId ?? d.inReplyTo;
   const original = ref ? await b.store.drafts.findMessage(sourceAccountId, ref) : null;
   if (original) {
@@ -363,6 +406,7 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
       if (item && typeof item === "object" && "attachments" in item) throw new RpcError("BAD_REQUEST", L("attachments.invalidBackup"));
     }, 8),
     snippets: await valid<Snippet>(b, file.snippets, snippetSchema),
+    signatures: await valid<Signature>(b, file.signatures, signatureSchema),
   };
 
   let attachmentBytes = 0;
@@ -440,6 +484,8 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
 
   // plan 93: snippets whose id and name aren't here (yours win), within the budget
   const snippets = data.snippets.length ? await importSnippets(store, data.snippets) : 0;
+  // plan 351: signatures likewise, their pictures, and each account's defaults where it has none
+  const signatures = await importSignatures(b, file, data.signatures);
 
   // settings: never secrets; an AI part that's refused (a bad endpoint) is left out, the rest applies
   let settings = false;
@@ -474,6 +520,7 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
     filters: { added: restored.filters, existing: restored.existingFilters, skipped },
     drafts: restored.drafts,
     snippets,
+    signatures,
     pending: { drafts: left.drafts.length, filters: left.filters.length },
     settings,
   };
