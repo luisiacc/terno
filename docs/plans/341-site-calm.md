@@ -391,3 +391,74 @@ Left: “What matters”' phone crop still cuts its longest lines at the right (
 > "A free email app. Its AI is Terno Pro." needs to be better; "Unlock AI with Terno Pro."
 
 Pricing's title is now "Free to use. Unlock AI with Terno Pro." (es: "Úsala gratis. Desbloquea la IA con Terno Pro.", the app being what you use: "Gratis para usar" read as a calque). The same split in the owner's words: the app is free, the AI is Pro's. The body under it still opens on what's free and then says why Pro costs money, so it follows the new title as it did the old. Letter and Lumen show it (Midnight's preview has its own pricing title); no meta or link-preview text repeats it, and nothing else on the page said "Its AI is Terno Pro". `render.test.ts` holds both titles.
+
+## The owner's eleventh round (2026-12-07): pain first, the story in order, honest pictures
+
+The owner approved eight changes from two outside reviews (a conversion copywriter's, `/tmp/terno-scratch/site-review-gemini.md`; seven simulated visitors, `/tmp/terno-scratch/site-visitors-7.md`): the page sold features more than pain. Every part now opens on the reader's problem and shows how Terno ends it, still a title and at most two short sentences between pictures.
+
+### The page now (Letter; Lumen the same order)
+
+| # | Title | Picture |
+|---|---|---|
+| 1 | See what needs you. Then close it. (with "Gmail, Outlook and IMAP · Mac and Linux · Windows coming" under the downloads, then the Pro line) | the Inbox (free) |
+| 2 | Someone is waiting on you. Somewhere in there. (Runs on AI, with Terno Pro. What AI sends) | “What matters” beside the conversation its first line opens |
+| 3 | Half of email is staring at a blank reply. (With Terno Pro.) | the drafted reply |
+| 4 | You said you’d send it Tuesday. (With Terno Pro.) | the promise |
+| 5 | You asked, and never heard back. (With Terno Pro.) | the follow-up |
+| 6 | Stop piecing together what’s open with someone. (With Terno Pro.) | People |
+| 7 | You know the answer is in there somewhere. (With Terno Pro.) | Ask your mail |
+| 8 | You should know who can read your mail. (three rows: your mail, Terno Pro, agents; the privacy policy and the code on GitHub, Business Source License) | an account's AI switches, Settings → Accounts (`ai-account`, new) |
+| 9 | A quiet email app, even with AI off. (everything from here on is free) | the six designs |
+| 10 | Stop clearing the same store out of your inbox. | the archive offer |
+| 11 | Finding one receipt shouldn’t mean checking every account. | search |
+| 12 | Let your AI tools read your mail, and nothing more. | Settings → Agents, Claude Code set up (Read only) |
+| 13 | Try it next to what you use now. | none (pricing follows) |
+| 14 | Pricing, then the closing ("Your mail, made to measure.", the downloads, Windows' waitlist) | |
+
+The trust block is the one place allowed more than a sentence or two: its three short rows (the owner asked for each of syncing, Pro's AI and agents). The rhythm test gives it 80 words; every other gap holds 48 and two paragraphs.
+
+### Facts checked in the code (and what the copy says because of them)
+
+- **Sending**: the AI never sends; Terno sends what you send or schedule, forwards you set up (a category's Forward to, even of mail the AI filed), or an agent allowed to send. So no "Terno never sends on its own": the drafted reply says "Nothing is sent until you send it."
+- **Pro's AI**: the text a feature needs goes to the provider (Anthropic, OpenAI or TypeSafe AI, by task); Pro's server stores no content and logs only a request's id, kind, status and time. The copy says "Our server passes it on and keeps none of it" and promises nothing of the provider. "Relay" is gone from the page.
+- **Agents**: on by default at Read only (not off), over a local socket on this computer, across every account (no per-account limit); Read and organize, and Read, organize and send, must be chosen. The copy: "only read, unless you allow more"; "Agents you connect on this computer can read it, and change nothing unless you allow it."
+- **Removing an account** deletes Terno's copy on the computer (and, for Gmail, Terno's access), never mail on the server: "remove it any time".
+- **Actions** (archive, trash, spam, read, star, folders and labels) reach the server; Terno's categories are local. "Your folders and labels stay on your server", "your phone's mail app stays in step".
+- **Providers**: Gmail, Outlook (personal and Microsoft 365 work or school; not shared or delegated mailboxes, not on-premises Exchange), and IMAP (iCloud, Fastmail, Yahoo and others). "Gmail, Outlook and IMAP".
+- **Phone**: no phone app; the provider's own app keeps working.
+- **Search** is local, across accounts and the archive, over the synced mail (the last 180 days by default): "the mail it has synced", no "offline" claim.
+- **Pro**: bought in the app (Creem's checkout), cancelled through "Manage subscription" (Creem's portal), 14-day money-back in the terms, one subscription for every account; US$144 a year is exactly US$12 a month.
+
+### Softened or dropped
+
+"Terno never sends on its own"; "off until you allow them" for agents; "only the message it needs … never kept" (the provider's keeping isn't Terno's to promise); "even offline"; "Pro's relay"; "every email it reads costs real money to run" (the owner, 2026-12-07: no line justifying the price); "Download Terno" kept as each plan's own button.
+
+### Pictures
+
+- **“What matters”** said "You and Elena agreed to put the journal first…" under "3 waiting on you": the line came from the conversation's AI summary, taken earlier in the run. The summary step now runs after What matters and People, so each line is the list's own ("Elena Sato wrote back about “Phase two…”"); Elena's message now asks first, too. The picture is the window with the first line's conversation open, so the list is a column whose lines wrap whole on a phone.
+- **The showcase's older mail** said "Let me know what you think when you have a moment", which made Parcelpoint and Marta wait on you in What matters and People: the filler now asks nothing.
+- **People** is the showcase's (4 with something open, What matters 3), Leo Martins first, taken by shots:ai; Midnight keeps its person-page crop.
+- **Agents**: Claude Code set up (as after Add), Codex and Claude Desktop not yet, with Allow agents and Read only: the stand-in for the desktop app's main the plan 330 e2e uses (`__terno.agentAppsBridge`, a render-probe build).
+- **The drafted reply** now starts above the conversation's line (its top cut it); **Ask** sits on the app's plain background (slivers of the dimmed list showed).
+- **Storage's "8.0 MB"** is gone; trust's picture is an account's AI switches ("Use AI with this account. Off: its mail is never sent to the AI provider.").
+- **On a phone**, no word is cut at a picture's edge: each part's picture shows whole, and the app's windows (the Inbox, “What matters”, People) show their list pane (`.site-app-shot`, its foot a class per picture: the CSP refuses inline styles).
+
+### Pricing
+
+The body says what's free and what's Pro, for every account, with no line justifying the price; the yearly price says its month ("or US$144 a year (US$12 a month)"); under Pro's button: "Subscribe in the app · Cancel anytime · 14-day money-back guarantee" (linked to the terms' Refunds), so "Buy in the app…" and the guarantee left Pro's list; Free's "Connect your AI agents (MCP)"; Pro's "Promises and follow-up reminders"; both buttons lead to the closing's downloads (`#get`), not back to the hero.
+
+### What the Codex review of the copy changed
+
+Twelve points against the code; all taken:
+
+- **Drafted replies are off by default** (`replies.enabled: false`) and may offer nothing: "Turn it on, and when you open a message that waits on you, a reply can be ready…".
+- **Promises**: read from what you *send*, each put on your list "on its day when it has one" (undated ones get a fallback reminder).
+- **Follow-ups**: an archived question "shows up in Follow-ups", not back in the Inbox.
+- **People** holds what you owe someone and the replies you're waiting on (their promises to you are Follow-ups'): it says so.
+- **“What matters”** lists "what needs you" (no "only": the digest's row is there too); **pricing**: "one subscription for all your accounts" (an account can still have AI off).
+- **Ask** links "the emails it cites".
+- **Trust**: the Spanish "lo reenvía sin conservarlo" (the server keeps usage records, never the content); an agent reads "through Terno".
+- **The free break**: "The next parts" (pricing follows) and "no Terno account"; the Spanish "quítala de Terno" and a plainer archive title.
+- **Alt text**: the account's switches are on (the note says what off does), and “What matters”' and People's name no person or count a rerun could change.
+- **Captures**: People has one publisher (shots:ai; shots:demo refuses it); “What matters”' line is opened only when its picture is wanted and has a line.
+- **On a phone** the switch and enlarge buttons sit over no picture's words but the hero's; a tap still opens a picture whole (tested).
