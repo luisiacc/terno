@@ -306,3 +306,13 @@ Opening holds the row on the top while it is selected (§4), so it doesn't jump 
 - Clearing a due reminder from the thread menu while Split's first-row pick rested on it hit the same hold. `clearReminder` lets go of what it cleared.
 
 Left as they are: Undo after the act brings the follow-up or reminder back but not the row's place under the heading (the conversation stays open and selected). Another window that has the row open keeps holding it until its selection moves. A follow-up act on a thread held for its reminder lets it go too. A released row older than the loaded page leaves the list while the reader keeps it, as unpinning an open row does (plan 179).
+
+### Follow-up: the cursor moves on, as Archive's does
+
+The owner, 2026-12-06, with three due reminders on the Inbox's top: dismissing the open one's follow-up should go straight to the reminder below it, but the reader stayed on the same conversation.
+
+The act above let go of the row but kept the selection on it, so the reader still showed what the user had just finished with. Going through due reminders is triage, so the act now works like Archive.
+
+- **The rule:** an act that takes the open conversation off the top's Reminders part (a follow-up's Done, Dismiss or Later, a reminder set again or cleared) moves the cursor to the row below in the same frame, which is the next reminder, or the Inbox's first row after the last one. The conversation goes to its date place with the refresh. List's conversation page closes, as Archive's does. Undo puts the follow-up or reminder back and selects the conversation again. A conversation that something else still keeps on the top (a due reminder after a follow-up act, or another follow-up of its own) stays selected and stays where it is. So does one that isn't on the top (pinned, or not in the plain Inbox).
+- **How:** `leavingTop` (`state/list.ts`) decides whether the open one leaves the top's Reminders part. `leaveTop` (`lib/actions.ts`) then takes it off the top as `leaveRows` does (cursor, page, Undo's selection) and refreshes, or falls back to `letGoOfTop` when it stays. `actOnFollowup`, `setReminder` and `clearReminder` call it and hand its rows to their Undo.
+- **Tests:** `lib/reminders.test.ts` clears the open reminder of two and expects the next selected in the same frame, with the cleared row at its place after the refresh. A row the top doesn't hold moves nothing. `followups.spec.ts` dismisses the first of two due waits, expects the second selected and the heading at (1), and expects Undo to select the first again. `reminders.spec.ts` sets an opened due reminder for tomorrow from the reader's bell and expects the row below selected and the reminder kept.

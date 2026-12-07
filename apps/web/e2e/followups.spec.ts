@@ -180,21 +180,25 @@ test.describe("follow-ups (plan 142)", () => {
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
   });
 
-  test("a due wait opened, then dismissed: it leaves the Inbox's top at once, still open in the reader", async ({ app: page, server }) => {
+  test("a due wait opened, then dismissed: it leaves the Inbox's top at once and the next reminder opens, as Archive's does; Undo goes back to it", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    const threadId = await tracked(server, "Lunch plans", "awaiting", true);
+    await tracked(server, "Lunch plans", "awaiting", true);
+    await tracked(server, "Dinner plans", "awaiting", true);
     await fresh(page);
     const label = page.getByTestId("inbox-reminders-label");
-    await expect(label).toHaveText(/\(1\)/);
-    await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
+    await expect(label).toHaveText(/\(2\)/);
+    const [first, second] = [Number(await rows(page).nth(0).getAttribute("data-thread-id")), Number(await rows(page).nth(1).getAttribute("data-thread-id"))];
+    await rows(page).nth(0).click();
     // opening ended its place on the top; the row stays there while it's open, so it doesn't jump under the reader (plan 87)
-    await expect.poll(async () => (await server.backend.store.followups.active())[0]!.inboxState).toBe("seen");
-    await expect(label).toHaveText(/\(1\)/);
-    // Dismiss is the user's own act: it goes to its place now, not when the selection moves on
+    await expect.poll(async () => (await server.backend.store.followups.active()).find((r) => r.threadId === first)!.inboxState).toBe("seen");
+    await expect(label).toHaveText(/\(2\)/);
+    // Dismiss is the user's own act: it goes to its place now, and the cursor on to the reminder below (the owner, 2026-12-06)
     await page.getByTestId("followup-dismiss").click();
-    await expect(label).toHaveCount(0);
-    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(threadId));
-    await expect(page.getByTestId("reader-subject")).toHaveText("Lunch plans");
+    await expect(label).toHaveText(/\(1\)/);
+    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(second));
+    await expect(rows(page).nth(0)).toHaveAttribute("data-thread-id", String(second));
+    await page.locator("[data-testid=snack]").getByRole("button", { name: /undo/i }).click();
+    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(first));
   });
 
   test.describe("plan 161: the line's anatomy", () => {

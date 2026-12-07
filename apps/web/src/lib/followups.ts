@@ -2,14 +2,14 @@ import { addressKey, dayKeyOf, dueCutoff, followupDaysSince, localDay, mostUrgen
 import type { FollowupsSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { followupsOffered } from "~/lib/ai";
-import type { LeftRows } from "~/lib/actions";
+import { leaveTop, type LeftRows } from "~/lib/actions";
 import { promiseWhen, taskSaid } from "~/lib/dated";
 import { onExplicitOpen } from "~/lib/open-dwell";
 import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, navigate, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
+import { inboxTop, reloadList, useList } from "~/state/list";
 import { dayDate, reminderDated } from "~/lib/when";
 
 /**
@@ -147,10 +147,12 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
-    letGoOfTop([row.threadId]);
-    // plan 210 (iteration 2): What matters' rows it took out come back with its Undo
+    // the Inbox's top: the open one goes to its place, the cursor on to the next (plan 87)
+    const lifted = leaveTop([row.threadId], { followupId: row.id });
+    // plan 210 (iteration 2): What matters' rows it took out come back with its Undo, as the top's selection does
+    const rows = left ?? lifted;
     const run = () => client.call("followups.undo", { undoId: undoId! }).then(() => undefined);
-    const undo = undoId === null ? null : registerUndo(() => (left ? left.undo(run) : run()));
+    const undo = undoId === null ? null : registerUndo(() => (rows ? rows.undo(run) : run()));
     // plan 280: a promise of theirs is done, or wasn’t one
     const theirs = row.kind === "theirs";
     const said = text !== null ? taskSaid(action, text) : action === "done" ? t("followup.snack.done") : action === "dismiss" ? t(theirs ? "followup.snack.notAPromise" : "followup.snack.dismissed") : t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });

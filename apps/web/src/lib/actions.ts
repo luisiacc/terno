@@ -9,7 +9,7 @@ import { activeFilter } from "~/lib/unread-filter";
 import { forgetReturned } from "~/state/put-away";
 import type { ListFilter } from "@terno/core";
 import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, openedByApp, setApp, setAppOpened, type AppState, type ScopeSelection, ownList } from "~/state/app";
-import { listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
+import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList, type TopEnded } from "~/state/list";
 import { invalidateThreads, useThreads } from "~/state/threads";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
@@ -434,6 +434,23 @@ export function leaveRows(targets: readonly number[]): LeftRows {
     },
     failed: () => void back(null),
   };
+}
+
+/**
+ * Plan 87 (the owner, 2026-12-06): an act that ends what kept the open conversation on the Inbox's top (a follow-up's Done,
+ * Dismiss or Later, a reminder set or cleared) takes it off the top as Archive takes a row: the cursor on the row below (the
+ * next reminder), the conversation to its place with the refresh. The rows it left, for the act's Undo to put the selection
+ * back with; none when the open one stays where it is (the refresh still lets go of it).
+ */
+export function leaveTop(threadIds: readonly number[], ended: TopEnded): LeftRows | undefined {
+  const open = leavingTop(threadIds, ended);
+  if (open === null) {
+    letGoOfTop(threadIds);
+    return undefined;
+  }
+  const left = leaveRows([open]);
+  void reloadList({ keepSelection: true });
+  return left;
 }
 
 export function deferred<T>(): { promise: Promise<T>; resolve(v: T): void } {

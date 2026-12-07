@@ -18,7 +18,7 @@ import type { HistoryKey, TodayHistoryItem } from "@terno/core";
 /** plan 210: the most history lines one page asks for (the backend's bound) */
 const HISTORY_PAGE_MAX = 100;
 import { useFollowups } from "./followups";
-import { anyDue } from "./reminders";
+import { anyDue, useReminders } from "./reminders";
 import { anyPinned } from "./pins";
 import { useDrag } from "./drag";
 
@@ -294,6 +294,23 @@ export function letGoOfTop(threadIds: readonly number[]): void {
   letGo.id = open;
   // (one the top didn't hold needs no refresh: the snapshot that follows the act moves it if it must)
   if (inPlainInbox(getApp()) && inboxTop.ids.indexOf(open) >= inboxTop.pinned) void reloadList({ keepSelection: true });
+}
+
+/** What an act ended for a conversation on the Inbox's top: its reminder, or one of its follow-ups. */
+export type TopEnded = { reminder: true } | { followupId: number };
+
+/**
+ * The open one of these when the act takes it off the top's Reminders part (the owner, 2026-12-06): it was there and
+ * nothing else keeps it there now (a due reminder, another follow-up on top). Null: it stays where it is, or isn't open there.
+ */
+export function leavingTop(threadIds: readonly number[], ended: TopEnded): number | null {
+  const s = getApp();
+  const open = s.selectedId;
+  if (open === null || !threadIds.includes(open) || !inPlainInbox(s)) return null;
+  if (useList.getState().itemsKey !== listKey() || inboxTop.ids.indexOf(open) < inboxTop.pinned) return null;
+  const due = !("reminder" in ended) && useReminders.getState().byThread.get(open)?.due === true;
+  const following = followupsOffered(s) && !!useFollowups.getState().byThread.get(open)?.some((r) => r.inboxState === "onTop" && !("followupId" in ended && r.id === ended.followupId));
+  return due || following ? null : open;
 }
 
 /**

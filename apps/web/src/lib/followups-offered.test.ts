@@ -7,7 +7,7 @@ const call = vi.fn(async (): Promise<unknown> => ({ ok: true }));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
 
 const handlers: { opened: (id: number) => unknown; settled: (id: number) => void }[] = [];
-vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: (h: (typeof handlers)[number]) => handlers.push(h), noteExplicitOpen: () => {} }));
+vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: (h: (typeof handlers)[number]) => handlers.push(h), noteExplicitOpen: () => {}, dwellOn: { shown: () => true } }));
 
 await import("./followups");
 const { setApp } = await import("~/state/app");

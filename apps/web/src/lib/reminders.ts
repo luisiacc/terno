@@ -10,7 +10,8 @@ import { noteExplicitOpen, onExplicitOpen } from "~/lib/open-dwell";
 import { readerShown } from "~/lib/page";
 import { getApp, inPlainInbox, setApp, useApp } from "~/state/app";
 import { currentTargets } from "~/lib/select";
-import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
+import { leaveTop } from "~/lib/actions";
+import { inboxTop, reloadList, useList } from "~/state/list";
 
 /**
  * Plan 87: the reminders as the windows see them (the backend's snapshot:
@@ -74,8 +75,9 @@ export async function setReminder(threadIds: readonly number[], dueAt: number, k
     snack.error(t("remind.failed"), { description: errorText(error) });
     return false;
   }
-  letGoOfTop(threadIds);
-  const undo = registerUndo(() => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined));
+  const lifted = leaveTop(threadIds, { reminder: true });
+  const run = () => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined);
+  const undo = registerUndo(() => (lifted ? lifted.undo(run) : run()));
   const count = r.rows.length;
   const when = reminderWhen(dueAt);
   snack.success(t(kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count, when }), {
@@ -93,8 +95,9 @@ export async function clearReminder(threadIds: readonly number[]): Promise<void>
     return;
   }
   if (cleared.length === 0) return;
-  letGoOfTop(cleared.map((r) => r.threadId));
-  const undo = registerUndo(() => client.call("reminders.restore", { drop: [], put: cleared }).then(() => undefined));
+  const lifted = leaveTop(cleared.map((r) => r.threadId), { reminder: true });
+  const run = () => client.call("reminders.restore", { drop: [], put: cleared }).then(() => undefined);
+  const undo = registerUndo(() => (lifted ? lifted.undo(run) : run()));
   snack.success(t("remind.snack.cleared", { count: cleared.length }), { action: { label: t("common.undo"), name: t("remind.undoClear"), undo } });
 }
 

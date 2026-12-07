@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: async () => ({ ok: true }), on: () => () => {}, connectionVersion: 1 } }));
-vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: () => {}, noteExplicitOpen: () => {} }));
+vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: () => {}, noteExplicitOpen: () => {}, dwellOn: { shown: () => true } }));
 
 const { applyFollowups, countsLate } = await import("./followups");
 const { useFollowups } = await import("~/state/followups");

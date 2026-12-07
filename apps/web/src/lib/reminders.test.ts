@@ -1,9 +1,14 @@
+// @vitest-environment jsdom
 import type { ThreadSummary } from "@terno/core";
 import type { RemindersSnapshot } from "@terno/core/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
 
 /** Plan 87 in the renderer: the Inbox's top, the Reminders list, and what counts as opening a due one. */
 type Params = { cursor?: unknown; limit?: number; dueOnly?: boolean; threadIds?: number[]; filter?: string };
+vi.hoisted(() => {
+  // the act's cursor move (lib/actions) brings the app's appearance with it
+  (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+});
 const calls: { method: string; params: Params }[] = [];
 let due: ThreadSummary[] = [];
 let all: ThreadSummary[] = [];
@@ -128,6 +133,31 @@ it("clearing a due one the selection only rests on lets it go: the snapshot's re
   await clearReminder([7]);
   applyReminders(snapshot([]));
   await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
+});
+
+it("clearing the open one on the top moves the cursor to the row below, as Archive does, and the row goes to its place (the owner, 2026-12-06)", async () => {
+  page = [row(1), row(2), row(7)];
+  due = [row(7), row(8)];
+  applyReminders(snapshot([7, 8]));
+  await vi.waitFor(() => expect(ids()).toEqual([7, 8, 1, 2]));
+  setApp({ selectedId: 7 });
+  cleared = snapshot([7]).reminders;
+  due = [row(8)];
+  await clearReminder([7]);
+  // in the same frame: the next reminder open, the cleared one off the top
+  expect(getApp().selectedId).toBe(8);
+  expect(ids()).toEqual([8, 1, 2]);
+  await vi.waitFor(() => expect(ids()).toEqual([8, 1, 2, 7]));
+  expect(getApp().selectedId).toBe(8);
+});
+
+it("an act on a row the top doesn't hold moves nothing", async () => {
+  page = [row(1), row(2)];
+  due = [];
+  setApp({ selectedId: 2 });
+  cleared = snapshot([2]).reminders;
+  await clearReminder([2]);
+  expect(getApp().selectedId).toBe(2);
 });
 
 it("an open ends a due reminder after the dwell, only if it's still the one on screen and still due", async () => {
