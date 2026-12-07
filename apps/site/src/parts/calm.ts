@@ -1,11 +1,12 @@
 import type { SiteCopy } from "../copy";
-import { DESIGN_SHOTS, type ShotName } from "./shot";
+import type { ShotName } from "./shot";
 
 /**
  * The calm home page (plan 341), shared by Letter and Lumen: which parts it shows, in what order and with which picture,
- * so the two designs can't drift. The eleventh round's story: the AI first (Terno Pro, each part saying so), who can read
- * your mail, then the free app; pain first in every part, a title and a sentence or two with its own picture (the owner).
- * Each design lays them out its own way; the words are `copy.calm`.
+ * so the two designs can't drift. The twelfth round's story: “What matters” told whole (it lists what needs you, you open
+ * it, you mark it Done), who can read your mail right after it, a quiet download, the rest of the AI (fewer, stronger
+ * parts, each saying it's Terno Pro's), then the free app; pain first in every part, a title and a sentence or two with
+ * its own picture (the owner). Each design lays them out its own way; the words are `copy.calm`.
  */
 
 type Reason = keyof SiteCopy["calm"]["reasons"];
@@ -13,32 +14,41 @@ type Reason = keyof SiteCopy["calm"]["reasons"];
 /** the first picture, under the hero: the email app itself, the Inbox of every account with a conversation open (free) */
 export const CALM_HERO = "inbox" as const satisfies ShotName;
 
-/** “What matters”, answering the pain, with its picture: its list beside the conversation its first line opens */
+/** “What matters”, answering the pain, with its picture: its list beside the conversation one of its lines opens */
 export const CALM_WM = { shot: "ai-what-matters" } as const satisfies { shot: ShotName };
 
-/** the AI story after it, each part with its picture and its Terno Pro note */
-export const CALM_AI = [
-  { id: "replies", shot: "ai-reply" },
-  { id: "promises", shot: "ai-promise" },
-  { id: "followups", shot: "ai-followups" },
-  { id: "people", shot: "ai-people" },
-  { id: "ask", shot: "ai-ask" },
-] as const satisfies readonly { id: Reason; shot: ShotName }[];
-
-/** who can read your mail: an account's AI switches, as Settings → Accounts shows them */
+/** who can read your mail, right after the first AI (the twelfth round): an account with "Use AI with this account" off */
 export const CALM_TRUST = { shot: "ai-account" } as const satisfies { shot: ShotName };
 
-/** the free app's own parts, after its break (whose picture is the six designs) */
+/**
+ * The rest of the AI story, each part with its pictures and its Terno Pro note: the draft written in the composer; a
+ * promise and an unanswered question, one part (the twelfth round: fewer, stronger); a person's page; Ask.
+ */
+export const CALM_AI = [
+  { id: "replies", shots: ["ai-draft"] },
+  { id: "promises", shots: ["ai-promise", "ai-followups"] },
+  { id: "people", shots: ["ai-people"] },
+  { id: "ask", shots: ["ai-ask"] },
+] as const satisfies readonly { id: Reason; shots: readonly ShotName[] }[];
+
+/**
+ * The free app's break: two more of its looks beside the hero's Atelier, two designs in two themes, large enough to read
+ * (the twelfth round), each shown in the mode named (`dark`: the picture starts dark on the light page).
+ */
+export const CALM_LOOKS = [
+  { id: "graphite", shot: "inbox-graphite", mode: "light" },
+  { id: "nord", shot: "palette-nord", mode: "dark" },
+] as const satisfies readonly { id: keyof SiteCopy["calm"]["free"]["looks"]; shot: ShotName; mode: "light" | "dark" }[];
+
+/** the free app's own parts, after its break */
 export const CALM_FREE = [
   { id: "archive", shot: "archive-detail" },
-  { id: "search", shot: "search-detail" },
+  { id: "search", shot: "find-detail" },
   { id: "agents", shot: "agents-detail" },
 ] as const satisfies readonly { id: Reason; shot: ShotName }[];
 
-/** the break's picture: every one of the app's designs, in the app's order */
-export const CALM_DESIGNS = DESIGN_SHOTS;
-
-/** the closing's downloads: pricing's buttons lead there, not back to the hero (the eleventh round) */
+/** the quiet downloads after who can read your mail, and the closing's */
+export const MID_DOWNLOAD = "get-mid";
 export const CLOSING_DOWNLOAD = "get";
 
 /** the privacy page, in the page's language */

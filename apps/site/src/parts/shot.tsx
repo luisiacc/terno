@@ -25,9 +25,9 @@ const size = (name: string) => (manifest as Record<string, { width: number; heig
  * (client.ts) shows the other. Hidden <img>s aren't fetched, so the switch costs nothing until used. A click on the
  * picture or the enlarge button opens it full size. WebP at 1× and 2×, sized so nothing shifts as it loads.
  * `className` goes on both images (the designs crop with it). The tools sit at the bottom right of the nearest
- * positioned ancestor: the design's frame.
+ * positioned ancestor: the design's frame. `show` starts it in that mode whatever the page's (a dark theme on the light page).
  */
-export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 100vw", className }: { name: ShotName; copy: SiteCopy; eager?: boolean; sizes?: string; className?: string }) {
+export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 100vw", className, show }: { name: ShotName; copy: SiteCopy; eager?: boolean; sizes?: string; className?: string; show?: "light" | "dark" }) {
   const img = (mode: "light" | "dark") => {
     const base = `${name}-${mode}`;
     const dims = size(base)!;
@@ -51,7 +51,7 @@ export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 1
     );
   };
   return (
-    <span className="site-shot" data-shot>
+    <span className="site-shot" data-shot data-show={show}>
       {img("light")}
       {img("dark")}
       <span className="site-shot-tools">

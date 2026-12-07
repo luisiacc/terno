@@ -50,6 +50,34 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
   });
 }
 
+// pricing's buttons (parts/pricing.tsx `GetButton`): the Mac's without this; on Linux the Linux packages first and the
+// Mac's below; on a phone the closing's downloads, whose first action is a link to copy (plan 341, the twelfth round)
+const agent = navigator.userAgent;
+const os = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? "phone" : /Linux|X11/.test(agent) ? "linux" : "mac";
+for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-get]")) {
+  const primary = a.dataset.get === "primary";
+  if (os === "phone") {
+    if (primary) a.href = document.getElementById("get") ? "#get" : "#download";
+    else a.parentElement!.hidden = true;
+  } else if (os === "linux") {
+    a.href = (primary ? a.dataset.linux : a.dataset.mac) ?? a.href;
+    if (!primary) a.textContent = a.dataset.macLabel ?? a.textContent;
+  }
+}
+
+// the header's Download (data-nearest): the page's downloads nearest to what's on screen, not always the top's
+const blocks = [...document.querySelectorAll<HTMLElement>("[data-downloads]")];
+for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-nearest]")) {
+  a.addEventListener("click", (e) => {
+    if (blocks.length < 2) return;
+    const middle = innerHeight / 2;
+    const near = blocks.reduce((best, b) => (Math.abs(b.getBoundingClientRect().top - middle) < Math.abs(best.getBoundingClientRect().top - middle) ? b : best));
+    e.preventDefault();
+    history.replaceState(null, "", `#${near.id}`);
+    near.scrollIntoView({ block: "start" });
+  });
+}
+
 // a header menu (<details data-menu>) works without this; with it, Esc and a click anywhere else close it too
 const menus = [...document.querySelectorAll<HTMLDetailsElement>("details[data-menu]")];
 document.addEventListener("click", (e) => {

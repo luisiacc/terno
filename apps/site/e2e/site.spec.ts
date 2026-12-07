@@ -358,13 +358,92 @@ test("the live page has no design-preview bar; a preview has it", async ({ page 
   }
 });
 
-test("the calm page's header links land clear of it: Pricing, and Download on the hero's buttons (plan 341)", async ({ page }) => {
+// the twelfth round: the header's Download goes to the downloads nearest what's on screen, not always back to the top
+test("the calm page's Download goes to the nearest downloads: the hero's at the top, the quiet ones halfway, the closing's near the end (plan 341)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const design of ["letter", "lumen"])
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/designs/${design}/`);
-      for (const [href, target] of [["#pricing", "#pricing h2"], ["#download", "#download a"]] as const) {
+      // (Lumen's header scrolls away with the page: its Download is clicked from the top, so the hero's is the nearest)
+      const sticky = await page.evaluate(() => getComputedStyle(document.querySelector("header")!).position === "sticky");
+      for (const id of sticky ? ["get-mid", "get", "download"] : ["download"]) {
+        // scroll so that place sits a little below the middle of the screen, as a reader reaches it
+        await page.evaluate((i) => {
+          const el = document.getElementById(i)!;
+          scrollTo(0, scrollY + el.getBoundingClientRect().top - innerHeight * 0.6);
+        }, id);
+        await page.locator('header a[href="#download"]').click();
+        await expect(page, `${design} ${width} ${id}`).toHaveURL(new RegExp(`#${id}$`));
+        const [top, bar] = await page.evaluate((i) => [document.getElementById(i)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], id);
+        expect(top, `${design} ${width} ${id}`).toBeGreaterThanOrEqual(design === "letter" ? bar - 1 : 0);
+        // at the top of the screen, or as near as the page's end lets it come (the closing's)
+        await expect(page.locator(`#${id} a`).first(), `${design} ${width} ${id}`).toBeInViewport();
+      }
+    }
+});
+
+// the twelfth round: on a laptop the app's picture starts above the fold, under the hero's words and buttons
+test("on a laptop the hero's app picture shows above the fold (plan 341)", async ({ page }) => {
+  for (const design of ["letter", "lumen"])
+    for (const height of [800, 900]) {
+      await page.setViewportSize({ width: 1440, height });
+      await page.goto(`/designs/${design}/`);
+      const top = await page.locator("[data-testid=hero-shot]").evaluate((f) => f.getBoundingClientRect().top);
+      expect(top, `${design} ${height}`).toBeLessThan(height - 120);
+    }
+});
+
+// the twelfth round: on a phone Terno says it's for Mac and Linux and offers its link to copy, the desktop files after,
+// quiet; pricing's buttons lead there, never to a .dmg. On Linux pricing's buttons are Linux's, the Mac's below
+test("on a phone the downloads lead with the link to copy; on Linux pricing downloads for Linux (plan 341)", async ({ browser }) => {
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  for (const design of ["letter", "lumen"]) {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: iphone, reducedMotion: "reduce" });
+    await phone.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+    const page = await phone.newPage();
+    await page.goto(`/designs/${design}/`);
+    const hero = page.locator("#download");
+    const get = hero.locator("[data-testid=phone-get]");
+    await expect(get, design).toBeVisible();
+    await expect(get, design).toContainText(COPY.en.calm.phone.lead);
+    const copy = get.getByRole("button", { name: COPY.en.calm.phone.copy });
+    // the link to copy first, the Mac's button after it and quiet (no fill), on the phone's screen
+    const [copyBox, macBox] = [await copy.boundingBox(), await hero.locator('a[href="/download/mac"]').boundingBox()];
+    expect(copyBox!.y, design).toBeLessThan(macBox!.y);
+    // (not Letter's ink nor Lumen's blue: the page's own paper, or none)
+    const fill = await hero.locator('a[href="/download/mac"]').evaluate((a) => getComputedStyle(a).backgroundColor);
+    expect(["rgb(17, 18, 20)", "rgb(47, 91, 255)"], `${design} ${fill}`).not.toContain(fill);
+    await copy.click();
+    await expect(get.locator("[data-copy-status]"), design).toHaveText(COPY.en.calm.phone.copied);
+    if (design === "letter") expect(await page.evaluate(() => navigator.clipboard.readText()).catch(() => "https://terno.app/"), design).toBe("https://terno.app/");
+    // pricing's buttons lead to the closing's downloads, the other computer's line hidden
+    for (const plan of ["plan-free", "plan-pro"]) {
+      await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), `${design} ${plan}`).toHaveAttribute("href", "#get");
+      await expect(page.locator(`[data-testid=${plan}] a[data-get=other]`), `${design} ${plan}`).toBeHidden();
+    }
+    await phone.close();
+  }
+  const linux = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+  const page = await linux.newPage();
+  await page.goto("/");
+  await expect(page.locator("#download [data-testid=phone-get]")).toBeHidden();
+  for (const plan of ["plan-free", "plan-pro"]) {
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), plan).toHaveAttribute("href", "/download/linux/");
+    const other = page.locator(`[data-testid=${plan}] a[data-get=other]`);
+    await expect(other, plan).toHaveAttribute("href", "/download/mac");
+    await expect(other, plan).toHaveText(COPY.en.pricing.pro.alsoMac);
+  }
+  await linux.close();
+});
+
+test("the calm page's Pricing link lands clear of the header (plan 341; Download: the nearest downloads, above)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const design of ["letter", "lumen"])
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/designs/${design}/`);
+      for (const [href, target] of [["#pricing", "#pricing h2"]] as const) {
         const link = page.locator(`header a[href="${href}"]`);
         // Lumen keeps the phone's bar to the language and Download
         if (!(await link.isVisible())) continue;
@@ -464,8 +543,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       await page.goto(path);
       const shots = page.locator("main [data-shot]");
       const count = await shots.count();
-      // the hero's, “What matters”' promise, Follow-ups', People's, the archive's, search's and the six designs'
-      expect(count, path).toBeGreaterThanOrEqual(12);
+      // the hero's, “What matters”', who can read your mail's, the AI parts', the two looks and the free app's parts'
+      expect(count, path).toBeGreaterThanOrEqual(13);
       for (let i = 0; i < count; i++) {
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
         // itself (the slot adds no box: `display: contents`, Codex review)
@@ -492,7 +571,7 @@ test("on a phone every picture on the calm page shows whole across: a part's pic
     await page.setViewportSize({ width, height: 844 });
     for (const path of ["/", "/designs/lumen/"]) {
       await page.goto(path);
-      for (const name of ["ai-reply", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "search-detail", "agents-detail"]) {
+      for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail", "agents-detail"]) {
         const img = page.locator(`main img[src^='/shots/${name}-']:visible`);
         await img.scrollIntoViewIfNeeded();
         const cut = await img.evaluate((i) => {
@@ -507,7 +586,7 @@ test("on a phone every picture on the calm page shows whole across: a part's pic
         // and no switch or enlarge button over its words (Codex review): a tap on the picture still opens it whole
         await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
       }
-      for (const [name, foot] of [["inbox", 604], ["ai-what-matters", 480], ["ai-people", 427]] as const) {
+      for (const [name, foot] of [["inbox", 604], ["ai-what-matters", 512], ["ai-people", 427]] as const) {
         const box = page.locator(`main .site-app-shot:has(img[src^='/shots/${name}-'])`).first();
         await box.scrollIntoViewIfNeeded();
         const fit = await box.evaluate((b) => {

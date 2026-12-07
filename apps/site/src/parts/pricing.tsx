@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
-import { DOWNLOAD_ANCHOR } from "./download";
-import { Archive, Bot, CheckCheck, Command, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
+import { linuxHref, macHref } from "./download";
+import { Archive, Bot, CheckCheck, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Palette, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
 /**
@@ -13,15 +13,15 @@ type Icon = ComponentType<{ size?: number | string; className?: string; "aria-hi
 type FreePoint = keyof SiteCopy["pricing"]["free"]["points"];
 type ProPoint = keyof SiteCopy["pricing"]["pro"]["points"];
 
+/** what the page shows, in its order (the twelfth round): the lists match the parts above them */
 export const FREE_POINTS = [
   ["accounts", Mails],
   ["search", Search],
   ["local", HardDrive],
   ["archive", Archive],
+  ["looks", Palette],
   ["organize", Tags],
-  ["snippets", NotepadText],
-  ["palette", Command],
-  ["keyboard", Keyboard],
+  ["shortcuts", Keyboard],
   ["agents", Bot],
 ] as const satisfies readonly (readonly [FreePoint, Icon])[];
 
@@ -29,10 +29,9 @@ export const PRO_POINTS = [
   ["everything", CheckCheck],
   ["whatMatters", Focus],
   ["replies", PenLine],
-  ["ask", MessageSquareText],
   ["followups", Repeat],
   ["people", Users],
-  ["digest", Newspaper],
+  ["ask", MessageSquareText],
 ] as const satisfies readonly (readonly [ProPoint, Icon])[];
 
 // every point the copy has is listed (and nothing twice), so a new one can't be left off the page
@@ -53,11 +52,11 @@ export interface PlanButtons {
  * 341): each plan an outer card holding two inner panels, who it's for on top and what's in it below, the price and one
  * full-width button between them; Free's mark a quiet tile, Pro's the app's Sun of “What matters” on blue, and Pro's one
  * accent (hairline, wash, the yearly chip, its first check) the button's blue. Geometry is `site-plan*` in styles.css;
- * colors are the design's `--plan-*` tokens. Both buttons lead to the download (`to`: the page's downloads nearest below,
- * the calm page's closing ones, plan 341; the hero's by default): Pro is bought in the app, which the line under its
- * button says, with how it's cancelled and refunded.
+ * colors are the design's `--plan-*` tokens. Both buttons download (the twelfth round): the Mac's by default, the
+ * visitor's computer once client.ts knows it, the other just below (`GetButton`); Pro is bought in the app, which the line
+ * under its button says, with how it's cancelled, and the guarantee on a line of its own.
  */
-export function PricingPlans({ copy, buttons, to = DOWNLOAD_ANCHOR }: { copy: SiteCopy; buttons: PlanButtons; to?: string }) {
+export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanButtons }) {
   const p = copy.pricing;
   const button = "site-plan-button mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]";
   return (
@@ -81,10 +80,7 @@ export function PricingPlans({ copy, buttons, to = DOWNLOAD_ANCHOR }: { copy: Si
             <span className="site-plan-dim">{p.free.note}</span>
           </span>
         </div>
-        <a href={`#${to}`} className={`${button} ${buttons.free}`}>
-          <Download size="1.15em" />
-          {p.free.cta}
-        </a>
+        <GetButton copy={copy} className={`${button} ${buttons.free}`} label={p.free.cta} />
         <div className="site-plan-panel mt-6 flex-1 rounded-[1.375rem] p-6">
           <ul role="list" className="site-plan-muted grid gap-3.5 text-[0.95rem] leading-snug">
             {FREE_POINTS.map(([id, Icon]) => (
@@ -124,12 +120,13 @@ export function PricingPlans({ copy, buttons, to = DOWNLOAD_ANCHOR }: { copy: Si
             </span>
           </span>
         </div>
-        <a href={`#${to}`} className={`${button} ${buttons.pro}`}>
-          <Download size="1.15em" />
-          {p.pro.cta}
-        </a>
-        <p className="site-plan-dim mx-3 mt-3 text-center text-[0.8rem] leading-snug text-pretty" data-testid="pro-guarantee">
-          <Rich text={p.pro.terms} />
+        <GetButton copy={copy} className={`${button} ${buttons.pro}`} label={p.pro.cta} />
+        <p className="site-plan-dim mx-3 mt-3 text-center text-[0.8rem] leading-snug text-pretty" data-testid="pro-terms">
+          {p.pro.terms}
+          <br />
+          <span className="whitespace-nowrap" data-testid="pro-guarantee">
+            <Rich text={p.pro.guarantee} />
+          </span>
         </p>
         <div className="site-plan-panel mt-6 flex-1 rounded-[1.375rem] p-6">
           <ul role="list" className="site-plan-muted grid gap-3.5 text-[0.95rem] leading-snug">
@@ -149,5 +146,27 @@ export function PricingPlans({ copy, buttons, to = DOWNLOAD_ANCHOR }: { copy: Si
         {p.ownKey}
       </p>
     </div>
+  );
+}
+
+/**
+ * A plan's button and, just below it, the other computer's (the twelfth round): the page says Mac and Linux, so with no
+ * script the button is the Mac's; client.ts swaps the two on Linux and, on a phone, leads to the closing's downloads,
+ * whose first action is the link to copy (no .dmg a phone can't open).
+ */
+function GetButton({ copy, className, label }: { copy: SiteCopy; className: string; label: string }) {
+  const p = copy.pricing.pro;
+  return (
+    <>
+      <a href={macHref(copy)} className={className} data-get="primary" data-mac={macHref(copy)} data-linux={linuxHref(copy)}>
+        <Download size="1.15em" />
+        {label}
+      </a>
+      <p className="mx-3 mt-2 text-center text-[0.8rem] leading-snug">
+        <a href={linuxHref(copy)} className="site-plan-dim underline decoration-current/30 underline-offset-[0.2em] transition-colors duration-100 hover:decoration-current" data-get="other" data-mac={macHref(copy)} data-linux={linuxHref(copy)} data-mac-label={p.alsoMac} data-linux-label={p.alsoLinux}>
+          {p.alsoLinux}
+        </a>
+      </p>
+    </>
   );
 }

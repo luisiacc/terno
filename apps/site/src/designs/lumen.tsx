@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_DESIGNS, CALM_FREE, CALM_HERO, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
+import { CALM_AI, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, MID_DOWNLOAD, privacyPath } from "../parts/calm";
+import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -14,9 +14,9 @@ import type { HomeDesign } from "./types";
 /**
  * Lumen (plan 97, design 1), the calm page (plan 341): the app's own default design as a website. Warm paper, Figtree,
  * the brand blue used sparingly, centered titles with room around them. Picture, short text, picture (the owner, plan
- * 341's ninth round), pain first (the eleventh): the app under the hero; the AI story, “What matters” in a large window
- * and its parts, each saying it's Terno Pro; who can read your mail; the free app, each part a sentence or two beside a
- * real picture; trying it beside your own; the price; the downloads.
+ * 341's ninth round), pain first (the eleventh), in the twelfth round's order: the app under the hero; “What matters” in a
+ * large window; who can read your mail; a quiet download; the rest of the AI, each part saying it's Terno Pro's; the free
+ * app, each part a sentence or two beside a real picture; trying it beside your own; the price; the downloads.
  */
 
 const wrap = "mx-auto w-full max-w-6xl px-6 sm:px-8";
@@ -26,8 +26,8 @@ const lead = "text-lg leading-relaxed text-(--l-muted) text-pretty";
 const card = "lumen-card overflow-hidden rounded-2xl";
 /** a soft tinted stage that a picture sits on, like a product photo */
 const stage = "lumen-stage rounded-3xl p-3 sm:p-10";
-/** a section's space: generous, the same everywhere */
-const section = "py-28 sm:py-40";
+/** a section's space, the same everywhere (the twelfth round: a third less) */
+const section = "py-20 sm:py-28";
 
 /**
  * A part: its words on one side, its picture on the other; `flip` puts the picture first on wide screens. A part of
@@ -38,7 +38,7 @@ function Row({ f, id, flip, links, note, children }: { f: { title: string; body:
   const Title = id ? "h2" : "h3";
   const Box = id ? "section" : "div";
   return (
-    <Box {...(id && { "aria-labelledby": `${id}-title` })} className="mt-20 grid items-center gap-10 sm:mt-28 lg:grid-cols-12 lg:gap-16">
+    <Box {...(id && { "aria-labelledby": `${id}-title` })} className="mt-14 grid items-center gap-10 sm:mt-20 lg:grid-cols-12 lg:gap-16">
       <div className={`lg:col-span-5 ${flip ? "lg:order-2 lg:col-start-8" : ""}`}>
         <Title {...(id && { id: `${id}-title` })} className={h3}>
           {f.title}
@@ -94,12 +94,19 @@ function Section({ name, copy, wide = "" }: { name: ShotName; copy: SiteCopy; wi
   );
 }
 
-function Downloads({ copy }: { copy: SiteCopy }) {
+/**
+ * A place to download (`id` its anchor; the header's Download goes to the nearest, client.ts): on a phone the link to
+ * copy first, then the desktop buttons, the Mac's quiet too.
+ */
+function Downloads({ copy, id, className = "", testId }: { copy: SiteCopy; id: string; className?: string; testId?: string }) {
   return (
-    <>
-      <DownloadMac copy={copy} className="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.78rem] font-normal" />
-      <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.78rem] font-normal text-(--l-muted)" />
-    </>
+    <div id={id} className={`flex scroll-mt-24 flex-col items-center ${className}`} data-downloads data-testid={testId}>
+      <PhoneGet copy={copy} className="mb-6 max-w-sm text-center" leadClassName="text-lg leading-snug text-pretty" buttonClassName="lumen-btn mt-4 h-12 gap-2 rounded-2xl px-5" />
+      <div className="flex flex-col items-center gap-4 sm:flex-row">
+        <DownloadMac copy={copy} className="lumen-btn lumen-mac h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal" />
+        <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
+      </div>
+    </div>
   );
 }
 
@@ -123,31 +130,32 @@ export const Lumen: HomeDesign = ({ copy }) => {
           <a href={copy.nav.languageHref} hrefLang={otherLang} lang={otherLang} className="lumen-navlink">
             {copy.nav.language}
           </a>
-          <a href={`#${DOWNLOAD_ANCHOR}`} className="lumen-btn ml-2 h-9 rounded-full px-4 text-[0.9rem]">
+          <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="lumen-btn ml-2 h-9 rounded-full px-4 text-[0.9rem]">
             {copy.nav.download}
           </a>
         </nav>
       </header>
 
       <main id="main">
-        <section className="pt-20 sm:pt-32" aria-labelledby="hero-title">
+        <section className="pt-10 sm:pt-16" aria-labelledby="hero-title">
           <div className={`${wrap} flex flex-col items-center text-center`}>
             <h1 id="hero-title" className="max-w-4xl text-[2.9rem] leading-[1.02] font-semibold tracking-[-0.035em] text-balance sm:text-6xl lg:text-[5rem]">
               {c.hero.title}
             </h1>
-            <p className="mt-7 max-w-2xl text-lg leading-relaxed text-(--l-muted) text-balance sm:text-xl">{c.hero.subtitle}</p>
-            <div id={DOWNLOAD_ANCHOR} className="mt-10 flex scroll-mt-24 flex-col items-center gap-4 sm:flex-row">
-              <Downloads copy={copy} />
-            </div>
-            {/* what it works with (the eleventh round), Windows' waitlist its own page */}
-            <p className="mt-6 text-sm text-(--l-muted)" data-testid="hero-fits">
+            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-(--l-muted) text-balance sm:text-xl">{c.hero.subtitle}</p>
+            <Downloads copy={copy} id={DOWNLOAD_ANCHOR} className="mt-8" />
+            {/* trying it costs nothing (the twelfth round), what it works with, Windows' waitlist its own page */}
+            <p className="mt-5 max-w-xl text-[0.98rem] leading-relaxed text-balance" data-testid="hero-try">
+              {c.hero.tryIt}
+            </p>
+            <p className="mt-2 text-sm text-(--l-muted)" data-testid="hero-fits">
               {c.hero.fits} ·{" "}
               <a href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4">
                 {c.hero.windows}
               </a>
             </p>
             {/* the owner (plan 341, honesty): what's free and what's Pro, right under the promise */}
-            <p className="mt-3 max-w-xl text-[0.98rem] leading-relaxed text-balance text-(--l-muted)" data-testid="hero-pro">
+            <p className="mt-1 max-w-xl text-sm leading-relaxed text-balance text-(--l-muted)" data-testid="hero-pro">
               {c.hero.note}{" "}
               <a href="#pricing" className="lumen-link whitespace-nowrap">
                 {copy.pro.seePricing}
@@ -156,13 +164,13 @@ export const Lumen: HomeDesign = ({ copy }) => {
 
           </div>
           {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
-          <div className="mx-auto mt-16 w-full max-w-[68rem] px-4 sm:mt-20 sm:px-8" data-testid="hero-shot">
+          <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8" data-testid="hero-shot">
             <AppWindow copy={copy} name={CALM_HERO} crop="" eager />
           </div>
         </section>
 
-        {/* the AI story: the pain, “What matters” ending it in a large window, then its parts, each saying it's Terno Pro's */}
-        <section id={WM_ANCHOR} aria-labelledby="wm-title" className="lumen-hero scroll-mt-6 overflow-hidden pt-28 pb-8 sm:pt-40">
+        {/* “What matters”, the whole story: what needs you listed, opened, marked Done */}
+        <section id={WM_ANCHOR} aria-labelledby="wm-title" className="lumen-hero scroll-mt-6 overflow-hidden pt-20 pb-8 sm:pt-28">
           <div className={`${wrap} text-center`}>
             <h2 id="wm-title" className={`mx-auto max-w-3xl ${h2}`}>
               {c.problem.title}
@@ -176,33 +184,12 @@ export const Lumen: HomeDesign = ({ copy }) => {
               </a>
             </p>
           </div>
-          <div className="mx-auto mt-14 w-full max-w-[68rem] px-4 sm:mt-16 sm:px-8">
+          <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8">
             <AppWindow copy={copy} name={CALM_WM.shot} crop="site-app-wm" />
-          </div>
-          <div className={wrap}>
-            {CALM_AI.map(({ id, shot }, i) =>
-              id === "people" ? (
-                <div key={id} className="mx-auto mt-20 max-w-5xl sm:mt-28">
-                  {/* its words over it, as every part's come before its picture */}
-                  <Words f={c.reasons[id]} note={c.pro} />
-                  <div className="mt-12">
-                    <AppWindow copy={copy} name={shot} crop="site-app-people" />
-                  </div>
-                </div>
-              ) : (
-                <Row key={id} f={c.reasons[id]} note={c.pro} flip={i % 2 === 1}>
-                  <div className={stage}>
-                    <div className={card}>
-                      <Section name={shot} copy={copy} />
-                    </div>
-                  </div>
-                </Row>
-              ),
-            )}
           </div>
         </section>
 
-        {/* who can read your mail, each of the three in plain words, with the switch that keeps an account from the AI */}
+        {/* who can read your mail, beside the doubt (the twelfth round): each in plain words, an account kept from the AI */}
         <section aria-labelledby="trust-title" className={`${wrap} ${section}`}>
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-16">
             <div className="lg:col-span-5">
@@ -236,7 +223,35 @@ export const Lumen: HomeDesign = ({ copy }) => {
           </div>
         </section>
 
-        {/* the free app: what's below needs no AI; its six designs are the break's picture */}
+        {/* a quiet place to download, halfway (the twelfth round) */}
+        <Downloads copy={copy} id={MID_DOWNLOAD} className={wrap} testId="mid-download" />
+
+        {/* the rest of the AI, each part saying it's Terno Pro's */}
+        <div className={`${wrap} pt-6 pb-20 sm:pb-28`}>
+          {CALM_AI.map(({ id, shots }, i) =>
+            id === "people" ? (
+              <section key={id} aria-labelledby={`${id}-title`} className="mx-auto mt-14 max-w-5xl sm:mt-20">
+                {/* its words over it, as every part's come before its picture */}
+                <Words f={c.reasons[id]} id={id} note={c.pro} />
+                <div className="mt-10">
+                  <AppWindow copy={copy} name={shots[0]} crop="site-app-people" />
+                </div>
+              </section>
+            ) : (
+              <Row key={id} id={id} f={c.reasons[id]} note={c.pro} flip={i % 2 === 1}>
+                <div className={`${stage} grid gap-4 sm:gap-6`}>
+                  {shots.map((shot) => (
+                    <div key={shot} className={card}>
+                      <Section name={shot} copy={copy} />
+                    </div>
+                  ))}
+                </div>
+              </Row>
+            ),
+          )}
+        </div>
+
+        {/* the free app's break: two more looks beside the hero's, large enough to read */}
         <div className={`lumen-band ${section}`}>
           <div className={wrap}>
             <section aria-labelledby="free-title">
@@ -246,15 +261,14 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 </h2>
                 <p className={`mt-5 ${lead}`}>{c.free.body}</p>
               </div>
-              {/* the app's designs: three by two on wide screens, two by three on a phone */}
-              <ul className="mt-12 grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-3 md:gap-6">
-                {CALM_DESIGNS.map(([id, name]) => (
-                  <li key={name}>
+              <ul className="mt-10 grid gap-6 md:grid-cols-2" data-testid="looks">
+                {CALM_LOOKS.map(({ id, shot, mode }) => (
+                  <li key={id}>
                     <figure>
                       <Window className="lumen-window rounded-xl">
-                        <Shot name={name} copy={copy} sizes="(min-width: 1024px) 350px, (min-width: 768px) 30vw, 45vw" />
+                        <Shot name={shot} copy={copy} show={mode} sizes="(min-width: 1152px) 540px, (min-width: 768px) 46vw, 92vw" />
                       </Window>
-                      <figcaption className="mt-3 text-center text-sm font-medium text-(--l-muted)">{copy.designs[id]}</figcaption>
+                      <figcaption className="mt-3 text-center text-sm font-medium text-(--l-muted)">{c.free.looks[id]}</figcaption>
                     </figure>
                   </li>
                 ))}
@@ -281,7 +295,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 </div>
               </Row>
             ))}
-            <section aria-labelledby="try-title" className="mx-auto mt-24 max-w-2xl text-center sm:mt-32">
+            <section aria-labelledby="try-title" className="mx-auto mt-16 max-w-2xl text-center sm:mt-24">
               <h2 id="try-title" className={h3}>
                 {c.tryIt.title}
               </h2>
@@ -298,8 +312,8 @@ export const Lumen: HomeDesign = ({ copy }) => {
               </h2>
               <p className={`mx-auto mt-5 max-w-xl ${lead}`}>{copy.pricing.body}</p>
             </div>
-            <div className="lumen-plans mt-14">
-              <PricingPlans copy={copy} to={CLOSING_DOWNLOAD} buttons={{ free: "lumen-btn-quiet", pro: "lumen-btn" }} />
+            <div className="lumen-plans mt-10">
+              <PricingPlans copy={copy} buttons={{ free: "lumen-btn-quiet", pro: "lumen-btn" }} />
             </div>
           </div>
         </section>
@@ -310,9 +324,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
             {c.closing.title}
           </h2>
           <p className={`mx-auto mt-5 max-w-xl ${lead}`}>{c.closing.body}</p>
-          <div id={CLOSING_DOWNLOAD} className="mt-10 flex scroll-mt-24 flex-col items-center justify-center gap-4 sm:flex-row">
-            <Downloads copy={copy} />
-          </div>
+          <Downloads copy={copy} id={CLOSING_DOWNLOAD} className="mt-8" />
           <p className="mt-6 text-sm text-(--l-muted)">
             <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
           </p>
