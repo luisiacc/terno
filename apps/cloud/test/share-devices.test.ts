@@ -271,6 +271,15 @@ describe("plan 321 §5: forward homes", () => {
     const afterRemoval = await s.N.share("homes/set", { op: "take", epoch: 1, token: b, replaces: s.O.id }, { keys: s.keys });
     expect(afterRemoval.status).toBe(200);
     expect(afterRemoval.body.activeAfter).toBeGreaterThan(afterRemoval.body.time + HOUR - 60_000);
+    // its answer lost, the take is resent: the same deadline and the same home replaced, never "at once" (the review's
+    // A4); a confirmation and a pull say the same deadline
+    const resent = await s.N.share("homes/set", { op: "take", epoch: 1, token: b, replaces: s.O.id }, { keys: s.keys });
+    expect(resent.body).toMatchObject({ activeAfter: afterRemoval.body.activeAfter, previous: afterRemoval.body.previous, home: { installId: s.N.id, activeAfter: afterRemoval.body.activeAfter } });
+    expect(afterRemoval.body.previous).toMatchObject({ installId: s.O.id });
+    const confirmed = await s.N.share("homes/set", { op: "confirm", epoch: 1, token: b, sentThrough: 7 }, { keys: s.keys });
+    expect(confirmed.body.activeAfter).toBe(afterRemoval.body.activeAfter);
+    const pulled = await s.N.share("records/pull", { ...pullAll, addrs: [b] });
+    expect(pulled.body.homes[0]).toMatchObject({ installId: s.N.id, activeAfter: afterRemoval.body.activeAfter });
   });
 
   it("move: the home hands itself to another member, which sends at once", async () => {

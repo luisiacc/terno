@@ -2,7 +2,9 @@
  * Plan 321 §5: one forward home per mail account, by its address-only token, in clear for take-over. Only the home
  * sends; it confirms after a settled sync pass (`home_seen_at`, never throttled, and its sent-through time); another
  * member takes it over only once it hasn't confirmed for a day, released it, or was removed, and then waits for
- * `activeAfter`: at once after the home's own release, else its last confirmation plus an hour.
+ * `activeAfter`: at once after the home's own release, else its last confirmation plus an hour. The deadline and the
+ * home replaced are kept with the assignment (`active_after`, `previous`): a take resent after its answer was lost, a
+ * confirmation and a pull all say the same deadline, so two Macs never both send inside the old home's hour.
  */
 import { HOME_HOLD_MS, HOME_STALE_MS, type HomesSetRequest, type HomeView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
@@ -14,24 +16,43 @@ interface HomeRow extends Record<string, SqlStorageValue> {
   released: number;
   home_seen_at: number | null;
   sent_through: number | null;
+  active_after: number;
+  previous: string | null;
 }
 
-const rowOf = (core: Core, token: ArrayBuffer): HomeRow | undefined =>
-  core.sql.exec<HomeRow>("SELECT token, install_id, released, home_seen_at, sent_through FROM homes WHERE token = ?", token).toArray()[0];
+/** the home a take or move replaced, as `homes/set` answers it */
+type Previous = { installId: string; homeSeenAt: number | null; sentThrough: number | null };
 
-const viewOf = (token: string, row: HomeRow | undefined): HomeView => ({
+const COLUMNS = "token, install_id, released, home_seen_at, sent_through, active_after, previous";
+
+const rowOf = (core: Core, token: ArrayBuffer): HomeRow | undefined => core.sql.exec<HomeRow>(`SELECT ${COLUMNS} FROM homes WHERE token = ?`, token).toArray()[0];
+
+const viewOf = (token: string, row: HomeRow | undefined, now: number): HomeView => ({
   token,
   installId: row?.install_id ?? null,
   released: row ? row.released === 1 : false,
   homeSeenAt: row?.home_seen_at ?? null,
   sentThrough: row?.sent_through ?? null,
+  activeAfter: row?.active_after ?? now,
 });
+
+/** the stored `previous`, checked as the object reads its own JSON: anything else reads as none */
+function previousOf(row: HomeRow | undefined): Previous | null {
+  if (!row?.previous) return null;
+  try {
+    const p = JSON.parse(row.previous) as Partial<Previous>;
+    const at = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
+    return typeof p.installId === "string" ? { installId: p.installId, homeSeenAt: at(p.homeSeenAt), sentThrough: at(p.sentThrough) } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** a pull's homes: those of the address tokens it names (each a primary-key read) */
 export function homeViews(core: Core, tokens: string[]): HomeView[] {
   return tokens.flatMap((t) => {
     const row = rowOf(core, blob(t));
-    return row ? [viewOf(t, row)] : [];
+    return row ? [viewOf(t, row, core.now())] : [];
   });
 }
 
@@ -43,7 +64,7 @@ function takeableAt(core: Core, row: HomeRow): number {
 
 /**
  * Signed. A confirm, move or release from a device that isn't the home changes nothing and answers with the home as it
- * is (the device then sees it isn't the home and stops sending).
+ * is (the device then sees it isn't the home and stops sending). Every answer's `activeAfter` is the home's own, as stored.
  */
 export function setHome(core: Core, call: ShareCall): ShareReply {
   const body = call.body as HomesSetRequest;
@@ -54,40 +75,52 @@ export function setHome(core: Core, call: ShareCall): ShareReply {
   const row = rowOf(core, token);
   const me = call.installId;
   const isHome = row !== undefined && row.install_id === me && row.released === 0;
-  const answer = (previous: { installId: string; homeSeenAt: number | null; sentThrough: number | null } | null, activeAfter: number) =>
-    ok(core, { home: viewOf(body.token, rowOf(core, token)), previous, activeAfter });
+  const answer = (previous: Previous | null) => {
+    const home = viewOf(body.token, rowOf(core, token), now);
+    return ok(core, { home, previous, activeAfter: home.activeAfter });
+  };
   switch (body.op) {
     case "confirm":
-      if (!isHome) return answer(null, now);
-      core.sql.exec("UPDATE homes SET home_seen_at = ?, sent_through = ? WHERE token = ?", now, body.sentThrough, token);
-      return answer(null, now);
+      if (isHome) core.sql.exec("UPDATE homes SET home_seen_at = ?, sent_through = ? WHERE token = ?", now, body.sentThrough, token);
+      return answer(null);
     case "release":
       // the home's own signed release: a new home may send at once
       if (isHome) core.sql.exec("UPDATE homes SET released = 1, home_seen_at = ? WHERE token = ?", now, token);
-      return answer(null, now);
+      return answer(null);
     case "move": {
-      if (!isHome) return answer(null, now);
+      if (!isHome) return answer(null);
       if (!isMember(core, body.to)) throw new Refusal("bad_request", 400);
       // a hand-over is the old home's own release, so the new one sends at once; the hand-over counts as its contact
-      core.sql.exec("UPDATE homes SET install_id = ?, released = 0, home_seen_at = ? WHERE token = ?", body.to, now, token);
-      return answer({ installId: me, homeSeenAt: now, sentThrough: row!.sent_through }, now);
+      const previous: Previous = { installId: me, homeSeenAt: now, sentThrough: row!.sent_through };
+      core.sql.exec("UPDATE homes SET install_id = ?, released = 0, home_seen_at = ?, active_after = ?, previous = ? WHERE token = ?", body.to, now, now, JSON.stringify(previous), token);
+      return answer(previous);
     }
     case "take": {
       if (!row) {
         // the first home, or one whose row went with an epoch change: held until that home's hour has run out
-        core.sql.exec("INSERT INTO homes (token, install_id, released, home_seen_at, sent_through) VALUES (?, ?, 0, ?, NULL)", token, me, now);
-        return answer(null, Math.max(now, core.meta.num("homes_hold_until")));
+        const activeAfter = Math.max(now, core.meta.num("homes_hold_until"));
+        core.sql.exec("INSERT INTO homes (token, install_id, released, home_seen_at, sent_through, active_after, previous) VALUES (?, ?, 0, ?, NULL, ?, NULL)", token, me, now, activeAfter);
+        return answer(null);
       }
       if (isHome) {
+        // a resend whose answer was lost: the deadline and the home replaced as the first take set them
         core.sql.exec("UPDATE homes SET home_seen_at = ? WHERE token = ?", now, token);
-        return answer(null, now);
+        return answer(previousOf(row));
       }
       const at = takeableAt(core, row);
       // named another home than the one there now, or the home is still confirming
       if (body.replaces !== row.install_id || at > now) throw new Refusal("home_active", 409, Math.max(at, now));
       const activeAfter = row.released === 1 ? now : Math.max(now, (row.home_seen_at ?? 0) + HOME_HOLD_MS);
-      core.sql.exec("UPDATE homes SET install_id = ?, released = 0, home_seen_at = ?, sent_through = NULL WHERE token = ?", me, now, token);
-      return answer(row.install_id === null ? null : { installId: row.install_id, homeSeenAt: row.home_seen_at, sentThrough: row.sent_through }, activeAfter);
+      const previous: Previous | null = row.install_id === null ? null : { installId: row.install_id, homeSeenAt: row.home_seen_at, sentThrough: row.sent_through };
+      core.sql.exec(
+        "UPDATE homes SET install_id = ?, released = 0, home_seen_at = ?, sent_through = NULL, active_after = ?, previous = ? WHERE token = ?",
+        me,
+        now,
+        activeAfter,
+        previous === null ? null : JSON.stringify(previous),
+        token,
+      );
+      return answer(previous);
     }
   }
 }
@@ -103,19 +136,21 @@ export function releaseHomesOf(core: Core, installId: string): void {
  */
 export function rekeyHomes(core: Core, map: { from: string; to: string }[]): void {
   const to = new Map(map.map((m) => [m.from, m.to]));
-  const rows = core.sql.exec<HomeRow>("SELECT token, install_id, released, home_seen_at, sent_through FROM homes").toArray();
+  const rows = core.sql.exec<HomeRow>(`SELECT ${COLUMNS} FROM homes`).toArray();
   core.sql.exec("DELETE FROM homes");
   let hold = core.meta.num("homes_hold_until");
   for (const row of rows) {
     const next = to.get(b64(row.token));
     if (next !== undefined) {
       core.sql.exec(
-        "INSERT INTO homes (token, install_id, released, home_seen_at, sent_through) VALUES (?, ?, ?, ?, ?) ON CONFLICT(token) DO NOTHING",
+        `INSERT INTO homes (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(token) DO NOTHING`,
         blob(next),
         row.install_id,
         row.released,
         row.home_seen_at,
         row.sent_through,
+        row.active_after,
+        row.previous,
       );
     } else if (row.install_id !== null && row.released === 0) hold = Math.max(hold, (row.home_seen_at ?? 0) + HOME_HOLD_MS);
   }

@@ -237,13 +237,14 @@ export const recordsPullRequest = z.strictObject({
   addrs: z.array(b32).max(PULL_MAX_ADDRS).optional(),
 });
 
-/** plan 321 §5: a mail account's forward home, by its address token */
+/** plan 321 §5: a mail account's forward home, by its address token; `activeAfter`, when it may send (its take's answer) */
 export const homeView = z.object({
   token: b32,
   installId: id.nullable(),
   released: z.boolean(),
   homeSeenAt: ms.nullable(),
   sentThrough: ms.nullable(),
+  activeAfter: ms,
 });
 export type HomeView = z.infer<typeof homeView>;
 
@@ -292,7 +293,8 @@ export const homesSetRequest = z.discriminatedUnion("op", [
 export type HomesSetRequest = z.infer<typeof homesSetRequest>;
 /**
  * The home now; the one it replaced (its last confirmation and sent-through time, to split the mail by); and when the
- * new home may send: at once after the old home's own release, else its last confirmation plus HOME_HOLD_MS.
+ * new home may send: at once after the old home's own release, else its last confirmation plus HOME_HOLD_MS. Both are
+ * kept with the assignment: a take resent by the home it made (its answer lost) gets them again, never "at once".
  */
 export const homesSetResponse = shareMeta.and(
   z.object({

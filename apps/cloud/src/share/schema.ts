@@ -21,6 +21,9 @@ const STEPS: readonly string[][] = [
     "CREATE INDEX records_thread_seq ON records(thread, seq) WHERE thread > 0",
     "CREATE INDEX records_expires ON records(expires) WHERE expires IS NOT NULL",
   ],
+  // 2: a home's send deadline and the home it replaced (JSON the object checks), kept with the assignment, so a retried
+  // take, a confirmation and a pull all answer the deadline the first take set (plan 320's substrate review, A4)
+  ["ALTER TABLE homes ADD COLUMN active_after INTEGER NOT NULL DEFAULT 0", "ALTER TABLE homes ADD COLUMN previous TEXT"],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 
