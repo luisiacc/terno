@@ -32,7 +32,7 @@ const promise = { text: "send you the contract", quote: "I'll send you the contr
 
 async function setup(o: { enabled?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-owed-"));
-  const model = { requests: [] as CompletionRequest[], their: (_r: CompletionRequest): Completion => theirs(), sent: (_r: CompletionRequest): Completion => sentReply() };
+  const model = { requests: [] as CompletionRequest[], their: (_r: CompletionRequest): Completion | Promise<Completion> => theirs(), sent: (_r: CompletionRequest): Completion => sentReply() };
   const clock = { now: NOW };
   const factory = (config: ProviderConfig, options: AiOptions) =>
     createAi(config, { ...options, transport: { complete: async (req) => (model.requests.push(req), schemaOf(req) === "their_mail" ? model.their(req) : schemaOf(req) === "sent_mail" ? model.sent(req) : sentReply()) } });
@@ -284,5 +284,32 @@ describe("reading their mail (plan 280)", () => {
     await send({ subject: "Contract", bodyText: "Great, so you'll send the contract Thursday." });
     await drained();
     expect(await owed()).toHaveLength(1);
+  });
+
+  it("plan 342: what you send while a pass reads what you got takes its place in the order, never the pass's end", async () => {
+    const { model, got, send, drained, clock, backend } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read: string[] = [];
+    model.their = (req) => {
+      const first = JSON.stringify(req.messages).includes("Kestrel");
+      read.push(first ? "first" : "later");
+      return first ? held.then(() => theirs()) : theirs();
+    };
+    model.sent = () => (read.push("sent"), sentReply({ expectsReply: true, awaiting: ["r1"] }));
+    try {
+      // a pass starts on what you got, with nothing you sent queued, and its first read waits at the model
+      await got({ subject: "Kestrel", bodyText: "I'll send you the Kestrel draft by Thursday.", date: clock.now - 50_000 });
+      backend.followups.wake();
+      await expect.poll(() => read.length).toBe(1);
+      // meanwhile your question is queued (as the check of what you sent queues behind the check of what you got), then their later mail
+      await send({ subject: "Files", bodyText: "Could you send me the raw files?", date: clock.now - 40_000 });
+      await got({ subject: "Osprey", bodyText: "I'll send you the Osprey draft by Friday.", date: clock.now - 30_000 });
+    } finally {
+      release();
+    }
+    await drained();
+    expect(read).toEqual(["first", "sent", "later"]);
+    expect((await backend.store.followups.active()).map((r) => r.kind)).toContain("awaiting");
   });
 });

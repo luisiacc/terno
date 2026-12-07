@@ -463,6 +463,8 @@ export class FollowupWorker {
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private armedAt: number | null = null;
   private ids = new Set<number>();
+  /** plan 342: counts every wake and requeue, each a moment something may have been marked */
+  private marked = 0;
   /** plans 218, 277: the conversations in Trash or Spam at the last look, whose rows show nowhere; `looked` once there's been one */
   private away: ReadonlySet<number> = new Set();
   private looked = false;
@@ -593,6 +595,8 @@ export class FollowupWorker {
 
   /** New mail, a confirmed send, a body. A no-op when off, paused, or for a minute after a provider failed. */
   wake(o: { network?: boolean } = {}): void {
+    // plan 342: whatever it starts, a pass running sees there may be marks it found none of
+    this.marked++;
     if (!this.isActive || this.paused) return;
     if (o.network) this.heldUntil = 0;
     if (this.host.now() < this.heldUntil) return;
@@ -693,6 +697,10 @@ export class FollowupWorker {
    * Plan 280 (revision 1): your sent mail and their received mail, in one pass, in the order they came: a debt is always
    * written before the delivery that keeps it is judged. One waiting for a body holds what's after it in its conversation
    * (and, received, from its sender: delivery often comes in a new conversation).
+   *
+   * Plan 342: a queue found empty is looked at again once something may have been marked since (`marked`), never written off
+   * for the pass: the two checks queue at once (plan 211), and what you sent, queued a moment after a pass began on what you
+   * got, waited behind all of it. Not at every step: a page reads its whole store on IndexedDB.
    */
   private async pass(generation: AbortController): Promise<void> {
     const { store } = this.host;
@@ -700,13 +708,20 @@ export class FollowupWorker {
     let afterOwed: { arrivedAt: number; messageId: number } | null = null;
     let sent: SentMark[] = [];
     let owed: OwedMark[] = [];
-    let sentDone = false;
-    let owedDone = false;
+    // `marked` when each queue was last found empty (read before the page, so a mark during the read isn't missed)
+    let sentEmptyAt = -1;
+    let owedEmptyAt = -1;
     const held = new Set<number>();
     const heldSenders = new Set<string>();
     for (;;) {
-      if (!sent.length && !sentDone) sentDone = !(sent = await store.followups.marks.page(afterSent, PAGE)).length;
-      if (!owed.length && !owedDone) owedDone = !(owed = await store.followups.owed.marks.page(afterOwed, PAGE)).length;
+      if (!sent.length && sentEmptyAt !== this.marked) {
+        const at = this.marked;
+        if (!(sent = await store.followups.marks.page(afterSent, PAGE)).length) sentEmptyAt = at;
+      }
+      if (!owed.length && owedEmptyAt !== this.marked) {
+        const at = this.marked;
+        if (!(owed = await store.followups.owed.marks.page(afterOwed, PAGE)).length) owedEmptyAt = at;
+      }
       const s = sent[0];
       const o = owed[0];
       if (!s && !o) return;
@@ -955,7 +970,10 @@ export class FollowupWorker {
     if (this.requeued.has(key)) return;
     this.requeued.add(key);
     if (this.requeued.size > REQUEUED_KEPT) this.requeued.delete(this.requeued.values().next().value!);
-    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) this.again = true;
+    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) {
+      this.marked++;
+      this.again = true;
+    }
   }
 
   private async owedTexts(src: OwedSource): Promise<{ text: string; answering: string | null }> {
