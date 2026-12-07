@@ -180,8 +180,23 @@ export async function checkLook(page: Page, mode: "light" | "dark", o: { design?
 export async function followupHead(page: Page): Promise<Box> {
   const [subject, card] = (await page.evaluate(() => ["reader-subject", "followup-line"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect];
   const x = Math.min(subject.x, card.x) - 28;
-  const y = subject.y - 12;
-  return { x, y, width: Math.max(subject.right, card.right) + 28 - x, height: card.bottom + 18 - y };
+  const width = Math.max(subject.right, card.right) + 28 - x;
+  // never through a line of text: a design that sets the conversation's line (its account, Hide follow-ups) above the
+  // subject (Atelier, plan 341) has it whole in the picture, not cut in half
+  const y = await page.evaluate(({ x, width, edge }) => {
+    const lines: DOMRect[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.right > x && r.x < x + width) lines.push(r);
+    }
+    // the edge moves above a line it would cut, with the same margin, until it cuts none
+    for (let cut = lines.find((r) => r.top < edge && r.bottom > edge); cut; cut = lines.find((r) => r.top < edge && r.bottom > edge)) edge = cut.top - 12;
+    return edge;
+  }, { x, width, edge: subject.y - 12 });
+  return { x, y, width, height: card.bottom + 18 - y };
 }
 
 /**

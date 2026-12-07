@@ -96,7 +96,7 @@ async function main() {
     await openApp(page, webPort, server.url, "shots");
     await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
     try {
-      await shoot(page).catch(async (error: unknown) => {
+      await shoot(page, server.backend).catch(async (error: unknown) => {
         // what the window showed when a state wasn't reached, for whoever reads the failure
         if (debug) await page.screenshot({ path: join(debug, "FAILED.png") }).catch(() => {});
         throw error;
@@ -133,7 +133,7 @@ function usage(profile: string) {
   }
 }
 
-async function shoot(page: Page) {
+async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServer>>["backend"]) {
   const rows = page.getByTestId("thread-row");
   const blur = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const visible = (testId: string, timeout = MODEL_MS) => page.getByTestId(testId).first().waitFor({ timeout });
@@ -328,9 +328,10 @@ async function shoot(page: Page) {
 
   // --- a rule made with AI from a sentence, with its match count, before saving ---
   const closeRules = async () => {
-    await page.keyboard.press("Escape");
+    // an unsaved rule stays in Rules' list when it closes (it'd open on it again, with no request field): discarded first
     const discard = page.getByTestId("filter-unsaved-discard");
-    if (await discard.waitFor({ timeout: 2000 }).then(() => true, () => false)) await discard.click();
+    while (await discard.first().isVisible()) await discard.first().click();
+    await page.keyboard.press("Escape");
     await page.getByTestId("filters-dialog").waitFor({ state: "detached" });
   };
   await go("inbox");
@@ -405,6 +406,14 @@ async function shoot(page: Page) {
   // --- Follow-ups (plan 341): the showcase's unanswered request, its card under the subject, in the window the demo's
   // picture had (1180×900); shots:demo takes it instead when this mailbox has none ---
   await page.setViewportSize({ width: 1180, height: 900 });
+  // the reader's check of what you sent and what you got (plan 211) is read in the order mail came, a model's read at a
+  // time: Follow-ups is looked at once it has found an unanswered question or caught up (a mark held for a body or for
+  // What matters' reading may stay), as a person who turned AI on and came back later (plan 342)
+  const caughtUp = async () => (await backend.store.followups.marks.count()) + (await backend.store.followups.owed.marks.count()) === 0;
+  const found = async () => (await backend.store.followups.active()).some((r) => r.kind === "awaiting");
+  const started = Date.now();
+  while (!(await found()) && !(await caughtUp()) && Date.now() - started < JOB_MS) await page.waitForTimeout(2000);
+  console.log(`  follow-ups: ${(await found()) ? "an unanswered question found" : (await caughtUp()) ? "caught up" : "still reading"} after ${Math.round((Date.now() - started) / 1000)} s more`);
   if (await openFollowup(page)) {
     await say("follow-up", page.getByTestId("followup-line").first());
     await both("ai-followups", () => checkedFollowupHead(page));
