@@ -158,9 +158,10 @@ export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**
  * `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries`, `ai_busy` and
  * `share_busy`, when to try again; for `home_active`, when the home can be taken over. `time`: the server's clock, on
- * plan 320's `clock`.
+ * plan 320's `clock`. `epoch`: the account's current epoch, on `not_member`, so a device tells "removed" (its own epoch)
+ * from "set up again elsewhere" (a newer one).
  */
-export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional(), time: z.number().int().optional() });
+export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional(), time: z.number().int().optional(), epoch: z.number().int().nonnegative().optional() });
 
 /** Plan 298 §3: the AI relay, one path per upstream, under which the SDK's own path follows. */
 export const RELAY_PATHS = { anthropic: "/v1/ai/anthropic", openai: "/v1/ai/openai/v1", jev: "/v1/ai/jev" } as const;

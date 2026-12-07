@@ -1,8 +1,8 @@
 /** Plan 320 §4.3–4.4 and plan 321 §5: pairing, devices, epochs and forward homes in the account's share object (Miniflare). */
-import { toBase64Url } from "@terno/cloud-protocol";
+import { devicesRemoveResponse, pairCancelResponse, pairCommitResponse, pairMsgResponse, startOverResponse, toBase64Url } from "@terno/cloud-protocol";
 import { deriveShareKeys, newRoot } from "@terno/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startWorker, type Harness } from "./harness";
+import { signIn, startWorker, type Harness } from "./harness";
 import { advance, alarmOf, another, bootstrapped, DAY, exchange, HOUR, nonce, objectSql, pid, rand, record, shared } from "./share-kit";
 
 let h: Harness;
@@ -71,7 +71,7 @@ describe("plan 320: pairing", () => {
     expect((await b.O.share("records/push", { epoch: 1, seedFamily: "settings", records: [record()] }, { keys: b.keys })).status).toBe(200);
     const waiting = N.share("pair/wait", { pairingId: b.pairingId, after: 4 });
     await new Promise((r) => setTimeout(r, 100));
-    expect((await b.O.share("pair/commit", commit, { keys: b.keys })).status).toBe(200);
+    expect(pairCommitResponse.safeParse((await b.O.share("pair/commit", commit, { keys: b.keys })).body).success).toBe(true);
     expect((await waiting).body).toMatchObject({ state: "committed", commit: { epoch: 1, sealed: commit.sealed } });
     expect((await N.share("records/pull", pullAll)).status).toBe(200);
     // N, once added, finds the family seeded and merges instead
@@ -100,6 +100,39 @@ describe("plan 320: pairing", () => {
     expect(busy.body.until).toBeGreaterThan(Date.now());
     await advance(h, b.O.accountId, DAY);
     expect((await b.O.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce() }, { keys: b.keys })).status).toBe(200);
+  });
+
+  it("Cancel: the opener or the bound joiner ends the pairing at once and the other side's wait hears it; a failed try only once a joiner was bound", async () => {
+    const b = await bootstrapped(h, "cancel");
+    const N = await another(h, b.O, b.email);
+    const stranger = await another(h, b.O, b.email);
+    const failed = async () => (await objectSql(h, b.O.accountId, "SELECT v FROM meta WHERE k = 'pair_failed'"))[0]?.v ?? "0:0";
+    // the opener, before anyone joined: not a failed try; nobody else can
+    expect(await stranger.share("pair/cancel", { pairingId: b.pairingId })).toMatchObject({ status: 404, body: { error: "pairing_gone" } });
+    const cancelled = await b.O.share("pair/cancel", { pairingId: b.pairingId });
+    expect(pairCancelResponse.safeParse(cancelled.body).success).toBe(true);
+    expect((await b.O.share("pair/wait", { pairingId: b.pairingId, after: 0 })).body.state).toBe("ended");
+    expect(await N.share("pair/join", { nN: nonce() })).toMatchObject({ status: 404, body: { error: "pairing_gone" } });
+    expect(await failed()).toMatch(/:0$/);
+    // the joiner, once bound: the opener's held wait wakes with `ended`, and it counts; a repeat answers the same
+    const pairingId = pid();
+    await b.O.share("pair/open", { epoch: 1, pairingId, nO: nonce() }, { keys: b.keys });
+    await N.share("pair/join", { nN: nonce() });
+    const msg = await N.share("pair/msg", { pairingId, step: "ya", data: rand(32) });
+    expect(pairMsgResponse.safeParse(msg.body).success).toBe(true);
+    const opener = b.O.share("pair/wait", { pairingId, after: 1 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await N.share("pair/cancel", { pairingId })).status).toBe(200);
+    expect((await opener).body.state).toBe("ended");
+    expect(await failed()).toMatch(/:1$/);
+    expect((await N.share("pair/cancel", { pairingId })).status).toBe(200);
+    expect(await failed()).toMatch(/:1$/);
+    expect((await alarmOf(h, b.O.accountId)).waiting).toBe(0);
+    // no Pro needed to stop
+    const third = pid();
+    await b.O.share("pair/open", { epoch: 1, pairingId: third, nO: nonce() }, { keys: b.keys });
+    await h.db.prepare("UPDATE subscriptions SET suspended_at = ?1, eligible_until = 0 WHERE account_id = ?2").bind(Date.now(), b.O.accountId).run();
+    expect((await b.O.share("pair/cancel", { pairingId: third })).status).toBe(200);
   });
 
   it("one open pairing per account, for 5 minutes", async () => {
@@ -137,8 +170,12 @@ describe("plan 320: devices and epochs", () => {
     await s.O.stepUp(Date.now() - 11 * 60_000);
     expect(await s.O.share("devices/remove", { installId: s.N.id })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     await s.O.stepUp();
-    expect((await s.O.share("devices/remove", { installId: s.N.id })).body.epoch).toBe(1);
+    const removed = await s.O.share("devices/remove", { installId: s.N.id });
+    expect(devicesRemoveResponse.parse(removed.body).epoch).toBe(1);
     expect((await s.N.share("records/pull", pullAll)).status).toBe(401);
+    // signed in again, it's refused in the epoch it was in: removed, not set up again elsewhere
+    s.N.session = (await signIn(h, s.N.ins, s.email)).session;
+    expect(await s.N.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member", epoch: 1 } });
     expect(await h.db.prepare("SELECT count(*) AS n FROM ai_credentials WHERE session_hash IN (SELECT token_hash FROM sessions WHERE install_id = ?)").bind(s.N.id).first()).toEqual({ n: 0 });
     // O's own session and key are untouched
     expect((await s.O.share("records/push", { epoch: 1, records: [record()] }, { keys: s.keys })).status).toBe(200);
@@ -173,8 +210,10 @@ describe("plan 320: devices and epochs", () => {
     const unmappedNew = rand();
     const taken = await s.O.share("homes/set", { op: "take", epoch: 2, token: unmappedNew, replaces: null }, { keys: next });
     expect(taken.body.activeAfter).toBeGreaterThan(taken.body.time + HOUR - 60_000);
-    // the removed N is out of the epoch and signed out
+    // the removed N is out of the epoch and signed out; signed in again, it's told the account is on a newer epoch
     expect((await s.N.share("records/pull", pullAll)).status).toBe(401);
+    s.N.session = (await signIn(h, s.N.ins, s.email)).session;
+    expect(await s.N.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member", epoch: 2 } });
   });
 
   it("Start over: a non-member with step-up starts a new epoch alone; without step-up it can't", async () => {
@@ -184,10 +223,10 @@ describe("plan 320: devices and epochs", () => {
     const body = { epoch: 2, verifyKey: toBase64Url(next.verifyKey) };
     expect(await fresh.share("start-over", body)).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     await fresh.stepUp();
-    expect((await fresh.share("start-over", body)).body).toMatchObject({ epoch: 2 });
+    expect(startOverResponse.parse((await fresh.share("start-over", body)).body)).toMatchObject({ epoch: 2 });
     expect((await fresh.share("start-over", body)).status).toBe(200);
     expect((await fresh.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId)).toEqual([fresh.id]);
-    expect(await s.O.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member" } });
+    expect(await s.O.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member", epoch: 2 } });
   });
 });
 

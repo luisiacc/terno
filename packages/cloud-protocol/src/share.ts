@@ -100,7 +100,7 @@ export function frame(...parts: (string | Uint8Array | number)[]): Uint8Array {
 export const SHARE_ROUTES = [
   "calls/lookup", "calls/claim", "calls/wait", "calls/put", "calls/release", "clear",
   "records/pull", "records/push", "homes/set", "devices/list", "devices/remove", "start-over",
-  "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit",
+  "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel",
 ] as const;
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
 export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
@@ -264,7 +264,7 @@ export type RecordsPullResponse = z.infer<typeof recordsPullResponse>;
 export const recordsPushRequest = z
   .strictObject({ epoch, records: z.array(wireRecord).min(1).max(SEED_PUSH_MAX_RECORDS), seedFamily: seedFamilySchema.optional() })
   .refine((p) => p.seedFamily !== undefined || p.records.length <= PUSH_MAX_RECORDS, { message: "records_max", path: ["records"] });
-// …answered with `shareMeta` alone
+export const recordsPushResponse = shareMeta;
 
 // ---- homes (plan 321 §5) ----
 
@@ -323,8 +323,11 @@ const homesRekey = z.array(z.strictObject({ from: b32, to: b32 })).max(PULL_MAX_
 const newEpoch = z.strictObject({ epoch, verifyKey: b32, homes: homesRekey.optional() });
 /** member with step-up; `lostOrStolen` also starts a new epoch with the remover alone */
 export const devicesRemoveRequest = z.strictObject({ installId: id, lostOrStolen: newEpoch.optional() });
+/** the response's `epoch` is the account's after it (the new one, for a lost-or-stolen removal) */
+export const devicesRemoveResponse = shareMeta;
 /** member or non-member with step-up: a new epoch with this device alone */
 export const startOverRequest = newEpoch;
+export const startOverResponse = shareMeta;
 
 // ---- pairing (§4.3) ----
 
@@ -354,6 +357,7 @@ export type PairJoinResponse = z.infer<typeof pairJoinResponse>;
 /** a CPace message, accepted only as the next step from its sender (anything else ends the pairing) */
 const msgShape = { step: z.enum(PAIR_STEPS), data: b64(64) };
 export const pairMsgRequest = z.strictObject({ pairingId: id, ...msgShape });
+export const pairMsgResponse = shareMeta;
 export type PairMsg = { step: PairStep; data: string };
 
 /** holds up to WAIT_MS for anything past the first `after` messages */
@@ -374,6 +378,15 @@ export type PairWaitResponse = z.infer<typeof pairWaitResponse>;
 
 /** signed, by the opener, only after N's confirmation checked out: adds N to the epoch's devices (an upsert) */
 export const pairCommitRequest = z.strictObject({ epoch, pairingId: id, installN: id, sealed: b64(128) });
+export const pairCommitResponse = shareMeta;
+
+/**
+ * Cancel, on either side: the opener or the bound joiner ends the pairing at once (the other side's wait hears
+ * `ended`). It counts as a failed try only once a joiner was bound. No Pro needed; a pairing that already ended or was
+ * committed answers the same, so a resend is harmless; anyone else, or one swept away, is `404 pairing_gone`.
+ */
+export const pairCancelRequest = z.strictObject({ pairingId: id });
+export const pairCancelResponse = shareMeta;
 
 // ---- auth (§3.4) ----
 

@@ -193,6 +193,18 @@ export function commit(core: Core, call: ShareCall): ShareReply {
   return ok(core);
 }
 
+/**
+ * Cancel, by the opener or the bound joiner: the pairing ends at once and the other side's wait hears it. A failed try
+ * only once a joiner was bound (`end`); one already ended or committed answers the same.
+ */
+export function cancel(core: Core, call: ShareCall): ShareReply {
+  const { pairingId } = call.body as { pairingId: string };
+  const s = current(core, pairingId);
+  if (!s || !roleOf(s.p, call.installId)) throw pairingGone();
+  end(core, s);
+  return ok(core);
+}
+
 /** a device leaving ends the pairings it's in */
 export function endPairingsOf(core: Core, installId: string): void {
   for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM pairings").toArray()) {

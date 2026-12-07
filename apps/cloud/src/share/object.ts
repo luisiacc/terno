@@ -36,6 +36,7 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "pair/msg": pairing.message,
   "pair/wait": pairing.wait,
   "pair/commit": pairing.commit,
+  "pair/cancel": pairing.cancel,
 };
 
 const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);

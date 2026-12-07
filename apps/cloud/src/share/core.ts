@@ -95,7 +95,8 @@ export class Window {
 }
 
 export const busy = (until: number) => new Refusal("share_busy", 429, until);
-export const notMember = () => new Refusal("not_member", 403);
+/** with the account's epoch: the device tells "removed" (its own) from "set up again elsewhere" (a newer one) */
+export const notMember = (core: Core) => new Refusal("not_member", 403, undefined, undefined, epochOf(core));
 export const stale = () => new Refusal("stale", 409);
 export const pairingGone = (status = 404) => new Refusal("pairing_gone", status);
 
@@ -151,7 +152,7 @@ export function isMember(core: Core, installId: string): boolean {
 /** Refuses a non-member; marks the device seen at most hourly (Devices' "last seen"). */
 export function requireMember(core: Core, installId: string): void {
   const row = initialized(core) ? core.sql.exec<{ epoch: number; seen_at: number | null }>("SELECT epoch, seen_at FROM devices WHERE install_id = ?", installId).toArray()[0] : undefined;
-  if (!row || row.epoch !== epochOf(core)) throw notMember();
+  if (!row || row.epoch !== epochOf(core)) throw notMember(core);
   const now = core.now();
   if (row.seen_at === null || now - row.seen_at >= HOUR) core.sql.exec("UPDATE devices SET seen_at = ? WHERE install_id = ?", now, installId);
 }

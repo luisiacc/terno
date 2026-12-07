@@ -66,6 +66,7 @@ describe("plan 320: the share wire contract", () => {
     const page = recordsPullResponse.parse({ ...META, records: [{ ...record, later: 1 }], cursors: [{ holds: "", after: 5 }], more: false, homes: [] });
     expect(page.records[0]).toEqual(record);
     expect(errorResponse.parse({ error: "clock", time: 9 })).toEqual({ error: "clock", time: 9 });
+    expect(errorResponse.parse({ error: "not_member", epoch: 2 })).toEqual({ error: "not_member", epoch: 2 });
   });
 
   it("the object verifies a request's signature with WebCrypto, and nothing else passes", async () => {

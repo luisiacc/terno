@@ -13,6 +13,7 @@ import {
   devicesListRequest,
   devicesRemoveRequest,
   homesSetRequest,
+  pairCancelRequest,
   pairCommitRequest,
   pairJoinRequest,
   pairMsgRequest,
@@ -60,10 +61,11 @@ const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "pair/msg": pairMsgRequest,
   "pair/wait": pairWaitRequest,
   "pair/commit": pairCommitRequest,
+  "pair/cancel": pairCancelRequest,
 };
 
-/** §3.4's table: the routes that work without Pro (reading, releasing, clearing, leaving, and a home letting go) */
-const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over"]);
+/** §3.4's table: the routes that work without Pro (reading, releasing, clearing, leaving, cancelling, and a home letting go) */
+const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over", "pair/cancel"]);
 const needsPro = (route: ShareRoute, body: unknown) => !FREE.has(route) && !(route === "homes/set" && (body as { op: string }).op === "release");
 
 const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);

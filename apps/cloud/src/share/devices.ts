@@ -21,7 +21,7 @@ export function listDevices(core: Core, call: ShareCall): ShareReply {
   if (!initialized(core)) return ok(core, { member: false, initialized: false, devices: [] });
   const member = isMember(core, call.installId);
   if (member) requireMember(core, call.installId);
-  else if (!call.stepUp) throw notMember();
+  else if (!call.stepUp) throw notMember(core);
   const rows = core.sql.exec<DeviceRow>("SELECT install_id, added_at, seen_at FROM devices WHERE epoch = ? ORDER BY added_at LIMIT ?", epochOf(core), DEVICES_MAX).toArray();
   return ok(core, {
     member,
