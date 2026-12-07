@@ -126,8 +126,9 @@ export function scriptedAnswer(req: CompletionRequest, digest: string): Completi
       return json({ items: labels.map(([, label, subject]) => (fnv(subject!) % 2 ? { label, kind: "newsletter", line: `${worded(subject!, digest, spanish)}.` } : { label, kind: "other", line: "" })) });
     }
     case "what_matters_preferences": {
-      const said = flat(prompt).slice(0, 120);
-      return json({ rules: [{ said, effect: "first", kinds: ["pay"], senders: [], names: [], about: null, unless: null, cues: [], understood: said }], notes: [] });
+      const said = flat(block(prompt, "words")).split(/(?<=[.!?])\s/u)[0]!;
+      // a rule only the model can judge ("about"), so the words' matcher has rows to ask about
+      return json({ rules: [{ said, effect: "first", kinds: [], senders: [], names: [], about: "money owed or a payment", unless: null, cues: [], understood: said }], notes: [] });
     }
     case "preference_matches":
       return json({ matches: [] });

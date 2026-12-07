@@ -320,9 +320,12 @@ function table(results: readonly RunResult[], label: string): string {
 }
 
 /** The gates (§0), on the scenarios with settings alike: the live ones and the synced variations. */
-function gates(results: readonly RunResult[]): string {
-  const alike = results.filter((r) => r.group !== "varied");
-  const lines = ["── The gates (settings alike: the five live scenarios and every synced variation) ──", ""];
+function gates(all: readonly RunResult[]): string {
+  return [gatesOf(all.filter((r) => r.group !== "varied"), "settings alike: the five live scenarios and every synced variation"), gatesOf(all.filter((r) => r.group !== "varied" && !r.scenario.includes("time zone")), "the same without the device in another time zone (§7 accepts that miss)")].join("\n\n");
+}
+
+function gatesOf(alike: readonly RunResult[], title: string): string {
+  const lines = [`── The gates (${title}) ──`, ""];
   for (const j of JOBS) {
     let sum = 0;
     let base = 0;
@@ -374,5 +377,6 @@ times in 3). Avoidable: a live call whose canonical first request the other devi
 flight). Replies (Reply ready) and categorizing are off: §1.1 leaves them out.
 
 Not simulated faithfully, so not numbered: version skew (two prompt versions during an update), a travelling laptop's
-zone changing under it, the words matcher's batches beyond what a list of What matters asks for once a simulated
-day and after each delivery batch it shows, Outlook.`;
+zone changing under it, Outlook. The words matcher is asked what an open What matters shows, once a simulated day (a
+person opening it more often asks more, in batches made the same way); it runs only where the person has words, so it
+has calls only in the What matters words scenarios.`;
