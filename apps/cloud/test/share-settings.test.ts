@@ -62,3 +62,30 @@ describe("plan 348: settings between two Macs against the real Worker", () => {
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
   }, 60_000);
 });
+
+describe("plan 348's code review: a capped list against the real Worker", () => {
+  it("A5: two Macs that each save a different 200th snippet keep the same 200, the newest, on both", async () => {
+    const address = email("settings-cap");
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, settings: true });
+    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", settings: true });
+    const old = Array.from({ length: 199 }, (_, i) => ({ ...fields, name: `old ${i}`, id: `s_old${String(i).padStart(9, "0")}`, createdAt: 1_000 + i, updatedAt: 1_000 + i }));
+    await O.store.settings.update("snippets", [], () => ({ value: old, result: undefined }));
+    await O.stepUp();
+    await pair(O, N);
+    await vi.waitFor(async () => {
+      N.devices.wake();
+      expect(await snippets(N)).toHaveLength(199);
+    }, SLOW);
+    await O.settings.saveSnippet({ ...fields, name: "from O", id: "s_fromooooooo", base: null });
+    await N.settings.saveSnippet({ ...fields, name: "from N", id: "s_fromnnnnnnn", base: null });
+    await vi.waitFor(async () => {
+      O.devices.wake();
+      N.devices.wake();
+      const [o, n] = [await snippets(O), await snippets(N)];
+      expect(o).toHaveLength(200);
+      expect(o).toEqual(n);
+      expect(o).toEqual(expect.arrayContaining(["s_fromooooooo", "s_fromnnnnnnn"]));
+      expect(o).not.toContain("s_old000000000");
+    }, SLOW);
+  }, 60_000);
+});
