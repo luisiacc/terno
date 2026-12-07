@@ -125,12 +125,6 @@ html[data-design="letter"] .letter-detail {
   box-shadow: var(--l-shadow);
 }
 
-/* the measured numbers, side by side under a hairline */
-html[data-design="letter"] .letter-stats { display: grid; gap: 2rem; border-top: 1px solid var(--l-line); padding-top: 2rem; }
-@media (min-width: 640px) {
-  html[data-design="letter"] .letter-stats { grid-template-columns: repeat(2, 1fr); gap: 2.5rem; }
-}
-
 /* the shortcuts, as a compact two-column list */
 html[data-design="letter"] .letter-keys { display: grid; column-gap: 2.5rem; border-top: 1px solid var(--l-line); }
 @media (min-width: 640px) {

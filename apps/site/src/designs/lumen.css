@@ -69,7 +69,6 @@ html[data-design="lumen"] .lumen-stage {
   }
 }
 html[data-design="lumen"] .lumen-band { background: var(--l-band); border-block: 1px solid var(--l-line); }
-html[data-design="lumen"] .lumen-tile { background: var(--l-raise); box-shadow: 0 0 0 1px var(--l-ring); }
 html[data-design="lumen"] .lumen-panel { background: var(--l-raise); box-shadow: 0 0 0 1px var(--l-ring), var(--l-shadow); }
 html[data-design="lumen"] .lumen-badge { background: var(--l-accent-soft); color: var(--l-accent); }
 

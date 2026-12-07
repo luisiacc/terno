@@ -6,7 +6,7 @@ import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core
 import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
-import { CALM_HERO, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL } from "./parts/calm";
+import { CALM_AI, CALM_FREE, CALM_HERO, CALM_WM } from "./parts/calm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
@@ -45,7 +45,9 @@ describe("prerendered pages", () => {
       }
       if (route.page === "home") {
         expect(doc.querySelector(`a[href="${route.lang === "es" ? "/download/mac?lang=es" : "/download/mac"}"]`)).not.toBeNull();
-        expect(doc.querySelector("#waitlist form[action='/api/waitlist']")).not.toBeNull();
+        // Midnight's page holds Windows' waitlist; the calm page links to the waitlist's own page (plan 341, ninth round)
+        if (route.design === "midnight") expect(doc.querySelector("#waitlist form[action='/api/waitlist']")).not.toBeNull();
+        else expect(doc.querySelector(`a[href="${route.lang === "es" ? "/es/waitlist/" : "/waitlist/"}"]`)).not.toBeNull();
       }
     });
   }
@@ -124,8 +126,8 @@ describe("screenshots", () => {
         expect(page.getElementById("download")?.querySelector('a[href^="/download/mac"]'), where).not.toBeNull();
         expect(hrefs, where).toContain("#download");
         expect(page.body.textContent, where).toContain(`${copy.download.other} · ${copy.download.otherSub}`);
-        // Windows only: no platform to choose, and the form says Windows
-        const form = page.querySelector("#waitlist form")!;
+        // Windows only: no platform to choose, and the form says Windows (the calm page's is the waitlist's own page)
+        const form = design === "midnight" ? page.querySelector("#waitlist form")! : new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/waitlist/" : "/waitlist/"))!).body).window.document.querySelector("form")!;
         expect(form.querySelector("select"), where).toBeNull();
         expect(form.querySelector('input[name="platform"]')?.getAttribute("value"), where).toBe("windows");
       }
@@ -220,9 +222,9 @@ describe("screenshots", () => {
 
   it("a design that shows one part of the app shows a section picture of it, never a window moved behind a frame", () => {
     const parts: Record<string, string[]> = {
-      "/designs/lumen/": ["archive", "search"],
+      "/designs/lumen/": ["archive", "search", "storage", "agents"],
       "/designs/midnight/": ["unified", "search", "filed", "palette", "snippets", "code", "shortcuts"],
-      "/designs/letter/": ["archive", "search"],
+      "/designs/letter/": ["archive", "search", "storage", "agents"],
     };
     for (const [path, names] of Object.entries(parts)) {
       const page = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
@@ -559,7 +561,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
   const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & 4);
   const heading = (doc: Document, text: string, tag = "h2, h3") => [...doc.querySelectorAll(tag)].find((h) => h.textContent === text);
 
-  it("runs hero, “What matters”, what keeps track, what stays out of your way, trust, agents, pricing, the closing and the waitlist, in that order", () => {
+  it("runs the hero and the app, “What matters” and its parts, the email app's own parts, pricing and the closing, in that order (the owner, ninth round)", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
@@ -569,18 +571,15 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(h1.textContent, where).toBe(c.hero.title);
         const order = [
           h1,
+          doc.querySelector("[data-testid=hero-shot]")!,
           doc.getElementById("what-matters")!,
-          heading(doc, c.track.title, "h2")!,
-          heading(doc, c.quiet.title, "h2")!,
-          heading(doc, c.trust.title, "h2")!,
-          heading(doc, c.agents.title, "h2")!,
+          ...CALM_FREE.map((r) => heading(doc, c.reasons[r.id].title, "h2")!),
           doc.getElementById("pricing")!,
           heading(doc, c.closing.title, "h2")!,
-          doc.getElementById("waitlist")!,
         ];
         for (const [i, el] of order.entries()) expect(el, `${where} #${i}`).toBeTruthy();
         for (let i = 1; i < order.length; i++) expect(after(order[i - 1]!, order[i]!), `${where} #${i}`).toBe(true);
-        // the problem titles “What matters”' section, and its words say what it does
+        // the problem titles “What matters”' section
         expect(doc.getElementById("what-matters")!.querySelector("h2")?.textContent, where).toBe(c.problem.title);
         // the hero: its words, then the two downloads (Mac first) as the one call to action, then the quiet note
         expect([...doc.querySelectorAll("p")].some((p) => p.textContent === c.hero.subtitle), where).toBe(true);
@@ -589,6 +588,10 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(downloads, where).toEqual([lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/es/download/linux/" : "/download/linux/"]);
         expect(after(h1, doc.getElementById("download")!), where).toBe(true);
         expect(doc.body.textContent, where).toContain(c.hero.note);
+        // Windows' waitlist is its own page now: the hero's link goes there, and the home page has no waitlist section
+        expect(doc.getElementById("waitlist"), where).toBeNull();
+        expect([...doc.querySelectorAll("main a")].some((a) => a.getAttribute("href") === (lang === "es" ? "/es/waitlist/" : "/waitlist/")), where).toBe(true);
+        expect(doc.querySelectorAll('a[href="#waitlist"]'), where).toHaveLength(0);
         // the header (a landmark holding the skip link too): Pricing, the other language, Download; no Pro or “What
         // matters” links, no “New” link above the title
         expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", COPY[lang].nav.languageHref, "#download"]);
@@ -598,18 +601,56 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("each reason: its title, its words right under it, and its own real picture (light and dark) with nothing else between them", () => {
+  it("picture, short text, picture: between two pictures, past the hero and up to pricing, one title, two paragraphs and a sentence or two at most (the owner, ninth round)", () => {
+    // what a reader meets between pictures: titles, paragraphs and words (a picture's own tools and captions aside); a
+    // part's paragraphs are its words and, at most, a line of links or the one that says it's Pro's
+    const [MAX_WORDS, MAX_PARAGRAPHS] = [48, 2];
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const doc = page(lang, design);
+        const main = doc.querySelector("main")!;
+        const stop = doc.getElementById("pricing")!;
+        // a picture is a shot's light image; the six designs' grid is one picture
+        const pictures = [...main.querySelectorAll("[data-shot] img[data-mode=light]")].filter((img) => after(img, stop) && !img.closest("li:not(:first-child)"));
+        expect(pictures.length, `${lang} ${design}`).toBeGreaterThanOrEqual(10);
+        const walker = doc.createTreeWalker(main, 4);
+        const texts: Node[] = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (n.parentElement!.closest("[data-shot], figcaption") || !n.textContent!.trim()) continue;
+          texts.push(n);
+        }
+        // every gap, the last one up to pricing included (Codex review)
+        const ends = [...pictures, stop];
+        for (let i = 1; i < ends.length; i++) {
+          const [a, b] = [ends[i - 1]!, ends[i]!];
+          const words = texts.filter((n) => after(a, n.parentElement!) && after(n.parentElement!, b));
+          const titles = new Set(words.map((n) => n.parentElement!.closest("h2, h3")).filter(Boolean));
+          const paragraphs = new Set(words.map((n) => n.parentElement!.closest("p")).filter(Boolean));
+          const count = words.map((n) => n.textContent!.trim()).join(" ").split(/\s+/).filter(Boolean).length;
+          const where = `${lang} ${design} before ${b.getAttribute("src") ?? b.id}`;
+          expect(titles.size, where).toBeLessThanOrEqual(1);
+          expect(paragraphs.size, where).toBeLessThanOrEqual(MAX_PARAGRAPHS);
+          expect(count, where).toBeLessThanOrEqual(MAX_WORDS);
+        }
+      }
+  });
+
+  it("each part: its title, its words right under it, and its own real picture (light and dark) with no other title or picture between them", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
         const doc = page(lang, design);
-        const reasons = [{ id: CALM_WM.under, shot: CALM_WM.shot as string | null }, ...CALM_TRACK, ...CALM_QUIET];
-        const titles = reasons.map((r) => heading(doc, c.reasons[r.id].title, "h3")!);
-        for (const [i, r] of reasons.entries()) {
+        const wm = doc.getElementById("what-matters")!;
+        // “What matters”' parts are its own (h3s in its section); the email app's are sections of their own (h2s)
+        const parts = [...CALM_AI.map((r) => ({ ...r, tag: "h3" })), ...CALM_FREE.map((r) => ({ ...r, tag: "h2" }))];
+        const titles = parts.map((r) => heading(doc, c.reasons[r.id].title, r.tag)!);
+        for (const [i, r] of parts.entries()) {
           const where = `${lang} ${design} ${r.id}`;
           const title = titles[i]!;
           expect(title, where).toBeTruthy();
           expect(title.nextElementSibling?.textContent, where).toBe(c.reasons[r.id].body);
+          expect(wm.contains(title), where).toBe(r.tag === "h3");
+          if (r.tag === "h2") expect(title.closest("section")?.getAttribute("aria-labelledby"), where).toBe(title.id);
           if (i) expect(after(titles[i - 1]!, title), where).toBe(true);
           if (!r.shot) continue;
           const imgs = [...doc.querySelectorAll(`img[src^="/shots/${r.shot}-"]`)];
@@ -619,11 +660,12 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           const between = [...doc.querySelectorAll("h2, h3, img[data-mode=light]")].filter((e) => e !== first && e !== last && after(first, e) && after(e, last));
           expect(between, where).toEqual([]);
         }
-        // “What matters”' section holds the promises and their picture
-        const wm = doc.getElementById("what-matters")!;
-        expect([...wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`)].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
-        expect(wm.contains(titles[0]!), `${lang} ${design}`).toBe(true);
-        // the design reason shows every one of the app's designs, named
+        // “What matters”' own picture is in its section, before its parts, and once
+        const shot = wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`);
+        expect([...shot].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
+        expect(after(shot[0]!, titles[0]!), `${lang} ${design}`).toBe(true);
+        expect(doc.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`), `${lang} ${design}`).toHaveLength(2);
+        // the design part shows every one of the app's designs, named
         for (const [id, name] of DESIGN_SHOTS) {
           expect(doc.querySelector(`img[src="/shots/${name}-light.webp"]`), `${lang} ${design} ${name}`).not.toBeNull();
           expect([...doc.querySelectorAll("figcaption")].some((f) => f.textContent === COPY[lang].designs[id]), `${lang} ${design} ${id}`).toBe(true);
@@ -631,7 +673,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("says once, at the first AI claim, what runs on AI and how to have it (Pro, or free with your own key or a local model), linked to what AI sends", () => {
+  it("says once, at the first AI claim, that “What matters” and its parts run on AI with Terno Pro, linked to what AI sends, before any of them", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
@@ -640,10 +682,12 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const note = [...wm.querySelectorAll("p")].find((p) => p.textContent!.startsWith(c.problem.ai))!;
         expect(note, `${lang} ${design}`).toBeTruthy();
         expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
-        // the pain, then the disclosure, then the promises and their picture (Codex code review #11)
-        const promises = heading(doc, c.reasons.promises.title, "h3")!;
+        // the pain, the disclosure, then “What matters”' picture and its parts (Codex code review #11)
         const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
-        expect([after(wm.querySelector("h2")!, note), after(note, promises), after(promises, picture)], `${lang} ${design}`).toEqual([true, true, true]);
+        const promises = heading(doc, c.reasons.promises.title, "h3")!;
+        expect([after(wm.querySelector("h2")!, note), after(note, picture), after(picture, promises)], `${lang} ${design}`).toEqual([true, true, true]);
+        // it names each part that runs on AI
+        for (const name of [COPY[lang].whatMatters.name, lang === "es" ? "Personas" : "People"]) expect(c.problem.ai, `${lang} ${name}`).toContain(name);
       }
   });
 
@@ -656,40 +700,45 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("shows the app under the hero's words: “What matters” in its window, after the line that says it's Terno Pro, first to load, and once (the owner, plan 341)", () => {
+  it("shows the email app under the hero's words: its Inbox, after the line that says “What matters” is Terno Pro's, first to load, and once (the owner, ninth round)", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const where = `${lang} ${design}`;
         const doc = page(lang, design);
+        expect(CALM_HERO, where).toBe("inbox");
         const shot = doc.querySelector("[data-testid=hero-shot]")!;
         expect(shot, where).not.toBeNull();
-        const imgs = [...shot.querySelectorAll(`img[src^="/shots/${CALM_HERO}-"]`)];
+        const hero = `img[src="/shots/${CALM_HERO}-light.webp"], img[src="/shots/${CALM_HERO}-dark.webp"]`;
+        const imgs = [...shot.querySelectorAll(hero)];
         expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         for (const img of imgs) {
           expect(img.getAttribute("alt"), where).toBe(COPY[lang].alt[CALM_HERO]);
           expect(img.getAttribute("fetchpriority"), where).toBe("high");
         }
-        // under the hero's words and the Pro line, before the pain
+        // under the hero's words and the Pro line, before the pain; the free app, so no Pro note of its own
         const h1 = doc.querySelector("h1")!;
         const pro = doc.querySelector("[data-testid=hero-pro]")!;
         expect([after(h1, pro), after(pro, imgs[0]!), after(imgs[0]!, doc.getElementById("what-matters")!)], where).toEqual([true, true, true]);
-        expect(doc.querySelectorAll(`img[src^="/shots/${CALM_HERO}-"]`), where).toHaveLength(2);
+        expect(shot.textContent, where).not.toContain("Terno Pro");
+        expect(doc.querySelectorAll(hero), where).toHaveLength(2);
       }
   });
 
-  it("trust you can check: the privacy policy, the code on GitHub, and numbers linked to how they're measured; agents in one line with what they can reach", () => {
+  it("mail on your computer links the privacy policy and the code on GitHub; agents link what they can reach, with no command to copy; nothing measured is quoted (the owner, ninth round)", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
         const doc = page(lang, design);
         const where = `${lang} ${design}`;
-        const hrefs = [...doc.querySelectorAll("main a")].map((a) => a.getAttribute("href"));
         const privacy = lang === "es" ? "/es/privacy/" : "/privacy/";
-        for (const href of [privacy, "https://github.com/luisiacc/terno", PERFORMANCE_URL, `${privacy}#agents`]) expect(hrefs, `${where} ${href}`).toContain(href);
-        for (const s of c.trust.numbers.stats) for (const words of [s.value, s.label]) expect(doc.body.textContent, `${where} ${words}`).toContain(words);
-        const agents = heading(doc, c.agents.title, "h2")!.closest("section")!;
-        expect(agents.textContent, where).toContain(c.agents.body);
+        const local = heading(doc, c.reasons.local.title, "h2")!.closest("section")!;
+        expect([...local.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual([privacy, "https://github.com/luisiacc/terno"]);
+        const agents = heading(doc, c.reasons.agents.title, "h2")!.closest("section")!;
+        expect([...agents.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual([`${privacy}#agents`]);
         expect(agents.querySelectorAll("pre, code, kbd"), where).toHaveLength(0);
+        // "Measured, not promised." is gone, with its numbers and its link
+        expect(doc.body.textContent, where).not.toMatch(/Measured, not promised|Medido, no prometido|0[.,]7 ms|0[.,]5 s|How they’re measured|Cómo se miden/);
+        expect(doc.querySelector('a[href*="PERFORMANCE.md"]'), where).toBeNull();
       }
     for (const lang of LANGS) {
       const privacy = new JSDOM(render(routes().find((r) => r.path === (lang === "es" ? "/es/privacy/" : "/privacy/"))!).body).window.document;
@@ -697,37 +746,22 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     }
   });
 
-  it("quotes only docs/PERFORMANCE.md's figures, each with what it times", () => {
-    const doc = readFileSync(join(import.meta.dirname, "../../../docs/PERFORMANCE.md"), "utf8");
-    // the backend's search while typing, over the 50k+ mailbox, typical on M-series
-    expect(doc).toMatch(/seeds \*\*50k\+ messages across 8 accounts\*\*/);
-    expect(doc).toMatch(/\| Search RPC while typing \(backend, end to end\) \| [^|]+ \| ~0\.7 ms \|/);
-    expect(doc).toMatch(/\| What \| Target \(p95\) \| Typical on M-series \|/);
-    // the packaged app's warm start
-    expect(doc).toContain("about 0.5 s from a warm start to the first mail painted");
-    const [search, start] = COPY.en.calm.trust.numbers.stats;
-    expect([search!.value, start!.value]).toEqual(["0.7 ms", "0.5 s"]);
-    // what each times, as the doc names it: the backend's RPC end to end (not the engine's own row, not the screen), and
-    // the first mail painted
-    expect(search!.label).toMatch(/while you type, end to end in Terno’s backend, across 50,000 messages/);
-    expect(start!.label).toMatch(/warm start to your first mail on screen/);
-    expect(COPY.en.calm.trust.numbers.body).toMatch(/typical.*Apple silicon/);
-    const [esSearch, esStart] = COPY.es.calm.trust.numbers.stats;
-    expect([esSearch!.value, esStart!.value]).toEqual(["0,7 ms", "0,5 s"]);
-    expect(esSearch!.label).toMatch(/mientras escribes, de principio a fin en el backend de Terno, entre 50\.000 mensajes/);
-    expect(esStart!.label).toMatch(/arranque en caliente hasta tu primer correo en pantalla/);
-  });
-
-  it("claims only what the app does (Codex code review): synced mail is searched, an offer needs more like it, Undo stops the rule, put-off people wait below, a day only when there is one", () => {
+  it("claims only what the app does (Codex code review): synced mail is searched, an offer needs more like it, put-off people wait below", () => {
     const [en, es] = [COPY.en.calm, COPY.es.calm];
     expect(en.reasons.search.body).toContain("All the mail you’ve synced");
     expect(es.reasons.search.body).toContain("Todo el correo sincronizado");
-    expect(en.reasons.archive.body).toMatch(/when there are more like it.*Undo puts them back and stops the rule/);
-    expect(es.reasons.archive.body).toMatch(/cuando hay más parecidos.*Deshacer los devuelve y detiene la regla/);
-    expect(en.reasons.people.body).toContain("what you put off for later waits below");
+    expect(en.reasons.archive.body).toMatch(/when there are more from that sender.*A plain rule, not AI/);
+    expect(es.reasons.archive.body).toMatch(/cuando hay más del mismo remitente.*Una regla, no IA/);
+    // a promise is read from what you send, and the list is the AI's reading (Codex review)
+    expect(en.reasons.promises.body).toContain("Terno reads what you send for promises like");
+    expect(es.reasons.promises.body).toContain("Terno lee lo que envías en busca de promesas como");
+    expect(en.reasons.people.body).toContain("what you put off waits below");
     expect(es.reasons.people.body).toContain("lo que dejaste para más tarde espera debajo");
-    expect(en.problem.answer).toContain("each with its day when it has one");
-    expect(es.problem.answer).toContain("cada cosa con su día cuando lo tiene");
+    // mail on your computer says what AI sends and that Pro's relay keeps none of it; agents read only through Terno
+    expect(en.reasons.local.body).toContain("With AI on, a feature sends only what it needs, and Pro’s relay keeps none of it");
+    expect(es.reasons.local.body).toContain("Con la IA activada, una función envía solo lo que necesita, y el relé de Pro no guarda nada");
+    expect(en.reasons.agents.body).toContain("Through Terno, agents only read, unless you allow more");
+    expect(es.reasons.agents.body).toContain("A través de Terno, los agentes solo leen, salvo que les permitas más");
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
     // the archive offer is shown whole on a phone: its right end says it covers new mail
     for (const design of CALM_DESIGNS) expect(page("en", design).querySelector('.site-wide img[src^="/shots/archive-detail-"]'), design).toBeNull();
@@ -853,9 +887,9 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
     for (const lang of LANGS) {
       const c = COPY[lang];
       const said = (JSON.stringify(c).match(/[^"]*(no card|sin tarjeta)[^"]*/gi) ?? []).sort();
-      expect(said, lang).toEqual([c.calm.closing.body, c.pricing.body, c.pricing.free.note].sort());
+      expect(said, lang).toEqual([c.pricing.body, c.pricing.free.note].sort());
       // and each says it of the email app
-      for (const s of [c.calm.closing.body, c.pricing.body]) expect(s, lang).toMatch(lang === "es" ? /app de correo|son gratis/ : /email app|are free/);
+      for (const s of [c.pricing.body]) expect(s, lang).toMatch(lang === "es" ? /app de correo|son gratis/ : /email app|are free/);
     }
   });
 
@@ -870,10 +904,11 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
         expect(note.querySelector('a[href="#pricing"]'), where).not.toBeNull();
         expect(!!(d.getElementById("download")!.compareDocumentPosition(note) & 4), where).toBe(true);
         expect(!!(note.compareDocumentPosition(d.getElementById("what-matters")!) & 4), where).toBe(true);
-        // every section that shows an AI feature says it's Terno Pro's
-        expect(d.getElementById("what-matters")!.textContent, where).toContain(COPY[lang].calm.problem.ai);
-        expect(d.querySelector("[data-testid=track-pro]")?.textContent, where).toBe(COPY[lang].calm.track.pro);
-        for (const s of [COPY[lang].calm.problem.ai, COPY[lang].calm.track.pro]) expect(s, where).toContain("Terno Pro");
+        // the one section with AI features says they're Terno Pro's, and every AI picture is in it
+        const wm = d.getElementById("what-matters")!;
+        expect(wm.textContent, where).toContain(COPY[lang].calm.problem.ai);
+        expect(COPY[lang].calm.problem.ai, where).toContain("Terno Pro");
+        for (const img of d.querySelectorAll('main img[src^="/shots/ai-"]')) expect(wm.contains(img), `${where} ${img.getAttribute("src")}`).toBe(true);
       }
   });
 

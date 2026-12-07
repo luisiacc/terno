@@ -35,9 +35,10 @@ export function DownloadLinux({ copy, className = "", subClassName = "" }: { cop
 }
 
 /** The Windows waitlist, on the same page. */
-export function WaitlistLink({ copy, className = "" }: { copy: SiteCopy; className?: string }) {
+/** Windows' waitlist: the page's own section (`#waitlist`), or the waitlist's page (the calm page has no section, plan 341) */
+export function WaitlistLink({ copy, href = "#waitlist", className = "" }: { copy: SiteCopy; href?: string; className?: string }) {
   return (
-    <a href="#waitlist" className={className}>
+    <a href={href} className={className}>
       {copy.download.other} · {copy.download.otherSub}
     </a>
   );

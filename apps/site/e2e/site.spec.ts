@@ -33,15 +33,17 @@ for (const design of DESIGNS)
         expect(errors.filter((e) => /Content Security Policy/i.test(e))).toEqual([]);
       });
 
-test("the waitlist joins in place with JS", async ({ page }) => {
+test("the waitlist joins in place with JS, from the hero's link to its own page (plan 341)", async ({ page }) => {
   await page.goto("/");
-  const form = page.locator("#waitlist form");
+  await page.getByRole("link", { name: "Windows · Join the waitlist" }).click();
+  await expect(page).toHaveURL(/\/waitlist\/$/);
+  const form = page.locator("form[data-waitlist]");
   await form.getByLabel("Email").fill("js@example.com");
   // Windows only (plan 254): no platform to choose
   await expect(form.locator("select")).toHaveCount(0);
   await form.getByRole("button", { name: "Join the waitlist" }).click();
   await expect(form.getByRole("status")).toHaveText("You’re on the list. We’ll write when it’s ready.");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/waitlist\/$/);
 });
 
 test("on /waitlist/ under a dark system, the in-place outcome reads in light's colors (Codex review, plan 341)", async ({ page }) => {
@@ -87,8 +89,11 @@ test("a light-only page stays light under Chrome's automatic dark theme (Codex r
 test("the waitlist works without JS and says how it went", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
+  // from the hero's link (plan 341, ninth round)
   await page.goto("/es/");
-  const form = page.locator("#waitlist form");
+  await page.getByRole("link", { name: "Windows · Únete a la lista" }).click();
+  await expect(page).toHaveURL(/\/es\/waitlist\/$/);
+  const form = page.locator("form[data-waitlist]");
   await form.getByLabel("Correo").fill("nojs@example.com");
   await form.getByRole("button", { name: "Unirme a la lista" }).click();
   await expect(page).toHaveURL(/\/es\/waitlist\/#thanks$/);
@@ -179,7 +184,8 @@ test("only the shown mode of a picture downloads; the other waits for the switch
   page.on("request", (r) => r.url().includes("/shots/") && fetched.push(new URL(r.url()).pathname));
   await page.goto("/designs/lumen/");
   await page.waitForLoadState("networkidle");
-  expect(fetched.some((f) => f.startsWith("/shots/ai-what-matters-light"))).toBe(true);
+  // the hero's picture, the email app's Inbox (plan 341, ninth round), comes in its light mode only
+  expect(fetched.some((f) => f.startsWith("/shots/inbox-light"))).toBe(true);
   expect(fetched.filter((f) => f.includes("-dark"))).toEqual([]);
 });
 
@@ -472,8 +478,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
         const box = (await img.boundingBox())!;
         expect(box.width * box.height, `${path} #${i}`).toBeGreaterThan(100 * 60);
       }
-      // the hero shows the app: its picture is the first on the page, under the words
-      await expect(shots.first().locator("img[src^='/shots/ai-what-matters-']").first(), path).toBeAttached();
+      // the hero shows the email app: its Inbox is the first picture on the page, under the words (plan 341, ninth round)
+      await expect(shots.first().locator("img[src='/shots/inbox-light.webp']"), path).toBeAttached();
     }
     expect(failed).toEqual([]);
   });
