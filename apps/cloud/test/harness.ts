@@ -41,7 +41,16 @@ export interface Harness {
   setSentry(fn: Upstream): void;
   setUpstream(fn: Upstream): void;
   publicKey: { keyId: string; publicKey: string };
+  /** plan 320: an account's share object, for its test hooks (`debug`) */
+  shareObject(accountId: string): Promise<ShareStub>;
+  /** plan 320: the daily cron, as Cloudflare would run it at `scheduledTime` */
+  scheduled(scheduledTime?: number): Promise<void>;
   dispose(): Promise<void>;
+}
+
+/** the object's test hooks: move its clock, read its storage, run its alarm */
+export interface ShareStub {
+  debug(op: { advance?: number; sql?: string; params?: unknown[]; alarm?: true }): Promise<unknown>;
 }
 
 /** A SQL file's statements (comment lines dropped), as wrangler would run them. */
@@ -90,6 +99,8 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
       compatibilityDate: "2026-10-01",
       compatibilityFlags: ["enable_request_signal"],
       d1Databases: { DB: "terno-cloud-test" },
+      // plan 320: the account's share object, on SQLite as wrangler.jsonc's migration makes it
+      durableObjects: { SHARE: { className: "AccountShare", useSQLite: true } },
       // plan 340: a real `send_email` binding (Miniflare keeps what it's given), allowed to send as these addresses only
       ...(o.email ? { email: { send_email: [{ name: "EMAIL", allowed_sender_addresses: o.email }] } } : {}),
       bindings: {
@@ -106,6 +117,8 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
         ANTHROPIC_API_KEY: "sk-ant-upstream-key",
         OPENAI_API_KEY: "sk-openai-upstream-key",
         JEV_API_KEY: "jev-upstream-key",
+        // plan 320: the share object's test hooks, which configProblem allows on dev alone
+        ...((o.vars?.ENVIRONMENT ?? "dev") === "dev" ? { SHARE_TEST: "1" } : {}),
         ...o.vars,
       },
       outboundService: async (req: Request) => {
@@ -144,6 +157,14 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
     setSentry: (fn) => (sentry = fn),
     setUpstream: (fn) => (upstream = fn),
     publicKey: { keyId, publicKey: key.publicKey },
+    shareObject: async (accountId) => {
+      const ns = await mf.getDurableObjectNamespace("SHARE");
+      return ns.get(ns.idFromName(accountId)) as unknown as ShareStub;
+    },
+    scheduled: async (scheduledTime = Date.now()) => {
+      const worker = await mf.getWorker();
+      await worker.scheduled({ cron: "17 4 * * *", scheduledTime: new Date(scheduledTime) });
+    },
     dispose: () => mf.dispose(),
   };
 }

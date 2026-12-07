@@ -263,6 +263,9 @@ importers:
       '@terno/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@terno/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2

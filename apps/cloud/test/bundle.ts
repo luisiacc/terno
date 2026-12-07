@@ -23,6 +23,8 @@ export default async function setup(project: TestProject) {
     target: "es2023",
     mainFields: ["module", "main"],
     conditions: ["workerd", "worker", "import"],
+    // workerd's own modules (the Durable Object base class)
+    external: ["cloudflare:*"],
     logLevel: "error",
   });
   project.provide("workerBundle", outfile);

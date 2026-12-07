@@ -1,0 +1,246 @@
+/** Plan 320 §4.3–4.4 and plan 321 §5: pairing, devices, epochs and forward homes in the account's share object (Miniflare). */
+import { toBase64Url } from "@terno/cloud-protocol";
+import { deriveShareKeys, newRoot } from "@terno/sync";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startWorker, type Harness } from "./harness";
+import { advance, alarmOf, another, bootstrapped, DAY, exchange, HOUR, nonce, objectSql, pid, rand, record, shared } from "./share-kit";
+
+let h: Harness;
+beforeAll(async () => {
+  h = await startWorker();
+});
+afterAll(() => h.dispose());
+
+const pullAll = { kinds: ["setting", "thread"], cursors: [{ holds: "", after: 0 }] };
+
+describe("plan 320: pairing", () => {
+  it("the bootstrap needs step-up; a repeat with the same key succeeds, another key is refused", async () => {
+    const b = await bootstrapped(h, "boot");
+    expect((await b.O.share("devices/list", {})).body).toMatchObject({ member: true, initialized: true, epoch: 1, devices: [{ installId: b.O.id }] });
+    // the same key again (a lost answer): success, its pairing as it was
+    const again = await b.O.share("pair/open", { bootstrap: true, verifyKey: b.verifyKey, pairingId: b.pairingId, nO: b.nO }, { keys: b.keys });
+    expect(again.status).toBe(200);
+    const other = await deriveShareKeys(newRoot());
+    const refused = await b.O.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(other.verifyKey), pairingId: pid(), nO: nonce() }, { keys: other });
+    expect(refused).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+    // signed by another key than the one it registers
+    const forged = await b.O.share("pair/open", { bootstrap: true, verifyKey: b.verifyKey, pairingId: pid(), nO: nonce() }, { keys: other });
+    expect(forged).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+  });
+
+  it("no step-up, no bootstrap; with no object yet, Devices says so and every other route is gone (410)", async () => {
+    const { proAccount } = await import("./harness");
+    const { Device, email } = await import("./share-kit");
+    const address = email("noboot");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const keys = await deriveShareKeys(newRoot());
+    const body = { bootstrap: true, verifyKey: toBase64Url(keys.verifyKey), pairingId: pid(), nO: nonce() };
+    expect(await O.share("pair/open", body, { keys })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    expect(await O.share("devices/list", {})).toMatchObject({ status: 200, body: { member: false, initialized: false, devices: [] } });
+    expect(await O.share("records/pull", pullAll)).toMatchObject({ status: 410, body: { error: "share_gone" } });
+    expect(await O.share("pair/join", { nN: nonce() })).toMatchObject({ status: 410, body: { error: "share_gone" } });
+    expect(await h.db.prepare("SELECT 1 FROM share_objects WHERE account_id = ?").bind(O.accountId).first()).toBeNull();
+  });
+
+  it("N is added only on the opener's signed commit; messages pass in order between the two installs only", async () => {
+    const b = await bootstrapped(h, "pair");
+    const N = await another(h, b.O, b.email);
+    const stranger = await another(h, b.O, b.email);
+    // the opener waits; N's join wakes it
+    const opener = b.O.share("pair/wait", { pairingId: b.pairingId, after: 0 });
+    await new Promise((r) => setTimeout(r, 100));
+    const nN = nonce();
+    const joined = await N.share("pair/join", { nN });
+    expect(joined.body).toMatchObject({ pairingId: b.pairingId, nO: b.nO, installO: b.O.id });
+    expect((await opener).body).toMatchObject({ state: "joined", installN: N.id, nN, msgs: [] });
+    expect((await alarmOf(h, b.O.accountId)).waiting).toBe(0);
+    // one joiner per code
+    expect(await stranger.share("pair/join", { nN: nonce() })).toMatchObject({ status: 404, body: { error: "pairing_gone" } });
+    // anyone else: 404
+    expect((await stranger.share("pair/msg", { pairingId: b.pairingId, step: "ya", data: rand(32) })).status).toBe(404);
+    expect((await stranger.share("pair/wait", { pairingId: b.pairingId, after: 0 })).status).toBe(404);
+    await exchange(b.O, N, b.pairingId);
+    // N isn't a member before the commit
+    expect(await N.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member" } });
+    // a member's unsigned commit, and N's own, are refused
+    const commit = { epoch: 1, pairingId: b.pairingId, installN: N.id, sealed: rand(80) };
+    expect(await b.O.share("pair/commit", commit)).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    expect((await N.share("pair/commit", commit, { keys: b.keys })).status).toBe(403);
+    // O seeds the family inside the pairing, before its commit (§5.4)
+    expect((await b.O.share("records/push", { epoch: 1, seedFamily: "settings", records: [record()] }, { keys: b.keys })).status).toBe(200);
+    const waiting = N.share("pair/wait", { pairingId: b.pairingId, after: 4 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await b.O.share("pair/commit", commit, { keys: b.keys })).status).toBe(200);
+    expect((await waiting).body).toMatchObject({ state: "committed", commit: { epoch: 1, sealed: commit.sealed } });
+    expect((await N.share("records/pull", pullAll)).status).toBe(200);
+    // N, once added, finds the family seeded and merges instead
+    expect(await N.share("records/push", { epoch: 1, seedFamily: "settings", records: [record()] }, { keys: b.keys })).toMatchObject({ status: 409, body: { error: "already_seeded" } });
+    // the commit again (a lost answer) succeeds
+    expect((await b.O.share("pair/commit", commit, { keys: b.keys })).status).toBe(200);
+  });
+
+  it("a message out of order ends the pairing for both, and counts as a failed try; ten a day, then share_busy", async () => {
+    const b = await bootstrapped(h, "order");
+    const N = await another(h, b.O, b.email);
+    await N.share("pair/join", { nN: nonce() });
+    // O can't send N's first message
+    expect(await b.O.share("pair/msg", { pairingId: b.pairingId, step: "ya", data: rand(32) })).toMatchObject({ status: 409, body: { error: "pairing_gone" } });
+    expect((await N.share("pair/wait", { pairingId: b.pairingId, after: 0 })).body.state).toBe("ended");
+    expect(await N.share("pair/msg", { pairingId: b.pairingId, step: "ya", data: rand(32) })).toMatchObject({ status: 409 });
+    // nine more failed tries, then the tenth day's open is refused
+    for (let i = 0; i < 9; i++) {
+      const pairingId = pid();
+      expect((await b.O.share("pair/open", { epoch: 1, pairingId, nO: nonce() }, { keys: b.keys })).status).toBe(200);
+      await N.share("pair/join", { nN: nonce() });
+      await N.share("pair/msg", { pairingId, step: "yb", data: rand(32) });
+    }
+    const busy = await b.O.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce() }, { keys: b.keys });
+    expect(busy).toMatchObject({ status: 429, body: { error: "share_busy" } });
+    expect(busy.body.until).toBeGreaterThan(Date.now());
+    await advance(h, b.O.accountId, DAY);
+    expect((await b.O.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce() }, { keys: b.keys })).status).toBe(200);
+  });
+
+  it("one open pairing per account, for 5 minutes", async () => {
+    const b = await bootstrapped(h, "ttl");
+    const N = await another(h, b.O, b.email);
+    const second = pid();
+    expect((await b.O.share("pair/open", { epoch: 1, pairingId: second, nO: nonce() }, { keys: b.keys })).status).toBe(200);
+    // the first ended with the second's opening
+    expect((await b.O.share("pair/wait", { pairingId: b.pairingId, after: 0 })).status).toBe(404);
+    await advance(h, b.O.accountId, 5 * 60_000 + 1);
+    expect(await N.share("pair/join", { nN: nonce() })).toMatchObject({ status: 404, body: { error: "pairing_gone" } });
+  });
+});
+
+describe("plan 320: devices and epochs", () => {
+  it("a member sees every device; a non-member with step-up only when each was added and last seen; without, nothing", async () => {
+    const s = await shared(h, "list");
+    const stranger = await another(h, s.O, s.email);
+    const list = await s.O.share("devices/list", {});
+    expect(list.body.devices.map((d: { installId: string }) => d.installId).sort()).toEqual([s.O.id, s.N.id].sort());
+    expect(await stranger.share("devices/list", {})).toMatchObject({ status: 403, body: { error: "not_member" } });
+    await stranger.stepUp();
+    const seen = await stranger.share("devices/list", {});
+    expect(seen.body).toMatchObject({ member: false, initialized: true });
+    expect(seen.body.devices).toHaveLength(2);
+    expect(seen.body.devices.every((d: object) => !("installId" in d) && "addedAt" in d && "seenAt" in d)).toBe(true);
+  });
+
+  it("Remove another device needs step-up, keeps the epoch, and ends that install's sessions and AI credentials", async () => {
+    const s = await shared(h, "remove");
+    await s.N.share("records/pull", pullAll);
+    const cred = await h.post("/v1/ai/credential", {}, s.N.auth);
+    expect(cred.status).toBe(200);
+    // the bootstrap's step-up has run out
+    await s.O.stepUp(Date.now() - 11 * 60_000);
+    expect(await s.O.share("devices/remove", { installId: s.N.id })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    await s.O.stepUp();
+    expect((await s.O.share("devices/remove", { installId: s.N.id })).body.epoch).toBe(1);
+    expect((await s.N.share("records/pull", pullAll)).status).toBe(401);
+    expect(await h.db.prepare("SELECT count(*) AS n FROM ai_credentials WHERE session_hash IN (SELECT token_hash FROM sessions WHERE install_id = ?)").bind(s.N.id).first()).toEqual({ n: 0 });
+    // O's own session and key are untouched
+    expect((await s.O.share("records/push", { epoch: 1, records: [record()] }, { keys: s.keys })).status).toBe(200);
+    // removing itself isn't Remove (that's signing out)
+    expect((await s.O.share("devices/remove", { installId: s.O.id })).status).toBe(400);
+  });
+
+  it("“It was lost or stolen”: a new epoch and key, every record and seeded mark gone, homes re-keyed; idempotent on its key", async () => {
+    const s = await shared(h, "stolen");
+    const mapped = rand();
+    const unmapped = rand();
+    for (const token of [mapped, unmapped]) expect((await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys })).status).toBe(200);
+    await s.O.share("records/push", { epoch: 1, seedFamily: "settings", records: [record(), record({ holds: rand(), kind: "thread" })] }, { keys: s.keys });
+    await s.O.stepUp();
+    const next = await deriveShareKeys(newRoot());
+    const mappedNew = rand();
+    const lostOrStolen = { epoch: 2, verifyKey: toBase64Url(next.verifyKey), homes: [{ from: mapped, to: mappedNew }] };
+    // the epoch it starts must be the next one
+    expect(await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen: { ...lostOrStolen, epoch: 3 } })).toMatchObject({ status: 409, body: { error: "stale" } });
+    const removed = await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen });
+    expect(removed.body).toMatchObject({ epoch: 2 });
+    expect(await objectSql(h, s.O.accountId, "SELECT count(*) AS n FROM records")).toEqual([{ n: 0 }]);
+    expect(await objectSql(h, s.O.accountId, "SELECT k FROM meta WHERE k LIKE 'seeded:%'")).toEqual([]);
+    // a repeat (a lost answer) succeeds and changes nothing
+    expect((await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen })).status).toBe(200);
+    // the old key no longer writes; the new one does, and seeds again
+    expect(await s.O.share("records/push", { epoch: 1, records: [record()] }, { keys: s.keys })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    expect((await s.O.share("records/push", { epoch: 2, seedFamily: "settings", records: [record()] }, { keys: next })).status).toBe(200);
+    // the mapped home moved to its new token, still N's; the unmapped one is gone and a new home there holds an hour
+    const pulled = await s.O.share("records/pull", { ...pullAll, addrs: [mappedNew, mapped, unmapped] });
+    expect(pulled.body.homes).toMatchObject([{ token: mappedNew, installId: s.N.id, released: false }]);
+    const unmappedNew = rand();
+    const taken = await s.O.share("homes/set", { op: "take", epoch: 2, token: unmappedNew, replaces: null }, { keys: next });
+    expect(taken.body.activeAfter).toBeGreaterThan(taken.body.time + HOUR - 60_000);
+    // the removed N is out of the epoch and signed out
+    expect((await s.N.share("records/pull", pullAll)).status).toBe(401);
+  });
+
+  it("Start over: a non-member with step-up starts a new epoch alone; without step-up it can't", async () => {
+    const s = await shared(h, "over");
+    const fresh = await another(h, s.O, s.email);
+    const next = await deriveShareKeys(newRoot());
+    const body = { epoch: 2, verifyKey: toBase64Url(next.verifyKey) };
+    expect(await fresh.share("start-over", body)).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    await fresh.stepUp();
+    expect((await fresh.share("start-over", body)).body).toMatchObject({ epoch: 2 });
+    expect((await fresh.share("start-over", body)).status).toBe(200);
+    expect((await fresh.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId)).toEqual([fresh.id]);
+    expect(await s.O.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member" } });
+  });
+});
+
+describe("plan 321 §5: forward homes", () => {
+  it("a take-over is refused while the home confirms, accepted after a day, and waits for the old home's hour", async () => {
+    const s = await shared(h, "homes");
+    const token = rand();
+    const first = await s.O.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys });
+    expect(first.body).toMatchObject({ home: { token, installId: s.O.id, released: false }, previous: null });
+    expect(first.body.activeAfter).toBeLessThanOrEqual(first.body.time);
+    expect((await s.O.share("homes/set", { op: "confirm", epoch: 1, token, sentThrough: 1234 }, { keys: s.keys })).body.home.sentThrough).toBe(1234);
+    // unsigned, refused; with Pro, take needs to name the home it replaces
+    expect((await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: s.O.id })).status).toBe(403);
+    const early = await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: s.O.id }, { keys: s.keys });
+    expect(early).toMatchObject({ status: 409, body: { error: "home_active" } });
+    expect(early.body.until).toBeGreaterThan(Date.now() + DAY - 60_000);
+    expect((await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys })).status).toBe(409);
+    // a confirm from a device that isn't the home changes nothing
+    const notHome = await s.N.share("homes/set", { op: "confirm", epoch: 1, token, sentThrough: 9999 }, { keys: s.keys });
+    expect(notHome.body.home).toMatchObject({ installId: s.O.id, sentThrough: 1234 });
+    await advance(h, s.O.accountId, DAY + 1);
+    const taken = await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: s.O.id }, { keys: s.keys });
+    expect(taken.body).toMatchObject({ home: { installId: s.N.id }, previous: { installId: s.O.id, sentThrough: 1234 } });
+    expect(taken.body.activeAfter).toBeLessThanOrEqual(taken.body.time);
+    // the old home's pull shows it isn't the home
+    expect((await s.O.share("records/pull", { ...pullAll, addrs: [token] })).body.homes[0].installId).toBe(s.N.id);
+  });
+
+  it("only the home's own release lets the next send at once; a removed home's hour holds it", async () => {
+    const s = await shared(h, "release");
+    const a = rand();
+    const b = rand();
+    for (const token of [a, b]) await s.O.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys });
+    await s.O.share("homes/set", { op: "confirm", epoch: 1, token: a, sentThrough: 50 }, { keys: s.keys });
+    expect((await s.O.share("homes/set", { op: "release", epoch: 1, token: a }, { keys: s.keys })).body.home.released).toBe(true);
+    const afterRelease = await s.N.share("homes/set", { op: "take", epoch: 1, token: a, replaces: s.O.id }, { keys: s.keys });
+    expect(afterRelease.body.activeAfter).toBeLessThanOrEqual(afterRelease.body.time);
+    expect(afterRelease.body.previous).toMatchObject({ installId: s.O.id, sentThrough: 50 });
+    // O removed by N: the take-over is offered at once, its sends held until O's hour has run out
+    await s.N.stepUp();
+    await s.N.share("devices/remove", { installId: s.O.id });
+    const afterRemoval = await s.N.share("homes/set", { op: "take", epoch: 1, token: b, replaces: s.O.id }, { keys: s.keys });
+    expect(afterRemoval.status).toBe(200);
+    expect(afterRemoval.body.activeAfter).toBeGreaterThan(afterRemoval.body.time + HOUR - 60_000);
+  });
+
+  it("move: the home hands itself to another member, which sends at once", async () => {
+    const s = await shared(h, "move");
+    const token = rand();
+    await s.O.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys });
+    expect((await s.O.share("homes/set", { op: "move", epoch: 1, token, to: "ins_notamember00" }, { keys: s.keys })).status).toBe(400);
+    const moved = await s.O.share("homes/set", { op: "move", epoch: 1, token, to: s.N.id }, { keys: s.keys });
+    expect(moved.body).toMatchObject({ home: { installId: s.N.id, released: false }, previous: { installId: s.O.id } });
+    expect(moved.body.activeAfter).toBeLessThanOrEqual(moved.body.time);
+  });
+});
