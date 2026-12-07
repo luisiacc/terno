@@ -1312,7 +1312,7 @@ const es = {
   "firstRun.pro.features": "Lo que hace Pro",
   "firstRun.pro.terms": "Devolución garantizada 14 días · Cancela cuando quieras",
   "firstRun.pro.checkout": "Se abre en tu navegador · <data>Cómo se tratan tus datos</data>",
-  "firstRun.pro.free": "Gratis es el cliente completo sin IA, y sigue siendo la mejor forma de llevar tu correo. Admite tus claves de IA, a tu cargo.",
+  "firstRun.pro.free": "Gratis es el cliente de correo completo sin IA, y sigue siendo la mejor forma de llevar tu correo. También puedes usar tus propias claves de IA y configurarlas tú.",
   "firstRun.pro.data": "Cómo se tratan tus datos",
   "firstRun.pro.data.sorts": "Pro ordena tu correo a medida que llega, una vez que activas Pro.",
   "firstRun.pro.data.relay": "Solo se envía el texto que una función necesita de una conversación. El relé de Terno lo pasa sin guardar nada, y las condiciones de la API de Anthropic y OpenAI dicen que no entrenan sus modelos con él.",

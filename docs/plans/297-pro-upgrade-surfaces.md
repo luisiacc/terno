@@ -253,3 +253,7 @@ Built:
 ### The owner: no reason for the price (2026-12-07)
 
 The owner: "i don't think we need to say 'It’s paid because it runs on paid models, with nothing for you to set up.', we don't need to justify why its paid". The line under the title is now "Pro turns on Terno’s AI to keep your inbox calm." (es: "Pro activa la IA de Terno para mantener tu bandeja en calma."). That Pro is the AI stays said; why it costs isn't.
+
+### The owner: the Free note read oddly (2026-12-07)
+
+The owner: "this sentence is kind of weird, we should improve it 'Free is the full email client without AI, and still the best way to do email. Your own AI keys work too, set up by you.'" Now: "Free is the whole email client without AI, and still the best way to do email. You can also bring your own AI keys and set them up yourself." (es: "Gratis es el cliente de correo completo sin IA, y sigue siendo la mejor forma de llevar tu correo. También puedes usar tus propias claves de IA y configurarlas tú."). Three lines in English; the 900 px fit holds in both languages (tested).

@@ -389,7 +389,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleDescription("Who’s waiting on you, longest first");
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("14-day money-back guarantee · Cancel anytime");
     await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
-    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the full email client without AI, and still the best way to do email. Your own AI keys work too, set up by you.");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the whole email client without AI, and still the best way to do email. You can also bring your own AI keys and set them up yourself.");
     // the preview: no label over its headline (the tab names the feature), its notes in a row under the example
     await expect(pro.locator("header").first().locator("> *")).toHaveText(["41 emails arrived. Six need you.", "You’d find them by reading all 41. “What matters” shows only the six, with what each one asks and when."]);
     const notes = await pro.getByTestId("first-run-pro-notes").locator("li").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
