@@ -21,6 +21,10 @@
 //            home must have stopped (its last contact plus the hour); mail between the old home's watermark and then is
 //            put to the person ("may not have been forwarded"), never sent automatically. A device learns it isn't the
 //            home only by reaching Terno (draft 10's simulation let it know instantly)
+//   draft13  Fable's fifth pass: the take-over splits on the mail server's receive time (shared), not a device's
+//            ingest time (draft12, simulated honestly here: each device's own ingest time); the home keeps a "sent
+//            through" receive time (everything up to it sent or cancelled) with each send, and the stretch put to the
+//            person runs from that to its last contact plus the hour
 //   draft12  draft11 without fwd.done (Fable's fourth pass): take-over splits at the old home's last contact; mail
 //            from before it (less 10 minutes) was the home's, the next hour and 10 minutes is put to the person
 //   draft10  draft9, and a home that's been away a day is reported on the other devices; the person takes over there
@@ -31,7 +35,7 @@
 // before Sent shows it, people pressing Cancel, and a category and a filter forwarding the same mail to one address.
 import { DAY, HOUR, MIN, Rng, SEC, Sim, type Window, within } from "./core.ts";
 
-type Strategy = "today" | "draft7" | "plan321" | "draft9" | "draft10" | "draft11" | "draft12";
+type Strategy = "today" | "draft7" | "plan321" | "draft9" | "draft10" | "draft11" | "draft12" | "draft13";
 interface Dev {
   name: string;
   sleeps: Window[];
@@ -77,7 +81,7 @@ function run(w: World, strategy: Strategy, seed: number) {
   const rng = new Rng(seed * 13 + 5);
   const up = (d: Dev) => !within(d.sleeps, sim.now) && !d.crashes.some((c) => sim.now >= c && sim.now < c + MIN);
   /** draft12 is draft11 without the per-message fwd.done records (Fable's fourth pass) */
-  const d11 = strategy === "draft11" || strategy === "draft12";
+  const d11 = strategy === "draft11" || strategy === "draft12" || strategy === "draft13";
   const syncing = (d: Dev) => d.leavesSyncAt === undefined || sim.now < d.leavesSyncAt;
   const reach = (d: Dev) => up(d) && syncing(d) && !within(w.outages, sim.now) && !within(d.cut, sim.now);
   type Rec = { state: "held" | "sending" | "done" | "cancelled" | "unknown"; holder: string; until: number; at?: number };
@@ -92,11 +96,28 @@ function run(w: World, strategy: Strategy, seed: number) {
   const archivedEver = new Set<string>();
   const cancelled = new Set<string>();
   const eligible: { id: string; at: number }[] = [];
+  const eligibleAt = new Map<string, number>();
   const ingested = new Map<string, Set<string>>();
   const outbox = new Map<string, string[]>();
   const delays: number[] = [];
   /** draft11: mail the take-over put to the person rather than send ("may not have been forwarded") */
   const asked = new Set<string>();
+  /** each device's own ingest time for each message (what draft 12's eligibility marks carried) */
+  const ingestAt = new Map<string, Map<string, number>>();
+  /** draft13: the home's "sent through" receive time, as the server last heard it */
+  let sentThrough = -Infinity;
+  const updateSentThrough = (d: Dev) => {
+    if (strategy !== "draft13" || !reach(d)) return;
+    let pendingMin = Infinity;
+    for (const [id, t] of ingestAt.get(d.name) ?? []) {
+      void t;
+      const st = homeQueue.get(`${d.name}|${id}|*`);
+      const e = eligibleAt.get(id);
+      if (e === undefined || sim.now - e > 3 * DAY) continue;
+      if (st !== "sent" && st !== "cancelled") pendingMin = Math.min(pendingMin, e);
+    }
+    sentThrough = Math.max(sentThrough, pendingMin === Infinity ? sim.now : pendingMin - 1);
+  };
   /** draft11 (Gemini's third pass): a `fwd.done` record per forwarded or cancelled message, pushed when it can be */
   const serverDone = new Set<string>();
   const pendingDone = new Map<string, string[]>();
@@ -249,10 +270,12 @@ function run(w: World, strategy: Strategy, seed: number) {
       if (rng.chance(w.cancelRate)) {
         homeQueue.set(q, "cancelled");
         markDone(d, msg);
+        updateSentThrough(d);
         return void cancelled.add(k);
       }
       homeQueue.set(q, "sent");
       markDone(d, msg);
+      updateSentThrough(d);
       acceptSend(k); // a crash after the provider took it: the op is durable and never resent (plan 116)
       delays.push(sim.now - arrivedAt);
       if (strategy === "draft10" || d11) {
@@ -329,6 +352,7 @@ function run(w: World, strategy: Strategy, seed: number) {
     const seen = ingested.get(msg) ?? new Set();
     if (seen.has(d.name)) return;
     seen.add(d.name);
+    (ingestAt.get(d.name) ?? ingestAt.set(d.name, new Map()).get(d.name)!).set(msg, sim.now);
     ingested.set(msg, seen);
     // draft9: a sync pass pulls records first when its last pull is over 5 minutes old (one request, a seq check)
     // (draft 10 on: when mail arrives and the last pull is over 30 s old; a simulation bug ran draft 10 through draft 1's check)
@@ -354,6 +378,7 @@ function run(w: World, strategy: Strategy, seed: number) {
     if (!rng.chance(w.matchRate)) continue;
     const id = `m${i}`;
     eligible.push({ id, at });
+    eligibleAt.set(id, at);
     if (rng.chance(w.restoreRate)) {
       const t = at + w.restoreFromMs + rng.int(6 * HOUR);
       // the person can only move back what's been archived; mail still in the Inbox has nothing to restore
@@ -448,9 +473,17 @@ function run(w: World, strategy: Strategy, seed: number) {
               continue;
             }
             if (strategy === "draft11" && serverDone.has(e.id)) continue;
-            // draft12: mail from before the old home's last contact (less 10 minutes) was the home's
-            if (strategy === "draft12" && e.at < oldSeen - 10 * MIN) continue;
-            if (e.at >= oldSeen - 10 * MIN && e.at <= oldSeen + HOUR) asked.add(e.id);
+            if (strategy === "draft13") {
+              // by the mail server's receive time: up to "sent through" was the home's; then to its last contact plus the hour, asked
+              if (e.at <= sentThrough) continue;
+              if (e.at <= oldSeen + HOUR) asked.add(e.id);
+              else void forward(other, e.id, e.at, "category");
+              continue;
+            }
+            // draft12, honestly: the new home's eligibility marks carry its own ingest time
+            const t = ingestAt.get(other.name)?.get(e.id) ?? e.at;
+            if (strategy === "draft12" && t < oldSeen - 10 * MIN) continue;
+            if (t >= oldSeen - 10 * MIN && t <= oldSeen + HOUR) asked.add(e.id);
             else void forward(other, e.id, e.at, "category");
           }
         });
@@ -513,6 +546,8 @@ const WORLDS: World[] = [
   { name: "home-away", about: "the home desktop is off for 5 days from day 3; the laptop is in use", ...base, devices: [mac("desktop", { home: true, sleeps: [{ from: 3 * DAY + 2 * HOUR, to: 8 * DAY }] }), mac("laptop")] },
   { name: "home-cut-long", about: "the home desktop stays on but can't reach Terno for 30 hours (a blocked network, an ended session)", ...base, devices: [mac("desktop", { home: true, cut: [{ from: 4 * DAY + 8 * HOUR, to: 5 * DAY + 14 * HOUR }] }), mac("laptop")] },
   { name: "home-left-sync", about: "the person turns sync off on the home desktop on day 4 and keeps using it", ...base, devices: [mac("desktop", { home: true, leavesSyncAt: 4 * DAY + 10 * HOUR }), mac("laptop")] },
+  { name: "home-dies-laptop-asleep", about: "the home desktop dies on day 3 at 08:00; the laptop sleeps 23:00 to 09:30, so it took in the night's mail late", ...base, devices: [mac("desktop", { home: true, sleeps: [{ from: 3 * DAY + 8 * HOUR, to: 30 * DAY }] }), mac("laptop", { sleeps: nights(14, 23, 33.5) })] },
+  { name: "home-brief-wake", about: "the home laptop sleeps from day 3 18:00, wakes for 20 seconds on day 4 at 10:00, then sleeps 3 days; the desktop is on", ...base, devices: [mac("desktop"), mac("laptop", { home: true, sleeps: [{ from: 3 * DAY + 18 * HOUR, to: 4 * DAY + 10 * HOUR }, { from: 4 * DAY + 10 * HOUR + 20 * SEC, to: 7 * DAY + 10 * HOUR }] })] },
   { name: "home-gone", about: "the home desktop dies on day 3 for good", ...base, devices: [mac("desktop", { home: true, sleeps: [{ from: 3 * DAY + 2 * HOUR, to: 30 * DAY }] }), mac("laptop")] },
   { name: "three", about: "desktop, sleeping laptop, a tablet awake 2 h a day with late mail", ...base, devices: [mac("desktop", { home: true }), mac("laptop", { sleeps: nights(14) }), mac("tablet", { sleeps: daily(14, 9, 31), lagMs: 3 * MIN })] },
 ];
@@ -524,7 +559,7 @@ console.log(`Plan 321, once per account: forwards and archives, ${seeds} seeds a
 let problems = 0;
 for (const w of WORLDS) {
   console.log(`\n${w.name}: ${w.about}`);
-  for (const strategy of ["today", "draft10", "draft11", "draft12"] as const) {
+  for (const strategy of ["today", "draft11", "draft12", "draft13"] as const) {
     const t = { asked: 0, e: 0, dup: 0, missed: 0, cs: 0, re: 0, restored: 0, skipped: 0, late: 0, p50: [] as number[], p95: [] as number[] };
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(w, strategy, seed * 101);
@@ -541,10 +576,10 @@ for (const w of WORLDS) {
       t.p95.push(r.p95);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (strategy === "draft12" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
+    if (strategy === "draft13" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
     console.log(
       `  ${strategy.padEnd(8)} forwards ${t.e}  sent twice ${t.dup}  never sent ${t.missed}  cancelled but sent ${t.cs}  delay p50 ${fmt(avg(t.p50))} p95 ${fmt(avg(t.p95))}  restores undone ${t.re} of ${t.restored}  archives never run ${t.skipped}  archived late ${t.late}${t.asked ? `  put to the person ${t.asked}` : ""}`,
     );
   }
 }
-console.log(problems ? `\n${problems} world(s) where draft 12's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 12's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
+console.log(problems ? `\n${problems} world(s) where draft 13's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 13's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
