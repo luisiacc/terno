@@ -3,10 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DevicesState } from "@terno/core";
 import { openDatabase, SqlMailStore } from "@terno/db";
-import { IdbMailStore } from "@terno/idb";
 import type { MailStore } from "@terno/store";
 import { deriveShareKeys, newRoot, type ShareKeys } from "@terno/sync";
-import { IDBFactory } from "fake-indexeddb";
 import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
@@ -27,6 +25,11 @@ export const EMAIL = "ana@example.com";
 const dirs: string[] = [];
 const closers: (() => void)[] = [];
 
+/** runs at `cleanup`, before the stores close (in reverse order of adding) */
+export function onCleanup(close: () => void): void {
+  closers.push(close);
+}
+
 export function cleanup(): void {
   // the services stop before their stores close
   for (const c of closers.splice(0).reverse()) c();
@@ -41,13 +44,6 @@ export function openStore(): SqlMailStore {
   const db = openDatabase(join(dir, "m.db"));
   closers.push(() => db.close());
   return new SqlMailStore(db);
-}
-
-/** the web's store: IndexedDB (fake-indexeddb, a factory of its own) */
-export async function openIdbStore(): Promise<IdbMailStore> {
-  const store = await IdbMailStore.open({ name: `terno-sync-${crypto.randomUUID()}`, factory: new IDBFactory(), instantSearch: false, platform: { uuid: () => crypto.randomUUID(), yield: () => new Promise<void>((r) => setImmediate(r)) } });
-  closers.push(() => void store.close());
-  return store;
 }
 
 /** no keychain in tests: the secret as text (as Dev's own plaintext cipher, without loading the backend's core) */

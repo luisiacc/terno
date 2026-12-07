@@ -44,6 +44,8 @@
     "src/today.perf.test.ts",
     "src/incoming-persistence-reset.int.test.ts",
     "src/test/stage0.ts",
-    "src/shared-requests.test.ts"
+    "src/shared-requests.test.ts",
+    "src/sync/testing/idb.ts",
+    "src/sync/testing/index.ts"
   ]
 }

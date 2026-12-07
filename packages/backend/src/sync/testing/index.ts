@@ -1,8 +1,10 @@
 /**
  * Plan 320's test seam, for apps/cloud's two-device test against the real Worker: Macs with Devices on their own stores
  * (SQLite, IndexedDB) and secrets, test record kinds, and the engine's names. Tests only; nothing in the app imports it.
+ * apps/cloud's type check covers it (it reaches IndexedDB's DOM types, which the backend's own check has none of).
  */
-export { cleanup, memoryKind, openIdbStore, openStore, testCipher, testMac, yieldTurn, type TestMacHost } from "./fixtures";
+export { cleanup, memoryKind, openStore, testCipher, testMac, yieldTurn, type TestMacHost } from "./fixtures";
+export { openIdbStore } from "./idb";
 export { CloudClient } from "../../cloud/client";
 export type { ShareAccess } from "../../cloud/pro";
 export { rootName } from "../keys";
