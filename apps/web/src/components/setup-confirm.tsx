@@ -2,12 +2,12 @@ import { t } from "@terno/i18n";
 import { useEffect } from "react";
 import { checkPurchase } from "~/lib/pro-account";
 import { useApp } from "~/state/app";
-import { ProConfirm, ProPending } from "./pro-confirm";
+import { ProPending, ProStarting } from "./pro-confirm";
 import { TernoAiReady } from "./terno-ai-ready";
 
 /**
  * Plan 298: the setup's last step where Get Pro was pressed. The checkout still open (asked again when the window comes
- * back), then the owner's code once it's paid, then Terno AI's yes once Pro starts. "Finish later" leaves it to Settings →
+ * back), then Pro starting by itself once it's paid, with Terno AI on (plan 344). "Finish later" leaves it to Settings →
  * My Account, which shows the same.
  */
 export function SetupConfirm() {
@@ -27,7 +27,8 @@ export function SetupConfirm() {
     ) : (
       <TernoAiReady />
     );
-  else if (claim === "paid" && owner) body = <ProConfirm reason="paid" email={owner} />;
+  // plan 344: paid: it starts by itself (no code)
+  else if (claim === "paid") body = <ProStarting owner={owner} />;
   else body = <ProPending />;
   return (
     <div className="hairline-divide" data-testid="setup-confirm">

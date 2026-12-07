@@ -61,6 +61,7 @@ import { ShortcutNudge } from "./components/shortcut-nudge";
 import { FirstRun } from "./components/first-run";
 import { useSetup } from "./lib/first-run";
 import { FirstScreenAsk, FirstScreenDialog } from "./components/first-screen-dialog";
+import { ProWelcome } from "./components/pro-welcome";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
 import { WebGate } from "~/lib/web-parts";
@@ -295,6 +296,8 @@ export function App() {
       {dialog === "todayLater" && <TodayLaterDialog />}
       {dialog === "personLater" && <PersonLaterDialog />}
       {dialog === "todayChange" && <TodayChangeDialog />}
+      {/* plan 344: the welcome after buying Pro, over Settings, after the setup */}
+      <ProWelcome held={setup} />
       {/* plan 207: asked once, when What matters is first offered */}
       <FirstScreenAsk />
       {dialog === "firstScreen" && <FirstScreenDialog />}

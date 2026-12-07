@@ -88,13 +88,14 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("plan-get-pro").click();
     await expect.poll(() => cloud.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "month", tier: "pro", revision: 2 });
     cloud.pay();
-    // the owner, whose address confirms the purchase: the first account connected
+    // the owner: the first account connected. Plan 344: paid, Pro starts by itself, with no code
     const as = { clientId: "e2e", origin: "dev" as const };
     await server.backend.server.invoke("accounts.addImap", { email: "luis@fastmail.com", displayName: "Luis", imap: { host: "imap.fastmail.com", port: 993, secure: true, user: "luis@fastmail.com" }, smtp: { host: "smtp.fastmail.com", port: 465, secure: true, user: "luis@fastmail.com" }, password: "app-password" }, as);
-    await page.getByTestId("pro-confirm-send").click();
-    await page.getByTestId("pro-confirm-code").fill(cloud.lastCode("luis@fastmail.com")!);
-    await page.getByTestId("pro-confirm-submit").click();
     await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
+    // its welcome, over Settings, where it was bought
+    await expect(page.getByTestId("pro-welcome")).toBeVisible();
+    await page.getByTestId("pro-welcome-start").click();
+    await expect(page.getByTestId("pro-welcome")).toHaveCount(0);
 
     // the way up: what it adds, its price, and that the difference is charged now, said before the click
     const up = page.getByTestId("plan-upgrade");

@@ -6,10 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Plan 304: the code field watches for the mailbox's code, fills it in and confirms once, and leaves nothing behind.
 const watches: { onCode: (code: string) => void; onWatching: (w: boolean) => void; stopped: boolean }[] = [];
 const verifyCode = vi.fn(async (_code: string): Promise<string | null> => null);
+const checkPurchase = vi.fn(async (): Promise<string | null> => null);
 vi.mock("~/lib/pro-account", () => ({
   sendCode: async () => ({ email: "ana@example.com" }),
   verifyCode: (code: string) => verifyCode(code),
-  checkPurchase: async () => null,
+  checkPurchase: () => checkPurchase(),
   watchCode: (onCode: (code: string) => void, onWatching: (w: boolean) => void) => {
     const w = { onCode, onWatching, stopped: false };
     watches.push(w);
@@ -21,13 +22,14 @@ vi.mock("~/lib/pro-account", () => ({
 vi.mock("~/lib/pro-offer", () => ({ checkout: async () => null }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
-const { ProConfirm } = await import("./pro-confirm");
+const { ProConfirm, ProStarting } = await import("./pro-confirm");
+const { getApp, setApp } = await import("~/state/app");
 
 async function mounted() {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<ProConfirm reason="paid" email="ana@example.com" />));
+  await act(async () => root.render(<ProConfirm reason="restore" email="ana@example.com" />));
   const click = (id: string) => act(async () => (host.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click());
   return { host, root, click, field: () => host.querySelector<HTMLInputElement>('[data-testid="pro-confirm-code"]') };
 }
@@ -102,6 +104,42 @@ describe("plan 304: the code field", () => {
     // the typed one was right: the mailbox's isn't tried after it
     await act(async () => finish(null));
     expect(verifyCode.mock.calls).toEqual([["111222"]]);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("plan 344: a paid purchase starts by itself", () => {
+  const render = async (owner: string | null) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<ProStarting owner={owner} />));
+    return { host, root, q: (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
+  };
+
+  it("with an email account: started as it shows, no code asked; a failure says why, and Try again starts it again", async () => {
+    checkPurchase.mockClear();
+    checkPurchase.mockResolvedValueOnce("Terno’s server can’t be reached just now.");
+    const { host, root, q } = await render("ana@example.com");
+    expect(checkPurchase).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Starting Pro…");
+    expect(host.textContent).not.toMatch(/code/i);
+    expect(q("plan-starting")!.querySelector('[role="alert"]')!.textContent).toContain("can’t be reached");
+    await act(async () => q("plan-starting-retry")!.click());
+    expect(checkPurchase).toHaveBeenCalledTimes(2);
+    expect(q("plan-starting")!.querySelector('[role="alert"]')).toBeNull();
+    expect(q("plan-starting-retry")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("without one: says so, asks nothing of the server, and Add account opens the dialog", async () => {
+    checkPurchase.mockClear();
+    const { root, q } = await render(null);
+    expect(checkPurchase).not.toHaveBeenCalled();
+    expect(q("plan-starting-no-owner")!.textContent).toContain("Connect an email account");
+    await act(async () => q("plan-starting-add-account")!.click());
+    expect(getApp().dialog).toBe("addAccount");
+    setApp({ dialog: null });
     await act(async () => root.unmount());
   });
 });

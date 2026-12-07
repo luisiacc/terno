@@ -12,7 +12,8 @@ import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { TipPicture } from "./tip-picture";
 
 /** Plan 207: not answered yet, What matters offered, a mailbox to show, and nothing else on the stage (no dialog or menu). */
-const due = (s: AppState): boolean => s.ready && s.accounts.length > 0 && s.settings?.firstScreen === null && todayOffered(s) && s.dialog === null && !s.menuOpen;
+// plan 344: after Pro's welcome, when a purchase just started it
+const due = (s: AppState): boolean => s.ready && s.accounts.length > 0 && s.settings?.firstScreen === null && todayOffered(s) && s.dialog === null && !s.menuOpen && !s.plan.purchase?.welcome;
 
 /**
  * Plan 207: asks once, when What matters is first offered (AI turned on: a provider, Dev mode's switch, later Pro), which

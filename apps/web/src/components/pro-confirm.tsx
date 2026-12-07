@@ -1,15 +1,17 @@
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
+import { Spinner } from "@terno/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
 import { checkPurchase, sendCode, verifyCode, watchCode } from "~/lib/pro-account";
 import { checkout } from "~/lib/pro-offer";
+import { setApp } from "~/state/app";
 
-/** Why the owner confirms who they are: a purchase just paid, a restore on a new install, or Pro asking again. */
-export type ConfirmReason = "paid" | "restore" | "again";
+/** Why the owner confirms who they are: a restore on a new install, or Pro asking again (plan 344: never a purchase). */
+export type ConfirmReason = "restore" | "again";
 
-const TITLE = { paid: "pro.paid.title", restore: "pro.confirm.restore.title", again: "pro.confirm.again.title" } as const;
-const BODY = { paid: null, restore: "pro.confirm.restore.body", again: "pro.confirm.again.body" } as const;
+const TITLE = { restore: "pro.confirm.restore.title", again: "pro.confirm.again.title" } as const;
+const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.body" } as const;
 
 /**
  * Plan 298: the owner confirms it's them with a 6-digit code mailed to their address; the backend then moves the paid
@@ -163,6 +165,55 @@ export function ProPending() {
       <Button variant="link" size="sm" className="mt-1 text-xs" onClick={() => void checkout().then(setError)} data-testid="plan-reopen">
         {t("pro.pending.reopen")}
       </Button>
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-destructive-ink">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Plan 344: paid, and not Pro here yet. With an email account it starts by itself (asked as this shows, and when the
+ * window comes back); a start that failed says why, with Try again. Without one, it waits for an account to be added.
+ */
+export function ProStarting({ owner }: { owner: string | null }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setError(await checkPurchase());
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (owner) void start();
+  }, [owner]);
+  if (!owner)
+    return (
+      <div className="flex items-start gap-4 py-3" data-testid="plan-starting-no-owner">
+        <p className="min-w-0 flex-1 text-sm font-medium">{t("pro.paid.title")}</p>
+        <Button variant="outline" size="sm" onClick={() => setApp({ dialog: "addAccount" })} data-testid="plan-starting-add-account">
+          {t("pro.paid.confirm")}
+        </Button>
+      </div>
+    );
+  return (
+    <div className="py-3" data-testid="plan-starting" aria-busy={busy}>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            {!error && <Spinner className="size-3.5 text-muted-foreground" />}
+            {t("pro.starting.title")}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("pro.starting.body")}</p>
+        </div>
+        {error && (
+          <Button variant="outline" size="sm" loading={busy} onClick={() => void start()} data-testid="plan-starting-retry">
+            {t("pro.starting.retry")}
+          </Button>
+        )}
+      </div>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive-ink">
           {error}

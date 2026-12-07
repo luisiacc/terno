@@ -200,7 +200,7 @@ for (const scheme of ["light", "dark"] as const) {
   test.describe(`My Account and Pro's box (${scheme})`, () => {
     test.use({ backendOptions: { ownerClaims: true, pro: true }, colorScheme: scheme });
 
-    test("settings: My Account; the sidebar's Pro box; plan 298's paid and Pro states", async ({ app: page, server }) => {
+    test("settings: My Account; the sidebar's Pro box; plan 344's welcome and Pro", async ({ app: page, server }) => {
       const suffix = scheme === "dark" ? "-dark" : "";
       await ready(page);
       await page.getByTestId("sidebar").getByText("Add account").click();
@@ -216,20 +216,19 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");
       await stabilize(page);
       await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account${suffix}.png`);
-      // plan 298: paid in the browser, waiting for the owner's code; then Pro, waiting for Terno AI's yes
+      // plan 344: paid in the browser, Pro starts by itself with Terno AI on, and its welcome opens over Settings
       const as = { clientId: "visual", origin: "dev" as const };
       const cloud = server.cloud!;
       await server.backend.server.invoke("plan.checkout", {}, as);
       cloud.pay();
       // My Account asks about a purchase waiting in the browser as it shows it
-      await expect(page.getByTestId("pro-confirm")).toBeVisible();
-      await page.getByTestId("pro-confirm-send").click();
-      await expect(page.getByTestId("pro-confirm-code")).toBeFocused();
+      const welcome = page.getByTestId("pro-welcome");
+      await expect(welcome).toBeVisible();
       await stabilize(page);
-      await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-paid${suffix}.png`);
-      await page.getByTestId("pro-confirm-code").fill(cloud.lastCode("luis@fastmail.com")!);
-      await page.getByTestId("pro-confirm-submit").click();
-      await expect(page.getByTestId("terno-ai-ready")).toBeVisible();
+      await expect(welcome).toHaveScreenshot(`pro-welcome${suffix}.png`);
+      await page.getByTestId("pro-welcome-start").click();
+      await expect(welcome).toHaveCount(0);
+      await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
       await stabilize(page);
       await expect(page.getByTestId("settings-dialog")).toHaveScreenshot(`settings-my-account-pro${suffix}.png`);
     });

@@ -168,7 +168,7 @@ describe("plan 335: a code's notice in the page", () => {
 });
 
 describe("plan 343: the page after paying for Pro brings Terno forward (terno://pro)", () => {
-  it("asks about the purchase at once and opens My Account; with the setup open, only asks (its Pro step confirms it)", async () => {
+  it("asks about the purchase at once, and opens nothing over what's there (plan 344: Pro starts and welcomes by itself)", async () => {
     const w = window as unknown as { ternoDesktop?: unknown };
     let open: ((target: unknown) => void) | null = null;
     w.ternoDesktop = { onOpen: (fn: (target: unknown) => void) => ((open = fn), () => {}) };
@@ -176,18 +176,15 @@ describe("plan 343: the page after paying for Pro brings Terno forward (terno://
     fake.handlers["plan.claimStatus"] = () => (asked++, new Promise(() => {}));
     try {
       startAttention();
+      setApp({ dialog: "addAccount" });
       open!({ kind: "pro" });
       expect(asked).toBe(1);
-      expect(getApp()).toMatchObject({ dialog: "settings", settingsTab: "account" });
-      // already on another tab of Settings: it moves to My Account
-      setApp({ settingsTab: "accounts" });
-      open!({ kind: "pro" });
-      expect(getApp().settingsTab).toBe("account");
-
+      // an account half added stays as it is (Codex's review of plan 343, #1)
+      expect(getApp().dialog).toBe("addAccount");
       setApp({ dialog: null });
       useSetup.setState({ open: true });
       open!({ kind: "pro" });
-      expect(asked).toBe(3);
+      expect(asked).toBe(2);
       expect(getApp().dialog).toBeNull();
     } finally {
       useSetup.setState({ open: false });

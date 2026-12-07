@@ -2,7 +2,6 @@ import type { PlanState, Price } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { useSetup } from "~/lib/first-run";
-import { openSettings } from "~/lib/settings-place";
 import { snack, withdrawSnack } from "~/lib/snack";
 import { getApp, setApp } from "~/state/app";
 
@@ -30,16 +29,19 @@ async function run<T>(work: () => Promise<T>, apply: (value: T) => void = () => 
   }
 }
 
-/** The plan the backend sent (bootstrap, an answer, or the `plan` event): a purchase just paid is announced once. */
+/**
+ * The plan the backend sent (bootstrap, an answer, or the `plan` event). Plan 344: a purchase paid starts Pro by itself;
+ * only one paid with no email account yet to start it for is announced, once, leading to adding one.
+ */
 export function applyPlan(plan: PlanState): void {
   const before = getApp().plan;
   setApp({ plan });
-  const paid = plan.purchase?.claim === "paid" && before.purchase?.claim !== "paid" && plan.plan.tier === "free";
-  // the purchase confirmed (or gone): its note doesn't stay to ask for what's done
+  const waiting = plan.purchase?.claim === "paid" && before.purchase?.claim !== "paid" && plan.plan.tier === "free" && !getApp().owner;
+  // the purchase started (or gone): its note doesn't stay to ask for what's done
   if (plan.purchase?.claim !== "paid" || plan.plan.tier === "pro") withdrawSnack("pro-paid");
-  // the setup and My Account say it themselves; elsewhere a quiet note leads there
-  if (paid && !useSetup.getState().open) {
-    snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => openSettings("account") } });
+  // the setup and My Account say it themselves; elsewhere a quiet note leads to adding an account
+  if (waiting && !useSetup.getState().open) {
+    snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => setApp({ dialog: "addAccount" }) } });
   }
 }
 
@@ -50,12 +52,11 @@ export function checkPurchase(): Promise<string | null> {
 
 /**
  * Plan 343: the page after paying for Pro brought Terno forward (`terno://pro`): the purchase is asked about now (a
- * window already in front hears no focus), and My Account opens on it, where it's confirmed. The setup, when it's
- * open, keeps its place: its own Pro step confirms the purchase, and an account half added stays as it is.
+ * window already in front hears no focus). Plan 344 (and Codex's review of 343, #1, #2, #6): nothing opens for it, so
+ * no dialog or form in progress is replaced; Pro starts by itself and its welcome says so.
  */
 export function proLinkOpened(): void {
   void checkPurchase();
-  if (!useSetup.getState().open) openSettings("account");
 }
 
 /** A code to the owner's address; the address it went to, or why not. */

@@ -8,7 +8,7 @@ import { changePlan, checkPurchase, openPortal, readPlans } from "~/lib/pro-acco
 import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
-import { ProConfirm, ProPending } from "../pro-confirm";
+import { ProConfirm, ProPending, ProStarting } from "../pro-confirm";
 import { getProLabel, ProPlanChoice, ProTierChoice, tierName, useProChoice, YearlyPerMonth } from "../pro-plan-choice";
 import { TernoAiReady } from "../terno-ai-ready";
 import { OwnerCard } from "./owner-card";
@@ -140,7 +140,7 @@ function PlanGroup() {
     setOpening(false);
   };
   // the owner's address is who confirms: with none yet, connecting an account comes first
-  const confirm = (reason: "paid" | "restore" | "again") => (owner ? <ProConfirm reason={reason} email={owner} /> : <p className="py-3 text-xs text-muted-foreground" data-testid="pro-confirm-no-owner">{t("pro.confirm.noOwner")}</p>);
+  const confirm = (reason: "restore" | "again") => (owner ? <ProConfirm reason={reason} email={owner} /> : <p className="py-3 text-xs text-muted-foreground" data-testid="pro-confirm-no-owner">{t("pro.confirm.noOwner")}</p>);
   const canRestore = !!purchase && !pro && !simulated && !demo && claim !== "paid" && !purchase.signInAgain;
 
   return (
@@ -169,7 +169,8 @@ function PlanGroup() {
       {purchase?.signInAgain && confirm("again")}
       {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
       {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && state.offer.revision !== null && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} revision={state.offer.revision} />}
-      {!pro && claim === "paid" && confirm("paid")}
+      {/* plan 344: paid: it starts by itself (no code) */}
+      {!pro && claim === "paid" && <ProStarting owner={owner} />}
       {!pro && claim === "pending" && <ProPending />}
       {/* plan 307 (Codex review #5): a checkout open for one plan, the other can still be chosen, on request */}
       {offered && claim === "pending" && !switching && (
@@ -184,6 +185,10 @@ function PlanGroup() {
             {/* plan 308: a plan the catalog words says what it includes (its line is on its card), else Pro's own */}
             <p className="text-sm font-medium">{tier?.name ? t("pro.plan.includes", { name: tier.name }) : t("pro.plan.adds")}</p>
             <Benefits tier={tier} />
+            {/* plan 344 (Codex critique #10): Pro turns Terno AI on by itself, so buying it says what that sends */}
+            <p className="mt-2 text-xs text-muted-foreground" data-testid="plan-buy-ai">
+              {t("pro.buy.ai")}
+            </p>
           </div>
           {/* plan 307: monthly or yearly, the choice over its button; locked while the checkout opens. Plan 308: the plan above it */}
           <div className="flex w-60 shrink-0 flex-col items-stretch gap-2">
