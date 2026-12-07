@@ -409,19 +409,20 @@ export function updateFollowup(c: Ctx, id: number, revision: number, patch: Part
   return before;
 }
 
-export function restoreFollowups(c: Ctx, list: readonly { snapshot: FollowupSnapshot; expectRevision: number }[]): number {
+/** The rows restored, by their place in `list`. */
+export function restoreFollowups(c: Ctx, list: readonly { snapshot: FollowupSnapshot; expectRevision: number }[]): number[] {
   const rows = T(c, "followups");
-  let n = 0;
-  for (const { snapshot: s, expectRevision } of list) {
+  const done: number[] = [];
+  for (const [i, { snapshot: s, expectRevision }] of list.entries()) {
     const r = rows.get(s.id);
     if (!r || r.revision !== expectRevision) continue;
     // plan 280 (revision 9, the code review): as SQL's, admitted as a new row is
     if (!live(r) && (s.state === "open" || s.state === "due") && !admitFollowup(c, followupWorth({ kind: r.kind, dated: r.dated, firm: r.firm ?? 1 }))) continue;
     // the deferral as it was, null too (a journal from before it has none)
     rows.update(r, { state: s.state, due_at: s.dueAt, deferred_until: s.deferredUntil ?? null, inbox_state: s.inboxState, closed_reason: s.closedReason, closed_at: s.closedAt, revision: r.revision + 1 });
-    n++;
+    done.push(i);
   }
-  return n;
+  return done;
 }
 
 export function pruneFollowups(c: Ctx, now: number): number {

@@ -110,9 +110,14 @@ export function defineAiActsConformance(fresh: () => Promise<MailStore>): void {
       const p = await promise("script");
       expect(await store.followups.update(p.row.id, p.row.revision + 1, { state: "done" }, change("f-stale"))).toBeNull();
       const f = await store.followups.update(p.row.id, p.row.revision, { state: "dismissed", inboxState: "none", closedReason: "user", closedAt: NOW }, change("f"));
-      expect(await store.followups.restore([{ snapshot: f!, expectRevision: f!.revision + 1 }], change("f-undo"))).toBe(1);
-      expect(await store.followups.restore([{ snapshot: f!, expectRevision: f!.revision + 1 }], change("f-undo-stale"))).toBe(0);
-      expect(await queued(store)).toEqual(["change", "done", "f", "f-undo", "reopen", "unchange"]);
+      expect(await store.followups.restore([{ snapshot: f!, expectRevision: f!.revision + 1, sync: change("f-undo") }])).toBe(1);
+      expect(await store.followups.restore([{ snapshot: f!, expectRevision: f!.revision + 1, sync: change("f-undo-stale") }])).toBe(0);
+      // G10b: an Undo of two whose one row changed since writes the other's record only
+      const q = await promise("brochure");
+      const g = await store.followups.update(q.row.id, q.row.revision, { state: "done", inboxState: "none", closedReason: "user", closedAt: NOW }, change("g"));
+      const h = await store.followups.update(p.row.id, f!.revision + 2, { state: "done", inboxState: "none", closedReason: "user", closedAt: NOW }, change("h"));
+      expect(await store.followups.restore([{ snapshot: g!, expectRevision: g!.revision + 1, sync: change("g-undo") }, { snapshot: h!, expectRevision: h!.revision + 5, sync: change("h-undo-stale") }])).toBe(1);
+      expect(await queued(store)).toEqual(["change", "done", "f", "f-undo", "g", "g-undo", "h", "reopen", "unchange"]);
     });
 
     it("another device's Hand to… closes an item as handed to whom it went; its Reopen takes the name away", async () => {

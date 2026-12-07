@@ -1302,11 +1302,11 @@ export class FollowupWorker {
   async undoAct(undoId: string): Promise<void> {
     const entries = this.undo.get(undoId);
     if (!entries) return;
-    // plan 320 §6: each as the Undo leaves it, recorded with it
+    // plan 320 §6: each as the Undo leaves it, recorded with it (only a row restored writes its own: G10b)
     const rows = this.host.acts?.syncing ? await Promise.all(entries.map((e) => this.host.store.followups.get(e.snapshot.id))) : [];
-    const sync = (await this.host.acts?.items(entries.flatMap((e, i) => (rows[i] ? [{ source: "promise" as const, row: { ...rows[i], ...e.snapshot, revision: rows[i].revision } }] : [])))) ?? null;
-    const restored = await this.host.store.followups.restore(entries, sync);
-    if (restored) this.host.acts?.written(sync);
+    const recorded = await Promise.all(entries.map(async (e, i) => ({ ...e, sync: rows[i] ? ((await this.host.acts?.items([{ source: "promise" as const, row: { ...rows[i], ...e.snapshot, revision: rows[i].revision } }])) ?? null) : null })));
+    const restored = await this.host.store.followups.restore(recorded);
+    if (restored) this.host.acts?.written(recorded.find((e) => e.sync)?.sync ?? null);
     // plan 280 (the code review): a row with no room under the bound stays closed: said, and the Undo kept to try again
     if (restored < entries.length && (await this.refusedForRoom(entries))) throw new RpcError("STALE", L("errors.followups.full"));
     this.undo.delete(undoId);

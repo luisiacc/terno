@@ -203,9 +203,10 @@ export interface FollowupStore {
   update(id: number, revision: number, patch: Partial<Pick<FollowupRow, "state" | "dueAt" | "deferredUntil" | "inboxState" | "closedReason" | "closedAt">>, sync?: SyncChange | null): Promise<FollowupSnapshot | null>;
   /**
    * Undo: each row only if nothing else changed it since. Plan 280 (revision 9): a row it would make active again past the
-   * bound is admitted as a new row is (`followupWorth`); one with no room is left as it is (counted out), so the caller can say why
+   * bound is admitted as a new row is (`followupWorth`); one with no room is left as it is (counted out), so the caller can say why.
+   * Plan 320 §6: each row's `sync` (its act's records) is written with it, only when that row is restored (G10b).
    */
-  restore(rows: readonly { snapshot: FollowupSnapshot; expectRevision: number }[], sync?: SyncChange | null): Promise<number>;
+  restore(rows: readonly { snapshot: FollowupSnapshot; expectRevision: number; sync?: SyncChange | null }[]): Promise<number>;
   prune(now: number): Promise<number>;
   clear(): Promise<void>;
   clearGeneration(): number;

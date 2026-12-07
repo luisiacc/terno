@@ -414,18 +414,19 @@ export function updateFollowup(db: Db, id: number, revision: number, patch: Part
   });
 }
 
-export function restoreFollowups(db: Db, rows: readonly { snapshot: FollowupSnapshot; expectRevision: number }[]): number {
+/** The rows restored, by their place in `rows`. */
+export function restoreFollowups(db: Db, rows: readonly { snapshot: FollowupSnapshot; expectRevision: number }[]): number[] {
   return db.tx(() => {
-    let n = 0;
+    const done: number[] = [];
     // the deferral as it was, null too (a journal written before v58 has none)
-    for (const { snapshot: s, expectRevision } of rows) {
+    for (const [i, { snapshot: s, expectRevision }] of rows.entries()) {
       // plan 280 (revision 9, the code review): a row an Undo makes active again is admitted as a new one is: past the bound
       // it takes the place of one worth less (a promise of yours always fits), else it stays closed and the caller says so
       const was = db.get<{ state: string; kind: string; dated: number; firm: number }>("SELECT state, kind, dated, firm FROM followups WHERE id = ? AND revision = ?", s.id, expectRevision);
       if (was && !(was.state === "open" || was.state === "due") && (s.state === "open" || s.state === "due") && !admitFollowup(db, followupWorth(was))) continue;
-      n += Number(db.run("UPDATE followups SET state = ?, due_at = ?, deferred_until = ?, inbox_state = ?, closed_reason = ?, closed_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?", s.state, s.dueAt, s.deferredUntil ?? null, s.inboxState, s.closedReason, s.closedAt, s.id, expectRevision).changes);
+      if (Number(db.run("UPDATE followups SET state = ?, due_at = ?, deferred_until = ?, inbox_state = ?, closed_reason = ?, closed_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?", s.state, s.dueAt, s.deferredUntil ?? null, s.inboxState, s.closedReason, s.closedAt, s.id, expectRevision).changes)) done.push(i);
     }
-    return n;
+    return done;
   });
 }
 

@@ -2308,7 +2308,13 @@ export class IdbMailStore implements MailStore {
     // (plan 277: the thread records only, an early read)
     inTrashOrSpam: (ids) => this.early(() => followupsInTrashOrSpam(this.c, ids)),
     update: (id, revision, patch, sync) => this.command(() => withSync(this.c, updateFollowup(this.c, id, revision, patch), (r) => r !== null, sync)),
-    restore: (rows, sync) => this.command(() => withSync(this.c, restoreFollowups(this.c, rows), (n) => n > 0, sync)),
+    // plan 320 §6 (G10b): each row's records only with that row
+    restore: (rows) =>
+      this.command(() => {
+        const done = restoreFollowups(this.c, rows);
+        for (const i of done) if (rows[i]!.sync) writeSyncChange(this.c, rows[i]!.sync!);
+        return done.length;
+      }),
     prune: (now) => this.command(() => pruneFollowups(this.c, now)),
     clear: () => this.command(() => {
       this.followupClears++;

@@ -1376,7 +1376,13 @@ export class SqlMailStore implements MailStore {
     endTop: async (ids) => endFollowupTop(this.db, ids),
     inTrashOrSpam: async (ids) => followupsInTrashOrSpam(this.db, ids),
     update: async (id, revision, patch, sync) => withSync(this.db, () => updateFollowup(this.db, id, revision, patch), (r) => r !== null, sync),
-    restore: async (rows, sync) => withSync(this.db, () => restoreFollowups(this.db, rows), (n) => n > 0, sync),
+    // plan 320 §6 (G10b): each row's records only with that row
+    restore: async (rows) =>
+      this.db.tx(() => {
+        const done = restoreFollowups(this.db, rows);
+        for (const i of done) if (rows[i]!.sync) writeSyncChange(this.db, rows[i]!.sync!);
+        return done.length;
+      }),
     prune: async (now) => pruneFollowups(this.db, now),
     clear: async () => {
       this.followupClears++;
