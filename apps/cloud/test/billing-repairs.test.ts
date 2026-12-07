@@ -82,6 +82,18 @@ describe("plan 349: Set the address", () => {
     expect((await row("accounts", again.accountId))?.claimed_email).toBeNull();
   });
 
+  it("Codex code review #7: by the order a code adopts in: an older purchase ended doesn't block it, an older one with Pro does", async () => {
+    const ended = await startedPro("order-349@example.com");
+    h.creem.update(ended.subId, { status: "canceled" });
+    await resync(ended.accountId);
+    const live = await startedPro();
+    await done({ action: "set_email", account: live.accountId, email: "order-349@example.com", back: `account:${live.accountId}` });
+    const third = await startedPro();
+    await refused({ action: "set_email", account: third.accountId, email: "order-349@example.com", back: `account:${third.accountId}` }, /a code would prove that one first/);
+    const restored = await signIn(h, await install(h), "order-349@example.com");
+    expect(restored.accountId).toBe(live.accountId);
+  });
+
   it("a proven account's address: every session ends, and a code to the new address signs in to the same account with Pro", async () => {
     const owner = await proAccount(h, "old-349@example.com");
     await done({ action: "set_email", account: owner.accountId, email: "new-349@example.com", back: `account:${owner.accountId}` });
@@ -90,6 +102,7 @@ describe("plan 349: Set the address", () => {
     const back = await signIn(h, await install(h), "new-349@example.com");
     expect(back.accountId).toBe(owner.accountId);
     expect(await pro(back.session)).toMatchObject({ status: "active" });
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE account_id = ?").bind(owner.accountId).first("n")).toBe(0);
     // the log keeps no address
     expect(await h.db.prepare("SELECT detail FROM admin_actions WHERE account_id = ? AND action = 'set_email'").bind(owner.accountId).first("detail")).toBe('{"signedOut":true}');
     // the old address is free: a code to it makes a new, empty account
@@ -168,7 +181,7 @@ describe("plan 349: Restore Pro after a refund or dispute", () => {
     refund(a.subscriptionId);
     await resync(a.accountId);
     expect(await pro(a.session)).toBeNull();
-    await refused(fields, /last payment on it is refunded/);
+    await refused(fields, /still the one from when Pro ended/);
     // the next month's renewal is paid: Creem keeps billing, so Pro comes back
     h.creem.update(a.subscriptionId, { last_transaction: { id: "tran_renewal_349", object: "transaction", status: "paid", created_at: Date.now() } });
     await done(fields);
@@ -183,9 +196,28 @@ describe("plan 349: Restore Pro after a refund or dispute", () => {
     h.creem.update(a.subscriptionId, { status: "canceled", last_transaction: { id: "tran_after_349", object: "transaction", status: "paid", created_at: Date.now() } });
     await refused(fields, /canceled: it gives no Pro/);
   });
+
+  it("Codex code review #1: a dispute of a payment that's still Creem's last one isn't restored until a later payment", async () => {
+    const a = await proAccount(h, "disputed-349@example.com");
+    const fields = { action: "restore", subscription: a.subscriptionId, back: `account:${a.accountId}` };
+    // the dispute webhook: Creem's last payment still reads paid
+    expect((await deliver(h, { id: "evt_dispute_349", eventType: "dispute.created", object: { subscription: a.subscriptionId } })).status).toBe(200);
+    expect(await pro(a.session)).toBeNull();
+    await refused(fields, /still the one from when Pro ended/);
+    h.creem.update(a.subscriptionId, { last_transaction: { id: "tran_won_349", object: "transaction", status: "paid", created_at: Date.now() } });
+    await done(fields);
+    expect(await pro(a.session)).toMatchObject({ status: "active" });
+  });
 });
 
 describe("plan 349: a purchase", () => {
+  it("Codex code review #11: Check with Creem on a purchase that never reached Creem is refused, and logs nothing", async () => {
+    const ins = await install(h);
+    await h.db.prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at) VALUES ('clm_no_checkout_349', ?, 'x', 'pending', ?, ?)").bind(ins.id, Date.now(), Date.now() + 1000).run();
+    await refused({ action: "check_claim", claim: "clm_no_checkout_349", back: "claim:clm_no_checkout_349" }, /never reached Creem/);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE subject = 'clm_no_checkout_349'").first("n")).toBe(0);
+  });
+
   it("Check with Creem: a checkout paid that the app never confirmed turns paid", async () => {
     const bought = await paidAtCreem();
     expect((await row("claims", bought.p.claimId))?.status).toBe("pending");
@@ -242,12 +274,28 @@ describe("plan 349: Needs a look", () => {
     const shadowing = await startedPro("shadow-349@example.com");
     expect((await deliver(h, { id: "evt_349", eventType: "subscription.update", object: { id: healthy.subscriptionId } })).status).toBe(200);
 
+    // Codex code review #9: a refunded duplicate Creem still charges shows though the account has Pro from the other
+    const keeps = await proAccount(h, "keeps-pro-349@example.com");
+    const dup = await paidAtCreem();
+    const keepsSigned = await signIn(h, dup.ins, "keeps-pro-349@example.com");
+    expect((await h.post("/v1/claims/redeem", { claimId: dup.p.claimId, claimSecret: dup.p.claimSecret }, `Session ${keepsSigned.session}`)).status).toBe(200);
+    refund(dup.subId);
+    await resync(keeps.accountId);
+    expect(await pro(keeps.session)).toMatchObject({ status: "active" });
+    // Codex code review #12: paid, past its 30 days, its stored eligibility behind (no renewal read): still listed
+    const stale = await paidAtCreem();
+    await h.post("/v1/claims/status", { claimId: stale.p.claimId, claimSecret: stale.p.claimSecret }, stale.ins.auth);
+    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1, stale.p.claimId).run();
+    await h.db.prepare("UPDATE subscriptions SET eligible_until = ? WHERE id = ?").bind(Date.now() - 1, stale.subId).run();
+
     const html = await page("/admin");
     const look = html.slice(html.indexOf("<h2>Needs a look</h2>"), html.indexOf("<h2>Paid, not redeemed</h2>"));
     expect(look).toContain("Charged, no Pro");
     expect(look).toContain(refunded.subscriptionId);
     expect(look).toContain("Billed twice");
     expect(look).toContain(twice.accountId);
+    expect(look).toContain(dup.subId);
+    expect(look).toContain(stale.subId);
     expect(look).toContain("Can't be restored");
     expect(look).toContain(noAddress.accountId);
     // a code adopts the older of two with Pro: the younger is shadowed, the older isn't

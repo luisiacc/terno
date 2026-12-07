@@ -22,7 +22,8 @@ export async function entitlement(c: Ctx): Promise<Response> {
 export async function portal(c: Ctx): Promise<Response> {
   const { accountId } = await requireSession(c);
   await readCapped(c.req, 16_384);
-  const row = await c.env.DB.prepare("SELECT customer_id FROM subscriptions WHERE account_id = ? AND customer_id IS NOT NULL ORDER BY creem_updated_at DESC LIMIT 1")
+  // plan 349 (Codex code review #6): a customer still billing before one whose subscriptions have all ended
+  const row = await c.env.DB.prepare(`SELECT customer_id FROM subscriptions WHERE account_id = ? AND customer_id IS NOT NULL ORDER BY status IN ${ENDED_SQL}, creem_updated_at DESC LIMIT 1`)
     .bind(accountId)
     .first<{ customer_id: string }>();
   if (!row) throw new Refusal("not_found", 404);

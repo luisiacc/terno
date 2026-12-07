@@ -219,7 +219,7 @@ export interface LookSubscription extends SubscriptionRow {
   claim_expires: number | null;
 }
 
-/** Plan 349: a group billed more than once: by account, by Creem customer, or by one address across accounts */
+/** Plan 349: a group billed more than once (by Creem's status, refunded or not): by account, by Creem customer, or by one address across accounts */
 export interface Twice {
   kind: "account" | "customer" | "address";
   key: string;
@@ -229,9 +229,9 @@ export interface Twice {
 }
 
 export interface NeedsLook {
-  /** Creem was still billing it when last read, but it gives no Pro (refunded, disputed or ended here) */
+  /** Creem was still billing it when last read, but it gives no Pro (refunded, disputed or ended here), whatever else the account has */
   chargedNoPro: LookSubscription[];
-  /** still giving Pro as last read, held by nobody, with no purchase within its 30 days (the app won't start it) */
+  /** giving Pro by Creem's status as last read (a renewal nobody asked about leaves its stored eligibility behind), held by nobody, with no purchase within its 30 days (the app won't start it) */
   nobodyHas: LookSubscription[];
   twice: Twice[];
   /** an unproven account with Pro that no code can adopt: no address claimed, the address taken, or another first */
@@ -258,14 +258,12 @@ export async function needsLook(db: D1Database, now: number): Promise<NeedsLook>
       .prepare(
         `SELECT ${LOOK_SELECT}
          WHERE ${BILLS("s")} AND (s.revoked IS NOT NULL OR s.suspended_at IS NOT NULL)
-           AND NOT EXISTS (SELECT 1 FROM subscriptions o WHERE o.account_id = s.account_id AND o.eligible_until > ?1)
          ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
-      )
-      .bind(now),
+      ),
     db
       .prepare(
         `SELECT ${LOOK_SELECT}
-         WHERE s.source = 'creem' AND s.account_id IS NULL AND s.revoked IS NULL AND s.suspended_at IS NULL AND s.eligible_until > ?1
+         WHERE s.source = 'creem' AND s.account_id IS NULL AND s.revoked IS NULL AND s.suspended_at IS NULL AND s.status IN ('active', 'past_due', 'scheduled_cancel')
            AND NOT COALESCE(k.status = 'paid' AND k.expires_at > ?1, 0)
          ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
       )
@@ -273,13 +271,13 @@ export async function needsLook(db: D1Database, now: number): Promise<NeedsLook>
     db.prepare(
       `SELECT * FROM (
          SELECT 'account' AS kind, s.account_id AS key, (SELECT ${ACCOUNT_LABEL_SQL} FROM accounts a WHERE a.id = s.account_id) AS label, COUNT(DISTINCT s.id) AS n FROM subscriptions s
-           WHERE ${BILLS("s")} AND s.revoked IS NULL AND s.account_id IS NOT NULL GROUP BY s.account_id HAVING n > 1
+           WHERE ${BILLS("s")} AND s.account_id IS NOT NULL GROUP BY s.account_id HAVING n > 1
          UNION ALL
          SELECT 'customer', s.customer_id, NULL, COUNT(DISTINCT s.id) FROM subscriptions s
-           WHERE ${BILLS("s")} AND s.revoked IS NULL AND s.customer_id IS NOT NULL GROUP BY s.customer_id HAVING COUNT(DISTINCT s.id) > 1
+           WHERE ${BILLS("s")} AND s.customer_id IS NOT NULL GROUP BY s.customer_id HAVING COUNT(DISTINCT s.id) > 1
          UNION ALL
          SELECT 'address', ${ADDRESS("a")}, NULL, COUNT(DISTINCT s.id) FROM subscriptions s JOIN accounts a ON a.id = s.account_id
-           WHERE ${BILLS("s")} AND s.revoked IS NULL AND ${ADDRESS("a")} IS NOT NULL
+           WHERE ${BILLS("s")} AND ${ADDRESS("a")} IS NOT NULL
            GROUP BY ${ADDRESS("a")} HAVING COUNT(DISTINCT s.id) > 1 AND COUNT(DISTINCT a.id) > 1
        ) LIMIT ${LOOK_LIMIT}`,
     ),

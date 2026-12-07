@@ -53,7 +53,7 @@ export const creemSubscription = z
     updated_at: iso,
     metadata,
     /** the last paid transaction (TransactionEntity); its status says whether it was refunded or charged back since */
-    last_transaction: z.object({ status: z.string() }).loose().nullish(),
+    last_transaction: z.object({ status: z.string(), id: z.string().nullish() }).loose().nullish(),
   })
   .loose();
 export type CreemSubscription = z.infer<typeof creemSubscription>;

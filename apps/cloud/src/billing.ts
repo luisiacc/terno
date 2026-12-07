@@ -48,6 +48,8 @@ export interface SubscriptionRow {
   source: string;
   /** plan 301: the admin's "End Pro now" */
   suspended_at: number | null;
+  /** plan 349: Creem's last payment when a refund or dispute ended it (null before plan 349) */
+  revoked_tx?: string | null;
   /** plan 307: 'month' or 'year' by its Creem product; null for a grant or a row from before plan 307 */
   interval?: string | null;
   /** plan 308: its tier, by its product (null: a grant, or a row from before plan 308: Pro) */
@@ -101,7 +103,8 @@ export function writeSubscription(c: Ctx, sub: CreemSubscription, claimId: strin
     // and whatever its updated_at: the stale-write guard above doesn't apply to taking the money back
     ...(revoked
       ? [
-          db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(revoked, sub.id),
+          // plan 349: and which payment was last then, so Restore asks for a later one
+          db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, ?1), revoked_tx = ?3, eligible_until = 0 WHERE id = ?2 AND source = 'creem'").bind(revoked, sub.id, sub.last_transaction?.id ?? null),
           // plan 301 review #6: before redemption the purchase is gone with the money, as the refund webhook does
           db.prepare("UPDATE claims SET status = 'void' WHERE subscription_id = ? AND status IN ('pending', 'paid')").bind(sub.id),
         ]
@@ -264,7 +267,8 @@ async function eventStatements(c: Ctx, type: string, object: Record<string, unkn
     // dispute (a chargeback) ends it outright, whatever the subscription says yet.
     const ends = type === "dispute.created" || (sub !== null && revocationOf(sub) !== null);
     if (!ends) return statements;
-    if (subId && type === "dispute.created") statements.push(db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, 'dispute'), eligible_until = 0 WHERE id = ? AND source = 'creem'").bind(subId));
+    if (subId && type === "dispute.created")
+      statements.push(db.prepare("UPDATE subscriptions SET revoked = COALESCE(revoked, 'dispute'), revoked_tx = ?2, eligible_until = 0 WHERE id = ?1 AND source = 'creem'").bind(subId, sub?.last_transaction?.id ?? null));
     // before redemption the purchase is gone with the money
     statements.push(
       db

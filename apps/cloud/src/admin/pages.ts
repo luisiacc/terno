@@ -67,7 +67,10 @@ function needsLookSection(l: NeedsLook): Html {
       <table>${LOOK_HEAD}<tbody>${l.chargedNoPro.map((s) => lookRow(s, s.revoked ? "Read again; cancel in Creem or Restore" : "Cancel in Creem, or Undo End Pro"))}</tbody></table>`);
   if (l.nobodyHas.length)
     lists.push(html`<h3>Paid for, nobody has it</h3><p class="muted">These give Pro, but no account holds them and the app won't start them (no purchase within its 30 days). Find the payer in Creem by the customer id, then give it to their address.</p>
-      <table>${LOOK_HEAD}<tbody>${l.nobodyHas.map((s) => lookRow(s, s.claim_status === "paid" ? "Give the purchase to their address" : "Move Pro to their address"))}</tbody></table>`);
+      <table>${LOOK_HEAD}<tbody>${l.nobodyHas.map((s) =>
+        // Codex code review #8: one with no purchase here has no page of its own, so its Move is here
+        lookRow(s, s.claim_id ? (s.claim_status === "paid" ? "Open the purchase: Give it to their address" : "Open the purchase: Move Pro to their address") : moveForm(s, "overview")),
+      )}</tbody></table>`);
   if (l.twice.length)
     lists.push(html`<h3>Billed twice</h3><p class="muted">More than one subscription still billing for the same person. Refund and cancel the extra one in Creem. One address across accounts is a lead, not proof: check the payers in Creem.</p>
       <table><thead><tr><th>What</th><th>Who</th><th>Subscriptions</th></tr></thead><tbody>${l.twice.map(

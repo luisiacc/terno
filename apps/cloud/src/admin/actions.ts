@@ -102,6 +102,9 @@ function logStatement(c: Ctx, row: Omit<LogRow, "accountId"> & { accountId: stri
   ).bind(c.now, row.action, row.accountId, row.subject, row.reason, row.detail ? JSON.stringify(row.detail) : null);
 }
 
+/** plan 349: whether an account (an SQL expression for its id) has Pro now, by its stored rows; `?5` is the time now */
+const HAS_PRO = (id: string) => `EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = ${id} AND s.eligible_until > ?5)`;
+
 /** Runs the batch; the log row's id (the last statement's, or `logAt`'s), or the admin's error when the change didn't apply. */
 async function commit(c: Ctx, statements: D1PreparedStatement[], accountId: string | null, notApplied: string, logAt = statements.length - 1): Promise<ActionDone> {
   const results = await c.env.DB.batch<{ id: number }>(statements);
@@ -191,6 +194,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
         // one ended for good elsewhere doesn't block (the portal ignores it too)
         if (same.some((s) => s.account_id !== null && s.account_id !== from && !FINAL.has(s.status))) throw new AdminError("That Creem customer pays for Pro on another account too. Settle that in Creem first (cancel one), then move.");
         ids = same.filter((s) => s.account_id === from).map((s) => s.id);
+        if (!ids.includes(row.id)) throw new AdminError("The subscription changed while this was open. Look again and retry.");
       }
       const existing = await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
       if (existing && existing.id === from) throw new AdminError("That's already this subscription's account.");
@@ -210,7 +214,10 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
         c,
         [
           // every write gated on the move having happened over the rows as read (Codex critique #5)
-          db.prepare(`UPDATE subscriptions SET account_id = ?2 WHERE id IN (${list}) AND account_id IS ?3`).bind(row.id, to, from, ...ids),
+          // Codex code review #4: the whole group as read, or nothing (a sibling redeemed meanwhile)
+          db
+            .prepare(`UPDATE subscriptions SET account_id = ?2 WHERE id IN (${list}) AND account_id IS ?3 AND (SELECT COUNT(*) FROM subscriptions WHERE id IN (${list}) AND account_id IS ?3) = ${ids.length}`)
+            .bind(row.id, to, from, ...ids),
           logStatement(c, { action: "move_grant", accountId: to, subject: row.id, reason, detail }, ids.length),
           ...(from ? [db.prepare(`INSERT INTO admin_actions (at, action, account_id, subject, reason, detail) SELECT ?3, 'move_grant', ?4, ?1, ?5, ?6 WHERE ${moved}`).bind(row.id, to, c.now, from, reason, JSON.stringify(detail))] : []),
           // its purchases go with it: a paid one nobody redeemed is redeemed for the destination
@@ -325,6 +332,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
         // plan 349: only the claimed address changes; a code to it proves it and adopts the account, as plan 344 restores
         // (Codex critique #3: the admin never hands an account to a mailbox nobody proved)
         if (holder) throw new AdminError("That address has its own account, so a code to it signs in there. Move Pro to that address instead.");
+      // (Codex code review #7: the same order a code adopts by)
         if (acct.claimed_email === email) throw new AdminError("That's already its address.");
         return commit(
           c,
@@ -333,14 +341,15 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
               .prepare(
                 `UPDATE accounts SET claimed_email = ?1 WHERE id = ?2 AND started_by IS NOT NULL AND adopted_at IS NULL AND claimed_email IS ?3
                    AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?1)
-                   -- a code adopts the oldest unproven account that claimed the address: refused when that'd be another
-                   AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.claimed_email = ?1 AND o.started_by IS NOT NULL AND o.adopted_at IS NULL AND (o.created_at < ?4 OR (o.created_at = ?4 AND o.id < ?2)))`,
+                   -- a code adopts one with Pro first, then the oldest (codes.ts ADOPTION_ORDER): refused when that'd be another
+                   AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.claimed_email = ?1 AND o.started_by IS NOT NULL AND o.adopted_at IS NULL AND o.id != ?2
+                     AND (${HAS_PRO("o.id")} > ${HAS_PRO("?2")} OR (${HAS_PRO("o.id")} = ${HAS_PRO("?2")} AND (o.created_at < ?4 OR (o.created_at = ?4 AND o.id < ?2)))))`,
               )
-              .bind(email, acct.id, acct.claimed_email ?? null, acct.created_at),
+              .bind(email, acct.id, acct.claimed_email ?? null, acct.created_at, c.now),
             logStatement(c, { action: "set_email", accountId: acct.id, subject: null, reason, detail: { claimed: true } }, true),
           ],
           acct.id,
-          "The address didn't change: an older purchase's account claims it, or the account changed meanwhile.",
+          "The address didn't change: another purchase's account claims it and a code would prove that one first, or the account changed meanwhile.",
         );
       }
       if (holder) throw new AdminError(holder.id === acct.id ? "That's already its address." : "Another account has that address.");
@@ -364,19 +373,26 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       if (row.source !== "creem" || !row.revoked) throw new AdminError("Only a Creem subscription ended by a refund or dispute can be restored.");
       // plan 349 (Codex critique #1, #2): evidence, not a waiver: Creem says it gives Pro, and a payment went through after
       // the money was taken back (its last one is paid). A later refund or dispute still ends it.
+      // Codex code review #1: a payment after the one that was last when Pro ended (a dispute of an older payment leaves
+      // a paid one last), so never the payment disputed
+      if (!row.revoked_tx) throw new AdminError("It isn't known which payment was last when Pro ended. Give Pro until a date instead.");
       const now = await fromCreem(c, row.id);
-      const last = now.last_transaction?.status ?? "unknown";
-      if (last !== "paid") throw new AdminError(`Creem's last payment on it is ${last}, not paid. Restore once a payment has gone through since (a renewal), or give Pro until a date.`);
-      const elig = eligibility({ status: now.status, periodEnd: now.current_period_end_date ?? null, revoked: false, suspended: row.suspended_at !== null });
-      if (!elig && row.suspended_at === null) throw new AdminError(`Creem says it's ${now.status}: it gives no Pro to restore.`);
+      const last = now.last_transaction;
+      if (last?.status !== "paid" || !last.id || last.id === row.revoked_tx)
+        throw new AdminError(`Creem's last payment on it is ${last?.id === row.revoked_tx ? "still the one from when Pro ended" : (last?.status ?? "unknown")}. Restore once a payment has gone through since (a renewal), or give Pro until a date.`);
+      if (row.suspended_at !== null) throw new AdminError("It was also ended here: Undo End Pro first, then restore it.");
+      // Codex code review #5: Pro now, by Creem's state now
+      const elig = eligibility({ status: now.status, periodEnd: now.current_period_end_date ?? null, revoked: false });
+      if (!elig || elig.until <= c.now) throw new AdminError(`Creem says it's ${now.status}: it gives no Pro to restore.`);
       const fresh = writeSubscription(c, now, null);
       return commit(
         c,
         [
           ...fresh,
           db
-            .prepare("UPDATE subscriptions SET revoked = NULL, eligible_until = ?1 WHERE id = ?2 AND source = 'creem' AND revoked = ?3 AND suspended_at IS ?4")
-            .bind(elig?.until ?? 0, row.id, row.revoked, row.suspended_at),
+            // over the revocation as read, and never over a state newer than Creem's answer here (Codex code review #5)
+            .prepare("UPDATE subscriptions SET revoked = NULL, eligible_until = ?1 WHERE id = ?2 AND source = 'creem' AND revoked = ?3 AND revoked_tx = ?4 AND suspended_at IS NULL AND creem_updated_at <= ?5")
+            .bind(elig.until, row.id, row.revoked, row.revoked_tx, now.updated_at),
           logStatement(c, { action: "restore", accountId: row.account_id, subject: row.id, reason, detail: { was: row.revoked, status: now.status } }, true),
         ],
         row.account_id,
@@ -388,6 +404,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       if (!claim) throw new AdminError("There's no such purchase.");
       let statements: D1PreparedStatement[];
       try {
+        if (claim.status === "pending" && !claim.checkout_id) throw new AdminError("Nothing to check: this purchase never reached Creem.");
         if (claim.status === "pending") statements = await claimPayment(c, claim);
         else if (claim.subscription_id) statements = writeSubscription(c, await fromCreem(c, claim.subscription_id), null);
         else throw new AdminError("Nothing to check: this purchase never reached Creem.");

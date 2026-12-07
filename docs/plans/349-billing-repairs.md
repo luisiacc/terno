@@ -48,7 +48,7 @@ All on the admin, in its idiom: a disclosure per action, a reason, one batch wit
    - Proven: sets `email` and, in the same batch, signs every session out and deletes the AI credentials: whoever had it signs in again with a code to the new address. Refused when another account has it. Fixes 4.
    - `.invalid` addresses are refused here, by Move, by Give, and by the code flow (send and verify).
 2. **Move Pro to another email** (subscription: a grant as before, now a Creem one too, or one nobody holds). A Creem subscription moves with every other subscription of its Creem customer on the same account (the portal is the customer's: plan 298's `portal_shared`), and their redeemed or paid purchases go with them (`claims.account_id`, paid → redeemed). Refused when that customer has a subscription on a third account, or when the destination already holds a billing subscription of another customer. The source, when it's an unproven account left with nothing, loses its `claimed_email`, so a code can't adopt an empty account. Sessions stay (Sign out is its own action). The destination's AI guard starts fresh for the period: the guard is a runaway guard, not an allowance, and the log says it moved. Fixes 5, 15, and a subscription nobody holds (2).
-3. **Restore Pro after a refund or dispute** (subscription, revoked). Reads the subscription from Creem now and restores only when Creem says it gives Pro (active, scheduled to cancel or past due, with a period) and its last payment is paid: a payment went through after the money was taken back. A later refund or dispute still ends it (a read of a refunded last payment, a dispute webhook). The batch is gated on the row still being revoked as read and not ended here. Goodwill within a period (refund this month, keep Pro) stays a dated grant; its renewal then shows under "Charged, no Pro", where Restore applies. Fixes 6.
+3. **Restore Pro after a refund or dispute** (subscription, revoked). Reads the subscription from Creem now and restores only when Creem says it gives Pro (active, scheduled to cancel or past due, with a period) and its last payment is paid and newer than the one that was last when Pro ended (`revoked_tx`): a payment went through after the money was taken back. A later refund or dispute still ends it (a read of a refunded last payment, a dispute webhook). The batch is gated on the row still being revoked as read and not ended here. Goodwill within a period (refund this month, keep Pro) stays a dated grant; its renewal then shows under "Charged, no Pro", where Restore applies. Fixes 6.
 4. **Check with Creem** (purchase). Pending: reconciled now (`claimPayment`), so a completed checkout becomes paid. Paid or redeemed: its subscription read again. The notice says what it found. Fixes 1.
 5. **Give it to an email**, after its 30 days too (admin only: the window guards the purchase's secret). Its subscription is read from Creem first and must give Pro; the redemption is gated on that in the batch. Fixes 2.
 
@@ -67,7 +67,7 @@ The tables are small and only the admin reads them; each query is checked with `
 
 ### Schema
 
-None needed: every repair uses existing columns.
+`0008_revoked_payment.sql` (shape only): `subscriptions.revoked_tx`, Creem's last payment when a refund or dispute ended Pro (Codex code review #1).
 
 ### Where the code goes
 
@@ -118,3 +118,20 @@ Noted, not built here: the app says "renews" during a failed renewal rather than
 10. **A subscription nobody holds** (an event with no claim, a purchase voided then renewed) is listed and movable; Move works on it.
 11. **The lists say what the stored state proves**: last read times, distinct subscriptions, null keys excluded, an account still Pro from another row left out, the unredeemed list split at 30 days, shadowed and collided claims under "Can't be restored".
 12. **Indexes are checked, not promised**, and the webhook line is "Last Creem event processed".
+
+## What the Codex code review changed
+
+Of 12 findings, these were fixed, each with a test that fails without it unless noted:
+
+- **#1 Restore after a dispute of an older payment.** Creem's last payment can still read paid. The payment that was last when Pro ended is now kept (`revoked_tx`, migration 0008), and Restore needs a later one. A row revoked before this keeps NULL and isn't restored (a grant instead).
+- **#5 Restore over newer state.** It needs Pro now by Creem's answer (not expired), refuses a row also ended here (Undo first), and its write is gated on the revocation and payment as read and on nothing newer stored than Creem's answer. No test: the race can't be ordered deterministically.
+- **#4 Move, all or nothing.** The subscription write is gated on the whole group as read, so a sibling redeemed meanwhile leaves everything as it was. No test (a race).
+- **#6 The portal** opens for a customer still billing before one whose subscriptions have ended. No test.
+- **#7 Set the address** refuses by the order a code adopts in (Pro first, then the oldest).
+- **#8 A subscription nobody holds and no purchase names** has its Move in the "Needs a look" row.
+- **#9 "Charged, no Pro"** lists a refunded subscription Creem still charges even when the account has Pro from another; "Billed twice" counts by Creem's status, refunded or not.
+- **#10** The test checks the AI credentials are deleted on an address change.
+- **#11 Check with Creem** refuses a purchase that never reached Creem, and logs nothing.
+- **#12 "Paid for, nobody has it"** goes by Creem's status as last read, so a renewal nobody asked about still shows.
+
+Not taken (two admins acting at once; there is one): **#3** an address change racing a move or give; **#10**'s second half, two address changes at once. **#2** two accounts holding only ended subscriptions of one Creem customer can both open its portal (historical invoices): one Creem customer is one payer, and a move takes all of the customer's rows on its account, ended ones too.
