@@ -1217,6 +1217,8 @@ export const contract = {
   "counts.get": m<Counts>()(z.object({ accounts: spaceAccounts.optional() }).default({})),
 
   "filters.list": m<Filter[]>()(empty),
+  /** plan 321 §3–§4: the synced filters that aren't active on this Mac, and why (an i18n key) */
+  "filters.inactive": m<{ filters: { syncId: string; name: string; reason: import("@terno/i18n").TextKey }[] }>()(empty),
   "filters.save": m<Filter>()(
     z.object({
       id: id.optional(),
@@ -1267,6 +1269,10 @@ export const contract = {
   "forwards.retry": m<{ ok: true }>()(z.object({ id }).strict()),
   /** past the cap: Keep forwarding (true) or Stop (false) */
   "forwards.answer": m<{ ok: true }>()(z.object({ rule: z.object({ kind: z.enum(["category", "filter"]), id }).strict(), keep: z.boolean() }).strict()),
+  /** plan 321 §5: forwarding where categories and filters sync: each account's home, what waits for this Mac's approval */
+  "forwards.syncState": m<import("../forwarding").ForwardSyncState>()(empty),
+  /** plan 321 §5: "Turn it on here": this Mac, holding the accounts, approves the rule's forward as it is now */
+  "forwards.approve": m<{ ok: boolean }>()(z.object({ rule: z.object({ kind: z.enum(["category", "filter"]), id }).strict() }).strict()),
   /** a category's trigger: where its new mail is forwarded (null: nowhere) */
   "categories.setForward": m<Category>()(z.object({ categoryId: id, forward: z.object({ addresses: z.array(address).min(1), enabled: z.boolean() }).strict().nullable() }).strict()),
   "scheduled.list": m<ScheduledSnapshot>()(empty),

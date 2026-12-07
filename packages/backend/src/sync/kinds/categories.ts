@@ -1,8 +1,8 @@
-import { CATEGORY_COLORS, filterRuleSchema, forwardAddresses, type Address, type Category, type CategoryColor, type CategoryForward, type CategoryPatch, type Condition, type Filter, type FilterAction, type FilterRule, type FilterSave, type FilterState } from "@terno/core";
+import { CATEGORY_COLORS, filterRuleSchema, forwardAddresses, type ForwardSyncState, type Address, type Category, type CategoryColor, type CategoryForward, type CategoryPatch, type Condition, type Filter, type FilterAction, type FilterRule, type FilterSave, type FilterState } from "@terno/core";
 import type { MailStore, SyncChange, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { joinChanges, type ChangeSink, type RecordEdit } from "../changes";
-import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
+import { DEVICE_KIND, InvalidRecord, readDeviceRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
 
 /**
  * Plan 321 §2–§4: categories, their order, filters, the senders kept out of a category and which devices approved a
@@ -86,6 +86,8 @@ export interface AllowedValue {
   /** what was approved: the recipients, and a filter's conditions */
   hash: string;
   at: number;
+  /** the device that approved it (its install id; Devices names it) */
+  by?: string;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -172,6 +174,8 @@ export interface CategoriesSyncHost {
   rulesChanged(): Promise<void>;
   /** a category arrived: thread records waiting for it apply now */
   categoryArrived(syncId: string): void;
+  /** §5: an address's forward home as this Mac knows it (the homes') */
+  home?(address: string): { self: boolean; installId: string | null; released: boolean } | null;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -338,7 +342,8 @@ export class CategoriesSync {
   private async approvals(rule: { kind: "category" | "filter"; syncId: string }, hash: string | null): Promise<RecordEdit[]> {
     if (hash === null) return [];
     const at = this.host.now();
-    return (await this.accounts()).map((a) => ({ kind: ALLOWED_KIND, key: allowedKey(rule, a.email), value: { hash, at } satisfies AllowedValue }));
+    const by = this.host.sink().records()?.installId;
+    return (await this.accounts()).map((a) => ({ kind: ALLOWED_KIND, key: allowedKey(rule, a.email), value: { hash, at, ...(by && { by }) } satisfies AllowedValue }));
   }
 
   /** what a category's forward approval covers (null: it forwards nothing that syncs) */
@@ -569,6 +574,42 @@ export class CategoriesSync {
     const out: { kind: "category" | "filter"; id: number; accountId: number }[] = [];
     for (const rule of rules) for (const a of accounts) if (!(await this.allowed(rule, a.email))) out.push({ ...rule, accountId: a.id });
     return out;
+  }
+
+  /** §5: what the forward dialog shows on a Mac that syncs (each account's home; each rule's approvals; empty otherwise) */
+  async syncState(): Promise<ForwardSyncState> {
+    const engine = this.host.sink().records();
+    if (!engine) return { accounts: [], rules: [] };
+    const deviceName = async (installId: string | null | undefined) => {
+      if (!installId) return null;
+      const r = await engine.current(DEVICE_KIND, installId);
+      return r && !r.deleted ? (readDeviceRecord(r.value)?.name ?? null) : null;
+    };
+    const accounts: ForwardSyncState["accounts"] = [];
+    for (const a of await this.accounts()) {
+      const h = this.host.home?.(a.email) ?? null;
+      accounts.push({ accountId: a.id, home: h && h.installId && !h.released ? { self: h.self, device: h.self ? null : await deviceName(h.installId) } : null });
+    }
+    const unapproved = await this.unapproved();
+    const n = await this.names();
+    const rules: ForwardSyncState["rules"] = [];
+    const ruleOf = async (kind: "category" | "filter", id: number, syncId: string | undefined, tooLarge: boolean) => {
+      let from: string | null = null;
+      if (syncId) {
+        for (const a of await this.accounts()) {
+          const r = await engine.current(ALLOWED_KIND, allowedKey({ kind, syncId }, a.email));
+          const by = r && !r.deleted ? (parse(r.value) as Partial<AllowedValue> | null)?.by : undefined;
+          if (by && by !== engine.installId) from ??= await deviceName(by);
+        }
+      }
+      rules.push({ kind, id, unapproved: unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId), turnedOnFrom: from, tooLarge });
+    };
+    for (const c of n.categories) if (c.forward) await ruleOf("category", c.id, c.syncId, JSON.stringify(c.forward.addresses).length > FORWARD_SYNC_MAX_CHARS);
+    for (const f of await this.store.filters.list()) {
+      const action = f.rule.actions.find((a) => a.type === "forward");
+      if (action?.type === "forward") await ruleOf("filter", f.id, f.syncId, false);
+    }
+    return { accounts, rules };
   }
 
   // ───────────────────────────── applying another device's ─────────────────────────────

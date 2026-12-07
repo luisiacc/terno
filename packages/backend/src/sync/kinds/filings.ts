@@ -209,7 +209,16 @@ export class FilingsSync {
     if (!make) return null;
     const accounts = new Map((await this.host.store.accounts.list()).map((a) => [a.id, { kind: a.kind as string, key: accountKey(a) }]));
     const at = this.host.now();
-    return { acct: engine.acct, accounts, done: (writes) => make(writes.map((w) => ({ key: w.key, holds: w.holds, value: { at } }))) };
+    return {
+      acct: engine.acct,
+      accounts,
+      done: (writes) => {
+        const change = make(writes.map((w) => ({ key: w.key, holds: w.holds, value: { at } })));
+        // pushed after the unit commits (the engine's push waits its debounce; one rolled back pushes nothing)
+        if (change) engine.changed();
+        return change;
+      },
+    };
   }
 
   // ───────────────────────────── applying another device's ─────────────────────────────

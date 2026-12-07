@@ -692,6 +692,7 @@ export class BackendCore {
         this.putAwayChanged({ rules: true });
       },
       categoryArrived: () => this.filings.categoryArrived(),
+      home: (address) => this.forwardHomes.home(address),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.filings = new FilingsSync({

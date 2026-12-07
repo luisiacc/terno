@@ -1197,6 +1197,7 @@ export function createHandlers(b: Backend): Handlers {
     },
 
     "filters.list": () => store.filters.list(),
+    "filters.inactive": async () => ({ filters: await b.categorySync.inactive() }),
     "filters.save": async (p, ctx) => {
       // plan 116: an agent never sets up forwarding (a way to send mail elsewhere), nor changes a filter that forwards
       if (ctx.origin === "mcp") {
@@ -1358,6 +1359,13 @@ export function createHandlers(b: Backend): Handlers {
       // a category's trigger shows as off in the sidebar (Settings → Filters reads its list when it opens)
       if (!keep && rule.kind === "category") b.server.emit("categories", await store.categories.list());
       return { ok: true as const };
+    },
+    "forwards.syncState": () => b.categorySync.syncState(),
+    "forwards.approve": async ({ rule }) => {
+      const ok = await b.categorySync.approve(rule);
+      // what waited for the approval is planned now (only the home plans)
+      if (ok) b.forwards.poke();
+      return { ok };
     },
     "categories.setForward": async ({ categoryId, forward }) => {
       if (forward && JSON.stringify(forward.addresses).length > FORWARD_ADDRESSES_MAX_CHARS) throw new RpcError("BAD_REQUEST", L("filters.invalid.forwardTooMany"));

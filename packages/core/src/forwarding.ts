@@ -37,6 +37,21 @@ export const FORWARD_ADDRESSES_MAX_CHARS = 256 * 1024;
 
 export type ForwardRuleKind = "category" | "filter";
 
+/**
+ * Plan 321 §5: forwarding on a Mac whose categories and filters sync, as the forward dialog reads it (empty while it
+ * doesn't sync: plan 116 as it is).
+ */
+export interface ForwardSyncState {
+  /** each mail account here: the device that forwards its mail (`self`: this Mac; `device`: its name; null: none yet) */
+  accounts: { accountId: number; home: { self: boolean; device: string | null } | null }[];
+  /**
+   * each forwarding rule: the accounts here no device holding them approved it for as it is now ("…was turned on from
+   * {device}. Turn it on here?"), the device that turned it on, and whether its list is too long to sync (it forwards from
+   * this device only)
+   */
+  rules: { kind: ForwardRuleKind; id: number; unapproved: number[]; turnedOnFrom: string | null; tooLarge: boolean }[];
+}
+
 export interface ForwardRuleRef {
   kind: ForwardRuleKind;
   id: number;
