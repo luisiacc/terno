@@ -370,7 +370,9 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   const ATTEMPTS = 5;
   const digestRow = page.locator("[data-testid=wm-item][data-digest]").first();
   let digestGood = false;
-  for (let n = 0; n < ATTEMPTS && !digestGood; n++) {
+  // (Codex review) only a run that keeps What matters' picture or the digest's waits for the digest
+  const digestWanted = !only || only.includes("ai-what-matters") || only.includes("ai-digest");
+  for (let n = 0; digestWanted && n < ATTEMPTS && !digestGood; n++) {
     await page.waitForFunction(() => !/Preparing/.test(document.querySelector("[data-testid=wm-item][data-digest]")?.textContent ?? "Preparing"), null, { timeout: JOB_MS });
     digestGood = /\d+ newsletters? · today/.test((await digestRow.innerText()).replace(/\s+/g, " "));
     if (digestGood) break;
@@ -490,7 +492,14 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     console.log(`  ai-promise: opened from ${from}`);
     if (ok) {
       await say("promise", page.getByTestId(target.card).first());
-      await both("ai-promise", () => checkedCardHead(page, target));
+      // the bar (plan 341): the promise in its own words, never a relative day beside the card's day ("Was due yesterday ·
+      // You said you'd call Daniel tomorrow" reads as a contradiction); below it, an earlier picture stays, or none is taken
+      const words = (await page.getByTestId("thread-dated-text").first().textContent()) ?? "";
+      // (the card's own day leads the line, "Was due yesterday · …": every other part is the promise's, Codex review)
+      const parts = words.split("·");
+      const good = !/\b(?:today|tonight|tomorrow|yesterday)\b/i.test((parts.length > 1 ? parts.slice(1) : parts).join(" "));
+      if (good || (existsSync(join(raw, "ai-promise-light.png")) && existsSync(join(raw, "ai-promise-dark.png")))) await both("ai-promise", () => checkedCardHead(page, target), good);
+      else console.log(`  ai-promise: below the bar (“${words}”) and no earlier picture: nothing taken`);
     } else {
       console.log("  ai-promise: no open promise to Daniel alone on its card, under its subject, with no address: nothing taken");
       if (debug) await page.screenshot({ path: join(debug, "promise-none.png") });
@@ -499,8 +508,8 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await go("today");
   }
 
-  // --- the digest page ---
-  if (digestGood) {
+  // --- the digest page --- (Codex review: a run that keeps other pictures doesn't open it)
+  if (digestGood && (!only || only.includes("ai-digest"))) {
     await digestRow.click();
     await visible("digest-page");
     await page.getByTestId("digest-item").first().waitFor({ timeout: JOB_MS });

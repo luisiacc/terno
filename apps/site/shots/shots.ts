@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import type { DesignId } from "@terno/core";
 import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
@@ -44,6 +44,28 @@ const PAD = 16;
 async function listPane(page: Page): Promise<[number, number]> {
   const b = (await page.getByTestId("thread-list").boundingBox())!;
   return [b.x, b.x + b.width];
+}
+/** the list pane itself: a picture of its top starts where the pane does, never on the window's background (plan 341) */
+const listBox = async (page: Page) => (await page.getByTestId("thread-list").boundingBox())!;
+/**
+ * The surface an element floats on (the pane under a snack): the first painted box under its middle that holds all of it,
+ * so a frame around it holds on that surface and never shows the window's background past the pane's edge (plan 341).
+ * Never a child or an overlay smaller than it (Codex review); none found, the frame is refused rather than guessed.
+ */
+async function surfaceUnder(target: Locator): Promise<Box> {
+  const box = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (const under of document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)) {
+      if (el.contains(under)) continue;
+      const bg = getComputedStyle(under).backgroundColor;
+      const b = under.getBoundingClientRect();
+      const holds = b.left <= r.left && b.top <= r.top && b.right >= r.right && b.bottom >= r.bottom;
+      if (holds && !/^(?:transparent|rgba\(.*,\s*0\))$/.test(bg)) return { x: b.x, y: b.y, width: b.width, height: b.height };
+    }
+    return null;
+  });
+  if (!box) throw new Error("no surface under the element to frame it on");
+  return box;
 }
 const rows = (page: Page, n: number) => page.getByTestId("thread-row").filter({ visible: true }).nth(n);
 /** rows end where a row ends: no sliver of the next one (a row's own padding is its margin) */
@@ -119,7 +141,7 @@ const SHOTS: Shot[] = [
     // the field, what it found and the first results
     // two results: as tall as the filed newsletter beside it in Midnight's grid
     // (from the list's title: a design that keeps the field open, as Atelier does, has no search button)
-    details: { search: async (p) => around([p.getByTestId("list-title").first(), rows(p, 1)], { pad: 0, x: await listPane(p), top: 0 }) },
+    details: { search: async (p) => around([p.getByTestId("list-title").first(), rows(p, 1)], { pad: 0, x: await listPane(p), top: (await listBox(p)).y }) },
   },
   {
     name: "palette",
@@ -157,7 +179,7 @@ const SHOTS: Shot[] = [
       await p.locator("[data-testid=snack-dock]").getByText(/Outfitter/).first().waitFor();
       await p.waitForTimeout(600);
     },
-    details: { archive: (p) => around([p.getByTestId("snack")], { pad: PAD }) },
+    details: { archive: async (p) => around([p.getByTestId("snack")], { pad: PAD, within: await surfaceUnder(p.getByTestId("snack")) }) },
   },
   { name: "file-similar", setup: fileSimilar, details: { triage: (p) => around([p.getByTestId("snack")], { pad: PAD }) } },
   {

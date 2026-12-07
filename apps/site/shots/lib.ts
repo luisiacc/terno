@@ -121,17 +121,26 @@ export interface Box {
 /**
  * The union of these elements' boxes, `pad` around, held inside the window: how a picture of one part of the app is
  * framed, from the real elements at capture time (never offsets that go stale when the app changes). `x` takes the
- * frame's sides as given (a pane's edges, no pad), `top` its top (the window's, 0); `below` extends it down.
+ * frame's sides as given (a pane's edges, no pad), `top` its top (the window's, 0); `below` extends it down. `within`
+ * holds the frame on the surface the elements sit on (a pane: never the window's background around it, plan 341), its
+ * padding the same on every side when the surface leaves less room on one.
  */
-export async function around(targets: Locator[], o: { pad?: number; below?: number; x?: [number, number]; top?: number; window?: { width: number; height: number } } = {}): Promise<Box> {
-  const pad = o.pad ?? 24;
+export async function around(targets: Locator[], o: { pad?: number; below?: number; x?: [number, number]; top?: number; within?: Box; window?: { width: number; height: number } } = {}): Promise<Box> {
   const window = o.window ?? VIEWPORT;
   const boxes = (await Promise.all(targets.map((t) => t.boundingBox()))).filter((b): b is Box => b !== null);
   if (!boxes.length) throw new Error("nothing to frame");
-  const left = Math.max(0, o.x ? o.x[0] : Math.min(...boxes.map((b) => b.x)) - pad);
-  const top = Math.max(0, o.top ?? Math.min(...boxes.map((b) => b.y)) - pad);
-  const right = Math.min(window.width, o.x ? o.x[1] : Math.max(...boxes.map((b) => b.x + b.width)) + pad);
-  const bottom = Math.min(window.height, Math.max(...boxes.map((b) => b.y + b.height)) + (o.below ?? 0) + pad);
+  const area = o.within ?? { x: 0, y: 0, width: window.width, height: window.height };
+  const [minX, minY] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+  const [maxX, maxY] = [Math.max(...boxes.map((b) => b.x + b.width)), Math.max(...boxes.map((b) => b.y + b.height)) + (o.below ?? 0)];
+  const want = o.pad ?? 24;
+  // even padding: the room the surface leaves on its tightest side, on every side
+  const padX = o.within ? Math.max(0, Math.min(want, minX - area.x, area.x + area.width - maxX, minY - area.y, area.y + area.height - maxY)) : want;
+  const padY = padX;
+  // rounded inward, a frame on a surface never takes a sliver past its edge (Codex review)
+  const left = Math.ceil(Math.max(0, area.x, o.x ? o.x[0] : minX - padX));
+  const top = Math.ceil(Math.max(0, area.y, o.top ?? minY - padY));
+  const right = Math.floor(Math.min(window.width, area.x + area.width, o.x ? o.x[1] : maxX + padX));
+  const bottom = Math.floor(Math.min(window.height, area.y + area.height, maxY + padY));
   return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
 }
 
@@ -204,7 +213,7 @@ export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise
   // never through a line of text: a design that sets the conversation's line (its account, Hide follow-ups) above the
   // subject (Atelier, plan 341) has it whole in the picture, not cut in half. Painted lines in the reader only (Codex
   // review: a hidden sticky subject isn't one), and never above the reader's top
-  const y = await page.evaluate(({ x, width, edge, top }) => {
+  const { y, first } = await page.evaluate(({ x, width, edge, top }) => {
     const lines: DOMRect[] = [];
     const walker = document.createTreeWalker(document.querySelector("[data-testid=reader]")!, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -216,9 +225,13 @@ export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise
     }
     // the edge moves above a line it would cut, with the same margin, until it cuts none
     for (let cut = lines.find((r) => r.top < edge && r.bottom > edge); cut; cut = lines.find((r) => r.top < edge && r.bottom > edge)) edge = cut.top - 12;
-    return Math.max(top, edge);
+    const y = Math.max(top, edge);
+    return { y, first: Math.min(...lines.filter((r) => r.top >= y).map((r) => r.top)) };
   }, { x, width, edge: subject.y - 12, top: reader.top });
-  return { x, y, width, height: card.bottom + 18 - y };
+  // the card's margin below matches the first line's above, and ends before what follows (the next message's line,
+  // plan 341: a sliver of it showed at the picture's edge)
+  const margin = Number.isFinite(first) ? first - y : 12;
+  return { x, y, width, height: card.bottom + margin - y };
 }
 
 /**
@@ -238,6 +251,22 @@ export async function safeCardHead(page: Page, box: Box, c: HeadCard = FOLLOWUP_
     if (c.alone && (cardEl.querySelectorAll(`[data-testid=${c.item}]`).length !== 1 || cardEl.querySelector("[data-testid$=-also]"))) return false;
     const card = cardEl.getBoundingClientRect();
     if (card.top - subject.bottom > 48) return false;
+    // nothing painted under the card inside the frame: no sliver of the next message's line at its edge (plan 341).
+    // What paints: a background, a border, an image, or its own text; whatever it is and wherever its box starts (an
+    // element begun above may paint into the band), never a bare wrapper (Codex review)
+    const end = box.y + box.height;
+    for (const el of document.querySelector("[data-testid=reader]")!.querySelectorAll("*")) {
+      if (el.contains(cardEl) || cardEl.contains(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0 && r.bottom > card.bottom + 0.5 && r.top < end && r.right > box.x && r.x < box.x + box.width)) continue;
+      const css = getComputedStyle(el);
+      const paints =
+        !/^(?:transparent|rgba\(.*,\s*0\))$/.test(css.backgroundColor) ||
+        ["Top", "Bottom", "Left", "Right"].some((side) => parseFloat(css.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 && css.getPropertyValue(`border-${side.toLowerCase()}-style`) !== "none") ||
+        /^(?:IMG|SVG|CANVAS|VIDEO)$/i.test(el.tagName) ||
+        [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+      if (paints) return false;
+    }
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const range = document.createRange();
