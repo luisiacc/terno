@@ -13,6 +13,7 @@ import { TernoAiReady } from "./terno-ai-ready";
 export function SetupConfirm() {
   const state = useApp((s) => s.plan);
   const owner = useApp((s) => s.owner?.email ?? null);
+  const demo = useApp((s) => s.demo);
   const claim = state.purchase?.claim;
   useEffect(() => {
     if (claim === "pending") void checkPurchase();
@@ -28,7 +29,7 @@ export function SetupConfirm() {
       <TernoAiReady />
     );
   // plan 344: paid: it starts by itself (no code)
-  else if (claim === "paid") body = <ProStarting owner={owner} />;
+  else if (claim === "paid") body = <ProStarting needsAccount={!owner && !(state.offer.standIn && demo)} />;
   else body = <ProPending />;
   return (
     <div className="hairline-divide" data-testid="setup-confirm">

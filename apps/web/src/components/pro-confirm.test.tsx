@@ -109,18 +109,18 @@ describe("plan 304: the code field", () => {
 });
 
 describe("plan 344: a paid purchase starts by itself", () => {
-  const render = async (owner: string | null) => {
+  const render = async (needsAccount: boolean) => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    await act(async () => root.render(<ProStarting owner={owner} />));
+    await act(async () => root.render(<ProStarting needsAccount={needsAccount} />));
     return { host, root, q: (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
   };
 
   it("with an email account: started as it shows, no code asked; a failure says why, and Try again starts it again", async () => {
     checkPurchase.mockClear();
     checkPurchase.mockResolvedValueOnce("Terno’s server can’t be reached just now.");
-    const { host, root, q } = await render("ana@example.com");
+    const { host, root, q } = await render(false);
     expect(checkPurchase).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Starting Pro…");
     expect(host.textContent).not.toMatch(/code/i);
@@ -134,7 +134,7 @@ describe("plan 344: a paid purchase starts by itself", () => {
 
   it("without one: says so, asks nothing of the server, and Add account opens the dialog", async () => {
     checkPurchase.mockClear();
-    const { root, q } = await render(null);
+    const { root, q } = await render(true);
     expect(checkPurchase).not.toHaveBeenCalled();
     expect(q("plan-starting-no-owner")!.textContent).toContain("Connect an email account");
     await act(async () => q("plan-starting-add-account")!.click());

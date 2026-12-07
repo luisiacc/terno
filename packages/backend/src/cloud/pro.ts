@@ -48,8 +48,13 @@ const normal = (email: string) => email.trim().toLowerCase();
 
 export interface ProHost {
   store: Pick<MailStore, "settings" | "secrets" | "owner">;
-  /** plan 345: the server is a dev run's stand-in: its record and credentials are kept apart from the real ones */
+  /** plan 347: the server is a dev run's stand-in: its record and credentials are kept apart from the real ones */
   standIn?: boolean;
+  /**
+   * Plan 347: a dev demo's stand-in purchase is started for this address (the demo's first account), since a demo mailbox
+   * never has an owner. Only with `standIn`.
+   */
+  standInOwner?: () => Promise<string | null>;
   secrets: SecretAccess;
   /** the network policy's fetch for purpose "cloud" */
   fetch: typeof fetch;
@@ -178,7 +183,7 @@ export class ProService implements ProAccess {
   /** Verifies the stored entitlement now (signature, key, clock, grace) and reads the owner: on start and every use. */
   private async verify(): Promise<CloudRecord> {
     const record = await this.load();
-    this.ownerEmail = this.origin ? ((await this.host.store.owner.get())?.email ?? null) : null;
+    this.ownerEmail = this.origin ? ((await this.ownerNow())?.email ?? null) : null;
     const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, this.host.now()) : null;
     const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
     this.verified = check?.ok ? check.payload : null;
@@ -236,9 +241,11 @@ export class ProService implements ProAccess {
   /** Plan 308: what's sold, from Terno's plans as last read (the built-in Pro before any read) */
   private offer(record: CloudRecord): ProOffer {
     const c = record.catalog;
-    if (!c) return { available: true, tiers: [BUILT_IN_PRO], revision: null };
+    // plan 347: what a dev run's stand-in sells says so (a dev demo may simulate buying it)
+    const standIn = this.host.standIn ? { standIn: true } : {};
+    if (!c) return { available: true, tiers: [BUILT_IN_PRO], revision: null, ...standIn };
     const lang = catalogLang();
-    return { available: true, tiers: c.data.tiers.map((t) => offerTier(t, lang)), revision: c.data.revision };
+    return { available: true, tiers: c.data.tiers.map((t) => offerTier(t, lang)), revision: c.data.revision, ...standIn };
   }
 
   /** a tier's name as the catalog words it in the user's language (null: the app's own, "Pro") */
@@ -372,7 +379,7 @@ export class ProService implements ProAccess {
    * Codex code review #7); one the server no longer has goes.
    */
   private async startClaims(record: CloudRecord): Promise<CloudRequestError | null> {
-    const owner = await this.host.store.owner.get();
+    const owner = await this.ownerNow();
     const install = record.installId ? await this.secret(this.names.install) : null;
     if (!owner || !record.installId || !install) return null;
     let refused: CloudRequestError | null = null;
@@ -969,6 +976,14 @@ export class ProService implements ProAccess {
       await this.save({ ...record, aiConsent: consent, aiOff: !consent });
     });
     return this.publish();
+  }
+
+  /** The owner, or (plan 347) a dev demo's stand-in address: a demo mailbox has no owner, and its simulated Pro needs one. */
+  private async ownerNow(): Promise<{ email: string } | null> {
+    const owner = await this.host.store.owner.get();
+    if (owner || !this.host.standIn || !this.host.standInOwner) return owner;
+    const email = await this.host.standInOwner();
+    return email ? { email } : null;
   }
 
   /** Plan 345: this Mac's newest checkout still being paid (Dev Stuff's simulated payment pays that one), or null. */

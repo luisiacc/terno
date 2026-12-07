@@ -40,6 +40,8 @@ export interface ProOffer {
   available: boolean;
   tiers: OfferTier[];
   revision: number | null;
+  /** plan 347: sold by a dev run's local stand-in, not Terno's server (so a dev demo can simulate a purchase) */
+  standIn?: boolean;
 }
 
 export const NO_PRO_OFFER: ProOffer = { available: false, tiers: [], revision: null };
@@ -127,5 +129,6 @@ export interface ProOfferContext {
  */
 export function proOfferEligible(c: ProOfferContext): boolean {
   // plan 298: a paid purchase is confirmed, never bought again; plan 308: a catalog that sells nothing offers nothing
-  return c.state.offer.available && c.state.offer.tiers.length > 0 && c.state.plan.tier === "free" && c.state.purchase?.claim !== "paid" && !c.simulated && !c.demo;
+  // plan 347: a demo never sells, except a dev run's simulated Pro (its local stand-in: no server, no money)
+  return c.state.offer.available && c.state.offer.tiers.length > 0 && c.state.plan.tier === "free" && c.state.purchase?.claim !== "paid" && !c.simulated && (!c.demo || c.state.offer.standIn === true);
 }

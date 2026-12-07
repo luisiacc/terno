@@ -170,7 +170,7 @@ function PlanGroup() {
       {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
       {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && state.offer.revision !== null && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} revision={state.offer.revision} />}
       {/* plan 344: paid: it starts by itself (no code) */}
-      {!pro && claim === "paid" && <ProStarting owner={owner} />}
+      {!pro && claim === "paid" && <ProStarting needsAccount={!owner && !(state.offer.standIn && demo)} />}
       {!pro && claim === "pending" && <ProPending />}
       {/* plan 307 (Codex review #5): a checkout open for one plan, the other can still be chosen, on request */}
       {offered && claim === "pending" && !switching && (

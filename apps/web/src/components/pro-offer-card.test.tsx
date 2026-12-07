@@ -91,6 +91,8 @@ describe("ProOfferCard", () => {
       { plan: { ...OFFER, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" } } },
       { devAi: { anthropic: true, openai: false, jev: false }, settings: { devAi: true } },
       { demo: true },
+      // plan 347: a dev demo's stand-in sells a simulated Pro, from My Account only
+      { demo: true, plan: { ...OFFER, offer: { ...OFFER.offer, standIn: true } } },
     ]) {
       await show(state);
       expect(card(), JSON.stringify(state)).toBeNull();

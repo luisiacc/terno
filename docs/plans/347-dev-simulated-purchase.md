@@ -120,3 +120,13 @@ Not taken:
 - **#1 Guessing a stand-in sign-in code** to reach the relay. It needs another process on the same Mac, which can read the `.env` keys anyway.
 - **#4 Paying the checkout Get Pro just made rather than the newest pending one.** They're the same one here.
 - **#5 Credentials outliving a sign-out on the stand-in.** They last at most an hour.
+
+## The dev demo (`./run.sh demo`), 2026-12-07
+
+> i'm using `./run.sh demo` and i can't do the example of the activation there becaus it says it uses a real serer ,which is wrong because its the demo
+
+- **The stand-in runs in a dev demo too.** It's local, so the demo still reaches no server. A packaged demo has none, as before.
+- **The offer.** It now says when it's the stand-in's (`offer.standIn`). The one offer rule sells in a demo only then, so a demo pointed at a real server still sells nothing.
+  - Only My Account offers it there: the sidebar box stays out of demos, so their recordings don't change.
+- **No owner in a demo.** A demo mailbox never has an owner, so the simulated Pro is started for the demo's first account (`standInOwner`). "Starting Pro…" doesn't ask for an account there.
+- **The wording.** It was wrong: with no stand-in, the run has no local Pro server, not a real one. It now says how to get one.

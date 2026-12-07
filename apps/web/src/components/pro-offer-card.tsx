@@ -29,7 +29,9 @@ export function ProOfferCard() {
   const dismissed = useProBox((s) => s.dismissed);
   // the setup makes the same offer as its last step: one at a time
   const setup = useSetup((s) => s.open);
-  if (!offered || dismissed || setup) return null;
+  // plan 347: a dev demo's simulated Pro is bought from My Account only, so a demo's sidebar stays as recorded
+  const demo = useApp((s) => s.demo);
+  if (!offered || dismissed || setup || demo) return null;
   return <ProOfferBox />;
 }
 

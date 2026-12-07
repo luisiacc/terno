@@ -209,7 +209,8 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     let cloud = chooseCloud({ devMode: msg.devMode, demo: msg.demo, fromEnv: () => cloudConfig(process.env, readText, join(__dirname, "../../cloud/.dev-public-key.json")), baked: process.env.TERNO_BUILD_CLOUD });
     // plan 345: a dev run with none (no --withserver) gets a stand-in on loopback, its key made for this run, so Dev
     // Stuff can simulate a purchase with no Creem and no Terno server; Terno AI under it goes through Dev mode's keys
-    if (!cloud && msg.proStandIn && !msg.demo) {
+    // plan 347: the dev demo too (`./run.sh demo`): the stand-in is local, so a demo still reaches no server
+    if (!cloud && msg.proStandIn) {
       standIn = await startStandIn({ record: false, checkoutUrl: "http://127.0.0.1/simulated-checkout", portalUrl: "http://127.0.0.1/simulated-portal", relay: { keys: devAiKeys(process.env) } });
       cloud = { cloudUrl: standIn.url, entitlementKeys: standIn.keys };
       // Codex code review #7: a shutdown while it started: nothing more opens, and what did closes

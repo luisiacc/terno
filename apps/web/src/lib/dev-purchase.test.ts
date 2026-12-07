@@ -82,10 +82,10 @@ describe("plan 345: a simulated Pro purchase", () => {
     expect(calls.find((c) => c.method === "settings.update")?.params).toEqual({ devAi: false });
   });
 
-  it("says why it can't: a real Pro server, Pro already on, no Get Pro, the payment refused; and runs once at a time", async () => {
+  it("says why it can't: no local Pro server, Pro already on, no Get Pro, the payment refused; and runs once at a time", async () => {
     standIn = false;
     await simulatePurchase();
-    expect(snacks.at(-1)).toContain("real Pro server");
+    expect(snacks.at(-1)).toContain("no local Pro server");
     standIn = true;
     setApp({ plan: pro });
     await simulatePurchase();

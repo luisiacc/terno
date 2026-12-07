@@ -981,4 +981,24 @@ describe("plan 345: Dev Stuff's simulated purchase", () => {
     expect(await dev.backend.store.secrets.get(SECRET.session)).toBeNull();
     await dev.stop();
   });
+
+  it("a dev demo (./run.sh demo) sells the stand-in's simulated Pro and starts it for the demo's first account; a demo with Terno's server still sells nothing", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake, standIn: true, demo: true });
+    await backend.start();
+    // the demo's accounts (the desktop seeds the mailbox); a demo never has an owner
+    await client.call("accounts.addImap", imap("demo-first@example.com"));
+    await client.call("accounts.addImap", imap("demo-second@example.com"));
+    const first = (await backend.store.accounts.list())[0]!.email;
+    expect(await backend.store.owner.get()).toBeNull();
+    expect((await client.call("app.bootstrap", {})).plan?.offer).toMatchObject({ available: true, standIn: true });
+    await client.call("plan.checkout", {});
+    const state = await client.call("dev.simulatePayment", {});
+    expect(state.plan.tier).toBe("pro");
+    expect(state.purchase).toMatchObject({ account: first, aiConsent: true, welcome: NOW });
+    // a demo pointed at a real server (never a dev stand-in) still refuses
+    const real = setup({ cloud: await cloud(), demo: true });
+    await real.backend.start();
+    expect(await errorOf(real.client.call("plan.checkout", {}))).not.toBeNull();
+  });
 });

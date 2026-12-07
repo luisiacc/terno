@@ -176,9 +176,10 @@ export function ProPending() {
 
 /**
  * Plan 344: paid, and not Pro here yet. With an email account it starts by itself (asked as this shows, and when the
- * window comes back); a start that failed says why, with Try again. Without one, it waits for an account to be added.
+ * window comes back); a start that failed says why, with Try again. Without one, it waits for an account to be added
+ * (plan 347: never in a dev demo's simulated purchase, which starts for the demo's first account).
  */
-export function ProStarting({ owner }: { owner: string | null }) {
+export function ProStarting({ needsAccount }: { needsAccount: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
@@ -187,9 +188,9 @@ export function ProStarting({ owner }: { owner: string | null }) {
     setBusy(false);
   };
   useEffect(() => {
-    if (owner) void start();
-  }, [owner]);
-  if (!owner)
+    if (!needsAccount) void start();
+  }, [needsAccount]);
+  if (needsAccount)
     return (
       <div className="flex items-start gap-4 py-3" data-testid="plan-starting-no-owner">
         <p className="min-w-0 flex-1 text-sm font-medium">{t("pro.paid.title")}</p>
