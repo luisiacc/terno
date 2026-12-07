@@ -148,11 +148,11 @@ export function followupScanCandidates(c: Ctx, since: number, limit: number, acc
   return out.sort(newestFirst).slice(0, limit).map((m) => m.id);
 }
 
-export function followupSource(c: Ctx, messageId: number): FollowupSource | null {
+export function followupSource(c: Ctx, messageId: number, alsoOwn?: ReadonlySet<string>): FollowupSource | null {
   const messages = T(c, "messages");
   const m = messages.get(messageId);
   if (!m) return null;
-  const mine = own(c);
+  const mine = alsoOwn?.size ? new Set([...own(c), ...alsoOwn]) : own(c);
   // what it answers: the message it says it answers; only with none, the newest before it from someone else
   const target = m.in_reply_to ? messages.by("rfc", m.account_id, m.in_reply_to).find((x) => x.id !== m.id && !x.is_draft && !x.is_spam && !x.is_trash) : undefined;
   // it names one we can't use (gone, or your own): nothing, rather than a message it isn't answering

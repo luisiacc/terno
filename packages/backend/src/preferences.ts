@@ -40,6 +40,7 @@ import { giftCardScam, scamPressure } from "./dated-evidence";
 import { silenced, silenceOf } from "./dated-mutes";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { untrustedSenders } from "./suspicious-sender";
+import { localIdentity } from "./prompt-identity";
 
 /**
  * Plan 249: What matters, in the user's words. `WhatMattersWords` keeps the words (Save compiles them, Clear and its Undo,
@@ -57,6 +58,8 @@ export interface WordsHost {
   allowed(settings: AppSettings): Promise<boolean>;
   /** plan 211: an account's mail is read only where both AI and What matters are on */
   readonly gate: Pick<AccountGate, "reads">;
+  /** plan 320 §4.6: the addresses prompts call the reader's own (every device's accounts); absent: this device's */
+  promptIdentity?(): Promise<ReadonlySet<string>>;
   /** `share` (plan 320 §1.1): the matcher's and the wanted reader's background requests, never compiling the words */
   forTask(o: { foreground: boolean; share?: boolean }): Promise<AiTasks>;
   /** what What matters holds changed (items came, closed or moved): the list and the count read again */
@@ -849,7 +852,7 @@ export class PreferenceWorker {
     if (!marks.length) return "next";
     const shows = rules.filter((r) => r.effect === "show");
     // read once a page: who the user is, what's muted (the Fable review: they were read a mark at a time)
-    const pass = { accounts: await store.accounts.list(), silence: await silenceOf(store) };
+    const pass = { accounts: await store.accounts.list(), silence: await silenceOf(store), identity: await (this.host.promptIdentity?.() ?? localIdentity(store)) };
     for (const mark of marks) {
       if (generation.signal.aborted) return "stop";
       // the reader's switch, read again before each: turned off, nothing more is read
@@ -861,7 +864,7 @@ export class PreferenceWorker {
     return this.markQueue.length ? "more" : "next";
   }
 
-  private async readOne(mark: WantedMark, record: WhatMattersPreferences, shows: readonly PreferenceRule[], settings: AppSettings, generation: AbortController, pass: { accounts: readonly { id: number; email: string; displayName: string }[]; silence: Awaited<ReturnType<typeof silenceOf>> }): Promise<"next" | "stop" | "waits"> {
+  private async readOne(mark: WantedMark, record: WhatMattersPreferences, shows: readonly PreferenceRule[], settings: AppSettings, generation: AbortController, pass: { accounts: readonly { id: number; email: string; displayName: string }[]; silence: Awaited<ReturnType<typeof silenceOf>>; identity: ReadonlySet<string> }): Promise<"next" | "stop" | "waits"> {
     const { store } = this.host;
     const consume = async () => {
       await store.whatMatters.wanted.marks.consume(mark.messageId);
@@ -874,7 +877,8 @@ export class PreferenceWorker {
     if (!src || src.draft || src.sent || src.own || src.spam || src.trash || src.threadSpam) return consume();
     if (!this.host.gate.reads(src.accountId)) return consume();
     if (silenced(src, pass.silence)) return consume();
-    if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), pass.accounts.map((a) => a.email))).size) return consume();
+    // plan 320 §4.6: "the reader's own organization" is every device's accounts', so two devices ask alike
+    if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), [...pass.identity])).size) return consume();
     // by its headers first: a show none of whose senders, names or subject cues fit, and none of which has cues for a body,
     // reads no body at all (the Astra review)
     if (!wantedBy(shows, { senderKey: src.senderKey, subject: src.subject, fromName: src.fromName }).length && !shows.some((r) => r.cues?.length && !(r.senders?.length && !r.names?.length))) return consume();

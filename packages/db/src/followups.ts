@@ -145,13 +145,13 @@ export function followupScanCandidates(db: Db, since: number, limit: number, acc
   ).map((r) => r.id);
 }
 
-export function followupSource(db: Db, messageId: number): FollowupSource | null {
+export function followupSource(db: Db, messageId: number, alsoOwn?: ReadonlySet<string>): FollowupSource | null {
   const m = db.get<{ id: number; thread_id: number; account_id: number; subject: string; rfc_message_id: string | null; key: string; in_reply_to: string | null; date: number; is_bulk: number; list_id: string | null; is_draft: number; is_spam: number; is_trash: number; to_json: string; cc_json: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>(
     `SELECT id, thread_id, account_id, subject, rfc_message_id, ${messageKeySql("messages")} AS key, in_reply_to, date, is_bulk, list_id, is_draft, is_spam, is_trash, to_json, cc_json, body_state, attachments_captured FROM messages WHERE id = ?`,
     messageId,
   );
   if (!m) return null;
-  const own = ownAddresses(db);
+  const own = alsoOwn?.size ? new Set([...ownAddresses(db), ...alsoOwn]) : ownAddresses(db);
   // what it answers: the message it says it answers; only with none, the newest before it from someone else
   const target = m.in_reply_to ? db.get<{ id: number; from_email: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>("SELECT id, from_email, body_state, attachments_captured FROM messages WHERE account_id = ? AND rfc_message_id = ? AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 AND id != ? LIMIT 1", m.account_id, m.in_reply_to, m.id) : undefined;
   // it names one we can't use (gone, or your own): nothing, rather than a message it isn't answering

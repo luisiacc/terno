@@ -2284,7 +2284,7 @@ export class IdbMailStore implements MailStore {
       prune: (now) => this.command(() => pruneSentMarks(this.c, now)),
     },
     scanCandidates: (since, limit, accountId) => this.read(() => followupScanCandidates(this.c, since, limit, accountId)),
-    source: (id) => this.read(() => followupSource(this.c, id)),
+    source: (id, o) => this.read(() => followupSource(this.c, id, o?.alsoOwn)),
     finish: (w) => this.command(() => (w.clearGeneration === this.followupClears ? finishFollowups(this.c, w) : "gone")),
     active: () => this.early(() => activeFollowups(this.c)),
     ofThread: (id) => this.early(() => threadFollowups(this.c, id)),

@@ -13,6 +13,7 @@ import { handledItself } from "./dated-automatic";
 import { amountsOf, bareDayAhead, contextOf, directsReader, giftCardScam, insideQuotes, quoteSpan, saidClauses, type Sentences, namesApart, namesItem, namingWords, negatedReceipt, norm, otherAmounts, otherIds, monthEndDay, namesSpecifically, paragraphsOf, plainEvidence, proposedIn, replacesPlainly, sameObject, sameParcel, sameThing, saysReplaced, saysWhen, scamPressure, sentencesOf, sentencesWith, settlesKind, startClock, zeroNamesItem, zeroOnly } from "./dated-evidence";
 import { mayRelay, relayedAsk, relays, type Relay } from "./dated-relay";
 import { untrustedSenders, withoutUntrusted } from "./suspicious-sender";
+import { localIdentity, readerAddressed } from "./prompt-identity";
 import { sameEvent } from "./today-links";
 import type { AccountGate } from "./account-gate";
 import { AccountChecks, DATED_CHECKED_KEY } from "./account-checks";
@@ -42,6 +43,8 @@ export interface DatedHost {
   /** plan 211: the accounts' switches: its mail is read only where both AI and What matters are on */
   readonly gate: Pick<AccountGate, "reads" | "readsOff">;
   forTask(): Promise<AiTasks>;
+  /** plan 320 §4.6: the addresses prompts call the reader's own (every device's accounts); absent: this device's */
+  promptIdentity?(): Promise<ReadonlySet<string>>;
   /** a request a change of provider aborts */
   begin(requestId: string, clientId: string): { signal: AbortSignal; release: () => void };
   /** what Today holds changed: the list and the count read again */
@@ -1418,8 +1421,10 @@ export class DatedWorker {
     // unless you've written to them (Codex's second pass)
     // plan 210 (iteration 4's code review): and one named like the reader's own organization's ("lumora-io.co" for lumora.io)
     const accounts = await store.accounts.list();
+    // plan 320 §4.6: "the reader's own" is every device's accounts, so two devices ask alike
+    const identity = await (this.host.promptIdentity?.() ?? localIdentity(store));
     // plan 240: and a sender always shown is trusted as one you've written to
-    if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), accounts.map((a) => a.email))).size) return drop();
+    if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), [...identity])).size) return drop();
     if (heldSenders.has(src.senderKey)) return { hold: src.senderKey };
     // what came before it went on is read only with the check's yes
     if (mark.source === "live" && settings.dated.enabledAt !== null && src.date < settings.dated.enabledAt) return drop();
@@ -1457,10 +1462,9 @@ export class DatedWorker {
       const budget = datedBudget(ai.contextTokens);
       // names only: who the reader is and how it reached them, so a task for someone else stays theirs (the eval)
       const nameOf = (p: { name: string; email: string }) => p.name || p.email.split("@")[0]!;
-      const reader = { name: readerName, addressed: src.readerIn };
+      const reader = { name: readerName, addressed: readerAddressed(src, identity) };
       // the seventh panel round: the mail's other recipients, by name, for an ask addressed to one of them ("Oren, could you…")
-      const own = new Set(accounts.map((a) => addressKey(a.email)));
-      const others = [...src.to, ...src.cc].filter((p) => !own.has(addressKey(p.email))).map(nameOf);
+      const others = [...src.to, ...src.cc].filter((p) => !identity.has(addressKey(p.email))).map(nameOf);
       // the third panel round: "a person" as the ask's local check reads it (a role address you never wrote to isn't one)
       const input = fitDates({ text, subject: src.subject, from: { name: src.fromName || src.fromEmail.split("@")[0]!, automated: src.automated || !person }, reader, to: src.to.map(nameOf), cc: src.cc.map(nameOf), receivedAt: inWords(src.date, language), zone: readerZone(), open: [...[...labels].map(([label, r]) => ({ label, kind: r.kind as DatedKind | "promise", text: r.text, due: r.dated ? r.dueDay : null, time: r.timed ? clockOf(r.dueAt) : null })), ...[...promises].map(([label, p]) => ({ label, kind: "promise" as const, text: p.text, due: p.dated ? dayKeyOf(p.dueAt) : null }))], language, outputTokens: budget.outputTokens }, budget.promptChars);
       // a change of provider or key, the setting, Spam meanwhile: each stops it, at the provider too
@@ -1474,7 +1478,7 @@ export class DatedWorker {
       // plan 210 (iteration 5, revision 3): a dated sentence the reading noted nothing for is asked about once more, before
       // the one finish: Spam, a mute and the settings read again first, its one claim on the mark, the text already read
       let claimedAt: number | null = null;
-      const looked = await secondLook(await read(input), { text, subject: src.subject, arrivedAt: src.date, automated: input.from.automated, listed: src.automated, addressed: src.readerIn, from: input.from.name, now: this.host.now(), shown: input.open, input, promptChars: budget.promptChars }, {
+      const looked = await secondLook(await read(input), { text, subject: src.subject, arrivedAt: src.date, automated: input.from.automated, listed: src.automated, addressed: reader.addressed, from: input.from.name, now: this.host.now(), shown: input.open, input, promptChars: budget.promptChars }, {
         recheck: async () => {
           const current = await this.host.settings();
           if (!current.dated.enabled || !(await this.host.allowed(current))) return "stop";

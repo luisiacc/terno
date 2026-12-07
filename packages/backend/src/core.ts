@@ -72,6 +72,7 @@ import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
 import { CallShareClient } from "./sync/calls";
+import { promptIdentity } from "./prompt-identity";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
 import { ThreadChoicesSync } from "./sync/kinds/threads";
@@ -552,6 +553,7 @@ export class BackendCore {
       allowed: (accountId) => this.gate.ai(accountId),
       // plan 320 §1.1: the worker's own runs share (a summary by hand never does)
       forTask: (o) => this.aiService.forTask("summary", { foreground: o.foreground, share: !o.foreground }),
+      promptIdentity: () => this.promptIdentity(),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       ready: (threadId) => {
         this.server.emit("aiSummary", { threadId }, { origins: ["renderer", "dev"] });
@@ -575,6 +577,7 @@ export class BackendCore {
       now: () => this.now(),
       settings: () => readSettings(this.store),
       forTask: () => this.aiService.forTask("followup", { foreground: false, share: true }),
+      promptIdentity: () => this.promptIdentity(),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       // plan 211: and the account's AI and What matters switches
       accountWanted: (accountId) => this.followupsWanted(accountId),
@@ -603,6 +606,7 @@ export class BackendCore {
       allowed: async (settings) => aiFeaturesAvailable(settings) && (await aiAllowed(this.store)),
       gate: this.gate,
       forTask: () => this.aiService.forTask("dated", { foreground: false, share: true }),
+      promptIdentity: () => this.promptIdentity(),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       changed: () => this.today.changed(),
       promisesMoved: () => void this.followups.look().catch(() => {}),
@@ -626,6 +630,7 @@ export class BackendCore {
       allowed: async (settings) => aiFeaturesAvailable(settings) && (await aiAllowed(this.store)),
       gate: this.gate,
       forTask: (o) => this.aiService.forTask("dated", o),
+      promptIdentity: () => this.promptIdentity(),
       changed: () => this.today.changed(),
       shown: () => this.today.verdictsChanged(),
       emit: (state) => this.server.emit("whatMattersWords", state, { origins: ["renderer", "dev"] }),
@@ -2782,6 +2787,11 @@ export class BackendCore {
   private mailHere(accountId: number): void {
     void this.dated.synced(accountId);
     void this.followups.synced(accountId);
+  }
+
+  /** Plan 320 §4.6: the addresses prompts call the reader's own: every account this Terno account's devices hold, and this Mac's. */
+  promptIdentity(): Promise<ReadonlySet<string>> {
+    return promptIdentity(this.store, () => this.devices.memberAddresses());
   }
 
   accountRemoved(accountId: number): void {

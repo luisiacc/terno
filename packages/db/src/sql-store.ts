@@ -1353,7 +1353,7 @@ export class SqlMailStore implements MailStore {
       prune: async (now) => pruneSentMarks(this.db, now),
     },
     scanCandidates: async (since, limit, accountId) => followupScanCandidates(this.db, since, limit, accountId),
-    source: async (id) => followupSource(this.db, id),
+    source: async (id, o) => followupSource(this.db, id, o?.alsoOwn),
     finish: async (w) => (w.clearGeneration === this.followupClears ? finishFollowups(this.db, w) : "gone"),
     active: async () => activeFollowups(this.db),
     ofThread: async (id) => threadFollowups(this.db, id),

@@ -1,5 +1,5 @@
 import { AiError, deliveryOf, newPriority, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, type AiTasks, type RequestPriority, type SummaryReader, type ThreadText } from "@terno/ai";
-import { readingWords, withoutQuotes, wordsIn, type AiErrorKind, type AiProviderId, type AiSummarizeResult, type AiSummariesStatus, type AiSummary, type AiSummaryRead } from "@terno/core";
+import { addressKey, readingWords, withoutQuotes, wordsIn, type AiErrorKind, type AiProviderId, type AiSummarizeResult, type AiSummariesStatus, type AiSummary, type AiSummaryRead } from "@terno/core";
 export { withoutQuotes };
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
@@ -10,6 +10,7 @@ import { isPassing, ReaderRetry } from "./ai-retry";
 import { toRpcError } from "./ai-service";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { sinceBoundary, storedSince } from "./summary-since";
+import { localIdentity } from "./prompt-identity";
 
 const PAGE = 50;
 /** A thread with less new text than this keeps its text: a summary of three lines is longer than the mail (a machine's by its reading, plan 269). */
@@ -39,6 +40,8 @@ export interface SummaryHost {
   /** plan 211: the account's "Use AI" switch (the gate: a lookup) */
   allowed(accountId: number): boolean;
   forTask(o: { foreground: boolean }): Promise<AiTasks>;
+  /** plan 320 §4.6: the addresses prompts call the reader's own (every device's accounts); absent: this device's */
+  promptIdentity?(): Promise<ReadonlySet<string>>;
   begin(requestId: string, clientId: string): { signal: AbortSignal; release: () => void };
   /** tells open readers, never MCP */
   ready(threadId: number): void;
@@ -78,6 +81,16 @@ function fit(subject: string, thread: ThreadText[], newestAt: number, room: numb
     kept = [newest];
   }
   return { subject: head, thread: kept };
+}
+
+/**
+ * Plan 320 §4.6: the prompts' own set: mail from any mailbox of the account's devices is the reader's own, as it is on
+ * the device that holds it, so two devices ask alike.
+ */
+export function withIdentity(sources: SummarySources, identity: ReadonlySet<string>): SummarySources {
+  const theirs = (m: SummarySources["messages"][number]) => !m.own && identity.has(addressKey(m.fromEmail));
+  if (!sources.messages.some(theirs) && [...identity].every((a) => sources.ownEmails.includes(a))) return sources;
+  return { ...sources, ownEmails: [...new Set([...sources.ownEmails, ...identity])], messages: sources.messages.map((m) => (theirs(m) ? { ...m, own: true } : m)) };
 }
 
 /** Who's reading: the thread's account, under the name their own mail or their correspondents use for it. */
@@ -459,7 +472,8 @@ export class SummaryWorker {
     const { store } = this.host;
     const signal = AbortSignal.any([o.signal, this.cleared.signal]);
     const ai = o.ai ?? (await this.host.forTask({ foreground: o.foreground }));
-    const { subject, thread, reader, labels, compact, since } = await assemble(store, sources, ai.contextTokens, o.since);
+    const identity = await (this.host.promptIdentity?.() ?? localIdentity(store));
+    const { subject, thread, reader, labels, compact, since } = await assemble(store, withIdentity(sources, identity), ai.contextTokens, o.since);
     // the shorter prompt is another prompt: a window that grows asks again (plan 202). Plan 279 (Codex review 5): which
     // messages were sent, by id, and where what's new starts: relabelled m1, m2, the same words from other messages
     // would reuse rows and a since naming messages that aren't there

@@ -12,6 +12,7 @@ import { UI_LOCALE_KEY } from "./forwarding";
 import { contextOf, directsReader, namingWords, norm as plain, paidSaid, plainEvidence, saidClauses, sameObject, sentencesOf, sentencesWith } from "./dated-evidence";
 import { promiseMoment } from "./promise-time";
 import { untrustedSenders } from "./suspicious-sender";
+import { localIdentity, readerAddressed } from "./prompt-identity";
 import { bare, checkTheirPromises, claimsFile, deliveredIn, owedWorth, relayOf } from "./their-promises";
 
 /** Plan 280 §4: a late promise of theirs, or a hedged one past its moment (it never comes due, the QA panel), retires */
@@ -37,6 +38,8 @@ export interface FollowupHost {
   inFeed(accountId: number): boolean;
   settings(): Promise<AppSettings>;
   forTask(): Promise<AiTasks>;
+  /** plan 320 §4.6: the addresses prompts call the reader's own (every device's accounts); absent: this device's */
+  promptIdentity?(): Promise<ReadonlySet<string>>;
   /** a request a change of provider aborts */
   begin(requestId: string, clientId: string): { signal: AbortSignal; release: () => void };
   /** the account's own switch */
@@ -780,7 +783,8 @@ export class FollowupWorker {
     const clearGeneration = store.followups.clearGeneration();
     const settings = await this.host.settings();
     if (!settings.followups.enabled) return "stop";
-    const src = await store.followups.source(mark.messageId);
+    // plan 320 §4.6: what it answers is from someone else by every device's accounts, so two devices ask alike
+    const src = await store.followups.source(mark.messageId, { alsoOwn: await (this.host.promptIdentity?.() ?? localIdentity(store)) });
     const drop = async () => {
       await store.followups.marks.consume(mark.messageId);
       return "next" as const;
@@ -898,8 +902,11 @@ export class FollowupWorker {
       const debts = service ? this.owedRows.filter((r) => r.sentAt < src.date && r.personEmail) : [];
       if (service && !debts.length) return await drop();
       const accounts = await store.accounts.list();
+      // plan 320 §4.6: "the reader's own" is every device's accounts, so two devices ask alike
+      const identity = await (this.host.promptIdentity?.() ?? localIdentity(store));
+      const addressed = readerAddressed(src, identity);
       // a sender made to look like a security desk or the reader's own organization is read for nothing (as the dated reader)
-      if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), accounts.map((a) => a.email))).size) return await drop();
+      if ((await untrustedSenders([src.fromEmail], (keys) => store.dated.trusted(keys), [...identity])).size) return await drop();
       const open = await store.followups.owed.openFor({ threadId: src.threadId, accountId: src.accountId, senderKey: src.senderKey, before: src.date, limit: THEIRS_OWED_MAX });
       const bulk = src.tab === "social" || src.tab === "promotions" || src.tab === "other";
       const waiting = !service && !bulk && (await store.followups.ofThread(src.threadId)).some((r) => r.kind === "awaiting" && r.sentAt < src.date);
@@ -924,7 +931,7 @@ export class FollowupWorker {
         const language = await this.readerLanguage(settings);
         const readerName = accounts.find((a) => a.id === src.accountId)?.displayName ?? "";
         const budget = theirsBudget(ai.contextTokens);
-        const input = fitTheirMail({ text, ...(answering ? { answering } : {}), subject: src.subject, from: { name: src.fromName || src.fromEmail.split("@")[0]! }, reader: { name: readerName, addressed: src.readerIn }, attachments: src.attachments, owed: [...labels].map(([label, r]) => ({ label, text: r.text, due: r.dated ? (r.dueDay ?? null) : null })), relay: relay ? { service: src.fromName || src.fromEmail, block: relay.block } : null, receivedAt: inWords(src.date, language), language, outputTokens: budget.outputTokens }, budget.promptChars);
+        const input = fitTheirMail({ text, ...(answering ? { answering } : {}), subject: src.subject, from: { name: src.fromName || src.fromEmail.split("@")[0]! }, reader: { name: readerName, addressed }, attachments: src.attachments, owed: [...labels].map(([label, r]) => ({ label, text: r.text, due: r.dated ? (r.dueDay ?? null) : null })), relay: relay ? { service: src.fromName || src.fromEmail, block: relay.block } : null, receivedAt: inWords(src.date, language), language, outputTokens: budget.outputTokens }, budget.promptChars);
         const signal = AbortSignal.any([generation.signal, asked.signal, mine.controller.signal, stop.signal]);
         // the last look before anything leaves (the transport asks again, `holdingUp`)
         if (signal.aborted || !(await this.host.accountWanted(src.accountId))) return await drop();
@@ -937,7 +944,7 @@ export class FollowupWorker {
         // a file claimed as the delivery: every open promise of the debtor's in the account, for the file's uniqueness
         // (the QA panel: or a file alone, which may be the delivery whatever the model said)
         const debts = relay || !(claimsFile(result, src.attachments) || (src.attachments.length && bare(text))) ? [] : (await store.followups.owed.openFor({ threadId: -1, accountId: src.accountId, senderKey: src.senderKey, before: src.date, limit: FOLLOWUPS_ACTIVE_MAX })).filter((r) => r.personKey === src.senderKey);
-        const checked = checkTheirPromises(result, { text, attachments: src.attachments, owed: new Map([...labels].filter(([l]) => shown.has(l))), debts, from: { name: src.fromName, email: src.fromEmail }, reader: { name: readerName, addressed: src.readerIn }, relay: relay ? { block: relay.block } : null, madeAt: src.date, nudgeAfterDays: settings.followups.nudgeAfterDays });
+        const checked = checkTheirPromises(result, { text, attachments: src.attachments, owed: new Map([...labels].filter(([l]) => shown.has(l))), debts, from: { name: src.fromName, email: src.fromEmail }, reader: { name: readerName, addressed }, relay: relay ? { block: relay.block } : null, madeAt: src.date, nudgeAfterDays: settings.followups.nudgeAfterDays });
         const fromScan = mark.source === "scan";
         const now = this.host.now();
         // a check's own rule (plan 142 §8): a promise long late is over, not a follow-up; the Fable review: one said again

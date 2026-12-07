@@ -172,7 +172,11 @@ export interface FollowupStore {
   };
   /** an account's sent mail in a span that a check could read, newest first: templates and bulk are left to the worker (plan 211: per account) */
   scanCandidates(since: number, limit: number, accountId: number): Promise<number[]>;
-  source(messageId: number): Promise<FollowupSource | null>;
+  /**
+   * `alsoOwn` (plan 320 §4.6): addresses that count as the reader's own besides this device's (every device's accounts,
+   * the prompts' own set), so what a reply answers is "from someone else" alike on every device
+   */
+  source(messageId: number, o?: { alsoOwn?: ReadonlySet<string> }): Promise<FollowupSource | null>;
   /** Results, closures and consuming the mark, in one commit: a crash can't redo or lose it. */
   finish(write: FollowupFinish): Promise<FollowupFinishOutcome>;
   active(): Promise<FollowupRow[]>;

@@ -104,6 +104,20 @@ export function defineFollowupsConformance(fresh: () => Promise<MailStore>, reop
         expect((await store.followups.source(unknown.id))!.answering).toBeNull();
       });
 
+      it("plan 320 §4.6: an address another device's account has counts as yours when the prompts' own set says so", async () => {
+        const { store, accountId, sent } = await setup();
+        const ingest = (over: Partial<IncomingMessage>) => store.sync.ingest([msg({ accountId, to: [me], subject: "Re", ...over })], { applyFilters: false, now: NOW, classifier: null });
+        const asked = (await ingest({ from: tom, providerMsgId: "q2", rfcMessageId: "q2@x", date: NOW - 5000 })).inserted[0]!;
+        // the person's other mailbox, held on another device only, wrote in the conversation since
+        const mine = (await ingest({ from: { name: "Me", email: "Me.Work@Other.example" }, providerMsgId: "w2", rfcMessageId: "w2@x", inReplyTo: "q2@x", references: ["q2@x"], date: NOW - 3000 })).inserted[0]!;
+        const reply = await sent({ providerMsgId: "r2", inReplyTo: null, references: ["q2@x", "w2@x"], date: NOW - 1000 });
+        expect((await store.followups.source(reply.id))!.answering?.id).toBe(mine);
+        expect((await store.followups.source(reply.id, { alsoOwn: new Set(["me.work@other.example"]) }))!.answering?.id).toBe(asked);
+        // naming it as what it answers: not a message of yours
+        const pointed = await sent({ providerMsgId: "r3", inReplyTo: "w2@x", references: ["q2@x", "w2@x"], date: NOW - 500 });
+        expect((await store.followups.source(pointed.id, { alsoOwn: new Set(["me.work@other.example"]) }))!.answering).toBeNull();
+      });
+
       it("survives a reopen", async () => {
         const { store, sent } = await setup();
         await sent();

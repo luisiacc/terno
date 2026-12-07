@@ -10,6 +10,7 @@ import type { SliceBudget } from "../slicer";
 import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
+import { ACCT_KIND } from "./kinds/accounts";
 import { joinPairing, OpenerPairing, PairingFailed, sendCommit } from "./pairing";
 import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "./transport";
 
@@ -35,6 +36,8 @@ const ADDED_POLL_MS = 2_000;
 /** a commit whose device record hasn't shown is looked for again when Devices opens, for this long */
 const PENDING_ADDED_MS = 24 * 60 * 60_000;
 const CLEAR_PAGE = 1_000;
+/** the account records read at a time for the prompts' own addresses */
+const MEMBERS_PAGE = 500;
 
 type Switches = DevicesState["switches"];
 
@@ -109,6 +112,9 @@ export class DevicesService {
   /** on the server's clock */
   private stepUpUntil: number | null = null;
   private aloneUntil: number | null = null;
+  /** the member accounts' addresses as last read from the mirror (§4.6), dropped by each pull */
+  private members: { acct: string; list: readonly string[] } | null = null;
+  private membersGen = 0;
   /** the call cache's transport, for the access it was made under */
   private callsTransport: ShareTransport | null = null;
   /**
@@ -182,6 +188,32 @@ export class DevicesService {
       }, () => this.host.now());
     }
     return { transport: this.callsTransport, keys, epoch };
+  }
+
+  /**
+   * Plan 320 §4.6 item 3: the addresses of the mail accounts this Terno account's devices hold, from plan 348's account
+   * records in the mirror (one per address and field); none unless this Mac is paired. Read once after each pull.
+   */
+  async memberAddresses(): Promise<readonly string[]> {
+    const acct = this.acct;
+    if (!acct || (this.status !== "paired" && this.status !== "lapsed")) return [];
+    if (this.members?.acct === acct) return this.members.list;
+    const gen = this.membersGen;
+    const list = await (async () => {
+      const out = new Set<string>();
+      for (let after: string | null = null; ; ) {
+        const page = await this.host.store.syncRecords.listByKind(acct, ACCT_KIND, after, MEMBERS_PAGE);
+        for (const r of page) {
+          const at = r.key.lastIndexOf(" ");
+          if (!r.deleted && at > 0) out.add(r.key.slice(0, at));
+        }
+        if (page.length < MEMBERS_PAGE) return [...out];
+        after = page.at(-1)!.key;
+      }
+    })();
+    // kept unless a pull came meanwhile (then read again next time)
+    if (gen === this.membersGen && acct === this.acct) this.members = { acct, list };
+    return list;
   }
 
   /** the call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals */
@@ -389,7 +421,11 @@ export class DevicesService {
       stopped: (failure) => void this.engineStopped(engine, failure),
       homes: (homes) => this.host.homes?.(homes),
       deviceSeen: (installId, value) => this.deviceSeen(installId, value),
-      pulled: () => void this.publish(),
+      pulled: () => {
+        this.members = null;
+        this.membersGen++;
+        this.publish();
+      },
       now: () => this.host.now(),
       yieldTurn: () => this.host.yieldTurn(),
       budget: this.host.budget,
