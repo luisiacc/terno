@@ -8,7 +8,7 @@ describe("links reaching main (plan 201)", () => {
   it("a link that launches Terno waits for a window, then opens; later ones open at once", () => {
     const opened: string[] = [];
     const app = new EventEmitter();
-    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t.draft)));
+    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t)));
     receiveLinks(app, ["/Applications/Terno.app/Contents/MacOS/Terno"], r);
     let prevented = false;
     app.emit("open-url", { preventDefault: () => (prevented = true) }, LINK);
@@ -25,7 +25,7 @@ describe("links reaching main (plan 201)", () => {
 
   it("takes a link from a cold start's arguments and a second launch's; the newest held one wins", () => {
     const opened: string[] = [];
-    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t.draft)));
+    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t)));
     receiveLinks(new EventEmitter(), ["electron", "dist/main.cjs", "--demo", LINK], r);
     r.argv(["terno", "terno://message/newer%40x"]);
     r.ready();
@@ -36,7 +36,7 @@ describe("links reaching main (plan 201)", () => {
 
   it("ignores anything that isn't a link to a message", () => {
     const opened: string[] = [];
-    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t.draft)));
+    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? t.id : JSON.stringify(t)));
     r.ready();
     const app = new EventEmitter();
     receiveLinks(app, ["https://example.com", "terno://settings"], r);
@@ -46,9 +46,23 @@ describe("links reaching main (plan 201)", () => {
     expect(opened).toEqual([]);
   });
 
+  it("plan 343: Pro's link, exactly, is held and opened like a link; anything longer or else is ignored", () => {
+    for (const url of ["terno://pro", "TERNO://PRO/", "Terno://Pro"]) expect(linkTarget(url)).toEqual({ kind: "pro" });
+    for (const url of ["terno://pro/x", "terno://pros", "terno://pro?x=1", "terno://pro#x", "terno://pro//", "terno:pro", " terno://pro", "https://pro"]) expect(linkTarget(url)).toBeNull();
+    const opened: string[] = [];
+    const r = new LinkReceiver((t) => opened.push(t.kind));
+    const app = new EventEmitter();
+    receiveLinks(app, ["/Applications/Terno.app/Contents/MacOS/Terno", "terno://pro"], r);
+    expect(r.holding).toBe(true);
+    r.ready();
+    expect(opened).toEqual(["pro"]);
+    app.emit("open-url", { preventDefault() {} }, "terno://pro/");
+    expect(opened).toEqual(["pro", "pro"]);
+  });
+
   it("plan 313: a mailto is read here, held and opened like a link, and the newest of either kind wins", () => {
     const opened: string[] = [];
-    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? `link:${t.id}` : `mailto:${t.draft?.to ?? "unreadable"}`));
+    const r = new LinkReceiver((t) => opened.push(t.kind === "link" ? `link:${t.id}` : t.kind === "mailto" ? `mailto:${t.draft?.to ?? "unreadable"}` : t.kind));
     const app = new EventEmitter();
     receiveLinks(app, ["/Applications/Terno.app/Contents/MacOS/Terno", "mailto:cold@x.example"], r);
     app.emit("open-url", { preventDefault() {} }, LINK);

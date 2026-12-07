@@ -48,6 +48,16 @@ export function checkPurchase(): Promise<string | null> {
   return run(() => client.call("plan.claimStatus", {}), applyPlan);
 }
 
+/**
+ * Plan 343: the page after paying for Pro brought Terno forward (`terno://pro`): the purchase is asked about now (a
+ * window already in front hears no focus), and My Account opens on it, where it's confirmed. The setup, when it's
+ * open, keeps its place: its own Pro step confirms the purchase, and an account half added stays as it is.
+ */
+export function proLinkOpened(): void {
+  void checkPurchase();
+  if (!useSetup.getState().open) openSettings("account");
+}
+
 /** A code to the owner's address; the address it went to, or why not. */
 export async function sendCode(): Promise<{ email: string } | { error: string }> {
   try {

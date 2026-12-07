@@ -158,6 +158,8 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
       if (t?.kind === "link") return isMailLinkId(t.id) ? listener({ kind: "link", id: t.id }) : undefined;
       // plan 332: Help → Send Feedback…
       if (t?.kind === "feedback") return listener({ kind: "feedback" });
+      // plan 343: the page after paying for Pro
+      if (t?.kind === "pro") return listener({ kind: "pro" });
       // plan 313: a new message from a mailto main read (null: one it couldn't), its shape checked again
       if (t?.kind === "mailto") {
         const draft = (t as { draft?: unknown }).draft;

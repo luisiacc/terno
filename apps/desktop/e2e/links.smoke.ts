@@ -4,7 +4,7 @@
  * listener (what macOS calls on a click) and through a second launch's arguments, and a cold start with it opens it
  * once the mailbox is up. LaunchServices itself isn't driven: pointing it at a test copy would take the user's own
  * links away from their Terno; the bundle's declaration is checked instead. Plan 313: mailto links take the same three
- * ways in and open a new message.
+ * ways in and open a new message. Plan 343: so does terno://pro, the page after paying for Pro, onto My Account.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -157,6 +157,20 @@ test("plan 313: an email link from another app opens a new message with what it 
   // one Terno can't read says so
   await app.evaluate(({ app: a }) => void a.emit("open-url", { preventDefault() {} }, "mailto:a@smoke.test?subject=%E0%A4%A"));
   await expect(page.getByTestId("snack-message")).toContainText("Couldn’t read that email link");
+  await page.keyboard.press("Escape");
+});
+
+test("plan 343: the page after paying for Pro brings Terno forward on My Account: a click (open-url) and a second launch", async () => {
+  const onMyAccount = async () => {
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await expect(page.getByTestId("tab-account")).toHaveAttribute("data-active", /.*/);
+  };
+  await app.evaluate(({ app: a }) => void a.emit("open-url", { preventDefault() {} }, "terno://pro"));
+  await onMyAccount();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settings-dialog")).toBeHidden();
+  await secondLaunch(["TERNO://PRO/"]);
+  await onMyAccount();
   await page.keyboard.press("Escape");
 });
 

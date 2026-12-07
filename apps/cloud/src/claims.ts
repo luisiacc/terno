@@ -12,7 +12,7 @@ import { networkKey, throttle } from "./throttle";
 
 const HOUR = 60 * 60_000;
 /** a pending claim asks Creem at most this often (the app asks on focus) */
-const RECHECK_MS = 5_000;
+export const RECHECK_MS = 5_000;
 /** a paid claim's subscription is re-read when older than a minute (plan 298 §3) */
 const PAID_RESYNC_MS = 60_000;
 
@@ -91,7 +91,7 @@ async function provenClaim(c: Ctx): Promise<ClaimRow> {
   return claim;
 }
 
-const stateOf = (claim: ClaimRow, now: number): ClaimStatus["state"] =>
+export const stateOf = (claim: ClaimRow, now: number): ClaimStatus["state"] =>
   claim.status === "redeemed" ? "redeemed" : claim.status === "pending" ? "pending" : claim.status === "paid" && now < claim.expires_at ? "paid" : "none";
 
 /** `POST /v1/claims/status` (install + the claim's proof): reconciled from Creem if the browser never came back. */

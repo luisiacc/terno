@@ -1,8 +1,8 @@
 import { mailtoDraft } from "@terno/core";
-import { isMailtoUrl, parseMailLink, type OpenTarget } from "@terno/core/mail-link";
+import { isMailtoUrl, isProLink, parseMailLink, type OpenTarget } from "@terno/core/mail-link";
 
-/** what a link opens: a message (plan 201) or a new message (plan 313) */
-export type LinkTarget = Extract<OpenTarget, { kind: "link" | "mailto" }>;
+/** what a link opens: a message (plan 201), a new message (plan 313) or My Account after paying for Pro (plan 343) */
+export type LinkTarget = Extract<OpenTarget, { kind: "link" | "mailto" | "pro" }>;
 
 /**
  * A URL the OS handed over, read once here, before anything comes forward: a message, or a new message with what a
@@ -10,6 +10,7 @@ export type LinkTarget = Extract<OpenTarget, { kind: "link" | "mailto" }>;
  */
 export function linkTarget(url: unknown): LinkTarget | null {
   if (isMailtoUrl(url)) return { kind: "mailto", draft: mailtoDraft(url) };
+  if (isProLink(url)) return { kind: "pro" };
   const id = parseMailLink(url);
   return id ? { kind: "link", id } : null;
 }

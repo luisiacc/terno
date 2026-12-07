@@ -25,6 +25,7 @@ const { currentPage } = await import("./page");
 const { closePageNotifications, openFromNotice, startAttention } = await import("./notify");
 const { getApp, setApp } = await import("~/state/app");
 const { listKey, useList } = await import("~/state/list");
+const { useSetup } = await import("~/lib/first-run");
 
 const row = (id: number): ThreadSummary => ({ id, unread: true, starred: false, categoryIds: [], lastDate: 1000 - id }) as unknown as ThreadSummary;
 const layout = (l: "split" | "list") => useAppearance.setState({ layout: l });
@@ -162,6 +163,37 @@ describe("plan 335: a code's notice in the page", () => {
       g.Notification = before;
       delete (document as { visibilityState?: unknown }).visibilityState;
       setApp({ settings: null as never });
+    }
+  });
+});
+
+describe("plan 343: the page after paying for Pro brings Terno forward (terno://pro)", () => {
+  it("asks about the purchase at once and opens My Account; with the setup open, only asks (its Pro step confirms it)", async () => {
+    const w = window as unknown as { ternoDesktop?: unknown };
+    let open: ((target: unknown) => void) | null = null;
+    w.ternoDesktop = { onOpen: (fn: (target: unknown) => void) => ((open = fn), () => {}) };
+    let asked = 0;
+    fake.handlers["plan.claimStatus"] = () => (asked++, new Promise(() => {}));
+    try {
+      startAttention();
+      open!({ kind: "pro" });
+      expect(asked).toBe(1);
+      expect(getApp()).toMatchObject({ dialog: "settings", settingsTab: "account" });
+      // already on another tab of Settings: it moves to My Account
+      setApp({ settingsTab: "accounts" });
+      open!({ kind: "pro" });
+      expect(getApp().settingsTab).toBe("account");
+
+      setApp({ dialog: null });
+      useSetup.setState({ open: true });
+      open!({ kind: "pro" });
+      expect(asked).toBe(3);
+      expect(getApp().dialog).toBeNull();
+    } finally {
+      useSetup.setState({ open: false });
+      delete fake.handlers["plan.claimStatus"];
+      delete w.ternoDesktop;
+      setApp({ dialog: null });
     }
   });
 });

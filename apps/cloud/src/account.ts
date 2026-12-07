@@ -2,7 +2,9 @@ import { AI_CREDENTIAL_TTL_MS, type AiCredential, type EntitlementResponse } fro
 import { requireSession } from "./auth";
 import { reconcileClaim, type ClaimRow } from "./billing";
 import type { Ctx } from "./context";
-import { homePage, returnPage, languageOf } from "./copy";
+import { catalogOf, tierById, tierWords } from "./catalog";
+import { stateOf, RECHECK_MS } from "./claims";
+import { homePage, languageOf, returnPage, type ReturnState, type TierWords } from "./copy";
 import { CreemError, isCreemPage } from "./creem";
 import { randomToken, sha256 } from "./crypto";
 import { json, readCapped, Refusal } from "./http";
@@ -80,18 +82,30 @@ const PAGE_HEADERS = {
 };
 
 /**
- * `GET /v1/return`: Creem's success URL, in the user's browser. Its parameters only say which checkout to reconcile
- * (revision 1: payment is confirmed from Creem); the page says what to do next and echoes nothing.
+ * `GET /v1/return`: Creem's success URL, in the user's browser. Its parameters only say which checkout to look at
+ * (revision 1: payment is confirmed from Creem); the page says what to do next and echoes nothing. Plan 343: it's
+ * "done" only by the rule the app's redemption keeps (paid and not expired, or already confirmed, and its subscription
+ * still giving Pro), "waiting" only for a checkout still being paid, and says nothing about anything else. Creem is asked
+ * at most every few seconds per checkout, however often the page is reloaded (Codex critique #4).
  */
 export async function checkoutReturn(c: Ctx): Promise<Response> {
+  const lang = languageOf(c.req);
   const checkoutId = c.url.searchParams.get("checkout_id");
-  let paid = false;
-  if (checkoutId && checkoutId.length <= 128) {
-    const claim = await c.env.DB.prepare("SELECT * FROM claims WHERE checkout_id = ?").bind(checkoutId).first<ClaimRow>();
-    if (claim) {
-      const state = claim.status === "pending" ? (await reconcileClaim(c, claim)).status : claim.status;
-      paid = state === "paid" || state === "redeemed";
+  let state: ReturnState = "unknown";
+  let words: TierWords | null = null;
+  let claim = checkoutId && checkoutId.length <= 128 ? await c.env.DB.prepare("SELECT * FROM claims WHERE checkout_id = ?").bind(checkoutId).first<ClaimRow>() : null;
+  if (claim?.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) claim = await reconcileClaim(c, claim);
+  const stands = claim ? stateOf(claim, c.now) : "none";
+  if (stands === "pending") state = "waiting";
+  else if (claim && (stands === "paid" || stands === "redeemed") && claim.subscription_id) {
+    const sub = await c.env.DB.prepare("SELECT eligible_until FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<{ eligible_until: number }>();
+    if (sub && sub.eligible_until > c.now) {
+      state = "done";
+      // the tier as the catalog has it, retired or not; the default Pro is worded by the page
+      const tier = tierById(await catalogOf(c), claim.tier);
+      const own = tier ? tierWords(tier, lang) : null;
+      words = own?.lang ? { name: own.copy.name, benefits: own.copy.benefits } : tier || !claim.tier ? null : { name: claim.tier, benefits: [] };
     }
   }
-  return new Response(returnPage(languageOf(c.req), paid), { headers: PAGE_HEADERS });
+  return new Response(returnPage(lang, state, words), { headers: PAGE_HEADERS });
 }

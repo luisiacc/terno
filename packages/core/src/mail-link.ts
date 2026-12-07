@@ -31,6 +31,14 @@ export function mailLink(messageId: string | null | undefined): string | null {
   return id && isMailLinkId(id) ? PREFIX + encodeURIComponent(id) : null;
 }
 
+/** Plan 343: the link the page after paying for Pro opens: Terno comes forward on My Account. */
+export const PRO_LINK = `${MAIL_LINK_SCHEME}://pro`;
+
+/** Is this exactly Pro's link (the scheme and host in any case, at most a trailing slash, nothing after)? */
+export function isProLink(url: unknown): boolean {
+  return typeof url === "string" && url.length <= PRO_LINK.length + 1 && url.replace(/\/$/, "").toLowerCase() === PRO_LINK;
+}
+
 /** The canonical id a link names, or null for anything that isn't exactly a link to a message. */
 export function parseMailLink(url: unknown): string | null {
   if (typeof url !== "string" || url.length > PREFIX.length + MESSAGE_ID_MAX * 12) return null;
@@ -89,4 +97,6 @@ export type OpenTarget =
   | { kind: "thread"; threadId: number | null; /** plan 238: the one account its mail is in */ accountId?: number }
   | { kind: "link"; id: string }
   | { kind: "mailto"; draft: MailtoDraft | null }
-  | { kind: "feedback" };
+  | { kind: "feedback" }
+  /** plan 343: the page after paying for Pro: My Account, where the purchase is confirmed */
+  | { kind: "pro" };

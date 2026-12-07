@@ -18,6 +18,7 @@ import { noticeSpace, switchSpace } from "~/lib/spaces";
 import { reloadList } from "~/state/list";
 import { openMailLink, supersedeMailLink } from "~/lib/mail-links";
 import { openMailto, supersedeMailto } from "~/lib/write-to";
+import { proLinkOpened } from "~/lib/pro-account";
 
 type BadgeNavigator = Navigator & { setAppBadge?(n?: number): Promise<void>; clearAppBadge?(): Promise<void> };
 
@@ -191,6 +192,8 @@ export function startAttention(): void {
       if (target.kind !== "mailto") supersedeMailto();
       if (target.kind === "link") return void openMailLink(target.id);
       supersedeMailLink();
+      // plan 343: the page after paying for Pro
+      if (target.kind === "pro") return proLinkOpened();
       // plan 313: an email link from another app (Terno is the default email app)
       if (target.kind === "mailto") return openMailto(target.draft);
       openFromNotice(target.threadId, target.accountId);

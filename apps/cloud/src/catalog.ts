@@ -157,15 +157,20 @@ export function higherOffered(cat: Catalog, tierId: string | null | undefined): 
   return cat.tiers.filter((t) => t.offered && t.rank > rank);
 }
 
+/**
+ * A tier's words in `lang` (else English). The default Pro has none of its own: `lang` is then "" and whoever shows it
+ * words it (the app; plan 343's return page).
+ */
+export function tierWords(t: Tier, lang: string): { lang: string; copy: TierCopy } {
+  const own = t.copy[lang];
+  if (own) return { lang, copy: own };
+  if (t.copy.en) return { lang: "en", copy: t.copy.en };
+  return { lang: "", copy: { name: t.id === PRO_TIER ? "Pro" : t.id, tagline: "", benefits: [] } };
+}
+
 /** The catalog as the app reads it, in `lang` (else English): offered tiers only, and every tier's name. Never a product id. */
 export function catalogResponse(cat: Catalog, lang: string): PlansResponse {
-  const words = (t: Tier): { lang: string; copy: TierCopy } => {
-    const own = t.copy[lang];
-    if (own) return { lang, copy: own };
-    if (t.copy.en) return { lang: "en", copy: t.copy.en };
-    // the default Pro (no words of its own): the app words it
-    return { lang: "", copy: { name: t.id === PRO_TIER ? "Pro" : t.id, tagline: "", benefits: [] } };
-  };
+  const words = (t: Tier) => tierWords(t, lang);
   const price = (t: Tier, interval: ProInterval) => {
     const p = sellingProduct(cat, t.id, interval);
     return p ? { cents: p.cents, currency: p.currency } : null;

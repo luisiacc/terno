@@ -101,18 +101,26 @@ describe("plan 298: payment confirmed from Creem (revision 1)", () => {
     const ins = await install(h);
     const p = await buy(h, ins);
     const waiting = await (await h.fetch(`/v1/return?checkout_id=${p.checkoutId}&request_id=%3Cscript%3E`)).text();
-    expect(waiting).toContain("Your payment is being confirmed.");
+    expect(waiting).toContain("Confirming your payment");
+    // plan 343: Check again reloads this very address, writing nothing of it into the page
+    expect(waiting).toContain('href=""');
     h.creem.pay(p.checkoutId);
+    await recheck(p.claimId);
     const res = await h.fetch(`/v1/return?checkout_id=${p.checkoutId}&request_id=%3Cscript%3E&customer_id=cust_x`, { headers: { "accept-language": "en-US,en" } });
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
     const page = await res.text();
-    expect(page).toContain("You're all set.");
-    expect(page).toContain("Go back to Terno.");
+    expect(page).toContain("Welcome to Terno Pro");
+    expect(page).toContain("Your payment went through.");
+    expect(page).toContain('href="terno://pro"');
+    expect(page).toContain("Pro includes");
+    expect(page).toContain("<b>What matters</b>");
     for (const echoed of [p.checkoutId, "<script", "cust_x", p.claimId]) expect(page).not.toContain(echoed);
     expect((await claimRow(p.claimId))?.status).toBe("paid");
     const es = await (await h.fetch(`/v1/return?checkout_id=${p.checkoutId}`, { headers: { "accept-language": "es-ES,es;q=0.9" } })).text();
-    expect(es).toContain("Todo listo.");
+    expect(es).toContain("Te damos la bienvenida a Terno Pro");
+    expect(es).toContain("<b>Lo importante</b>");
+    expect(es).toContain("Abrir Terno");
     expect(es).toContain('lang="es"');
   });
 
@@ -423,5 +431,79 @@ describe("plan 298: Astra review", () => {
     const q = await buy(h, late);
     h.creem.pay(q.checkoutId, { now: Date.now() - 31 * DAY, subscription: { current_period_end_date: new Date(Date.now() + 29 * DAY).toISOString() } });
     expect((await status(late, q)).body.state).toBe("none");
+  });
+});
+
+describe("plan 343: the page after paying", () => {
+  const page = async (checkoutId: string | null, lang = "en") => (await h.fetch(checkoutId === null ? "/v1/return" : `/v1/return?checkout_id=${checkoutId}`, { headers: { "accept-language": lang } })).text();
+
+  it("a checkout it can't find, or none named, says nothing about a payment and points to My Account and support", async () => {
+    for (const id of [null, "ch_nobody", "x".repeat(200)]) {
+      const text = await page(id);
+      expect(text).toContain("Nothing to confirm here");
+      expect(text).not.toContain("Confirming your payment");
+      expect(text).not.toContain("Check again");
+      expect(text).toContain("mailto:support@terno.app");
+      expect(text).toContain('href="terno://pro"');
+    }
+    expect(await page(null, "es")).toContain("Nada que confirmar aquí");
+  });
+
+  it("is done only while the purchase can still start Pro: not once it's refunded (before or after confirming), nor past its window", async () => {
+    // refunded before it was confirmed: the claim is void
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    const sub = h.creem.pay(p.checkoutId);
+    await recheck(p.claimId);
+    expect(await page(p.checkoutId)).toContain("Welcome to Terno Pro");
+    h.creem.update(sub.id, { last_transaction: { ...sub.last_transaction!, status: "refunded" } });
+    expect((await deliver(h, { id: "evt_343_refund", eventType: "refund.created", object: { id: "ref_343", checkout: { id: p.checkoutId }, subscription: { id: sub.id } } })).status).toBe(200);
+    expect(await page(p.checkoutId)).toContain("Nothing to confirm here");
+
+    // confirmed, then refunded: the claim stays redeemed, the subscription no longer gives Pro
+    const pro = await proAccount(h, "page-343@example.com");
+    expect(await page(pro.purchase.checkoutId)).toContain("Welcome to Terno Pro");
+    const last = h.creem.subscriptions.get(pro.subscriptionId)!.last_transaction!;
+    h.creem.update(pro.subscriptionId, { last_transaction: { ...last, status: "refunded" } });
+    expect((await deliver(h, { id: "evt_343_after", eventType: "refund.created", object: { id: "x_343", subscription: pro.subscriptionId } })).status).toBe(200);
+    expect(await page(pro.purchase.checkoutId)).toContain("Nothing to confirm here");
+
+    // paid, but its window to be confirmed is over
+    const late = await buy(h, await install(h));
+    h.creem.pay(late.checkoutId);
+    await recheck(late.claimId);
+    expect(await page(late.checkoutId)).toContain("Welcome to Terno Pro");
+    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1, late.claimId).run();
+    expect(await page(late.checkoutId)).toContain("Nothing to confirm here");
+  });
+
+  it("asks Creem at most every few seconds per checkout, however often it's reloaded", async () => {
+    const p = await buy(h, await install(h));
+    await page(p.checkoutId);
+    // paid at Creem, but the page asked a moment ago: it says what it knew
+    h.creem.pay(p.checkoutId);
+    expect(await page(p.checkoutId)).toContain("Confirming your payment");
+    expect((await claimRow(p.claimId))?.status).toBe("pending");
+    await recheck(p.claimId);
+    expect(await page(p.checkoutId)).toContain("Welcome to Terno Pro");
+  });
+
+  it("names the tier bought with the catalog's words, escaped, retired or not; a tier with no benefits lists none", async () => {
+    const copy = { en: { name: "Max<i>", tagline: "", benefits: ["Everything in Pro", "<a href=//evil>more</a>"] } };
+    await h.db.prepare("INSERT INTO plan_tiers (id, rank, offered, guard_micros, prompt_micros, copy, updated_at) VALUES ('max_343', 30, 0, 1, NULL, ?, 0)").bind(JSON.stringify(copy)).run();
+    await h.db.prepare("INSERT INTO plan_tiers (id, rank, offered, guard_micros, prompt_micros, copy, updated_at) VALUES ('bare_343', 31, 0, 1, NULL, ?, 0)").bind(JSON.stringify({ en: { name: "Bare", tagline: "", benefits: [] } })).run();
+    for (const [tier, title] of [["max_343", "Welcome to Terno Max&#60;i&#62;"], ["bare_343", "Welcome to Terno Bare"]] as const) {
+      const p = await buy(h, await install(h));
+      h.creem.pay(p.checkoutId);
+      await recheck(p.claimId);
+      await h.db.prepare("UPDATE claims SET tier = ? WHERE id = ?").bind(tier, p.claimId).run();
+      const text = await page(p.checkoutId, "es");
+      expect(text).toContain(title.replace("Welcome to", "Te damos la bienvenida a"));
+      expect(text).not.toContain("<i>");
+      expect(text).not.toContain("<a href=//evil>");
+      expect(text).not.toContain("Lo importante");
+      if (tier === "max_343") expect(text).toContain("<li>Everything in Pro</li>");
+      else expect(text).not.toContain("<ul>");
+    }
   });
 });
