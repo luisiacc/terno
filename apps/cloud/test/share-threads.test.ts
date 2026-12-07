@@ -61,4 +61,32 @@ describe("plan 348: pins and reminders between two Macs against the real Worker"
     // what was applied from the other Mac was never pushed back
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
   }, 60_000);
+
+  it("plan 321's code review: a reminder set after a clear arrives as set (A9); an exact Undo of two pins clears only the one it took off (A11)", async () => {
+    const address = email("threads-whole");
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, threads: true });
+    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", threads: true });
+    const [o1, n1] = [await conversation(O, "W1"), await conversation(N, "W1")];
+    const [o2, n2] = [await conversation(O, "W2"), await conversation(N, "W2")];
+    await O.stepUp();
+    await pair(O, N);
+    const due = Date.now() + 2 * DAY;
+    await O.threads.reminders.set([o1], Date.now() + DAY, "always");
+    await O.threads.reminders.clear([o1], false);
+    await O.threads.reminders.set([o1], due, "always");
+    const made = (await O.threads.pins.add([o1, o2]))!;
+    // o2 unpinned and pinned again (a new pin), then the first act undone, exactly
+    await O.threads.pins.remove([o2]);
+    await new Promise((r) => setTimeout(r, 5));
+    await O.threads.pins.add([o2]);
+    await O.threads.pins.restore(made, []);
+    await vi.waitFor(async () => {
+      O.devices.wake();
+      N.devices.wake();
+      expect((await N.store.reminders.list()).map((r) => [r.threadId, r.dueAt])).toEqual([[n1, due]]);
+      expect((await N.store.pins.list()).map((p) => p.threadId)).toEqual([n2]);
+    }, SLOW);
+    for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
+    expect(n1).not.toBe(n2);
+  }, 60_000);
 });

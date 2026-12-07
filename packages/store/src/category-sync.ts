@@ -52,6 +52,8 @@ export interface BatchSlice {
   removed: number[];
   addedBy: AddedBy;
   undo: boolean;
+  /** the act was on one conversation (a move's count, kept with the batch: every slice, after a restart too) */
+  one: boolean;
 }
 
 /** what the background fill gave a name to; `more`: rows without one are left */

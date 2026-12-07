@@ -153,7 +153,8 @@ async function change<R extends FolderChange>(
         // and those of folders gone in another app: the list after the change is the account's whole one (round 24 #3)
         // the person's own rename or deletion: their favourites' records follow too (plan 348's code review, A14)
         await b.writeFavorites(() => followFavoriteFolders(b.store, accountId, { renamed, deleted, listed: new Set(result.folders.map((f) => f.key)) }, b.personal.writes));
-        await followFolderFilters(b.store, accountId, { renamed, deleted }, b.now(), (m, d) => b.log("warn", m, d));
+        // …and the filters that move mail there, recorded (plan 321's code review, G14: the rename reaches the other devices)
+        await followFolderFilters(b.categorySync.recordedFilters(), accountId, { renamed, deleted }, b.now(), (m, d) => b.log("warn", m, d));
       });
       // persisted: the provider may stop announcing these deletions (Codex code review round 13 #1: acknowledged before,
       // a LIST failing after the DELETE left the favorite for good)

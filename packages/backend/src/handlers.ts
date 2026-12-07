@@ -199,9 +199,11 @@ export function createHandlers(b: Backend): Handlers {
     const batchId = await store.categories.createBatch(categoryId, source, { kind: "threads" }, b.now());
     const added: number[] = [];
     let done = 0;
-    await sliced([...new Set(threadIds)], async (chunk) => {
-      // plan 321 §2: a person's filing recorded with it (a filter's and the machine's aren't)
-      const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
+    const distinct = [...new Set(threadIds)];
+    await sliced(distinct, async (chunk) => {
+      // plan 321 §2: a person's filing recorded with it (a filter's and the machine's aren't), on one conversation only when
+      // the act was (a bulk add's last slice of one isn't, the code review's A6)
+      const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId }, { one: distinct.length === 1 });
       b.categorizer.apply(r.deltas);
       added.push(...r.added);
       b.notifyChanged(chunk);
@@ -1055,7 +1057,7 @@ export function createHandlers(b: Backend): Handlers {
         }
         batchId = await store.categories.createBatch(categoryId, always ? "always" : "snackbar", scope, b.now());
         await b.runSliced(ids, 100, async (chunk) => {
-          const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId });
+          const r = await b.filings.add({ categoryId, threadIds: chunk, addedBy, now: b.now(), batchId }, { one: ids.length === 1 });
           b.categorizer.apply(r.deltas);
           added += r.added.length;
           b.notifyChanged(r.added);

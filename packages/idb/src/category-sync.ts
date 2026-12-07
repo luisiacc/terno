@@ -78,22 +78,23 @@ export function reconcileThreadCategories(c: Ctx, r: ReconcileThread): Reconcile
 export function batchSlicePreview(c: Ctx, batchId: number, threadIds: readonly number[]): BatchSlice[] {
   const b = T(c, "cat_batches").get(batchId);
   if (!b) return [];
-  const scope = JSON.parse(b.scope_json as string) as { kind?: string; phase?: string; addedBy?: AddedBy; leave?: boolean };
+  const scope = JSON.parse(b.scope_json as string) as { kind?: string; phase?: string; addedBy?: AddedBy; leave?: boolean; one?: boolean };
   const to = b.category_id as number;
   const wanted = [...new Set(threadIds)].sort((x, y) => x - y);
   const memberships = T(c, "thread_categories");
   const cats = (t: number) => memberships.by("fk_thread_id", t).map((m) => m.category_id as number).sort((x, y) => x - y);
   if (scope.kind !== "move") {
     if (b.undone_at !== null) return [];
-    return wanted.filter((t) => memberships.get(t, to)?.batch_id === batchId).map((t) => ({ threadId: t, set: cats(t).filter((x) => x !== to), removed: [to], addedBy: "auto" as const, undo: true }));
+    return wanted.filter((t) => memberships.get(t, to)?.batch_id === batchId).map((t) => ({ threadId: t, set: cats(t).filter((x) => x !== to), removed: [to], addedBy: "auto" as const, undo: true, one: false }));
   }
   const journal = T(c, "cat_move_threads");
   const pending = wanted.filter((t) => journal.get(batchId, t)?.done === 0);
   const addedBy = scope.addedBy ?? "user";
+  const one = scope.one === true;
   if (scope.phase === "moving") {
     return pending.map((t) => {
       const here = cats(t);
-      return scope.leave ? { threadId: t, set: here.filter((x) => x !== to), removed: here.includes(to) ? [to] : [], addedBy, undo: false } : { threadId: t, set: [to], removed: here.filter((x) => x !== to), addedBy, undo: false };
+      return scope.leave ? { threadId: t, set: here.filter((x) => x !== to), removed: here.includes(to) ? [to] : [], addedBy, undo: false, one } : { threadId: t, set: [to], removed: here.filter((x) => x !== to), addedBy, undo: false, one };
     });
   }
   if (scope.phase !== "unmoving") return [];
@@ -103,7 +104,7 @@ export function batchSlicePreview(c: Ctx, batchId: number, threadIds: readonly n
     const leaves = memberships.get(t, to)?.batch_id === batchId;
     const back = rows.filter((r) => r.thread_id === t && categories.has(r.category_id)).map((r) => r.category_id as number);
     const set = [...new Set([...cats(t).filter((x) => !(leaves && x === to)), ...back])].sort((x, y) => x - y);
-    return { threadId: t, set, removed: leaves && !set.includes(to) ? [to] : [], addedBy: "auto" as const, undo: true };
+    return { threadId: t, set, removed: leaves && !set.includes(to) ? [to] : [], addedBy: "auto" as const, undo: true, one: false };
   });
 }
 

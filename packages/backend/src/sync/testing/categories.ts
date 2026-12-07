@@ -21,7 +21,7 @@ export function categoriesOn(store: MailStore, records: () => RecordsEngine | nu
     categoriesChanged: async () => {},
     categoryDropped: () => {},
     rulesChanged: async () => {},
-    categoryArrived: () => filings.categoryArrived(),
+    categoryArrived: (syncId) => filings.categoryArrived(syncId),
     log: () => {},
   });
   filings = new FilingsSync({ store, engine: records, threads, now, yieldTurn, applied: () => {}, filed: () => {}, log: () => {} });

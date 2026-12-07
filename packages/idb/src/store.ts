@@ -1263,6 +1263,12 @@ export class IdbMailStore implements MailStore {
     for (const id of inserted) if (messages.get(id) && messages.get(id)!.body_state !== "full") live.put({ message_id: id, at: now });
   }
 
+  /** plan 321 §5: of these messages whose body just came, those that came in live (their marks used up; as packages/db's) */
+  private takeLive(messageIds: readonly number[]): Set<number> {
+    const live = T(this.c, "filter_live");
+    return new Set(messageIds.filter((id) => !!live.delete(id)));
+  }
+
   /** plan 321 §5: the unit's done records, written with it */
   private writeDone(run: FilterRun | null): void {
     if (!run?.done.length) return;
@@ -1361,9 +1367,12 @@ export class IdbMailStore implements MailStore {
           const watch = this.placementWatch(applyFilters, classifier, () => [...result.inserted, ...result.bodyCompleted].flatMap((id) => { const m = messages.get(id); return m ? [m.thread_id as number] : []; }));
           // plan 321 §5: a syncing device's filters act on live mail only (a first sync's and a backfill's file into categories)
           const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => filterSync.live, done: [] } : null;
+          // a body completed by an upsert acts as its message came in (as packages/db's)
+          const liveBodies = this.takeLive(result.bodyCompleted);
+          const bodyRun: FilterRun | null = run ? { ...run, live: (id) => liveBodies.has(id) } : null;
           if (applyFilters) {
             for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch, run)) touched.add(t);
-            for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, run)) touched.add(t);
+            for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, bodyRun)) touched.add(t);
             if (filterSync?.live) this.noteLive(result.inserted, now);
           }
           const c = this.classify(classifier, result.inserted, result.bodyCompleted, now);
@@ -1408,7 +1417,7 @@ export class IdbMailStore implements MailStore {
           const folderMoves: FolderFilterMove[] = [];
           const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id as number] : []));
           // plan 321 §5: on a syncing device a body filter acts only on mail that came in live
-          const live = !!T(this.c, "filter_live").delete(messageId);
+          const live = this.takeLive([messageId]).has(messageId);
           const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => live, done: [] } : null;
           const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch, run);
           const c = this.classify(classifier, [], [messageId], now);

@@ -77,8 +77,8 @@ export function reconcileThreadCategories(db: Db, r: ReconcileThread): Reconcile
 
 /** what a batch's next slice will leave these threads in (see `BatchSlice`), read as the slice will read it */
 export function batchSlicePreview(db: Db, batchId: number, threadIds: readonly number[]): BatchSlice[] {
-  const b = db.get<{ to: number; addedBy: AddedBy | null; phase: string | null; leave: number | null; kind: string | null; undone_at: number | null }>(
-    "SELECT category_id AS 'to', scope_json ->> '$.addedBy' AS addedBy, scope_json ->> '$.phase' AS phase, scope_json ->> '$.leave' AS leave, scope_json ->> '$.kind' AS kind, undone_at FROM cat_batches WHERE id = ?",
+  const b = db.get<{ to: number; addedBy: AddedBy | null; phase: string | null; leave: number | null; kind: string | null; one: number | null; undone_at: number | null }>(
+    "SELECT category_id AS 'to', scope_json ->> '$.addedBy' AS addedBy, scope_json ->> '$.phase' AS phase, scope_json ->> '$.leave' AS leave, scope_json ->> '$.kind' AS kind, scope_json ->> '$.one' AS one, undone_at FROM cat_batches WHERE id = ?",
     batchId,
   );
   if (!b) return [];
@@ -90,14 +90,16 @@ export function batchSlicePreview(db: Db, batchId: number, threadIds: readonly n
     if (b.undone_at !== null) return [];
     return db
       .all<{ thread_id: number }>("SELECT thread_id FROM thread_categories WHERE batch_id = ? AND category_id = ? AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY thread_id", batchId, b.to, ids)
-      .map(({ thread_id: t }) => ({ threadId: t, set: cats(t).filter((c) => c !== b.to), removed: [b.to], addedBy: "auto", undo: true }));
+      .map(({ thread_id: t }) => ({ threadId: t, set: cats(t).filter((c) => c !== b.to), removed: [b.to], addedBy: "auto", undo: true, one: false }));
   }
   const pending = db.all<{ thread_id: number }>("SELECT thread_id FROM cat_move_threads WHERE batch_id = ? AND done = 0 AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY thread_id", batchId, ids).map((r) => r.thread_id);
   const addedBy = b.addedBy ?? "user";
+  // the move's own count, kept with it: a slice of one thread from a drag of many is still the drag (A6)
+  const one = b.one === 1;
   if (b.phase === "moving") {
     return pending.map((t) => {
       const here = cats(t);
-      return b.leave ? { threadId: t, set: here.filter((c) => c !== b.to), removed: here.includes(b.to) ? [b.to] : [], addedBy, undo: false } : { threadId: t, set: [b.to], removed: here.filter((c) => c !== b.to), addedBy, undo: false };
+      return b.leave ? { threadId: t, set: here.filter((c) => c !== b.to), removed: here.includes(b.to) ? [b.to] : [], addedBy, undo: false, one } : { threadId: t, set: [b.to], removed: here.filter((c) => c !== b.to), addedBy, undo: false, one };
     });
   }
   if (b.phase !== "unmoving") return [];
@@ -106,7 +108,7 @@ export function batchSlicePreview(db: Db, batchId: number, threadIds: readonly n
   return pending.map((t) => {
     const leaves = (current.get(t) ?? []).some((m) => m.categoryId === b.to && db.get("SELECT 1 FROM thread_categories WHERE thread_id = ? AND category_id = ? AND batch_id = ?", t, b.to, batchId));
     const set = [...new Set([...cats(t).filter((c) => !(leaves && c === b.to)), ...(back.get(t) ?? [])])].sort((x, y) => x - y);
-    return { threadId: t, set, removed: leaves && !set.includes(b.to) ? [b.to] : [], addedBy: "auto", undo: true };
+    return { threadId: t, set, removed: leaves && !set.includes(b.to) ? [b.to] : [], addedBy: "auto", undo: true, one: false };
   });
 }
 

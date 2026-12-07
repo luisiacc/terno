@@ -308,6 +308,36 @@ describe("plan 320's substrate review: the records engine", () => {
     expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe(String(share.seq));
   });
 
+  it("plan 321's code review, G7: an ungated kind's first upload stopped midway resumes after the last page it committed", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const t = memoryKind("thr", null);
+    for (const k of ["k1", "k2", "k3"]) t.table.set(k, { v: k });
+    // a page at a time
+    const local = t.adapter.localValues!;
+    const asked: (string | null)[] = [];
+    let stopAt = 2;
+    let A: Awaited<ReturnType<typeof engineOn>>;
+    t.adapter.localValues = async (after, _limit) => {
+      asked.push(after);
+      if (asked.length === stopAt) A.engine.stop();
+      return local(after, 1);
+    };
+    A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [t.adapter] });
+    await A.engine.start();
+    await A.engine.settled();
+    expect(asked).toEqual([null, "k1"]);
+    // started again: from after k1 (the page it committed), never from the start
+    asked.length = 0;
+    stopAt = 0;
+    const A2 = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [t.adapter], store: A.store });
+    await A2.engine.start();
+    await A2.engine.settled();
+    expect(asked[0]).toBe("k1");
+    await vi.waitFor(async () => expect((await A.store.syncRecords.outbox.count(ACCOUNT)) === 0 && share.ofKind("thr").length).toBe(3));
+    expect(await A.store.syncRecords.state.get(ACCOUNT, "uploadAfter:thr")).toBeNull();
+  });
+
   it("A3: a storage failure stops the pull before its cursor (applied from the next); a value this build can't apply is kept and passed", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();

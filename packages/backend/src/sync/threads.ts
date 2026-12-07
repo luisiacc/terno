@@ -291,6 +291,11 @@ export class SyncThreads {
     if (change) this.host.engine()?.changed();
   }
 
+  /** a turn of the event loop (the slicer's), for a kind's long walk */
+  turn(): Promise<void> {
+    return this.host.yieldTurn();
+  }
+
   /** a capped list's kinds settle again (a local clear made room), after the pull running; nothing while this Mac doesn't sync */
   resettle(kinds: readonly string[]): void {
     this.host.engine()?.resettle(kinds).catch((error: unknown) => this.host.log("warn", "records sync: a list couldn't settle", error instanceof Error ? error.name : error));
@@ -332,7 +337,7 @@ export class SyncThreads {
         const out: LocalValue[] = [];
         for (const { threadId, value } of await spec.local()) {
           const ref = await this.threadRef(threadId);
-          if (ref) for (const key of ref.keys) out.push({ key, value: JSON.stringify(value), holds: ref.account, anchors: ref.anchors });
+          if (ref) for (const key of ref.keys) out.push({ key, value: JSON.stringify(value), holds: ref.account, anchors: ref.anchors, threadId });
           await this.host.yieldTurn();
         }
         return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -378,7 +383,7 @@ export class SyncThreads {
         const out: LocalValue[] = [];
         for (const { messageId, value } of await spec.local()) {
           const ref = await this.messageRef(messageId);
-          if (ref) out.push({ key: ref.key, value: JSON.stringify(value), holds: ref.account, anchors: [ref.msgKey] });
+          if (ref) out.push({ key: ref.key, value: JSON.stringify(value), holds: ref.account, anchors: [ref.msgKey], threadId: ref.threadId });
           await this.host.yieldTurn();
         }
         return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -419,6 +424,16 @@ export class SyncThreads {
     if (spec.same(here, spec.isClear(value) ? null : value)) return;
     const r = await spec.apply(threadId, value);
     if (r?.ignored) this.host.log("warn", `records sync: a ${spec.kind} record wasn't applied`, r.ignored);
+  }
+
+  /** a thread's state for these kinds folded again from all its records (a category they named arrived) */
+  async refold(kinds: readonly string[], threadId: number): Promise<void> {
+    const engine = this.host.engine();
+    if (!engine || this.stopped) return;
+    for (const kind of kinds) {
+      const spec = this.threadKinds.get(kind);
+      if (spec) await this.fold(spec, engine.acct, threadId);
+    }
   }
 
   // ───────────────────────────── ingest ─────────────────────────────

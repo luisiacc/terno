@@ -417,7 +417,7 @@ const touchedCategories = (to: number, left: readonly R[] | undefined, legacyFro
 export function beginMove(c: Ctx, m: { to: number; threadIds: readonly number[]; addedBy: AddedBy; now: number; source: string; leave?: boolean }): { batchId: number } {
   return c.db.tx(() => {
     pruneMoveJournals(c, m.now);
-    const batchId = createBatch(c, m.to, m.source, { kind: "move", exclusive: !m.leave, ...(m.leave ? { leave: true } : {}), addedBy: m.addedBy, phase: "moving" satisfies MovePhase }, m.now);
+    const batchId = createBatch(c, m.to, m.source, { kind: "move", exclusive: !m.leave, ...(m.leave ? { leave: true } : {}), addedBy: m.addedBy, phase: "moving" satisfies MovePhase, one: new Set(m.threadIds).size === 1 }, m.now);
     const threads = T(c, "threads");
     const journal = T(c, "cat_move_threads");
     for (const t of [...new Set(m.threadIds)].sort((x, y) => x - y)) if (threads.has(t)) journal.insert({ batch_id: batchId, thread_id: t, added: 0, moved: 0, done: 0 });

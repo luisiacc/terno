@@ -663,6 +663,12 @@ export class SqlMailStore implements MailStore {
     this.db.run("INSERT OR IGNORE INTO filter_live (message_id, at) SELECT id, ? FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND body_state != 'full'", now, JSON.stringify(inserted));
   }
 
+  /** plan 321 §5: of these messages whose body just came, those that came in live (their marks used up) */
+  private takeLive(messageIds: readonly number[]): Set<number> {
+    if (!messageIds.length) return new Set();
+    return new Set(this.db.all<{ message_id: number }>("DELETE FROM filter_live WHERE message_id IN (SELECT value FROM json_each(?)) RETURNING message_id", JSON.stringify(messageIds)).map((r) => r.message_id));
+  }
+
   /** plan 321 §5: the unit's done records, written with it */
   private writeDone(run: FilterRun | null): void {
     if (!run?.done.length) return;
@@ -753,10 +759,14 @@ export class SqlMailStore implements MailStore {
         const watch = this.placementWatch(applyFilters, classifier, () => threadsOfMessages(this.db, [...result.inserted, ...result.bodyCompleted]));
         // plan 321 §5: a syncing device's filters act on live mail only (a first sync's and a backfill's file into categories)
         const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => filterSync.live, done: [] } : null;
+        // a body completed by an upsert acts as its message came in, not as this batch did (each message's own mark, used
+        // up as setBody's is; the code review's A7)
+        const liveBodies = this.takeLive(result.bodyCompleted);
+        const bodyRun: FilterRun | null = run ? { ...run, live: (id) => liveBodies.has(id) } : null;
         if (applyFilters) {
           for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch, run)) touched.add(t);
           // bodies that arrived through an upsert may now satisfy body filters
-          for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, run)) touched.add(t);
+          for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, bodyRun)) touched.add(t);
           if (filterSync?.live) this.noteLive(result.inserted, now);
         }
         const c = this.classify(classifier, result.inserted, result.bodyCompleted, now);
@@ -800,7 +810,7 @@ export class SqlMailStore implements MailStore {
         const folderMoves: FolderFilterMove[] = [];
         const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id] : []));
         // plan 321 §5: on a syncing device a body filter acts only on mail that came in live
-        const live = this.db.get("DELETE FROM filter_live WHERE message_id = ? RETURNING 1", messageId) !== undefined;
+        const live = this.takeLive([messageId]).has(messageId);
         const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => live, done: [] } : null;
         const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch, run);
         // the body was the missing piece: reclassify once

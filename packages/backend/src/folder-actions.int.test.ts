@@ -1469,3 +1469,13 @@ it.each(RENAME_TABLE)("renames before a pass: the server $uv UIDVALIDITY, $renam
   await t.backend.syncAccount(t.account.id);
   await check();
 });
+
+it("plan 321's code review, G14: a filter moving mail to a folder follows the person's rename through the recorder (the other devices hear of it)", async () => {
+  const t = await setup(["Work"]);
+  await t.backend.syncAccount(t.account.id);
+  const f = await t.client.call("filters.save", { name: "To work", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "from", op: "contains", value: "boss" }], actions: [{ type: "moveToFolder", accountId: t.account.id, folder: "Work" }] } });
+  const recorded = vi.spyOn(t.backend.categorySync.recorded.filters, "save");
+  await t.client.call("folders.rename", { accountId: t.account.id, key: "Work", name: "Job" });
+  expect((await t.backend.store.filters.list()).find((x) => x.id === f.id)!.rule.actions).toEqual([{ type: "moveToFolder", accountId: t.account.id, folder: "Job" }]);
+  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ id: f.id }), expect.any(Number));
+});

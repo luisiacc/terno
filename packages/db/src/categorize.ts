@@ -540,7 +540,7 @@ function touched(table: string, batchId: number, to: number, ids: string | null,
 export function beginMove(db: Db, m: { to: number; threadIds: readonly number[]; addedBy: AddedBy; now: number; source: string; leave?: boolean }): { batchId: number } {
   return db.tx(() => {
     pruneMoveJournals(db, m.now);
-    const batchId = createBatch(db, m.to, m.source, { kind: "move", exclusive: !m.leave, ...(m.leave ? { leave: true } : {}), addedBy: m.addedBy, phase: "moving" satisfies MovePhase }, m.now);
+    const batchId = createBatch(db, m.to, m.source, { kind: "move", exclusive: !m.leave, ...(m.leave ? { leave: true } : {}), addedBy: m.addedBy, phase: "moving" satisfies MovePhase, one: new Set(m.threadIds).size === 1 }, m.now);
     db.run(
       `INSERT INTO cat_move_threads (batch_id, thread_id, added, moved)
        SELECT ?, j.value, 0, 0 FROM (SELECT DISTINCT value FROM json_each(?)) j WHERE EXISTS (SELECT 1 FROM threads WHERE id = j.value)`,

@@ -2,6 +2,7 @@ import { PINS_MAX, REMINDER_KINDS, REMINDERS_MAX, type Pin, type Reminder, type 
 import type { MailStore, SyncChange, SyncRecord, WaitingActRecord, WaitingChoice } from "@terno/store";
 import type { KindAdapter, SettleContext } from "../kinds";
 import type { SyncThreads } from "../threads";
+import { BULK_SLICE } from "../../slicer";
 import { retain } from "./bounded";
 
 /**
@@ -134,13 +135,14 @@ export class ThreadChoicesSync {
       local: async () => (await store.today.waiting.recent({ since: deps.now() - THREAD_CLEAR_TTL_MS, limit: 2_000 })).map((r) => ({ messageId: r.messageId, value: choiceOf(r) })),
     });
     // plan 348 §5's rule for capped lists (the code review's A12): every device keeps the same 100 pins and 1,000 reminders
+    const turn = () => this.threads.turn();
     pin.settle = (ctx) =>
-      settleList<PinValue>(ctx, PIN_KIND, readPin, (v) => (v.pinned ? v.at : null), PINS_MAX, async () => new Map((await store.pins.list()).map((p) => [p.threadId, p.pinnedAt])), {
+      settleList<PinValue>(ctx, turn, PIN_KIND, readPin, (v) => (v.pinned ? v.at : null), PINS_MAX, async () => new Map((await store.pins.list()).map((p) => [p.threadId, p.pinnedAt])), {
         drop: async (threadId) => void (await deps.applyPin(threadId, null)),
         put: async (threadId, v) => void (await deps.applyPin(threadId, v.at)),
       });
     reminder.settle = (ctx) =>
-      settleList<ReminderValue>(ctx, REMINDER_KIND, readReminder, (v) => (v.cleared ? null : v.set), REMINDERS_MAX, async () => new Map((await store.reminders.list()).map((r) => [r.threadId, r.setAt])), {
+      settleList<ReminderValue>(ctx, turn, REMINDER_KIND, readReminder, (v) => (v.cleared ? null : v.set), REMINDERS_MAX, async () => new Map((await store.reminders.list()).map((r) => [r.threadId, r.setAt])), {
         drop: async (threadId) => void (await deps.applyReminder(threadId, null)),
         put: async (threadId, v) => void (v.cleared ? undefined : await deps.applyReminder(threadId, { threadId, dueAt: v.due, kind: v.kind, setAt: v.set })),
       });
@@ -154,7 +156,7 @@ export class ThreadChoicesSync {
  * that no record names yet counts too; the newest `max` by when each was set are kept (`retain`, ties by key), the same on
  * every device. Kept here and not here: applied, once the room is made; here and not kept: taken off, never pushed.
  */
-async function settleList<V>(ctx: SettleContext, kind: string, read: (raw: unknown) => V | null, member: (v: V) => number | null, max: number, here: () => Promise<Map<number, number>>, act: { drop(threadId: number): Promise<void>; put(threadId: number, v: V): Promise<void> }): Promise<void> {
+async function settleList<V>(ctx: SettleContext, turn: () => Promise<void>, kind: string, read: (raw: unknown) => V | null, member: (v: V) => number | null, max: number, here: () => Promise<Map<number, number>>, act: { drop(threadId: number): Promise<void>; put(threadId: number, v: V): Promise<void> }): Promise<void> {
   const threads = new Map<number, SyncRecord>();
   const members: { key: string; at: number; threadId: number | null; v?: V }[] = [];
   for await (const r of ctx.records(kind)) {
@@ -177,8 +179,16 @@ async function settleList<V>(ctx: SettleContext, kind: string, read: (raw: unkno
   for (const [threadId, at] of mine) if (!threads.has(threadId)) members.push({ key: `\u0000local:${threadId}`, at, threadId });
   const kept = retain(members, max).kept;
   const keep = new Set(kept.flatMap((m) => (m.threadId === null ? [] : [m.threadId])));
-  for (const threadId of mine.keys()) if (!keep.has(threadId)) await act.drop(threadId);
-  for (const m of kept) if (m.threadId !== null && m.v !== undefined && !mine.has(m.threadId)) await act.put(m.threadId, m.v);
+  // each a store command: a turn between slices of the slicer's budget (a first settle may move hundreds)
+  let slice = performance.now();
+  const paced = async (work: () => Promise<void>) => {
+    await work();
+    if (performance.now() - slice < BULK_SLICE.targetMs / 2) return;
+    await turn();
+    slice = performance.now();
+  };
+  for (const threadId of mine.keys()) if (!keep.has(threadId)) await paced(() => act.drop(threadId));
+  for (const m of kept) if (m.threadId !== null && m.v !== undefined && !mine.has(m.threadId)) await paced(() => act.put(m.threadId!, m.v!));
 }
 
 const parse = (text: string): unknown => {

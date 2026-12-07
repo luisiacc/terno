@@ -10,11 +10,13 @@ const ACCT = "acct-a";
 const me = { name: "Me", email: "me0@example.com" };
 const hlc = (n: number) => `${NOW.toString(36).padStart(10, "0")}.${n.toString(36).padStart(4, "0")}.i1`;
 let n = 0;
-const change = (kind: string, key: string, value: unknown): SyncChange => {
+/** a record as the backend writes one: a thread command's is bound to its thread (written only if that thread changed) */
+const change = (kind: string, key: string, value: unknown, threadId?: number): SyncChange => {
   const at = hlc(++n);
   const v = JSON.stringify(value);
-  return { acct: ACCT, mirror: [{ kind, key, hlc: at, deleted: false, value: v, holds: "h", anchors: ["a1"] }], outbox: [{ kind, key, hlc: at, payload: JSON.stringify({ v, d: false, h: "h" }) }], now: NOW };
+  return { acct: ACCT, mirror: [{ kind, key, hlc: at, deleted: false, value: v, holds: "h", anchors: ["a1"], ...(threadId !== undefined && { threadId }) }], outbox: [{ kind, key, hlc: at, payload: JSON.stringify({ v, d: false, h: "h" }) }], now: NOW };
 };
+const both = (...parts: SyncChange[]): SyncChange => ({ acct: ACCT, mirror: parts.flatMap((p) => p.mirror ?? []), outbox: parts.flatMap((p) => p.outbox ?? []), now: NOW });
 
 /**
  * Plan 320 §5.2a and plan 348: what thread and message records read (identity through existing indexes; the threads a
@@ -77,29 +79,34 @@ export function defineThreadSyncConformance(fresh: () => Promise<MailStore>): vo
       const [gmail] = await withAccounts(s, 1);
       await s.sync.ingest([msg({ accountId: gmail!, providerMsgId: "p1", providerThreadId: "P1" }), msg({ accountId: gmail!, providerMsgId: "p2", providerThreadId: "P2" })], { applyFilters: false, now: NOW, classifier: null });
       const [a, b] = [await threadOf(s, "p1"), await threadOf(s, "p2")];
-      expect(await s.pins.add([{ threadId: a, pinnedAt: NOW }], PINS_MAX, change("pin", "A", { pinned: true }))).toMatchObject({ ok: true });
+      expect(await s.pins.add([{ threadId: a, pinnedAt: NOW }], PINS_MAX, change("pin", "A", { pinned: true }, a))).toMatchObject({ ok: true });
       // already pinned: nothing changed, nothing written
-      await s.pins.add([{ threadId: a, pinnedAt: NOW + 1 }], PINS_MAX, change("pin", "A2", { pinned: true }));
+      await s.pins.add([{ threadId: a, pinnedAt: NOW + 1 }], PINS_MAX, change("pin", "A2", { pinned: true }, a));
       // past the cap: refused, nothing written
-      expect(await s.pins.add([{ threadId: b, pinnedAt: NOW }], 1, change("pin", "B", { pinned: true }))).toEqual({ ok: false });
-      expect(await s.pins.delete([b], change("pin", "B0", { pinned: false }))).toEqual([]);
+      expect(await s.pins.add([{ threadId: b, pinnedAt: NOW }], 1, change("pin", "B", { pinned: true }, b))).toEqual({ ok: false });
+      expect(await s.pins.delete([b], change("pin", "B0", { pinned: false }, b))).toEqual([]);
       expect(await queued(s)).toEqual(["pin:A"]);
-      expect((await s.pins.delete([a], change("pin", "A", { pinned: false }))).map((p) => p.threadId)).toEqual([a]);
-      expect(await s.pins.deleteExact([{ threadId: a, pinnedAt: NOW }], change("pin", "A3", { pinned: false }))).toEqual([]);
+      expect((await s.pins.delete([a], change("pin", "A", { pinned: false }, a))).map((p) => p.threadId)).toEqual([a]);
+      expect(await s.pins.deleteExact([{ threadId: a, pinnedAt: NOW }], change("pin", "A3", { pinned: false }, a))).toEqual([]);
       expect(JSON.parse((await s.syncRecords.get(ACCT, "pin", "A"))!.value)).toEqual({ pinned: false });
       await s.pins.add([{ threadId: b, pinnedAt: NOW }], PINS_MAX);
-      expect((await s.pins.deleteExact([{ threadId: b, pinnedAt: NOW }], change("pin", "B", { pinned: false }))).length).toBe(1);
+      expect((await s.pins.deleteExact([{ threadId: b, pinnedAt: NOW }], change("pin", "B", { pinned: false }, b))).length).toBe(1);
+      // plan 321's code review, A11: an exact delete of two that took one off writes that one's record only
+      await s.pins.add([{ threadId: a, pinnedAt: NOW + 7 }], PINS_MAX);
+      await s.pins.add([{ threadId: b, pinnedAt: NOW + 8 }], PINS_MAX);
+      expect((await s.pins.deleteExact([{ threadId: a, pinnedAt: NOW + 7 }, { threadId: b, pinnedAt: NOW }], both(change("pin", "PA", { pinned: false }, a), change("pin", "PB", { pinned: false }, b)))).map((p) => p.threadId)).toEqual([a]);
+      expect(await s.syncRecords.get(ACCT, "pin", "PB")).toBeNull();
 
       const rem = { threadId: a, dueAt: NOW + DAY, kind: "always" as const, setAt: NOW };
-      expect(await s.reminders.put([rem], 10, { sync: change("reminder", "RA", { due: NOW + DAY }) })).toMatchObject({ ok: true, put: [a] });
-      expect(await s.reminders.put([{ ...rem, threadId: b }], 0, { sync: change("reminder", "RB", { due: 1 }) })).toEqual({ ok: false });
-      expect(await s.reminders.put([{ ...rem, setAt: NOW + 5 }], 10, { ifAbsent: true, sync: change("reminder", "RA2", { due: 2 }) })).toMatchObject({ ok: true, put: [] });
+      expect(await s.reminders.put([rem], 10, { sync: change("reminder", "RA", { due: NOW + DAY }, a) })).toMatchObject({ ok: true, put: [a] });
+      expect(await s.reminders.put([{ ...rem, threadId: b }], 0, { sync: change("reminder", "RB", { due: 1 }, b) })).toEqual({ ok: false });
+      expect(await s.reminders.put([{ ...rem, setAt: NOW + 5 }], 10, { ifAbsent: true, sync: change("reminder", "RA2", { due: 2 }, a) })).toMatchObject({ ok: true, put: [] });
       // not due yet: nothing removed, nothing written
-      expect(await s.reminders.delete([a], { dueBy: NOW, sync: change("reminder", "RA3", { cleared: true }) })).toEqual([]);
-      expect((await s.reminders.delete([a], { sync: change("reminder", "RA", { cleared: true }) })).length).toBe(1);
+      expect(await s.reminders.delete([a], { dueBy: NOW, sync: change("reminder", "RA3", { cleared: true }, a) })).toEqual([]);
+      expect((await s.reminders.delete([a], { sync: change("reminder", "RA", { cleared: true }, a) })).length).toBe(1);
       await s.reminders.put([rem], 10);
-      expect((await s.reminders.deleteExact([rem], change("reminder", "RX", { cleared: true }))).length).toBe(1);
-      expect((await queued(s)).sort()).toEqual(["pin:A", "pin:B", "reminder:RA", "reminder:RX"]);
+      expect((await s.reminders.deleteExact([rem], change("reminder", "RX", { cleared: true }, a))).length).toBe(1);
+      expect((await queued(s)).sort()).toEqual(["pin:A", "pin:B", "pin:PA", "reminder:RA", "reminder:RX"]);
     });
 
     it("Needs you: an act and its Undo write their record with them; another device's choice applies as it is", async () => {

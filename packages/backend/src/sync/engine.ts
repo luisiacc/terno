@@ -88,6 +88,8 @@ const K = {
   /** the family's seeded mark in this epoch: its clock and whether it was seeded fresh */
   seedMark: (family: string) => `seedmark:${family}`,
   uploaded: (kind: string) => `uploaded:${kind}`,
+  /** an ungated kind's first upload under way: the last key it committed (a restart resumes after it, plan 321's G7) */
+  uploadAfter: (kind: string) => `uploadAfter:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
   reconcile: "reconcile",
@@ -1017,7 +1019,10 @@ export class RecordsEngine {
     const resumed = mark !== undefined;
     const stamp = mark ?? `j${this.host.now()}`;
     const kept = new Set<string>();
-    if (!resumed) {
+    // a family that merges (categories, G8) keeps nothing for a restore: only its join's mark
+    const keeps = !adapters.some((a) => a.restore === false);
+    if (!resumed && !keeps) await this.writeState([{ k: K.joining(family), v: stamp }]);
+    else if (!resumed) {
       const values: SnapValue[] = [];
       for (const adapter of adapters) {
         for await (const v of this.localValues(adapter)) {
@@ -1054,7 +1059,7 @@ export class RecordsEngine {
       },
       // what a kind keeps of its own is in the snapshot already (taken before the join); one it has no local values for is added
       keep: (kind, key, value) => {
-        if (resumed || kept.has(recKey(kind, key))) return;
+        if (resumed || !keeps || kept.has(recKey(kind, key))) return;
         kept.add(recKey(kind, key));
         extra.push({ kind, key, value, j: stamp });
       },
@@ -1189,8 +1194,11 @@ export class RecordsEngine {
     const snap = this.snapshot();
     if (!snap || snap.until <= this.host.now()) return false;
     const held = new Set((await this.host.heldAccounts()).map(accountKey));
-    const snapKeys = new Set(snap.values.map((v) => recKey(v.kind, v.key)));
-    const families = new Set(snap.values.flatMap((v) => this.host.registry.get(v.kind)?.family ?? []));
+    // a family that merges at its join is never put back (G8; a snapshot an earlier build kept may hold its values)
+    const restorable = (kind: string) => this.host.registry.family(this.host.registry.get(kind)?.family ?? "").every((a) => a.restore !== false);
+    const kept = snap.values.filter((v) => restorable(v.kind));
+    const snapKeys = new Set(kept.map((v) => recKey(v.kind, v.key)));
+    const families = new Set(kept.flatMap((v) => this.host.registry.get(v.kind)?.family ?? []));
     const adapters = [...families].flatMap((f) => this.host.registry.family(f));
     const changes: SyncChange[] = [];
     let missed = false;
@@ -1221,7 +1229,7 @@ export class RecordsEngine {
       const adapter = this.host.registry.get(kind);
       return [adapter?.order ?? 0, adapters.indexOf(adapter!)] as const;
     };
-    const values = [...snap.values].sort((a, b) => rank(a.kind)[0] - rank(b.kind)[0] || rank(a.kind)[1] - rank(b.kind)[1]);
+    const values = [...kept].sort((a, b) => rank(a.kind)[0] - rank(b.kind)[0] || rank(a.kind)[1] - rank(b.kind)[1]);
     for (const v of values) {
       const adapter = this.host.registry.get(v.kind);
       if (!adapter) continue;
@@ -1241,7 +1249,8 @@ export class RecordsEngine {
   private async uploadUngated(): Promise<void> {
     for (const adapter of this.host.registry.ungated()) {
       if (this.halted || !adapter.localValues || this.state.get(K.uploaded(adapter.kind)) === "1") continue;
-      let after: string | null = null;
+      // a restart midway resumes after the last page it committed (G7: 200,000 filed threads aren't walked again)
+      let after: string | null = this.state.get(K.uploadAfter(adapter.kind)) ?? null;
       for (;;) {
         const page = await adapter.localValues(after, PAGE);
         if (!page.length || this.halted) break;
@@ -1250,13 +1259,18 @@ export class RecordsEngine {
         for (const v of page) {
           if (have.has(v.key)) continue;
           const change = await this.change(adapter.kind, v.key, { value: parseJson(v.value) }, { holds: v.holds, anchors: v.anchors ?? null });
-          if (change) changes.push(change);
+          // bound to its thread, as a command's own record is: never taken for one waiting for its mail (and pruned)
+          if (change) changes.push(v.threadId === undefined ? change : { ...change, mirror: (change.mirror ?? []).map((m) => ({ ...m, threadId: v.threadId })) });
         }
-        if (changes.length) await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write()], now: this.host.now() });
         after = page.at(-1)!.key;
+        const mark = { k: K.uploadAfter(adapter.kind), v: after };
+        if (changes.length) {
+          await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write(), mark], now: this.host.now() });
+          this.state.set(mark.k, mark.v);
+        } else await this.writeState([mark]);
         await this.host.yieldTurn();
       }
-      if (!this.halted) await this.writeState([{ k: K.uploaded(adapter.kind), v: "1" }]);
+      if (!this.halted) await this.writeState([{ k: K.uploaded(adapter.kind), v: "1" }, { k: K.uploadAfter(adapter.kind), v: null }]);
       this.kick();
     }
   }

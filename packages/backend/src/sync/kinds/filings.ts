@@ -2,6 +2,7 @@ import type { AddedBy, BatchSlice, FilterSync, MailStore, ModelDelta, SyncChange
 import { DONE_KIND } from "@terno/store";
 import { accountKey, InvalidRecord, type KindAdapter, type LocalValue } from "../kinds";
 import type { RecordsEngine } from "../engine";
+import { BULK_SLICE } from "../../slicer";
 import type { SyncThreads } from "../threads";
 
 /**
@@ -28,6 +29,10 @@ export const REJECT_TTL_MS = 120 * DAY;
 export const DONE_TTL_MS = 35 * DAY;
 /** the first upload's page of threads a person filed */
 const UPLOAD_PAGE = 500;
+/** accounts read once for a burst of bodies */
+const ACCOUNTS_FRESH_MS = 1_000;
+/** sync_state: the first upload's last cursors, key to thread id (a restart resumes there) */
+const UPLOAD_AT_KEY = "filings:uploadAt";
 
 const PERSON: readonly AddedBy[] = ["user", "agent", "suggestion", "bulk"];
 
@@ -80,13 +85,27 @@ export interface FilingsHost {
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
+/** threads remembered as waiting for categories, at most (past it, a category's arrival looks through the records) */
+const WAITING_THREADS_MAX = 50_000;
+/** sync_state: the categories records named while they weren't here (a restart forgets which threads: they're looked for) */
+const WAITING_KEY = "filings:waitingCats";
+const WAITING_IDS_MAX = 1_000;
+/** the kinds a thread's categories fold from */
+const FOLDED = [THREAD_CATS_KIND, DECISION_KIND, REJECT_KIND];
+
 export class FilingsSync {
-  /** categories a record named that weren't here when it applied: a category arriving refolds what waits for it */
-  private pending = false;
-  private refolding: Promise<void> | null = null;
+  /**
+   * Categories a record named that weren't here when it applied, and the threads it was about (null: too many, or a
+   * restart forgot them): a category arriving refolds just those threads, newest record first (the code review's A10, G10).
+   */
+  private readonly waiting = new Map<string, Set<number> | null>();
+  private waitingThreads = 0;
+  /** the ids kept in sync_state, as last read or written */
+  private waitingSaved: Set<string> | null = null;
+  private refolds: Promise<void> = Promise.resolve();
   /** threads a person's record applied to lately (a page's mirror rows are written after its slice), by when */
   private readonly personal = new Map<number, number>();
-  /** the first upload's walk: the last key of each page handed out, to the thread id it reached */
+  /** the first upload's walk: the last key of each page handed out lately, to the thread id it reached (kept, G7) */
   private readonly uploadAt = new Map<string, number>();
 
   constructor(private readonly host: FilingsHost) {}
@@ -118,13 +137,16 @@ export class FilingsSync {
     );
   }
 
-  /** a person's add of these threads to a category (a filter's or the machine's isn't recorded: every device files alike) */
-  async add(a: Parameters<MailStore["categories"]["add"]>[0]) {
+  /**
+   * A person's add of these threads to a category (a filter's or the machine's isn't recorded: every device files alike).
+   * `one`: the act was on one conversation (the caller's count: a slice of one from a bulk add isn't, A6); by default, these.
+   */
+  async add(a: Parameters<MailStore["categories"]["add"]>[0], o: { one?: boolean } = {}) {
     const person = PERSON.includes(a.addedBy);
     let change: SyncChange | null = null;
     if (person && this.host.engine()) {
       const current = await this.memberships(a.threadIds);
-      change = await this.sets(a.threadIds.filter((t) => !current.get(t)?.includes(a.categoryId)).map((t) => ({ threadId: t, set: [...(current.get(t) ?? []), a.categoryId], removed: [], made: a.addedBy })), a.threadIds.length === 1);
+      change = await this.sets(a.threadIds.filter((t) => !current.get(t)?.includes(a.categoryId)).map((t) => ({ threadId: t, set: [...(current.get(t) ?? []), a.categoryId], removed: [], made: a.addedBy })), o.one ?? a.threadIds.length === 1);
     }
     const r = await this.host.store.categories.add(a, change);
     if (r.added.length) this.written(change);
@@ -148,7 +170,8 @@ export class FilingsSync {
     let change: SyncChange | null = null;
     if (this.host.engine()) {
       const preview: readonly BatchSlice[] = await this.host.store.categories.slicePreview(batchId, threadIds);
-      change = await this.sets(preview.map((p) => ({ threadId: p.threadId, set: p.set, removed: p.removed, made: p.addedBy, undo: p.undo })), preview.length === 1);
+      // one conversation or several by the act's own count, kept with the batch (a drag's last slice of one isn't one, A6)
+      change = await this.sets(preview.map((p) => ({ threadId: p.threadId, set: p.set, removed: p.removed, made: p.addedBy, undo: p.undo })), preview.some((p) => p.one));
     }
     const out = await run(change);
     this.written(change);
@@ -209,7 +232,7 @@ export class FilingsSync {
     if (!engine) return null;
     const make = await engine.recordMaker(DONE_KIND);
     if (!make) return null;
-    const accounts = new Map((await this.host.store.accounts.list()).map((a) => [a.id, { kind: a.kind as string, key: accountKey(a) }]));
+    const accounts = await this.accountKeys();
     const at = this.host.now();
     return {
       acct: engine.acct,
@@ -223,41 +246,110 @@ export class FilingsSync {
     };
   }
 
-  // ───────────────────────────── applying another device's ─────────────────────────────
-
-  /** a category arrived: thread records that named it while it wasn't here apply again (in slices, once) */
-  categoryArrived(): void {
-    if (!this.pending || this.refolding) return;
-    this.pending = false;
-    this.refolding = this.refold().finally(() => (this.refolding = null));
-    this.refolding.catch((error: unknown) => this.host.log("warn", "records sync: waiting filings couldn't be applied", error instanceof Error ? error.name : error));
+  /** the accounts' keys, read once for a burst (every body's setBody asks; G14) */
+  private accountsRead: { at: number; list: Promise<Map<number, { kind: string; key: string }>> } | null = null;
+  private accountKeys(): Promise<Map<number, { kind: string; key: string }>> {
+    // (the process's own clock: a cache's age, not a record's time)
+    const now = performance.now();
+    if (!this.accountsRead || now - this.accountsRead.at > ACCOUNTS_FRESH_MS) {
+      const list = this.host.store.accounts.list().then((all) => new Map(all.map((a) => [a.id, { kind: a.kind as string, key: accountKey(a) }])));
+      this.accountsRead = { at: now, list };
+      list.catch(() => (this.accountsRead = null));
+    }
+    return this.accountsRead.list;
   }
 
-  private async refold(): Promise<void> {
+  // ───────────────────────────── applying another device's ─────────────────────────────
+
+  /** a category arrived: the threads whose records named it while it wasn't here fold again (queued, in slices) */
+  categoryArrived(syncId: string): Promise<void> {
+    const run = this.refolds.then(() => this.refold(syncId));
+    this.refolds = run.catch((error: unknown) => this.host.log("warn", "records sync: waiting filings couldn't be applied", error instanceof Error ? error.name : error));
+    return this.refolds;
+  }
+
+  /** what a record named that isn't here: remembered with its thread, and the category's id kept across a restart */
+  private async waitFor(missing: readonly string[], threadId: number): Promise<void> {
+    if (!missing.length) return;
+    for (const id of missing) {
+      const threads = this.waiting.has(id) ? this.waiting.get(id)! : new Set<number>();
+      if (threads && !threads.has(threadId)) {
+        if (this.waitingThreads < WAITING_THREADS_MAX) {
+          threads.add(threadId);
+          this.waitingThreads++;
+        } else {
+          this.waitingThreads -= threads.size;
+          this.waiting.set(id, null);
+        }
+      }
+      if (!this.waiting.has(id)) this.waiting.set(id, threads);
+    }
+    const saved = await this.savedWaiting();
+    if (missing.every((id) => saved.has(id))) return;
     const engine = this.host.engine();
     if (!engine) return;
-    for (const kind of [THREAD_CATS_KIND, DECISION_KIND]) {
+    for (const id of missing) saved.add(id);
+    // a category deleted elsewhere never arrives: the oldest ids go past the cap (their threads are only looked for)
+    const ids = [...saved].slice(-WAITING_IDS_MAX);
+    this.waitingSaved = new Set(ids);
+    await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify(ids) }]);
+  }
+
+  private async savedWaiting(): Promise<Set<string>> {
+    if (this.waitingSaved) return this.waitingSaved;
+    const engine = this.host.engine();
+    const raw = engine ? await this.host.store.syncRecords.state.get(engine.acct, WAITING_KEY) : null;
+    const list = parse(raw ?? "[]");
+    this.waitingSaved = new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+    return this.waitingSaved;
+  }
+
+  /**
+   * The threads waiting for this category fold again through the newest-first fold (each thread's newest record of each
+   * kind, never one key's after another's), a slice at a time. Ones a restart forgot are found in the records first.
+   */
+  private async refold(syncId: string): Promise<void> {
+    const engine = this.host.engine();
+    if (!engine) return;
+    const saved = await this.savedWaiting();
+    const known = this.waiting.get(syncId);
+    if (known === undefined && !saved.has(syncId)) return;
+    this.waiting.delete(syncId);
+    if (known) this.waitingThreads -= known.size;
+    const threads = known ?? (await this.namingThreads(engine.acct, syncId));
+    // a turn between slices of the slicer's budget (a thread's fold is a read, and a write when it changed)
+    let slice = performance.now();
+    for (const threadId of threads) {
+      if (this.host.engine() !== engine) return;
+      await this.host.threads.refold(FOLDED, threadId);
+      // half the budget: one fold that writes can take most of the other half
+      if (performance.now() - slice >= BULK_SLICE.targetMs / 2) {
+        await this.host.yieldTurn();
+        slice = performance.now();
+      }
+    }
+    if (saved.delete(syncId)) await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify([...saved]) }]);
+  }
+
+  /** the local threads whose filing records name this category (a restart forgot them), a page at a time */
+  private async namingThreads(acct: string, syncId: string): Promise<Set<number>> {
+    const out = new Set<number>();
+    for (const kind of FOLDED) {
       let after: string | null = null;
       for (;;) {
-        const page = await this.host.store.syncRecords.listByKind(engine.acct, kind, after, 200);
+        const page = await this.host.store.syncRecords.listByKind(acct, kind, after, 500);
         for (const r of page) {
-          if (r.deleted || r.threadId === null || r.threadId === undefined) continue;
-          await this.applyFolded(kind, r.threadId, r.value);
+          if (r.deleted || r.threadId == null) continue;
+          const v = parse(r.value) as { cats?: unknown; removed?: unknown } | null;
+          if ((Array.isArray(v?.cats) && v.cats.includes(syncId)) || (Array.isArray(v?.removed) && v.removed.includes(syncId))) out.add(r.threadId);
         }
-        if (page.length < 200) break;
+        // a turn after every page, the last too (the refold that follows starts a slice of its own)
+        await this.host.yieldTurn();
+        if (page.length < 500) break;
         after = page.at(-1)!.key;
       }
     }
-  }
-
-  private async applyFolded(kind: string, threadId: number, raw: string): Promise<void> {
-    if (kind === THREAD_CATS_KIND) {
-      const v = readThreadCats(parse(raw));
-      if (v) await this.applyThreadCats(threadId, v);
-    } else {
-      const v = readCatsAt(parse(raw));
-      if (v) await this.applyDecision(threadId, v);
-    }
+    return out;
   }
 
   private async applyThreadCats(threadId: number, v: ThreadCatsValue): Promise<void> {
@@ -265,7 +357,7 @@ export class FilingsSync {
     this.personal.set(threadId, performance.now());
     const { idOf } = await this.syncIds();
     const local = (list: readonly string[]) => list.flatMap((s) => idOf.get(s) ?? []);
-    if ([...v.cats, ...v.removed].some((s) => !idOf.has(s))) this.pending = true;
+    await this.waitFor([...v.cats, ...v.removed].filter((s) => !idOf.has(s)), threadId);
     const r = await this.host.store.categories.reconcileThread({ threadId, set: local(v.cats), removed: local(v.removed), addedBy: v.made, undo: v.undo, keepFiltersAfter: v.at, now: this.host.now() });
     this.host.applied(threadId, r.deltas);
     // §5: the home plans a category's forward for it as for a local filing (never for an undo)
@@ -278,7 +370,7 @@ export class FilingsSync {
     if (performance.now() - (this.personal.get(threadId) ?? -Infinity) < 60_000) return;
     if (engine && (await this.host.store.syncRecords.byThread(engine.acct, threadId)).some((r) => r.kind === THREAD_CATS_KIND && !r.deleted)) return;
     const { idOf } = await this.syncIds();
-    if (v.cats.some((s) => !idOf.has(s))) this.pending = true;
+    await this.waitFor(v.cats.filter((s) => !idOf.has(s)), threadId);
     const r = await this.host.store.categories.reconcileThread({ threadId, set: v.cats.flatMap((s) => idOf.get(s) ?? []), removed: [], addedBy: "auto", keepFiltersAfter: v.at, now: this.host.now() });
     // a machine's filing never plans or cancels a forward here (§5)
     this.host.applied(threadId, r.deltas);
@@ -326,6 +418,8 @@ export class FilingsSync {
       same: () => false,
       apply: async (threadId, v) => {
         const { idOf } = await this.syncIds();
+        // a rejection that came before its category applies when it arrives (A10)
+        await this.waitFor(v.cats.filter((s) => !idOf.has(s)), threadId);
         const deltas: ModelDelta[] = [];
         for (const s of v.cats) {
           const id = idOf.get(s);
@@ -349,13 +443,12 @@ export class FilingsSync {
   /**
    * The threads a person filed here, a page at a time, as `threadCats` values. Their keys are made from each thread's
    * identity, so the walk is by thread id: a page ends at a whole thread (`limit` values or a few past it), and the key
-   * it ends on stands for the thread id it reached (`uploadAt`), so memory holds one page however many threads are filed
-   * (the cap is 200,000). A cursor this Mac doesn't know (a restart midway) starts over: what went up already is skipped.
+   * it ends on stands for the thread id it reached (`uploadAt`, and the last two in sync_state, so the engine's upload,
+   * which keeps its own last key, resumes after a restart; G7), so memory holds one page however many threads are filed
+   * (the cap is 200,000). A cursor known nowhere starts over: what went up already is skipped, never the rest.
    */
   private async localThreadCats(after: string | null, limit: number): Promise<LocalValue[]> {
-    let at = after === null ? 0 : this.uploadAt.get(after);
-    if (after === null) this.uploadAt.clear();
-    if (at === undefined) return [];
+    let at = after === null ? 0 : (this.uploadAt.get(after) ?? (await this.savedUploadAt(after)) ?? 0);
     const { syncOf } = await this.syncIds();
     const out: LocalValue[] = [];
     const now = this.host.now();
@@ -368,15 +461,32 @@ export class FilingsSync {
         const ref = await this.host.threads.threadRef(threadId);
         if (!ref) continue;
         const value = JSON.stringify({ cats: (members.get(threadId) ?? []).flatMap((c) => syncOf.get(c) ?? []), removed: [], made: "user", at: now } satisfies ThreadCatsValue);
-        for (const key of ref.keys) out.push({ key, value, holds: ref.account, anchors: ref.anchors });
+        for (const key of ref.keys) out.push({ key, value, holds: ref.account, anchors: ref.anchors, threadId });
         if (out.length >= limit) break;
       }
       await this.host.yieldTurn();
       if (threads.length < limit) break;
     }
-    // a cursor per page handed out (the engine walks one upload at a time)
-    if (out.length) this.uploadAt.set(out.at(-1)!.key, at);
+    // a cursor per page handed out: kept for the walks under way (a first join's may run beside the upload), and the last
+    // two where a restart finds them (the engine resumes after the page it committed, the one before the last at worst)
+    if (out.length) {
+      const key = out.at(-1)!.key;
+      this.uploadAt.set(key, at);
+      while (this.uploadAt.size > 16) this.uploadAt.delete(this.uploadAt.keys().next().value!);
+      const engine = this.host.engine();
+      if (engine) {
+        const kept = [...this.uploadAt].slice(-2);
+        await this.host.store.syncRecords.state.set(engine.acct, [{ k: UPLOAD_AT_KEY, v: JSON.stringify(kept) }]);
+      }
+    }
     return out;
+  }
+
+  private async savedUploadAt(after: string): Promise<number | undefined> {
+    const engine = this.host.engine();
+    const kept = parse((engine && (await this.host.store.syncRecords.state.get(engine.acct, UPLOAD_AT_KEY))) || "[]");
+    const hit = Array.isArray(kept) ? kept.find((e): e is [string, number] => Array.isArray(e) && e[0] === after && typeof e[1] === "number") : undefined;
+    return hit?.[1];
   }
 
   /** threads with a filing of a person's, by id after `after` */

@@ -18,8 +18,9 @@ import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
+import { recordKey } from "../threads";
 import { CAT_KIND, FILTER_KIND, INACTIVE_ACCOUNT, INACTIVE_CATEGORY } from "./categories";
-import { DECISION_KIND, DONE_KIND, THREAD_CATS_KIND } from "./filings";
+import { DECISION_KIND, DONE_KIND, FilingsSync, REJECT_KIND, THREAD_CATS_KIND } from "./filings";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -384,8 +385,116 @@ describe("plan 321 §2–§3: a thread's categories", () => {
     }
     expect(pages).toEqual([2, 2, 1]);
     expect(keys.size).toBe(5);
-    // a cursor it never handed out (a restart midway) ends the walk; the next upload starts over
-    expect(await adapter.localValues!("unknown", 2)).toEqual([]);
+    // a cursor known nowhere starts over (what went up already is skipped), never ends the walk with the rest left out (G7)
+    expect(await adapter.localValues!("unknown", 2)).toHaveLength(2);
+  });
+
+  it("G7: the first upload's cursor outlives a restart: a new run resumes after the page the engine committed", async () => {
+    const { A } = await pair();
+    const travel = await A.client.call("categories.create", { name: "Travel", color: "rose" });
+    const ms = Array.from({ length: 4 }, (_, i) => mail(A.gmail.id, { providerMsgId: `r${i}`, providerThreadId: `R${i}` }));
+    await A.ingest(ms);
+    const threads = await Promise.all(ms.map((m) => A.thread(m.providerMsgId!)));
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: threads, source: "picker" });
+    const first = await A.backend.syncKinds.get(THREAD_CATS_KIND)!.localValues!(null, 2);
+    // the backend started again: a new FilingsSync, nothing in memory
+    const again = new FilingsSync({ store: A.store, engine: () => A.engine, threads: A.backend.threadSync, now: () => NOW, yieldTurn, applied: () => {}, filed: () => {}, log: () => {} });
+    const threadCats = again.adapters().find((k) => k.kind === THREAD_CATS_KIND)!;
+    const next = await threadCats.localValues!(first.at(-1)!.key, 2);
+    expect(next.map((v) => v.threadId)).toEqual(threads.slice(2));
+    // bound to their threads, never taken for records waiting for their mail
+    expect(first.map((v) => v.threadId)).toEqual(threads.slice(0, 2));
+  });
+
+  it("A6: a drag of two moved a slice at a time is still a drag of two (no slice says one conversation); a drag of one is one", async () => {
+    const { A, receipts, travel, a1, a2 } = await filed();
+    const value = async (t: number) => JSON.parse((await A.store.syncRecords.byThread(ACCOUNT, t)).find((r) => r.kind === THREAD_CATS_KIND)!.value) as { one?: boolean };
+    const two = await A.store.categories.beginMove({ to: travel.id, threadIds: [a1, a2], addedBy: "user", now: NOW, source: "drag" });
+    for (const t of [a1, a2]) await A.backend.filings.slice(two.batchId, [t], (sync) => A.store.categories.applyMoveSlice(two.batchId, [t], NOW, sync));
+    expect([(await value(a1)).one, (await value(a2)).one]).toEqual([undefined, undefined]);
+    const one = await A.store.categories.beginMove({ to: receipts.id, threadIds: [a2], addedBy: "user", now: NOW, source: "drag" });
+    await A.backend.filings.slice(one.batchId, [a2], (sync) => A.store.categories.applyMoveSlice(one.batchId, [a2], NOW, sync));
+    expect((await value(a2)).one).toBe(true);
+  });
+
+  it("A9: an add after an undo arrives as the person's add, not an undo", async () => {
+    const { A, B, travel, receipts, a1, b1 } = await filed();
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: [a1], source: "picker" });
+    await A.client.call("categories.removeThreads", { categoryId: travel.id, threadIds: [a1], reason: "undo" });
+    await A.client.call("categories.addThreads", { categoryId: receipts.id, threadIds: [a1], source: "picker" });
+    await A.flush();
+    await B.pull();
+    expect(await B.cats(b1)).toEqual(["Receipts"]);
+    expect((await B.store.categories.memberships([b1])).map((m) => m.addedBy)).toEqual(["user"]);
+  });
+
+  it("A10, G11: a category that arrives after what names it: the waiting threads fold newest first (rejections too), and its order and kept senders apply", async () => {
+    const { A, B } = await pair();
+    const msgs = [mail(A.gmail.id, { providerMsgId: "w1", providerThreadId: "W1" }), mail(A.gmail.id, { providerMsgId: "w2", providerThreadId: "W2" })];
+    await B.ingest(msgs.map((m) => ({ ...m, accountId: B.gmail.id })));
+    const [b1, b2] = [await B.thread("w1"), await B.thread("w2")];
+    // B holds back A's categories for now (as a page that has them would, later)
+    const catAdapter = B.backend.syncKinds.get(CAT_KIND)!;
+    const held = vi.spyOn(catAdapter, "applyRemote").mockResolvedValue({ ignored: "held" });
+    const travel = await A.client.call("categories.create", { name: "Travel", color: "rose" });
+    const bills = await A.client.call("categories.create", { name: "Bills", color: "amber" });
+    await A.client.call("categories.reorder", { ids: [bills.id, travel.id] });
+    await A.backend.categorySync.recorded.putAway.keep({ categoryId: travel.id, sender: "boss@work.test", threadId: null, now: NOW });
+    // one conversation named under two ids (two Macs formed it apart): the older filing's id sorts last
+    const holds = { kind: "gmail", email: ANA };
+    await A.engine.writeLocal(THREAD_CATS_KIND, recordKey(holds, "t:zz-w1"), { value: { cats: [travel.syncId], removed: [], made: "user", at: NOW } }, { holds, anchors: ["w1"] });
+    await A.engine.writeLocal(THREAD_CATS_KIND, recordKey(holds, "t:W1"), { value: { cats: [bills.syncId], removed: [], made: "user", at: NOW + 1 } }, { holds, anchors: ["w1"] });
+    await A.engine.writeLocal(REJECT_KIND, recordKey(holds, "t:W2"), { value: { cats: [travel.syncId], at: NOW } }, { holds, anchors: ["w2"] });
+    await A.flush();
+    await B.pull();
+    expect(await B.category("Travel")).toBeUndefined();
+    expect(await B.cats(b1)).toEqual([]);
+    held.mockRestore();
+    // they arrive, Travel first
+    for (const syncId of [travel.syncId!, bills.syncId!]) {
+      const r = (await B.store.syncRecords.get(ACCOUNT, CAT_KIND, syncId))!;
+      await catAdapter.applyRemote({ kind: r.kind, key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors }, { remote: true, acct: ACCOUNT, now: NOW });
+    }
+    await vi.waitFor(async () => expect(await B.cats(b1)).toEqual(["Bills"]));
+    const bTravel = (await B.category("Travel"))!.id;
+    await vi.waitFor(async () => expect((await B.store.debug.snapshot()).examples.find((e) => e.threadId === b2 && e.categoryId === bTravel)).toMatchObject({ label: -1 }));
+    expect((await B.store.categories.list()).map((c) => c.name)).toEqual(["Bills", "Travel"]);
+    expect((await B.store.putAway.kept()).map((k) => [k.categoryId, k.sender])).toEqual([[bTravel, "boss@work.test"]]);
+  });
+
+  it("G11: a forward started again on one Mac starts again on the other", async () => {
+    const { A, B } = await pair();
+    const rule = { match: "all" as const, conditions: [{ field: "from" as const, op: "contains" as const, value: "shop" }], actions: [{ type: "forward" as const, to: [{ name: "", email: "b@out.test" }] }] };
+    const f = await A.client.call("filters.save", { name: "Out", enabled: true, source: "manual", rule });
+    await A.flush();
+    await B.pull();
+    // a record that says it's paused (the cap's Stop, carried as the filter's)
+    await A.engine.writeLocal(FILTER_KIND, f.syncId!, { value: { forwardPaused: true } });
+    await A.flush();
+    await B.pull();
+    expect((await B.store.filters.list())[0]!.forwardPaused).toBe(true);
+    // the person starts it again on A (a save does)
+    await A.backend.categorySync.recorded.filters.save({ id: f.id, name: "Out", enabled: true, source: "manual", rule: f.rule }, NOW + 1000);
+    expect((await A.store.filters.list())[0]!.forwardPaused).toBeFalsy();
+    await A.flush();
+    await B.pull();
+    expect((await B.store.filters.list())[0]!.forwardPaused).toBeFalsy();
+  });
+
+  it("G8: \"Use this Mac's settings instead\" never puts back categories merged at the first join", async () => {
+    const { A, B } = await pair({
+      before: async (A, B) => {
+        await A.client.call("categories.create", { name: "Travel", color: "rose" });
+        await B.client.call("categories.create", { name: "travel", color: "cyan" });
+      },
+    });
+    const accountTravel = (await A.category("Travel"))!.syncId;
+    expect((await B.store.categories.list()).map((c) => c.syncId)).toEqual([accountTravel]);
+    await B.engine.restoreOwn();
+    expect((await B.store.categories.list()).map((c) => c.syncId)).toEqual([accountTravel]);
+    await B.flush();
+    await A.pull();
+    expect((await A.store.categories.list()).map((c) => c.name)).toEqual(["Travel"]);
   });
 });
 
@@ -415,6 +524,15 @@ describe("plan 321 §5: a filter's mailbox actions once across devices", () => {
     await B.client.call("filters.apply", { id: (await B.store.filters.list())[0]!.id });
     expect((await B.store.threads.summaries([await B.thread("old")]))[0]!.inInbox).toBe(false);
     expect(await B.store.syncRecords.get(ACCOUNT, DONE_KIND, doneKey(`gmail\u0000${ANA}`, "old", syncId))).toBeTruthy();
+  });
+});
+
+describe("plan 321 §5: a body's filters", () => {
+  it("G14: a burst of bodies reads the accounts once, not once a body", async () => {
+    const { B } = await pair();
+    const list = vi.spyOn(B.store.accounts, "list");
+    for (let i = 0; i < 3; i++) expect(await B.backend.filings.filterSync()).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -473,5 +591,69 @@ describe("plan 321 §6: removing an account on one Mac", () => {
     expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
     expect((await A.store.filters.list()).map((f) => f.name)).toEqual(["Folder"]);
     expect(FILTER_KIND).toBe("filter");
+  });
+});
+
+describe("plan 321's code review: forwards, the records side", () => {
+  const books = { name: "", email: "books@acct.test" };
+
+  it("A2: an any filter's forward covers every account its other conditions can match, not only the account it names", async () => {
+    const { A, B } = await pair({ imapB: true });
+    await A.client.call("filters.save", { name: "Invoices", enabled: true, source: "manual", rule: { match: "any", conditions: [{ field: "account", op: "is", value: A.gmail.id }, { field: "subject", op: "contains", value: "Invoice" }], actions: [{ type: "forward", to: [books] }] } });
+    await A.flush();
+    await B.pull();
+    // a Personal (IMAP) invoice matches too: its home gates it, and it waits for a Mac holding it to approve
+    expect([...(await B.backend.categorySync.syncedForwardAccounts())].sort()).toEqual([B.gmail.id, B.imap!.id].sort());
+    expect((await B.backend.categorySync.unapproved()).map((u) => u.accountId)).toEqual([B.imap!.id]);
+  });
+
+  it("G6: Turn it on here? asks on a Mac holding none of the turning-on Mac's accounts, names it, and approving elects a first home", async () => {
+    const { A, B } = await pair({ imapB: true });
+    // B holds only IMAP: none of A's accounts
+    await B.store.accounts.remove(B.gmail.id);
+    await A.engine.writeLocal("device", "inst_aaaaaaaa", { value: { name: "Studio", addedAt: 1 } });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const bc = (await B.category("Invoices"))!;
+    expect((await B.client.call("forwards.syncState", {})).rules).toMatchObject([{ kind: "category", id: bc.id, unapproved: [B.imap!.id], turnedOnFrom: "Studio" }]);
+    // a pull said there's no home yet; approving here makes this Mac the account's first
+    const take = vi.spyOn(B.backend.forwardHomes, "take").mockResolvedValue({ ok: false, failure: { kind: "notSyncing" } });
+    B.backend.forwardHomes.pulled([]);
+    await vi.waitFor(async () => expect(await B.backend.categorySync.syncedForwardAccounts()).toContain(B.imap!.id));
+    expect(take).not.toHaveBeenCalled();
+    expect(await B.client.call("forwards.approve", { rule: { kind: "category", id: bc.id } })).toEqual({ ok: true });
+    await vi.waitFor(() => expect(take).toHaveBeenCalledWith(B.imap!.id, null));
+  });
+
+  it("G1: what no device holding an account approved stays unapproved while no engine runs (a lapse never approves anything)", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const bc = (await B.category("Invoices"))!;
+    const waiting = [{ kind: "category", id: bc.id, accountId: B.imap!.id }];
+    expect(await B.backend.categorySync.unapproved()).toEqual(waiting);
+    B.offline();
+    expect(await B.backend.categorySync.unapproved()).toEqual(waiting);
+  });
+
+  it("G5: a forwarding filter imported on one Mac arrives paused and approved nowhere on the others", async () => {
+    const { A, B } = await pair();
+    const f = await A.client.call("filters.save", { name: "Invoices", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "Invoice" }], actions: [{ type: "forward", to: [books] }] } });
+    const dump = await A.client.call("app.export", {});
+    await A.client.call("filters.delete", { id: f.id });
+    await A.flush();
+    await B.pull();
+    expect(await B.store.filters.list()).toEqual([]);
+    await B.client.call("app.import", { data: dump });
+    await B.flush();
+    await A.pull();
+    const imported = (await A.store.filters.list()).find((x) => x.name === "Invoices")!;
+    expect(imported.forwardPaused).toBe(true);
+    expect((await A.backend.categorySync.syncedForwardAccounts()).size).toBe(0);
+    expect((await B.store.filters.list())[0]!.forwardPaused).toBe(true);
   });
 });

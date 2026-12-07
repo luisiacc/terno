@@ -739,7 +739,7 @@ export class BackendCore {
         this.putAwayChanged({ rules: true });
         this.forwardRulesChanged();
       },
-      categoryArrived: () => this.filings.categoryArrived(),
+      categoryArrived: (syncId) => this.filings.categoryArrived(syncId),
       home: (address) => this.forwardHomes.home(address),
       log: (level, message, extra) => this.log(level, message, extra),
     });
@@ -2908,6 +2908,8 @@ export class BackendCore {
     try {
       check();
       const classifier = await this.classifier();
+      // plan 321's code review, G9: opening mail never waits on Terno (plan 320 §4.5), so a body read here acts against the
+      // records pulled last, as when Terno can't be reached (plan 321 §5); the message's own live mark decides whether at all
       const filterSync = (await this.filings.filterSync()) ?? undefined;
       const result = await this.evictions.write(() => this.accountWrite(life, () => this.store.sync.setBody(messageId, body.parsed.text, body.parsed.html, {
         now: this.now(), classifier, bodyParts: body.parsed.bodyParts, preparedBodyTokens: body.parsed.preparedBodyTokens, attachments: body.parsed.captureUnavailable ? undefined : body.parsed.attachments, captureUnavailable: body.parsed.captureUnavailable,

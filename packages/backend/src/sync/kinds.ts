@@ -85,6 +85,8 @@ export interface LocalValue {
   /** the mail account it's about; absent or "": account-wide */
   holds?: MailAccountRef | "";
   anchors?: string[] | null;
+  /** a thread record's local thread (its first upload binds the mirror's row to it) */
+  threadId?: number;
 }
 
 /** A family's first join, when a kind of it decides by more than "the account's value wins" (plan 321's names). */
@@ -130,8 +132,6 @@ export interface KindAdapter {
   ttlFor?(value: unknown): number | undefined;
   /** order within a pulled page, lower first (custom themes before the choices naming them); clears and deletions always come first */
   readonly order?: number;
-  /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
-  isClear?(value: unknown): boolean;
   /**
    * The value is the whole state (a pin, a reminder or its clear, a thread's set of categories, an approval): a local change
    * replaces the mirror's value instead of being written onto it, so nothing of an earlier state is inherited (a clear's
@@ -145,6 +145,8 @@ export interface KindAdapter {
    * rows' `sync_id`s, so putting a snapshot back would make each merged category and filter twice (the code review's G8).
    */
   readonly restore?: false;
+  /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
+  isClear?(value: unknown): boolean;
   /**
    * Applies another device's record through the same store command the UI uses, in remote mode. A value this build
    * can't apply (it fails today's validation) returns `{ ignored }` or throws `InvalidRecord` (a store command's

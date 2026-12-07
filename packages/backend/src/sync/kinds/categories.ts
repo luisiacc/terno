@@ -737,6 +737,26 @@ export class CategoriesSync {
     if (!local) {
       this.host.categoryArrived(c.key);
       await this.reresolveFilters();
+      await this.applyWaitingFor(c.key);
+    }
+  }
+
+  /**
+   * A category arrived after what names it (G11: the order, a kept sender, applied in an earlier page while it wasn't
+   * here): those records apply again now. Kept senders' keys start with the category's, so they're one range.
+   */
+  private async applyWaitingFor(syncId: string): Promise<void> {
+    const engine = this.host.sink().records();
+    if (!engine) return;
+    const order = await this.store.syncRecords.get(engine.acct, ORDER_KIND, ORDER_KEY);
+    if (order && !order.deleted) await this.applyOrder(toChange(order));
+    const prefix = `${syncId}\u0001`;
+    for (let after = syncId; ; ) {
+      const page = await this.store.syncRecords.listByKind(engine.acct, KEPT_KIND, after, 200);
+      const named = page.filter((r) => r.key.startsWith(prefix));
+      for (const r of named) await this.applyKept(toChange(r));
+      if (page.length < 200 || named.length < page.length) return;
+      after = page.at(-1)!.key;
     }
   }
 
@@ -774,7 +794,8 @@ export class CategoriesSync {
     }
     if (!local && (await this.store.filters.list()).length >= FILTERS_MAX) return void this.host.log("warn", "records sync: a filter past the limit wasn't added");
     const sameRule = local && JSON.stringify(local.rule) === JSON.stringify(resolved.rule);
-    const unchanged = local && sameRule && local.name === v.name && local.enabled === v.enabled && local.auto === v.auto && local.source === v.source;
+    // a forward paused or started again elsewhere is a change too (G11: a save is what starts it again here)
+    const unchanged = local && sameRule && local.name === v.name && local.enabled === v.enabled && local.auto === v.auto && local.source === v.source && (local.forwardPaused === true) === v.forwardPaused;
     let saved = local;
     if (!unchanged) {
       saved = await this.store.filters.save({ ...(local ? { id: local.id } : { syncId: c.key }), name: v.name, enabled: v.enabled, source: v.source, auto: v.auto, rule: resolved.rule, ...(v.learnedKey && { learnedKey: v.learnedKey }), ...(sameRule && { keepApplications: true }) }, this.host.now());
@@ -947,6 +968,8 @@ export class CategoriesSync {
       family,
       // categories before what names them (filters, kept senders, the order)
       order: 0,
+      // merged by name at the first join, never put back by "Use this Mac's settings instead" (G8)
+      restore: false,
       applyRemote: async (c) => this.applyCat(c),
       settle,
       localValues: async (after) => {
