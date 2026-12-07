@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildEvent } from "../src/report";
-import { proAccount, startWorker, type Harness } from "./harness";
+import { errorCode } from "../src/relay/provider-error";
+import { buildEvent, buildLimitEvent } from "../src/report";
+import { proAccount, startWorker, type Harness, type ProAccount } from "./harness";
 
 // Plan 303: the server's own bugs, to Sentry, and nothing from the request.
 const DSN = "https://publickey@o1.ingest.sentry.io/123";
@@ -138,5 +139,116 @@ describe("plan 303: the server's errors in Sentry", () => {
     // a class we don't know says nothing about itself
     class SecretLeakingError extends Error {}
     expect(buildEvent({ env: { ENVIRONMENT: "dev" }, rid: "r", route: "x" }, Object.assign(new SecretLeakingError("x"), { name: CANARY }), "request", 500, 0).exception.values[0]!.type).toBe("Error");
+  });
+});
+
+describe("plan 346: a provider's limit on Terno's key is reported", () => {
+  const anthropic = { model: "claude-sonnet-5-5", max_tokens: 50, messages: [{ role: "user", content: `Summarize: ${CANARY}` }] };
+  const openai = { model: "gpt-6-luna", messages: [{ role: "user", content: `Summarize: ${CANARY}` }], max_completion_tokens: 50 };
+  const jev = { model: "jev-latest", state: { message: CANARY }, questions: { label: { type: "choice", instructions: "Which option?", criteria: { work: null, none_of_these: "None fits" } } } };
+  const asAnthropic = (pro: ProAccount) => h.post("/v1/ai/anthropic/v1/messages", anthropic, undefined, { "x-api-key": pro.credential, "anthropic-version": "2023-06-01" });
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+
+  it("OpenAI's spent quota: one report with the provider, status, code, model and rate-limit headers; the app gets the answer as it came", async () => {
+    const pro = await proAccount(h, "limit-openai@example.com");
+    clear();
+    const providerBody = { error: { message: `You exceeded your current quota (org ${CANARY}).`, type: "insufficient_quota", param: null, code: "insufficient_quota" } };
+    const headers = { "retry-after": "20", "x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "6m0s", "x-ratelimit-reset-requests": CANARY, "openai-organization": CANARY };
+    h.setUpstream(() => Response.json(providerBody, { status: 429, headers }));
+    const res = await h.post("/v1/ai/openai/v1/chat/completions", openai, `Bearer ${pro.credential}`);
+    expect([res.status, res.headers.get("retry-after"), await res.json()]).toEqual([429, "20", providerBody]);
+    const [report, ...more] = await reports(1);
+    expect(more).toEqual([]);
+    expect(report!.event).toMatchObject({
+      level: "error",
+      tags: { proc: "cloud", route: "POST /v1/ai/openai", where: "provider", upstream: "openai", status: "429", code: "insufficient_quota", model: "gpt-6-luna" },
+      contexts: { terno: { rid: res.headers.get("x-request-id"), status: 429, "retry-after": 20, "x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "6m0s" } },
+      exception: { values: [{ type: "ProviderLimit", value: "openai 429 insufficient_quota" }] },
+      fingerprint: ["ProviderLimit", "openai", "429", "insufficient_quota"],
+    });
+    // never the provider's message, the request, a header outside the limits or of the wrong shape, or a key
+    for (const secret of [CANARY, pro.credential, "sk-openai-upstream-key", "exceeded"]) expect(report!.raw).not.toContain(secret);
+  });
+
+  it("Anthropic's rate limit is reported once a minute, however many requests it refuses; its spend cap is a report of its own", async () => {
+    const pro = await proAccount(h, "limit-anthropic@example.com");
+    clear();
+    h.setUpstream(() => Response.json({ type: "error", error: { type: "rate_limit_error", message: "Number of request tokens has exceeded your per-minute rate limit" } }, { status: 429, headers: { "anthropic-ratelimit-input-tokens-remaining": "0", "anthropic-ratelimit-input-tokens-reset": "2026-12-06T10:00:00Z" } }));
+    for (let i = 0; i < 3; i++) expect((await asAnthropic(pro)).status).toBe(429);
+    await settle();
+    expect(h.sentryCalls).toHaveLength(1);
+    // Codex review #3: the monthly spend cap comes as a rate_limit_error too, and its own code says which it is
+    h.setUpstream(() => Response.json({ type: "error", error: { type: "rate_limit_error", message: "m", details: { error_code: "enforced_spend_limit_reached" } } }, { status: 429 }));
+    expect((await asAnthropic(pro)).status).toBe(429);
+    const [limited, capped] = await reports(2);
+    expect(limited!.event).toMatchObject({ tags: { upstream: "anthropic", code: "rate_limit_error" }, contexts: { terno: { "anthropic-ratelimit-input-tokens-remaining": "0", "anthropic-ratelimit-input-tokens-reset": "2026-12-06T10:00:00Z" } } });
+    expect(capped!.event).toMatchObject({ tags: { upstream: "anthropic", code: "enforced_spend_limit_reached" } });
+  });
+
+  it("JEV's 429 (a message, no code) and a 402 are reported as unknown; the app gets the provider's bytes untouched", async () => {
+    const pro = await proAccount(h, "limit-jev@example.com");
+    clear();
+    h.setUpstream(() => Response.json({ error: { message: `Too many requests for ${CANARY}` } }, { status: 429 }));
+    const limited = await h.post("/v1/ai/jev/v1/systemone", jev, `Bearer ${pro.credential}`);
+    expect([limited.status, await limited.json()]).toEqual([429, { error: { message: `Too many requests for ${CANARY}` } }]);
+    // not UTF-8, and a code that isn't one of the documented ones: both pass through as they came
+    const bytes = new Uint8Array([0xff, 0xfe, 0x00, 0x7b]);
+    h.setUpstream(() => new Response(bytes, { status: 402 }));
+    const billing = await h.post("/v1/ai/jev/v1/systemone", jev, `Bearer ${pro.credential}`);
+    expect([billing.status, [...new Uint8Array(await billing.arrayBuffer())]]).toEqual([402, [...bytes]]);
+    const sent = await reports(2);
+    expect(sent.map((r) => [(r.event.tags as Record<string, string>).status, (r.event.tags as Record<string, string>).code])).toEqual([
+      ["429", "unknown"],
+      ["402", "unknown"],
+    ]);
+    for (const r of sent) expect(r.raw).not.toContain(CANARY);
+  });
+
+  it("a provider's other errors aren't ours to report", async () => {
+    const pro = await proAccount(h, "limit-other@example.com");
+    clear();
+    for (const status of [400, 500, 529]) {
+      h.setUpstream(() => Response.json({ type: "error", error: { type: "overloaded_error" } }, { status }));
+      expect((await asAnthropic(pro)).status).toBe(status);
+    }
+    expect(await reports(1, 300)).toEqual([]);
+  });
+
+  it("only documented codes and the documented headers in their own shapes are kept", () => {
+    expect(errorCode(JSON.stringify({ error: { message: "m", type: "requests", code: "rate_limit_exceeded" } }))).toBe("rate_limit_exceeded");
+    expect(errorCode(JSON.stringify({ type: "error", error: { type: "billing_error", message: "m" } }))).toBe("billing_error");
+    expect(errorCode(JSON.stringify({ error: { code: CANARY, type: "rate_limit_error" } }))).toBe("rate_limit_error");
+    expect(errorCode(JSON.stringify({ error: { code: CANARY } }))).toBeNull();
+    expect(errorCode(JSON.stringify({ error: "too many requests" }))).toBeNull();
+    expect(errorCode("<html>")).toBeNull();
+    const now = Date.parse("2026-12-06T10:00:00Z");
+    const headers = new Headers({ "retry-after": "Sun, 06 Dec 2026 10:01:30 GMT", "retry-after-ms": "1500", "x-ratelimit-limit-requests": "500", "x-ratelimit-remaining-requests": CANARY, "set-cookie": CANARY, "x-request-id": CANARY, "anthropic-ratelimit-tokens-reset": `2026-12-06T10:00:00Z ${CANARY}` });
+    const event = buildLimitEvent({ env: { ENVIRONMENT: "production" }, rid: "r", route: "POST /v1/ai/openai" }, { upstream: "openai", status: 429, code: CANARY, model: "gpt-6-luna", headers }, now);
+    expect(event.tags.code).toBe("unknown");
+    expect(event.contexts.terno).toMatchObject({ "retry-after": 90, "retry-after-ms": "1500", "x-ratelimit-limit-requests": "500" });
+    expect(JSON.stringify(event)).not.toContain(CANARY);
+  });
+
+  it("Sentry's pause doesn't use up the minute: the first limit after it is reported (Codex review #4)", async () => {
+    const pro = await proAccount(h, "limit-pause@example.com");
+    clear();
+    h.setSentry(() => new Response("{}", { status: 429, headers: { "retry-after": "1" } }));
+    try {
+      h.setUpstream(() => Response.json({ type: "error", error: { type: "billing_error" } }, { status: 402 }));
+      expect((await asAnthropic(pro)).status).toBe(402);
+      await reports(1);
+      // Sentry is paused: this one isn't sent, and doesn't claim its minute
+      h.setUpstream(() => Response.json({ error: { code: "rate_limit_exceeded" } }, { status: 429 }));
+      expect((await h.post("/v1/ai/openai/v1/chat/completions", openai, `Bearer ${pro.credential}`)).status).toBe(429);
+      await settle();
+      expect(h.sentryCalls).toHaveLength(1);
+      await new Promise((r) => setTimeout(r, 1_100));
+      h.setSentry(() => new Response("{}", { status: 200 }));
+      expect((await h.post("/v1/ai/openai/v1/chat/completions", openai, `Bearer ${pro.credential}`)).status).toBe(429);
+      const [, after] = await reports(2);
+      expect(after!.event).toMatchObject({ tags: { upstream: "openai", code: "rate_limit_exceeded" } });
+    } finally {
+      h.setSentry(() => new Response("{}", { status: 200 }));
+    }
   });
 });

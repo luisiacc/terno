@@ -8,8 +8,9 @@ import { logRequest } from "../log";
 import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
-import { reportError } from "../report";
+import { reportError, reportProviderLimit } from "../report";
 import { featureOf } from "./feature";
+import { errorCode, LIMITS, readHead } from "./provider-error";
 import { requestIdFor } from "./request-id";
 import { countRefusal, release, reserve, settle, sweep, type Outcome, type Slot } from "./ledger";
 import { jsonUsage, sseMeter, usageMicros, type TokenUsage } from "./usage";
@@ -216,6 +217,14 @@ async function forward(c: Ctx, request: RelayRequest, key: string, slot: Slot, s
     if (res.status === 401 || res.status === 403 || res.status < 400) {
       await res.body?.cancel().catch(() => {});
       throw new Refusal("upstream", 502);
+    }
+    if (LIMITS.has(res.status)) {
+      // plan 346: a limit on Terno's key (a person's own key never comes here). The app's answer streams as it came
+      // (Codex review #2); the report reads its own copy of the body's start, after the answer has gone
+      const [toApp, toReport] = res.body?.tee() ?? [null, null];
+      const limit = { upstream: request.upstream, status: res.status, model: request.model, headers: res.headers };
+      c.exec.waitUntil(readHead(toReport).then((text) => reportProviderLimit(c, { ...limit, code: errorCode(text) })));
+      return new Response(toApp, { status: res.status, headers: passHeaders(res) });
     }
     return new Response(res.body, { status: res.status, headers: passHeaders(res) });
   }
