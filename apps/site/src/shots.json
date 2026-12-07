@@ -145,11 +145,11 @@
   },
   "ai-followups-dark": {
     "width": 556,
-    "height": 243
+    "height": 230
   },
   "ai-followups-light": {
     "width": 556,
-    "height": 243
+    "height": 230
   },
   "ai-generate-dark": {
     "width": 1280,
@@ -192,12 +192,12 @@
     "height": 483
   },
   "archive-detail-dark": {
-    "width": 512,
-    "height": 105
+    "width": 504,
+    "height": 97
   },
   "archive-detail-light": {
-    "width": 512,
-    "height": 105
+    "width": 504,
+    "height": 97
   },
   "code-detail-dark": {
     "width": 390,
@@ -217,11 +217,11 @@
   },
   "search-detail-dark": {
     "width": 390,
-    "height": 262
+    "height": 258
   },
   "search-detail-light": {
     "width": 390,
-    "height": 262
+    "height": 258
   },
   "shortcuts-detail-dark": {
     "width": 800,
@@ -313,10 +313,10 @@
   },
   "ai-promise-dark": {
     "width": 556,
-    "height": 165
+    "height": 152
   },
   "ai-promise-light": {
     "width": 556,
-    "height": 165
+    "height": 152
   }
 }
