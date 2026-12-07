@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { deriveShareKeys, newRoot } from "./keys";
 import { openAnswer, openRecord, pad, sealAnswer, sealRecord, SealTooLarge, unpad } from "./seal";
 import { signRequest, verifyRequest } from "./sign";
-import { addressToken, callKey, canonicalJson, holdsToken, recordId } from "./tokens";
+import { addressToken, callKey, callKeyAsync, canonicalJson, holdsToken, recordId } from "./tokens";
 
 const utf8 = new TextEncoder();
 const ROOT = new Uint8Array(32).fill(1);
@@ -31,6 +31,12 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
     expect(recordId(kIndex, "ab", "c")).not.toEqual(recordId(kIndex, "a", "bc"));
     expect(callKey(kIndex, "anthropic/claude-sonnet-5-5", "{}")).toHaveLength(32);
     expect(callKey(kIndex, "anthropic/claude-sonnet-5-5", "{}")).not.toEqual(callKey(kIndex, "openai/gpt-6-luna", "{}"));
+  });
+
+  it("the call key through WebCrypto is the same bytes", async () => {
+    const { kIndex } = await deriveShareKeys(ROOT);
+    const request = `["terno/request/v1","Read it.",[["user","${"é".repeat(20_000)}"]]]`;
+    expect(await callKeyAsync(kIndex, "terno-ai/anthropic/claude-sonnet-5-5", request)).toEqual(callKey(kIndex, "terno-ai/anthropic/claude-sonnet-5-5", request));
   });
 
   it("canonical JSON sorts keys at every depth, keeps strings as given and refuses what JSON can't say", () => {

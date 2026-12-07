@@ -3,7 +3,9 @@ import { L, type Localized } from "@terno/i18n";
 import { anthropicTransport } from "./anthropic";
 import { fakeTransport } from "./fake";
 import { jevModels, jevTasks } from "./jev";
-import { runStructured, type StructuredTask } from "./ladder";
+import { canonicalRequest } from "./canonical";
+import { check, firstRequest, runLadder, runStructured, type StructuredTask } from "./ladder";
+import { UNSHARED, type CallShare, type ShareOutcome } from "./share";
 import { openaiChatTransport } from "./openai-chat";
 import { describeProvider, isLocalProvider, resolveBaseURL } from "./providers";
 import { planAskTask, runAnswerFromMail } from "./ask";
@@ -70,6 +72,8 @@ export interface AiOptions {
   onCapabilities?: (capabilities: Capabilities) => void;
   /** tests inject a scripted transport */
   transport?: ModelTransport;
+  /** plan 320: this client's structured tasks go through the call cache first (absent: today's behaviour, byte for byte) */
+  share?: CallShare;
 }
 
 export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTasks {
@@ -78,18 +82,50 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
   const base = options.transport ?? transportFor(config);
   const transport = options.wrapTransport ? options.wrapTransport(base) : base;
   let capabilities: Capabilities = config.capabilities ?? { output: descriptor.declared.output, contextTokens: null, embeddings: descriptor.declared.embeddings, probedAt: null };
-  const run = <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority) =>
-    withDeadline(signal, options.deadlineMs ?? GENERATE_DEADLINE_MS, (s) =>
-      runStructured(transport, task, {
-        output: capabilities.output,
-        signal: s,
-        ...(priority ? { priority } : {}),
-        onDowngrade: (output: OutputMode) => {
-          capabilities = { ...capabilities, output };
-          options.onCapabilities?.(capabilities);
-        },
-      }),
-    );
+  const onDowngrade = (output: OutputMode) => {
+    capabilities = { ...capabilities, output };
+    options.onCapabilities?.(capabilities);
+  };
+  const deadlineMs = options.deadlineMs ?? GENERATE_DEADLINE_MS;
+  const unshared = <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority) =>
+    withDeadline(signal, deadlineMs, (s) => runStructured(transport, task, { output: capabilities.output, signal: s, ...(priority ? { priority } : {}), onDowngrade }));
+  const share = options.share;
+  /**
+   * Plan 320 §1.3: sharing runs before the deadline, so the task's 100 s start only when the model is asked. A hit is
+   * checked as a last reply would be and used with no repair, transport, permit or spend; anything else asks the model,
+   * and only an accepted answer to the very request hashed (never a downgraded one) is published.
+   */
+  const run = async <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority): Promise<T> => {
+    if (!share) return unshared(task, signal, priority);
+    const output = capabilities.output;
+    // built once: the snapshot hashed is the one sent
+    const first = firstRequest(task, output);
+    let canonical: string | null = null;
+    try {
+      canonical = canonicalRequest(first);
+    } catch {
+      // a schema JSON Schema can't express: unshared
+    }
+    const outcome: ShareOutcome = canonical === null ? UNSHARED : await share.obtain(canonical, { ...(signal ? { signal } : {}), ...(priority ? { priority } : {}) }).catch(() => UNSHARED);
+    if (outcome.kind === "hit") {
+      const checked = check(task, outcome.text, true);
+      if (checked.ok) {
+        if (await share.mayApply(signal)) return checked.value;
+        throw new AiError(L("errors.ai.cancelled"), "cancelled");
+      }
+    }
+    try {
+      const done = await withDeadline(signal, deadlineMs, (s) => runLadder(transport, task, { output, first, signal: s, ...(priority ? { priority } : {}), onDowngrade }));
+      if (outcome.kind === "granted") {
+        if (done.downgraded) outcome.release();
+        else outcome.publish(done.acceptedText);
+      }
+      return done.value;
+    } catch (error) {
+      if (outcome.kind === "granted") outcome.release();
+      throw error;
+    }
+  };
 
   return {
     providerId: config.id,
@@ -139,15 +175,8 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
     },
 
     checkCandidates(input, o) {
-      return withDeadline(o.signal, options.deadlineMs ?? GENERATE_DEADLINE_MS, (s) =>
-        runStructured(countedTransport(transport, o.budget), checkCandidatesTask(input, o.outputTokens), {
-          output: capabilities.output,
-          signal: s,
-          onDowngrade: (output: OutputMode) => {
-            capabilities = { ...capabilities, output };
-            options.onCapabilities?.(capabilities);
-          },
-        }),
+      return withDeadline(o.signal, deadlineMs, (s) =>
+        runStructured(countedTransport(transport, o.budget), checkCandidatesTask(input, o.outputTokens), { output: capabilities.output, signal: s, onDowngrade }),
       );
     },
 

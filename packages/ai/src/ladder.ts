@@ -47,7 +47,7 @@ const WEAKER: Record<OutputMode, OutputMode | null> = { json_schema: "json_objec
 const REPAIRS: Record<OutputMode, number> = { json_schema: 1, json_object: 2, text: 2 };
 
 /** The system prompt: plain text, or (plan 291) blocks with the cached prefix first and what differs per call after it. */
-function systemFor<W>(task: StructuredTask<W, unknown>, output: OutputMode): PromptText {
+export function systemFor<W>(task: StructuredTask<W, unknown>, output: OutputMode): PromptText {
   const schema =
     output === "json_schema"
       ? null
@@ -62,7 +62,8 @@ function systemFor<W>(task: StructuredTask<W, unknown>, output: OutputMode): Pro
   return parts.map((p, i) => (i < parts.length - 1 ? { ...p, text: `${p.text}\n\n` } : p));
 }
 
-function check<W, T>(task: StructuredTask<W, T>, text: string, last: boolean): Validation<T> {
+/** A reply's text read as the task reads it: JSON, the shape, then the task's own checks (`last`: no repair follows). */
+export function check<W, T>(task: StructuredTask<W, T>, text: string, last: boolean): Validation<T> {
   const json = parseModelJson(text);
   if (!json.ok) return json;
   const shape = (task.schema.parse ?? task.schema.zod).safeParse(json.value);
@@ -100,10 +101,28 @@ export function firstRequest<W>(task: StructuredTask<W, unknown>, output: Output
   return requestFor(task, output, [{ role: "user", content: task.promptHead === undefined ? task.prompt : [{ text: task.promptHead, cache: true }, { text: task.prompt }] }]);
 }
 
-export async function runStructured<W, T>(transport: ModelTransport, task: StructuredTask<W, T>, options: LadderOptions): Promise<T> {
+/** Plan 320: what a ladder ends with: the value, the reply's text it was read from, and whether the mode was weakened. */
+export interface LadderResult<T> {
+  value: T;
+  /** the accepted reply's text, after any repairs: what the call cache stores */
+  acceptedText: string;
+  /** the server refused the first request's mode: the answer is to another request than `first` */
+  downgraded: boolean;
+}
+
+export async function runStructured<W, T>(transport: ModelTransport, task: StructuredTask<W, T>, options: LadderOptions & { first?: LadderRequest }): Promise<T> {
+  return (await runLadder(transport, task, options)).value;
+}
+
+/**
+ * `runStructured` with what plan 320's call cache needs: `first`, when given, is the prepared first request (built once,
+ * so the request hashed is the one sent; it must be `firstRequest(task, options.output)`), and the result says which
+ * reply was accepted and whether the ladder downgraded.
+ */
+export async function runLadder<W, T>(transport: ModelTransport, task: StructuredTask<W, T>, options: LadderOptions & { first?: LadderRequest }): Promise<LadderResult<T>> {
   let output = options.output;
   let repairsLeft = REPAIRS[output];
-  const first = firstRequest(task, output);
+  const first = options.first ?? firstRequest(task, output);
   const messages: ChatMsg[] = [...first.messages];
   for (;;) {
     options.signal.throwIfAborted();
@@ -127,7 +146,7 @@ export async function runStructured<W, T>(transport: ModelTransport, task: Struc
     if (completion.stop === "refusal") throw new AiError(L("errors.ai.refused"), "refused");
     if (completion.stop === "length") throw new AiError(L("errors.ai.truncated"), "invalid_output");
     const result = check(task, completion.text, repairsLeft <= 0);
-    if (result.ok) return result.value;
+    if (result.ok) return { value: result.value, acceptedText: completion.text, downgraded: output !== first.output };
     if (repairsLeft-- <= 0) throw new AiError(L("errors.ai.invalidOutput", { detail: result.error }), "invalid_output");
     messages.push(
       { role: "assistant", content: completion.text },

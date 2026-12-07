@@ -29,6 +29,23 @@ export function callKey(kIndex: Uint8Array, route: string, canonicalFirstRequest
   return mac(kIndex, frame("terno/call/v1", route, canonicalFirstRequest));
 }
 
+/** HMAC keys for `callKeyAsync`, by the K_index they were imported from (one import per epoch's keys) */
+const hmacKeys = new WeakMap<Uint8Array, Promise<CryptoKey>>();
+
+/**
+ * `callKey` through WebCrypto: the same bytes, off the event loop (a 20k-character prompt is ~40 KB to hash on every
+ * background task, plan 320 §11's perf gate).
+ */
+export async function callKeyAsync(kIndex: Uint8Array, route: string, canonicalFirstRequest: string): Promise<Uint8Array> {
+  let key = hmacKeys.get(kIndex);
+  if (!key) {
+    key = crypto.subtle.importKey("raw", new Uint8Array(kIndex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    hmacKeys.set(kIndex, key);
+  }
+  const msg = frame("terno/call/v1", route, canonicalFirstRequest);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", await key, new Uint8Array(msg)));
+}
+
 /**
  * JSON with every object's keys sorted (by UTF-16 code units, as `Array.prototype.sort` does) and no whitespace; strings
  * as given, no Unicode normalization. Otherwise as `JSON.stringify` (`toJSON` honoured, undefined members dropped, in

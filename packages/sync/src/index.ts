@@ -1,5 +1,5 @@
 export { deriveShareKeys, newRoot, ROOT_BYTES, type AesKey, type ShareKeys } from "./keys";
-export { addressToken, callKey, canonicalJson, holdsToken, normalizeAddress, recordId } from "./tokens";
+export { addressToken, callKey, callKeyAsync, canonicalJson, holdsToken, normalizeAddress, recordId } from "./tokens";
 export { ANSWER_PAD, openAnswer, openRecord, RECORD_PAD, sealAnswer, sealRecord, SealTooLarge, type AnswerAd, type RecordAd } from "./seal";
 export { signRequest, verifyRequest } from "./sign";
 export { compareHlc, HlcClock, serverOffset } from "./clock";

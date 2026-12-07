@@ -21,6 +21,7 @@ export * from "./openai-chat";
 export * from "./jev";
 export * from "./relay";
 export { newPriority } from "./priority";
+export { UNSHARED, type CallShare, type ShareOutcome } from "./share";
 export * from "./prices";
 export * from "./spend";
 export * from "./stream";
