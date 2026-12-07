@@ -833,6 +833,8 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
             bcc: parsed.bcc,
             subject: parsed.subject,
             date: Number(m.internalDate ?? parsed.date ?? Date.now()),
+            // plan 321 §5: Gmail's receive time, only when it says one (a forward's take-over splits by it)
+            ...(m.internalDate !== undefined && Number.isSafeInteger(Number(m.internalDate)) && { receivedAt: Number(m.internalDate) }),
             snippet: "",
             bodyParts: parsed.bodyParts,
             preparedBodyTokens: parsed.preparedBodyTokens,
@@ -1758,9 +1760,12 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
       if (op.kind === "send") {
         const payload = op.payload as SendPayload;
         const raw = await options.buildRaw(payload);
+        const body = await gmailSendBody(raw, payload.providerThreadId);
+        // the last moment's check, as SMTP's and Graph's sends make it (plan 321 §5: a forward's home, a sign-in)
+        await op.beforeSubmission?.();
         const res = await api<unknown>("/messages/send", {
           method: "POST",
-          body: await gmailSendBody(raw, payload.providerThreadId),
+          body,
           ambiguousOnFailure: true,
           admission: "send",
           requestRun: op.requestRun,

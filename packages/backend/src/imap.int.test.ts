@@ -3882,3 +3882,18 @@ it.each([false, true])("preserves the queued Sent-copy choice when configuration
   expect(t.imap.server.control.listMessages("Sent")).toHaveLength(requested ? 1 : 0);
   expect((await t.backend.store.ops.get(queued.opId))?.state).toBe("succeeded");
 });
+
+describe("plan 321 §5: a live forward's mark keeps IMAP's INTERNALDATE", () => {
+  it("the server's receive time, not the sender's Date header, goes to the eligibility mark", async () => {
+    const { imap, backend, client, addAccount } = await setup();
+    const account = await addAccount(imap.port);
+    await backend.syncAccount(account.id);
+    const category = await client.call("categories.create", { name: "Facturas", color: "amber" });
+    await client.call("categories.setForward", { categoryId: category.id, forward: { addresses: [{ name: "", email: "ana@books.test" }], enabled: true } });
+    // the Date header says now; the server took it in two hours earlier (whole seconds, as INTERNALDATE carries)
+    const received = new Date(Math.floor((Date.now() - 2 * 3_600_000) / 1000) * 1000);
+    imap.server.control.addMessage("INBOX", { raw: raw({ subject: "Factura", date: new Date() }), internaldate: received });
+    await backend.syncAccount(account.id);
+    expect(sqlDb(backend.store).all("SELECT e.received_at FROM forward_eligible e JOIN messages m ON m.id = e.message_id WHERE m.subject = 'Factura'")).toEqual([{ received_at: received.getTime() }]);
+  });
+});

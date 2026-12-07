@@ -794,6 +794,8 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
       bcc: parsed.bcc,
       subject: parsed.subject,
       date: envelope.received ?? parsed.date ?? Date.now(),
+      // plan 321 §5: Graph's receive time (receivedDateTime), which a forward's take-over splits by
+      ...(envelope.received !== undefined && { receivedAt: envelope.received }),
       snippet: "",
       bodyParts: parsed.bodyParts,
       preparedBodyTokens: parsed.preparedBodyTokens,

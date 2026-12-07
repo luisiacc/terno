@@ -133,6 +133,12 @@ function setDeletionsAt(cursor: Cursor, path: string, list: readonly Deletion[])
 
 const sameGeneration = (a: Deletion, b: Deletion) => a.from === b.from && a.uidvalidity === b.uidvalidity;
 
+/** plan 321 §5: IMAP's INTERNALDATE as a receive time, when the server gave a readable one */
+function receivedOf(internalDate: Date | string | undefined): { receivedAt?: number } {
+  const at = internalDate === undefined ? NaN : new Date(internalDate).getTime();
+  return Number.isSafeInteger(at) ? { receivedAt: at } : {};
+}
+
 /**
  * Plan 68 (Codex R52): how many more reset ids this folder may keep: the limit is the cursor's, every folder's together
  * (20 folders reset with the same 200,000 copies were 4 million ids, 27 MB of cursor written each time); past it,
@@ -1381,6 +1387,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             replyTo: addrs.replyTo,
             subject: env?.subject ?? "",
             date: (env?.date ?? m.internalDate ?? new Date()).valueOf() as number,
+            // plan 321 §5: the server's own receive time (INTERNALDATE), which a forward's take-over splits by
+            ...receivedOf(m.internalDate),
             snippet: "",
             bodyText: null,
             bodyHtml: null,

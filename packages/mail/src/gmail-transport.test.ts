@@ -184,6 +184,20 @@ it("a complete successful send preserves the provider IDs after one submission",
   } finally { await p.close(); }
 });
 
+it("plan 321 §5: the last moment's check runs right before the submission, and a refusal sends nothing", async () => {
+  const { p, requests } = sendProvider(Response.json({ id: "sent", threadId: "thread-sent" }));
+  try {
+    const order: string[] = [];
+    const ok = p.execute({ id: "send", kind: "send", target: {}, payload: sendPayload, beforeSubmission: async () => { order.push(`check after ${requests.length} requests`); } });
+    await expect(ok).resolves.toEqual({ providerMsgId: "sent", providerThreadId: "thread-sent" });
+    expect(order).toEqual(["check after 0 requests"]);
+    expectSendRequest(requests);
+    const held = new ProviderError("held", true);
+    await expect(p.execute({ id: "send2", kind: "send", target: {}, payload: sendPayload, beforeSubmission: async () => { throw held; } })).rejects.toBe(held);
+    expect(requests).toHaveLength(1);
+  } finally { await p.close(); }
+});
+
 it("invalid prepared attachment input is refused before submission or response consumption", async () => {
   const response = Response.json({ id: "sent" });
   const reader = vi.spyOn(response.body!, "getReader");
