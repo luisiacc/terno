@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /**
@@ -113,12 +113,14 @@ export function enqueueSyncOutbox(db: Db, acct: string, items: readonly SyncOutb
 
 /**
  * What a local change writes beside its own rows: the mirror (newest clock wins), the outbox and state. Called inside the
- * command's transaction, so the change, its undo and its push commit or roll back together.
+ * command's transaction, so the change, its undo and its push commit or roll back together. A push whose record's mirror
+ * write lost (a newer record is here already) isn't queued: an older value never goes up, and a newer unsent edit's push
+ * stays as it is (plan 348's code review, G1).
  */
 export function writeSyncChange(db: Db, change: SyncChange): { applied: boolean[]; queued: SyncOutboxRef[] } {
   return db.tx(() => {
     const applied = (change.mirror ?? []).map((w) => putOne(db, change.acct, w, change.now));
-    const queued = enqueueSyncOutbox(db, change.acct, change.outbox ?? [], change.now);
+    const queued = enqueueSyncOutbox(db, change.acct, wonPushes(change, applied), change.now);
     writeState(db, change.acct, change.state ?? []);
     return { applied, queued };
   });

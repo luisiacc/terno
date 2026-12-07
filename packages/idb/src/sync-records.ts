@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 import type { Key, MemDb, Row } from "./mem";
 
@@ -378,10 +378,10 @@ export function enqueueSyncOutbox(c: Ctx, acct: string, items: readonly SyncOutb
   });
 }
 
-/** What a local change writes beside its own rows, inside the command's unit (see packages/db's). */
+/** What a local change writes beside its own rows, inside the command's unit (see packages/db's: a lost mirror write queues nothing). */
 export function writeSyncChange(c: Ctx, change: SyncChange): { applied: boolean[]; queued: SyncOutboxRef[] } {
   const applied = (change.mirror ?? []).map((w) => putOne(c, change.acct, w, change.now));
-  const queued = enqueueSyncOutbox(c, change.acct, change.outbox ?? [], change.now);
+  const queued = enqueueSyncOutbox(c, change.acct, wonPushes(change, applied), change.now);
   writeState(c, change.acct, change.state ?? []);
   return { applied, queued };
 }

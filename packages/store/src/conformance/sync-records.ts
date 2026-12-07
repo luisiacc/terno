@@ -90,6 +90,20 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
       expect((await store.syncRecords.outbox.next(A, 10)).map((e) => e.hlc)).toEqual([hlc(5, 1)]);
     });
 
+    it("plan 348's review G1: a local change whose mirror write lost queues nothing, and a newer unsent edit's push stays", async () => {
+      const store = await fresh();
+      const push = (at: number) => ({ kind: "setting", key: "x", hlc: hlc(at), payload: JSON.stringify({ at }) });
+      // the person's newer edit, queued and not sent yet
+      expect(await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 9)], outbox: [push(9)], now: NOW })).toEqual({ applied: [true], queued: [{ kind: "setting", key: "x", version: 1 }] });
+      // an older write of the same record (a first join's, a restore's, a command racing a pull): nothing of it is queued
+      expect(await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 5), rec("setting", "y", 5)], outbox: [push(5), { kind: "setting", key: "y", hlc: hlc(5), payload: "{}" }], now: NOW })).toEqual({ applied: [false, true], queued: [{ kind: "setting", key: "y", version: 1 }] });
+      expect((await store.syncRecords.outbox.next(A, 10)).map((e) => [e.key, e.hlc, e.version])).toEqual([["x", hlc(9), 1], ["y", hlc(5), 1]]);
+      // a pulled record newer than the queued edit, then the command's own older write: still nothing queued over it
+      await store.syncRecords.put(A, [rec("setting", "z", 20)], NOW);
+      expect((await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "z", 19)], outbox: [{ kind: "setting", key: "z", hlc: hlc(19), payload: "{}" }], now: NOW })).queued).toEqual([]);
+      expect(await store.syncRecords.outbox.count(A)).toBe(2);
+    });
+
     it("a refused clock restamps the queued push at its version, the mirror's own copy and the clock's state together", async () => {
       const store = await fresh();
       await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 100), rec("setting", "y", 100)], outbox: [{ kind: "setting", key: "x", hlc: hlc(100), payload: "{}" }, { kind: "setting", key: "y", hlc: hlc(100), payload: "{}" }], now: NOW });

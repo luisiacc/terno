@@ -174,3 +174,14 @@ export function indexedAnchors(anchors: readonly string[] | null | undefined): s
 
 /** Newest clock wins (clocks sort as strings); an equal clock is the same write. */
 export const newerClock = (incoming: string, current: string | null | undefined): boolean => current == null || incoming > current;
+
+/**
+ * A local change's pushes that go in the outbox: all but those whose record's mirror write in the same change lost (a newer
+ * record is there already), so an older value is never queued over the newer one (plan 348's code review, G1). `applied`:
+ * what each of `change.mirror` did, in order.
+ */
+export function wonPushes(change: SyncChange, applied: readonly boolean[]): readonly SyncOutboxWrite[] {
+  const outbox = change.outbox ?? [];
+  const lost = new Set((change.mirror ?? []).flatMap((m, i) => (applied[i] === false ? [`${m.kind}\u0000${m.key}`] : [])));
+  return lost.size ? outbox.filter((o) => !lost.has(`${o.kind}\u0000${o.key}`)) : outbox;
+}
