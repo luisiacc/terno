@@ -55,7 +55,9 @@ const raw = join(site, ".shots-raw-ai", `run-${Date.now()}`);
 const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? 9333);
 // “What matters” is shots:ai's since plan 341: the showcase mailbox's short list, not the demo's busy one
 const PICTURES = ["ai-followups", "ai-people"] as const;
-const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",") ?? [...PICTURES];
+// ai-people is shots:ai's since plan 341's eleventh round (the showcase's calm People): never published from here too
+const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",") ?? ["ai-followups"];
+if (only.includes("ai-people")) throw new Error("ai-people is taken by shots:ai (the showcase mailbox) since plan 341's eleventh round");
 const unknown = only.filter((n) => !(PICTURES as readonly string[]).includes(n));
 if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (these are ${PICTURES.join(", ")})`);
 const wanted = (name: (typeof PICTURES)[number]) => only.includes(name);

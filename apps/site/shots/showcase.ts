@@ -327,11 +327,12 @@ const AI_EXTRAS: Thread[] = [
       {
         from: elena,
         ago: 50 * MIN,
-        body: "Hi Sam,\n\nWe talked it over this morning and we agree: the journal first, and the careers page can wait until spring.\n\nOne firm date: the store locator has to be live by December 10, for our holiday launch. Could you send the estimate by Monday?\n\nThanks,\nElena",
+        // the ask first (plan 341, the eleventh round): What matters' line for her said only that you agreed, which read as settled
+        body: "Hi Sam,\n\nCould you send the estimate by Monday? The store locator has to be live by December 10, for our holiday launch.\n\nOn the order, we talked it over this morning and we agree: the journal first, and the careers page can wait until spring.\n\nThanks,\nElena",
         html: html([
           "Hi Sam,",
-          "We talked it over this morning and we agree: the journal first, and the careers page can wait until spring.",
-          "One firm date: the store locator has to be live by December 10, for our holiday launch. Could you send the estimate by Monday?",
+          "Could you send the estimate by Monday? The store locator has to be live by December 10, for our holiday launch.",
+          "On the order, we talked it over this morning and we agree: the journal first, and the careers page can wait until spring.",
           "Thanks,<br>Elena",
         ]),
       },
@@ -423,8 +424,12 @@ const BULK: { from: Address; tag: ThreadTag; list?: string; subjects: string[]; 
   { from: marta, tag: "personal", account: 0, share: 2, subjects: ["Photos from the hike", "Book club: next pick", "Happy birthday!"] },
 ];
 
+/**
+ * Older mail's words. None asks for anything (plan 341, the eleventh round): a shipping notice that said "let me know what
+ * you think" put Parcelpoint in What matters and People as waiting on you.
+ */
 const FILLER = [
-  "Quick note to follow up on this. Let me know what you think when you have a moment.",
+  "A quick note to keep you posted. Nothing needed from you.",
   "Here is the summary from today. Most of it is good news, a couple of small things to look at.",
   "Thanks again for the help with this, it made a real difference.",
   "Sharing this in case it is useful. No rush on a reply.",

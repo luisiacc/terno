@@ -29,7 +29,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import { devAiKeys } from "@terno/core";
 import { filesHoldingKeys, guardOutput, readKeys, redact } from "../../../scripts/ui-rating/keys.mjs";
-import { around, type Box, cardHead, type HeadCard, checkedCardHead, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, PROMISE_CARD, safeCardHead, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
+import { around, type Box, cardHead, clearTop, type HeadCard, checkedCardHead, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, PROMISE_CARD, safeCardHead, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw-ai");
@@ -218,27 +218,9 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   await page.keyboard.press("Escape");
   await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
 
-  // --- a summary with its To do, on a scope decision that waits for Sam ---
-  await go("inbox");
-  await open("Phase two: scope and timeline");
-  await page.getByTestId("action-summarize").click();
-  await page.locator("[data-testid=summary-block][data-state=ready]").waitFor({ timeout: MODEL_MS });
-  await visible("summary-item");
-  await say("summary", page.getByTestId("summary-block"));
-  // the card under its conversation's title, and the first lines of the message it summarizes
-  // the bar: two lines or so, and a To do
-  const summaryGood = (await page.getByTestId("summary-text").first().innerText()).length <= 200 && (await page.getByTestId("summary-item-reply").count()) > 0;
-  await both(
-    "ai-summary",
-    async () => {
-      const box = await around([page.getByTestId("reader-subject"), page.getByTestId("summary-block")], { pad: 28, below: 200 });
-      // closer above the title: the toolbar's buttons end just over it
-      return { ...box, y: box.y + 12, height: box.height - 12 };
-    },
-    summaryGood,
-  );
-
   // --- Reply ready: Isabella moves the walkthrough and asks for the address; the drafted reply under her message ---
+  // (from the Inbox: `go` answers the first screen's question, which the summary, first until the eleventh round, did)
+  await go("inbox");
   await open("Thursday’s walkthrough");
   await page.locator("[data-testid=reply-ready][data-phase=ready]").waitFor({ timeout: MODEL_MS });
   // plan 339: when only Sam can decide (move the date or not), the card offers answers to choose from instead of a draft;
@@ -262,8 +244,11 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     "ai-reply",
     async () => {
       const box = await around([page.getByTestId("reader-subject"), page.getByTestId("reply-ready")], { pad: 28, window: tall });
-      // closer above the title: the toolbar's buttons end just over it (as the summary's)
-      return { ...box, y: box.y + 12, height: box.height - 12 };
+      // its top never through a line (plan 341, the eleventh round: it cut the conversation's line over the title in half)
+      const subject = (await page.getByTestId("reader-subject").boundingBox())!;
+      const reader = (await page.getByTestId("reader").boundingBox())!;
+      const { y } = await clearTop(page, { x: box.x, width: box.width, edge: subject.y - 12, top: reader.y });
+      return { ...box, y, height: box.y + box.height - y };
     },
     replyGood,
   );
@@ -308,8 +293,11 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     askGood = status === "answered" && !(await page.getByTestId("ask-unlinked-mark").count()) && (await page.getByTestId("ask-source").count()) >= 2 && answer <= 360;
   }
   await blur();
-  // the panel over the dimmed app, a margin of it around (its rounded corners show what's behind them)
+  // the panel on the app's plain background, a margin of it around: never slivers of the dimmed list behind it (plan
+  // 341, the eleventh round; shots.ts frames its dialogs so)
+  const plain = await page.addStyleTag({ content: "[data-slot=dialog-overlay]{background:var(--background)!important;backdrop-filter:none!important}" });
   await both("ai-ask", () => around([dialog], { pad: 20 }), askGood);
+  await plain.evaluate((e) => (e as Element).remove());
 
   // --- an action in plain English: its preview, before anything is done ---
   await page.getByTestId("ask-new").click();
@@ -404,10 +392,95 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   const digestInView = await digestRow.isVisible();
   const wmGood = digestGood && digestInView && lines >= 3 && lines <= 8;
   await say("what matters", page.getByTestId("wm-feed"));
+  // the picture (plan 341, the eleventh round): the window, its first line open beside the list, so the list is a column
+  // whose lines wrap whole (a phone shows that column, every word of it) and the email it points to is right there
+  await page.setViewportSize(VIEWPORT);
+  // (Codex review) opened only when the picture is wanted and has a line to open
+  const wmWanted = !only || only.includes("ai-what-matters");
+  if (wmWanted && lines > 0) {
+    await page.locator("[data-testid=wm-item]:not([data-digest])").first().getByTestId("wm-item-open").click();
+    await page.getByTestId("reader-subject").waitFor();
+    await page.waitForTimeout(600);
+  }
   // below the bar with no earlier picture of it, nothing is taken: a busy one or an empty digest never ships
   if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
   else console.log(`  ai-what-matters: below the bar (${lines} lines, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
+  if (debug) console.log(`  what matters (debug): list pane ${JSON.stringify(await page.getByTestId("wm-feed").boundingBox())}`);
+
+  // --- People (plan 341, the eleventh round): the showcase's own, calm (its counts are a person's, not the demo
+  // corpus's hundreds), in the window, with the person whose page holds the most open between you ---
+  if (!only || only.includes("ai-people")) {
+    await go("people");
+    await page.getByTestId("person-row").first().waitFor({ timeout: JOB_MS }).catch(() => {});
+    const rows = await page.getByTestId("person-row").count();
+    let pick = { i: -1, items: 0 };
+    for (let i = 0; i < Math.min(rows, 6); i++) {
+      await page.getByTestId("person-row").nth(i).click();
+      await page.getByTestId("person-items").waitFor({ timeout: 10_000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const items = await page.getByTestId("person-item").count();
+      if (items > pick.items) pick = { i, items };
+    }
+    console.log(`  people: ${rows} with something open; person #${pick.i + 1}, ${pick.items} items`);
+    if (pick.i >= 0) {
+      await page.getByTestId("person-row").nth(pick.i).click();
+      await page.getByTestId("person-items").waitFor();
+      await page.waitForTimeout(500);
+      // the bar: a calm list (a few people) and a page with something open
+      await both("ai-people", undefined, rows >= 2 && rows <= 8 && pick.items >= 1);
+      if (debug) console.log(`  people (debug): list ${JSON.stringify(await page.getByTestId("people-rows").boundingBox())}`);
+    } else console.log("  ai-people: nobody with something open: nothing taken");
+  }
   await page.setViewportSize(VIEWPORT);
+
+  // --- each account's AI, in Settings → Accounts (plan 341, the eleventh round: who can read your mail): the first
+  // account's AI part, "Use AI with this account" (off: its mail is never sent to the AI provider), down to Follow-ups ---
+  if (!only || only.includes("ai-account")) {
+    await blur();
+    await page.keyboard.press("Meta+,");
+    await page.getByTestId("tab-accounts").click();
+    await page.getByTestId("account-toggle").first().click();
+    await page.getByTestId("account-part-ai").first().waitFor();
+    // the opened account's AI part sits below Settings' fold: scrolled to, whole, before it's framed
+    await page.getByTestId("account-part-ai").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(400);
+    await both("ai-account", async () => {
+      const part = page.getByTestId("account-part-ai").first();
+      const [box, end, pane] = await part.evaluate((el) => {
+        const rows = [...el.querySelector(".hairline-divide")!.children];
+        const last = rows.find((r) => r.querySelector("[data-testid=account-followups]")) ?? rows.find((r) => r.querySelector("[data-testid=account-feed]"))!;
+        return [el.getBoundingClientRect().toJSON(), last.getBoundingClientRect().bottom, document.querySelector("[data-testid=settings-scroller]")!.getBoundingClientRect().toJSON()] as [Box, number, Box];
+      });
+      // below the hairline over the part (the account's last part's), 16 px either side inside Settings' pane, to the
+      // last switch's row's end (the writing style's hairline follows it)
+      const x = Math.ceil(Math.max(pane.x, box.x - 16));
+      const y = Math.ceil(box.y + 1);
+      return { x, y, width: Math.floor(Math.min(pane.x + pane.width, box.x + box.width + 16) - x), height: Math.floor(end - y) };
+    });
+    await page.keyboard.press("Escape");
+    await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
+  }
+
+  // --- a summary with its To do, on a scope decision that waits for Sam --- (after What matters and People, plan 341's
+  // eleventh round: What matters' line for a summarized conversation is its summary's, and Elena's read as settled)
+  await go("inbox");
+  await open("Phase two: scope and timeline");
+  await page.getByTestId("action-summarize").click();
+  await page.locator("[data-testid=summary-block][data-state=ready]").waitFor({ timeout: MODEL_MS });
+  await visible("summary-item");
+  await say("summary", page.getByTestId("summary-block"));
+  // the card under its conversation's title, and the first lines of the message it summarizes
+  // the bar: two lines or so, and a To do
+  const summaryGood = (await page.getByTestId("summary-text").first().innerText()).length <= 200 && (await page.getByTestId("summary-item-reply").count()) > 0;
+  await both(
+    "ai-summary",
+    async () => {
+      const box = await around([page.getByTestId("reader-subject"), page.getByTestId("summary-block")], { pad: 28, below: 200 });
+      // closer above the title: the toolbar's buttons end just over it
+      return { ...box, y: box.y + 12, height: box.height - 12 };
+    },
+    summaryGood,
+  );
 
   // --- Follow-ups (plan 341): the showcase's unanswered request, its card under the subject, in the window the demo's
   // picture had (1180×900); shots:demo takes it instead when this mailbox has none ---

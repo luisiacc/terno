@@ -225,7 +225,20 @@ export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise
   // never through a line of text: a design that sets the conversation's line (its account, Hide follow-ups) above the
   // subject (Atelier, plan 341) has it whole in the picture, not cut in half. Painted lines in the reader only (Codex
   // review: a hidden sticky subject isn't one), and never above the reader's top
-  const { y, first } = await page.evaluate(({ x, width, edge, top }) => {
+  const { y, first } = await clearTop(page, { x, width, edge: subject.y - 12, top: reader.top });
+  // the card's margin below matches the first line's above, and ends before what follows (the next message's line,
+  // plan 341: a sliver of it showed at the picture's edge)
+  const margin = Number.isFinite(first) ? first - y : 12;
+  return { x, y, width, height: card.bottom + margin - y };
+}
+
+/**
+ * A frame's top in the reading pane that cuts no line of text: from `edge`, moved above each painted line it would cut
+ * (with the same 12 px margin), never above `top` (the reader's). `first`: the first line's top at or under it. The
+ * cards' heads and the drafted reply's frame (plan 341, the eleventh round: its top cut the account line) share it.
+ */
+export async function clearTop(page: Page, o: { x: number; width: number; edge: number; top: number }): Promise<{ y: number; first: number }> {
+  return page.evaluate(({ x, width, edge, top }) => {
     const lines: DOMRect[] = [];
     const walker = document.createTreeWalker(document.querySelector("[data-testid=reader]")!, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -239,11 +252,7 @@ export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise
     for (let cut = lines.find((r) => r.top < edge && r.bottom > edge); cut; cut = lines.find((r) => r.top < edge && r.bottom > edge)) edge = cut.top - 12;
     const y = Math.max(top, edge);
     return { y, first: Math.min(...lines.filter((r) => r.top >= y).map((r) => r.top)) };
-  }, { x, width, edge: subject.y - 12, top: reader.top });
-  // the card's margin below matches the first line's above, and ends before what follows (the next message's line,
-  // plan 341: a sliver of it showed at the picture's edge)
-  const margin = Number.isFinite(first) ? first - y : 12;
-  return { x, y, width, height: card.bottom + margin - y };
+  }, o);
 }
 
 /**

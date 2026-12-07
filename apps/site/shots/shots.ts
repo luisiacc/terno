@@ -230,7 +230,8 @@ const SHOTS: Shot[] = [
   },
   {
     // plan 341: Settings → Agents, each agent app one click away. The rows need the desktop app's main, so the page gets
-    // the stand-in the plan 330 e2e drives (a render-probe build): the three apps found and not set up, as a new user sees
+    // the stand-in the plan 330 e2e drives (a render-probe build): the eleventh round shows one connected, as after a
+    // click on Add (Claude Code set up, its skill current), the other two found and not set up
     name: "agents",
     detailsOnly: true,
     probe: true,
@@ -238,7 +239,7 @@ const SHOTS: Shot[] = [
     setup: async (p) => {
       // a script, not a function: the runner's name helper (__name) isn't in the page
       await p.evaluate(`window.__terno.agentAppsBridge({
-        read: async (id) => ({ can: true, seq: 0, app: { id, status: "absent", ...(id === "claude-code" ? { skill: "missing" } : {}) } }),
+        read: async (id) => ({ can: true, seq: 0, app: id === "claude-code" ? { id, status: "set-up", skill: "current" } : { id, status: "absent" } }),
         add: async () => null,
         remove: async () => null,
         addSkill: async () => null,
@@ -248,14 +249,16 @@ const SHOTS: Shot[] = [
       for (const id of ["claude-code", "codex", "claude-desktop"]) await p.getByTestId(`agent-app-${id}`).waitFor();
       await p.waitForTimeout(300);
     },
-    // the three apps and their Add, on their card: its width and top, down to the last app's end (never the copy block
-    // under them, "Other apps"), the rows' own room around their words
+    // what agents may do (Allow agents, Read only) and the three apps, on the tab's own pane: from a little over its
+    // first title, its cards' width, down to the last app's end (never the copy block under them, "Other apps")
     details: {
       agents: async (p) => {
         const rows = ["claude-code", "codex", "claude-desktop"].map((id) => p.getByTestId(`agent-app-${id}`));
         const card = await rows[0]!.evaluate((el) => el.parentElement!.getBoundingClientRect().toJSON() as Box);
+        const tab = (await p.getByTestId("agents-tab").boundingBox())!;
         const last = (await rows[2]!.boundingBox())!;
-        return { x: Math.ceil(card.x), y: Math.ceil(card.y), width: Math.floor(card.width), height: Math.floor(last.y + last.height - Math.ceil(card.y)) };
+        const y = Math.ceil(tab.y - 8);
+        return { x: Math.ceil(card.x), y, width: Math.floor(card.width), height: Math.floor(last.y + last.height - y) };
       },
     },
   },
