@@ -924,6 +924,7 @@ const en = {
   "errors.devices.tryFailed": "That didn’t work. If you didn’t just type this code on your other device, someone else may be signed in to your Terno account.",
   "errors.devices.expired": "That code isn’t open any more. Show a new one on your other device and type it here.",
   "errors.devices.notAdded": "This device wasn’t added. Try again from your other device.",
+  "errors.devices.tooLarge": "Your settings, categories and filters are too large to share between devices. Remove some you no longer use, then add the device again.",
   "errors.devices.busy": "Too many tries for now. Wait a while, then try again.",
   "errors.devices.stopped": "Syncing stopped because Pro ended. Each device keeps what it has.",
   "errors.devices.nothingToRestore": "There are no earlier settings from this Mac to put back.",

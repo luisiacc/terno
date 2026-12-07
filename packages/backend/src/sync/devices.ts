@@ -10,7 +10,7 @@ import type { SliceBudget } from "../slicer";
 import { RecordsEngine } from "./engine";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
-import { joinPairing, OpenerPairing, PairingFailed } from "./pairing";
+import { joinPairing, OpenerPairing, PairingFailed, sendCommit } from "./pairing";
 import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "./transport";
 
 /**
@@ -18,11 +18,15 @@ import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "
  * signed in here): whether this Mac is paired and in which epoch, its two switches (per device, never synced), adding a
  * device on either side, step-up, removing another device (lost or stolen: a new key), Start over, and signing out
  * (its key, queue, mirror and state go). One device creates and sends nothing (Decision 7): until a second device is
- * added there's no engine, no timer and no request.
+ * added there's no engine, no timer and no request. Every step that spans requests (a commit, an epoch this Mac starts,
+ * leaving an account) is kept before it's taken and finished on the next start if a quit cuts it short.
  */
 
 /** sync_state's key for this Mac's own standing with the account (never synced) */
 const LOCAL_KEY = "devices";
+/** sync_state's scope for what belongs to no one Terno account: the accounts this Mac is still leaving */
+const DEVICE_SCOPE = "~device";
+const LEAVING = "leaving:";
 /** the opener waits this long after its commit for the new device's own record ("Added") */
 const ADDED_WAIT_MS = 60_000;
 /** …pulling soon after the commit (the new device writes its record within a moment), then backing off to every 2 s */
@@ -45,9 +49,13 @@ interface Local {
   stopped: "gone" | "setUpElsewhere" | "removed" | null;
   /** the device this Mac committed, until its own record shows */
   pendingAdded: { installId: string; until: number } | null;
+  /** an epoch this Mac asked to start (its `R` kept first): the server may have taken it before a quit (A1) */
+  starting: number | null;
+  /** a commit sent whose answer hasn't been heard: its exact request, sent again (or the new device's record looked for) (A12) */
+  pendingCommit: { installId: string; epoch: number; body: string; until: number } | null;
 }
 
-const NO_LOCAL: Local = { epoch: null, paired: false, switches: { shareAiWork: false, syncSettings: false }, stopped: null, pendingAdded: null };
+const NO_LOCAL: Local = { epoch: null, paired: false, switches: { shareAiWork: false, syncSettings: false }, stopped: null, pendingAdded: null, starting: null, pendingCommit: null };
 
 export interface DevicesPro {
   /** this build sells Pro (a server is configured) */
@@ -56,6 +64,8 @@ export interface DevicesPro {
   sendCode(email?: string): Promise<{ email: string }>;
   codeUsed(): void;
   shareSessionRefused(session: string): Promise<void>;
+  /** Pro asked for again (the share object said this account isn't Pro) */
+  refresh?(): Promise<unknown>;
 }
 
 export interface DevicesHost {
@@ -91,8 +101,14 @@ export class DevicesService {
   private pairingAbort: AbortController | null = null;
   /** ends this Mac's pairing on the server too (`pair/cancel`), once it has one there */
   private pairingCancel: (() => Promise<void>) | null = null;
+  /** on the server's clock */
   private stepUpUntil: number | null = null;
   private aloneUntil: number | null = null;
+  /**
+   * The share object said this account isn't Pro while its entitlement here says it is: syncing waits (no engine, no
+   * push) until Pro changes here, the account signs in again, or Devices opens (A10), rather than starting again at once.
+   */
+  private notProHeard = false;
   private emitted = "";
   /** every change to this Mac's standing, one at a time */
   private chain: Promise<unknown> = Promise.resolve();
@@ -147,8 +163,22 @@ export class DevicesService {
     return run;
   }
 
+  /** the server's time now, as the last answer put it (G4: its `until`s are on its clock, not this Mac's) */
+  private serverNow(): number {
+    return this.host.now() + this.time.offset;
+  }
+
+  /** a server time as this Mac's clock reads it (the windows compare with their own) */
+  private localTime(serverTime: number): number {
+    return serverTime - this.time.offset;
+  }
+
+  /** Start: an account left before a quit is cleared, then where this Mac stands; an epoch or a commit cut short is finished. */
   async start(): Promise<void> {
+    await this.clearLeft();
     await this.refresh();
+    await this.serial(() => this.resumeStarting()).catch(() => {});
+    await this.recoverCommit().catch(() => {});
   }
 
   /** Reads where this Mac stands (Pro, the account, its key) and runs the engine or not. No request of its own. */
@@ -173,13 +203,17 @@ export class DevicesService {
       this.listed = null;
       this.names.clear();
       this.stepUpUntil = null;
+      this.notProHeard = false;
     }
+    if (!access.pro) this.notProHeard = false;
+    // G6: sharing deleted long after Pro ended, and Pro is back: this Mac starts afresh (a new bootstrap, or Add this device)
+    if (this.local.stopped === "gone" && access.pro) await this.forgetGone(access.accountId);
     const local = this.local;
     if (local.stopped) {
       this.stopEngine();
       return this.become(local.stopped);
     }
-    if (!access.pro) {
+    if (!access.pro || (this.notProHeard && local.paired)) {
       this.stopEngine();
       return this.become(local.paired ? "lapsed" : "notPro");
     }
@@ -195,6 +229,14 @@ export class DevicesService {
       await this.engine.start();
     } else if (!local.switches.syncSettings) this.stopEngine();
     return this.become("paired");
+  }
+
+  /** the account's sharing is gone for good: its key, rows and standing here go, so Pro coming back starts from nothing */
+  private async forgetGone(acct: string): Promise<void> {
+    this.stopEngine();
+    await this.keyring.forget(acct);
+    await this.clearRows(acct);
+    await this.saveLocal(acct, NO_LOCAL);
   }
 
   private become(status: DevicesStatus): void {
@@ -225,12 +267,17 @@ export class DevicesService {
       self: { installId: self, name: this.host.deviceName() },
       devices,
       switches: this.local.switches,
-      pairing: this.pairing,
-      stepUpUntil: this.stepUpUntil !== null && this.stepUpUntil > this.host.now() ? this.stepUpUntil : null,
+      pairing: this.pairing && this.pairing.until !== null ? { ...this.pairing, until: this.localTime(this.pairing.until) } : this.pairing,
+      stepUpUntil: this.stepUp() ? this.localTime(this.stepUpUntil!) : null,
       restoreUntil: this.records()?.restoreUntil() ?? null,
       notAdded: this.records()?.notAdded() ?? [],
       aloneUntil: this.aloneUntil !== null && this.aloneUntil > this.host.now() ? this.aloneUntil : null,
     };
+  }
+
+  /** a code to the account checked out, and the server still takes it */
+  private stepUp(): boolean {
+    return this.stepUpUntil !== null && this.stepUpUntil > this.serverNow();
   }
 
   private async readLocal(acct: string): Promise<Local> {
@@ -238,12 +285,15 @@ export class DevicesService {
     if (!raw) return NO_LOCAL;
     try {
       const v = JSON.parse(raw) as Partial<Local>;
+      const pc = v.pendingCommit;
       return {
         epoch: typeof v.epoch === "number" && v.epoch >= 1 ? v.epoch : null,
         paired: v.paired === true,
         switches: { shareAiWork: v.switches?.shareAiWork === true, syncSettings: v.switches?.syncSettings === true },
         stopped: v.stopped === "gone" || v.stopped === "setUpElsewhere" || v.stopped === "removed" ? v.stopped : null,
         pendingAdded: v.pendingAdded && typeof v.pendingAdded.installId === "string" && typeof v.pendingAdded.until === "number" ? v.pendingAdded : null,
+        starting: typeof v.starting === "number" && v.starting >= 1 ? v.starting : null,
+        pendingCommit: pc && typeof pc.installId === "string" && typeof pc.epoch === "number" && typeof pc.body === "string" && typeof pc.until === "number" ? pc : null,
       };
     } catch {
       return NO_LOCAL;
@@ -305,7 +355,8 @@ export class DevicesService {
 
   /** another epoch than this Mac's: sharing was set up again elsewhere (§4.4); never adopted automatically */
   private checkEpoch(meta: ShareMeta): void {
-    const newer = () => this.local.epoch !== null && meta.epoch > this.local.epoch && this.local.paired && !this.local.stopped;
+    // an epoch this Mac is starting itself is its own (A1)
+    const newer = () => this.local.epoch !== null && meta.epoch > this.local.epoch && meta.epoch !== this.local.starting && this.local.paired && !this.local.stopped;
     // looked at again in turn: an epoch this Mac is starting itself is its own by then
     if (newer()) void this.serial(async () => (newer() ? this.stopWith("setUpElsewhere") : undefined));
   }
@@ -318,6 +369,8 @@ export class DevicesService {
         return this.serial(() => this.stopWith("gone"));
       case "notMember":
         return this.serial(async () => {
+          // the epoch this Mac asked to start, the answer lost: it moves there (A1)
+          if (failure.epoch !== null && failure.epoch === this.local.starting) return this.resumeStarting();
           if (this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(failure.epoch));
         });
       case "badSignature":
@@ -326,8 +379,10 @@ export class DevicesService {
         if (this.access) await this.host.pro.shareSessionRefused(this.access.session).catch(() => {});
         return this.refresh();
       default:
-        // Pro ended: kept as it is; Pro's change starts it again
+        // A10: Pro ended on the server: syncing waits, Pro is asked for once, and only a change to it starts syncing again
         this.engine = null;
+        this.notProHeard = true;
+        await this.host.pro.refresh?.().catch(() => {});
         return this.refresh();
     }
   }
@@ -356,16 +411,23 @@ export class DevicesService {
 
   // ───────────────────────────── Devices opening ─────────────────────────────
 
-  /** Devices opened: the server's list and a pull while this Mac has a key (nothing for one device, Decision 7). */
+  /**
+   * Devices opened: the server's list and a pull while this Mac has a key (nothing for one device, Decision 7), or the
+   * list as a non-member reads it once the code to the account checked out (Start over's confirm lists the devices, A13).
+   */
   async state(): Promise<DevicesState> {
+    // the person looking again: syncing paused on the server's word tries again (A10)
+    if (this.notProHeard) this.notProHeard = false;
     await this.refresh();
-    if (this.status === "paired" || this.status === "lapsed" || this.status === "setUpElsewhere" || this.status === "removed") {
+    if (this.status === "paired" || this.status === "lapsed" || this.status === "setUpElsewhere" || this.status === "removed" || (this.status === "off" && this.stepUp())) {
       await this.serial(() => this.list()).catch(() => {});
       void this.records()
         ?.pull()
         .then(() => this.readNames())
         .then(() => this.publish(), () => {});
     }
+    if (this.local.starting !== null) await this.serial(() => this.resumeStarting()).catch(() => {});
+    void this.recoverCommit().catch(() => {});
     return this.publish();
   }
 
@@ -374,6 +436,7 @@ export class DevicesService {
     const t = await this.ownTransport();
     const res = await t.call("devices/list", {}, devicesListResponse);
     if (!res.ok) {
+      if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) return this.resumeStarting();
       if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
       if (res.failure.kind === "gone") await this.stopWith("gone");
       return;
@@ -457,7 +520,10 @@ export class DevicesService {
         root: () => this.root(acct, epoch),
         joined: () => this.pairingStep({ phase: "entering" }),
         beforeCommit: () => this.beforeCommit(access, epoch, keys),
-        now: () => this.host.now(),
+        committing: async (installN, body) => {
+          if (this.acct === acct) await this.saveLocal(acct, { ...this.local, pendingCommit: { installId: installN, epoch, body, until: this.host.now() + PENDING_ADDED_MS } });
+        },
+        now: () => this.serverNow(),
         signal: abort.signal,
       });
       try {
@@ -489,7 +555,12 @@ export class DevicesService {
     if (this.local.paired) return true;
     const engine = this.makeEngine(access, epoch, keys);
     try {
-      for (const family of this.host.registry.families().keys()) if ((await engine.seed(family, "local")) === "failed") return false;
+      for (const family of this.host.registry.families().keys()) {
+        const result = await engine.seed(family, "local");
+        // A8: a family too large to send whole isn't sent in part: the pairing says so
+        if (result === "tooLarge") throw new PairingFailed("tooLarge");
+        if (result === "failed") return false;
+      }
       return true;
     } finally {
       engine.stop();
@@ -497,27 +568,68 @@ export class DevicesService {
   }
 
   private async committed(abort: AbortController, access: ShareAccess, epoch: number, keys: ShareKeys, installN: string): Promise<void> {
+    // the server took the commit: this Mac is paired whatever happens to the window meanwhile
+    await this.serial(() => this.landed(access, epoch, keys, installN));
     if (abort.signal.aborted) return;
-    const acct = access.accountId;
-    await this.serial(async () => {
-      if (this.acct !== acct) return;
-      const first = !this.local.paired;
-      await this.saveLocal(acct, { ...this.local, epoch, paired: true, stopped: null, switches: first ? { shareAiWork: true, syncSettings: true } : this.local.switches, pendingAdded: { installId: installN, until: this.host.now() + PENDING_ADDED_MS } });
-      this.pairingStep({ phase: "waiting" });
-      await this.settle();
-      // this Mac's own name, once it shares the account with another device
-      await this.writeOwnRecord(access, epoch, keys);
-    });
+    this.pairingStep({ phase: "waiting" });
     // §4.3 step 6: "Added" once N's sealed record appears; given up after a minute (Devices opening looks again)
     const until = this.host.now() + ADDED_WAIT_MS;
     let poll = ADDED_POLL_FIRST_MS;
     while (!abort.signal.aborted && this.local.pendingAdded?.installId === installN && this.host.now() < until) {
-      await this.records()?.pull();
+      await this.pullDevices(access, epoch, keys);
       if (this.local.pendingAdded?.installId !== installN) break;
       await new Promise((resolve) => setTimeout(resolve, poll));
       poll = Math.min(ADDED_POLL_MS, poll * 2);
     }
     this.pairingDone(abort);
+  }
+
+  /** a commit the server took: this Mac is paired with the device it added (the first time, with both switches on) */
+  private async landed(access: ShareAccess, epoch: number, keys: ShareKeys, installN: string): Promise<void> {
+    const acct = access.accountId;
+    if (this.acct !== acct) return;
+    const first = !this.local.paired;
+    await this.saveLocal(acct, { ...this.local, epoch, paired: true, stopped: null, pendingCommit: null, switches: first ? { shareAiWork: true, syncSettings: true } : this.local.switches, pendingAdded: { installId: installN, until: this.host.now() + PENDING_ADDED_MS } });
+    await this.settle();
+    // this Mac's own name, once it shares the account with another device
+    await this.writeOwnRecord(access, epoch, keys);
+  }
+
+  /** the new device's record: the running engine's pull, or (syncing off here, G12) the device records alone */
+  private async pullDevices(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
+    const running = this.records();
+    if (running) return running.pull();
+    const engine = this.makeEngine(access, epoch, keys);
+    try {
+      await engine.pullDevices();
+    } finally {
+      engine.stop();
+    }
+  }
+
+  /**
+   * A12: a commit sent whose answer never came (lost, or a quit): the same signed request again (the object takes a
+   * repeat as a success); a pairing the server has ended is looked for by the new device's own record instead.
+   */
+  private async recoverCommit(): Promise<void> {
+    const pending = this.local.pendingCommit;
+    const access = this.access;
+    if (!pending || !access || access.accountId !== this.acct) return;
+    const acct = access.accountId;
+    const keys = await this.keyring.keys(acct, pending.epoch);
+    const forget = () => this.serial(async () => (this.local.pendingCommit === pending ? this.saveLocal(acct, { ...this.local, pendingCommit: null }) : undefined));
+    if (!keys) return forget();
+    const t = await this.transport((meta) => this.checkEpoch(meta));
+    if (!t) return;
+    const res = await sendCommit(t, keys, pending.epoch, pending.body);
+    let took = res.ok;
+    if (!res.ok && res.failure.kind === "unreachable") return;
+    if (!took) {
+      await this.pullDevices(access, pending.epoch, keys);
+      took = !!(await this.host.store.syncRecords.get(acct, DEVICE_KIND, pending.installId));
+    }
+    if (took) await this.serial(async () => (this.local.pendingCommit === pending ? this.landed(access, pending.epoch, keys, pending.installId) : undefined));
+    else if (pending.until <= this.host.now()) await forget();
   }
 
   private async writeOwnRecord(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
@@ -594,7 +706,7 @@ export class DevicesService {
       const bound = (cancel: () => Promise<void>) => {
         if (this.pairingAbort === abort) this.pairingCancel = cancel;
       };
-      committed = await joinPairing(code, { transport: await this.ownTransport(), accountId: acct, bound, now: () => this.host.now(), signal: abort.signal });
+      committed = await joinPairing(code, { transport: await this.ownTransport(), accountId: acct, bound, now: () => this.serverNow(), signal: abort.signal });
     } catch (error) {
       // the person's Cancel (or another Add) isn't a failure: the answer is where this Mac stands now
       if (abort.signal.aborted) return this.publish();
@@ -619,14 +731,14 @@ export class DevicesService {
   private async joined(access: ShareAccess, epoch: number, root: Uint8Array): Promise<void> {
     const acct = access.accountId;
     const previous = this.local.epoch;
-    const old = previous !== null && previous !== epoch ? await this.keyring.keys(acct, previous) : null;
     // the key first: nothing else happens unless it's kept
     const keys = await this.keyring.keep(acct, epoch, root);
     this.stopEngine();
-    await this.saveLocal(acct, { epoch, paired: true, stopped: null, pendingAdded: null, switches: { shareAiWork: true, syncSettings: true } });
     const engine = this.makeEngine(access, epoch, keys);
-    // a Mac that held another epoch's records pulls from the start and sends what the new one lacks (§4.4)
-    if (previous !== null && previous !== epoch) await engine.rejoin(old);
+    // a Mac that held another epoch's records pulls from the start and sends what the new one lacks (§4.4); kept before
+    // the move, so a quit between never leaves the old epoch's cursors on the new one
+    if (previous !== null && previous !== epoch) await engine.rejoin();
+    await this.saveLocal(acct, { ...NO_LOCAL, epoch, paired: true, switches: { shareAiWork: true, syncSettings: true } });
     await this.keyring.forget(acct, epoch);
     this.engine = engine;
     await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
@@ -665,12 +777,15 @@ export class DevicesService {
 
   // ───────────────────────────── remove, start over ─────────────────────────────
 
-  /** Remove another device (step-up); `lostOrStolen` also starts a new epoch with this Mac alone (§4.4). */
+  /**
+   * Remove another device (step-up); `lostOrStolen` also starts a new epoch with this Mac alone (§4.4). A security
+   * action: also while Pro has ended here, as the server allows (A11); the new epoch's upload then waits for Pro.
+   */
   remove(installId: string, lostOrStolen: boolean): Promise<DevicesState> {
     return this.serial(async () => {
       await this.settle();
       const access = this.access;
-      if (!access || this.local.epoch === null || this.status !== "paired") throw new RpcError("BAD_REQUEST", L("errors.devices.addThisFirst"));
+      if (!access || this.local.epoch === null || (this.status !== "paired" && this.status !== "lapsed")) throw new RpcError("BAD_REQUEST", L("errors.devices.addThisFirst"));
       if (installId === access.installId) throw new RpcError("BAD_REQUEST", L("errors.devices.notThisOne"));
       const t = await this.ownTransport();
       if (!lostOrStolen) {
@@ -685,13 +800,12 @@ export class DevicesService {
     });
   }
 
-  /** Start over: a new epoch with this Mac alone, a member's or a non-member's with step-up (§4.4). */
+  /** Start over: a new epoch with this Mac alone, a member's or a non-member's with step-up (§4.4), with or without Pro here (A11). */
   startOver(): Promise<DevicesState> {
     return this.serial(async () => {
       await this.settle();
       const access = this.access;
       if (!access) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
-      if (!access.pro) throw new RpcError("BAD_REQUEST", L("errors.devices.needsPro"));
       const t = await this.ownTransport();
       // the server's epoch, so the new one is the next: from the list, or a non-member's refusal of it without step-up
       // (start-over itself then asks for the step-up)
@@ -710,7 +824,8 @@ export class DevicesService {
 
   /**
    * An epoch this Mac starts: its `R` made and stored first (kept on a refusal, so a retry sends the same verify key),
-   * the homes it can map re-keyed in the same request, then its families seeded again and its other records re-sent.
+   * and that it's starting one kept before the request (A1: a quit after the server took it finishes on the next start);
+   * the homes it can map re-keyed in the same request; then the move (`moveTo`).
    */
   private async newEpoch(access: ShareAccess, from: number | null, epoch: number, send: (body: { epoch: number; verifyKey: string; homes?: { from: string; to: string }[] }) => Promise<{ ok: true } | { ok: false; failure: ShareFailure }>): Promise<void> {
     const acct = access.accountId;
@@ -718,34 +833,85 @@ export class DevicesService {
     const keys = (await this.keyring.keys(acct, epoch)) ?? (await this.keyring.create(acct, epoch));
     const held = await this.host.heldAccounts();
     const homes = old ? [...new Map(held.map((a) => [toBase64Url(addressToken(old.kIndex, a.email)), toBase64Url(addressToken(keys.kIndex, a.email))])).entries()].map(([from, to]) => ({ from, to })) : [];
+    await this.saveLocal(acct, { ...this.local, starting: epoch });
     const res = await send({ epoch, verifyKey: toBase64Url(keys.verifyKey), ...(homes.length ? { homes } : {}) });
-    if (!res.ok) throw shareError(res.failure);
-    this.stopEngine();
-    await this.saveLocal(acct, { epoch, paired: true, stopped: null, pendingAdded: null, switches: this.local.paired ? this.local.switches : { shareAiWork: true, syncSettings: true } });
-    const engine = this.makeEngine(access, epoch, keys);
-    if (!(await engine.startEpoch(old))) this.host.log("warn", "a new epoch's first upload didn't finish; it's tried again on the next pull");
-    await this.keyring.forget(acct, epoch);
-    this.engine = engine;
-    await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
-    await engine.start();
+    if (!res.ok) {
+      // no answer: the server may have taken it, and the next start (or Devices opening) finds out
+      if (res.failure.kind !== "unreachable") await this.saveLocal(acct, { ...this.local, starting: null });
+      throw shareError(res.failure);
+    }
+    await this.moveTo(access, epoch, keys);
     this.listed = null;
-    this.become("paired");
     await this.list().catch(() => {});
+  }
+
+  /**
+   * This Mac moves to an epoch it started (the server took it): the upload it owes the epoch is kept first, then the
+   * move, then the older keys go. The engine uploads each family before anything else and resumes after a quit or a
+   * failure until all are acknowledged (A1); with syncing off here nothing is uploaded (G12), and without Pro the upload
+   * waits for it (A11). This Mac's own name is queued, and sent now if it can be.
+   */
+  private async moveTo(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
+    const acct = access.accountId;
+    this.stopEngine();
+    const switches = this.local.paired ? this.local.switches : { shareAiWork: true, syncSettings: true };
+    const engine = this.makeEngine(access, epoch, keys);
+    await engine.beginEpoch(epoch, switches.syncSettings);
+    await this.saveLocal(acct, { ...NO_LOCAL, epoch, paired: true, switches });
+    await this.keyring.forget(acct, epoch);
+    await engine.queueLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
+    engine.stop();
+    await this.settle();
+    const running = this.records();
+    if (running) await running.settled();
+    else if (access.pro) {
+      // the switch is off here: the name still goes, once
+      const once = this.makeEngine(access, epoch, keys);
+      await once.push();
+      once.stop();
+    }
+  }
+
+  /** A1: an epoch this Mac asked to start before a quit: moved to if the server took it, forgotten if it didn't. */
+  private async resumeStarting(): Promise<void> {
+    const access = this.access;
+    const epoch = this.local.starting;
+    if (!access || epoch === null || access.accountId !== this.acct) return;
+    const acct = access.accountId;
+    const keys = await this.keyring.keys(acct, epoch);
+    const t = keys ? await this.transport((meta) => this.checkEpoch(meta)) : null;
+    if (keys && !t) return;
+    const res = t ? await t.call("devices/list", {}, devicesListResponse) : null;
+    if (res && !res.ok && res.failure.kind !== "notMember") return;
+    if (keys && res?.ok && res.value.member && res.value.epoch === epoch) return this.moveTo(access, epoch, keys);
+    // not taken: kept as it was (the `R` stays, so asking again sends the same verify key)
+    await this.saveLocal(acct, { ...this.local, starting: null });
   }
 
   // ───────────────────────────── signing in and out ─────────────────────────────
 
   /** ProHost.onSignedIn */
   signedIn(): Promise<void> {
+    this.notProHeard = false;
     return this.refresh();
   }
 
   /**
-   * ProHost.onSignedOut (§3.5): this Mac leaves the Terno account (the server already unpaired it): its `R` for every
-   * epoch goes, then its state, queue and mirror, in slices; another account's rows are never touched.
+   * ProHost.onSigningOut, before Pro forgets the account (A5): this Mac notes it's leaving it, so a quit midway still
+   * deletes its key and rows on the next start.
    */
-  signedOut(accountId: string): Promise<void> {
-    return this.serial(async () => {
+  async leaving(accountId: string): Promise<void> {
+    await this.host.store.syncRecords.state.set(DEVICE_SCOPE, [{ k: `${LEAVING}${accountId}`, v: "1" }]);
+  }
+
+  /**
+   * ProHost.onSignedOut (§3.5): this Mac leaves the Terno account (the server already unpaired it): its `R` for every
+   * epoch goes before this returns, then its state, queue and mirror, in slices, resumed on the next start if a quit
+   * cuts them short; another account's rows are never touched.
+   */
+  async signedOut(accountId: string): Promise<void> {
+    await this.serial(async () => {
+      await this.leaving(accountId);
       if (this.acct === accountId) {
         this.cancelOwnPairing();
         this.pairing = null;
@@ -757,13 +923,30 @@ export class DevicesService {
         this.stepUpUntil = null;
       }
       await this.keyring.forget(accountId);
-      for (;;) {
-        const { more } = await this.host.store.syncRecords.clearAccount(accountId, CLEAR_PAGE);
-        if (!more) break;
-        await this.host.yieldTurn();
-      }
       await this.settle();
     });
+    void this.clearLeft().catch((error: unknown) => this.host.log("warn", "Devices couldn't clear an account it left", error instanceof Error ? error.name : error));
+  }
+
+  /** every account this Mac is leaving: its keys, then its rows in pages; its mark goes once they're gone */
+  private clearLeft(): Promise<void> {
+    return this.serial(async () => {
+      const marks = [...(await this.host.store.syncRecords.state.all(DEVICE_SCOPE)).keys()].filter((k) => k.startsWith(LEAVING));
+      for (const mark of marks) {
+        const acct = mark.slice(LEAVING.length);
+        await this.keyring.forget(acct);
+        await this.clearRows(acct);
+        await this.host.store.syncRecords.state.set(DEVICE_SCOPE, [{ k: mark, v: null }]);
+      }
+    });
+  }
+
+  private async clearRows(acct: string): Promise<void> {
+    for (;;) {
+      const { more } = await this.host.store.syncRecords.clearAccount(acct, CLEAR_PAGE);
+      if (!more) break;
+      await this.host.yieldTurn();
+    }
   }
 
   /** the backend is stopping: no timer or request outlives it */
@@ -830,6 +1013,8 @@ function pairingError(error: unknown): RpcError {
       return new RpcError("UNAVAILABLE", L("errors.devices.notAdded"), details);
     case "busy":
       return new RpcError("UNAVAILABLE", L("errors.devices.busy"), details);
+    case "tooLarge":
+      return new RpcError("BAD_REQUEST", L("errors.devices.tooLarge"), details);
     default:
       return new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"), details);
   }

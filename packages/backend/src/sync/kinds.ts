@@ -1,4 +1,5 @@
 import type { SyncRecord } from "@terno/store";
+import { normalizeAddress } from "@terno/sync";
 
 /**
  * Plan 320 §5, the build layout's seam: a record kind plugs into the engine through one adapter. Plans 348 and 321 add
@@ -17,6 +18,21 @@ export interface MailAccountRef {
   email: string;
 }
 
+/**
+ * A mail account as this Mac's mirror, outbox and snapshot name it: the provider kind and the normalized address, in the
+ * clear and the same in every epoch. The epoch's `holds` token is computed from it only at the wire (sealing, pulling),
+ * so nothing kept here goes stale when the key changes (plan 320's substrate review, G2).
+ */
+export function accountKey(ref: MailAccountRef): string {
+  return `${ref.kind}\u0000${normalizeAddress(ref.email)}`;
+}
+
+/** the mail account an `accountKey` names; null for anything else */
+export function accountOfKey(key: string): MailAccountRef | null {
+  const at = key.indexOf("\u0000");
+  return at > 0 && at < key.length - 1 ? { kind: key.slice(0, at), email: key.slice(at + 1) } : null;
+}
+
 /** A record another device wrote, as it's applied here. */
 export interface RemoteChange {
   kind: string;
@@ -25,7 +41,7 @@ export interface RemoteChange {
   value: string;
   deleted: boolean;
   hlc: string;
-  /** the mail account's `holds` token (base64url), or "" for an account-wide record */
+  /** the mail account it's about (`accountKey`), or "" for an account-wide record */
   holds: string;
   /** a thread record's anchors (§5.2a), the earliest first; null for every other record */
   anchors: string[] | null;
@@ -39,9 +55,26 @@ export interface ApplyContext {
   readonly now: number;
 }
 
-/** What applying found: a thread record's local thread (null: none here yet, so it waits for its mail). */
+/**
+ * What applying found: a thread record's local thread (null: none here yet, so it waits for its mail), or that the value
+ * was ignored (`ignored`: why, for the log; this build can't apply it). Nothing (or no `ignored`): applied.
+ */
 export interface ApplyResult {
   threadId?: number | null;
+  ignored?: string;
+}
+
+/**
+ * A value this build can't apply (it fails today's validation): thrown by an adapter, it's kept in the mirror as it came
+ * and logged by kind, as `{ ignored }` is. Any other error is a storage failure: the page isn't committed and is pulled
+ * again (plan 320's substrate review, A3).
+ */
+export class InvalidRecord extends Error {
+  // i18n-ignore: logged by kind only, never shown
+  constructor(message = "not a value this build can apply") {
+    super(message);
+    this.name = "InvalidRecord";
+  }
 }
 
 /** A value this Mac holds, for seeding, a first join and the first upload of thread records. */
@@ -87,7 +120,9 @@ export interface KindAdapter {
   isClear?(value: unknown): boolean;
   /**
    * Applies another device's record through the same store command the UI uses, in remote mode. A value this build
-   * can't apply (it fails today's validation) throws or returns: it's logged by kind and kept in the mirror as it is.
+   * can't apply (it fails today's validation) returns `{ ignored }` or throws `InvalidRecord` (a store command's
+   * BAD_REQUEST counts too): it's logged by kind and kept in the mirror as it is. Anything else thrown is a storage
+   * failure: the pull stops there, and the record is applied again from the next.
    */
   applyRemote(change: RemoteChange, ctx: ApplyContext): Promise<ApplyResult | void>;
   /** this Mac's values in stable key order, after `after`, at most `limit` (seeding, a first join, a first upload) */

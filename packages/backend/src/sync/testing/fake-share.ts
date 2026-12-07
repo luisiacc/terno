@@ -58,6 +58,8 @@ export class FakeShare {
   readonly calls: { route: string; installId: string }[] = [];
   /** a test's hook before a route answers (a delay, a refusal) */
   before: ((route: string, body: unknown, installId: string) => Promise<Response | void> | Response | void) | null = null;
+  /** a test's hook once a route has done its work: another answer in its place (a lost response) */
+  after: ((route: string, res: Response) => Response | void) | null = null;
   private waiters: (() => void)[] = [];
   readonly fetch: typeof fetch = (input, init) => this.handle(String(input), init ?? {});
 
@@ -90,6 +92,12 @@ export class FakeShare {
   }
 
   private async handle(url: string, init: RequestInit): Promise<Response> {
+    const res = await this.answer(url, init);
+    const route = new URL(url).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+    return this.after?.(route, res) ?? res;
+  }
+
+  private async answer(url: string, init: RequestInit): Promise<Response> {
     const path = new URL(url).pathname;
     const auth = new Headers(init.headers).get("authorization") ?? "";
     const s = this.sessions.get(auth.replace(/^Session /, ""));
@@ -154,13 +162,15 @@ export class FakeShare {
         if (p.epoch !== this.epoch) return this.notMember();
         if (p.records.some((r) => hlcTooFar(r.hlc, this.now()))) return this.err(409, "clock", { time: this.now() });
         if (p.seedFamily && this.seeded.has(p.seedFamily)) return this.err(409, "already_seeded");
+        let written = 0;
         for (const r of p.records) {
           const had = this.records.get(r.id);
           if (had && compareHlc(had.hlc, r.hlc) >= 0) continue;
           this.records.set(r.id, { ...r, seq: ++this.seq });
+          written++;
         }
         if (p.seedFamily) this.seeded.add(p.seedFamily);
-        return this.ok();
+        return this.ok({ written });
       }
       case "devices/list": {
         if (!member && !stepUp) return this.notMember();

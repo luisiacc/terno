@@ -91,7 +91,7 @@ export function access(share: FakeShare, installId: string, o: { pro?: boolean }
 }
 
 /** A paired engine on its own store: the fake already knows the epoch's key and this install as a member. */
-export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[] }) {
+export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][] }) {
   if (!share.verifyKey) {
     share.epoch = 1;
     share.verifyKey = o.keys.verifyKey;
@@ -116,7 +116,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
     stopped: (f) => void stopped.push(f.kind),
     now: o.now ?? Date.now,
     yieldTurn,
-    log: () => {},
+    log: (...args) => void o.logs?.push(args),
   });
   closers.push(() => engine.stop());
   return { engine, store, time, stopped, registry };
@@ -131,6 +131,8 @@ export interface TestMacHost {
   sendCode?(email?: string): Promise<{ email: string }>;
   /** a share route refused the session: Pro marks it signed out */
   sessionRefused?(session: string): Promise<void>;
+  /** Pro asked for again */
+  refreshPro?(): Promise<unknown>;
   kinds?: KindAdapter[];
   held?: MailAccountRef[];
   now?: () => number;
@@ -145,6 +147,7 @@ export function testMac(o: TestMacHost) {
     sendCode: o.sendCode ?? (async (email) => ({ email: email ?? EMAIL })),
     codeUsed: () => {},
     shareSessionRefused: o.sessionRefused ?? (async () => {}),
+    ...(o.refreshPro ? { refresh: o.refreshPro } : {}),
   };
   const registry = new KindRegistry().register(deviceAdapter);
   for (const k of o.kinds ?? []) registry.register(k);
@@ -165,16 +168,24 @@ export function testMac(o: TestMacHost) {
   return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
 }
 
-/** A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean }) {
+/**
+ * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
+ * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
+ */
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number }) {
   const acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
-  const mac = testMac({ store: openStore(), name: o.name, kinds: o.kinds, held: o.held, now: () => share.now(), access: async () => (signedIn ? acc : null) });
+  const refreshes: number[] = [];
+  const store = openStore();
+  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => void refreshes.push(share.now()) });
+  const mac = testMac(host());
   return {
     ...mac,
     access: acc,
+    refreshes,
     signOut: () => {
       signedIn = false;
     },
+    again: (kinds?: KindAdapter[]) => testMac(host(kinds)),
   };
 }

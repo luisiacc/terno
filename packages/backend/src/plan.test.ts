@@ -850,6 +850,23 @@ describe("plan 320 §3.5: Sign out, chosen", () => {
     await expect.poll(() => heard.heard).toEqual([`out:${heard.account}`, `in:${heard.account}`]);
   });
 
+  it("plan 320's substrate review (A5, G11): the sync engine hears it's leaving while the account is still held, and signing out waits for its key to go", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    const host = (backend.pro as unknown as { host: ProHost }).host;
+    const order: string[] = [];
+    host.onSigningOut = async (id) => {
+      const held = (await backend.store.settings.get<{ accountId: string | null }>(RECORD_KEY, { accountId: null })).accountId;
+      order.push(`leaving, still held: ${id === held}`);
+    };
+    host.onSignedOut = async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      order.push("key gone");
+    };
+    await client.call("plan.signOut", {});
+    expect(order).toEqual(["leaving, still held: true", "key gone"]);
+  });
+
   it("signing in to another Terno account leaves the one held here first (its session ended and unpaired)", async () => {
     const fake = await cloud();
     const { client, backend } = await proRun(fake);

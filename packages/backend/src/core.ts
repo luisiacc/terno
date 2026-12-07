@@ -473,6 +473,7 @@ export class BackendCore {
       // plan 320 §3.5: the Terno account's keys, queue and mirror follow its sign-in
       onSignedIn: () => this.devices.signedIn(),
       onSignedOut: (accountId) => this.devices.signedOut(accountId),
+      onSigningOut: (accountId) => this.devices.leaving(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.devices = new DevicesService({

@@ -914,6 +914,7 @@ const es = {
   "errors.devices.tryFailed": "No funcionó. Si no acabas de escribir este código en tu otro dispositivo, puede que otra persona haya iniciado sesión en tu cuenta de Terno.",
   "errors.devices.expired": "Ese código ya no está abierto. Muestra uno nuevo en tu otro dispositivo y escríbelo aquí.",
   "errors.devices.notAdded": "Este dispositivo no se añadió. Inténtalo de nuevo desde tu otro dispositivo.",
+  "errors.devices.tooLarge": "Tus ajustes, categorías y filtros son demasiado grandes para compartirlos entre dispositivos. Quita algunos que ya no uses y vuelve a añadir el dispositivo.",
   "errors.devices.busy": "Demasiados intentos por ahora. Espera un rato y vuelve a intentarlo.",
   "errors.devices.stopped": "La sincronización se detuvo porque terminó Pro. Cada dispositivo conserva lo que tiene.",
   "errors.devices.nothingToRestore": "No hay ajustes anteriores de este Mac que recuperar.",

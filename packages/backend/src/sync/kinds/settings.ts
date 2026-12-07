@@ -2,7 +2,7 @@ import { customThemeSchema, FAVORITES_MAX, FOLDER_VIEWS, isDesignId, isStyleFont
 import { settingsPatchSchema } from "@terno/core/rpc";
 import type { SyncRecord } from "@terno/store";
 import { DEFAULT_SETTINGS, migrate, readGeneral, type General, type StoredSettings } from "../../settings";
-import type { FirstJoinContext, KindAdapter, LocalValue, RemoteChange } from "../kinds";
+import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
 import type { RecordEdit } from "./recorder";
 
 /**
@@ -348,14 +348,8 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
   return [theme, set, fav];
 }
 
-/** a pulled value this build can't take (logged by kind only, kept in the mirror) */
-export class InvalidRecord extends Error {
-  constructor() {
-    // i18n-ignore: logged by kind only, never shown
-    super("invalid record");
-    this.name = "InvalidRecord";
-  }
-}
+/** a pulled value this build can't take (logged by kind only, kept in the mirror): the engine's own, so it tells it from a storage failure */
+export { InvalidRecord };
 
 /** a kind's account records, as the first join pulled them into the mirror */
 export async function collect(ctx: FirstJoinContext, kind: string): Promise<Map<string, SyncRecord>> {

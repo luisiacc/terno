@@ -51,14 +51,14 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
     expect(unpad(padded)).toBeNull();
   });
 
-  it("a record opens only with its kind, id, epoch and clock, under its key, untouched", async () => {
+  it("a record opens only with its kind, id, epoch, clock and holds, under its key, untouched", async () => {
     const { kSeal } = await deriveShareKeys(ROOT);
     const other = (await deriveShareKeys(newRoot())).kSeal;
-    const ad = { kind: "setting", id: new Uint8Array(32).fill(2), epoch: 1, hlc: "001765000000000:000000:inst_abcdef12" };
+    const ad = { kind: "setting", id: new Uint8Array(32).fill(2), epoch: 1, hlc: "001765000000000:000000:inst_abcdef12", holds: "aG9sZHM" };
     const sealed = await sealRecord(kSeal, ad, utf8.encode('{"v":1}'));
     expect(sealed.length).toBe(12 + 64 + 16);
     expect(await openRecord(kSeal, ad, sealed)).toEqual(utf8.encode('{"v":1}'));
-    for (const changed of [{ ...ad, kind: "pin" }, { ...ad, id: new Uint8Array(32).fill(3) }, { ...ad, epoch: 2 }, { ...ad, hlc: "001765000000001:000000:inst_abcdef12" }]) {
+    for (const changed of [{ ...ad, kind: "pin" }, { ...ad, id: new Uint8Array(32).fill(3) }, { ...ad, epoch: 2 }, { ...ad, hlc: "001765000000001:000000:inst_abcdef12" }, { ...ad, holds: "" }, { ...ad, holds: "b3RoZXI" }]) {
       expect(await openRecord(kSeal, changed, sealed)).toBeNull();
     }
     expect(await openRecord(other, ad, sealed)).toBeNull();
@@ -77,7 +77,7 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
     expect(sealed.length).toBe(12 + 512 + 16);
     expect(await openAnswer(kSeal, ad, sealed)).toEqual(utf8.encode("an answer"));
     expect(await openAnswer(kSeal, { ...ad, key: new Uint8Array(32).fill(5) }, sealed)).toBeNull();
-    const recordAd = { kind: "setting", id: new Uint8Array(32), epoch: 1, hlc: "001765000000000:000000:inst_abcdef12" };
+    const recordAd = { kind: "setting", id: new Uint8Array(32), epoch: 1, hlc: "001765000000000:000000:inst_abcdef12", holds: "" };
     // IV and tag (28 bytes) beside whole 64-byte blocks holding the length and the value
     const largest = Math.floor((RECORD_MAX_BYTES - 28) / 64) * 64 - 4;
     expect((await sealRecord(kSeal, recordAd, new Uint8Array(largest))).length).toBeLessThanOrEqual(RECORD_MAX_BYTES);

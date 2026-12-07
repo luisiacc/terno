@@ -167,8 +167,9 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     expect(await o.store.syncRecords.state.all(ACCOUNT)).not.toEqual(new Map());
     o.signOut();
     await o.devices.signedOut(ACCOUNT);
+    // the key before signing out says it's done; the rows follow in the background
     expect(await o.store.secrets.names()).toEqual([]);
-    expect(await o.store.syncRecords.state.all(ACCOUNT)).toEqual(new Map());
+    await vi.waitFor(async () => expect(await o.store.syncRecords.state.all(ACCOUNT)).toEqual(new Map()));
     expect(await o.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
     expect(await o.store.syncRecords.listByKind(ACCOUNT, "set", null, 10)).toEqual([]);
     expect(o.last().status).toBe("signedOut");
@@ -270,5 +271,191 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     expect(o.last().aloneUntil).toBeNull();
     o.devices.localGuard(share.now() - 1);
     expect((await o.devices.state()).aloneUntil).toBeNull();
+  });
+});
+
+const pushesOf = (share: FakeShare) => share.calls.filter((c) => c.route === "records/push").length;
+const lost = () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+
+describe("plan 320's substrate review: Devices", () => {
+  it("A5: an account left before a quit (marked, then the app stopped) has its key and rows cleared on the next start", async () => {
+    const { o } = await paired();
+    await o.devices.records()!.writeLocal("set", "unsent", { value: 1 });
+    // Pro marks the account left, then the app quits before the sign-out hook runs
+    await o.devices.leaving(ACCOUNT);
+    o.signOut();
+    o.devices.stop();
+    const again = o.again();
+    await again.devices.start();
+    expect(await o.store.secrets.names()).toEqual([]);
+    expect(await o.store.syncRecords.state.all(ACCOUNT)).toEqual(new Map());
+    expect(await o.store.syncRecords.listByKind(ACCOUNT, "set", null, 10)).toEqual([]);
+    expect(await o.store.syncRecords.state.all("~device")).toEqual(new Map());
+  });
+
+  it("A1: a new epoch whose upload failed resumes after a quit until its families are seeded", async () => {
+    const { share, o } = await paired();
+    await vi.waitFor(() => expect(share.ofKind(DEVICE_KIND)).toHaveLength(2));
+    await o.devices.verifyCode("123456");
+    share.before = (route, body) => (route === "records/push" && (body as { seedFamily?: string }).seedFamily ? lost() : undefined);
+    expect((await o.devices.remove("inst_nnnnnnnn", true)).status).toBe("paired");
+    expect(share.epoch).toBe(2);
+    expect(share.seeded.size).toBe(0);
+    o.devices.stop();
+    share.before = null;
+    const again = o.again();
+    await again.devices.start();
+    await vi.waitFor(() => expect(share.seeded).toEqual(new Set(["settings"])));
+    expect(share.ofKind("set").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("A1: the server took a new epoch but its answer was lost: the next start moves to it and uploads", async () => {
+    const { share, o } = await paired();
+    await o.devices.verifyCode("123456");
+    share.after = (route) => (route === "devices/remove" ? lost() : undefined);
+    expect(await errorOf(o.devices.remove("inst_nnnnnnnn", true))).toMatchObject({ details: { share: "unreachable" } });
+    expect(share.epoch).toBe(2);
+    share.after = null;
+    o.devices.stop();
+    const again = o.again();
+    await again.devices.start();
+    expect(again.last().status).toBe("paired");
+    await vi.waitFor(() => expect(share.seeded).toEqual(new Set(["settings"])));
+    expect(await o.store.secrets.names()).toEqual([rootName(ACCOUNT, 2)]);
+  });
+
+  it("G12: with syncing off here, a new epoch uploads nothing and runs no engine; this Mac's name still goes", async () => {
+    const { share, o } = await paired();
+    await o.devices.setSwitch("syncSettings", false);
+    await o.devices.verifyCode("123456");
+    await o.devices.remove("inst_nnnnnnnn", true);
+    expect(share.epoch).toBe(2);
+    expect(o.devices.records()).toBeNull();
+    expect(share.seeded.size).toBe(0);
+    await vi.waitFor(() => expect(share.ofKind(DEVICE_KIND)).toHaveLength(1));
+  });
+
+  it("G12: with syncing off on the opener, it still says Added once the new device's record arrives", async () => {
+    const { share, o } = await paired();
+    await o.devices.setSwitch("syncSettings", false);
+    const p = macOn(share, { install: "inst_pppppppp", name: "Air" });
+    await p.devices.start();
+    const code = (await o.devices.add()).pairing!.code!;
+    await p.devices.join(code);
+    await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added", added: "Air" }), { timeout: 8_000 });
+  });
+
+  it("A10: the server saying Pro ended while it's valid here stops syncing once, asks Pro again once, and doesn't loop", async () => {
+    const { share, o } = await paired();
+    share.sessions.get(o.access.session)!.pro = false;
+    await o.devices.records()!.writeLocal("set", "theme", { value: "blue" });
+    await vi.waitFor(() => expect(o.last().status).toBe("lapsed"));
+    const after = pushesOf(share);
+    await new Promise((r) => setTimeout(r, 1_200));
+    expect(pushesOf(share)).toBe(after);
+    expect(o.refreshes).toHaveLength(1);
+    expect(o.devices.records()).toBeNull();
+  });
+
+  it("A11: with Pro ended here, a lost device can still be removed with a new key; the upload waits for Pro", async () => {
+    const { share, o } = await paired();
+    o.access.pro = false;
+    await o.devices.refresh();
+    expect(o.last().status).toBe("lapsed");
+    await o.devices.verifyCode("123456");
+    expect((await o.devices.remove("inst_nnnnnnnn", true)).status).toBe("lapsed");
+    expect(share.epoch).toBe(2);
+    expect([...share.devices.keys()]).toEqual(["inst_oooooooo"]);
+    expect(share.seeded.size).toBe(0);
+    o.access.pro = true;
+    await o.devices.refresh();
+    await vi.waitFor(() => expect(share.seeded).toEqual(new Set(["settings"])));
+  });
+
+  it("A12: a commit whose answer is lost is sent again, and the opener is paired", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop" });
+    await o.devices.start();
+    await n.devices.start();
+    let drops = 1;
+    share.after = (route) => (route === "pair/commit" && drops-- > 0 ? lost() : undefined);
+    const code = await showCode(o);
+    expect((await n.devices.join(code)).status).toBe("paired");
+    await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added" }), { timeout: 8_000 });
+    expect(o.last().status).toBe("paired");
+  });
+
+  it("A12: a commit never answered before a quit is finished on the next start", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop" });
+    await o.devices.start();
+    await n.devices.start();
+    share.after = (route) => (route === "pair/commit" ? lost() : undefined);
+    const code = await showCode(o);
+    expect((await n.devices.join(code)).status).toBe("paired");
+    await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "failed" }), { timeout: 8_000 });
+    expect(o.last().status).toBe("off");
+    o.devices.stop();
+    share.after = null;
+    const again = o.again();
+    await again.devices.start();
+    expect(again.last().status).toBe("paired");
+  });
+
+  it("A13: a Mac that isn't a member reads the account's devices once its code checks out, for Start over's confirm", async () => {
+    const { share } = await paired();
+    const f = macOn(share, { install: "inst_ffffffff", name: "New Mac" });
+    await f.devices.start();
+    expect((await f.devices.state()).devices).toEqual([]);
+    await f.devices.verifyCode("123456");
+    const listed = await f.devices.state();
+    expect(listed.status).toBe("off");
+    expect(listed.devices).toHaveLength(2);
+    expect(listed.devices.every((d) => d.installId === null && !d.self)).toBe(true);
+  });
+
+  it("G3: pairing into a non-member's fresh Start over: the account's values win, and this Mac's own go up even where its old mirror had them", async () => {
+    const { share, o, oSet } = await paired();
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      expect(oSet.table.get("font")).toBe("SF");
+    });
+    const fSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
+    fSet.table.set("theme", "blue");
+    const f = macOn(share, { install: "inst_ffffffff", name: "New Mac", kinds: [fSet.adapter] });
+    await f.devices.start();
+    await f.devices.verifyCode("123456");
+    await f.devices.startOver();
+    expect(share.epoch).toBe(2);
+    const code = (await f.devices.add()).pairing!.code!;
+    expect((await o.devices.join(code)).status).toBe("paired");
+    await vi.waitFor(() => expect(oSet.table.get("theme")).toBe("blue"));
+    await vi.waitFor(async () => {
+      await f.devices.state();
+      expect(fSet.table.get("font")).toBe("SF");
+    });
+    expect(o.last().restoreUntil).not.toBeNull();
+  });
+
+  it("G4: a Mac whose clock runs 10 minutes ahead still pairs (the code's life is on the server's clock)", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", ahead: 10 * 60_000 });
+    await o.devices.start();
+    await n.devices.start();
+    const code = await showCode(o);
+    expect((await n.devices.join(code)).status).toBe("paired");
+  });
+
+  it("G6: sharing deleted long after Pro ended, then Pro back: Devices starts afresh instead of saying stopped forever", async () => {
+    const { share, n } = await paired();
+    share.deleted = true;
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.last().status).toBe("gone"));
+    await n.devices.refresh();
+    expect(n.last().status).toBe("off");
+    expect(await n.store.secrets.names()).toEqual([]);
   });
 });

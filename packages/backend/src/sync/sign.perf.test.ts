@@ -35,7 +35,7 @@ it("seals and signs a maximum-size seed push without blocking the event loop pas
     for (let i = 0; ; i++) {
       const key = `cat-${i}`;
       const id = recordId(keys.kIndex, "category", key);
-      const ct = await sealRecord(keys.kSeal, { kind: "category", id, epoch: 1, hlc: HLC }, plain);
+      const ct = await sealRecord(keys.kSeal, { kind: "category", id, epoch: 1, hlc: HLC, holds: "" }, plain);
       const w: WireRecord = { id: toBase64Url(id), kind: "category", holds: "", hlc: HLC, ct: toBase64Url(ct) };
       const size = JSON.stringify(w).length + 1;
       if (bytes + size > SEED_PUSH_MAX_BYTES) break;

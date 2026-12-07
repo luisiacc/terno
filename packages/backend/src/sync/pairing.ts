@@ -12,6 +12,8 @@ import type { ShareFailure, ShareTransport } from "./transport";
 
 /** how long a failed `pair/wait` (the network) waits before asking again, within the code's life */
 const WAIT_RETRY_MS = 1_000;
+/** a commit whose answer didn't come is sent again (the same signed request: the object takes it once) this many times */
+const COMMIT_TRIES = 3;
 
 export class PairingFailed extends Error {
   constructor(
@@ -67,6 +69,14 @@ export async function cancelPairing(transport: ShareTransport, pairingId: string
   await transport.call("pair/cancel", { pairingId }, pairCancelResponse);
 }
 
+/**
+ * `pair/commit` with the exact body kept for it (JSON text): the first send, a send again after a lost answer, or after
+ * a quit (plan 320's substrate review, A12). The object answers a repeat of the same commit as a success.
+ */
+export function sendCommit(transport: ShareTransport, keys: ShareKeys, epoch: number, body: string, signal?: AbortSignal) {
+  return transport.call("pair/commit", JSON.parse(body) as unknown, pairCommitResponse, { sign: { keys, epoch, route: "pair/commit" }, signal });
+}
+
 export interface OpenerSide {
   transport: ShareTransport;
   accountId: string;
@@ -80,6 +90,9 @@ export interface OpenerSide {
   joined(): void;
   /** N's confirmation checked out: the first upload (§5.4) before the commit; false stops before committing */
   beforeCommit(): Promise<boolean>;
+  /** the commit's exact request, kept before it's sent (a lost answer or a quit sends it again) */
+  committing?(installN: string, body: string): Promise<void>;
+  /** the server's time (the pairing's `until` is on its clock) */
   now(): number;
   signal: AbortSignal;
 }
@@ -168,7 +181,13 @@ export class OpenerPairing {
     // §5.4: the first time, this Mac's settings go up before N is committed, so N never waits on a lid that closed
     if (!(await this.side.beforeCommit())) throw new PairingFailed("unreachable");
     const sealed = await opener!.sealCommit(this.side.epoch, await this.side.root());
-    const res = await transport.call("pair/commit", { epoch: this.side.epoch, pairingId: this.pairingId, installN: installN!, sealed: b64(sealed) }, pairCommitResponse, { sign: { keys: this.side.keys, epoch: this.side.epoch, route: "pair/commit" }, signal });
+    const body = JSON.stringify({ epoch: this.side.epoch, pairingId: this.pairingId, installN: installN!, sealed: b64(sealed) });
+    await this.side.committing?.(installN!, body);
+    let res = await sendCommit(transport, this.side.keys, this.side.epoch, body, signal);
+    for (let tries = 1; !res.ok && res.failure.kind === "unreachable" && tries < COMMIT_TRIES && !signal.aborted; tries++) {
+      await sleep(WAIT_RETRY_MS, signal);
+      res = await sendCommit(transport, this.side.keys, this.side.epoch, body, signal);
+    }
     if (!res.ok) throw new PairingFailed(res.failure.kind === "pairingGone" ? "expired" : "unreachable", res.failure);
     return installN!;
   }
@@ -184,6 +203,7 @@ export interface JoinerSide {
   accountId: string;
   /** the code found its pairing: Cancel from now on ends it on the server too */
   bound?(cancel: () => Promise<void>): void;
+  /** the server's time (the pairing's `until` is on its clock) */
   now(): number;
   signal: AbortSignal;
 }

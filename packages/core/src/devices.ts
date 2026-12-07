@@ -40,9 +40,10 @@ export type PairingPhase = "showing" | "entering" | "adding" | "waiting" | "adde
  * Why a pairing failed: `mismatch`, the code didn't match ("That code didn't match. Try again on your other device.");
  * `tryFailed`, the opener's after a failed try (§4.3 step 7: maybe someone else is signed in, with Sign out all other
  * devices); `expired`, the code's 5 minutes ran out or the pairing ended; `notAdded`, the new device lost its key before
- * keeping it ("This device wasn't added. Try again from your other device."); `unreachable`; `busy` (too many tries).
+ * keeping it ("This device wasn't added. Try again from your other device."); `unreachable`; `busy` (too many tries);
+ * `tooLarge`, the opener's settings are past what one upload carries (never sent in part).
  */
-export type PairingFailure = "mismatch" | "tryFailed" | "expired" | "notAdded" | "unreachable" | "busy";
+export type PairingFailure = "mismatch" | "tryFailed" | "expired" | "notAdded" | "unreachable" | "busy" | "tooLarge";
 
 export interface PairingView {
   role: "opener" | "joiner";

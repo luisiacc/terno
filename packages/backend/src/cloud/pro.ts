@@ -80,6 +80,11 @@ export interface ProHost {
    */
   onSignedIn?(accountId: string): void | Promise<void>;
   onSignedOut?(accountId: string): void | Promise<void>;
+  /**
+   * Plan 320's substrate review (A5): heard, and waited for, before this Mac forgets the account it's leaving, so the
+   * sync engine can note it and still clear the account's key and rows on the next start if a quit cuts the sign-out short.
+   */
+  onSigningOut?(accountId: string): Promise<void>;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -488,6 +493,8 @@ export class ProService implements ProAccess {
       if (!record.accountId || this.sameOwner(record)) return;
       await this.leave(record);
     });
+    // the account's key is gone before this says it left (G11)
+    await this.hooks;
     await this.publish();
     // plan 344: a purchase paid before there was an owner (or for the one before) starts for this one
     await this.redeemOnWake();
@@ -501,6 +508,8 @@ export class ProService implements ProAccess {
       const record = await this.load();
       if (record.accountId || record.email) await this.leave(record);
     });
+    // signed out once the account's key is gone here (G11; its rows follow in the background, resumed if a quit cuts them short)
+    await this.hooks;
     return this.publish();
   }
 
@@ -517,6 +526,8 @@ export class ProService implements ProAccess {
     if (session) await this.need().post("/v1/auth/signout", { unpair: true }, anyBody, { session }).catch(() => {});
     await this.host.secrets.delete(this.names.session, "other");
     const next: CloudRecord = { ...record, accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, welcomeAt: 0, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 };
+    // the sync engine notes it's leaving the account before the account is forgotten here (A5)
+    if (left) await this.host.onSigningOut?.(left).catch((error: unknown) => this.host.log("warn", "a Pro sign-out hook failed", error instanceof Error ? error.name : error));
     await this.save(next);
     this.verified = null;
     this.changed();

@@ -1,6 +1,7 @@
-import { parseHlc } from "@terno/cloud-protocol";
+import { parseHlc, toBase64Url } from "@terno/cloud-protocol";
+import { holdsToken } from "@terno/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SEED_KIND } from "./kinds";
+import { accountKey, InvalidRecord, SEED_KIND, type LocalValue } from "./kinds";
 import { FakeShare } from "./testing/fake-share";
 import { ACCOUNT, cleanup, engineOn, memoryKind, shareKeys } from "./testing/fixtures";
 
@@ -269,5 +270,271 @@ describe("plan 320 §5: the records engine", () => {
     await A.engine.beforeIngest();
     expect(performance.now() - started).toBeLessThan(1_500);
     expect(pulls(share)).toBe(before + 1);
+  });
+});
+
+const ANA = { kind: "gmail", email: "ana@example.com" };
+const hlcAt = (wall: number, install = "inst_zzzzzzzz") => `${String(wall).padStart(15, "0")}:000000:${install}`;
+/** a page of `n` settings pushed by A (keys k00…) */
+async function pushed(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>, n: number, kind = "set") {
+  const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind(kind, null).adapter] });
+  await A.engine.load();
+  for (let i = 0; i < n; i++) await A.engine.writeLocal(kind, `k${String(i).padStart(2, "0")}`, { value: i });
+  await vi.waitFor(() => expect(share.ofKind(kind)).toHaveLength(n));
+  A.engine.stop();
+  return A;
+}
+
+describe("plan 320's substrate review: the records engine", () => {
+  it("A2: a stop between a page's slices leaves its cursor; the Mac started again pulls the page and applies the rest", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 20);
+    const b = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    const apply = b.adapter.applyRemote;
+    b.adapter.applyRemote = async (c, ctx) => {
+      await apply(c, ctx);
+      if (b.applied.length === 2) B.engine.stop();
+    };
+    await B.engine.pull();
+    expect(b.table.size).toBeLessThan(20);
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBeNull();
+    // started again from what's kept
+    b.adapter.applyRemote = apply;
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], store: B.store });
+    await B2.engine.pull();
+    expect(b.table.size).toBe(20);
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe(String(share.seq));
+  });
+
+  it("A3: a storage failure stops the pull before its cursor (applied from the next); a value this build can't apply is kept and passed", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 6);
+    const b = memoryKind("set", null);
+    const apply = b.adapter.applyRemote;
+    let failing = true;
+    b.adapter.applyRemote = async (c, ctx) => {
+      if (c.key === "k03" && failing) throw new Error("SQLITE_BUSY");
+      if (c.key === "k04") throw new InvalidRecord();
+      if (c.key === "k05") return { ignored: "unknown field" };
+      return apply(c, ctx);
+    };
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(b.table.has("k03")).toBe(false);
+    expect(await B.store.syncRecords.get(ACCOUNT, "set", "k03")).toBeNull();
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBeNull();
+    failing = false;
+    await B.engine.pull();
+    expect(b.table.get("k03")).toBe(3);
+    // the invalid ones: in the mirror as they came, never in the table, and the cursor moved past them
+    expect(b.table.has("k04") || b.table.has("k05")).toBe(false);
+    expect(await B.store.syncRecords.get(ACCOUNT, "set", "k04")).not.toBeNull();
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe(String(share.seq));
+  });
+
+  it("A6: a record the server moves to another mail account's cursor doesn't open", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], held: [ANA] });
+    await A.engine.writeLocal("set", "ana-only", { value: 1 }, { holds: ANA });
+    await A.engine.writeLocal("set", "everyone", { value: 2 });
+    await vi.waitFor(() => expect(share.records.size).toBe(2));
+    const token = toBase64Url(holdsToken(keys.kIndex, ANA.kind, ANA.email));
+    expect(share.ofKind("set").map((r) => r.holds).sort()).toEqual(["", token]);
+    // the server hands Ana's record to every device, as account-wide
+    for (const r of share.ofKind("set")) r.holds = "";
+    const b = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect([...b.table.keys()]).toEqual(["everyone"]);
+  });
+
+  it("G2: a queued change made before a new epoch goes up with the new epoch's holds token", async () => {
+    const old = new FakeShare();
+    const keys1 = await shareKeys();
+    old.before = (route) => (route === "records/push" ? new Response("", { status: 503 }) : undefined);
+    const A = await engineOn(old, { install: "inst_aaaaaaaa", keys: keys1, kinds: [memoryKind("set", null).adapter], held: [ANA] });
+    await A.engine.writeLocal("set", "ana-only", { value: 1 }, { holds: ANA });
+    await vi.waitFor(() => expect(old.calls.some((c) => c.route === "records/push")).toBe(true));
+    A.engine.stop();
+    expect((await A.store.syncRecords.get(ACCOUNT, "set", "ana-only"))!.holds).toBe(accountKey(ANA));
+    const next = new FakeShare();
+    const keys2 = await shareKeys();
+    const A2 = await engineOn(next, { install: "inst_aaaaaaaa", keys: keys2, kinds: [memoryKind("set", null).adapter], held: [ANA], store: A.store });
+    await A2.engine.push();
+    expect(next.ofKind("set").map((r) => r.holds)).toEqual([toBase64Url(holdsToken(keys2.kIndex, ANA.kind, ANA.email))]);
+  });
+
+  it("G5: a change made here while a page is applied is never overwritten by it, in a later slice or the same one", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 12);
+    const b = memoryKind("set", null);
+    const apply = b.adapter.applyRemote;
+    let B!: Awaited<ReturnType<typeof engineOn>>;
+    const edit = async (key: string, value: string) => {
+      const change = await B.engine.change("set", key, { value });
+      await B.store.syncRecords.writeLocal(change!);
+      b.table.set(key, value);
+    };
+    b.adapter.applyRemote = async (c, ctx) => {
+      await apply(c, ctx);
+      // the person edits a record of a later slice, and one later in this slice
+      if (c.key === "k00") await edit("k11", "mine");
+      if (c.key === "k01") await edit("k02", "mine too");
+    };
+    B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(b.table.get("k11")).toBe("mine");
+    expect(b.table.get("k02")).toBe("mine too");
+    expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "set", "k11"))!.value)).toBe("mine");
+    expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "set", "k02"))!.value)).toBe("mine too");
+  });
+
+  it("A7: a first join cut short resumes without taking the account's values as this Mac's own", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const a = memoryKind("set", "settings");
+    a.table.set("theme", "dark");
+    a.table.set("zoom", 2);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a.adapter] });
+    expect(await A.engine.seed("settings", "local")).toBe("seeded");
+    const b = memoryKind("set", "settings");
+    b.table.set("theme", "light");
+    const apply = b.adapter.applyRemote;
+    b.adapter.applyRemote = async (c, ctx) => {
+      // the theme went in; the quit comes before the zoom
+      if (c.key === "zoom") throw new Error("quit");
+      return apply(c, ctx);
+    };
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(b.table.get("theme")).toBe("dark");
+    expect(B.engine.joined("settings")).toBe(false);
+    B.engine.stop();
+    b.adapter.applyRemote = apply;
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], store: B.store });
+    await B2.engine.pull();
+    expect(B2.engine.joined("settings")).toBe(true);
+    expect(b.table.get("zoom")).toBe(2);
+    expect(await B2.engine.restoreOwn()).toBe(true);
+    expect(b.table.get("theme")).toBe("light");
+  });
+
+  it("A8: a family too large for one seed push is sent not at all, never as a seeded part", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const a = memoryKind("set", "settings");
+    for (let i = 0; i < 70; i++) a.table.set(`big${i}`, "x".repeat(120_000));
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a.adapter] });
+    expect(await A.engine.seed("settings", "local")).toBe("tooLarge");
+    expect(share.records.size).toBe(0);
+    expect(share.seeded.size).toBe(0);
+    expect(A.engine.joined("settings")).toBe(false);
+    expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+  });
+
+  it("A9: a local change outranks the mirror's row it's written over, whatever clock that row came with", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter] });
+    await A.engine.load();
+    await A.store.syncRecords.put(ACCOUNT, [{ kind: "set", key: "theme", hlc: hlcAt(Date.now() + 4 * 60_000), deleted: false, value: '"theirs"', holds: "" }], Date.now());
+    await A.engine.writeLocal("set", "theme", { value: "mine" });
+    expect(JSON.parse((await A.store.syncRecords.get(ACCOUNT, "set", "theme"))!.value)).toBe("mine");
+    await vi.waitFor(() => expect(share.ofKind("set")).toHaveLength(1));
+  });
+
+  it("G7: a mirror seed's record stamped too far ahead goes through the outbox, and the mirror keeps the clock the server took", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", "settings").adapter] });
+    await A.engine.load();
+    await A.store.syncRecords.put(ACCOUNT, [
+      { kind: "set", key: "ahead", hlc: hlcAt(Date.now() + 86_400_000, "inst_aaaaaaaa"), deleted: false, value: "1", holds: "" },
+      { kind: "set", key: "fine", hlc: hlcAt(Date.now() - 1_000, "inst_aaaaaaaa"), deleted: false, value: "2", holds: "" },
+    ], Date.now());
+    expect(await A.engine.seed("settings", "mirror")).toBe("seeded");
+    expect(share.seeded.has("settings")).toBe(true);
+    await vi.waitFor(() => expect(share.ofKind("set")).toHaveLength(2));
+    const ahead = (await A.store.syncRecords.get(ACCOUNT, "set", "ahead"))!;
+    expect(parseHlc(ahead.hlc)!.wall).toBeLessThan(Date.now() + 60_000);
+    expect(share.ofKind("set").map((r) => r.hlc)).toContain(ahead.hlc);
+  });
+
+  it("G8: a push the server keeps none of (it holds a newer one) pulls, and the winner comes", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const a = memoryKind("set", null);
+    const b = memoryKind("set", null);
+    // A's clock two minutes ahead (within what the server allows) before any answer corrects it: its edit is newer than B's
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a.adapter], now: () => Date.now() + 120_000 });
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await A.engine.load();
+    await B.engine.pull();
+    await A.engine.writeLocal("set", "theme", { value: "A's" });
+    await vi.waitFor(() => expect(share.ofKind("set")).toHaveLength(1));
+    await B.engine.writeLocal("set", "theme", { value: "B's" });
+    await vi.waitFor(() => expect(b.table.get("theme")).toBe("A's"));
+  });
+
+  it("G8: an answer with a newer seq heard during a pull pulls once more after it", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter] });
+    await B.engine.pull();
+    let held = true;
+    share.before = async (route) => {
+      if (route === "records/pull" && held) {
+        held = false;
+        B.engine.noteSeq(share.seq + 5);
+      }
+    };
+    await B.engine.pull();
+    expect(pulls(share)).toBe(3);
+  });
+
+  it("G13: a batch the server refuses is halved until the one record it can't take is alone; only that one is dropped, and the log names no count", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const logs: unknown[][] = [];
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], logs });
+    await A.engine.load();
+    const changes = [];
+    for (let i = 0; i < 40; i++) changes.push(await A.engine.change("set", `k${String(i).padStart(2, "0")}`, { value: i }));
+    await A.store.syncRecords.writeLocal({ acct: ACCOUNT, mirror: changes.flatMap((c) => c!.mirror!), outbox: changes.flatMap((c) => c!.outbox!), now: Date.now() });
+    const poison = toBase64Url((await import("@terno/sync")).recordId(keys.kIndex, "set", "k17"));
+    share.before = (route, body) => ((body as { records?: { id: string }[] }).records?.some((r) => r.id === poison) && route === "records/push" ? Response.json({ error: "too_large" }, { status: 413 }) : undefined);
+    await A.engine.push();
+    expect(share.ofKind("set")).toHaveLength(39);
+    expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    expect(logs.some((l) => l.slice(2).some((x) => typeof x === "number"))).toBe(false);
+  });
+
+  it("G13: a first join never carries an expired snapshot on, and a value kept with its mail account goes back with it", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const a = memoryKind("set", "settings");
+    a.table.set("theme", "dark");
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a.adapter], held: [ANA] });
+    expect(await A.engine.seed("settings", "local")).toBe("seeded");
+    const b = memoryKind("set", "settings", { defaults: { signature: "" } });
+    b.table.set("signature", "");
+    const local = b.adapter.localValues!;
+    // the signature is Ana's account's (and the default, so it isn't contributed)
+    b.adapter.localValues = async (after, limit) => (await local(after, limit)).map((v): LocalValue => (v.key === "signature" ? { ...v, holds: ANA } : v));
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], held: [ANA] });
+    await B.engine.load();
+    await B.store.syncRecords.state.set(ACCOUNT, [{ k: "snapshot", v: JSON.stringify({ until: Date.now() - 1, values: [{ kind: "set", key: "old", value: '"gone"' }] }) }]);
+    B.engine.stop();
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], held: [ANA], store: B.store });
+    await B2.engine.pull();
+    const snap = JSON.parse((await B.store.syncRecords.state.get(ACCOUNT, "snapshot"))!) as { values: { key: string }[] };
+    expect(snap.values.map((v) => v.key).sort()).toEqual(["signature"]);
+    expect(await B2.engine.restoreOwn()).toBe(true);
+    await vi.waitFor(() => expect(share.ofKind("set").some((r) => r.holds === toBase64Url(holdsToken(keys.kIndex, ANA.kind, ANA.email)))).toBe(true));
   });
 });

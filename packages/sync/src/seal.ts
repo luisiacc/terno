@@ -5,7 +5,8 @@ import type { AesKey } from "./keys";
  * Plan 320 §4.2, §5.1: AES-256-GCM under K_seal, a fresh 96-bit IV per seal, sealed = IV ‖ ciphertext ‖ tag. The
  * plaintext is length-prefixed (4 bytes, big-endian) and zero-padded to the next 64 bytes (records) or 512 (answers),
  * so the server learns sizes only in steps. Associated data binds what the server sees in clear: kind, id, epoch, and a
- * record's clock. Opening returns null for anything that doesn't open (a tamper, another key or epoch, bad padding):
+ * record's clock and `holds` token (so the server can't move a record to another mail account's cursor: plan 320's
+ * substrate review, A6). Opening returns null for anything that doesn't open (a tamper, another key or epoch, bad padding):
  * such a record is ignored, never an error the person sees.
  */
 
@@ -23,10 +24,11 @@ export class SealTooLarge extends Error {
   }
 }
 
-export type RecordAd = { kind: string; id: Uint8Array; epoch: number; hlc: string };
+/** `holds`: the record's mail account token as the wire carries it (base64url), "" for an account-wide record */
+export type RecordAd = { kind: string; id: Uint8Array; epoch: number; hlc: string; holds: string };
 export type AnswerAd = { key: Uint8Array; epoch: number };
 
-const recordAd = (r: RecordAd) => frame("terno/share/v1", r.kind, r.id, r.epoch, r.hlc);
+const recordAd = (r: RecordAd) => frame("terno/share/v1", r.kind, r.id, r.epoch, r.hlc, r.holds);
 const answerAd = (a: AnswerAd) => frame("terno/share/v1", ANSWER_KIND, a.key, a.epoch);
 
 export const sealRecord = (kSeal: AesKey, ad: RecordAd, plain: Uint8Array) => seal(kSeal, recordAd(ad), plain, RECORD_PAD, RECORD_MAX_BYTES);

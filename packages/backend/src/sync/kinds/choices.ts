@@ -6,7 +6,7 @@ import type { NotNewsletters } from "../../not-newsletters";
 import { dismissOffer, OFFER_KEY_MAX } from "../../offer-dismissals";
 import type { PersonRules } from "../../person-rules";
 import type { ShownSenders } from "../../shown-senders";
-import type { FirstJoinContext, KindAdapter, LocalValue, RemoteChange } from "../kinds";
+import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
 import {
   addressFor,
   kindKey,
@@ -116,7 +116,8 @@ const CLEARS: Record<ChoiceKind, unknown> = {
 export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
   /** another device's value, through the UI's command in remote mode; one this build can't apply throws (logged by kind) */
   async function apply(kind: ChoiceKind, key: string, value: string): Promise<void> {
-    const bad = () => new TypeError(`not a ${kind} value`);
+    // i18n-ignore: logged by kind only, never shown
+    const bad = () => new InvalidRecord(`not a ${kind} value`);
     switch (kind) {
       case SENDER_VIS: {
         const v = readSenderVis(value);
