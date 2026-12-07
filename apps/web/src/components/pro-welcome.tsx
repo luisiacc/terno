@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "@terno/i18n";
-import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
-import { ListChecks, MessageSquareReply, Sparkles, SummaryDoc, Sun, Users } from "@terno/ui/icons";
+import { Check, CircleCheck, Sparkles } from "@terno/ui/icons";
 import { applyPlan } from "~/lib/pro-account";
 import { client } from "~/rpc/connection";
 import { useApp, type AppState } from "~/state/app";
@@ -57,19 +56,20 @@ export function ProWelcome({ held }: { held: boolean }) {
   };
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>
-      <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[27rem]" data-testid="pro-welcome">
+      <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[29rem]" data-testid="pro-welcome">
         <WelcomePicture />
-        <DialogHeader>
-          <DialogTitle>{t("pro.welcome.title")}</DialogTitle>
-          <DialogDescription>{t(aiOn ? "pro.welcome.lead" : "pro.welcome.leadAiOff")}</DialogDescription>
+        {/* the owner (2026-12-07): happier, a big green check; the news first, centred under it */}
+        <DialogHeader className="items-center text-center">
+          <DialogTitle className="text-xl">{t("pro.welcome.title")}</DialogTitle>
+          <DialogDescription className="text-sm text-balance">{t(aiOn ? "pro.welcome.lead" : "pro.welcome.leadAiOff")}</DialogDescription>
         </DialogHeader>
-        <ul className="flex flex-col gap-2.5 text-sm" data-testid="pro-welcome-list">
-          <Line icon={<Sun />} text={t("pro.welcome.1")} />
-          <Line icon={<Users />} text={t("pro.welcome.2")} />
-          <Line icon={<SummaryDoc />} text={t("pro.welcome.3")} />
-          <Line icon={<MessageSquareReply />} text={t("pro.welcome.4")} />
-          <Line icon={<ListChecks />} text={t("pro.welcome.5")} />
-          <Line icon={<Sparkles />} text={t("pro.welcome.6")} />
+        <ul className="flex flex-col gap-2.5 rounded-lg bg-success/6 px-4 py-3.5 text-sm" data-testid="pro-welcome-list">
+          {(["pro.welcome.1", "pro.welcome.2", "pro.welcome.3", "pro.welcome.4", "pro.welcome.5", "pro.welcome.6"] as const).map((key) => (
+            <li key={key} className="flex items-start gap-2.5">
+              <CircleCheck aria-hidden className="mt-[0.1em] size-[1.15em] shrink-0 text-success-ink" />
+              <span>{t(key)}</span>
+            </li>
+          ))}
         </ul>
         <p className="text-xs text-muted-foreground">{t("pro.welcome.data")}</p>
         <DialogFooter className="mt-0">
@@ -82,25 +82,22 @@ export function ProWelcome({ held }: { held: boolean }) {
   );
 }
 
-function Line({ icon, text }: { icon: React.ReactNode; text: string }) {
-  return (
-    <li className="flex items-start gap-2.5">
-      <span aria-hidden className="mt-[0.15em] flex shrink-0 text-primary [&_svg]:size-[1.15em]">
-        {icon}
-      </span>
-      <span>{text}</span>
-    </li>
-  );
-}
-
-/** Terno's mark on a soft wash of its blue, and a sparkle beside it: the purchase worked. Decorative. */
+/**
+ * The purchase worked: a big green check on soft green rings, popping in (within the motion cap; none when motion is
+ * reduced or off), with a few sparkles around it. Decorative: the title says it.
+ */
 function WelcomePicture() {
   return (
-    <div aria-hidden data-testid="pro-welcome-picture" className="relative flex h-28 items-center justify-center overflow-hidden rounded-lg bg-primary/8 hairline">
-      <div className="absolute size-40 rounded-full bg-primary/10" />
-      <div className="absolute size-24 rounded-full bg-primary/12" />
-      <TernoMark className="relative size-12 text-primary" />
-      <Sparkles className="absolute top-6 left-[calc(50%+1.75rem)] size-4 text-primary" />
+    <div aria-hidden data-testid="pro-welcome-picture" className="relative flex h-36 items-center justify-center overflow-hidden rounded-lg bg-success/8">
+      <div className="absolute size-48 rounded-full bg-success/8" />
+      <div className="absolute size-30 rounded-full bg-success/12" />
+      <div className="relative flex size-18 items-center justify-center rounded-full bg-success-ink text-background shadow-lg animate-in zoom-in-50 fade-in-0 duration-base ease-motion">
+        <Check className="size-9 [--icon-line:3px]" />
+      </div>
+      <Sparkles className="absolute top-6 left-[calc(50%+3rem)] size-5 text-success-ink" />
+      <Sparkles className="absolute bottom-7 left-[calc(50%-4.5rem)] size-4 text-star" />
+      <Sparkles className="absolute top-9 left-[calc(50%-4rem)] size-3 text-success-ink" />
+      <Sparkles className="absolute right-[calc(50%-4.75rem)] bottom-9 size-3 text-star" />
     </div>
   );
 }
