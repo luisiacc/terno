@@ -2029,6 +2029,67 @@ ALTER TABLE ai_prepared_replies ADD COLUMN answers_json TEXT;
   { version: 88, name: "A draft's signature (plan 351)", sql: `
 ALTER TABLE drafts ADD COLUMN signature_json TEXT;
 ` },
+  // plan 320 §5.3: the records layer's local store, per Terno account (`acct`), never per mail account. `sync_local` is the
+  // one mirror: a record's newest clock, live or deleted, its raw value whole, `holds`, and for a thread record its local
+  // thread (none: waiting for its mail; a thread that goes sets it back to none) and anchors (JSON, the app checks them).
+  // `sync_anchor` is the anchors' index for the records that wait, kept by triggers from the mirror alone (an anchor list
+  // can't be indexed in place). `sync_outbox` queues pushes, one row per record, `version` moving on with each edit.
+  // `sync_state` holds small values per account. Kinds and state keys are descriptive: no CHECK (plan 267). Shape only.
+  { version: 89, name: "Records sync: the local mirror, the push queue and state (plan 320)", sql: `
+CREATE TABLE sync_local (
+  acct TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  stable_key TEXT NOT NULL,
+  hlc TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+  value TEXT NOT NULL,
+  holds TEXT NOT NULL DEFAULT '',
+  thread_id INTEGER REFERENCES threads(id) ON DELETE SET NULL,
+  anchors TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (acct, kind, stable_key)
+);
+CREATE INDEX sync_local_thread ON sync_local(thread_id) WHERE thread_id IS NOT NULL;
+CREATE INDEX sync_local_waiting ON sync_local(acct, updated_at) WHERE thread_id IS NULL AND anchors IS NOT NULL;
+CREATE TABLE sync_anchor (
+  acct TEXT NOT NULL,
+  msg_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  stable_key TEXT NOT NULL,
+  PRIMARY KEY (acct, msg_key, kind, stable_key)
+) WITHOUT ROWID;
+CREATE INDEX sync_anchor_record ON sync_anchor(acct, kind, stable_key);
+CREATE TRIGGER sync_local_anchor_ai AFTER INSERT ON sync_local WHEN NEW.thread_id IS NULL AND NEW.anchors IS NOT NULL BEGIN
+  INSERT OR IGNORE INTO sync_anchor (acct, msg_key, kind, stable_key)
+    SELECT NEW.acct, value, NEW.kind, NEW.stable_key FROM json_each(NEW.anchors) WHERE type = 'text' AND value <> '' GROUP BY value ORDER BY min(key) LIMIT 20;
+END;
+CREATE TRIGGER sync_local_anchor_ad AFTER DELETE ON sync_local WHEN OLD.thread_id IS NULL AND OLD.anchors IS NOT NULL BEGIN
+  DELETE FROM sync_anchor WHERE acct = OLD.acct AND kind = OLD.kind AND stable_key = OLD.stable_key;
+END;
+CREATE TRIGGER sync_local_anchor_au AFTER UPDATE OF thread_id, anchors ON sync_local WHEN OLD.thread_id IS NOT NEW.thread_id OR OLD.anchors IS NOT NEW.anchors BEGIN
+  DELETE FROM sync_anchor WHERE acct = OLD.acct AND kind = OLD.kind AND stable_key = OLD.stable_key;
+  INSERT OR IGNORE INTO sync_anchor (acct, msg_key, kind, stable_key)
+    SELECT NEW.acct, value, NEW.kind, NEW.stable_key FROM json_each(NEW.anchors) WHERE NEW.thread_id IS NULL AND NEW.anchors IS NOT NULL AND type = 'text' AND value <> '' GROUP BY value ORDER BY min(key) LIMIT 20;
+END;
+CREATE TABLE sync_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  acct TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  stable_key TEXT NOT NULL,
+  hlc TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (acct, kind, stable_key)
+);
+CREATE INDEX sync_outbox_order ON sync_outbox(acct, id);
+CREATE TABLE sync_state (
+  acct TEXT NOT NULL,
+  k TEXT NOT NULL,
+  v TEXT NOT NULL,
+  PRIMARY KEY (acct, k)
+) WITHOUT ROWID;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

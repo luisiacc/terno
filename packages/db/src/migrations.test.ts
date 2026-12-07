@@ -1206,3 +1206,31 @@ describe("migration v83: who is a person, corrected (plan 278)", () => {
     expect(factsIdle(db)).toBe(true);
   });
 });
+
+describe("migration v88: the records sync's local store (plan 320)", () => {
+  it("adds the mirror, its anchors' index, the push queue and state, shape only; the mail stays as it was", () => {
+    const { db } = legacyMail(87, { threads: 20, seed: 11 });
+    const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`));
+    const before = mail();
+    expect(migrate(db)).toEqual({ from: 87, to: SCHEMA_VERSION });
+    expect(mail()).toEqual(before);
+    for (const t of ["sync_local", "sync_anchor", "sync_outbox", "sync_state"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
+    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name LIKE 'sync\\_%' ESCAPE '\\' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual([
+      "sync_anchor_record", "sync_local_anchor_ad", "sync_local_anchor_ai", "sync_local_anchor_au", "sync_local_thread", "sync_local_waiting", "sync_outbox_order",
+    ]);
+    // the anchors follow the mirror: a waiting record's are indexed, a bound one's aren't, and a thread that goes makes it wait again
+    const thread = db.get<{ id: number }>("SELECT id FROM threads ORDER BY id LIMIT 1")!.id;
+    const anchors = () => db.all<{ msg_key: string }>("SELECT msg_key FROM sync_anchor ORDER BY msg_key").map((r) => r.msg_key);
+    db.run("INSERT INTO sync_local (acct, kind, stable_key, hlc, value, anchors, updated_at) VALUES ('a', 'pin', 't', '1', '{}', '[\"m2\",\"m1\",\"m2\"]', 1)");
+    expect(anchors()).toEqual(["m1", "m2"]);
+    db.run("UPDATE sync_local SET thread_id = ?", thread);
+    expect(anchors()).toEqual([]);
+    db.run("DELETE FROM messages WHERE thread_id = ?", thread);
+    db.run("DELETE FROM threads WHERE id = ?", thread);
+    expect(db.get("SELECT thread_id FROM sync_local")).toEqual({ thread_id: null });
+    expect(anchors()).toEqual(["m1", "m2"]);
+    db.run("DELETE FROM sync_local");
+    expect(anchors()).toEqual([]);
+    expect(() => db.run("INSERT INTO sync_local (acct, kind, stable_key, hlc, deleted, value, updated_at) VALUES ('a', 'x', 'y', '1', 2, '{}', 1)")).toThrow();
+  });
+});
