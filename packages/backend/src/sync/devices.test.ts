@@ -1,4 +1,4 @@
-import { toBase64Url } from "@terno/cloud-protocol";
+import { formatHlc, toBase64Url } from "@terno/cloud-protocol";
 import { AGENT_METHODS } from "@terno/core";
 import { contract, type RpcError } from "@terno/core/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -457,5 +457,112 @@ describe("plan 320's substrate review: Devices", () => {
     await n.devices.refresh();
     expect(n.last().status).toBe("off");
     expect(await n.store.secrets.names()).toEqual([]);
+  });
+});
+
+describe("plan 348's code review: Devices", () => {
+  it("A2: a new epoch started with syncing off sends this Mac's name alone; what it had queued stays queued", async () => {
+    const { share, o } = await paired();
+    await o.devices.setSwitch("syncSettings", false);
+    // a change queued while it was offline, before the switch went off
+    await o.store.syncRecords.writeLocal({ acct: ACCOUNT, outbox: [{ kind: "set", key: "theme", hlc: formatHlc({ wall: share.now(), counter: 0, installId: "inst_oooooooo" }), payload: JSON.stringify({ v: '"green"', d: false, h: "" }) }], now: share.now() });
+    await o.devices.verifyCode("123456");
+    await o.devices.remove("inst_nnnnnnnn", true);
+    expect(share.epoch).toBe(2);
+    await vi.waitFor(() => expect(share.ofKind(DEVICE_KIND)).toHaveLength(1));
+    expect(share.ofKind("set")).toEqual([]);
+    expect((await o.store.syncRecords.outbox.next(ACCOUNT, 10)).map((e) => e.key)).toContain("theme");
+  });
+
+  it("A8: a setting changed while the opener's first seed is going up is sent once it's paired", async () => {
+    const share = new FakeShare();
+    const oSet = memoryKind("set", "settings");
+    oSet.table.set("theme", "dark");
+    const nSet = memoryKind("set", "settings");
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio", kinds: [oSet.adapter] });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", kinds: [nSet.adapter] });
+    await o.devices.start();
+    await n.devices.start();
+    share.before = (route, body) => {
+      if (route !== "records/push" || !(body as { seedFamily?: string }).seedFamily) return undefined;
+      // the person changes the theme on O while its seed is on the wire (no engine records it yet), a moment after the
+      // seed's clocks were stamped
+      share.before = null;
+      share.now = () => Date.now() + 5;
+      oSet.table.set("theme", "blue");
+      o.devices.unrecorded([{ kind: "set", key: "theme", value: "blue" }]);
+      return undefined;
+    };
+    const code = await showCode(o);
+    await n.devices.join(code);
+    await o.devices.noted();
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      await n.devices.state();
+      expect(nSet.table.get("theme")).toBe("blue");
+    });
+    expect(oSet.table.get("theme")).toBe("blue");
+  });
+
+  it("A11: changes made while Pro had lapsed here go up when it's back, each at its time; a newer one elsewhere still wins", async () => {
+    const { share, o, n, oSet, nSet } = await paired();
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      expect(oSet.table.get("font")).toBe("SF");
+    });
+    o.access.pro = false;
+    await o.devices.refresh();
+    expect(o.last().status).toBe("lapsed");
+    oSet.table.set("theme", "green");
+    o.devices.unrecorded([{ kind: "set", key: "theme", value: "green" }]);
+    oSet.table.set("font", "Inter");
+    o.devices.unrecorded([{ kind: "set", key: "font", value: "Inter" }]);
+    await o.devices.noted();
+    // N changes the font after O's lapsed edit: N's is the newer
+    share.now = ((t) => () => t + 60_000)(share.now());
+    nSet.table.set("font", "Geist");
+    await n.devices.records()!.writeLocal("set", "font", { value: "Geist" });
+    await vi.waitFor(async () => expect(await n.store.syncRecords.outbox.count(ACCOUNT)).toBe(0));
+    o.access.pro = true;
+    await o.devices.refresh();
+    await vi.waitFor(async () => {
+      await n.devices.state();
+      expect(nSet.table.get("theme")).toBe("green");
+    });
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      expect(oSet.table.get("font")).toBe("Geist");
+    });
+    expect(nSet.table.get("font")).toBe("Geist");
+  });
+
+  it("A10, G9: rejoining a fresh Start over, the epoch's values win over this Mac's old rows and queued pushes, whatever their clocks", async () => {
+    const { share, o, oSet } = await paired();
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      expect(oSet.table.get("font")).toBe("SF");
+    });
+    // O's own theme row and an unsent push of it, stamped a day ahead (a clock that ran fast)
+    const ahead = formatHlc({ wall: share.now() + 86_400_000, counter: 0, installId: "inst_oooooooo" });
+    await o.store.syncRecords.writeLocal({ acct: ACCOUNT, mirror: [{ kind: "set", key: "theme", hlc: ahead, deleted: false, value: '"dark"', holds: "" }], outbox: [{ kind: "set", key: "theme", hlc: ahead, payload: JSON.stringify({ v: '"dark"', d: false, h: "" }) }], now: share.now() });
+    o.devices.stop();
+    const fSet = memoryKind("set", "settings");
+    fSet.table.set("theme", "blue");
+    const f = macOn(share, { install: "inst_ffffffff", name: "New Mac", kinds: [fSet.adapter] });
+    await f.devices.start();
+    await f.devices.verifyCode("123456");
+    await f.devices.startOver();
+    const again = o.again([oSet.adapter]);
+    await again.devices.start();
+    const code = (await f.devices.add()).pairing!.code!;
+    expect((await again.devices.join(code)).status).toBe("paired");
+    await vi.waitFor(() => expect(oSet.table.get("theme")).toBe("blue"));
+    await vi.waitFor(async () => {
+      await f.devices.state();
+      expect(fSet.table.get("font")).toBe("SF");
+    });
+    await again.devices.state();
+    expect(fSet.table.get("theme")).toBe("blue");
+    expect(oSet.table.get("theme")).toBe("blue");
   });
 });

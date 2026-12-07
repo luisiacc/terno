@@ -32,6 +32,7 @@ export class PersonalSync {
     this.writes = new SyncRecorder(
       () => b.devices.records(),
       (key, before, after) => this.editsOf(key, before, after),
+      { wanted: () => b.devices.notesUnrecorded(), note: (edits) => b.devices.unrecorded(edits) },
     );
   }
 

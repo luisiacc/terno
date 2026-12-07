@@ -1,4 +1,5 @@
 import {
+  formatHlc,
   fromBase64Url,
   hlcTooFar,
   parseHlc,
@@ -82,20 +83,60 @@ const K = {
   deferred: (family: string) => `deferred:${family}`,
   /** joined fresh in this epoch: its old records aren't re-uploaded */
   fresh: (family: string) => `fresh:${family}`,
+  /** A10: this epoch's record behind an older epoch's mirror row, kept aside until the family's mark says how to join */
+  stash: (kind: string, key: string) => `stash:${kind}\u0000${key}`,
   /** the family's seeded mark in this epoch: its clock and whether it was seeded fresh */
   seedMark: (family: string) => `seedmark:${family}`,
   uploaded: (kind: string) => `uploaded:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
   reconcile: "reconcile",
+  /**
+   * A8, A11: what the person changed while no engine ran here (a pairing's seed under way, Pro lapsed), noted by Devices
+   * (`UnrecordedEdit`s): sent when an engine runs, each at the time it was made
+   */
+  unrecorded: "unrecorded",
   /** when this Mac paired into the epoch (its mirror rows from then on are the epoch's) */
   rejoinAt: "rejoinAt",
   /** an epoch this Mac started: the families it still has to seed, and from where */
   epochStart: "epochStart",
 } as const;
 
+/** sync_state's key for the changes made while no engine ran (Devices notes them, the engine sends them) */
+export const UNRECORDED_KEY = K.unrecorded;
+/** at most this many are noted (the newest per record), and a value only while it's small (else it's read here when sent) */
+export const UNRECORDED_MAX = 2_000;
+const UNRECORDED_VALUE_MAX = 4_096;
+
+/** A change made while no engine ran: its record, when (the server's time), and its value when it's small or a deletion. */
+export interface UnrecordedEdit {
+  kind: string;
+  key: string;
+  at: number;
+  deleted?: true;
+  value?: unknown;
+}
+
+export function readUnrecorded(raw: string | null | undefined): UnrecordedEdit[] {
+  const v = parseJson(raw ?? "null");
+  if (!Array.isArray(v)) return [];
+  return v.filter((e): e is UnrecordedEdit => isObject(e) && typeof e.kind === "string" && typeof e.key === "string" && typeof e.at === "number");
+}
+
+/** edits noted onto what was (the newest per record last; the oldest go past the max) */
+export function withUnrecorded(raw: string | null | undefined, edits: readonly ({ kind: string; key: string; value: unknown } | { kind: string; key: string; deleted: true })[], at: number): string {
+  const byKey = new Map(readUnrecorded(raw).map((e) => [recKey(e.kind, e.key), e]));
+  for (const e of edits) {
+    const k = recKey(e.kind, e.key);
+    byKey.delete(k);
+    const text = "deleted" in e ? "" : JSON.stringify(e.value ?? null);
+    byKey.set(k, { kind: e.kind, key: e.key, at, ...("deleted" in e ? { deleted: true as const } : text.length <= UNRECORDED_VALUE_MAX ? { value: e.value } : {}) });
+  }
+  return JSON.stringify([...byKey.values()].slice(-UNRECORDED_MAX));
+}
+
 /** the state cleared when this Mac moves to another epoch (cursors, marks and joins of the last) */
-const EPOCH_STATE = /^(cursor|lcur|seedmark|deferred|fresh|joining):|^dcur:$/;
+const EPOCH_STATE = /^(cursor|lcur|seedmark|deferred|fresh|joining|stash):|^dcur:$/;
 
 /** what the outbox keeps for a record (the engine seals it at push time, with the clock it then has) */
 interface Payload {
@@ -119,7 +160,7 @@ interface Sealed {
 }
 
 type Opened = RemoteChange & { id: string };
-type SnapValue = { kind: string; key: string; value: string; /** the mail account (`accountKey`) */ h?: string };
+type SnapValue = { kind: string; key: string; value: string; /** the mail account (`accountKey`) */ h?: string; /** the join that kept it (G11) */ j?: string };
 type Snapshot = { until: number; values: SnapValue[]; notAdded?: Record<string, number> };
 type EpochStart = { epoch: number; seeds: Record<string, "local" | "mirror"> };
 export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge";
@@ -323,7 +364,7 @@ export class RecordsEngine {
   }
 
   /** `change`, the mail account named by its `accountKey` (undefined: the mirror's) */
-  private async changeOf(kind: string, key: string, next: { value: unknown } | { deleted: true }, holds: string | undefined, anchorsAsked?: string[] | null): Promise<SyncChange | null> {
+  private async changeOf(kind: string, key: string, next: { value: unknown } | { deleted: true }, holds: string | undefined, anchorsAsked?: string[] | null, o: { replace?: boolean; hlc?: string } = {}): Promise<SyncChange | null> {
     // a pulled record's own apply asks for nothing (its commands run in remote mode); a change asked meanwhile is the
     // person's, recorded whatever is being applied (plan 348's code review, A7)
     if (this.halted) return null;
@@ -339,7 +380,8 @@ export class RecordsEngine {
     let value = "null";
     if (!deleted) {
       let merged = next.value;
-      if (current && !current.deleted && isObject(merged)) {
+      // `replace` (a restore, G3): the value whole, so nothing of the account's it replaced stays in it
+      if (!o.replace && current && !current.deleted && isObject(merged)) {
         const raw = parseJson(current.value);
         if (isObject(raw)) merged = { ...raw, ...merged };
       }
@@ -347,7 +389,8 @@ export class RecordsEngine {
     }
     const h = holds ?? current?.holds ?? "";
     const anchors = anchorsAsked !== undefined ? anchorsAsked : (current?.anchors ?? null);
-    const hlc = this.clock.now();
+    // `hlc`: a change made while nothing recorded it, at the time it was made (A8, A11)
+    const hlc = o.hlc ?? this.clock.now();
     return {
       acct: this.host.acct,
       mirror: [{ kind, key, hlc, deleted, value, holds: h, ...(anchors ? { anchors } : {}) }],
@@ -374,6 +417,38 @@ export class RecordsEngine {
   async queueLocal(kind: string, key: string, next: { value: unknown } | { deleted: true }): Promise<void> {
     const change = await this.change(kind, key, next);
     if (change) await this.commit(change);
+  }
+
+  /**
+   * This one record written and sent now, and nothing else of the outbox with it (plan 348's code review, A2: this Mac's
+   * name in an epoch it started, or its first pairing, while its syncing is off here: what it queued before stays queued
+   * and never goes up under the new epoch). True: the server took it; false: it's queued for the next engine that runs.
+   */
+  async sendOnly(kind: string, key: string, next: { value: unknown }): Promise<boolean> {
+    await this.load();
+    const change = await this.change(kind, key, next);
+    const mirror = change?.mirror?.[0];
+    const entry = change?.outbox?.[0];
+    if (!change || !mirror || !entry) return false;
+    const payload = parsePayload(entry.payload)!;
+    let hlc = entry.hlc;
+    const t = await this.host.transport();
+    for (let attempt = 0; t && !this.halted && attempt <= RESTAMPS_MAX; attempt++) {
+      const w = await this.seal(kind, key, hlc, payload);
+      if (!w) break;
+      const res = await t.call("records/push", { epoch: this.host.epoch, records: [w] }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
+      if (res.ok) {
+        await this.commit({ ...change, mirror: [{ ...mirror, hlc }], outbox: [], state: [this.clock.write()] });
+        return true;
+      }
+      if (res.failure.kind !== "clock") {
+        if (isTerminal(res.failure)) this.halt(res.failure);
+        break;
+      }
+      hlc = this.clock.restampAt(res.failure.time, [hlc])[0]!;
+    }
+    await this.commit({ ...change, mirror: [{ ...mirror, hlc }], outbox: [{ ...entry, hlc }], state: [this.clock.write()] });
+    return false;
   }
 
   /** A store command wrote a change's outbox row: it's pushed shortly. */
@@ -406,6 +481,8 @@ export class RecordsEngine {
           await this.load();
           // an epoch this Mac started uploads its families before anything else (a quit or a failure resumes here)
           if (this.state.has(K.epochStart) && !(await this.resumeEpoch())) return;
+          // changes made while no engine ran (A8, A11), before anything pulled could be taken for newer than them
+          if (this.state.has(K.unrecorded)) await this.replayUnrecorded();
           if (await this.pullAll()) {
             await this.afterPull();
             this.host.pulled?.();
@@ -565,20 +642,30 @@ export class RecordsEngine {
     };
     const ordered = records.map((o, i) => ({ o, i, r: rank(o) })).sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.i - b.i).map((x) => x.o);
     const fresh: Opened[] = [];
+    const rejoinAt = Number(this.state.get(K.rejoinAt) ?? 0) || 0;
     await this.sliced(ordered, async (chunk) => {
       // read per slice: a change made here during the last one is newer than the page (its clock is past all of it)
       const before = await this.mirrored(chunk);
       const writes: SyncMirrorWrite[] = [];
+      const stashed: SyncStateWrite[] = [];
       const applied: { o: Opened; adapter: KindAdapter; had: string | undefined }[] = [];
+      const touched = new Set<KindAdapter>();
       for (const o of chunk) {
-        const had = before.get(recKey(o.kind, o.key))?.hlc;
-        if (!newerClock(o.hlc, had)) continue;
-        fresh.push(o);
+        const row = before.get(recKey(o.kind, o.key));
         const adapter = this.host.registry.get(o.kind);
+        if (!newerClock(o.hlc, row?.hlc)) {
+          // A10: this epoch's record behind an older epoch's row, while its family waits for the epoch's seeded mark: kept
+          // aside, so a fresh join still has it (a mirror seed's join goes by clock, and it's dropped)
+          if (row && rejoinAt && row.updatedAt < rejoinAt && adapter?.family && this.state.has(K.deferred(adapter.family))) stashed.push({ k: K.stash(o.kind, o.key), v: JSON.stringify(mirrorWrite(o)) });
+          continue;
+        }
+        fresh.push(o);
         const result = adapter && this.applies(adapter) ? await this.applyOne(adapter, o) : null;
-        if (adapter && result) applied.push({ o, adapter, had });
+        if (adapter && this.applies(adapter)) touched.add(adapter);
+        if (adapter && result) applied.push({ o, adapter, had: row?.hlc });
         writes.push({ kind: o.kind, key: o.key, hlc: o.hlc, deleted: o.deleted, value: o.value, holds: o.holds, ...(o.anchors ? { anchors: o.anchors } : {}), ...(result && "threadId" in result ? { threadId: result.threadId ?? null } : {}) });
       }
+      await this.flush(touched);
       // a local change made while this slice was applied: its value is put back (the mirror keeps it: it's newer)
       if (applied.length) {
         const after = await this.mirrored(applied.map((a) => a.o));
@@ -586,13 +673,58 @@ export class RecordsEngine {
           const now = after.get(recKey(o.kind, o.key));
           if (now && now.hlc !== had && newerClock(now.hlc, o.hlc)) await this.applyOne(adapter, { kind: now.kind, key: now.key, value: now.value, deleted: now.deleted, hlc: now.hlc, holds: now.holds, anchors: now.anchors });
         }
+        await this.flush(touched);
       }
-      if (writes.length) await this.host.store.applyPage(this.host.acct, { mirror: writes, state: [this.clock.write()] }, this.host.now());
+      if (writes.length || stashed.length) await this.writePage(writes, [...stashed, this.clock.write()]);
     });
+    if (this.halted) throw new Halted();
+    // the capped collections a page touched keep the same members as every other device (the code review's A5)
+    await this.settle(ordered.flatMap((o) => this.host.registry.get(o.kind) ?? []).filter((a) => this.applies(a)));
     if (this.halted) throw new Halted();
     await this.host.store.applyPage(this.host.acct, { mirror: [], state: [...marks, ...cursors, this.clock.write()] }, this.host.now());
     for (const s of [...marks, ...cursors]) this.state.set(s.k, s.v!);
     for (const o of fresh) if (o.kind === DEVICE_KIND && !o.deleted) this.host.deviceSeen?.(o.key, o.value);
+  }
+
+  /** a slice's mirror rows and state in one transaction (the state kept here too) */
+  private async writePage(mirror: SyncMirrorWrite[], state: SyncStateWrite[]): Promise<void> {
+    await this.host.store.applyPage(this.host.acct, { mirror, state }, this.host.now());
+    for (const s of state) {
+      if (s.v === null) this.state.delete(s.k);
+      else this.state.set(s.k, s.v);
+    }
+  }
+
+  /** what these adapters held back is written (G14: a slice's settings in one write) */
+  private async flush(adapters: Iterable<KindAdapter>): Promise<void> {
+    for (const a of new Set(adapters)) await a.flush?.();
+  }
+
+  /**
+   * The capped collections of these kinds settle against the account's records (plan 348 §5, the code review's A5), each
+   * collection once; `overlay`: a first join's contributions, not in the mirror yet, over it.
+   */
+  private async settle(adapters: Iterable<KindAdapter>, overlay: readonly SyncMirrorWrite[] = []): Promise<void> {
+    const over = new Map<string, Map<string, SyncRecord>>();
+    for (const w of overlay) {
+      const rows = over.get(w.kind) ?? new Map<string, SyncRecord>();
+      rows.set(w.key, { kind: w.kind, key: w.key, hlc: w.hlc, deleted: w.deleted, value: w.value, holds: w.holds, threadId: null, anchors: w.anchors ?? null, updatedAt: this.host.now() });
+      over.set(w.kind, rows);
+    }
+    const engine = this;
+    const records = async function* (kind: string): AsyncGenerator<SyncRecord> {
+      const mine = over.get(kind);
+      for await (const r of engine.mirror(kind)) if (!mine?.has(r.key)) yield r;
+      if (mine) yield* mine.values();
+    };
+    const done = new Set<KindAdapter["settle"]>();
+    for (const a of new Set(adapters)) {
+      if (!a.settle || done.has(a.settle)) continue;
+      done.add(a.settle);
+      if (this.halted) throw new Halted();
+      await a.settle({ records });
+      await this.flush(this.host.registry.family(a.family ?? "").filter((x) => x.settle === a.settle));
+    }
   }
 
   private async mirrored(records: readonly { kind: string; key: string }[]): Promise<Map<string, SyncRecord>> {
@@ -672,7 +804,9 @@ export class RecordsEngine {
 
   private async afterPull(): Promise<void> {
     await this.settleFamilies();
-    if (this.state.has(K.reconcile)) await this.reconcile();
+    // G9: what the server lacks goes up once every family knows how it joins this epoch (a fresh one's old rows never go)
+    const waiting = [...this.host.registry.families().keys()].some((f) => this.state.has(K.deferred(f)));
+    if (this.state.has(K.reconcile) && !waiting) await this.reconcile();
     await this.uploadUngated();
   }
 
@@ -691,6 +825,7 @@ export class RecordsEngine {
       if (this.joined(family) && !deferred) continue;
       const mark = this.seedMark(family);
       if (mark) {
+        if (deferred) await this.unstash(family, mark.fresh);
         if (deferred && !mark.fresh) await this.catchUp(family);
         else await this.firstJoin(family, deferred);
         continue;
@@ -704,8 +839,34 @@ export class RecordsEngine {
   /** a family kept while a new epoch's mark was awaited, seeded from a mirror: what this epoch sent and won is applied */
   private async catchUp(family: string): Promise<void> {
     const since = Number(this.state.get(K.rejoinAt) ?? 0) || 0;
-    for (const adapter of this.host.registry.family(family)) for await (const r of this.mirror(adapter.kind, since)) await this.applyMirrored(adapter, r);
+    const adapters = this.host.registry.family(family);
+    for (const adapter of adapters) for await (const r of this.mirror(adapter.kind, since)) await this.applyMirrored(adapter, r);
+    await this.flush(adapters);
+    await this.settle(adapters);
     await this.writeState([{ k: K.deferred(family), v: null }]);
+  }
+
+  /**
+   * A10, G9: the epoch's records of a family kept aside behind an older epoch's rows. Seeded fresh, the older rows count
+   * for nothing (the join is against this epoch's records alone), so each takes its row's place whatever its clock; seeded
+   * from a mirror, the newer clock stays (what this Mac had and the server lacks goes up again) and they're dropped.
+   */
+  private async unstash(family: string, fresh: boolean): Promise<void> {
+    const kinds = new Set(this.host.registry.family(family).map((a) => a.kind));
+    const keys = [...this.state.keys()].filter((k) => k.startsWith("stash:") && kinds.has(k.slice(6, k.indexOf("\u0000"))));
+    if (!keys.length) return;
+    const rejoinAt = Number(this.state.get(K.rejoinAt) ?? 0) || 0;
+    const writes: SyncMirrorWrite[] = [];
+    if (fresh) {
+      const kept = keys.flatMap((k) => {
+        const w = parseJson(this.state.get(k)!) as SyncMirrorWrite | null;
+        return w && typeof w.kind === "string" && typeof w.key === "string" ? [w] : [];
+      });
+      const now = await this.mirrored(kept);
+      // a row this epoch wrote since (a newer record, a change made here) stays
+      for (const w of kept) if ((now.get(recKey(w.kind, w.key))?.updatedAt ?? 0) < rejoinAt) writes.push({ ...mirrorWrite(w), replace: true });
+    }
+    await this.writePage(writes, keys.map((k) => ({ k, v: null })));
   }
 
   /**
@@ -810,19 +971,31 @@ export class RecordsEngine {
     const adapters = this.host.registry.family(family);
     const since = rejoined ? Number(this.state.get(K.rejoinAt) ?? 0) || 0 : 0;
     // A7: this Mac's own values kept, with the join's mark, before anything of the account's is applied: a join resumed
-    // after a quit midway never takes values the account's had already replaced
-    const resumed = this.state.has(K.joining(family));
+    // after a quit midway never takes values the account's had already replaced. The mark names the join, and its values
+    // in the snapshot carry it: a resumed join decides from them, never from the store it already changed (G11)
+    const mark = this.state.get(K.joining(family));
+    const resumed = mark !== undefined;
+    const stamp = mark ?? `j${this.host.now()}`;
     const kept = new Set<string>();
     if (!resumed) {
       const values: SnapValue[] = [];
       for (const adapter of adapters) {
         for await (const v of this.localValues(adapter)) {
-          values.push({ kind: adapter.kind, key: v.key, value: v.value, ...(v.holds ? { h: accountKey(v.holds) } : {}) });
+          values.push({ kind: adapter.kind, key: v.key, value: v.value, ...(v.holds ? { h: accountKey(v.holds) } : {}), j: stamp });
           kept.add(recKey(adapter.kind, v.key));
         }
       }
-      await this.writeState([{ k: K.snapshot, v: JSON.stringify(this.snapshotWith(values)) }, { k: K.joining(family), v: "1" }]);
+      await this.writeState([{ k: K.snapshot, v: JSON.stringify(this.snapshotWith(values)) }, { k: K.joining(family), v: stamp }]);
     }
+    const ownOf = (kind: string): Map<string, string> | null => {
+      // a join begun before its values were marked (an older build): the store, as then
+      if (stamp === "1") return null;
+      return new Map((this.snapshot()?.values ?? []).filter((v) => v.j === stamp && v.kind === kind).map((v) => [v.key, v.value]));
+    };
+    const halt = () => {
+      // A9: syncing turned off midway: nothing more is applied or kept, and the join resumes when it's on again
+      if (this.halted) throw new Halted();
+    };
     const extra: SnapValue[] = [];
     const notAdded: Record<string, number> = {};
     const contributed: SyncChange[] = [];
@@ -830,10 +1003,12 @@ export class RecordsEngine {
       acct: this.host.acct,
       accountRecords: (kind) => this.mirror(kind, since),
       apply: async (r) => {
+        halt();
         const adapter = this.host.registry.get(r.kind);
         if (adapter) await this.applyMirrored(adapter, r);
       },
       contribute: async (kind, key, value, holds) => {
+        halt();
         const change = await this.change(kind, key, { value }, { holds });
         if (change) contributed.push(change);
       },
@@ -841,24 +1016,28 @@ export class RecordsEngine {
       keep: (kind, key, value) => {
         if (resumed || kept.has(recKey(kind, key))) return;
         kept.add(recKey(kind, key));
-        extra.push({ kind, key, value });
+        extra.push({ kind, key, value, j: stamp });
       },
       notAdded: (kind, count) => void (notAdded[kind] = (notAdded[kind] ?? 0) + count),
+      own: ownOf,
     };
     const custom = adapters.find((a) => a.firstJoin);
     if (custom) await custom.firstJoin!(ctx);
     else {
       for (const adapter of adapters) {
+        halt();
         if (adapter.joinKind) {
           await adapter.joinKind(ctx);
           continue;
         }
         const own = new Map<string, LocalValue>();
-        for await (const v of this.localValues(adapter)) own.set(v.key, v);
+        const snapped = ownOf(adapter.kind);
+        if (snapped) for (const [key, value] of snapped) own.set(key, { key, value, holds: this.snapshotHolds(adapter.kind, key, stamp) });
+        else for await (const v of this.localValues(adapter)) own.set(v.key, v);
         const account = new Set<string>();
         for await (const r of this.mirror(adapter.kind, since)) {
           account.add(r.key);
-          await this.applyMirrored(adapter, r);
+          await ctx.apply(r);
         }
         for (const v of own.values()) {
           if (account.has(v.key) || (adapter.differsFromDefault && !adapter.differsFromDefault(v.key, v.value))) continue;
@@ -866,6 +1045,11 @@ export class RecordsEngine {
         }
       }
     }
+    halt();
+    await this.flush(adapters);
+    // the capped collections keep what every other device will once the contributions are there (the code review's A5)
+    await this.settle(adapters, contributed.flatMap((c) => c.mirror ?? []));
+    halt();
     const snap = this.snapshot();
     const left = { ...snap?.notAdded };
     for (const [kind, n] of Object.entries(notAdded)) left[kind] = (left[kind] ?? 0) + n;
@@ -883,6 +1067,55 @@ export class RecordsEngine {
       else this.state.set(s.k, s.v);
     }
     if (contributed.length) this.kick();
+  }
+
+  /** the mail account a snapshot value was kept with (an account-scoped value never goes up as account-wide) */
+  private snapshotHolds(kind: string, key: string, stamp?: string): MailAccountRef | "" {
+    const v = this.snapshot()?.values.find((x) => x.kind === kind && x.key === key && (stamp === undefined || x.j === stamp));
+    return (v?.h && accountOfKey(v.h)) || "";
+  }
+
+  /**
+   * A8, A11: the changes Devices noted while no engine ran, each sent at the time it was made (so a newer record from
+   * another device still wins it, and an older one loses), with its value as this Mac has it now: one the mirror already
+   * holds sends nothing. A family not joined yet is its first join's to decide; one waiting for a new epoch's mark keeps
+   * them until it has joined.
+   */
+  private async replayUnrecorded(): Promise<void> {
+    const edits = readUnrecorded(this.state.get(K.unrecorded));
+    const waiting: UnrecordedEdit[] = [];
+    const changes: SyncChange[] = [];
+    const locals = new Map<KindAdapter, Map<string, LocalValue>>();
+    for (const e of edits) {
+      const adapter = this.host.registry.get(e.kind);
+      if (!adapter) continue;
+      if (adapter.family && this.state.has(K.deferred(adapter.family))) {
+        waiting.push(e);
+        continue;
+      }
+      if (adapter.family && !this.joined(adapter.family)) continue;
+      let local = locals.get(adapter);
+      if (!local) {
+        local = new Map();
+        for await (const v of this.localValues(adapter)) local.set(v.key, v);
+        locals.set(adapter, local);
+      }
+      const v = local.get(e.key);
+      const next = v ? { value: parseJson(v.value) } : e.deleted ? ({ deleted: true } as const) : "value" in e ? { value: e.value } : null;
+      if (!next) continue;
+      const current = await this.host.store.get(this.host.acct, e.kind, e.key);
+      const hlc = formatHlc({ wall: Math.max(0, Math.floor(e.at)), counter: 0, installId: this.host.installId });
+      if (current && !newerClock(hlc, current.hlc)) continue;
+      const change = await this.changeOf(e.kind, e.key, next, v?.holds ? accountKey(v.holds) : undefined, undefined, { hlc });
+      const m = change?.mirror?.[0];
+      if (!change || !m || (current && current.deleted === m.deleted && current.value === m.value)) continue;
+      changes.push(change);
+      await this.host.yieldTurn();
+    }
+    await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [{ k: K.unrecorded, v: waiting.length ? JSON.stringify(waiting) : null }, this.clock.write()], now: this.host.now() });
+    if (waiting.length) this.state.set(K.unrecorded, JSON.stringify(waiting));
+    else this.state.delete(K.unrecorded);
+    if (changes.length) this.kick();
   }
 
   /**
@@ -904,24 +1137,62 @@ export class RecordsEngine {
     await this.host.yieldTurn();
   }
 
-  /** "Use this Mac's settings instead": the values kept at the first join, put back here and pushed under new clocks. */
+  /**
+   * "Use this Mac's settings instead": the values kept at the first join, put back here and pushed under new clocks, whole
+   * (A4, G3). What the account added since that this Mac didn't have (a theme, a snippet, a mute, the words…) is cleared
+   * first, here and for the account, so room is made before anything comes back; then every kept value, in the family's
+   * order (themes before the choices naming them). A value this Mac can't take now isn't pushed, and the snapshot stays
+   * until every one is back, so Restore can be asked again.
+   */
   async restoreOwn(): Promise<boolean> {
+    await this.load();
     const snap = this.snapshot();
     if (!snap || snap.until <= this.host.now()) return false;
+    const held = new Set((await this.host.heldAccounts()).map(accountKey));
+    const snapKeys = new Set(snap.values.map((v) => recKey(v.kind, v.key)));
+    const families = new Set(snap.values.flatMap((v) => this.host.registry.get(v.kind)?.family ?? []));
+    const adapters = [...families].flatMap((f) => this.host.registry.family(f));
     const changes: SyncChange[] = [];
-    for (const v of snap.values) {
+    let missed = false;
+    const restore = async (adapter: KindAdapter, key: string, next: { value: unknown } | { deleted: true }, holds: string, anchors: string[] | null) => {
+      const applied = await this.applyOne(adapter, { kind: adapter.kind, key, value: "deleted" in next ? "null" : JSON.stringify(next.value), deleted: "deleted" in next, hlc: this.clock.now(), holds, anchors });
+      if (!applied) {
+        missed = true;
+        return;
+      }
+      const change = await this.changeOf(adapter.kind, key, next, holds, undefined, { replace: true });
+      if (change) changes.push(change);
+      await this.host.yieldTurn();
+    };
+    for (const adapter of adapters) {
+      if (!adapter.cleared) continue;
+      const added = new Map<string, SyncRecord | null>();
+      for await (const r of this.mirror(adapter.kind)) {
+        if (snapKeys.has(recKey(r.kind, r.key)) || r.deleted || (r.holds && !held.has(r.holds)) || adapter.isClear?.(parseJson(r.value))) continue;
+        added.set(r.key, r);
+      }
+      for await (const v of this.localValues(adapter)) if (!snapKeys.has(recKey(adapter.kind, v.key)) && !added.has(v.key)) added.set(v.key, null);
+      for (const [key, r] of added) {
+        const cleared = await adapter.cleared(key);
+        if (cleared) await restore(adapter, key, cleared, r?.holds ?? "", r?.anchors ?? null);
+      }
+    }
+    const rank = (kind: string) => {
+      const adapter = this.host.registry.get(kind);
+      return [adapter?.order ?? 0, adapters.indexOf(adapter!)] as const;
+    };
+    const values = [...snap.values].sort((a, b) => rank(a.kind)[0] - rank(b.kind)[0] || rank(a.kind)[1] - rank(b.kind)[1]);
+    for (const v of values) {
       const adapter = this.host.registry.get(v.kind);
       if (!adapter) continue;
       const current = await this.host.store.get(this.host.acct, v.kind, v.key);
       // the mail account it was kept with (G13): an account-scoped value never goes back up as account-wide
-      const holds = v.h ?? current?.holds ?? "";
-      await this.applyOne(adapter, { kind: v.kind, key: v.key, value: v.value, deleted: false, hlc: this.clock.now(), holds, anchors: current?.anchors ?? null });
-      const change = await this.changeOf(v.kind, v.key, { value: parseJson(v.value) }, holds);
-      if (change) changes.push(change);
-      await this.host.yieldTurn();
+      await restore(adapter, v.key, { value: parseJson(v.value) }, v.h ?? current?.holds ?? "", current?.anchors ?? null);
     }
-    await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [{ k: K.snapshot, v: null }, this.clock.write()], now: this.host.now() });
-    this.state.delete(K.snapshot);
+    await this.flush(adapters);
+    await this.settle(adapters, changes.flatMap((c) => c.mirror ?? []));
+    await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [...(missed ? [] : [{ k: K.snapshot, v: null }]), this.clock.write()], now: this.host.now() });
+    if (!missed) this.state.delete(K.snapshot);
     this.kick();
     return true;
   }
@@ -1002,6 +1273,12 @@ export class RecordsEngine {
   async rejoin(): Promise<void> {
     await this.load();
     const families = [...this.host.registry.families().keys()].filter((f) => this.joined(f));
+    // G9: the families' pushes still queued from the last epoch never go up under this one before its mark says how it
+    // joins: seeded from a mirror, the reconcile sends what the mirror holds newer; seeded fresh, the join sends its own
+    const gated = new Set(this.host.registry.kinds().filter((k) => this.host.registry.get(k)?.family));
+    const queued = await this.host.store.outbox.next(this.host.acct, Math.max(1, await this.host.store.outbox.count(this.host.acct)));
+    const drop = queued.filter((e) => gated.has(e.kind)).map((e) => ({ kind: e.kind, key: e.key, version: e.version }));
+    if (drop.length) await this.host.store.outbox.ack(this.host.acct, drop);
     await this.writeState([...this.epochResets(), { k: K.reconcile, v: "all" }, { k: K.rejoinAt, v: String(this.host.now()) }, ...families.map((f) => ({ k: K.deferred(f), v: "1" }))]);
     this.seen = new Map();
   }

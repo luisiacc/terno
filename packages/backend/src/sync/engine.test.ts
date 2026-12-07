@@ -568,3 +568,99 @@ describe("plan 320's substrate review: the records engine", () => {
     await vi.waitFor(() => expect(share.ofKind("set").some((r) => r.holds === toBase64Url(holdsToken(keys.kIndex, ANA.kind, ANA.email)))).toBe(true));
   });
 });
+
+describe("plan 348's code review: the records engine", () => {
+  /** A seeded the settings family with these; B is a fresh engine of its own with its own values */
+  async function joinable(theirs: Record<string, unknown>, mine: Record<string, unknown>) {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const a = memoryKind("set", "settings");
+    for (const [k, v] of Object.entries(theirs)) a.table.set(k, v);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a.adapter] });
+    expect(await A.engine.seed("settings", "local")).toBe("seeded");
+    const b = memoryKind("set", "settings");
+    for (const [k, v] of Object.entries(mine)) b.table.set(k, v);
+    return { share, keys, A, a, b };
+  }
+
+  it("A9: syncing turned off in the middle of a first join stops it there: nothing more applied or kept, and it resumes", async () => {
+    const { share, keys, b } = await joinable({ theme: "dark", zoom: 2, layout: "list" }, { font: "SF" });
+    const apply = b.adapter.applyRemote;
+    let B!: Awaited<ReturnType<typeof engineOn>>;
+    b.adapter.applyRemote = async (c, ctx) => {
+      await apply(c, ctx);
+      // the person turns syncing off once the layout is in
+      if (c.key === "layout") B.engine.stop();
+    };
+    B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(b.table.get("layout")).toBe("list");
+    expect(b.table.has("theme")).toBe(false);
+    expect(B.engine.joined("settings")).toBe(false);
+    expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    b.adapter.applyRemote = apply;
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], store: B.store });
+    await B2.engine.pull();
+    expect(B2.engine.joined("settings")).toBe(true);
+    expect(Object.fromEntries(b.table)).toEqual({ font: "SF", layout: "list", theme: "dark", zoom: 2 });
+    await B2.engine.push();
+    expect(share.ofKind("set")).toHaveLength(4);
+  });
+
+  it("G11: a first join resumed after a quit decides from this Mac's values as they were, never the store it already changed", async () => {
+    const { share, keys, b } = await joinable({ theme: "dark" }, { theme: "light", font: "SF" });
+    const seen: (Record<string, string> | null)[] = [];
+    let quit = true;
+    b.adapter.joinKind = async (ctx) => {
+      const own = ctx.own("set");
+      seen.push(own && Object.fromEntries(own));
+      for await (const r of ctx.accountRecords("set")) await ctx.apply(r);
+      // a quit after the account's theme went in, before anything was kept
+      if (quit) throw new Error("quit");
+      for (const [key, value] of own ?? []) if (key === "font") await ctx.contribute("set", key, JSON.parse(value));
+    };
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(b.table.get("theme")).toBe("dark");
+    B.engine.stop();
+    quit = false;
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter], store: B.store });
+    await B2.engine.pull();
+    expect(B2.engine.joined("settings")).toBe(true);
+    // both runs saw the light theme this Mac had, though the store held the account's dark one by the second
+    expect(seen).toEqual([{ font: '"SF"', theme: '"light"' }, { font: '"SF"', theme: '"light"' }]);
+    expect(await B2.engine.restoreOwn()).toBe(true);
+    expect(b.table.get("theme")).toBe("light");
+  });
+
+  it("A4, G3: a restore clears what the account added first, brings back every value whole, and keeps the snapshot while one can't come back", async () => {
+    const { share, keys, A, a, b } = await joinable({ theme: { name: "dark" }, zoom: 2 }, { theme: { name: "light" } });
+    b.adapter.cleared = async () => ({ deleted: true });
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(Object.fromEntries(b.table)).toEqual({ theme: { name: "dark" }, zoom: 2 });
+    // the account's theme gained a field a newer build adds; this Mac's restored value carries none of it
+    await A.engine.writeLocal("set", "theme", { value: { name: "dark", contrast: "high" } });
+    await A.engine.push();
+    await B.engine.pull();
+    const apply = b.adapter.applyRemote;
+    let refuse = true;
+    b.adapter.applyRemote = async (c, ctx) => {
+      if (refuse && c.key === "theme" && !c.deleted) throw new InvalidRecord();
+      return apply(c, ctx);
+    };
+    expect(await B.engine.restoreOwn()).toBe(true);
+    // the zoom the account added is gone here and for the account; the theme couldn't come back: nothing of it pushed
+    expect(b.table.has("zoom")).toBe(false);
+    expect((await B.store.syncRecords.get(ACCOUNT, "set", "zoom"))!.deleted).toBe(true);
+    expect(B.engine.restoreUntil()).not.toBeNull();
+    refuse = false;
+    expect(await B.engine.restoreOwn()).toBe(true);
+    expect(b.table.get("theme")).toEqual({ name: "light" });
+    expect(B.engine.restoreUntil()).toBeNull();
+    expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "set", "theme"))!.value)).toEqual({ name: "light" });
+    await B.engine.push();
+    await A.engine.pull();
+    expect(Object.fromEntries(a.table)).toEqual({ theme: { name: "light" } });
+  });
+});

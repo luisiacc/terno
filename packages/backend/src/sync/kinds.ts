@@ -100,6 +100,18 @@ export interface FirstJoinContext {
   keep(kind: string, key: string, value: string): void;
   /** plan 348 §5: a union past this Mac's own limit kept the newest; this many of this Mac's own weren't added (the note says so) */
   notAdded(kind: string, count: number): void;
+  /**
+   * This Mac's own values of a kind as they were before the join, from the snapshot taken first (plan 348's code review,
+   * G11): a join resumed after a quit reads these, never the store it already changed. Null for a join an older build
+   * began (read the store, as then).
+   */
+  own(kind: string): Map<string, string> | null;
+}
+
+/** What a capped collection's kinds settle against (plan 348 §5; the code review's A5). */
+export interface SettleContext {
+  /** the account's winning records of a kind (the mirror, and a first join's contributions over it), in no set order */
+  records(kind: string): AsyncGenerator<SyncRecord>;
 }
 
 export interface KindAdapter {
@@ -138,6 +150,26 @@ export interface KindAdapter {
    * the AI switches that only tighten, a union bounded by this Mac's limit). It keeps, applies and contributes through `ctx`.
    */
   joinKind?(ctx: FirstJoinContext): Promise<void>;
+  /**
+   * Plan 348 §5 (the code review's A5): a capped collection (snippets, custom themes, favourites, the per-sender lists)
+   * keeps the same members on every device: from the account's winning records, the newest by the value's own time (or
+   * its clock), ties by key, within the app's limit (`retain`). Run after a pull applied any record of the kind, at the
+   * end of a first join, and after a restore; what isn't kept is taken off here and never pushed. One function shared by
+   * the kinds of one collection runs once.
+   */
+  settle?(ctx: SettleContext): Promise<void>;
+  /**
+   * Applies what `applyRemote` held back to write together (plan 348's code review, G14: a slice's settings in one write
+   * and one event to the windows). Called after each slice, a first join, a restore and an account's records; a storage
+   * failure throws, as `applyRemote` would.
+   */
+  flush?(): Promise<void>;
+  /**
+   * The value a key of this kind has when this Mac has none of it (plan 348's code review, A4/G3: a restore clears what the
+   * account added since the join): a tombstone, or a clear's value; undefined: never cleared (a setting this build doesn't
+   * know, an account this Mac doesn't hold).
+   */
+  cleared?(key: string): Promise<{ deleted: true } | { value: unknown } | undefined>;
 }
 
 /** The engine's own kind: a family's seeded mark, written in the family's seed push (its value: whether it was seeded fresh). */

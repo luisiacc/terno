@@ -7,7 +7,7 @@ import type { MailStore } from "@terno/store";
 import type { ShareAccess } from "../cloud/pro";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
-import { RecordsEngine } from "./engine";
+import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
 import { joinPairing, OpenerPairing, PairingFailed, sendCommit } from "./pairing";
@@ -117,6 +117,8 @@ export class DevicesService {
   private emitted = "";
   /** every change to this Mac's standing, one at a time */
   private chain: Promise<unknown> = Promise.resolve();
+  /** the unrecorded changes' notes, one write at a time */
+  private noting: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly host: DevicesHost) {
     this.keyring = new ShareKeyring(host.secrets, host.store);
@@ -127,6 +129,31 @@ export class DevicesService {
   /** the records engine while this Mac syncs (plans 348 and 321 ask it for their changes); null otherwise */
   records(): RecordsEngine | null {
     return this.engine && !this.engine.stopped ? this.engine : null;
+  }
+
+  /**
+   * Plan 348's code review (A8, A11): changes the person made to synced values while no engine ran here (Pro lapsed, a
+   * pairing's seed under way): noted for the account, newest per record, so the engine sends each when it runs, at the
+   * time it was made. Nothing while syncing is off here (turned on again, its first join decides) or once stopped.
+   */
+  unrecorded(edits: readonly ({ kind: string; key: string; value: unknown } | { kind: string; key: string; deleted: true })[]): void {
+    const acct = this.acct;
+    if (!acct || !edits.length || this.records() || !this.notesUnrecorded()) return;
+    const at = this.serverNow();
+    const store = this.host.store.syncRecords;
+    const run = this.noting.then(async () => store.state.set(acct, [{ k: UNRECORDED_KEY, v: withUnrecorded(await store.state.get(acct, UNRECORDED_KEY), edits, at) }]));
+    this.noting = run.catch((error: unknown) => this.host.log("warn", "Devices couldn't note a change for syncing", error instanceof Error ? error.name : error));
+  }
+
+  /** a change made now with no engine is noted (an epoch held, not stopped, and syncing on here or a first pairing under way) */
+  notesUnrecorded(): boolean {
+    const l = this.local;
+    return this.acct !== null && l.epoch !== null && l.stopped === null && (!l.paired || l.switches.syncSettings);
+  }
+
+  /** the notes written so far (tests) */
+  noted(): Promise<void> {
+    return this.noting.then(() => {});
   }
 
   /** "Share AI work between devices" is on and this Mac is paired (the call cache's gate) */
@@ -236,6 +263,8 @@ export class DevicesService {
     }
     if (local.switches.syncSettings && !this.records()) {
       this.engine = this.makeEngine(access, local.epoch, keys);
+      // what was noted while no engine ran is written before the engine reads its state (A8, A11)
+      await this.noting;
       await this.engine.start();
     } else if (!local.switches.syncSettings) this.stopEngine();
     return this.become("paired");
@@ -441,14 +470,27 @@ export class DevicesService {
     return this.publish();
   }
 
-  /** the account's devices and their names (from their sealed records) */
-  private async list(): Promise<void> {
+  /**
+   * Start over's confirm (plan 348's code review, A15): the account's devices as the server lists them now, or why not
+   * (unreachable, a code to the account first): the confirm opens only over a list read just now.
+   */
+  listNow(): Promise<DevicesState> {
+    return this.serial(async () => {
+      await this.settle();
+      await this.list({ strict: true });
+      return this.publish();
+    });
+  }
+
+  /** the account's devices and their names (from their sealed records); `strict`: a refusal is thrown, after what it says is done */
+  private async list(o: { strict?: boolean } = {}): Promise<void> {
     const t = await this.ownTransport();
     const res = await t.call("devices/list", {}, devicesListResponse);
     if (!res.ok) {
-      if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) return this.resumeStarting();
-      if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
-      if (res.failure.kind === "gone") await this.stopWith("gone");
+      if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) await this.resumeStarting();
+      else if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
+      else if (res.failure.kind === "gone") await this.stopWith("gone");
+      if (o.strict) throw shareError(res.failure);
       return;
     }
     this.listed = res.value;
@@ -643,13 +685,21 @@ export class DevicesService {
   }
 
   private async writeOwnRecord(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
-    const engine = this.records() ?? this.makeEngine(access, epoch, keys);
     if (await this.host.store.syncRecords.get(access.accountId, DEVICE_KIND, access.installId)) return;
-    await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
-    if (engine !== this.engine) {
-      // the switch is off here: the record still goes, once
-      await engine.push();
-      engine.stop();
+    const name = { value: { name: this.host.deviceName(), addedAt: this.host.now() } };
+    const running = this.records();
+    if (running) return running.writeLocal(DEVICE_KIND, access.installId, name);
+    // the switch is off here: the record still goes, once, and alone (plan 348's code review, A2)
+    await this.sendOnce(access, epoch, keys, name);
+  }
+
+  /** this Mac's name sent alone by an engine of its own, nothing else of what's queued with it (A2) */
+  private async sendOnce(access: ShareAccess, epoch: number, keys: ShareKeys, name: { value: unknown }): Promise<void> {
+    const once = this.makeEngine(access, epoch, keys);
+    try {
+      await once.sendOnly(DEVICE_KIND, access.installId, name);
+    } finally {
+      once.stop();
     }
   }
 
@@ -861,7 +911,8 @@ export class DevicesService {
    * This Mac moves to an epoch it started (the server took it): the upload it owes the epoch is kept first, then the
    * move, then the older keys go. The engine uploads each family before anything else and resumes after a quit or a
    * failure until all are acknowledged (A1); with syncing off here nothing is uploaded (G12), and without Pro the upload
-   * waits for it (A11). This Mac's own name is queued, and sent now if it can be.
+   * waits for it (A11). This Mac's own name goes with the upload, or (syncing off here) alone: nothing queued before the
+   * move goes up under the new epoch while syncing is off (plan 348's code review, A2).
    */
   private async moveTo(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
     const acct = access.accountId;
@@ -871,17 +922,13 @@ export class DevicesService {
     await engine.beginEpoch(epoch, switches.syncSettings);
     await this.saveLocal(acct, { ...NO_LOCAL, epoch, paired: true, switches });
     await this.keyring.forget(acct, epoch);
-    await engine.queueLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
+    const name = { value: { name: this.host.deviceName(), addedAt: this.host.now() } };
+    if (switches.syncSettings || !access.pro) await engine.queueLocal(DEVICE_KIND, access.installId, name);
     engine.stop();
     await this.settle();
     const running = this.records();
     if (running) await running.settled();
-    else if (access.pro) {
-      // the switch is off here: the name still goes, once
-      const once = this.makeEngine(access, epoch, keys);
-      await once.push();
-      once.stop();
-    }
+    else if (access.pro && !switches.syncSettings) await this.sendOnce(access, epoch, keys, name);
   }
 
   /** A1: an epoch this Mac asked to start before a quit: moved to if the server took it, forgotten if it didn't. */

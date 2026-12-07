@@ -1,10 +1,9 @@
 import type { SyncChange } from "@terno/store";
 import type { SettingsStore, SyncedWrite } from "../../settings";
-import { joinChanges } from "../changes";
+import { joinChanges, type RecordEdit } from "../changes";
 import type { RecordsEngine } from "../engine";
 
-/** One record a local command changed: its new value, or its deletion (a tombstone). */
-export type RecordEdit = { kind: string; key: string; value: unknown } | { kind: string; key: string; deleted: true };
+export type { RecordEdit };
 
 /** The records a write of one settings key changes, from its value before and after (both as stored). */
 export type EditsOf = (key: string, before: unknown, after: unknown) => Promise<readonly RecordEdit[]> | readonly RecordEdit[];
@@ -24,11 +23,14 @@ export class SyncRecorder implements SyncedWrite {
   constructor(
     private readonly engine: () => RecordsEngine | null,
     private readonly editsOf: EditsOf,
+    /** plan 348's code review (A8, A11): what changed while no engine ran, for the engine to send when it runs */
+    private readonly unrecorded?: { wanted(): boolean; note(edits: readonly RecordEdit[]): void },
   ) {}
 
   /** the records layer's write for these edits, as one change; null when this Mac doesn't sync or nothing changed */
   async change(edits: readonly RecordEdit[]): Promise<SyncChange | null> {
     const engine = this.engine();
+    if (!engine && edits.length && this.unrecorded?.wanted()) this.unrecorded.note(edits);
     if (!engine || !edits.length) return null;
     const parts: (SyncChange | null)[] = [];
     for (const e of edits) parts.push(await engine.change(e.kind, e.key, "deleted" in e ? { deleted: true } : { value: e.value }));
@@ -47,7 +49,19 @@ export class SyncRecorder implements SyncedWrite {
    * between (another window) means they're worked out again.
    */
   async update<T, R>(store: SettingsStore, key: string, fallback: T, fn: (current: T) => { value: T; result: R }): Promise<R> {
-    if (!this.engine()) return store.settings.update(key, fallback, fn);
+    if (!this.engine()) {
+      if (!this.unrecorded?.wanted()) return store.settings.update(key, fallback, fn);
+      // no engine now: written as always, and what it changed noted for the engine to send (A8, A11)
+      let seen: { before: T; after: T } | null = null;
+      const result = await store.settings.update<T, R>(key, fallback, (current) => {
+        const r = fn(current);
+        seen = { before: current, after: r.value };
+        return r;
+      });
+      const written = seen as { before: T; after: T } | null;
+      if (written) this.unrecorded.note(await this.editsOf(key, written.before, written.after));
+      return result;
+    }
     for (let attempt = 1; ; attempt++) {
       const before = await store.settings.get<T>(key, fallback);
       const seen = JSON.stringify(before);

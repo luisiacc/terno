@@ -61,7 +61,7 @@ import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
 import { NotNewsletters } from "./not-newsletters";
-import { engineChanges } from "./sync/changes";
+import { sinkChanges } from "./sync/changes";
 import { readerZone } from "./promise-time";
 import { progressReporter } from "./scope";
 import { aiAllowed, readSettings } from "./settings";
@@ -175,7 +175,7 @@ export class TodayService {
   readonly notNewsletterList: NotNewsletters;
 
   constructor(private readonly b: Backend) {
-    this.notNewsletterList = new NotNewsletters({ store: b.store, now: () => b.now(), changed: () => this.exclusionsChanged(), sync: engineChanges(() => b.devices.records()) });
+    this.notNewsletterList = new NotNewsletters({ store: b.store, now: () => b.now(), changed: () => this.exclusionsChanged(), sync: sinkChanges(() => b.devices) });
   }
 
   bind(ops: TodayOps): void {

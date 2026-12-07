@@ -14,11 +14,33 @@ export interface SyncChanges {
 
 export const NO_SYNC: SyncChanges = { change: async () => null, changed: () => {} };
 
+/** One record a local command changed: its new value, or its deletion (a tombstone). */
+export type RecordEdit = { kind: string; key: string; value: unknown } | { kind: string; key: string; deleted: true };
+
+/**
+ * Where a command's changes go: the records engine while this Mac syncs, and (Devices) a note of what changed while no
+ * engine ran, sent when one does (plan 348's code review, A8, A11).
+ */
+export interface ChangeSink {
+  records(): RecordsEngine | null;
+  unrecorded?(edits: readonly RecordEdit[]): void;
+}
+
 /** the records engine's, while this Mac syncs */
 export function engineChanges(records: () => RecordsEngine | null): SyncChanges {
+  return sinkChanges(() => ({ records }));
+}
+
+/** the app's (Devices): the records engine's while this Mac syncs, and noted while no engine runs */
+export function sinkChanges(sink: () => ChangeSink): SyncChanges {
   return {
-    change: async (kind, key, value) => (await records()?.change(kind, key, { value })) ?? null,
-    changed: () => records()?.changed(),
+    change: async (kind, key, value) => {
+      const s = sink();
+      const engine = s.records();
+      if (!engine) s.unrecorded?.([{ kind, key, value }]);
+      return (await engine?.change(kind, key, { value })) ?? null;
+    },
+    changed: () => sink().records()?.changed(),
   };
 }
 

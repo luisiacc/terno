@@ -75,7 +75,7 @@ import { PersonalSync } from "./sync/kinds/personal";
 import { ThreadChoicesSync } from "./sync/kinds/threads";
 import { SyncThreads } from "./sync/threads";
 import { SettingsCommands } from "./settings-commands";
-import { engineChanges } from "./sync/changes";
+import { sinkChanges } from "./sync/changes";
 import { choicesKinds } from "./sync/kinds/choices";
 import { Originals, type OriginalRead } from "./originals";
 
@@ -612,7 +612,7 @@ export class BackendCore {
         this.today.changed();
       },
       shownStopped: () => void this.shownChanged(),
-      sync: engineChanges(() => this.devices.records()),
+      sync: sinkChanges(() => this.devices),
     });
     this.shown = new ShownSenders({
       store: this.store,
@@ -626,7 +626,7 @@ export class BackendCore {
         // What matters reads its rows again (the dated rows' trust, the digest's senders), the digest's exclusions too
         this.today.shownChanged();
       },
-      sync: engineChanges(() => this.devices.records()),
+      sync: sinkChanges(() => this.devices),
     });
     this.personRules = new PersonRules({
       store: this.store,
@@ -639,7 +639,7 @@ export class BackendCore {
         this.people.rulesChanged();
         this.server.emit("personRules", { rules: [...rules] }, { origins: ["renderer", "dev"] });
       },
-      sync: engineChanges(() => this.devices.records()),
+      sync: sinkChanges(() => this.devices),
     });
     for (const k of choicesKinds({ store: this.store, mutes: this.mutes, shown: this.shown, personRules: this.personRules, notNewsletters: this.today.notNewsletterList, offersChanged: () => this.learningChanged() })) this.syncKinds.register(k);
     this.facts = new FactsBackfill(this);
