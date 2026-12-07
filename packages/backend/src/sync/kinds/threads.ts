@@ -152,23 +152,30 @@ export class ThreadChoicesSync {
 
 /**
  * A capped thread list (pins, reminders) settled against the account's records: each thread's state is its newest record
- * (a record whose mail isn't here counts on its own, by key, as it does on a device that has it), and what this Mac holds
+ * (a thread whose mail isn't here counts once, by its earliest message's key, as it does on a device that has it), and what this Mac holds
  * that no record names yet counts too; the newest `max` by when each was set are kept (`retain`, ties by key), the same on
  * every device. Kept here and not here: applied, once the room is made; here and not kept: taken off, never pushed.
  */
 async function settleList<V>(ctx: SettleContext, turn: () => Promise<void>, kind: string, read: (raw: unknown) => V | null, member: (v: V) => number | null, max: number, here: () => Promise<Map<number, number>>, act: { drop(threadId: number): Promise<void>; put(threadId: number, v: V): Promise<void> }): Promise<void> {
   const threads = new Map<number, SyncRecord>();
+  // a thread whose mail isn't here, by its earliest message's key (G10c: its records under several keys are one member)
+  const unbound = new Map<string, SyncRecord>();
   const members: { key: string; at: number; threadId: number | null; v?: V }[] = [];
   for await (const r of ctx.records(kind)) {
     if (r.deleted) continue;
     if (r.threadId == null) {
-      const v = read(parse(r.value));
-      const at = v === null ? null : member(v);
-      if (at !== null) members.push({ key: r.key, at, threadId: null });
+      const one = `${r.holds}\u0000${r.anchors?.[0] ?? r.key}`;
+      const had = unbound.get(one);
+      if (!had || r.hlc > had.hlc) unbound.set(one, r);
       continue;
     }
     const had = threads.get(r.threadId);
     if (!had || r.hlc > had.hlc) threads.set(r.threadId, r);
+  }
+  for (const r of unbound.values()) {
+    const v = read(parse(r.value));
+    const at = v === null ? null : member(v);
+    if (at !== null) members.push({ key: r.key, at, threadId: null });
   }
   for (const [threadId, r] of threads) {
     const v = read(parse(r.value));

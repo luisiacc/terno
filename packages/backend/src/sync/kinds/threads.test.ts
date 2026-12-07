@@ -421,6 +421,31 @@ describe("plan 348's pins, reminders and Needs you between a SQLite Mac and an I
     expect(await names(B)).toEqual(new Set(ids.slice(0, PINS_MAX)));
   });
 
+  it("G10c: a pinned conversation whose mail isn't here yet, recorded under two of its ids, takes one place under the cap", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    const ids = Array.from({ length: PINS_MAX }, (_, i) => `P${i}`);
+    for (const m of [A, B]) await m.ingest(ids.map((id) => mail(m.gmail.id, { providerMsgId: `${id}-0`, providerThreadId: id })));
+    for (const id of ids) {
+      clock += 1000;
+      await A.backend.pins.add([await A.thread(`${id}-0`)]);
+    }
+    await A.flush();
+    await B.pull();
+    expect((await B.pinned()).size).toBe(PINS_MAX);
+    // an IMAP conversation neither Mac has yet, pinned newest elsewhere: its records under both ids it had there
+    clock += 1000;
+    const holds = { kind: "imap", email: "ana@imap.example" };
+    for (const key of ["m:z1@i", "m:z3@i"]) await A.engine.writeLocal(PIN_KIND, recordKey(holds, key), { value: { pinned: true, at: clock } }, { holds, anchors: ["z1@i", "z3@i"] });
+    await A.flush();
+    await B.pull();
+    // the oldest one of B's makes room for it, and only one
+    const onB = await B.pinned();
+    expect(onB.size).toBe(PINS_MAX - 1);
+    expect(onB.has(await B.thread(`${ids[0]}-0`))).toBe(false);
+    expect(onB.has(await B.thread(`${ids[1]}-0`))).toBe(true);
+  });
+
   it("G13: an IMAP Message-ID two messages share here names neither: a record about it waits rather than landing on one", async () => {
     const { A, B } = await pair();
     await A.ingest([mail(A.imap.id, { providerMsgId: "s1", rfcMessageId: "same@i" })]);
