@@ -462,3 +462,67 @@ Twelve points against the code; all taken:
 - **Alt text**: the account's switches are on (the note says what off does), and “What matters”' and People's name no person or count a rerun could change.
 - **Captures**: People has one publisher (shots:ai; shots:demo refuses it); “What matters”' line is opened only when its picture is wanted and has a line.
 - **On a phone** the switch and enlarge buttons sit over no picture's words but the hero's; a tap still opens a picture whole (tested).
+
+## The owner's twelfth round (2026-12-07): trust beside the doubt, a shorter page, stronger pictures
+
+The owner approved fixes from two more reviews (`/tmp/terno-scratch/site-review-gemini-r2.md`, `/tmp/terno-scratch/site-visitors-7-r2.md`), with their own decisions over them: search works offline and may say so; Pro's providers' API terms don't train on your mail; no maker's name, the code readable on GitHub (Business Source License, never "open source"); the price only in pricing (gone from the hero's note and the description); no line justifying Pro's price, but a line on what Pro's AI is; pricing's title and the sign-off stay.
+
+### The page now (Letter; Lumen the same order)
+
+| # | Title | Picture |
+|---|---|---|
+| 1 | See what needs you. Then close it. Under the downloads: "Add one account and keep your current app; your phone's mail stays in step.", "Gmail, Outlook, iCloud and IMAP · Windows waitlist", "The email app is free, with no account and no card. The AI comes with Terno Pro. See pricing" | the Inbox (free), above the fold at 1440 × 800 and 900 |
+| 2 | Someone is waiting on you. Somewhere in there. ("What matters" lists what needs you, you open one, mark it Done and it moves to Earlier; Runs on AI, with Terno Pro) | “What matters” as the read mailbox has it, its first line open with Done |
+| 3 | You should know who can read your mail. (Your mail · Terno Pro, Anthropic and OpenAI named, their API terms · Local AI tools, only while Terno is running; privacy policy, the code on GitHub) | an account with "Use AI with this account" off (`ai-account`) |
+| — | the quiet downloads (`#get-mid`) | |
+| 4 | Half of email is staring at a blank reply. (With Terno Pro.) | the draft written in the composer (`ai-draft`, new) |
+| 5 | You said Tuesday. They never wrote back. (promises and follow-ups, one part) | the promise, then the follow-up |
+| 6 | Before you write back, know what’s still open. | People, Priya's page with two different asks open |
+| 7 | You know the answer is in there somewhere. | Ask |
+| 8 | A quiet email app, even with AI off. (six designs, twenty-four themes, snippets and shortcuts) | two looks, large: Graphite light, Lumen in Nord dark (the hero is Atelier) |
+| 9 | Stop clearing the same store out of your inbox. | the archive offer |
+| 10 | Finding one receipt shouldn’t mean checking every account. ("…even offline") | search for "payment" matching Studio and Outlook (`find-detail`, new) |
+| 11 | Stop pasting emails into your AI tools. | Settings → Agents |
+| 12 | Trying a new mail app shouldn’t mean switching. | none |
+| 13 | Pricing, then the closing | |
+
+Spacing is a third tighter (sections 128/96 px from 176/128, parts 64/56, the hero's top 80/48). "The next parts are all in the free app" is gone. On a phone every place to download leads with "Terno is for Mac and Linux. Open this page on your computer to download it." and "Copy download link" (the page's own address), the desktop buttons after it, quiet. The header's Download goes to the place to download nearest what's on screen (`data-nearest`, client.ts; the hero's without the script).
+
+### Pricing
+
+- Body: "The email app is free, with no account and no card. Terno Pro adds the AI: a set of models, each chosen for the work it does best, including the best models from OpenAI and Anthropic. One subscription covers all your accounts."
+- Routing checked (`packages/core/src/ai-routing.ts`, managed runs): summaries, follow-ups, dated items, the digest, Reply ready's check and draft intents on OpenAI's gpt-6-luna; writing, voice, replies and Ask's answers on Claude Sonnet 5.5, Ask's plan on Haiku 5.5, filters on Opus 5.5; categorizing on TypeSafe AI's jev-latest. Hence "including", never "only" (the owner's rule).
+- Free's label "the email app, without Terno AI"; its list: accounts, offline search, mail on your computer, archive similar mail together, six designs and twenty-four themes, categories and rules, snippets and shortcuts, agents (MCP). Pro's: everything in Free, “What matters” with an optional newsletter digest, replies drafted with AI in your style, promises and follow-ups, People, Ask.
+- Each plan's button downloads: the Mac's without the script, the visitor's computer with it (Linux: the packages first, "Also for Mac" under it), on a phone the closing's downloads. "Subscribe in the app · Cancel anytime", then "14-day money-back guarantee" whole on its own line.
+
+### Pictures
+
+- **The drafted reply** is now the draft itself: Marta's "Dinner Saturday?" and the composer under it with "Yes, I'll bring the sourdough. Can my sister Alex come too?" written by Write with AI (⌘J), which every Pro user has; Reply ready stays off by default, so it isn't the picture.
+- **“What matters”** is taken once its reader has read the whole showcase (about 14 minutes), not before: "5 waiting on you", of mixed kinds (an invitation at 2:00 PM, a comment due tomorrow, Priya, Marcus and Isabella waiting on answers, dinner Saturday at 7, a flight on Tuesday). The first line is open beside it with its Done and Later. The bar is now "what others ask beside another kind", with no cap on length (a shorter list would be a staged one); it opens your promise when the list has one, else the first line. One run listed the missed promise to call Daniel and one didn't (the model's reading varies); the picture is the later run's, encoded from that run's own screenshots, light and dark.
+- **The showcase's older mail asks nothing in its subjects either**: Jonah's archived "Can you look at this before standup?", seeded several times, put seven near-identical "Answer Jonah…" asks in People and at the foot of “What matters”. It's "Notes from standup" now, and Elena's "Quick question about the logo files" is "Logo files, final".
+- **People** picks the person whose open items are each a different ask (their first words differ): Priya Natarajan, two asks from one conversation.
+- **Search**: "payment" across Studio and Outlook, in the list pane only, at the column's size.
+- **The account**: "Use AI with this account" switched off, "Show in “What matters”" on.
+- **The looks** reuse the free captures (`inbox-graphite`, `palette-nord`), the Nord one shown dark from the start (`Shot`'s `show`).
+
+### Not captured honestly
+
+- **The digest's row** in “What matters”: the digest is off by default, and with the read mailbox its row sits below the first screen of the list, so the picture doesn't show it.
+- **Your promise in “What matters”** beside the others: the run whose list had one (1 missed, 9 waiting) still had the standup repeats; the clean run's reader didn't list it this time. People shows the promise (Daniel Brooks, "You promised", 2 days) in its list.
+
+### What the Codex review of the copy changed
+
+Twelve points against the code; eleven taken, one declined:
+
+- **Trust**: the no-training terms are said of Anthropic and OpenAI by name (categorizing goes to TypeSafe AI, whose terms the owner didn't state); local AI tools work "only while Terno is running" (closing the last window leaves it running), and "each tool's own privacy terms apply".
+- **Pricing's models** (declined): Codex asked to name TypeSafe AI; the owner's rule is "including the best models from OpenAI and Anthropic", which is true with a third provider.
+- **Search** keeps the owner's line and says what it searches: "The mail Terno has synced is on your computer, so it's fast, even offline."
+- **Done** moves an item to Earlier (struck through there), so "it moves to Earlier", not "it leaves the list".
+- **Follow-ups** track a reply you're waiting on and remind you; **promises** go on "the day you gave, or with a reminder in a few days"; the Spanish title no longer reads as "you said it on Tuesday".
+- **Your voice**: the style is learned, so "in your style once it has learned it"; pricing "Replies drafted with AI, in your style".
+- **One click** sets a tool up, which then needs a restart: "then restart the tool".
+- **The digest** is optional ("with an optional newsletter digest"); **archive** "similar mail together" (the offer is a choice, not one step); **People** "the longest open first" (items, not people).
+
+### Tests
+
+The order, the rhythm (places to download aren't words between pictures; trust's three rows 100 words), every part's pictures (promises has two), the looks, no price before pricing (and none in the description), the hero's lines, the three places to download with the phone's link first, the header's nearest Download, pricing's direct buttons, the guarantee whole on its line, the phone pictures (`ai-draft`, `find-detail`; “What matters”' phone foot now 512, at a gap between its rows), the hero above the fold at 1440 × 800 and 900, and pricing on a phone and on Linux.
