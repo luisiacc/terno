@@ -1,6 +1,7 @@
 import { SEARCH_SCHEMA_VERSION, openingSqlStore } from "@terno/db";
 import { needsLegacyBodyUpgrade, upgradeNodeLegacyBodies } from "./legacy-body-worker";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { hostname } from "node:os";
 import { nodeUnsubscribeTransport } from "./unsubscribe-node";
 import { nodePlatform, openDatabase, SqlMailStore, type Db, type OpenOptions } from "@terno/db";
 import type { MailStore } from "@terno/store";
@@ -88,7 +89,7 @@ export class Backend extends BackendCore {
     const iconTransport = options.iconTransport === undefined ? nodeIconTransport() : options.iconTransport;
     // plan 96: one-click unsubscribe over node:https (public addresses only) unless the host says otherwise
     const unsubscribeTransport = options.unsubscribeTransport === undefined ? nodeUnsubscribeTransport() : options.unsubscribeTransport;
-    super({ ...options, store, platform, lookup: options.lookup ?? nodeLookup, onNetworkReset: options.onNetworkReset ?? resetFetchSockets, iconTransport, unsubscribeTransport, incomingProcessor: options.incomingProcessor ?? createNodeIncomingProcessor() });
+    super({ ...options, store, platform, deviceName: options.deviceName ?? hostname().replace(/\.local$/i, ""), lookup: options.lookup ?? nodeLookup, onNetworkReset: options.onNetworkReset ?? resetFetchSockets, iconTransport, unsubscribeTransport, incomingProcessor: options.incomingProcessor ?? createNodeIncomingProcessor() });
     if (options.agentEndpoint) this.agentConnector = new AgentConnector(this, options.agentEndpoint);
   }
 }

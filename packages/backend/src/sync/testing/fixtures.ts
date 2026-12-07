@@ -1,0 +1,150 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DevicesState } from "@terno/core";
+import { openDatabase, SqlMailStore } from "@terno/db";
+import { deriveShareKeys, newRoot, type ShareKeys } from "@terno/sync";
+import { CloudClient } from "../../cloud/client";
+import type { ShareAccess } from "../../cloud/pro";
+import { plaintextCipher } from "../../core";
+import { SecretAccess } from "../../secret-access";
+import { DevicesService, type DevicesPro } from "../devices";
+import { RecordsEngine } from "../engine";
+import { KindRegistry, deviceAdapter, type KindAdapter, type LocalValue, type MailAccountRef, type RemoteChange } from "../kinds";
+import { ShareTransport, TimeSync } from "../transport";
+import type { FakeShare } from "./fake-share";
+
+/** Plan 320's sync tests: a Mac (its own SQLite store and secrets) against a `FakeShare`. */
+
+export const ACCOUNT = "acct_12345678";
+export const EMAIL = "ana@example.com";
+const dirs: string[] = [];
+const closers: (() => void)[] = [];
+
+export function cleanup(): void {
+  // the services stop before their stores close
+  for (const c of closers.splice(0).reverse()) c();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+}
+
+export const yieldTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+export function openStore(): SqlMailStore {
+  const dir = mkdtempSync(join(tmpdir(), "terno-sync-"));
+  dirs.push(dir);
+  const db = openDatabase(join(dir, "m.db"));
+  closers.push(() => db.close());
+  return new SqlMailStore(db);
+}
+
+/**
+ * A kind backed by a plain map standing for the app's own table: what's applied lands there (in the order it came),
+ * `localValues` reads it, and `defaults` are values never pushed at a seed or a first join.
+ */
+export function memoryKind(kind: string, family: string | null, o: { defaults?: Record<string, unknown>; order?: number } = {}) {
+  const table = new Map<string, unknown>();
+  const applied: RemoteChange[] = [];
+  const adapter: KindAdapter = {
+    kind,
+    family,
+    order: o.order,
+    isClear: (v) => v === null,
+    applyRemote: async (c) => {
+      applied.push(c);
+      if (c.deleted) table.delete(c.key);
+      else table.set(c.key, JSON.parse(c.value));
+    },
+    localValues: async (after, limit): Promise<LocalValue[]> =>
+      [...table.keys()]
+        .filter((k) => after === null || k > after)
+        .sort()
+        .slice(0, limit)
+        .map((key) => ({ key, value: JSON.stringify(table.get(key)) })),
+    differsFromDefault: (key, value) => !(o.defaults && key in o.defaults && JSON.stringify(o.defaults[key]) === value),
+  };
+  return { adapter, table, applied };
+}
+
+export async function shareKeys(): Promise<ShareKeys> {
+  return deriveShareKeys(newRoot());
+}
+
+export function access(share: FakeShare, installId: string, o: { pro?: boolean } = {}): ShareAccess {
+  const session = `sess-${installId}`;
+  share.session(session, installId, o.pro ?? true);
+  return { client: new CloudClient("https://share.test", share.fetch), accountId: ACCOUNT, email: EMAIL, installId, session, pro: o.pro ?? true };
+}
+
+/** A paired engine on its own store: the fake already knows the epoch's key and this install as a member. */
+export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[] }) {
+  if (!share.verifyKey) {
+    share.epoch = 1;
+    share.verifyKey = o.keys.verifyKey;
+  }
+  share.devices.set(o.install, { addedAt: share.now(), seenAt: null });
+  const store = o.store ?? openStore();
+  const time = o.time ?? new TimeSync();
+  const acc = access(share, o.install);
+  const registry = new KindRegistry().register(deviceAdapter);
+  for (const k of o.kinds) registry.register(k);
+  const stopped: string[] = [];
+  const engine = new RecordsEngine({
+    acct: ACCOUNT,
+    installId: o.install,
+    epoch: share.epoch,
+    keys: o.keys,
+    store: store.syncRecords,
+    registry,
+    time,
+    transport: async () => new ShareTransport(acc, time, () => {}, o.now),
+    heldAccounts: async () => o.held ?? [],
+    stopped: (f) => void stopped.push(f.kind),
+    now: o.now ?? Date.now,
+    yieldTurn,
+    log: () => {},
+  });
+  closers.push(() => engine.stop());
+  return { engine, store, time, stopped, registry };
+}
+
+/** A Mac with Devices: its own store and secrets, signed in to the one Terno account. */
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean }) {
+  const store = openStore();
+  const secrets = new SecretAccess(plaintextCipher, store);
+  const acc = access(share, o.install, { pro: o.pro });
+  let signedIn = true;
+  const pro: DevicesPro = {
+    available: true,
+    shareAccess: async () => (signedIn ? acc : null),
+    sendCode: async (email) => ({ email: email ?? EMAIL }),
+    codeUsed: () => {},
+    shareSessionRefused: async () => {},
+  };
+  const registry = new KindRegistry().register(deviceAdapter);
+  for (const k of o.kinds ?? []) registry.register(k);
+  const states: DevicesState[] = [];
+  const devices = new DevicesService({
+    store,
+    secrets,
+    pro,
+    registry,
+    heldAccounts: async () => o.held ?? [],
+    deviceName: () => o.name,
+    emit: (s) => void states.push(s),
+    now: () => share.now(),
+    yieldTurn,
+    log: () => {},
+  });
+  closers.push(() => devices.stop());
+  return {
+    devices,
+    store,
+    secrets,
+    states,
+    access: acc,
+    signOut: () => {
+      signedIn = false;
+    },
+    last: () => states.at(-1)!,
+  };
+}

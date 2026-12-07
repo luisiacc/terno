@@ -1,0 +1,85 @@
+/**
+ * Plan 320 §3.5, §4.3–4.4, §12: Settings → My Account → Devices, as the backend tells the windows (the `devices` event and
+ * every `devices.*` method's answer). The window words it (en and es); nothing here is copy.
+ */
+
+/**
+ * Where this Mac stands with the Terno account's devices:
+ * - `unavailable`: this build has no Terno server (nothing to show);
+ * - `signedOut`: no Terno account signed in here (Pro's own card asks for a code);
+ * - `notPro`: signed in, without Pro (adding a device comes with Pro);
+ * - `off`: Pro and signed in, and no second device yet (Decision 7: nothing is created or sent);
+ * - `paired`: this device and at least one other share the account's key;
+ * - `lapsed`: paired, and Pro ended: syncing stopped, each device keeps what it has;
+ * - `gone`: the account's sharing was deleted on Terno's server (Pro ended long ago): stopped, local data kept;
+ * - `setUpElsewhere`: another device started sharing over (a new key): "Sharing was set up again on another device", with Add this device;
+ * - `removed`: another device removed this one: Add this device to pair again.
+ */
+export type DevicesStatus = "unavailable" | "signedOut" | "notPro" | "off" | "paired" | "lapsed" | "gone" | "setUpElsewhere" | "removed";
+
+export interface DeviceView {
+  /** the install's id on Terno's server (absent for a non-member's list, which shows only dates) */
+  installId: string | null;
+  /** its name, from its own sealed `device` record; null until that record arrives (or for a non-member) */
+  name: string | null;
+  addedAt: number;
+  /** when the server last heard from it (at most hourly); null: never since it was added */
+  seenAt: number | null;
+  /** this Mac */
+  self: boolean;
+}
+
+/**
+ * Adding a device, on either side (§4.3):
+ * - the opener (`add`): `showing` the code until `until`, `entering` once the other device joined, `adding` while the
+ *   confirmations, the first upload and the commit go, `waiting` for the new device's own record, `added`; or `failed`;
+ * - the joiner (`join`): `joining` through the steps, then `added`; or `failed`.
+ */
+export type PairingPhase = "showing" | "entering" | "adding" | "waiting" | "added" | "joining" | "failed";
+/**
+ * Why a pairing failed: `mismatch`, the code didn't match ("That code didn't match. Try again on your other device.");
+ * `tryFailed`, the opener's after a failed try (§4.3 step 7: maybe someone else is signed in, with Sign out all other
+ * devices); `expired`, the code's 5 minutes ran out or the pairing ended; `notAdded`, the new device lost its key before
+ * keeping it ("This device wasn't added. Try again from your other device."); `unreachable`; `busy` (too many tries).
+ */
+export type PairingFailure = "mismatch" | "tryFailed" | "expired" | "notAdded" | "unreachable" | "busy";
+
+export interface PairingView {
+  role: "opener" | "joiner";
+  phase: PairingPhase;
+  /** the opener's 6 digits, while they can be typed */
+  code: string | null;
+  /** when the code stops working */
+  until: number | null;
+  /** the device added (its name once its record arrived) */
+  added: string | null;
+  failure: PairingFailure | null;
+}
+
+export interface DevicesState {
+  status: DevicesStatus;
+  /** the Terno account's address (where a step-up code goes) */
+  account: string | null;
+  /** this Mac's install and name ("" when the host gives none, the web: the window words it) */
+  self: { installId: string | null; name: string };
+  /** the account's devices, this one included, oldest first (empty until Devices has asked the server) */
+  devices: DeviceView[];
+  /** per device, not synced: on once a second device is added, off without signing out */
+  switches: { shareAiWork: boolean; syncSettings: boolean };
+  pairing: PairingView | null;
+  /** a sign-in code verified for this session counts until then (Remove, Start over, the first Add) */
+  stepUpUntil: number | null;
+  /** "Use this Mac's settings instead" is offered until then, after this device first took the account's settings */
+  restoreUntil: number | null;
+}
+
+export const DEVICES_UNAVAILABLE: DevicesState = {
+  status: "unavailable",
+  account: null,
+  self: { installId: null, name: "" },
+  devices: [],
+  switches: { shareAiWork: false, syncSettings: false },
+  pairing: null,
+  stepUpUntil: null,
+  restoreUntil: null,
+};

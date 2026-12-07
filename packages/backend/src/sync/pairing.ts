@@ -1,0 +1,221 @@
+import { fromBase64Url, PAIR_NONCE_BYTES, PAIR_STEP_SENDER, PAIR_STEPS, pairJoinResponse, pairOpenResponse, pairWaitResponse, shareMeta, toBase64Url, type PairStep } from "@terno/cloud-protocol";
+import type { PairingFailure } from "@terno/core";
+import { PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type ShareKeys } from "@terno/sync";
+import type { ShareFailure, ShareTransport } from "./transport";
+
+/**
+ * Plan 320 §4.3: adding a device with a 6-digit code, both sides, over the object's relay (`pair/*`). The CPace state
+ * machines are `@terno/sync`'s; this drives them: one open pairing, one joiner, one attempt per code (a failed try
+ * spends it on both devices), each side's own messages skipped in the relay's list, and nothing sent before the
+ * transcript it belongs to is fixed.
+ */
+
+/** how long a failed `pair/wait` (the network) waits before asking again, within the code's life */
+const WAIT_RETRY_MS = 1_000;
+
+export class PairingFailed extends Error {
+  constructor(
+    readonly failure: PairingFailure,
+    /** the share refusal behind it, when there was one */
+    readonly share?: ShareFailure,
+  ) {
+    super(`pairing failed: ${failure}`);
+    this.name = "PairingFailed";
+  }
+}
+
+const b64 = toBase64Url;
+const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
+/** six digits, uniform (no modulo bias) */
+export function pairingCode(): string {
+  for (;;) {
+    const n = new DataView(random(4).buffer).getUint32(0);
+    // 4,294,000,000 is the largest multiple of 1,000,000 below 2^32
+    if (n < 4_294_000_000) return String(n % 1_000_000).padStart(6, "0");
+  }
+}
+
+/** a refusal while pairing, as the person reads it */
+function failureOf(f: ShareFailure): PairingFailure {
+  switch (f.kind) {
+    case "pairingGone":
+      return "expired";
+    case "busy":
+      return "busy";
+    default:
+      return "unreachable";
+  }
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+
+export interface OpenerSide {
+  transport: ShareTransport;
+  accountId: string;
+  epoch: number;
+  keys: ShareKeys;
+  /** whether the account is being set up by this pairing (`pair/open { bootstrap }`, with step-up) */
+  bootstrap: boolean;
+  /** `R`, for the commit */
+  root(): Promise<Uint8Array>;
+  /** N joined: the person on this Mac sees "A device is entering the code…" */
+  joined(): void;
+  /** N's confirmation checked out: the first upload (§5.4) before the commit; false stops before committing */
+  beforeCommit(): Promise<boolean>;
+  now(): number;
+  signal: AbortSignal;
+}
+
+/**
+ * O, the device with `R`. `open()` registers the pairing (never the code) and returns the code to show; `run()` then
+ * waits for N and takes the steps, seeds, and commits; its result is N's install id.
+ */
+export class OpenerPairing {
+  readonly code = pairingCode();
+  private readonly pairingId = b64(random(16));
+  private readonly nO = random(PAIR_NONCE_BYTES);
+  until = 0;
+
+  constructor(private readonly side: OpenerSide) {}
+
+  async open(): Promise<void> {
+    const { transport, epoch, keys } = this.side;
+    const body = this.side.bootstrap ? { bootstrap: true, verifyKey: b64(keys.verifyKey), pairingId: this.pairingId, nO: b64(this.nO) } : { epoch, pairingId: this.pairingId, nO: b64(this.nO) };
+    const res = await transport.call("pair/open", body, pairOpenResponse, { sign: { keys, epoch, route: "pair/open" }, signal: this.side.signal });
+    if (!res.ok) throw new PairingFailed(failureOf(res.failure), res.failure);
+    this.until = res.value.until;
+  }
+
+  async run(): Promise<string> {
+    const { transport, signal } = this.side;
+    let opener: PairOpener | null = null;
+    let installN: string | null = null;
+    let after = 0;
+    let confirmed = false;
+    while (!confirmed) {
+      if (signal.aborted) throw new PairingFailed("expired");
+      if (this.side.now() >= this.until) throw new PairingFailed(opener ? "tryFailed" : "expired");
+      const res = await transport.call("pair/wait", { pairingId: this.pairingId, after }, pairWaitResponse, { signal });
+      if (!res.ok) {
+        if (res.failure.kind !== "unreachable") throw new PairingFailed(opener ? "tryFailed" : failureOf(res.failure), res.failure);
+        await sleep(WAIT_RETRY_MS, signal);
+        continue;
+      }
+      const w = res.value;
+      this.until = w.until;
+      if (!opener && w.installN && w.nN) {
+        const nN = fromBase64Url(w.nN);
+        if (!nN) throw new PairingFailed("tryFailed");
+        installN = w.installN;
+        opener = new PairOpener({ code: this.code, accountId: this.side.accountId, installO: transport.installId, installN, pairingId: this.pairingId, nO: this.nO, nN });
+        this.side.joined();
+      }
+      for (const m of w.msgs) {
+        after++;
+        if (PAIR_STEP_SENDER[m.step] === "opener") continue;
+        if (!opener) throw new PairingFailed("tryFailed");
+        let out: Outgoing[];
+        try {
+          out = opener.receive(m.step, fromBase64Url(m.data) ?? new Uint8Array());
+        } catch (error) {
+          // §4.3 step 7: a try that failed spends the code; maybe someone else typed it
+          if (error instanceof PairingError) throw new PairingFailed("tryFailed");
+          throw error;
+        }
+        for (const o of out) await this.send(o.step, o.data);
+        if (m.step === "confirmN") confirmed = true;
+      }
+      if (w.state === "ended" || w.state === "committed") {
+        if (!confirmed) throw new PairingFailed(opener ? "tryFailed" : "expired");
+      }
+    }
+    // §5.4: the first time, this Mac's settings go up before N is committed, so N never waits on a lid that closed
+    if (!(await this.side.beforeCommit())) throw new PairingFailed("unreachable");
+    const sealed = await opener!.sealCommit(this.side.epoch, await this.side.root());
+    const res = await transport.call("pair/commit", { epoch: this.side.epoch, pairingId: this.pairingId, installN: installN!, sealed: b64(sealed) }, shareMeta, { sign: { keys: this.side.keys, epoch: this.side.epoch, route: "pair/commit" }, signal });
+    if (!res.ok) throw new PairingFailed(res.failure.kind === "pairingGone" ? "expired" : "unreachable", res.failure);
+    return installN!;
+  }
+
+  private async send(step: PairStep, data: Uint8Array): Promise<void> {
+    const res = await this.side.transport.call("pair/msg", { pairingId: this.pairingId, step, data: b64(data) }, shareMeta, { signal: this.side.signal });
+    if (!res.ok) throw new PairingFailed(res.failure.kind === "pairingGone" ? "tryFailed" : failureOf(res.failure), res.failure);
+  }
+}
+
+export interface JoinerSide {
+  transport: ShareTransport;
+  accountId: string;
+  now(): number;
+  signal: AbortSignal;
+}
+
+/**
+ * N, the device being added: joins the account's open pairing with the code typed here and returns the epoch and `R`
+ * the opener sealed for it. A wrong code fails here first (N checks O's confirmation before sending its own); N then
+ * answers with a confirmation that can't match, so the opener's try ends at once too rather than at the code's expiry.
+ */
+export async function joinPairing(code: string, side: JoinerSide): Promise<Committed> {
+  const { transport, signal } = side;
+  const nN = random(PAIR_NONCE_BYTES);
+  const joined = await transport.call("pair/join", { nN: b64(nN) }, pairJoinResponse, { signal });
+  if (!joined.ok) throw new PairingFailed(joined.failure.kind === "refused" && joined.failure.code === "not_found" ? "expired" : failureOf(joined.failure), joined.failure);
+  const { pairingId, installO } = joined.value;
+  let until = joined.value.until;
+  const nO = fromBase64Url(joined.value.nO);
+  if (!nO) throw new PairingFailed("expired");
+  const joiner = new PairJoiner({ code, accountId: side.accountId, installO, installN: transport.installId, pairingId, nO, nN });
+  const send = async (step: PairStep, data: Uint8Array) => {
+    const res = await transport.call("pair/msg", { pairingId, step, data: b64(data) }, shareMeta, { signal });
+    if (!res.ok) throw new PairingFailed(res.failure.kind === "pairingGone" ? "expired" : failureOf(res.failure), res.failure);
+  };
+  const ya = joiner.start();
+  await send(ya.step, ya.data);
+  let after = 0;
+  for (;;) {
+    if (signal.aborted) throw new PairingFailed("expired");
+    if (side.now() >= until) throw new PairingFailed("expired");
+    const res = await transport.call("pair/wait", { pairingId, after }, pairWaitResponse, { signal });
+    if (!res.ok) {
+      if (res.failure.kind !== "unreachable") throw new PairingFailed(failureOf(res.failure), res.failure);
+      await sleep(WAIT_RETRY_MS, signal);
+      continue;
+    }
+    const w = res.value;
+    until = w.until;
+    for (const m of w.msgs) {
+      after++;
+      if (PAIR_STEP_SENDER[m.step] === "joiner") continue;
+      let out: Outgoing | null;
+      try {
+        out = joiner.receive(m.step, fromBase64Url(m.data) ?? new Uint8Array());
+      } catch (error) {
+        if (!(error instanceof PairingError)) throw error;
+        // the opener's try ends now too: a confirmation that can't match (nothing about the code is in it)
+        if (error.reason === "mismatch") await send("confirmN", random(32)).catch(() => {});
+        throw new PairingFailed("mismatch");
+      }
+      if (out) await send(out.step, out.data);
+    }
+    if (w.commit) {
+      const sealed = fromBase64Url(w.commit.sealed);
+      try {
+        if (sealed) return await joiner.openCommit(w.commit.epoch, sealed);
+      } catch (error) {
+        if (!(error instanceof PairingError)) throw error;
+      }
+      throw new PairingFailed("mismatch");
+    }
+    if (w.state === "ended") throw new PairingFailed(after >= PAIR_STEPS.length ? "notAdded" : "expired");
+  }
+}

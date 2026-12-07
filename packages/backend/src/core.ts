@@ -68,6 +68,8 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
+import { DevicesService } from "./sync/devices";
+import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { Originals, type OriginalRead } from "./originals";
 
 class FlagConnectionError extends ProviderError {
@@ -123,6 +125,8 @@ export interface BackendCoreOptions {
    */
   cloudUrl?: string;
   entitlementKeys?: readonly TrustedKey[];
+  /** plan 320: this device's name as the Terno account's other devices list it (desktop: the Mac's host name) */
+  deviceName?: string;
   /** plan 298, tests only: Pro as the AI sees it, in place of the cloud's (`pro`) */
   proAccess?: ProAccess;
   /** demo build: no owner identity (defaults to true with the demo provider registry) */
@@ -361,6 +365,12 @@ export class BackendCore {
   readonly net: NetworkPolicy;
   /** plan 298: Pro on this install (the purchase, the sign-in, the entitlement); the AI service reads it as `ProAccess` */
   readonly pro: ProService;
+  /**
+   * Plan 320: Settings → My Account → Devices and the records engine it runs (nothing at all until a second device is
+   * added). Plans 348 and 321 register their record kinds in `syncKinds` and ask `devices.records()` for their changes.
+   */
+  readonly devices: DevicesService;
+  readonly syncKinds = new KindRegistry().register(deviceAdapter);
   readonly aiService: AiService;
   /** plan 211: each account's two switches (Use AI, Show in What matters), which every worker asks */
   readonly gate = new AccountGate();
@@ -452,8 +462,26 @@ export class BackendCore {
       codeEnded: () => this.codeWatch.end(),
       // plan 320: the code's watch follows the Terno account's mailbox, whichever connected account holds its address
       mailboxOf: (email) => this.mailboxOf(email),
+      // plan 320 §3.5: the Terno account's keys, queue and mirror follow its sign-in
+      onSignedIn: () => this.devices.signedIn(),
+      onSignedOut: (accountId) => this.devices.signedOut(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    this.devices = new DevicesService({
+      store: this.store,
+      secrets: this.secrets,
+      pro: this.pro,
+      registry: this.syncKinds,
+      heldAccounts: async () => (await this.store.accounts.list()).map((a) => ({ kind: a.kind, email: a.email })),
+      // none (the web): the windows word it
+      deviceName: () => options.deviceName ?? "",
+      emit: (state) => this.server.emit("devices", state, { origins: ["renderer", "dev"] }),
+      now: () => this.now(),
+      yieldTurn: () => this.platform.yield(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own)
+    this.pro.onChange(() => void this.devices.refresh().catch(() => {}));
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
     const proAccess = options.proAccess ?? this.pro;
     provideProAccess(this.store, proAccess);
@@ -1007,6 +1035,8 @@ export class BackendCore {
     this.scheduled.poke();
     // plan 298: the stored entitlement verified; Terno's server asked only for a linked account's due refresh
     await this.pro.start().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
+    // plan 320: a paired Mac's records engine pulls once; an unpaired one does nothing
+    await this.devices.start().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1106,6 +1136,8 @@ export class BackendCore {
     if (focused) void this.photos.recheck();
     // plan 298: a purchase being paid in the browser is asked about when Terno comes back to the front
     if (focused) this.pro.focused();
+    // plan 320 §4.5: a paired Mac pulls its devices' records when it comes to the front
+    if (focused) this.devices.wake();
   }
 
   /** Plan 335: how a copied code's conversation is read (the handlers' own read: the reader's journal and undo). */
@@ -1212,6 +1244,8 @@ export class BackendCore {
     if (this.stopped) return;
     // plan 87: a timer runs late across sleep: a wake looks at once (sync or not)
     if (reason === "wake") {
+      // plan 320 §4.5: a paired Mac pulls its devices' records on waking
+      this.devices.wake();
       this.refreshReminders();
       this.today.wake();
       this.scheduled.poke();
@@ -1438,6 +1472,7 @@ export class BackendCore {
     const openingRetirement = this.store.cancelOpening?.();
     void this.ready.catch(() => {});
     this.aiAssist.stop();
+    this.devices.stop();
     this.summaries.stop();
     this.followups.stop();
     this.dated.stop();
@@ -2715,6 +2750,9 @@ export class BackendCore {
           await this.accountWrite(life, () => this.store.captureRepairs.retire(accountId, locator, checkCurrent));
         },
         ingest: async (messages, o) => {
+          // plan 320 §4.5: new mail waits (≤ 1 s) for a pull when the last is over 30 s old, so a rule changed on another
+          // device applies to it; nothing for an unpaired Mac
+          if (o?.live && messages.length) await this.devices.beforeIngest();
           await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
         },
         // the account's own window, else the general one
@@ -2755,6 +2793,9 @@ export class BackendCore {
         },
         setBody: async (messageId, text, html, attachments, capture) => {
           const checkBody = () => { checkCurrent(); capture?.signal?.throwIfAborted(); };
+          checkBody();
+          // plan 320 §4.5: …and so does a body that runs body filters (only when one exists; opening mail never waits)
+          await this.devices.beforeBodyFilters(async () => (await this.store.filters.list()).some((f) => f.enabled && ruleAwaitsBody(f.rule)));
           checkBody();
           const classifier = await this.classifier();
           checkBody();

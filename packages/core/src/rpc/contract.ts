@@ -2,6 +2,7 @@ import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
+import type { DevicesState } from "../devices";
 import type { PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
@@ -909,6 +910,31 @@ export const contract = {
   "plan.consentAi": m<PlanState>()(z.object({ consent: z.boolean() }).strict()),
   /** plan 344: the welcome to Pro was seen (the `welcome` it showed) */
   "plan.welcomeSeen": m<PlanState>()(z.object({ at: z.number().int().nonnegative() }).strict()),
+  /**
+   * Plan 320 §3.5, §4.3–4.4: Settings → My Account → Devices. Never an agent's (none is in AGENT_METHODS). `devices.state`
+   * is Devices opening: when this Mac is paired or Pro is signed in, the server's list is read and records are pulled.
+   */
+  "devices.state": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** Add a device: a pairing opens and its code is in `pairing` (the first time, a step-up first: `STEP_UP` in details) */
+  "devices.add": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** the opener's Cancel, or the joiner's: this Mac's side of the pairing ends (its code is spent) */
+  "devices.cancelPairing": m<DevicesState>()(empty),
+  /** Add this device: the code shown on the other device; resolves once this Mac is added (or why not, in `pairing`) */
+  "devices.join": m<DevicesState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 6 * 60_000 }),
+  /** step-up: a sign-in code to the Terno account's address (Remove, Start over and the first Add need one) */
+  "devices.sendCode": m<{ email: string }>()(empty, { timeoutMs: 30_000 }),
+  /** step-up: the code, verified for this session (no new session: Pro and AI work go on) */
+  "devices.verifyCode": m<DevicesState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 30_000 }),
+  /** Remove another device; `lostOrStolen` also changes the key (the others pair again) */
+  "devices.remove": m<DevicesState>()(z.object({ installId: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/), lostOrStolen: z.boolean() }).strict(), { timeoutMs: 60_000 }),
+  /** Start over: a new key with this Mac alone (a member, or a non-member with step-up) */
+  "devices.startOver": m<DevicesState>()(empty, { timeoutMs: 60_000 }),
+  /** "Share AI work between devices" or "Sync settings, categories and filters", this Mac only */
+  "devices.setSwitch": m<DevicesState>()(z.object({ switch: z.enum(["shareAiWork", "syncSettings"]), on: z.boolean() }).strict()),
+  /** "Use this Mac's settings instead": the values this Mac had before it first took the account's, put back and pushed */
+  "devices.restoreOwnSettings": m<DevicesState>()(empty, { timeoutMs: 60_000 }),
+  /** after a failed try (§4.3 step 7), with step-up: every other session of the Terno account ends */
+  "devices.signOutOthers": m<{ ended: number }>()(empty, { timeoutMs: 30_000 }),
   /** plan 345: Dev Stuff's simulated purchase: this Mac's newest checkout paid at the dev run's stand-in, then asked about */
   "dev.simulatePayment": m<PlanState>()(z.object({}).strict()),
   /** plan 345: whether this run's Pro server is its local stand-in (a purchase can be simulated) */
@@ -1893,6 +1919,8 @@ export interface Events {
   owner: OwnerIdentity | null;
   /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
   plan: PlanState;
+  /** plan 320: Settings → My Account → Devices changed (a pairing's step, a device added or removed, a switch); never MCP */
+  devices: DevicesState;
   /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it; null: the watch is over */
   proCode: { code: string | null };
   /** progress of a scope action (threads.actScope / undoScope, categories.addScope), at most ~10 per second */

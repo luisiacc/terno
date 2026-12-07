@@ -111,6 +111,8 @@ export interface EngineHost {
   homes?(homes: HomeView[]): void;
   /** a `device` record arrived (the opener's "Added") */
   deviceSeen?(installId: string, value: string): void;
+  /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
+  pulled?(): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -270,7 +272,10 @@ export class RecordsEngine {
         this.pullAgain = false;
         try {
           await this.load();
-          if (await this.pullAll()) await this.afterPull();
+          if (await this.pullAll()) {
+            await this.afterPull();
+            this.host.pulled?.();
+          }
         } catch (error) {
           if (this.halted) return;
           this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);

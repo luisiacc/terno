@@ -582,6 +582,18 @@ export function createHandlers(b: Backend): Handlers {
     "plan.refresh": () => b.pro.refresh(),
     "plan.consentAi": ({ consent }) => b.pro.consentAi(consent),
     "plan.welcomeSeen": ({ at }) => b.pro.welcomeSeen(at),
+    // plan 320 §3.5, §4.3–4.4: Settings → My Account → Devices (never an agent's: none is in AGENT_METHODS)
+    "devices.state": () => b.devices.state(),
+    "devices.add": () => b.devices.add(),
+    "devices.cancelPairing": () => b.devices.cancelPairing(),
+    "devices.join": ({ code }) => b.devices.join(code),
+    "devices.sendCode": () => b.devices.sendCode(),
+    "devices.verifyCode": ({ code }) => b.devices.verifyCode(code),
+    "devices.remove": ({ installId, lostOrStolen }) => b.devices.remove(installId, lostOrStolen),
+    "devices.startOver": () => b.devices.startOver(),
+    "devices.setSwitch": (p) => b.devices.setSwitch(p.switch, p.on),
+    "devices.restoreOwnSettings": () => b.devices.restoreOwnSettings(),
+    "devices.signOutOthers": () => b.devices.signOutOthers(),
     "dev.standIn": async (_p, ctx) => ({ on: Boolean(b.options.devStandIn) && ctx.origin === "renderer" }),
     // plan 345: only a dev run with its stand-in as Pro's server, and only the window (never an agent)
     "dev.simulatePayment": async (_p, ctx) => {

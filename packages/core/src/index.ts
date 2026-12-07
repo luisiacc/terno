@@ -34,6 +34,7 @@ export { readingWords, wordsIn } from "./reading";
 export * from "./attention";
 export * from "./first-screen";
 export * from "./plan";
+export * from "./devices";
 export * from "./localized";
 
 export * from "./agents";
