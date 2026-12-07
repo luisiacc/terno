@@ -7,22 +7,23 @@ import { RadioCard, RadioDot } from "@terno/ui/components/radio-group";
  * A live mini-mock of the app in a theme, as wide as its card: sidebar, three rows (one
  * unread), the selected row with its rail and a primary pill. Tokens only,
  * inside its own [data-theme], so any theme renders next to any other.
+ * Compact (setup's three to a row): one row fewer and shorter rows, the same proportions.
  */
-export function ThemePreview({ theme, base }: { theme: Theme; base: string }) {
+export function ThemePreview({ theme, base, compact }: { theme: Theme; base: string; compact?: boolean }) {
   // custom themes: their full token map, set through React's style (CSSOM), never as CSS text
   const style = theme.id.startsWith(CUSTOM_PREFIX) ? (Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) as React.CSSProperties) : undefined;
   return (
-    <div data-theme={base} style={style} className="flex h-[84px] w-full overflow-hidden rounded-md border border-border bg-background font-sans text-foreground" aria-hidden>
+    <div data-theme={base} style={style} className={cn("flex w-full overflow-hidden rounded-md border border-border bg-background font-sans text-foreground", compact ? "h-14" : "h-[84px]")} aria-hidden>
       <div className="flex w-[24%] shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar p-1.5">
         <span className="h-2 rounded-sm bg-primary" />
         <span className="h-1 w-4/5 rounded-full bg-muted-foreground" />
         <span className="h-1 w-3/5 rounded-full bg-muted-foreground" />
-        <span className="mt-1 size-1.5 rounded-full bg-cat-amber" />
+        <span className={cn("size-1.5 rounded-full bg-cat-amber", !compact && "mt-1")} />
         <span className="size-1.5 rounded-full bg-cat-emerald" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col bg-pane">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className={cn("relative mx-0.5 flex h-[18px] shrink-0 flex-col justify-center gap-0.5 rounded-sm pr-1.5 pl-2", i === 1 ? "bg-row-selected" : "hairline-b")}>
+        {(compact ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => (
+          <div key={i} className={cn("relative mx-0.5 flex shrink-0 flex-col justify-center gap-0.5 rounded-sm pr-1.5 pl-2", compact ? "h-3.5" : "h-[18px]", i === 1 ? "bg-row-selected" : "hairline-b")}>
             {i === 0 && <span className="absolute top-1/2 left-1 size-1 -translate-y-1/2 rounded-full bg-unread" />}
             <span className={cn("h-1 rounded-full", i === 1 ? "w-1/2 bg-row-selected-foreground" : "w-2/5 bg-foreground")} />
             <span className="h-0.5 w-5/6 rounded-full bg-muted-foreground" />
@@ -36,13 +37,25 @@ export function ThemePreview({ theme, base }: { theme: Theme; base: string }) {
   );
 }
 
-/** A palette as one of its mode's choices: a radio card (in a `RadioGroup` whose value is the palette's id). */
-export function ThemeCard({ theme, base, value, note, name, testId }: { theme: Theme; base: string; value: string; note?: string; name?: string; testId?: string }) {
+/**
+ * A palette as one of its mode's choices: a radio card (in a `RadioGroup` whose value is the palette's id).
+ * Compact (setup's narrow column, three to a row): the name centred under the picture and no dot, like the
+ * style cards above it; the chosen card's edge says which.
+ */
+export function ThemeCard({ theme, base, value, note, name, testId, compact }: { theme: Theme; base: string; value: string; note?: string; name?: string; testId?: string; compact?: boolean }) {
+  const label = name ?? themeName(theme);
+  if (compact)
+    return (
+      <RadioCard value={value} data-testid={testId ?? `theme-card-${theme.id}`} title={label} className="min-w-0 flex-col items-center gap-1 p-1">
+        <ThemePreview theme={theme} base={base} compact />
+        <span className="max-w-full truncate text-xs font-medium">{label}</span>
+      </RadioCard>
+    );
   return (
     <RadioCard value={value} data-testid={testId ?? `theme-card-${theme.id}`} className="min-w-0 flex-col gap-1.5 p-1.5">
       <ThemePreview theme={theme} base={base} />
       <span className="flex w-full items-center gap-1 text-xs">
-        <span className="truncate font-medium">{name ?? themeName(theme)}</span>
+        <span className="truncate font-medium">{label}</span>
         <RadioDot className="invisible ml-auto group-data-checked/radio:visible" />
       </span>
       {note && <span className="text-2xs">{note}</span>}

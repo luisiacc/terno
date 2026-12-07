@@ -290,10 +290,11 @@ export function FirstRun() {
             return (
               <section key={m} aria-label={label} className="mb-3 last:mb-0">
                 {following && <h4 className="mb-1 text-xs font-medium text-muted-foreground">{label}</h4>}
-                <RadioGroup aria-label={label} value={chosen} onValueChange={(id) => choose(id as string)} onReselect={(id) => choose(id as string)} className="grid auto-rows-min grid-cols-[repeat(auto-fill,minmax(144px,1fr))] gap-2" data-testid={`first-run-palettes-${m}`}>
-                  <ThemeCard theme={own} base={own.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${m}`} value={DESIGN_PALETTE} />
+                <RadioGroup aria-label={label} value={chosen} onValueChange={(id) => choose(id as string)} onReselect={(id) => choose(id as string)} className="grid auto-rows-min grid-cols-3 gap-2" data-testid={`first-run-palettes-${m}`}>
+                  {/* three to a row, as the styles above: two left a dozen palettes a long scroll */}
+                  <ThemeCard compact theme={own} base={own.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${m}`} value={DESIGN_PALETTE} />
                   {themesFor(m).map((p) => (
-                    <ThemeCard key={p.id} theme={p} base={p.id} value={p.id} />
+                    <ThemeCard compact key={p.id} theme={p} base={p.id} value={p.id} />
                   ))}
                 </RadioGroup>
               </section>
