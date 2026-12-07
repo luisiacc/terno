@@ -137,3 +137,12 @@ it("Codex code review 2: a signature changed while the draft saved for Send has 
   expect(sent().bodyHtml).toContain(signatureImageCid(other));
   expect(sent().attachments).toEqual([expect.objectContaining({ contentId: signatureImageCid(other) })]);
 });
+
+it("Codex code review round 2 #4: Send on an empty draft asks before its signature's pictures become files", async () => {
+  const key = createDraft({ ...newFields(1), toText: "to@example.test", bodyText: "", bodyHtml: "", signature: { id: logo.id } });
+  setDraftTransport(async (_method, params) => ({ ...(params as object), id: 49, generation: "g", revision: 1, updatedAt: 0 }) as Draft);
+  rpc.call.mockResolvedValue({ opId: "queued", threadId: 7 });
+  expect(await sendDraft(key)).toBe(false);
+  expect(rpc.call).not.toHaveBeenCalledWith("signatures.attach", expect.anything());
+  expect(useDrafts.getState().drafts[key]!.attachments ?? []).toEqual([]);
+});

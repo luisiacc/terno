@@ -171,3 +171,9 @@ Fixed, each with a test where one can catch it:
 Also, from the broad unit run: Send awaited the pictures before marking the draft read-only and priming the send sound (both must happen in the click); they now come after, through `addSendFiles`. The existing compose tests catch it.
 
 Left as known edges (rare): 6, an import near the 4 MB picture store dropping pictures it is still restoring; 9, a forward of Terno's own sent mail treating the original's `terno-sig-*` part as a signature picture (it isn't shown or forwarded); 12, a backup's defaults for an account connected after the import; 14, MCP saying a signature is added when the default's text is empty; 15, picture URLs kept for the session (bounded by the 4 MB store).
+
+## Codex code review, round 2 (the last)
+
+Fixed: #2, a From changed and not saved yet is saved before the pictures join the draft (a store never takes both in one save); #4, Send on an empty draft asks before its signature's pictures become files (renderer test); #6, an imported picture keeps its type (a PNG's transparency, a GIF's frames); #8, the editor says "every account" only where it is so (an import is its own account's).
+
+Known edges (rare), left: #1, Undo of a deleted signature whose last edit was over the limits restores that edit and fails; #3, a draft's copy over the limits sends the last valid one; #5, a backup's draft naming a signature skipped by name (one of the same name here) sends none; #7, a narrow reply with an AI note, signatures made and none on the draft can wrap the foot.

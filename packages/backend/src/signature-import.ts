@@ -21,7 +21,7 @@ export interface FetchedSignature {
   /** the provider's HTML, as it came */
   html: string;
   /** the pictures fetched, by the URL the HTML names them by */
-  images: { url: string; dataBase64: string }[];
+  images: { url: string; mime: string; dataBase64: string }[];
   /** pictures named but not brought in (not https, too large, not an image, unreachable, no transport) */
   skipped: number;
 }
@@ -80,7 +80,8 @@ export async function fetchSignature(o: { provider: MailProvider; email: string;
   for (const url of urls) {
     o.signal.throwIfAborted();
     const bytes = images.length < SIGNATURE_IMAGES_PER && o.transport ? await fetchImage(o.transport, url, o.signal) : null;
-    if (bytes) images.push({ url, dataBase64: bytesBase64(bytes) });
+    // its type by its bytes: the renderer keeps a PNG's transparency and a GIF's frames (Codex code review round 2 #6)
+    if (bytes) images.push({ url, mime: sniffImage(bytes)!, dataBase64: bytesBase64(bytes) });
     else skipped++;
   }
   return { html: chosen.html, images, skipped };

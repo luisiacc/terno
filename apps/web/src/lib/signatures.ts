@@ -226,7 +226,7 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
   const pictures = new Map<string, string>();
   for (const img of fetched.images) {
     try {
-      const bytes = await prepareSignatureImage(new Blob([base64Bytes(img.dataBase64, 1024 * 1024) as Uint8Array<ArrayBuffer>]));
+      const bytes = await prepareSignatureImage(new Blob([base64Bytes(img.dataBase64, 1024 * 1024) as Uint8Array<ArrayBuffer>], { type: img.mime }));
       pictures.set(img.url, signatureImageCid(await keepSignatureImage(bytes)));
     } catch {
       skipped++;

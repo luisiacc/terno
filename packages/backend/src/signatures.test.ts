@@ -221,7 +221,7 @@ describe("plan 351: importing from Gmail", () => {
     });
     const html = `<div>Luis</div><img src="https://a.test/logo.png"><img src="http://a.test/plain.png"><img src="https://a.test/page.html"><img src="https://a.test/huge.png">`;
     const r = await fetchSignature({ provider: provider([{ email: "luis@x.test", html, primary: true }]), email: "luis@x.test", transport: t, signal: new AbortController().signal });
-    expect(r).toEqual({ html, images: [{ url: "https://a.test/logo.png", dataBase64: bytesBase64(PNG) }], skipped: 3 });
+    expect(r).toEqual({ html, images: [{ url: "https://a.test/logo.png", mime: "image/png", dataBase64: bytesBase64(PNG) }], skipped: 3 });
     expect(t.asked).not.toContain("http://a.test/plain.png");
   });
 

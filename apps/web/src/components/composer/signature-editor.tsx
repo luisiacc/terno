@@ -26,6 +26,7 @@ import {
   useSignatures,
 } from "~/lib/signatures";
 import { removeSignature } from "../settings/signatures-tab";
+import { useApp } from "~/state/app";
 import { serialize } from "./editor";
 import { FormatBar } from "./rich";
 import { RichField } from "./rich-field";
@@ -69,7 +70,9 @@ function Status({ id, problem, onTheirs }: { id: string; problem: string | null;
 /** The signature being edited (or a new one, `fresh`, created on its first change). */
 export default function SignatureEditor({ id, fresh }: { id: string; fresh: boolean }) {
   const stored = useSignatures((s) => s.list?.find((x) => x.id === id) ?? null);
-  const only = useSignatures((s) => (s.list?.length ?? 0) <= 1);
+  // said only where it's so: the first one made is every account's, but an import is its own account's (round 2 #8)
+  const everyAccount = useApp((s) => s.accounts.length > 0 && s.accounts.every((a) => a.signatureNew === id && a.signatureReply === id));
+  const only = useSignatures((s) => (s.list?.length ?? 0) <= 1) && everyAccount;
   const said = useSignatureEditor((s) => s.said);
   // what the editor started from; "Load theirs" starts it again (a new key remounts the text)
   const [start, setStart] = useState<{ signature: Pick<Signature, "name" | "html" | "text"> | null; n: number }>(() => ({ signature: unsavedContent(id) ?? stored, n: 0 }));

@@ -1056,7 +1056,7 @@ export const contract = {
   /** a picture as an attachment of this account's (content id terno-sig-<hash>@terno), for a draft about to go */
   "signatures.attach": m<AttachmentRef>()(z.object({ accountId: id, hash: signatureImageHashSchema })),
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
-  "signatures.fetchFrom": m<{ html: string; images: { url: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
+  "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
 
   /** plan 96: what Unsubscribe would do for this conversation; null: nothing found (no menu item) */
   "unsubscribe.find": m<import("../unsubscribe").UnsubscribeOffer | null>()(z.object({ threadId: id })),

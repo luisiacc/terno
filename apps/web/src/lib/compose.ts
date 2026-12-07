@@ -1191,9 +1191,10 @@ export async function bodyParts(d: Pick<LocalDraft, "bodyText" | "bodyHtml" | "c
  * Plan 351 (revision 3): each picture the draft's signature names becomes one of its files, so the draft (and then
  * the send, a schedule, a hold) owns it like any image in its text. False, said, when it can't.
  */
-async function stageSignatureImages(key: string): Promise<boolean> {
+async function stageSignatureImages(key: string, asked: boolean): Promise<boolean> {
   const d = useDrafts.getState().drafts[key];
-  if (!d) return true;
+  // a message with nothing in it is asked about first: its answer may be not to send (Codex code review round 2 #4)
+  if (!d || (!asked && emptyMessage(d))) return true;
   let refs: AttachmentRef[];
   try {
     refs = await signatureAttachments(d.accountId, draftSignatureNow(d), d.attachments ?? []);
@@ -1202,6 +1203,8 @@ async function stageSignatureImages(key: string): Promise<boolean> {
     return false;
   }
   if (!refs.length) return true;
+  // a From changed and not saved yet goes first: a store never takes an account change and new files in one save (#2)
+  if (useDrafts.getState().drafts[key]?.savedRev !== useDrafts.getState().drafts[key]?.localRev) await flushDraft(key);
   const live = useDrafts.getState().drafts[key];
   if (!live || !addSendFiles(key, mergeAttachmentRefs(live.attachments ?? [], refs))) {
     snack.error(t("attachments.unavailable"));
@@ -1303,7 +1306,7 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
   let preparing = true;
   try {
     // plan 351 (revision 3): the signature's pictures become the draft's files before it's saved for the send
-    if (!(await stageSignatureImages(key))) {
+    if (!(await stageSignatureImages(key, asked))) {
       markSending(key, false);
       resumeDraft(key);
       return false;
