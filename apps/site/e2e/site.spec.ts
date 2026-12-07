@@ -515,11 +515,13 @@ test("the header stays one row on a phone, and the questions open and close by k
       const fit = await page.evaluate(() => {
         const nav = document.querySelector("header nav")!;
         const links = [...nav.querySelectorAll("a")].filter((a) => a.checkVisibility());
-        const tops = new Set(links.map((a) => Math.round(a.getBoundingClientRect().top)));
-        return { rows: tops.size, right: Math.max(...links.map((a) => a.getBoundingClientRect().right)) <= innerWidth, count: links.length };
+        // one row = one middle line (the GitHub icon is shorter than the words beside it)
+        const middles = new Set(links.map((a) => { const r = a.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); }));
+        return { rows: middles.size, right: Math.max(...links.map((a) => a.getBoundingClientRect().right)) <= innerWidth, count: links.length };
       });
-      // (Lumen, a preview, keeps its phone bar to the questions and Download: with Pricing it overflows at 320 px)
-      expect(fit, `${path} ${width}`).toEqual({ rows: 1, right: true, count: width < 640 ? (path.includes("lumen") ? 2 : 3) : 4 });
+      // (Lumen, a preview, keeps its phone bar to the questions and Download: with Pricing it overflows at 320 px; the
+      // others keep the GitHub icon down to 380 px, where Spanish's words leave it no room)
+      expect(fit, `${path} ${width}`).toEqual({ rows: 1, right: true, count: width < 640 ? (path.includes("lumen") ? 2 : width < 380 ? 3 : 4) : 5 });
     }
   for (const path of ["/", "/es/"]) {
     await page.setViewportSize({ width: 1440, height: 900 });

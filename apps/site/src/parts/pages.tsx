@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Check, ChevronRight, Copy, Download } from "./icons";
+import { Check, ChevronRight, Copy, Download, Github } from "./icons";
 import type { SiteCopy } from "../copy";
 import { GITHUB, LICENSE_URL, pathIn, type Route } from "../site";
 import { Logo } from "./logo";
@@ -37,6 +37,9 @@ function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; childr
             </a>
             <a href={pathIn(copy.lang, "privacy")} className={`max-sm:hidden ${quiet}`}>
               {copy.nav.privacy}
+            </a>
+            <a href={GITHUB} aria-label={copy.nav.sourceOnGithub} title={copy.nav.sourceOnGithub} className={`flex items-center max-[23.75rem]:hidden ${quiet}`}>
+              <Github size={16} aria-hidden />
             </a>
             <a href={`${home}#download`} className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--plain-fg)">
               {copy.nav.download}

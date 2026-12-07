@@ -5,7 +5,7 @@ import { render, routes } from "./entry-server";
 import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
 import APP_EN from "../../../packages/i18n/src/locales/en";
 import APP_ES from "../../../packages/i18n/src/locales/es";
-import { DESIGNS, SITE_DESIGN, type Route } from "./site";
+import { DESIGNS, GITHUB, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import { APP_CROPS } from "./parts/app-crop";
@@ -636,9 +636,10 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(doc.querySelectorAll('a[href="#waitlist"]'), where).toHaveLength(0);
         // (the hero, the questions' platforms answer and the closing)
         expect([...doc.querySelectorAll(`main a[href="${waitlist(lang)}"]`)].length, where).toBe(3);
-        // the header (the owner, plan 341): Pricing, the questions, Privacy, Download, and no language link (the footer has
-        // it); no Pro or “What matters” links, no “New” link above the title
-        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", "#faq", lang === "es" ? "/es/privacy/" : "/privacy/", "#download"]);
+        // the header (the owner, plan 341): Pricing, the questions, Privacy, the code on GitHub (a named icon), Download, and
+        // no language link (the footer has it); no Pro or “What matters” links, no “New” link above the title
+        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", "#faq", lang === "es" ? "/es/privacy/" : "/privacy/", GITHUB, "#download"]);
+        expect(doc.querySelector(`header a[href="${GITHUB}"]`)?.getAttribute("aria-label"), where).toBe(COPY[lang].nav.sourceOnGithub);
         expect(doc.querySelectorAll("header [hreflang], header [lang]"), where).toHaveLength(0);
         expect(doc.querySelector(`footer a[href="${COPY[lang].nav.languageHref}"]`)?.getAttribute("hreflang"), where).toBe(lang === "es" ? "en" : "es");
         expect(doc.getElementById("faq")?.querySelector("h2")?.textContent, where).toBe(COPY[lang].faq.title);

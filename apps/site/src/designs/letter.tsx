@@ -5,6 +5,7 @@ import { AgentsArt } from "../parts/agents-art";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
+import { Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
 import { Shot, type ShotName } from "../parts/shot";
@@ -115,7 +116,7 @@ export const Letter: HomeDesign = ({ copy }) => {
             <span aria-hidden="true">Terno</span>
           </a>
           {/* the owner (plan 341): no language link up here (it's in the footer); Pricing, the questions, Privacy (in the
-              footer too, so a phone's bar leaves it out), Download */}
+              footer too, so a phone's bar leaves it out), the code on GitHub, Download */}
           <nav className="flex items-center gap-4 text-[14px] sm:gap-5">
             <a href="#pricing" className={quiet}>
               {copy.nav.pricing}
@@ -125,6 +126,10 @@ export const Letter: HomeDesign = ({ copy }) => {
             </a>
             <a href={privacyPath(copy)} className={`max-sm:hidden ${quiet}`}>
               {copy.nav.privacy}
+            </a>
+            {/* the owner (plan 341): the code on GitHub, an icon beside the links */}
+            <a href={GITHUB} aria-label={copy.nav.sourceOnGithub} title={copy.nav.sourceOnGithub} className={`flex items-center max-[23.75rem]:hidden ${quiet}`}>
+              <Github size={16} aria-hidden />
             </a>
             <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="font-medium text-(--l-link) transition-colors duration-100 hover:text-(--l-ink)">
               {copy.nav.download}

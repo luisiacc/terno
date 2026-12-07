@@ -137,6 +137,9 @@ export const Lumen: HomeDesign = ({ copy }) => {
           <a href={privacyPath(copy)} className="lumen-navlink max-sm:hidden">
             {copy.nav.privacy}
           </a>
+          <a href={GITHUB} aria-label={copy.nav.sourceOnGithub} title={copy.nav.sourceOnGithub} className="lumen-navlink flex items-center max-sm:hidden">
+            <Github size={16} aria-hidden />
+          </a>
           <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="lumen-btn ml-2 h-9 rounded-full px-4 text-[0.9rem]">
             {copy.nav.download}
           </a>
