@@ -201,7 +201,7 @@ export const LOG_PAGE = 100;
 
 export async function logPage(db: D1Database, before: number | null): Promise<(LogEntry & { email: string | null })[]> {
   const rows = await db
-    .prepare(`SELECT l.*, a.email FROM admin_actions l LEFT JOIN accounts a ON a.id = l.account_id WHERE ?1 IS NULL OR l.id < ?1 ORDER BY l.id DESC LIMIT ${LOG_PAGE}`)
+    .prepare(`SELECT l.*, ${ACCOUNT_LABEL_SQL} AS email FROM admin_actions l LEFT JOIN accounts a ON a.id = l.account_id WHERE ?1 IS NULL OR l.id < ?1 ORDER BY l.id DESC LIMIT ${LOG_PAGE}`)
     .bind(before)
     .all<LogEntry & { email: string | null }>();
   return rows.results;

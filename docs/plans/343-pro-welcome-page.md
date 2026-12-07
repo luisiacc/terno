@@ -64,3 +64,16 @@ One catalog read (one D1 batch) only when the claim is paid or redeemed; the pag
 - Refreshing the page by itself (it would ask Creem again with each load; the app finishes it anyway).
 - The price on the page (Creem's receipt and the billing portal have it).
 - The web build: it has no `terno:` link; the button does nothing there and the line under it still says what to do.
+
+## What the Codex code review changed
+
+- **#3 A stale subscription.** The page reads the subscription again from Creem when it's a minute old, so it gives the app's answer after a refund whose webhook never came.
+- **#4 The Creem check.** It's reserved in D1 before Creem is asked, shared with the app's status, and counts even when Creem fails.
+- **#7 A retired tier with no words** keeps its own name and lists nothing.
+- **#8–#11 The page:**
+  - long words wrap;
+  - links in a sentence are underlined;
+  - the list keeps its list role in Safari;
+  - the catalog's words carry their language.
+- **#5 The page's words.** With plan 344, it no longer mentions a code: "Pro starts in Terno on its own, with Terno AI on."
+- **#1, #2, #6 The deep link.** `terno://pro` only asks about the purchase. It opens nothing, so no dialog, form or setup step is replaced, and no second check runs. Plan 344's welcome says Pro started.

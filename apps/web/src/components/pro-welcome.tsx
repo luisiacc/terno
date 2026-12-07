@@ -43,8 +43,11 @@ export function ProWelcome({ held }: { held: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   /** welcomes closed here, while the backend's word that they're seen is on its way */
   const closed = useRef(new Set<number>());
+  const aiOn = useApp((s) => s.plan.purchase?.aiConsent === true);
   useEffect(() => {
     if (due !== null && open === null && stage && front && !held && !closed.current.has(due)) setOpen(due);
+    // Codex code review #8: seen in another window (or Pro gone): it closes here too
+    else if (open !== null && due !== open) setOpen(null);
   }, [due, open, stage, front, held]);
   if (open === null) return null;
   const close = () => {
@@ -58,7 +61,7 @@ export function ProWelcome({ held }: { held: boolean }) {
         <WelcomePicture />
         <DialogHeader>
           <DialogTitle>{t("pro.welcome.title")}</DialogTitle>
-          <DialogDescription>{t("pro.welcome.lead")}</DialogDescription>
+          <DialogDescription>{t(aiOn ? "pro.welcome.lead" : "pro.welcome.leadAiOff")}</DialogDescription>
         </DialogHeader>
         <ul className="flex flex-col gap-2.5 text-sm" data-testid="pro-welcome-list">
           <Line icon={<Sun />} text={t("pro.welcome.1")} />

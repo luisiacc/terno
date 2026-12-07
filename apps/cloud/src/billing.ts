@@ -132,7 +132,8 @@ export async function fetchSubscription(c: Ctx, id: string): Promise<CreemSubscr
 export async function claimPayment(c: Ctx, claim: ClaimRow): Promise<D1PreparedStatement[]> {
   const db = c.env.DB;
   if (claim.status !== "pending" || !claim.checkout_id) return [];
-  const checked = db.prepare("UPDATE claims SET checked_at = ? WHERE id = ?").bind(c.now, claim.id);
+  // Codex code review #10: never older than a check reserved since (a slow answer doesn't rewind the gate)
+  const checked = db.prepare("UPDATE claims SET checked_at = max(coalesce(checked_at, 0), ?1) WHERE id = ?2").bind(c.now, claim.id);
   await catalogOf(c);
   const checkout = await c.creem.getCheckout(claim.checkout_id);
   if (checkout.status === "expired") return [checked, db.prepare("UPDATE claims SET status = 'void' WHERE id = ? AND status = 'pending'").bind(claim.id)];

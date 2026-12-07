@@ -8,6 +8,8 @@
 ALTER TABLE accounts ADD COLUMN started_by TEXT;
 ALTER TABLE accounts ADD COLUMN claimed_email TEXT;
 ALTER TABLE accounts ADD COLUMN adopted_at INTEGER;
+-- Codex code review #5: the code use (email_challenges.used_by) that adopted it, so only that request ends its sessions
+ALTER TABLE accounts ADD COLUMN adopted_by TEXT;
 
 -- a code adopts the oldest unproven account that claimed its address
 CREATE INDEX accounts_claimed ON accounts(claimed_email, created_at, id) WHERE started_by IS NOT NULL AND adopted_at IS NULL;

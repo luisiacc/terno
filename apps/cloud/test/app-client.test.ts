@@ -122,4 +122,36 @@ describe("plan 298, plan 344: the app's client against the Worker", () => {
     expect(again.plan.tier).toBe("pro");
     expect(again.purchase?.aiConsent).toBe(false);
   });
+
+  it("Codex code review #4: a signed-in redemption whose answer was lost is asked again, and ends with Terno AI on and its welcome", async () => {
+    let drop = 1;
+    const lossy: typeof globalThis.fetch = async (input, init) => {
+      const res = await globalThis.fetch(input, init);
+      if (String(input).endsWith("/v1/claims/redeem") && drop-- > 0) throw new TypeError("the connection dropped");
+      return res;
+    };
+    const { pro, opened } = app("signed-344@example.com", { fetch: lossy });
+    // signed in first (an account with no Pro yet), then bought
+    await pro.sendCode();
+    await pro.verifyCode(await lastCode(h, "signed-344@example.com")).catch(() => null);
+    await pro.checkout();
+    pay(opened);
+    await expect.poll(async () => (await pro.claimStatus().catch(() => pro.state())).plan.tier, { timeout: 20_000, interval: 1000 }).toBe("pro");
+    expect(drop).toBeLessThan(0);
+    expect((await pro.state()).purchase).toMatchObject({ aiConsent: true, welcome: expect.any(Number) });
+  });
+
+  it("Codex code review #7: a purchase the server won't start just now says why, with the paid state shown", async () => {
+    const { pro, opened } = app("notpro-344@example.com");
+    await pro.checkout();
+    const sub = pay(opened);
+    await h.db.prepare("UPDATE claims SET checked_at = NULL").run();
+    // Creem shows no Pro on it any more, read before the start
+    h.creem.update(sub.id, { status: "canceled", current_period_end_date: new Date(Date.now() - 86_400_000).toISOString() } as never);
+    await h.db.prepare("UPDATE subscriptions SET eligible_until = 0 WHERE id = ?").bind(sub.id).run();
+    await h.db.prepare("UPDATE claims SET status = 'paid', subscription_id = ? WHERE checkout_id = ?").bind(sub.id, opened.at(-1)!.split("/").pop()).run();
+    const error = await pro.claimStatus().then(() => null, (e: { message: string; details?: { state?: { purchase?: { claim: string } } } }) => e);
+    expect(error?.message).toContain("doesn’t show as Pro just yet");
+    expect(error?.details?.state?.purchase?.claim).toBe("paid");
+  });
 });

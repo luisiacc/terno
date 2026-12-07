@@ -55,6 +55,15 @@ describe("plan 344: Pro starts with no code", () => {
     expect(await after.json()).toEqual({ error: "claim_used" });
   });
 
+  it("Codex code review #3: once refunded, a retry gets no session for the account it made", async () => {
+    const { ins, p, sub } = await paid();
+    await started(ins, p, "refund-retry-344@example.com");
+    h.creem.update(sub.id, { last_transaction: { ...sub.last_transaction!, status: "refunded" } });
+    expect((await deliver(h, { id: "evt_344_retry_refund", eventType: "refund.created", object: { id: "x_344r", subscription: sub.id } })).status).toBe(200);
+    const res = await start(ins, p);
+    expect(res.status).toBe(409);
+  });
+
   it("refuses what isn't this install's paid purchase: still being paid, another install, refunded, past its window, moved by a code", async () => {
     // still being paid
     const ins = await install(h);

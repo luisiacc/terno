@@ -213,6 +213,8 @@ export async function start(c: Ctx): Promise<Response> {
       `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
        SELECT ?1, a.id, ?2, ?3, ?3, ?4 FROM accounts a JOIN claims k ON k.account_id = a.id
        WHERE k.id = ?5 AND k.install_id = ?2 AND k.status = 'redeemed' AND a.started_by = ?5 AND a.adopted_at IS NULL
+         -- Codex code review #3: a retry only while the purchase still gives Pro (never after a refund)
+         AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = k.subscription_id AND s.eligible_until > ?3)
        RETURNING account_id`,
     )
     .bind(await sha256(session), installId, c.now, c.now + SESSION_TTL_MS, claim.id)

@@ -186,14 +186,14 @@ export function startAttention(): void {
     window.ternoDesktop?.onOpen?.((target) => {
       // plan 332: Help → Send Feedback… (about Terno, not mail: nothing waiting gives way to it)
       if (target.kind === "feedback") return openFeedback();
+      // plan 343: the page after paying for Pro; it opens nothing, so nothing waiting gives way to it (Codex code review #11)
+      if (target.kind === "pro") return proLinkOpened();
       // plan 326: a notice still reading its conversation's account gives way to anything newer
       if (target.kind !== "thread") noticeSeq++;
       // plan 313: an email link still waiting (no account yet) gives way to anything newer
       if (target.kind !== "mailto") supersedeMailto();
       if (target.kind === "link") return void openMailLink(target.id);
       supersedeMailLink();
-      // plan 343: the page after paying for Pro
-      if (target.kind === "pro") return proLinkOpened();
       // plan 313: an email link from another app (Terno is the default email app)
       if (target.kind === "mailto") return openMailto(target.draft);
       openFromNotice(target.threadId, target.accountId);

@@ -111,4 +111,17 @@ describe("plan 344: Pro's welcome", () => {
     expect(shown()).toBeNull();
     await act(async () => root.unmount());
   });
+
+  it("Codex code review #8: closes when it's seen in another window; with Terno AI off, the lead says where to turn it on", async () => {
+    const { root } = await mount();
+    expect(shown()).not.toBeNull();
+    await act(async () => setApp({ plan: pro() }));
+    expect(shown()).toBeNull();
+    await act(async () => root.unmount());
+    const off = pro(3000);
+    setApp({ plan: { ...off, purchase: { ...off.purchase!, aiConsent: false } } });
+    const again = await mount();
+    expect(shown()!.textContent).toContain("once you turn it on in Settings → My Account");
+    await act(async () => again.root.unmount());
+  });
 });

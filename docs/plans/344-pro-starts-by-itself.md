@@ -1,6 +1,6 @@
 # Plan 344: Pro starts by itself after paying
 
-Status: building.
+Status: built (branch t3/pro-paid-page); deploying the Worker and a release make it live.
 
 ## Request
 
@@ -65,6 +65,30 @@ Shown once Pro has started from a purchase, over whatever is open; after the set
 
 The page after paying (plan 343) says the same six lines and no longer mentions a code: "Pro starts in Terno on its own. Open Terno to see it."
 
+## Revisions after the Codex review (critique of the plan)
+
+1. **Migration.** Rebuilding `accounts` under other tables' foreign keys can fail on D1 at commit. 0007 only adds columns. An unproven account holds `<id>@unproven.invalid` in `email` (unique, never deliverable), and no code is sent to that domain.
+2. **The migration under test.** It was checked against a populated SQLite database through 0006, with foreign keys on.
+3. **One batch per start.** The account, the redemption and the session are written in one batch, each gated on the claim still being this install's, paid, unexpired and giving Pro. A lost race deletes the account it would have made.
+4. **Adoption by a code is kept** (the owner's choice: restoring on another Mac). It's guarded:
+   - the claimed address is the owner's connected mailbox, as the app said;
+   - only the oldest unproven account for the address is adopted, and never when the address already has an account;
+   - the account's other sessions and AI credentials end in the same batch.
+5. **Unproven sessions keep billing access.** The payer is the install that paid, and the customer portal's existing `portal_shared` check stands.
+6. **A unique mark per code use.** `email_challenges.used_by` gates every write after it (adoption, revocation, account, session).
+7. **A lost answer.** A purchase the server reports redeemed is kept locally as paid and asked again: a start retry gets a session for the same account, a redemption the same entitlement, anyone else's is refused.
+8. **One queue.** Every way in (the status, a wake-up, an owner connected) goes through `activatePaid` in the purchase's turn.
+9. **The owner at the start is bound.** The local record keeps the owner's address as it was when asked; an owner changed meanwhile isn't linked, as with any account.
+10. **Consent.**
+    - Buying in My Account now says Pro turns Terno AI on and what's sent. The setup already said so, and production's sidebar box opens My Account (yearly is sold).
+    - A user's own "off" (`aiOff`) survives purchases and restores.
+    - The owner's address hint was already sent to Terno's server by the code flow and is in the privacy policy.
+11. **The welcome:**
+    - It's keyed by when Pro started (`plan.welcomeSeen({ at })`), so an older acknowledgement never clears a newer one.
+    - It shows in the window in front only.
+    - "What matters"'s first-screen question waits for it.
+12. **The admin** labels unproven accounts ("Not proven: <claimed>") everywhere and finds them by their claimed address.
+
 ## Tests
 
 - **Cloud:**
@@ -85,3 +109,29 @@ One more request after paying, and none otherwise; the dialog renders once.
 
 - Moving two purchases' accounts into one on restore (only the oldest unproven account is adopted).
 - An account that already has a proven address absorbing a later unproven one (the admin moves it by hand).
+
+## What the Codex code review changed
+
+Of 12 findings, these were fixed, each with a test that fails without it unless noted:
+
+- **#3 Retry after a refund.** A start retry gets a session only while the purchase still gives Pro.
+- **#4 Lost answer to a signed-in redemption.** The purchase is kept as paid and redeemed again, so Terno AI and the welcome are set as it ends.
+- **#5 Two codes at the same moment.** Adoption records the code use that made it (`accounts.adopted_by`), and only that request ends the account's other sessions. No test: the Worker's clock can't be pinned to make two verifications share a millisecond.
+- **#7 A failed or refused start.**
+  - The status publishes what it learned before failing, so the window shows paid, not a checkout still open.
+  - A refusal such as `not_pro` is said in plain words ("Your payment went through, but it doesn't show as Pro just yet…") with Try again.
+- **#8 The welcome.**
+  - It closes in a window when it's seen in another.
+  - Another account's sign-in drops it.
+  - With Terno AI off, its lead says where to turn it on.
+- **#10 The Creem check gate.** `checked_at` only moves forward, so a slow answer never rewinds it. No test: completions can't be put out of order deterministically.
+- **#11 The deep link and pending mail actions.** `terno://pro` is handled before held email links and mailtos are superseded. The packaged smoke test now checks that the link brings a hidden window back and opens nothing.
+- **#12 The audit log.** It labels unproven accounts.
+- **Part of #2:** Restore's text says Terno AI comes back on.
+
+Not taken:
+
+- **#1 A restore gets the payer's billing portal.** The claimed address is the payer's own connected mailbox; only someone who planted another person's address exposes their own billing.
+- **#2's global AI switch.** Per-account AI stays in Settings → Accounts, as the welcome says.
+- **#6 An owner change between a lost answer and its retry.** Very rare.
+- **#9 Retrying a failed welcome acknowledgement.** The backend is local, and a failure shows the welcome again after a restart.

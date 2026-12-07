@@ -336,14 +336,14 @@ export class ProService implements ProAccess {
    * status, a wake-up, an owner connected, goes through here): moved to the signed-in owner's account (no code, as
    * before), else started with no code on an account the purchase makes. With no owner yet, it waits for one.
    */
-  private async activatePaid(): Promise<void> {
+  private async activatePaid(): Promise<CloudRequestError | null> {
     let record = await this.verify();
-    if (!record.claims.some((c) => c.state === "paid")) return;
+    if (!record.claims.some((c) => c.state === "paid")) return null;
     const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
     if (session) {
       try {
         await this.redeemClaims(record, session, false);
-        return;
+        return null;
       } catch (error) {
         // the session was ended elsewhere (a code proved its address on another Mac): this purchase starts on its own
         if (!(error instanceof CloudRequestError && error.code === "unauthorized")) throw error;
@@ -351,19 +351,21 @@ export class ProService implements ProAccess {
         record = await this.load();
       }
     }
-    await this.startClaims(record);
+    return this.startClaims(record);
   }
 
   /**
    * Plan 344: `/v1/claims/start` for the first paid purchase the server will start: a session for the account it makes,
    * kept as a sign-in's is, under the owner's address as it was when asked (an owner changed meanwhile isn't linked, as
    * with any account). Terno AI is on with it (unless the user turned it off), and its welcome is due. Refusals are
-   * handled as a redemption's: still being paid or no Pro just now stays; one the server no longer has goes.
+   * handled as a redemption's: still being paid or no Pro just now stays (and is answered, so the window can say why:
+   * Codex code review #7); one the server no longer has goes.
    */
-  private async startClaims(record: CloudRecord): Promise<void> {
+  private async startClaims(record: CloudRecord): Promise<CloudRequestError | null> {
     const owner = await this.host.store.owner.get();
     const install = record.installId ? await this.secret(SECRET.install) : null;
-    if (!owner || !record.installId || !install) return;
+    if (!owner || !record.installId || !install) return null;
+    let refused: CloudRequestError | null = null;
     const auth: CloudAuth = { install: { id: record.installId, secret: install } };
     for (const claim of record.claims.filter((c) => c.state === "paid")) {
       const proof = await this.secret(claimSecret(claim.id));
@@ -373,7 +375,10 @@ export class ProService implements ProAccess {
         started = await this.need().post("/v1/claims/start", { claimId: claim.id, claimSecret: proof, email: owner.email }, claimStartResponse, auth);
       } catch (error) {
         if (!(error instanceof CloudRequestError)) throw error;
-        if (error.code === "claim_not_paid" || error.code === "not_pro") continue;
+        if (error.code === "claim_not_paid" || error.code === "not_pro") {
+          refused = error;
+          continue;
+        }
         if (error.code === "not_found" || error.code === "claim_used") {
           record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
           await this.save(record);
@@ -405,8 +410,9 @@ export class ProService implements ProAccess {
       await this.save(record);
       await this.host.secrets.delete(claimSecret(claim.id), "other");
       this.changed();
-      return;
+      return null;
     }
+    return refused;
   }
 
   /** a linked, signed-in account: the only one whose Pro is ever asked for */
@@ -693,17 +699,24 @@ export class ProService implements ProAccess {
   /** How the purchases stand on Terno's server (paid yet?); nothing is asked when there's none. */
   async claimStatus(): Promise<PlanState> {
     if (!this.client) return this.state();
+    let failure: unknown = null;
+    let refused: CloudRequestError | null = null;
     await this.serial(async () => {
       const record = await this.load();
       if (!record.claims.length) return;
       try {
         await this.reconcile(record);
-        await this.activatePaid();
+        refused = await this.activatePaid();
       } catch (error) {
-        throw cloudRpcError(error);
+        failure = error;
       }
     });
-    return this.publish();
+    // Codex code review #7: what was learned is shown even when starting Pro then failed (paid, not still in the browser)
+    const state = await this.publish();
+    if (failure) throw cloudRpcError(failure);
+    const why = refused as CloudRequestError | null;
+    if (why && state.plan.tier !== "pro") throw why.code === "not_pro" ? new RpcError("UNAVAILABLE", L("errors.cloud.startNotPro"), { cloud: why.code, state }) : cloudRpcError(why);
+    return state;
   }
 
   /**
@@ -725,9 +738,10 @@ export class ProService implements ProAccess {
         continue;
       }
       const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, auth);
-      // plan 344 (Codex critique #7): one the server moved to an account while this Mac holds no session for it is a
-      // start whose answer was lost: kept as paid, so its start is asked again (and answered with a session)
-      if (status.state === "redeemed" && !record.signedIn) kept.push({ ...claim, state: "paid" });
+      // plan 344 (Codex critique #7, code review #4): one the server already moved to an account is a start or a
+      // redemption whose answer was lost: kept as paid, so it's asked again (answered with a session, or the same
+      // account's entitlement; another's is refused and goes), and Pro, Terno AI and the welcome are set as it ends
+      if (status.state === "redeemed") kept.push({ ...claim, state: "paid" });
       else if (status.state === "paid" || (status.state === "pending" && this.host.now() - claim.createdAt <= CLAIM_KEPT_MS)) kept.push({ ...claim, state: status.state });
       else gone.push(claim);
     }
@@ -798,7 +812,7 @@ export class ProService implements ProAccess {
         await this.host.secrets.put(SECRET.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }) };
+        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }) };
         await this.save(record);
         // still the owner who signed in, right before a purchase moves to their account
         const now = await this.host.store.owner.get();

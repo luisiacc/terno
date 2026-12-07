@@ -119,7 +119,7 @@ export async function verifyCode(c: Ctx): Promise<Response> {
     // Mac): the account takes the proven address…
     db
       .prepare(
-        `UPDATE accounts SET email = ?4, adopted_at = ?1
+        `UPDATE accounts SET email = ?4, adopted_at = ?1, adopted_by = ?3
          WHERE id = (SELECT id FROM accounts WHERE claimed_email = ?4 AND started_by IS NOT NULL AND adopted_at IS NULL ORDER BY created_at, id LIMIT 1)
            AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?4) AND ${ours}`,
       )
@@ -129,11 +129,11 @@ export async function verifyCode(c: Ctx): Promise<Response> {
     db
       .prepare(
         `DELETE FROM ai_credentials WHERE session_hash IN (SELECT s.token_hash FROM sessions s JOIN accounts a ON a.id = s.account_id
-           WHERE a.email = ?4 AND a.adopted_at = ?1 AND s.revoked_at IS NULL) AND ${ours}`,
+           WHERE a.email = ?4 AND a.adopted_by = ?3 AND s.revoked_at IS NULL) AND ${ours}`,
       )
       .bind(c.now, challenge.id, mark, email),
     db
-      .prepare(`UPDATE sessions SET revoked_at = ?1 WHERE account_id = (SELECT id FROM accounts WHERE email = ?4 AND adopted_at = ?1) AND revoked_at IS NULL AND ${ours}`)
+      .prepare(`UPDATE sessions SET revoked_at = ?1 WHERE account_id = (SELECT id FROM accounts WHERE email = ?4 AND adopted_by = ?3) AND revoked_at IS NULL AND ${ours}`)
       .bind(c.now, challenge.id, mark, email),
     db.prepare(`INSERT INTO accounts (id, email, created_at) SELECT ?5, ?4, ?1 WHERE ${ours} ON CONFLICT(email) DO NOTHING`).bind(c.now, challenge.id, mark, email, randomId("acct")),
     db
