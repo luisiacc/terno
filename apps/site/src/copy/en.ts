@@ -17,56 +17,80 @@ export const en = {
   calm: {
     hero: {
       title: "See what needs you. Then close it.",
-      subtitle: "Terno is the calm email app: all your accounts in one quiet inbox, kept on your computer. “What matters” lists only what needs you.",
+      subtitle: "Terno is the calm email app for Mac and Linux: all your accounts in one quiet inbox, kept on your computer.",
+      /** what it works with, right under the downloads (plan 341, the eleventh round); Windows links to its waitlist */
+      fits: "Gmail, Outlook and IMAP · Mac and Linux",
+      windows: "Windows coming",
       /** the owner (plan 341, honesty): the hero's promise is mostly AI, so right under it, what's free and what's Pro */
       note: "The email app is free. “What matters” and the AI behind it come with Terno Pro, US$15 a month.",
     },
     /**
-     * The page is picture, short text, picture (the owner, plan 341's ninth round): each part a title and a sentence or
-     * two, then its picture. “What matters” first, with the one line that says it and its parts run on AI, with Pro.
+     * Pain first, then how Terno ends it (the owner, the eleventh round), a title and at most two short sentences between
+     * pictures: the AI story (Terno Pro, each part saying so), who can read your mail, then the free app.
      */
     problem: {
       title: "Someone is waiting on you. Somewhere in there.",
-      body: "“What matters” reads your mail as it arrives and lists only what needs you, one plain line each. Press D when it’s done.",
-      ai: "“What matters”, promises, follow-ups and People run on AI, with Terno Pro.",
+      body: "Real requests get buried under receipts and newsletters. “What matters” reads your mail as it arrives and lists what needs you, one plain line each.",
+      ai: "Runs on AI, with Terno Pro.",
       aiLink: "What AI sends",
     },
+    /** the quiet note under each part that runs on AI */
+    pro: "With Terno Pro.",
     reasons: {
+      replies: {
+        title: "Half of email is staring at a blank reply.",
+        body: "Turn it on, and when you open a message that waits on you, a reply can be ready, in your voice, or a few answers to choose from. Nothing is sent until you send it.",
+      },
       promises: {
-        title: "What you promised, kept in view.",
-        body: "Terno reads what you send for promises like “I’ll send it Tuesday” and puts them on the list for their day.",
+        title: "You said you’d send it Tuesday.",
+        body: "Promises slip away into Sent the moment you send them. Terno reads what you send for promises and puts each one on your list, on its day when it has one.",
       },
       followups: {
-        title: "No answer? It comes back.",
-        body: "A question nobody answered comes back after a few days, with a follow-up one click away.",
+        title: "You asked, and never heard back.",
+        body: "Once a thread is archived, it’s easy to forget you’re still waiting. When no one replies in a few days, it shows up in Follow-ups, with a follow-up one click away.",
       },
       people: {
-        title: "Who’s waiting, longest first.",
-        body: "People lists who has something open with you, and for how long; what you put off waits below.",
+        title: "Stop piecing together what’s open with someone.",
+        body: "What you owe someone, and the replies you’re waiting on from them, scatter across threads and accounts. People gathers them under their name, longest waiting first.",
+      },
+      ask: {
+        title: "You know the answer is in there somewhere.",
+        body: "Ask your mail in plain words, like “What did Isabella say about the payment?”, and get the answer with links to the emails it cites.",
       },
       archive: {
-        title: "Archive one. Every one like it goes.",
-        body: "Archive a promotion, and when there are more from that sender, Terno offers to archive them and the ones still to come. A plain rule, not AI.",
+        title: "Stop clearing the same store out of your inbox.",
+        body: "Archive one promotion, and when there are more from that sender, Terno offers to archive them and the ones still to come. A plain rule, not AI.",
       },
       search: {
-        title: "Found as you type.",
-        body: "All the mail you’ve synced, every account and the archive, as you type.",
-      },
-      design: {
-        title: "A look that fits you.",
-        body: "Six designs and twenty-four color themes, light and dark.",
-      },
-      local: {
-        title: "Your mail stays on your computer.",
-        body: "Terno syncs straight with your mail servers, never through ours. With AI on, a feature sends only what it needs, and Pro’s relay keeps none of it.",
+        title: "Finding one receipt shouldn’t mean checking every account.",
+        body: "Terno searches the mail it has synced, every account and the archive, right on your computer, as you type.",
       },
       agents: {
-        title: "Bring your AI agents.",
-        body: "Settings → Agents connects Claude Code, Codex or Claude Desktop in one click. Through Terno, agents only read, unless you allow more.",
+        title: "Let your AI tools read your mail, and nothing more.",
+        body: "Add Terno to Claude Code, Codex or Claude Desktop in one click. They connect on this computer and only read, unless you allow more.",
       },
     },
-    /** the links under a reason: the privacy policy and the code under mail on your computer, what agents reach under agents */
-    links: { privacy: "Privacy policy", code: "Terno on GitHub", agents: "What agents can reach" },
+    /** who can read your mail (the eleventh round): each of the three, in plain words, as the app behaves */
+    trust: {
+      title: "You should know who can read your mail.",
+      rows: {
+        sync: { label: "Your mail", text: "syncs straight between your computer and your provider, never through our servers." },
+        pro: { label: "Terno Pro", text: "sends the AI provider the text a feature needs. Our server passes it on and keeps none of it." },
+        agents: { label: "Agents", text: "you connect on this computer can read it through Terno, and change nothing unless you allow it." },
+      },
+      privacy: "Privacy policy",
+      code: "The code on GitHub (Business Source License)",
+    },
+    /** the break before the free app's own parts: the six designs are its picture */
+    free: {
+      title: "A quiet email app, even with AI off.",
+      body: "The next parts are all in the free app, with no Terno account and no card. Six designs and twenty-four color themes keep it quiet your way.",
+    },
+    tryIt: {
+      title: "Try it next to what you use now.",
+      body: "Add one account, keep your current app, and remove it any time. There’s no phone app yet, but your phone’s mail app stays in step: Terno syncs straight with your provider, and your folders and labels stay on your server.",
+    },
+    links: { agents: "What agents can reach" },
     closing: {
       title: "Your mail, made to measure.",
       body: "The email app is free for Mac and Linux. Terno Pro adds the AI.",
@@ -241,9 +265,9 @@ export const en = {
    * Each list's order and icons are in parts/pricing.ts.
    */
   pricing: {
-    /** the owner (plan 341, honesty): free is the email app; the AI that makes it calm is Pro, and why it costs money */
+    /** the owner (plan 341, honesty): free is the email app, the AI is Pro's; no line justifying the price (2026-12-07) */
     title: "Free to use. Unlock AI with Terno Pro.",
-    body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month.",
+    body: "The email app is free, with no account and no card. Terno Pro adds the AI that reads your mail for you, from “What matters” to drafted replies: one subscription for all your accounts.",
     /** the one quiet line for own keys (plan 341: a release build offers them to anyone without Pro, Settings → AI) */
     ownKey: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model.",
     free: {
@@ -262,7 +286,7 @@ export const en = {
         snippets: "Snippets",
         palette: "Command palette",
         keyboard: "Keyboard shortcuts for your everyday mail",
-        agents: "MCP for your AI agents",
+        agents: "Connect your AI agents (MCP)",
       },
     },
     pro: {
@@ -271,18 +295,18 @@ export const en = {
       save: "Save 20% yearly",
       price: "US$15",
       per: "a month",
-      yearly: "or US$144 a year",
+      yearly: "or US$144 a year (US$12 a month)",
+      /** under Pro's button: how it's bought, cancelled and refunded, as the terms say */
+      terms: "Subscribe in the app · Cancel anytime · [14-day money-back guarantee](/terms/#refunds)",
       cta: "Download and get Pro",
       points: {
         everything: "Everything in Free",
         whatMatters: "“What matters” view",
         replies: "Drafted replies, in your voice",
         ask: "Ask your mail",
-        followups: "Follow-up reminders",
+        followups: "Promises and follow-up reminders",
         people: "People view",
         digest: "Summaries and newsletter digest",
-        inApp: "Buy in the app, in setup or Settings → My Account",
-        guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
       },
     },
   },
@@ -346,8 +370,9 @@ export const en = {
     shortcuts: "The keyboard shortcuts sheet",
     "unified-detail": "Four accounts in Terno’s sidebar and their conversations in one list, each row naming its account",
     "code-detail": "A verification code on its message in the list, with a copy button",
+    "ai-account": "Settings → Accounts, one account's AI, each switch on: Use AI with this account (its note: off, its mail is never sent to the AI provider), Show in “What matters”, and Track follow-ups in this account",
     "storage-detail": "Settings → Storage: 8.0 MB used by Terno on this Mac, with a bar of what each mailbox takes",
-    "agents-detail": "Settings → Agents: Claude Code, Codex and Claude Desktop, each not set up yet, with an Add button",
+    "agents-detail": "Settings → Agents: Allow agents on, What agents can do set to Read only, Claude Code set up with Remove, and Codex and Claude Desktop not set up yet, each with Add",
     "search-detail": "Search for “hopper ride”: more than 100 results, instantly, with the matching words highlighted",
     "triage-detail": "After filing a newsletter in Reading, Terno offers to file the 84 more from it, and its future mail",
     "filed-detail": "A newsletter just filed in Reading, and under it Terno’s offer to file the 84 more from it, and its future mail",
@@ -362,8 +387,8 @@ export const en = {
     "palette-gruvbox": "Terno with the Gruvbox color theme",
     "ai-reply": "A conversation open in Terno, with a reply ready under the last message: answers to choose from where only you can decide",
     "ai-ask": "Ask your mail answering “What did Isabella say about the payment?”, with numbered links to the emails it came from",
-    "ai-what-matters": "The “What matters” view: a short list of who’s waiting on your answer, one plain line each with since when, and today’s newsletters folded into one row",
-    "ai-people": "One person’s page in People: what’s open between you, each with its kind and how long it’s been, then your recent conversations; beside it, the list of people with something open, longest waiting first",
+    "ai-what-matters": "“What matters” beside an open conversation: a short list of who’s waiting on your reply, one line each with since when, and today’s newsletters folded into one row; the first line’s conversation open beside it",
+    "ai-people": "People: the people with something open between you, longest waiting first, each with what’s open and for how long; beside it, the first one’s page with what’s open and your conversations",
     "ai-promise": "A promise you made, under its conversation, “Quote: letterpress cards”: “Was due yesterday · You said you’d call Daniel to go over the details”, with buttons to mark it done, put it off or change its day",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",
     "ai-digest": "Today’s newsletters on one page, one line each, with a button to archive them all",

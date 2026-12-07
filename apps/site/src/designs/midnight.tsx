@@ -251,9 +251,10 @@ function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
 
       <div className="relative mt-10">
         <div className="mn-glow mn-pro-glow" aria-hidden="true" />
-        <Window className="mn-window site-wm-window relative rounded-xl">
-          <div className="site-wm-shot">
-            <Shot name={WM_SHOT} copy={copy} sizes="(min-width: 1200px) 1088px, (min-width: 640px) 94vw, 200vw" />
+        {/* the app's window, on a phone its list pane (plan 341: the picture is the 1280 × 800 window since the eleventh round) */}
+        <Window className="mn-window site-app-window relative rounded-xl">
+          <div className="site-app-shot site-app-wm">
+            <Shot name={WM_SHOT} copy={copy} sizes="(min-width: 1200px) 1088px, (min-width: 640px) 94vw, 400vw" />
           </div>
         </Window>
       </div>

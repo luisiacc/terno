@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR } from "./download";
-import { Archive, Bot, CheckCheck, Command, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Settings2, ShieldCheck, Sun, Tags, Users } from "./icons";
+import { Archive, Bot, CheckCheck, Command, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
 /**
@@ -33,8 +33,6 @@ export const PRO_POINTS = [
   ["followups", Repeat],
   ["people", Users],
   ["digest", Newspaper],
-  ["inApp", Settings2],
-  ["guarantee", ShieldCheck],
 ] as const satisfies readonly (readonly [ProPoint, Icon])[];
 
 // every point the copy has is listed (and nothing twice), so a new one can't be left off the page
@@ -55,9 +53,11 @@ export interface PlanButtons {
  * 341): each plan an outer card holding two inner panels, who it's for on top and what's in it below, the price and one
  * full-width button between them; Free's mark a quiet tile, Pro's the app's Sun of “What matters” on blue, and Pro's one
  * accent (hairline, wash, the yearly chip, its first check) the button's blue. Geometry is `site-plan*` in styles.css;
- * colors are the design's `--plan-*` tokens. Both buttons lead to the download: Pro is bought in the app.
+ * colors are the design's `--plan-*` tokens. Both buttons lead to the download (`to`: the page's downloads nearest below,
+ * the calm page's closing ones, plan 341; the hero's by default): Pro is bought in the app, which the line under its
+ * button says, with how it's cancelled and refunded.
  */
-export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanButtons }) {
+export function PricingPlans({ copy, buttons, to = DOWNLOAD_ANCHOR }: { copy: SiteCopy; buttons: PlanButtons; to?: string }) {
   const p = copy.pricing;
   const button = "site-plan-button mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]";
   return (
@@ -81,7 +81,7 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
             <span className="site-plan-dim">{p.free.note}</span>
           </span>
         </div>
-        <a href={`#${DOWNLOAD_ANCHOR}`} className={`${button} ${buttons.free}`}>
+        <a href={`#${to}`} className={`${button} ${buttons.free}`}>
           <Download size="1.15em" />
           {p.free.cta}
         </a>
@@ -124,14 +124,17 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
             </span>
           </span>
         </div>
-        <a href={`#${DOWNLOAD_ANCHOR}`} className={`${button} ${buttons.pro}`}>
+        <a href={`#${to}`} className={`${button} ${buttons.pro}`}>
           <Download size="1.15em" />
           {p.pro.cta}
         </a>
+        <p className="site-plan-dim mx-3 mt-3 text-center text-[0.8rem] leading-snug text-pretty" data-testid="pro-guarantee">
+          <Rich text={p.pro.terms} />
+        </p>
         <div className="site-plan-panel mt-6 flex-1 rounded-[1.375rem] p-6">
           <ul role="list" className="site-plan-muted grid gap-3.5 text-[0.95rem] leading-snug">
             {PRO_POINTS.map(([id, Icon]) => (
-              <li key={id} className="flex items-start gap-3" data-testid={id === "guarantee" ? "pro-guarantee" : undefined}>
+              <li key={id} className="flex items-start gap-3">
                 <Icon size="1.15em" className={`mt-0.5 shrink-0 ${id === "everything" ? "site-plan-accent" : "site-plan-icon"}`} />
                 <span className={id === "everything" ? "site-plan-name" : undefined}>
                   <Rich text={p.pro.points[id]} />

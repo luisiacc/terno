@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_DESIGNS, CALM_FREE, CALM_HERO, CALM_WM, privacyPath } from "../parts/calm";
+import { CALM_AI, CALM_DESIGNS, CALM_FREE, CALM_HERO, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
-import { ProWideShot } from "../parts/pro";
 import { Shot, type ShotName } from "../parts/shot";
 import { WM_ANCHOR } from "../parts/what-matters";
 import { Window } from "../parts/window";
@@ -15,8 +14,9 @@ import type { HomeDesign } from "./types";
 /**
  * Lumen (plan 97, design 1), the calm page (plan 341): the app's own default design as a website. Warm paper, Figtree,
  * the brand blue used sparingly, centered titles with room around them. Picture, short text, picture (the owner, plan
- * 341's ninth round): the app under the hero; the pain, then “What matters” in a large window and its parts; the email
- * app's own, each a sentence or two beside a real picture; the price; the downloads.
+ * 341's ninth round), pain first (the eleventh): the app under the hero; the AI story, “What matters” in a large window
+ * and its parts, each saying it's Terno Pro; who can read your mail; the free app, each part a sentence or two beside a
+ * real picture; trying it beside your own; the price; the downloads.
  */
 
 const wrap = "mx-auto w-full max-w-6xl px-6 sm:px-8";
@@ -34,7 +34,7 @@ const section = "py-28 sm:py-40";
  * “What matters” is a block under its section (an h3); one of the email app's own is a section of its own (`id`: an h2,
  * set as the parts' titles are), with its links under its words.
  */
-function Row({ f, id, flip, links, children }: { f: { title: string; body: string }; id?: string; flip?: boolean; links?: ReactNode; children: ReactNode }) {
+function Row({ f, id, flip, links, note, children }: { f: { title: string; body: string }; id?: string; flip?: boolean; links?: ReactNode; note?: string; children: ReactNode }) {
   const Title = id ? "h2" : "h3";
   const Box = id ? "section" : "div";
   return (
@@ -44,6 +44,11 @@ function Row({ f, id, flip, links, children }: { f: { title: string; body: strin
           {f.title}
         </Title>
         <p className={`mt-4 ${lead}`}>{f.body}</p>
+        {note && (
+          <p className="mt-2 text-sm text-(--l-muted)" data-testid="part-pro">
+            {note}
+          </p>
+        )}
         {links && <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[0.98rem]">{links}</p>}
       </div>
       <div className={`lg:col-span-7 ${flip ? "lg:order-1 lg:col-start-1" : ""}`}>{children}</div>
@@ -51,8 +56,8 @@ function Row({ f, id, flip, links, children }: { f: { title: string; body: strin
   );
 }
 
-/** A part's words, centered under or over its picture; `id` as Row's. */
-function Words({ f, id, className = "" }: { f: { title: string; body: string }; id?: string; className?: string }) {
+/** A part's words, centered under or over its picture; `id` as Row's, `note` its Terno Pro note. */
+function Words({ f, id, note, className = "" }: { f: { title: string; body: string }; id?: string; note?: string; className?: string }) {
   const Title = id ? "h2" : "h3";
   return (
     <div className={`mx-auto max-w-2xl text-center ${className}`}>
@@ -60,14 +65,30 @@ function Words({ f, id, className = "" }: { f: { title: string; body: string }; 
         {f.title}
       </Title>
       <p className={`mt-4 ${lead}`}>{f.body}</p>
+      {note && (
+        <p className="mt-2 text-sm text-(--l-muted)" data-testid="part-pro">
+          {note}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The app's window, large; on a phone its list pane, legible (`.site-app-shot`, its foot `crop` (styles.css)). */
+function AppWindow({ copy, name, crop, eager }: { copy: SiteCopy; name: ShotName; crop: string; eager?: boolean }) {
+  return (
+    <Window className="lumen-window lumen-window-hero site-app-window rounded-[14px] sm:rounded-2xl">
+      <div className={`site-app-shot ${crop} ${eager ? "" : "site-tools-none"}`}>
+        <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, 400vw" />
+      </div>
+    </Window>
   );
 }
 
 /** One part of the app, from its own section picture (`<part>-detail`), shown whole. */
 function Section({ name, copy, wide = "" }: { name: ShotName; copy: SiteCopy; wide?: string }) {
   return (
-    <div className={`relative ${wide}`}>
+    <div className={`relative site-tools-none ${wide}`}>
       <Shot name={name} copy={copy} sizes={`(min-width: 1024px) 620px, ${wide ? "(min-width: 640px) 92vw, 470px" : "92vw"}`} className="block h-auto w-full" />
     </div>
   );
@@ -85,8 +106,6 @@ function Downloads({ copy }: { copy: SiteCopy }) {
 export const Lumen: HomeDesign = ({ copy }) => {
   const c = copy.calm;
   const otherLang = copy.lang === "es" ? "en" : "es";
-  const [promises, followups, people] = CALM_AI;
-  const [archive, search, design, local, agents] = CALM_FREE;
   return (
     <div className="lumen min-h-dvh font-figtree text-(--l-fg)">
       <header className={`${wrap} flex h-20 items-center justify-between gap-6`}>
@@ -120,35 +139,36 @@ export const Lumen: HomeDesign = ({ copy }) => {
             <div id={DOWNLOAD_ANCHOR} className="mt-10 flex scroll-mt-24 flex-col items-center gap-4 sm:flex-row">
               <Downloads copy={copy} />
             </div>
+            {/* what it works with (the eleventh round), Windows' waitlist its own page */}
+            <p className="mt-6 text-sm text-(--l-muted)" data-testid="hero-fits">
+              {c.hero.fits} ·{" "}
+              <a href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4">
+                {c.hero.windows}
+              </a>
+            </p>
             {/* the owner (plan 341, honesty): what's free and what's Pro, right under the promise */}
-            <p className="mt-7 max-w-xl text-[0.98rem] leading-relaxed text-balance text-(--l-muted)" data-testid="hero-pro">
+            <p className="mt-3 max-w-xl text-[0.98rem] leading-relaxed text-balance text-(--l-muted)" data-testid="hero-pro">
               {c.hero.note}{" "}
               <a href="#pricing" className="lumen-link whitespace-nowrap">
                 {copy.pro.seePricing}
               </a>
             </p>
-            <p className="mt-2 text-sm text-(--l-muted)">
-              <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
-            </p>
+
           </div>
           {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
           <div className="mx-auto mt-16 w-full max-w-[68rem] px-4 sm:mt-20 sm:px-8" data-testid="hero-shot">
-            <Window className="lumen-window lumen-window-hero site-app-window rounded-[14px] sm:rounded-2xl">
-              <div className="site-app-shot">
-                <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, 400vw" />
-              </div>
-            </Window>
+            <AppWindow copy={copy} name={CALM_HERO} crop="" eager />
           </div>
         </section>
 
-        {/* the pain, “What matters” answering it in a large window, then its parts: one line says they run on AI, with Pro */}
+        {/* the AI story: the pain, “What matters” ending it in a large window, then its parts, each saying it's Terno Pro's */}
         <section id={WM_ANCHOR} aria-labelledby="wm-title" className="lumen-hero scroll-mt-6 overflow-hidden pt-28 pb-8 sm:pt-40">
           <div className={`${wrap} text-center`}>
             <h2 id="wm-title" className={`mx-auto max-w-3xl ${h2}`}>
               {c.problem.title}
             </h2>
             <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>{c.problem.body}</p>
-            <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-pretty text-(--l-muted)">
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-pretty text-(--l-muted)" data-testid="part-pro">
               {c.problem.ai}{" "}
               <a href={`${privacyPath(copy)}#ai`} className="lumen-link inline-flex items-center gap-0.5 whitespace-nowrap">
                 {c.problem.aiLink}
@@ -157,57 +177,75 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
           </div>
           <div className="mx-auto mt-14 w-full max-w-[68rem] px-4 sm:mt-16 sm:px-8">
-            <Window className="lumen-window lumen-window-hero site-wm-window rounded-[14px] sm:rounded-2xl">
-              <div className="site-wm-shot">
-                <Shot name={CALM_WM.shot} copy={copy} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, 200vw" />
-              </div>
-            </Window>
+            <AppWindow copy={copy} name={CALM_WM.shot} crop="site-app-wm" />
           </div>
           <div className={wrap}>
-            <Row f={c.reasons[promises.id]}>
+            {CALM_AI.map(({ id, shot }, i) =>
+              id === "people" ? (
+                <div key={id} className="mx-auto mt-20 max-w-5xl sm:mt-28">
+                  {/* its words over it, as every part's come before its picture */}
+                  <Words f={c.reasons[id]} note={c.pro} />
+                  <div className="mt-12">
+                    <AppWindow copy={copy} name={shot} crop="site-app-people" />
+                  </div>
+                </div>
+              ) : (
+                <Row key={id} f={c.reasons[id]} note={c.pro} flip={i % 2 === 1}>
+                  <div className={stage}>
+                    <div className={card}>
+                      <Section name={shot} copy={copy} />
+                    </div>
+                  </div>
+                </Row>
+              ),
+            )}
+          </div>
+        </section>
+
+        {/* who can read your mail, each of the three in plain words, with the switch that keeps an account from the AI */}
+        <section aria-labelledby="trust-title" className={`${wrap} ${section}`}>
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-16">
+            <div className="lg:col-span-5">
+              <h2 id="trust-title" className={h2}>
+                {c.trust.title}
+              </h2>
+              <ul className={`mt-5 grid gap-3 ${lead}`} data-testid="trust-rows">
+                {(["sync", "pro", "agents"] as const).map((k) => (
+                  <li key={k}>
+                    <strong className="font-semibold text-(--l-fg)">{c.trust.rows[k].label}</strong> {c.trust.rows[k].text}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-[0.98rem]">
+                <a href={privacyPath(copy)} className="lumen-link">
+                  {c.trust.privacy}
+                </a>
+                <a href={GITHUB} className="lumen-link inline-flex items-center gap-1.5">
+                  <Github size="1.15em" />
+                  {c.trust.code}
+                </a>
+              </p>
+            </div>
+            <div className="lg:col-span-7">
               <div className={stage}>
                 <div className={card}>
-                  <Section name={promises.shot} copy={copy} wide="site-wide site-snug" />
+                  <Section name={CALM_TRUST.shot} copy={copy} />
                 </div>
               </div>
-            </Row>
-            <Row f={c.reasons[followups.id]} flip>
-              <div className={stage}>
-                <div className={card}>
-                  <Section name={followups.shot} copy={copy} wide="site-wide" />
-                </div>
-              </div>
-            </Row>
-            {/* its words over it, as every part's come before its picture */}
-            <div className="mx-auto mt-20 max-w-5xl sm:mt-28">
-              <Words f={c.reasons[people.id]} />
-              <Window className="lumen-window site-pro-lead-window mt-12 rounded-xl">
-                <ProWideShot name={people.shot} copy={copy} sizes="(min-width: 1024px) 1024px, (min-width: 640px) 92vw, 200vw" />
-              </Window>
             </div>
           </div>
         </section>
 
-        {/* the email app's own (no AI): each a section, a sentence or two beside its picture */}
-        <div className={`lumen-band ${section} sm:pt-32`}>
-          <div className={`${wrap} [&>*:first-child]:mt-0`}>
-            <Row id={archive.id} f={c.reasons[archive.id]}>
-              <div className={stage}>
-                <div className={card}>
-                  {/* whole on a phone too: its right end says the offer covers new mail */}
-                  <Section name={archive.shot} copy={copy} />
-                </div>
+        {/* the free app: what's below needs no AI; its six designs are the break's picture */}
+        <div className={`lumen-band ${section}`}>
+          <div className={wrap}>
+            <section aria-labelledby="free-title">
+              <div className="mx-auto max-w-2xl text-center">
+                <h2 id="free-title" className={h2}>
+                  {c.free.title}
+                </h2>
+                <p className={`mt-5 ${lead}`}>{c.free.body}</p>
               </div>
-            </Row>
-            <Row id={search.id} f={c.reasons[search.id]} flip>
-              <div className={stage}>
-                <div className={`${card} mx-auto max-w-[400px]`}>
-                  <Section name={search.shot} copy={copy} />
-                </div>
-              </div>
-            </Row>
-            <section aria-labelledby={`${design.id}-title`}>
-              <Words id={design.id} f={c.reasons[design.id]} className="mt-24 sm:mt-32" />
               {/* the app's designs: three by two on wide screens, two by three on a phone */}
               <ul className="mt-12 grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-3 md:gap-6">
                 {CALM_DESIGNS.map(([id, name]) => (
@@ -222,44 +260,33 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 ))}
               </ul>
             </section>
-            <Row
-              id={local.id}
-              f={c.reasons[local.id]}
-              links={
-                <>
-                  <a href={privacyPath(copy)} className="lumen-link">
-                    {c.links.privacy}
-                  </a>
-                  <a href={GITHUB} className="lumen-link inline-flex items-center gap-1.5">
-                    <Github size="1.15em" />
-                    {c.links.code}
-                  </a>
-                </>
-              }
-            >
-              <div className={stage}>
-                <div className={card}>
-                  {/* on a phone, legible: its words at the left, the bar running on past the frame */}
-                  <Section name={local.shot} copy={copy} wide="site-wide site-tools-none" />
+            {CALM_FREE.map(({ id, shot }, i) => (
+              <Row
+                key={id}
+                id={id}
+                f={c.reasons[id]}
+                flip={i % 2 === 1}
+                links={
+                  id === "agents" && (
+                    <a href={`${privacyPath(copy)}#agents`} className="lumen-link">
+                      {c.links.agents}
+                    </a>
+                  )
+                }
+              >
+                <div className={stage}>
+                  <div className={`${card} ${id === "search" ? "mx-auto max-w-[400px]" : ""}`}>
+                    <Section name={shot} copy={copy} />
+                  </div>
                 </div>
-              </div>
-            </Row>
-            <Row
-              id={agents.id}
-              f={c.reasons[agents.id]}
-              flip
-              links={
-                <a href={`${privacyPath(copy)}#agents`} className="lumen-link">
-                  {c.links.agents}
-                </a>
-              }
-            >
-              <div className={stage}>
-                <div className={card}>
-                  <Section name={agents.shot} copy={copy} wide="site-tools-none" />
-                </div>
-              </div>
-            </Row>
+              </Row>
+            ))}
+            <section aria-labelledby="try-title" className="mx-auto mt-24 max-w-2xl text-center sm:mt-32">
+              <h2 id="try-title" className={h3}>
+                {c.tryIt.title}
+              </h2>
+              <p className={`mt-4 ${lead}`}>{c.tryIt.body}</p>
+            </section>
           </div>
         </div>
 
@@ -272,7 +299,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
               <p className={`mx-auto mt-5 max-w-xl ${lead}`}>{copy.pricing.body}</p>
             </div>
             <div className="lumen-plans mt-14">
-              <PricingPlans copy={copy} buttons={{ free: "lumen-btn-quiet", pro: "lumen-btn" }} />
+              <PricingPlans copy={copy} to={CLOSING_DOWNLOAD} buttons={{ free: "lumen-btn-quiet", pro: "lumen-btn" }} />
             </div>
           </div>
         </section>
@@ -283,9 +310,12 @@ export const Lumen: HomeDesign = ({ copy }) => {
             {c.closing.title}
           </h2>
           <p className={`mx-auto mt-5 max-w-xl ${lead}`}>{c.closing.body}</p>
-          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+          <div id={CLOSING_DOWNLOAD} className="mt-10 flex scroll-mt-24 flex-col items-center justify-center gap-4 sm:flex-row">
             <Downloads copy={copy} />
           </div>
+          <p className="mt-6 text-sm text-(--l-muted)">
+            <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
+          </p>
         </section>
 
       </main>

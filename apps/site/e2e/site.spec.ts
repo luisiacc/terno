@@ -484,55 +484,72 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
     expect(failed).toEqual([]);
   });
 
-// Codex review (plan 341): the promise's sentence runs to its card's edge, so on a phone its frame leaves out only the
-// right margin (the sentence ends at 83% of the picture's width), where a wide picture's 470 px would cut its words
-test("on a phone the promise's picture shows its whole sentence, in both calm designs (plan 341)", async ({ page }) => {
+// the owner (plan 341, the eleventh round): no word cut at a picture's right edge on a phone. A part's picture shows whole,
+// at the column's width; the app's windows (the hero's Inbox, “What matters”, People) show their list pane, whole across
+// (the 1280 × 800 window's pane, 242–632 px, framed 234–640 px), down to a gap between rows
+test("on a phone every picture on the calm page shows whole across: a part's picture all of it, a window its list pane (plan 341)", async ({ page }) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const path of ["/", "/designs/lumen/"]) {
       await page.goto(path);
-      const img = page.locator("img[src^='/shots/ai-promise-']:visible");
-      await img.scrollIntoViewIfNeeded();
-      const shown = await img.evaluate((i) => {
-        const frame = i.closest(".site-wide")!.getBoundingClientRect();
-        const r = i.getBoundingClientRect();
-        return (Math.min(r.right, frame.right) - Math.max(r.left, frame.left)) / r.width;
-      });
-      expect(shown, `${path} ${width}`).toBeGreaterThan(0.86);
-    }
-  }
-});
-
-test("People's picture is wide in every design (plan 288)", async ({ page }) => {
-  // the drafted reply it once matched is its portrait reading pane since 2026-11-30 (Midnight only)
-  for (const design of DESIGNS) {
-    await page.goto(`/designs/${design}/`);
-    const people = await page.locator(".site-pro-ai-people").evaluate((b) => b.getBoundingClientRect().width);
-    expect(people, design).toBeGreaterThan(900);
-  }
-});
-
-for (const design of DESIGNS)
-  test(`${design}: on a phone, People's picture is the person's page (plan 288)`, async ({ page }) => {
-    for (const width of [390, 320]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/designs/${design}/`);
-      for (const name of ["ai-people"]) {
-        const box = page.locator(`.site-pro-${name}`);
+      for (const name of ["ai-reply", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "search-detail", "agents-detail"]) {
+        const img = page.locator(`main img[src^='/shots/${name}-']:visible`);
+        await img.scrollIntoViewIfNeeded();
+        const cut = await img.evaluate((i) => {
+          let frame: Element | null = i.parentElement;
+          while (frame && getComputedStyle(frame).overflow !== "hidden") frame = frame.parentElement;
+          const [r, f] = [i.getBoundingClientRect(), (frame ?? document.body).getBoundingClientRect()];
+          return { left: f.left - r.left, right: r.right - f.right, page: r.right - innerWidth };
+        });
+        expect(cut.left, `${path} ${width} ${name}`).toBeLessThanOrEqual(1);
+        expect(cut.right, `${path} ${width} ${name}`).toBeLessThanOrEqual(1);
+        expect(cut.page, `${path} ${width} ${name}`).toBeLessThanOrEqual(0);
+        // and no switch or enlarge button over its words (Codex review): a tap on the picture still opens it whole
+        await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
+      }
+      for (const [name, foot] of [["inbox", 604], ["ai-what-matters", 480], ["ai-people", 427]] as const) {
+        const box = page.locator(`main .site-app-shot:has(img[src^='/shots/${name}-'])`).first();
         await box.scrollIntoViewIfNeeded();
         const fit = await box.evaluate((b) => {
           const outer = b.getBoundingClientRect();
           const img = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!.getBoundingClientRect();
-          // the 602×750 box at x 658, y 50 of the 1280×800 shot (styles.css)
-          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, y: (outer.top - img.top) / outer.height };
+          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width };
         });
-        expect(fit.ratio, `${name} ${width}`).toBeCloseTo(602 / 750, 2);
-        expect(fit.scale, `${name} ${width}`).toBeCloseTo(1280 / 602, 2);
-        expect(fit.x, `${name} ${width}`).toBeCloseTo(658 / 602, 2);
-        expect(fit.y, `${name} ${width}`).toBeCloseTo(50 / 750, 2);
+        expect(fit.ratio, `${path} ${width} ${name}`).toBeCloseTo(406 / foot, 2);
+        expect(fit.scale, `${path} ${width} ${name}`).toBeCloseTo(1280 / 406, 2);
+        expect(fit.x, `${path} ${width} ${name}`).toBeCloseTo(234 / 406, 2);
       }
     }
-  });
+  }
+});
+
+test("People's picture is wide in Midnight (plan 288), and an app window in the calm designs (plan 341)", async ({ page }) => {
+  // the drafted reply it once matched is its portrait reading pane since 2026-11-30 (Midnight only)
+  for (const design of DESIGNS) {
+    await page.goto(`/designs/${design}/`);
+    const people = await page.locator(design === "midnight" ? ".site-pro-ai-people" : ".site-app-shot:has(img[src^='/shots/ai-people-'])").evaluate((b) => b.getBoundingClientRect().width);
+    expect(people, design).toBeGreaterThan(900);
+  }
+});
+
+test("midnight: on a phone, People's picture is the person's page (plan 288)", async ({ page }) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/designs/midnight/");
+    const box = page.locator(".site-pro-ai-people");
+    await box.scrollIntoViewIfNeeded();
+    const fit = await box.evaluate((b) => {
+      const outer = b.getBoundingClientRect();
+      const img = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!.getBoundingClientRect();
+      // the 602×750 box at x 658, y 50 of the 1280×800 shot (styles.css)
+      return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, y: (outer.top - img.top) / outer.height };
+    });
+    expect(fit.ratio, `${width}`).toBeCloseTo(602 / 750, 2);
+    expect(fit.scale, `${width}`).toBeCloseTo(1280 / 602, 2);
+    expect(fit.x, `${width}`).toBeCloseTo(658 / 602, 2);
+    expect(fit.y, `${width}`).toBeCloseTo(50 / 750, 2);
+  }
+});
 
 for (const colorScheme of ["light", "dark"] as const)
   for (const width of [1440, 390, 320])

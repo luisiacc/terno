@@ -151,7 +151,7 @@ html[data-design="midnight"] .site-shot:not([data-show]) > img[data-mode="light"
 @media (max-width: 639px) {
   .site-wide img { width: max(100%, 470px) !important; max-width: none; }
   .site-wide-end img { margin-left: calc(100% - max(100%, 470px)); }
-  /* a short, dense picture (Storage's line, Agents' rows): no tools over its words; a tap on it still opens it whole */
+  /* a part's picture and the windows after the hero's: no tools over their words; a tap on one still opens it whole */
   .site-tools-none .site-shot-tools { display: none; }
   /* a card whose sentence runs to its edge (the promise, plan 341): only its right margin left out, never its words */
   .site-wide.site-snug img { width: 112% !important; }
@@ -233,22 +233,18 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 /* “What matters” (plan 224): the window whole, or on a phone the feed's column (x 300–972, y 0–760 of the 1200×860
    shot, the app at 125 %: its lines start at x 320) at 560 px or wider, showing its start as the other wide pictures do
    (the sentences; the when column runs off) */
-/* the hero's picture, the app (plan 341): the whole window, and on a phone its Inbox list, legible (the 1280 px window's
-   list pane runs 242–632 px; the frame takes it with a little of the window either side, down to a row's end) */
+/* the app's window (plan 341: the hero's Inbox, “What matters”, People): the whole window, and on a phone its list pane,
+   legible (the 1280 px window's list pane runs 242–632 px; the frame takes it with a little of the window either side,
+   down to `--app-h`, a gap between rows, which each picture sets) */
 .site-app-shot img { display: block; width: 100%; height: auto; }
 @media (max-width: 639px) {
   .site-app-window { container-type: inline-size; }
-  .site-app-shot { --w: 100cqw; position: relative; overflow: hidden; height: calc(var(--w) * 604 / 406); }
+  .site-app-shot { --w: 100cqw; --app-h: 604; position: relative; overflow: hidden; height: calc(var(--w) * var(--app-h) / 406); }
+  /* each list's own foot: “What matters” a little under its Earlier pill, People after its Open people */
+  .site-app-shot.site-app-wm { --app-h: 480; }
+  .site-app-shot.site-app-people { --app-h: 427; }
   .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1280 / 406); left: calc(var(--w) * -234 / 406); top: 0; }
   .site-app-window .site-window-bar { display: none; }
-}
-.site-wm-shot img { display: block; width: 100%; height: auto; }
-@media (max-width: 639px) {
-  .site-wm-window { container-type: inline-size; }
-  /* down to a little under its Earlier pill, through the pane's empty foot (the whole height left half the frame empty) */
-  .site-wm-shot { --w: max(100cqw, 560px); position: relative; overflow: hidden; height: calc(var(--w) * 470 / 672); }
-  .site-wm-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1200 / 672); left: calc(var(--w) * -300 / 672); top: 0; }
-  .site-wm-window .site-window-bar { display: none; }
 }
 
 
