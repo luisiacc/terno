@@ -89,6 +89,7 @@ import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hid
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
 import { mergeReminder } from "./reminders";
 import { mergePin } from "./pins";
+import { mergeSyncThread } from "./sync-records";
 import { mergeFollowups } from "./followups";
 import { mergeDated } from "./dated";
 import { mergeWanted } from "./what-matters";
@@ -769,6 +770,7 @@ export function mergeThreads(c: Ctx, into: number, from: number, result: IngestR
   for (const d of decisions.by("fk_thread_id", from)) if (!decisions.has(into, d.category_id)) decisions.update(d, { thread_id: into });
   mergeReminder(c, into, from);
   mergePin(c, into, from);
+  mergeSyncThread(c, into, from);
   mergeSummaries(c, into, from);
   mergeFollowups(c, into, from);
   mergeDated(c, into, from);

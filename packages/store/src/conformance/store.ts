@@ -16,6 +16,7 @@ import { defineAttachmentConformance } from "./attachments";
 import { defineFactsConformance } from "./facts";
 import { defineReminderConformance } from "./reminders";
 import { definePinConformance } from "./pins";
+import { defineSyncRecordsConformance } from "./sync-records";
 import { defineScheduledConformance } from "./scheduled";
 import { defineForwardsConformance } from "./forwards";
 import { defineAiSummariesConformance } from "./ai-summaries";
@@ -113,6 +114,11 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
       return next;
     });
     defineReminderConformance(fresh, async (s) => {
+      const next = await harness.reopen(s);
+      open.push(next);
+      return next;
+    });
+    defineSyncRecordsConformance(fresh, async (s) => {
       const next = await harness.reopen(s);
       open.push(next);
       return next;

@@ -4,6 +4,7 @@ import { installCaptureAccounting } from "./capture-repair";
 import { categoryReferenceCeiling } from "./category-identities";
 import { IDB_VERSION, OP_STORAGE_VERSION, OP_PART_STORES, decodeOpImage, inspectOpLayout, prepareOpWrites, type OpPartImage, type OpPartStore } from "./op-storage";
 import { installAssetAccounting } from "./asset-accounting";
+import { installSyncIndex } from "./sync-records";
 import { MemDb, type Committed, type ForeignKey, type Key, type Row, type Table, type TableSpec } from "./mem";
 import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertainty";
 
@@ -58,10 +59,13 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * the kind's CHECK (none here) and adds `firm`, `due_day`, `person_key`, `arrived_hint`, `moved_at` and `moved_by`: absent on older records reads as
  * a firm promise with none of the rest, and `owed` is an in-memory index.
  * SQL v86 (plan 319) adds `categories.ai_note`: an absent one reads as none, so no version change.
+ * SQL v87 (plan 339) adds `ai_prepared_replies.answers_json`: an absent one reads as none, so no version change.
+ * Version 45 adds the records sync's mirror, push queue and state (SQL v88, plan 320); SQL's `sync_anchor` and its triggers
+ * are an in-memory index here (sync-records.ts).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 85;
+export const LOGICAL_SCHEMA = 88;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 
@@ -171,6 +175,11 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   // plan 215: Done and Later on a conversation waiting on you, a record per message (`done`, Earlier's; `later`, the deferrals;
   // plan 216, `removed`, off What matters: the count's)
   { name: "waiting_acts", key: ["message_id"], indexes: { ...fk("message_id"), done: { columns: ["state"], where: (r) => r.state === "done" }, later: { columns: ["state"], where: (r) => r.state === "later" }, removed: { columns: ["state"], where: (r) => r.state === "removed" } } },
+  // plan 320: the records sync's mirror (`kind`: a kind's records, paged in key order by sync-records.ts), its push queue
+  // (`identity`: one row per record) and state, per Terno account
+  { name: "sync_local", key: ["acct", "kind", "stable_key"], indexes: { ...fk("thread_id"), acct: ["acct"], kind: ["acct", "kind"] } },
+  { name: "sync_outbox", key: ["id"], autoId: true, indexes: { acct: ["acct"], identity: ["acct", "kind", "stable_key"] } },
+  { name: "sync_state", key: ["acct", "k"], indexes: { acct: ["acct"] } },
   { name: "send_copies", early: true, key: ["opId"], indexes: fk("accountId") },
   { name: "send_copy_bytes", key: ["id"], lazy: true },
   { name: "recipient_receipts", early: true, key: ["opId"], indexes: fk("accountId") },
@@ -267,6 +276,8 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("writing_generations", "draft_id", "drafts"),
   c("writing_generations", "message_id", "messages"),
   { table: "drafts", column: "thread_id", parent: "threads", onDelete: "setNull" },
+  // plan 320: a record whose thread goes waits for its mail again
+  { table: "sync_local", column: "thread_id", parent: "threads", onDelete: "setNull" },
   { table: "owner", column: "account_id", parent: "accounts", onDelete: "setNull" },
   c("cls_examples", "thread_id", "threads"),
   c("cls_examples", "category_id", "categories"),
@@ -286,6 +297,7 @@ export function createMemDb(): MemDb {
   installAssetAccounting(db);
   installBodyOwnership(db);
   installCaptureAccounting(db);
+  installSyncIndex(db);
   return db;
 }
 
@@ -480,6 +492,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 43) for (const name of ["placements", "cls_kept_senders"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 280 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 44 && !db.objectStoreNames.contains("ai_owed_mail")) db.createObjectStore("ai_owed_mail");
+      // plan 320 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 45) for (const name of ["sync_local", "sync_outbox", "sync_state"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

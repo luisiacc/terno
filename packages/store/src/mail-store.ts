@@ -748,6 +748,9 @@ export interface MailStore {
     deleteExact(rows: readonly Pin[]): Promise<Pin[]>;
   };
 
+  /** Plan 320 §5.3: the records layer's local mirror, push queue and state, per Terno account (sync-records.ts) */
+  syncRecords: import("./sync-records").SyncRecordsStore;
+
   /**
    * Plan 94: drafts scheduled to send (one row per draft; deleting the draft
    * removes it). The draft stays as it was until the send deletes it.

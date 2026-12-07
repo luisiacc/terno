@@ -114,6 +114,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
 import { startCheckpointWorker, type CheckpointWorker } from "./checkpoint";
@@ -1648,6 +1649,33 @@ export class SqlMailStore implements MailStore {
     deleteExact: async (rows) => deleteExactPins(this.db, rows),
   };
 
+  // plan 320 §5.3: the records layer's mirror, push queue and state, per Terno account
+  readonly syncRecords: MailStore["syncRecords"] = {
+    get: async (acct, kind, key) => getSyncRecord(this.db, acct, kind, key),
+    getMany: async (acct, keys) => getSyncRecords(this.db, acct, keys),
+    listByKind: async (acct, kind, after, limit) => listSyncKind(this.db, acct, kind, after, limit),
+    byThread: async (acct, threadId) => syncRecordsOfThread(this.db, acct, threadId),
+    put: async (acct, writes, now) => putSyncRecords(this.db, acct, writes, now),
+    applyPage: async (acct, page, now) => applySyncPage(this.db, acct, page, now),
+    writeLocal: async (change) => writeSyncChange(this.db, change),
+    waiting: async (acct, msgKeys) => waitingSyncRecords(this.db, acct, msgKeys),
+    bindThread: async (acct, kind, key, threadId) => bindSyncThread(this.db, acct, kind, key, threadId),
+    pruneWaiting: async (acct, o) => pruneSyncWaiting(this.db, acct, o),
+    outbox: {
+      enqueue: async (acct, items, now) => this.db.tx(() => enqueueSyncOutbox(this.db, acct, items, now)),
+      next: async (acct, limit) => nextSyncOutbox(this.db, acct, limit),
+      ack: async (acct, refs) => ackSyncOutbox(this.db, acct, refs),
+      restamp: async (acct, items, state) => restampSyncOutbox(this.db, acct, items, state),
+      count: async (acct) => countSyncOutbox(this.db, acct),
+    },
+    state: {
+      get: async (acct, k) => getSyncState(this.db, acct, k),
+      all: async (acct) => allSyncState(this.db, acct),
+      set: async (acct, writes) => setSyncState(this.db, acct, writes),
+    },
+    clearAccount: async (acct, limit) => clearSyncAccount(this.db, acct, limit),
+  };
+
   readonly scheduled: MailStore["scheduled"] = {
     list: async () => listScheduled(this.db),
     get: async (draftId) => getScheduled(this.db, draftId),
@@ -2121,7 +2149,7 @@ export function openingSqlStore(open: (signal: AbortSignal) => Promise<SqlMailSt
       return Reflect.apply(method, object, args);
     };
   } });
-  const names = new Set(["feed", "threads", "sync", "ops", "attachments", "recipientReceipts", "sendCopies", "compose", "filters", "folders", "categories", "reminders", "pins", "similar", "storage", "categorize", "accounts", "owner", "drafts", "links", "providerCooldown", "settings", "secrets", "learning", "facts", "debug", "dev", "autocomplete", "captureRepairs", "tabs"]);
+  const names = new Set(["feed", "threads", "sync", "ops", "attachments", "recipientReceipts", "sendCopies", "compose", "filters", "folders", "categories", "reminders", "pins", "syncRecords", "similar", "storage", "categorize", "accounts", "owner", "drafts", "links", "providerCooldown", "settings", "secrets", "learning", "facts", "debug", "dev", "autocomplete", "captureRepairs", "tabs"]);
   const namespaces = new Map<PropertyKey, object>();
   const facade = new Proxy({} as MailStore, { get(object, member) {
     if (Object.hasOwn(object, member)) return Reflect.get(object, member);

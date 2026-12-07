@@ -207,6 +207,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -2011,6 +2012,33 @@ export class IdbMailStore implements MailStore {
     add: (rows, cap) => this.command(() => addPins(this.c, rows, cap), { early: true }),
     delete: (threadIds) => this.command(() => deletePins(this.c, threadIds), { early: true }),
     deleteExact: (rows) => this.command(() => deleteExactPins(this.c, rows), { early: true }),
+  };
+
+  // plan 320 §5.3: the records layer's mirror, push queue and state (late tables: a binding names a thread)
+  readonly syncRecords: MailStore["syncRecords"] = {
+    get: (acct, kind, key) => this.read(() => getSyncRecord(this.c, acct, kind, key)),
+    getMany: (acct, keys) => this.read(() => getSyncRecords(this.c, acct, keys)),
+    listByKind: (acct, kind, after, limit) => this.read(() => listSyncKind(this.c, acct, kind, after, limit)),
+    byThread: (acct, threadId) => this.read(() => syncRecordsOfThread(this.c, acct, threadId)),
+    put: (acct, writes, now) => this.command(() => putSyncRecords(this.c, acct, writes, now)),
+    applyPage: (acct, page, now) => this.command(() => applySyncPage(this.c, acct, page, now)),
+    writeLocal: (change) => this.command(() => writeSyncChange(this.c, change)),
+    waiting: (acct, msgKeys) => this.read(() => waitingSyncRecords(this.c, acct, msgKeys)),
+    bindThread: (acct, kind, key, threadId) => this.command(() => bindSyncThread(this.c, acct, kind, key, threadId)),
+    pruneWaiting: (acct, o) => this.command(() => pruneSyncWaiting(this.c, acct, o)),
+    outbox: {
+      enqueue: (acct, items, now) => this.command(() => enqueueSyncOutbox(this.c, acct, items, now)),
+      next: (acct, limit) => this.read(() => nextSyncOutbox(this.c, acct, limit)),
+      ack: (acct, refs) => this.command(() => ackSyncOutbox(this.c, acct, refs)),
+      restamp: (acct, items, state) => this.command(() => restampSyncOutbox(this.c, acct, items, state)),
+      count: (acct) => this.read(() => countSyncOutbox(this.c, acct)),
+    },
+    state: {
+      get: (acct, k) => this.read(() => getSyncState(this.c, acct, k)),
+      all: (acct) => this.read(() => allSyncState(this.c, acct)),
+      set: (acct, writes) => this.command(() => setSyncState(this.c, acct, writes)),
+    },
+    clearAccount: (acct, limit) => this.command(() => clearSyncAccount(this.c, acct, limit)),
   };
 
   // plans 131, 132: they read messages, so they wait for them

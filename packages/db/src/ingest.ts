@@ -10,6 +10,7 @@ import { placeholders, type Db } from "./sqlite";
 import { pendingFlagFields, pruneOpTargets } from "./repos";
 import { mergeReminder } from "./reminders";
 import { mergePin } from "./pins";
+import { mergeSyncThread } from "./sync-records";
 import { mergeFollowups } from "./followups";
 import { mergeDated } from "./dated";
 import { mergeWanted } from "./what-matters";
@@ -199,6 +200,7 @@ export function mergeThreads(db: Db, into: number, from: number, result: IngestR
   db.run("UPDATE OR IGNORE cls_decisions SET thread_id = ? WHERE thread_id = ?", into, from);
   mergeReminder(db, into, from);
   mergePin(db, into, from);
+  mergeSyncThread(db, into, from);
   mergeSummaries(db, into, from);
   mergeFollowups(db, into, from);
   mergeDated(db, into, from);

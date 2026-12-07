@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import type { MailStore } from "../mail-store";
+import type { SyncMirrorWrite } from "../sync-records";
+import { ingest, msg, threadOf, withAccounts } from "./fixtures";
+
+const NOW = Date.UTC(2026, 11, 7, 12);
+const DAY = 86_400_000;
+const A = "acct-a";
+const B = "acct-b";
+const addr = (email: string) => ({ name: "", email });
+
+/** A clock that sorts as text (§5.2's shape: wall time, counter, install). */
+const hlc = (t: number, n = 0, install = "i1") => `${t.toString(36).padStart(10, "0")}.${n.toString(36).padStart(4, "0")}.${install}`;
+const rec = (kind: string, key: string, at: number, over: Partial<SyncMirrorWrite> = {}): SyncMirrorWrite => ({ kind, key, hlc: hlc(at), deleted: false, value: JSON.stringify({ v: key, at }), holds: "", ...over });
+const keys = async (p: Promise<{ key: string }[]>) => (await p).map((r) => r.key);
+const thread = (key: string, at: number, anchors: string[], over: Partial<SyncMirrorWrite> = {}) => rec("pin", key, at, { holds: "h1", anchors, threadId: null, ...over });
+
+/**
+ * Plan 320 §5.3: the records layer's local store. Newest clock wins; a raw value is kept whole; the outbox holds one row per
+ * record whose version moves on with each edit, so an acknowledgement of an older one leaves the newer queued; a pulled page
+ * and a local change are all or nothing; thread records wait for their mail by anchor, bounded; everything is per Terno
+ * account, and signing out of one leaves the other's rows.
+ */
+export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, reopen: (store: MailStore) => Promise<MailStore>): void {
+  describe("records sync's local store (plan 320)", () => {
+    it("newest clock wins, an equal or older one is refused, the raw value is kept whole, and it all survives a reopen", async () => {
+      const s = await fresh();
+      const raw = JSON.stringify({ name: "Receipts", color: "brown", fromANewerRelease: { x: [1, 2] } });
+      expect(await s.syncRecords.put(A, [rec("setting", "density", 10, { value: raw }), rec("setting", "theme", 10)], NOW)).toEqual([true, true]);
+      expect(await s.syncRecords.put(A, [rec("setting", "density", 10, { value: "{}" }), rec("setting", "density", 9, { value: "{}" }), rec("setting", "theme", 11, { deleted: true, value: "null" })], NOW + 1)).toEqual([false, false, true]);
+      // another install at the same moment sorts after this one's: it wins
+      expect(await s.syncRecords.put(A, [rec("setting", "density", 10, { hlc: hlc(10, 0, "i2"), holds: "h9" })], NOW + 2)).toEqual([true]);
+      const store = await reopen(s);
+      expect(await store.syncRecords.get(A, "setting", "density")).toEqual({ kind: "setting", key: "density", hlc: hlc(10, 0, "i2"), deleted: false, value: JSON.stringify({ v: "density", at: 10 }), holds: "h9", threadId: null, anchors: null, updatedAt: NOW + 2 });
+      expect(await store.syncRecords.get(A, "setting", "theme")).toMatchObject({ hlc: hlc(11), deleted: true, value: "null", updatedAt: NOW + 1 });
+      expect(await store.syncRecords.get(B, "setting", "theme")).toBeNull();
+      expect((await store.syncRecords.getMany(A, [{ kind: "setting", key: "theme" }, { kind: "setting", key: "nope" }, { kind: "cat", key: "theme" }])).map((r) => r.key)).toEqual(["theme"]);
+      await store.syncRecords.put(A, [rec("setting", "raw", 12, { value: raw })], NOW);
+      expect((await store.syncRecords.get(A, "setting", "raw"))!.value).toBe(raw);
+    });
+
+    it("pages a kind by stable key, after a key and up to a limit, and only that account's", async () => {
+      const store = await fresh();
+      const keys = ["m", "b", "z", "a", "k", "c"];
+      await store.syncRecords.put(A, keys.map((k, i) => rec("cat", k, i + 1)), NOW);
+      await store.syncRecords.put(A, [rec("setting", "aa", 1)], NOW);
+      await store.syncRecords.put(B, [rec("cat", "bb", 1)], NOW);
+      const page = async (after: string | null) => (await store.syncRecords.listByKind(A, "cat", after, 4)).map((r) => r.key);
+      expect(await page(null)).toEqual(["a", "b", "c", "k"]);
+      expect(await page("k")).toEqual(["m", "z"]);
+      expect(await page("bz")).toEqual(["c", "k", "m", "z"]);
+      // a key that comes or goes is in the next page's order
+      await store.syncRecords.put(A, [rec("cat", "d", 9)], NOW);
+      await store.syncRecords.clearAccount(B, 100);
+      expect(await page("c")).toEqual(["d", "k", "m", "z"]);
+      expect(await page("z")).toEqual([]);
+    });
+
+    it("an edit moves the queued push's version on; an acknowledgement of the older one leaves it queued; oldest first", async () => {
+      const s = await fresh();
+      const push = (key: string, at: number) => ({ kind: "setting", key, hlc: hlc(at), payload: JSON.stringify({ key, at }) });
+      expect(await s.syncRecords.outbox.enqueue(A, [push("x", 1), push("y", 2)], NOW)).toEqual([{ kind: "setting", key: "x", version: 1 }, { kind: "setting", key: "y", version: 1 }]);
+      expect(await s.syncRecords.outbox.enqueue(A, [push("x", 3)], NOW + 5)).toEqual([{ kind: "setting", key: "x", version: 2 }]);
+      await s.syncRecords.outbox.enqueue(B, [push("x", 4)], NOW);
+      const store = await reopen(s);
+      // x keeps its place (first queued), with its newest payload
+      expect(await store.syncRecords.outbox.next(A, 10)).toEqual([
+        { kind: "setting", key: "x", hlc: hlc(3), version: 2, payload: JSON.stringify({ key: "x", at: 3 }), createdAt: NOW },
+        { kind: "setting", key: "y", hlc: hlc(2), version: 1, payload: JSON.stringify({ key: "y", at: 2 }), createdAt: NOW },
+      ]);
+      expect((await store.syncRecords.outbox.next(A, 1)).map((e) => e.key)).toEqual(["x"]);
+      // the push of version 1 is acknowledged after the edit: version 2 stays
+      expect(await store.syncRecords.outbox.ack(A, [{ kind: "setting", key: "x", version: 1 }, { kind: "setting", key: "y", version: 1 }])).toBe(1);
+      expect((await store.syncRecords.outbox.next(A, 10)).map((e) => [e.key, e.version])).toEqual([["x", 2]]);
+      expect(await store.syncRecords.outbox.ack(A, [{ kind: "setting", key: "x", version: 2 }])).toBe(1);
+      expect(await store.syncRecords.outbox.count(A)).toBe(0);
+      expect(await store.syncRecords.outbox.count(B)).toBe(1);
+    });
+
+    it("a refused clock restamps the queued push at its version, the mirror's own copy and the clock's state together", async () => {
+      const store = await fresh();
+      await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 100), rec("setting", "y", 100)], outbox: [{ kind: "setting", key: "x", hlc: hlc(100), payload: "{}" }, { kind: "setting", key: "y", hlc: hlc(100), payload: "{}" }], now: NOW });
+      // y was applied over from another device meanwhile: its mirror row isn't this device's copy any more
+      await store.syncRecords.put(A, [rec("setting", "y", 101, { hlc: hlc(101, 0, "i2") })], NOW);
+      const n = await store.syncRecords.outbox.restamp(A, [{ kind: "setting", key: "x", version: 1, hlc: hlc(50, 1) }, { kind: "setting", key: "y", version: 1, hlc: hlc(50, 2) }, { kind: "setting", key: "z", version: 1, hlc: hlc(50, 3) }], [{ k: "clock", v: JSON.stringify(hlc(50, 2)) }]);
+      expect(n).toBe(2);
+      expect((await store.syncRecords.outbox.next(A, 10)).map((e) => [e.key, e.hlc, e.version])).toEqual([["x", hlc(50, 1), 1], ["y", hlc(50, 2), 1]]);
+      expect((await store.syncRecords.get(A, "setting", "x"))!.hlc).toBe(hlc(50, 1));
+      expect((await store.syncRecords.get(A, "setting", "y"))!.hlc).toBe(hlc(101, 0, "i2"));
+      expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(50, 2)));
+      // a version edited since isn't restamped
+      await store.syncRecords.outbox.enqueue(A, [{ kind: "setting", key: "x", hlc: hlc(200), payload: "{}" }], NOW);
+      expect(await store.syncRecords.outbox.restamp(A, [{ kind: "setting", key: "x", version: 1, hlc: hlc(60) }])).toBe(0);
+    });
+
+    it("a pulled page is all or nothing: its records, its cursor and its clock", async () => {
+      const s = await fresh();
+      await s.syncRecords.state.set(A, [{ k: "cursor:h1", v: '"c1"' }, { k: "clock", v: '"t1"' }]);
+      const bad = { ...rec("setting", "y", 5), hlc: "" };
+      await expect(s.syncRecords.applyPage(A, { mirror: [rec("setting", "x", 5), bad], state: [{ k: "cursor:h1", v: '"c2"' }] }, NOW)).rejects.toThrow();
+      expect(await s.syncRecords.get(A, "setting", "x")).toBeNull();
+      expect(await s.syncRecords.state.get(A, "cursor:h1")).toBe('"c1"');
+      expect(await s.syncRecords.applyPage(A, { mirror: [rec("setting", "x", 5), rec("setting", "x", 4)], state: [{ k: "cursor:h1", v: '"c2"' }, { k: "clock", v: null }, { k: "seeded:settings", v: "true" }] }, NOW)).toEqual([true, false]);
+      const store = await reopen(s);
+      expect((await store.syncRecords.get(A, "setting", "x"))!.hlc).toBe(hlc(5));
+      expect([...(await store.syncRecords.state.all(A))]).toEqual([["cursor:h1", '"c2"'], ["seeded:settings", "true"]]);
+    });
+
+    it("a local change writes the mirror, the outbox and state together, or nothing", async () => {
+      const store = await fresh();
+      const change = { acct: A, mirror: [rec("setting", "x", 7)], outbox: [{ kind: "setting", key: "x", hlc: hlc(7), payload: '{"v":1}' }], state: [{ k: "clock", v: JSON.stringify(hlc(7)) }], now: NOW };
+      await expect(store.syncRecords.writeLocal({ ...change, outbox: [...change.outbox, { kind: "", key: "y", hlc: hlc(7), payload: "{}" }] })).rejects.toThrow();
+      expect(await store.syncRecords.get(A, "setting", "x")).toBeNull();
+      expect(await store.syncRecords.outbox.count(A)).toBe(0);
+      expect(await store.syncRecords.state.get(A, "clock")).toBeNull();
+      expect(await store.syncRecords.writeLocal(change)).toEqual({ applied: [true], queued: [{ kind: "setting", key: "x", version: 1 }] });
+      expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(7)));
+    });
+
+    describe("thread records and their mail", () => {
+      async function setup() {
+        const store = await fresh();
+        const [a] = await withAccounts(store, 1);
+        await ingest(store, [
+          msg({ accountId: a!, providerMsgId: "x", rfcMessageId: "x@t", from: addr("ana@friends.com"), date: NOW - 3_600_000 }),
+          msg({ accountId: a!, providerMsgId: "y", rfcMessageId: "y@t", from: addr("bo@friends.com"), date: NOW - 1_800_000 }),
+        ]);
+        return { store, a: a!, x: await threadOf(store, "x"), y: await threadOf(store, "y") };
+      }
+
+      it("waits by anchor until bound; a binding is kept by newer clocks, refused for a thread that's gone, and undone to wait again", async () => {
+        const { store, x } = await setup();
+        await store.syncRecords.put(A, [thread("t1", 1, ["m1", "m2", "m2"]), thread("t2", 1, ["m2", "m3"]), rec("setting", "s", 1)], NOW);
+        await store.syncRecords.put(B, [thread("t1", 1, ["m1"])], NOW);
+        expect(await keys(store.syncRecords.waiting(A, ["m2"]))).toEqual(["t1", "t2"]);
+        expect(await keys(store.syncRecords.waiting(A, ["m1", "m9"]))).toEqual(["t1"]);
+        expect(await store.syncRecords.waiting(A, [])).toEqual([]);
+        expect(await store.syncRecords.bindThread(A, "pin", "t1", x)).toBe(true);
+        expect(await store.syncRecords.bindThread(A, "pin", "t2", 999_999)).toBe(false);
+        expect(await store.syncRecords.bindThread(A, "pin", "nope", x)).toBe(false);
+        expect(await keys(store.syncRecords.waiting(A, ["m1", "m2"]))).toEqual(["t2"]);
+        // the other account's record with the same key still waits
+        expect(await keys(store.syncRecords.waiting(B, ["m1"]))).toEqual(["t1"]);
+        // a newer clock that doesn't name a thread keeps the binding; new anchors are its own
+        await store.syncRecords.put(A, [{ ...thread("t1", 2, ["m4"]), threadId: undefined }], NOW);
+        expect(await store.syncRecords.get(A, "pin", "t1")).toMatchObject({ threadId: x, anchors: ["m4"] });
+        expect(await keys(store.syncRecords.byThread(A, x))).toEqual(["t1"]);
+        expect(await store.syncRecords.byThread(B, x)).toEqual([]);
+        // a write naming a thread that's gone waits instead
+        await store.syncRecords.put(A, [thread("t3", 1, ["m5"], { threadId: 999_999 })], NOW);
+        expect(await keys(store.syncRecords.waiting(A, ["m5"]))).toEqual(["t3"]);
+        expect(await store.syncRecords.bindThread(A, "pin", "t1", null)).toBe(true);
+        expect(await keys(store.syncRecords.waiting(A, ["m4"]))).toEqual(["t1"]);
+      });
+
+      it("only the first 20 distinct anchors are looked up; all are kept", async () => {
+        const { store } = await setup();
+        const anchors = Array.from({ length: 25 }, (_, i) => `k${i}`);
+        await store.syncRecords.put(A, [thread("t", 1, anchors)], NOW);
+        expect((await store.syncRecords.get(A, "pin", "t"))!.anchors).toEqual(anchors);
+        expect(await keys(store.syncRecords.waiting(A, ["k19"]))).toEqual(["t"]);
+        expect(await store.syncRecords.waiting(A, ["k20", "k24"])).toEqual([]);
+      });
+
+      it("a merge moves a thread's records to the survivor; a thread that goes leaves its records waiting again", async () => {
+        const { store, a, x, y } = await setup();
+        await store.syncRecords.put(A, [thread("tx", 1, ["mx"], { threadId: x }), thread("ty", 1, ["my"], { threadId: y })], NOW);
+        await ingest(store, [msg({ accountId: a, providerMsgId: "bridge", references: ["x@t", "y@t"], date: NOW })]);
+        const merged = await threadOf(store, "bridge");
+        expect(await keys(store.syncRecords.byThread(A, merged))).toEqual(["tx", "ty"]);
+        expect(await store.syncRecords.waiting(A, ["mx", "my"])).toEqual([]);
+        const ids = (await store.debug.snapshot()).messages.map((m) => m.id);
+        await store.sync.remove(ids);
+        const store2 = await reopen(store);
+        expect(await keys(store2.syncRecords.waiting(A, ["mx", "my"]))).toEqual(["tx", "ty"]);
+        expect((await store2.syncRecords.get(A, "pin", "tx"))!.threadId).toBeNull();
+      });
+
+      it("drops waiting records past 30 days, then the oldest past the cap, a slice at a time; bound ones and other accounts stay", async () => {
+        const { store, x } = await setup();
+        await store.syncRecords.put(A, [thread("old1", 1, ["o1"])], NOW - 40 * DAY);
+        await store.syncRecords.put(A, [thread("old2", 1, ["o2"])], NOW - 31 * DAY);
+        await store.syncRecords.put(A, [thread("bound", 1, ["b"], { threadId: x })], NOW - 50 * DAY);
+        await store.syncRecords.put(A, [rec("setting", "s", 1)], NOW - 50 * DAY);
+        for (let i = 0; i < 5; i++) await store.syncRecords.put(A, [thread(`w${i}`, 1, [`m${i}`])], NOW - (10 - i) * DAY);
+        await store.syncRecords.put(B, [thread("old1", 1, ["o1"])], NOW - 40 * DAY);
+        // two old, and two of the five newer past a cap of three: four, one at a time
+        expect(await store.syncRecords.pruneWaiting(A, { now: NOW, max: 3, limit: 3 })).toEqual({ dropped: 3, more: true });
+        expect(await store.syncRecords.pruneWaiting(A, { now: NOW, max: 3, limit: 3 })).toEqual({ dropped: 1, more: false });
+        expect(await store.syncRecords.pruneWaiting(A, { now: NOW, max: 3, limit: 3 })).toEqual({ dropped: 0, more: false });
+        expect(await keys(store.syncRecords.waiting(A, ["o1", "o2", "m0", "m1", "m2", "m3", "m4"]))).toEqual(["w2", "w3", "w4"]);
+        expect(await store.syncRecords.get(A, "pin", "bound")).not.toBeNull();
+        expect(await store.syncRecords.get(A, "setting", "s")).not.toBeNull();
+        expect(await keys(store.syncRecords.waiting(B, ["o1"]))).toEqual(["old1"]);
+        // the defaults: 30 days and 10,000
+        expect(await store.syncRecords.pruneWaiting(A, { now: NOW + 25 * DAY, limit: 100 })).toEqual({ dropped: 3, more: false });
+      });
+    });
+
+    it("signing out of one Terno account clears its rows a slice at a time, and never the other's", async () => {
+      const store = await fresh();
+      for (const acct of [A, B]) {
+        await store.syncRecords.writeLocal({ acct, mirror: [rec("setting", "x", 1), rec("setting", "y", 1), thread("t", 1, ["m1"])], outbox: [{ kind: "setting", key: "x", hlc: hlc(1), payload: "{}" }, { kind: "setting", key: "y", hlc: hlc(1), payload: "{}" }], state: [{ k: "cursor:", v: '"c"' }, { k: "clock", v: '"t"' }], now: NOW });
+      }
+      expect(await store.syncRecords.clearAccount(A, 2)).toEqual({ more: true });
+      // the state went first: a half-cleared account pulls from the start again
+      expect((await store.syncRecords.state.all(A)).size).toBe(0);
+      while ((await store.syncRecords.clearAccount(A, 2)).more);
+      expect(await store.syncRecords.listByKind(A, "setting", null, 10)).toEqual([]);
+      expect(await store.syncRecords.outbox.count(A)).toBe(0);
+      expect(await store.syncRecords.waiting(A, ["m1"])).toEqual([]);
+      const b = await reopen(store);
+      expect(await keys(b.syncRecords.listByKind(B, "setting", null, 10))).toEqual(["x", "y"]);
+      expect(await b.syncRecords.outbox.count(B)).toBe(2);
+      expect([...(await b.syncRecords.state.all(B))]).toEqual([["clock", '"t"'], ["cursor:", '"c"']]);
+      expect(await keys(b.syncRecords.waiting(B, ["m1"]))).toEqual(["t"]);
+    });
+  });
+}

@@ -33,6 +33,7 @@ export * from "./what-matters";
 export * from "./replies";
 export * from "./today";
 export * from "./waiting-acts";
+export * from "./sync-records";
 export * from "./schedule";
 export * from "./handoff";
 export * from "./writing";
