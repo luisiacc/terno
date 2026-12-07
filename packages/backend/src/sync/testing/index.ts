@@ -8,6 +8,7 @@ export { openIdbStore } from "./idb";
 export { CloudClient } from "../../cloud/client";
 export type { ShareAccess } from "../../cloud/pro";
 export { rootName } from "../keys";
+export { CallShareClient } from "../calls";
 export { DEVICE_KIND, SEED_KIND, type KindAdapter, type MailAccountRef } from "../kinds";
 export { choicesOn } from "./choices";
 export { settingsOn } from "./settings";
