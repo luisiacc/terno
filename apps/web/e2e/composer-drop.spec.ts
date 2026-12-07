@@ -95,6 +95,10 @@ test("an image dropped on the text goes where the pointer is; undo takes it out;
   expect(cid).toMatch(/^terno-img-[0-9a-f-]+@terno$/);
   expect(sent.html).toContain(`<img src="cid:${cid}" alt="chart.png" width="120"`);
   expect(sent.text).toContain("Hello[image: chart.png] world");
+  // the sent message in the conversation shows its own picture at once, nothing to click (plan 351)
+  const shown = page.getByTestId("message").last().locator("iframe").contentFrame().getByAltText("chart.png");
+  await expect(shown).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(page.getByTestId("inline-load")).toHaveCount(0);
 });
 
 test("drops into a new message and past the text", async ({ app: page, server }) => {
