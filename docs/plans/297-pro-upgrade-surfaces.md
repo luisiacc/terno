@@ -261,3 +261,13 @@ The owner: "this sentence is kind of weird, we should improve it 'Free is the fu
 The owner, again: "this is weird too 'Free is the full email client without AI', lets make it read like a normal sentence". Now: "Without Pro, you get the whole email client, just without AI. It’s still the best way to do email, and you can bring your own AI keys and set them up yourself." (es: "Sin Pro, tienes el cliente de correo completo, solo que sin IA. Sigue siendo la mejor forma de llevar tu correo, y puedes usar tus propias claves de IA y configurarlas tú."). The 900 px fit holds in both languages.
 
 The owner: "for the button 'continue with free', lets say 'continue without pro'". The footer's button is "Continue without Pro" (es: "Seguir sin Pro").
+
+### What Gemini and Claude agreed would get more people to try Pro (2026-12-07)
+
+The owner asked for "psycological tricks … to get people to try it and click on the button, maybe putting some kind of checkbox on the button", with Gemini (Neon). Both separately ruled out a ticked box that buys Pro (the EU's Consumer Rights Directive art. 22 refunds a charge inferred from a default; the FTC wants express consent; it would cost trust, refunds and chargebacks), and fake urgency, guilt-trip wording and made-up reviews. The one honest form of the box, a ticked "Remind me before the 14 days end", the owner declined ("we have no trial"). The owner: "lets apply the things where you and neon agree". Built:
+- **"Continue without Pro" is quiet** (`ghost`, as Back), still plainly there: its outline drew the eye to the way out, in the place where Continue stood the step before.
+- **The refund in plain terms beside the button:** "Full refund within 14 days · Cancel anytime" (was "14-day money-back guarantee · Cancel anytime").
+- **The mail's privacy in plain sight,** not only behind the link: "Your mailbox stays on your Mac · Not used to train AI" (the data popover says the same: only the text a feature needs is sent, the relay stores none of it, the providers' API terms say they don't train on it).
+- **Yearly's saving in money:** "Save $36" (was "Save 20%"), here and in My Account; `pricesOf` works it out from the two prices, nothing when they're in different currencies.
+
+Not built yet, also agreed: a "Without Pro (41)" / "With Pro (6)" switch on What matters' example. The example is a picture by design (inert, hidden from assistive tech, plan 98), so the switch needs a real control outside it and a 41-email Inbox drawn from the sample mailbox: its own small plan. Kept against Neon: the line under the button keeps its room (the owner's earlier "the button jumps"), and Get Pro doesn't say "risk-free" (it charges today).

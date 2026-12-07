@@ -162,9 +162,11 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
           {error}
         </p>
       )}
-      {/* two whole lines (plan 307: the guarantee leads): the promise, then where you pay and where your mail goes */}
+      {/* whole lines (plan 307: the guarantee leads): the refund in plain terms, what happens to your mail in plain sight
+          (not only behind the link), then where you pay (Gemini's and Claude's review, 2026-12-07) */}
       <div className="mt-2 grid justify-items-center gap-0.5 text-center text-xs text-muted-foreground">
         <p data-testid="first-run-pro-terms">{t("firstRun.pro.terms")}</p>
+        <p data-testid="first-run-pro-privacy">{t("firstRun.pro.privacy")}</p>
         <p data-testid="first-run-pro-checkout">{richT("firstRun.pro.checkout", { data: (label) => <ProData>{label}</ProData> })}</p>
       </div>
       {/* the owner (2026-11-28): own keys are named, never priced against Pro; and Free is never belittled */}

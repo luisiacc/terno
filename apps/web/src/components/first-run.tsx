@@ -376,7 +376,9 @@ export function FirstRun() {
               </Button>
             )}
             {step === "pro" && (
-              <Button variant="outline" onClick={pastOffer} data-testid="first-run-free">
+              // quiet, still plainly there: the outline drew the eye to the way out, where Continue sat a step before
+              // (Gemini's and Claude's review, 2026-12-07)
+              <Button variant="ghost" onClick={pastOffer} data-testid="first-run-free">
                 {t("firstRun.pro.continueFree")}
               </Button>
             )}

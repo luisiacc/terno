@@ -34,7 +34,8 @@ export const tierName = (tier: Pick<OfferTier, "name"> | null): string => tier?.
 export interface ProPrices {
   monthly: OfferTier["monthly"];
   yearly: OfferTier["yearly"];
-  /** what a year saves against twelve months, in whole percent (20 at $15 and $144) */
+  /** what a year saves against twelve months, in money ($36 at $15 and $144): said in dollars, not percent, as it lands
+   * harder (Gemini's and Claude's review, 2026-12-07); 0 when nothing is saved or the two are in different currencies */
   save: number;
   /** the plan's name for the button, null for Pro (its own words) */
   name: string | null;
@@ -43,7 +44,7 @@ export interface ProPrices {
 export function pricesOf(tier: OfferTier | null): ProPrices {
   const monthly = tier?.monthly ?? null;
   const yearly = tier?.yearly ?? null;
-  const save = monthly && yearly ? Math.round((1 - yearly.amount / (monthly.amount * 12)) * 100) : 0;
+  const save = monthly && yearly && monthly.currency === yearly.currency ? Math.max(0, Math.round((monthly.amount * 12 - yearly.amount) * 100) / 100) : 0;
   return { monthly, yearly, save, name: tier?.name ?? null };
 }
 
@@ -86,7 +87,7 @@ export function ProPlanChoice({ prices, value, onValueChange, disabled, classNam
       </ToggleGroupItem>
       <ToggleGroupItem value="year" data-testid="pro-interval-year">
         {t("pro.interval.year")}
-        {prices.save > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t("pro.interval.save", { percent: prices.save })}</span>}
+        {prices.save > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t("pro.interval.save", { amount: proPrice({ amount: prices.save, currency: prices.yearly.currency }) })}</span>}
       </ToggleGroupItem>
     </ToggleGroup>
   );
