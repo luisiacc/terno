@@ -45,6 +45,7 @@ import { applyPins, loadPins } from "~/lib/pins";
 import { snippetsSaved } from "~/lib/snippets";
 import { installSignatures, signaturesSaved } from "~/lib/signatures";
 import { applyForwards, loadForwards, shareLocale } from "~/lib/forwards";
+import { applyForwardSync, loadForwardSync } from "~/lib/forward-sync";
 import { summaryReady } from "~/lib/summaries";
 import { loadDraftingEnabled } from "~/lib/ai-draft-state";
 import { todayOffered } from "~/lib/ai";
@@ -194,6 +195,9 @@ export async function boot(): Promise<void> {
     client.on("forwards", applyForwards);
     client.on("aiSummary", summaryReady);
     void loadForwards().catch((error) => console.warn("[forwards] could not load", error));
+    // plan 321: where each account's forwards go from, a take-over to offer, a forward to turn on here
+    client.on("forwardSync", applyForwardSync);
+    void loadForwardSync().catch((error) => console.warn("[forwards] could not load their homes", error));
     shareLocale();
     client.on("owner", (owner) => setApp({ owner }));
     // plan 298: Terno AI started, ended, got its yes or paused: the gates read the backend's AI settings as they now are

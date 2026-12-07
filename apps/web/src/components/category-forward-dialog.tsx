@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
+import { ForwardHome } from "./forward-home";
 import { RecipientInput } from "./recipient-input";
 
 /** a text field's frame (the Input's own) around the recipient field, its ring while you type in it */
@@ -65,6 +66,8 @@ export function CategoryForwardDialog({ category, open, onOpenChange }: { catego
           {invalid && <p role="alert" className="text-xs text-destructive-ink">{t("category.forward.invalid", { address: invalid.email })}</p>}
           {category.forward && !category.forward.enabled && <p className="text-xs text-muted-foreground">{t("category.forward.paused")}</p>}
         </div>
+        {/* plan 321: where its forwards are sent from, where categories and filters sync */}
+        <ForwardHome rule={{ kind: "category", id: category.id }} />
         <DialogFooter>
           {category.forward && (
             <Button variant="ghost" className="mr-auto" disabled={busy} data-testid="category-forward-stop" onClick={() => void save(null)}>

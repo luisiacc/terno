@@ -48,6 +48,7 @@ import { putAwaySections } from "~/lib/put-away";
 import { PutAwayNotice, PutAwaySource, usePutAwayNotice } from "./put-away-notice";
 import { usePutAway } from "~/state/put-away";
 import { ForwardQuestion } from "./forward-question";
+import { ForwardSyncNotices } from "./forward-sync-notices";
 import { ReportRow } from "./diag/report-row";
 import { DesktopBanner } from "~/lib/web-parts";
 import { iconsAllowed, iconsAllowedForList } from "~/lib/sender-icons";
@@ -1447,6 +1448,7 @@ export function ThreadList() {
           <Header hairlineRef={headerRef} oneRow={wide} />
           <ReportRow />
           <ForwardQuestion />
+          <ForwardSyncNotices />
           {DesktopBanner && <DesktopBanner />}
         </>
       )}

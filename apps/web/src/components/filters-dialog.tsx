@@ -30,6 +30,7 @@ import { ConfirmDialog } from "./settings/parts";
 import { AI_CARD, AI_HEADER, AI_PAD, AI_TITLE } from "./ai-card";
 import { AiProvenance } from "./ai-provenance";
 import { imeKey } from "~/lib/ime-escape";
+import { ForwardHome } from "./forward-home";
 import { RecipientInput } from "./recipient-input";
 
 type Field = Condition["field"];
@@ -288,7 +289,7 @@ function ConditionRow({ c, onChange, onRemove }: { c: Condition; onChange: (c: C
 }
 
 /** Plan 116: the addresses a filter forwards new mail to (its "Forward to" action). */
-function ForwardTo({ to, onChange, paused }: { to: readonly Address[]; onChange: (to: Address[]) => void; paused: boolean }) {
+function ForwardTo({ to, onChange, paused, filterId }: { to: readonly Address[]; onChange: (to: Address[]) => void; paused: boolean; filterId: number | null }) {
   const accountId = useApp((s) => s.accounts[0]?.id ?? 0);
   const id = useId();
   const [value, setValue] = useState(() => formatAddressList(to));
@@ -315,6 +316,8 @@ function ForwardTo({ to, onChange, paused }: { to: readonly Address[]; onChange:
       </div>
       {invalid && <p role="alert" className="text-xs text-destructive-ink">{t("category.forward.invalid", { address: invalid.email })}</p>}
       <p className="text-xs text-muted-foreground">{t(paused ? "filters.forward.paused" : "filters.forward.note")}</p>
+      {/* plan 321: where its forwards are sent from, where categories and filters sync */}
+      <ForwardHome rule={filterId === null ? null : { kind: "filter", id: filterId }} />
     </div>
   );
 }
@@ -951,7 +954,7 @@ export function FiltersDialog() {
                   </Select>
                 </div>
                 <FolderAction action={folderAction} rule={rule} onChange={setFolder} />
-                {forwardAction && <ForwardTo key={loads} to={forwardAction.to} onChange={(to) => setForward(to)} paused={Boolean(filters.find((f) => f.id === draft.id)?.forwardPaused)} />}
+                {forwardAction && <ForwardTo key={loads} to={forwardAction.to} onChange={(to) => setForward(to)} paused={Boolean(filters.find((f) => f.id === draft.id)?.forwardPaused)} filterId={draft.id ?? null} />}
                 {attempted && !valid.success && <p role="alert" className="text-xs text-destructive-ink" data-testid="filter-invalid">{t(filterIssueKey(valid.error.issues))}</p>}
               </div>
 

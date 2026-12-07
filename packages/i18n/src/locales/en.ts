@@ -4591,7 +4591,6 @@ It contains none of your mail, contacts, settings or keys.
   "forward.sync.turnOnHereAction": "Turn it on here",
   "forward.sync.homeSelf": "Forwards are sent from this Mac. Choose the device that’s on most.",
   "forward.sync.homeOther": "Forwards are sent from {device}. Choose the device that’s on most.",
-  "forward.sync.homeAccount": "{account}: forwards are sent from {device}.",
   "forward.sync.changeOn": "Change this on {device}.",
   "forward.sync.picker": "Send forwards from",
   "forward.sync.anotherDevice": "another device",

@@ -4,7 +4,7 @@ import { CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { cn } from "@terno/ui/lib/utils";
 import { Switch } from "@terno/ui/components/switch";
 import { Pencil, Plus, Trash2 } from "@terno/ui/icons";
-import { t } from "@terno/i18n";
+import { t, translate, type TextKey } from "@terno/i18n";
 import { useEffect, useState } from "react";
 import { conditionText } from "~/lib/rule-text";
 import { snack } from "~/lib/snack";
@@ -142,7 +142,12 @@ const autoFold = { open: false };
  */
 export function FiltersTab() {
   const [filters, setFilters] = useState<Filter[] | null>(null);
-  const refresh = () => void client.call("filters.list", {}).then(setFilters, (e: unknown) => snack.error(errorText(e)));
+  // plan 321: the synced filters not active on this Mac, and why
+  const [inactive, setInactive] = useState<{ syncId: string; name: string; reason: TextKey }[]>([]);
+  const refresh = () => {
+    void client.call("filters.list", {}).then(setFilters, (e: unknown) => snack.error(errorText(e)));
+    void client.call("filters.inactive", {}).then((r) => setInactive(r.filters), () => {});
+  };
   useEffect(refresh, []);
   // plan 116: categories that forward (the category list follows their changes)
   const forwarding = useApp((s) => s.categories).filter((c) => c.forward);
@@ -163,6 +168,16 @@ export function FiltersTab() {
           </Button>
         </div>
       </SettingsGroup>
+      {inactive.length > 0 && (
+        <SettingsGroup title={t("filters.inactive.title")} testId="settings-filters-inactive">
+          {inactive.map((f) => (
+            <div key={f.syncId} className="flex min-h-11 flex-col justify-center py-2" data-testid="settings-filter-inactive">
+              <p className="truncate text-sm font-medium">{f.name}</p>
+              <p className="text-xs text-muted-foreground">{translate({ key: f.reason })}</p>
+            </div>
+          ))}
+        </SettingsGroup>
+      )}
       {forwarding.length > 0 && (
         <SettingsGroup title={t("filters.group.categoryForwards")} footer={t("filters.group.categoryForwardsFooter")} testId="settings-filters-category-forwards">
           {forwarding.map((c) => <CategoryForwardItem key={c.id} category={c} />)}
