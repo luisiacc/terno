@@ -76,7 +76,7 @@ export interface FilingsHost {
   /** a thread's categories changed by another device's record: the categorizer's RAM, the lists */
   applied(threadId: number, deltas: readonly ModelDelta[]): void;
   /** a person's filing applied from another device added it to categories: the home plans their forwards (§5) */
-  filed(threadId: number, o: { one: boolean; agent: boolean }): void;
+  filed(threadId: number, o: { one: boolean; agent: boolean; /** the categories it added there */ categoryIds: readonly number[] }): void;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -269,7 +269,7 @@ export class FilingsSync {
     const r = await this.host.store.categories.reconcileThread({ threadId, set: local(v.cats), removed: local(v.removed), addedBy: v.made, undo: v.undo, keepFiltersAfter: v.at, now: this.host.now() });
     this.host.applied(threadId, r.deltas);
     // §5: the home plans a category's forward for it as for a local filing (never for an undo)
-    if (r.added.length && !v.undo) this.host.filed(threadId, { one: v.one === true, agent: v.made === "agent" });
+    if (r.added.length && !v.undo) this.host.filed(threadId, { one: v.one === true, agent: v.made === "agent", categoryIds: r.added });
   }
 
   private async applyDecision(threadId: number, v: DecisionValue): Promise<void> {

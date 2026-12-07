@@ -30,7 +30,9 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         return { id: r.inserted[0]!, thread: await threadOf(store, m.providerMsgId!) };
       };
       const file = (thread: number, addedBy: "user" | "filter" | "auto" | "bulk" | "agent" | "suggestion", at = NOW) => store.categories.add({ categoryId: cat.id, threadIds: [thread], addedBy, now: at });
-      const plan = (p: { messageIds?: number[]; threadIds?: number[]; filed?: number[]; agentFiles?: boolean }, at = NOW) => store.forwards.plan({ agentFiles: false, ...p, now: at });
+      /** `filed`: conversations filed by hand into this category */
+      const plan = ({ filed, ...p }: { messageIds?: number[]; threadIds?: number[]; filed?: number[]; agentFiles?: boolean }, at = NOW) =>
+        store.forwards.plan({ agentFiles: false, ...p, ...(filed && { filed: filed.map((threadId) => ({ threadId, categoryIds: [cat.id] })) }), now: at });
       const claim = (id: number, at = NOW + FORWARD_DELAY_MS) => store.forwards.claim(id, at, { filesMissing: false, own: OWN });
       return { store, a: a!, cat, arrive, file, plan, claim };
     }
@@ -77,6 +79,14 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
       const made = await plan({ threadIds: [auto.thread, suggestion.thread, bulk.thread, user.thread, byHand.thread, agent.thread], filed: [byHand.thread] });
       expect(made.map((r) => r.messageId).sort()).toEqual([auto.id, suggestion.id, byHand.id].sort());
       expect((await plan({ threadIds: [agent.thread], agentFiles: true })).map((r) => r.messageId)).toEqual([agent.id]);
+
+      // filed by hand into another category: this one's bulk filing after arrival still doesn't count (A3)
+      const other = await store.categories.create("Otra", "cyan");
+      const late = await arrive();
+      await file(late.thread, "bulk");
+      await store.categories.add({ categoryId: other.id, threadIds: [late.thread], addedBy: "user", now: NOW });
+      expect(await store.forwards.plan({ threadIds: [late.thread], filed: [{ threadId: late.thread, categoryIds: [other.id] }], agentFiles: false, now: NOW })).toEqual([]);
+      expect((await plan({ threadIds: [late.thread], filed: [late.thread] })).map((r) => r.messageId)).toEqual([late.id]);
 
       // filed in bulk before: a reply that arrives later in that conversation is new mail in the category
       const accountId = (await store.accounts.list())[0]!.id;
@@ -518,7 +528,7 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         for (const m of [early, a, b, other]) await store.categories.add({ categoryId: cat.id, threadIds: [m.thread], addedBy: "user", now: NOW + H });
         expect(await store.forwards.plan({ messageIds: [a.id, b.id], agentFiles: false, now: NOW + H })).toEqual([]);
         const range = { accountId: gmail, from: NOW - 4 * H, to: NOW, now: NOW + H };
-        expect(await store.forwards.backlog({ ...range, plan: false })).toEqual({ messages: 2, first: NOW - 3 * H, last: NOW - 2 * H, made: [] });
+        expect(await store.forwards.backlog({ ...range, plan: false })).toEqual({ messages: 2, first: NOW - 3 * H, last: NOW - 2 * H, made: [], next: null });
         // filed after a moment: only what a category took in after it
         expect((await store.forwards.backlog({ ...range, from: 0, filedAfter: NOW + H, plan: false })).messages).toBe(0);
         expect((await store.forwards.backlog({ ...range, from: 0, filedAfter: NOW, plan: false })).messages).toBe(3);
@@ -537,14 +547,93 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         expect((await store.forwards.backlog({ ...range, plan: true })).messages).toBe(0);
       });
 
+      it("a backlog comes a page of marks at a time: each page its own, the cursor to the next, the pages adding up to the whole", async () => {
+        const { store, gmail, imap, cat } = await homed();
+        const H = 3_600_000;
+        await store.forwards.setSince({ kind: "category", id: cat.id }, NOW - 10 * H);
+        const ids: number[] = [];
+        for (let i = 0; i < 7; i++) {
+          const accountId = i === 3 ? imap : gmail;
+          const m = msg({ accountId, date: NOW - 60_000, receivedAt: NOW - (7 - i) * 60_000 });
+          const r = await store.sync.ingest([m], { applyFilters: true, now: NOW, classifier: null, forwardEligible: true });
+          await store.categories.add({ categoryId: cat.id, threadIds: [await threadOf(store, m.providerMsgId!)], addedBy: "user", now: NOW + H });
+          ids.push(r.inserted[0]!);
+        }
+        const range = { accountId: gmail, from: 0, to: NOW, now: NOW + H };
+        const whole = await store.forwards.backlog({ ...range, plan: false, limit: 100 });
+        expect(whole).toMatchObject({ messages: 6, first: NOW - 7 * 60_000, last: NOW - 60_000, next: null });
+        const pages: { messages: number; first: number | null; last: number | null; next: number | null }[] = [];
+        for (let after: number | null = 0; after !== null; ) {
+          const page = await store.forwards.backlog({ ...range, plan: false, after, limit: 3 });
+          pages.push(page);
+          after = page.next;
+        }
+        // three marks a page (the other account's passed over in its page), each page's own count and times
+        expect(pages.map((p) => p.messages)).toEqual([3, 2, 1]);
+        expect(pages[0]).toMatchObject({ first: NOW - 7 * 60_000, last: NOW - 5 * 60_000, next: ids[2] });
+        expect(pages[1]).toMatchObject({ first: NOW - 3 * 60_000, last: NOW - 2 * 60_000, next: ids[5] });
+        // planned a page at a time, once
+        let made = 0;
+        for (let after: number | null = 0; after !== null; ) {
+          const page = await store.forwards.backlog({ ...range, plan: true, after, limit: 2 });
+          made += page.made.length;
+          after = page.next;
+        }
+        expect(made).toBe(6);
+        expect((await store.forwards.backlog({ ...range, plan: true, limit: 100 })).messages).toBe(0);
+      });
+
+      it("the newest mark is a move's boundary; marks made after it are unfinished whatever their forwards", async () => {
+        const { store, gmail, imap, arrive, queued } = await homed();
+        expect(await store.forwards.lastMark()).toBe(0);
+        const f = await queued(gmail, NOW - 5000);
+        await store.ops.claimReady(NOW + FORWARD_DELAY_MS, 10);
+        await store.ops.complete(f.opId, { providerMsgId: "g1" }, NOW + FORWARD_DELAY_MS);
+        const boundary = await store.forwards.lastMark();
+        expect(boundary).toBe(f.id);
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false, unplannedAfter: boundary })).toBeNull();
+        // mail marked after the boundary, never planned here: unfinished at its receive time (another account's never)
+        const after = await arrive(gmail, NOW - 3000);
+        await arrive(imap, NOW - 4000);
+        expect(await store.forwards.lastMark()).toBeGreaterThan(after.id);
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBeNull();
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false, unplannedAfter: boundary })).toBe(NOW - 3000);
+      });
+
+      it("a filter saved with its forward paused (an import's) forwards nothing, and its forward turns on as any other", async () => {
+        const { store, gmail, arrive } = await homed();
+        const rule = { match: "all" as const, conditions: [{ field: "subject" as const, op: "contains" as const, value: "Subject" }], actions: [{ type: "forward" as const, to: [LUIS] }] };
+        const paused = await store.filters.save({ name: "Importado", enabled: true, source: "manual", rule, forwardPaused: true }, NOW - 5000);
+        const m = await arrive(gmail, NOW - 1000);
+        const made = await store.forwards.plan({ messageIds: [m.id], agentFiles: false, now: NOW });
+        expect(made.filter((r) => r.ruleKind === "filter")).toEqual([]);
+        expect((await store.filters.get(paused.id))?.forwardPaused).toBe(true);
+        // saved again by the person (turned on): it forwards new mail from then on
+        await store.filters.save({ id: paused.id, name: "Importado", enabled: true, source: "manual", rule }, NOW + 1000);
+        const next = await arrive(gmail, NOW + 1500, NOW + 2000);
+        expect((await store.forwards.plan({ messageIds: [next.id], agentFiles: false, now: NOW + 2000 })).filter((r) => r.ruleKind === "filter").map((r) => r.messageId)).toEqual([next.id]);
+      });
+
       it("planning leaves an account's marks up to its floor; the latest mark is a move's hand-over point", async () => {
-        const { store, gmail, imap, arrive } = await homed();
+        const { store, gmail, imap, cat, arrive } = await homed();
+        // a filter that forwards, matching the mail as it comes in
+        const filter = await store.filters.save({ name: "Todo", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "Subject" }], actions: [{ type: "forward", to: [LUIS] }] } }, NOW - 5000);
         const old = await arrive(gmail, NOW - 2000), late = await arrive(gmail, NOW - 500);
         const made = await store.forwards.plan({ messageIds: [old.id, late.id], agentFiles: false, now: NOW, floors: [{ accountId: gmail, after: NOW - 1000 }] });
-        expect(made.map((r) => r.messageId)).toEqual([late.id]);
-        // the person filing that conversation by hand: theirs, whenever
-        const filed = await store.forwards.plan({ threadIds: [old.thread], filed: [old.thread], agentFiles: false, now: NOW, floors: [{ accountId: gmail, after: NOW - 1000 }] });
-        expect(filed.map((r) => r.messageId)).toEqual([old.id]);
+        expect(made.map((r) => r.messageId)).toEqual([late.id, late.id]);
+        const floors = [{ accountId: gmail, after: NOW - 1000 }];
+        // a filter that forwards and matched it at arrival, and another forwarding category: below the floor, a person's
+        // filing of the conversation into an unrelated category plans neither of them (A3: only that category's forward)
+        const other = await store.categories.create("Otra", "cyan");
+        await store.forwards.setCategory(other.id, { addresses: [LUIS], enabled: true }, NOW - 5000);
+        const quiet = await store.categories.create("Sin reenvío", "lime");
+        await store.categories.add({ categoryId: other.id, threadIds: [old.thread], addedBy: "filter", now: NOW - 2000 });
+        await store.categories.add({ categoryId: quiet.id, threadIds: [old.thread], addedBy: "user", now: NOW });
+        expect(await store.forwards.plan({ threadIds: [old.thread], filed: [{ threadId: old.thread, categoryIds: [quiet.id] }], agentFiles: false, now: NOW, floors })).toEqual([]);
+        // the person filing that conversation by hand into the forwarding category: theirs, whenever (only that one)
+        const filed = await store.forwards.plan({ threadIds: [old.thread], filed: [{ threadId: old.thread, categoryIds: [cat.id] }], agentFiles: false, now: NOW, floors });
+        expect(filed.map((r) => [r.messageId, r.ruleKind, r.ruleId])).toEqual([[old.id, "category", cat.id]]);
+        void filter;
         expect(await store.forwards.markedThrough(gmail)).toBe(NOW - 500);
         expect(await store.forwards.markedThrough(imap)).toBeNull();
       });

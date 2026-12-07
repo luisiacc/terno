@@ -19,7 +19,7 @@ import { captureError } from "@terno/core/diag";
 import { RpcError } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, LOCALES, type LocaleId } from "@terno/i18n";
 import type { OpState } from "@terno/core";
-import type { ForwardFloor, ForwardRow, MailStore, ModelDelta, SendCommand } from "@terno/store";
+import type { ForwardFiling, ForwardFloor, ForwardRow, MailStore, ModelDelta, SendCommand } from "@terno/store";
 
 /**
  * Plan 116's forwards, on the backend: new mail a rule matches waits 10 s
@@ -183,9 +183,10 @@ export class Forwarding {
 
   /**
    * New mail (inserted live, a body that arrived) or a filing: the forwards
-   * it makes. `filed`: threads the user filed one at a time.
+   * it makes. `filed`: conversations the user filed one at a time, with the
+   * categories that filing added (only those categories' forwards count it).
    */
-  async plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[] }): Promise<void> {
+  async plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly ForwardFiling[] }): Promise<void> {
     if (!this.isActive || (!p.messageIds?.length && !p.threadIds?.length)) return;
     const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: await this.planningHeld(), skipRules: (await this.host.unapproved?.()) ?? [], floors: (await this.host.floors?.()) ?? [] }))());
     if (made.length) this.poke();

@@ -16,7 +16,7 @@ import {
   type FilterRule,
   type ForwardRuleRef,
 } from "@terno/core";
-import { forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardBacklog, type ForwardClaim, type ForwardFloor, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
+import { BACKLOG_PAGE, filedFor, filingsByThread, forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardBacklog, type ForwardFiling, type ForwardClaim, type ForwardFloor, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 116's forwards on IndexedDB, like SQL's (packages/db/src/forwards.ts). */
@@ -109,12 +109,17 @@ export function setCategoryForward(c: Ctx, categoryId: number, forward: Category
   return { changed };
 }
 
-/** A filter was saved (mail.ts saveFilter): its state, and its forwards made under another revision stop waiting. */
-export function saveFilterForward(c: Ctx, id: number, wasEnabled: boolean, now: number): void {
+/**
+ * A filter was saved (mail.ts saveFilter): its state, and its forwards made under another revision stop waiting;
+ * `paused` (plan 321, an import's): stopped in the same transaction, as Stop does.
+ */
+export function saveFilterForward(c: Ctx, id: number, wasEnabled: boolean, now: number, paused = false): void {
   const row = T(c, "filters").get(id);
   if (!row) return;
-  const next = nextFilterState(readRuleState(row.forward_json), JSON.parse(row.rule_json) as FilterRule, row.enabled === 1, wasEnabled, now);
+  const computed = nextFilterState(readRuleState(row.forward_json), JSON.parse(row.rule_json) as FilterRule, row.enabled === 1, wasEnabled, now);
+  const next = computed && paused ? { ...computed, enabled: false } : computed;
   T(c, "filters").update(row, { forward_json: next ? JSON.stringify(next) : null });
+  if (next && paused) cancelRule(c, { kind: "filter", id }, "forward.reason.stopped", now);
   const rule = filterRule(c, id);
   for (const r of T(c, "forwards").by("rule", "filter", id)) {
     if ((r.state === "waiting" || r.state === "held") && (!rule || !ruleCurrent(rule.state, r.rev, rule.filterEnabled))) settle(c, r, "cancelled", "forward.reason.ruleChanged", now);
@@ -156,7 +161,7 @@ const ruleKey = (r: ForwardRuleRef & { accountId: number }) => `${r.kind}:${r.id
 /** a mark's server receive time, else its own */
 const receivedOf = (e: R): number => (e.received_at as number | null | undefined) ?? e.arrived_at;
 
-export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; floors?: readonly ForwardFloor[] }): ForwardRow[] {
+export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly ForwardFiling[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; floors?: readonly ForwardFloor[] }): ForwardRow[] {
   const rules = liveRules(c);
   if (!rules.length) return [];
   const floor = p.now - FORWARD_ELIGIBLE_MS;
@@ -164,7 +169,7 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   const eligibleTable = T(c, "forward_eligible");
   const candidates = new Set<number>(p.messageIds ?? []);
   for (const t of p.threadIds ?? []) for (const k of messages.keysBy("fk_thread_id", t)) candidates.add(Number(k));
-  const filed = new Set(p.filed ?? []);
+  const filed = filingsByThread(p.filed);
   const skip = new Set(p.skipAccounts ?? []);
   const unapproved = new Set((p.skipRules ?? []).map(ruleKey));
   const floors = new Map((p.floors ?? []).map((f) => [f.accountId, f.after]));
@@ -173,18 +178,22 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   for (const messageId of [...candidates].sort((a, b) => a - b)) {
     const e = eligibleTable.get(messageId);
     const m = messages.get(messageId);
-    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id) || (receivedOf(e) <= (floors.get(m.account_id) ?? -Infinity) && !filed.has(m.thread_id))) continue;
+    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id)) continue;
+    const below = receivedOf(e) <= (floors.get(m.account_id) ?? -Infinity);
     for (const rule of rules) {
-      if (e.arrived_at < rule.state.since || unapproved.has(ruleKey({ ...rule.ref, accountId: m.account_id }))) continue;
+      // filed by hand into this category (only those the filing added: A3)
+      const byHand = filedFor(filed, m.thread_id, rule.ref);
+      // below a floor only a person's own filing of the conversation into that category counts (theirs, whenever)
+      if ((below && !byHand) || e.arrived_at < rule.state.since || unapproved.has(ruleKey({ ...rule.ref, accountId: m.account_id }))) continue;
       if (rule.ref.kind === "category") {
         const membership = T(c, "thread_categories").get(m.thread_id, rule.ref.id);
-        if (!membership || !membershipForwards({ addedBy: membership.added_by as AddedBy, addedAt: membership.added_at ?? 0 }, e.arrived_at, { filed: filed.has(m.thread_id), agentFiles: p.agentFiles })) continue;
+        if (!membership || !membershipForwards({ addedBy: membership.added_by as AddedBy, addedAt: membership.added_at ?? 0 }, e.arrived_at, { filed: byHand, agentFiles: p.agentFiles })) continue;
       } else {
         const applied = T(c, "filter_applications").get(rule.ref.id, messageId);
         if (!applied || applied.applied_at > e.arrived_at + FORWARD_FILTER_LAG_MS) continue;
       }
       const existing = forwards.by("message_rule", messageId, rule.ref.kind, rule.ref.id)[0];
-      if (existing && !(existing.state === "cancelled" && existing.reason === "forward.reason.left" && filed.has(m.thread_id))) continue;
+      if (existing && !(existing.state === "cancelled" && existing.reason === "forward.reason.left" && byHand)) continue;
       if (existing) forwards.deleteRow(existing);
       made.push(insertForward(c, m, rule, p.now));
     }
@@ -193,17 +202,61 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
 }
 
 /** Plan 321 §5, a take-over's backlog (see the store's `backlog`): by receive time, past plan 116's live-only gates. */
-export function forwardBacklog(c: Ctx, p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean }): ForwardBacklog {
-  const out: ForwardBacklog = { messages: 0, first: null, last: null, made: [] };
+/**
+ * The `limit` marks with the smallest message ids after `after`, in order: one pass over the keys keeping a bounded
+ * max-heap (A15: a page never sorts every mark, and the rows it reads are its own); `more`: marks past the page remain.
+ */
+function markPage(c: Ctx, after: number, limit: number): { page: R[]; more: boolean } {
+  const table = T(c, "forward_eligible");
+  const heap: number[] = [];
+  let more = false;
+  const up = (i: number) => {
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent]! >= heap[i]!) return;
+      [heap[parent], heap[i]] = [heap[i]!, heap[parent]!];
+      i = parent;
+    }
+  };
+  const down = (i: number) => {
+    for (;;) {
+      const l = 2 * i + 1, r = l + 1;
+      let top = i;
+      if (l < heap.length && heap[l]! > heap[top]!) top = l;
+      if (r < heap.length && heap[r]! > heap[top]!) top = r;
+      if (top === i) return;
+      [heap[top], heap[i]] = [heap[i]!, heap[top]!];
+      i = top;
+    }
+  };
+  for (const e of table.all()) {
+    const id = e.message_id as number;
+    if (id <= after) continue;
+    if (heap.length < limit) {
+      heap.push(id);
+      up(heap.length - 1);
+    } else if (id < heap[0]!) {
+      more = true;
+      heap[0] = id;
+      down(0);
+    } else more = true;
+  }
+  return { page: heap.sort((a, b) => a - b).map((id) => table.get(id)!), more };
+}
+
+export function forwardBacklog(c: Ctx, p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean; after?: number; limit?: number }): ForwardBacklog {
+  const out: ForwardBacklog = { messages: 0, first: null, last: null, made: [], next: null };
   const rules = liveRules(c);
   if (!rules.length || p.to <= p.from) return out;
   const messages = T(c, "messages");
   const forwards = T(c, "forwards");
   const unapproved = new Set((p.skipRules ?? []).map(ruleKey));
   const from = Math.max(p.from, p.now - FORWARD_MAX_AGE_MS);
-  // the marks are bounded (three days of live mail of accounts with a synced forward)
+  // one page of marks by message id (A15): what isn't the account's, its range or is in Trash or Spam is passed over
+  const { page, more } = markPage(c, p.after ?? 0, Math.max(1, p.limit ?? BACKLOG_PAGE));
+  if (more) out.next = page[page.length - 1]!.message_id as number;
   const marks: { m: R; at: number }[] = [];
-  for (const e of T(c, "forward_eligible").all()) {
+  for (const e of page) {
     const at = receivedOf(e);
     if (at < from || at >= p.to) continue;
     const m = messages.get(e.message_id);
@@ -239,6 +292,13 @@ export function markedThrough(c: Ctx, accountId: number): number | null {
     if ((at === null || time > at) && messages.get(e.message_id)?.account_id === accountId) at = time;
   }
   return at;
+}
+
+/** Plan 321 §5: the newest mark's message id (0: none), a planned move's boundary */
+export function lastMark(c: Ctx): number {
+  let id = 0;
+  for (const e of T(c, "forward_eligible").all()) if ((e.message_id as number) > id) id = e.message_id as number;
+  return id;
 }
 
 export function eligiblePage(c: Ctx, now: number, after: number, limit: number): number[] {
@@ -471,7 +531,7 @@ export function pruneForwards(c: Ctx, now: number, keepAccounts: readonly number
 const OPS_UNSETTLED = new Set(["queued", "running"]);
 
 /** Plan 321 §5: the receive time of the account's earliest marked message not finished (see the SQL store's). */
-export function unfinishedSince(c: Ctx, accountId: number, bodies: boolean): number | null {
+export function unfinishedSince(c: Ctx, accountId: number, bodies: boolean, unplannedAfter?: number): number | null {
   const messages = T(c, "messages");
   const forwards = T(c, "forwards");
   const ops = T(c, "ops");
@@ -481,7 +541,8 @@ export function unfinishedSince(c: Ctx, accountId: number, bodies: boolean): num
     if (at !== null && time >= at) continue;
     const m = messages.get(e.message_id);
     if (!m || m.account_id !== accountId) continue;
-    const open = (bodies && m.body_state === "none") || forwards.by("fk_message_id", e.message_id).some((f) =>
+    // marks made after `unplannedAfter` were never planned here: unfinished whatever their forwards
+    const open = (unplannedAfter !== undefined && (e.message_id as number) > unplannedAfter) || (bodies && m.body_state === "none") || forwards.by("fk_message_id", e.message_id).some((f) =>
       f.state === "waiting" || f.state === "held" || f.state === "sending" || (f.state === "queued" && (JSON.parse(f.op_ids_json) as (string | null)[]).some((id) => id !== null && OPS_UNSETTLED.has(ops.get(id)?.state as string))));
     if (open) at = time;
   }

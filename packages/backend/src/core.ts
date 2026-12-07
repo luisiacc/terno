@@ -11,7 +11,7 @@ import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_MET
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { AWAITING_AUTH, FlagObservationError, isFolderOp, oneFolderPerMessage, operationFlagFields, type FlagObservation, type ClassifierInput, type IncomingMessage, type MailStore, type OpRow, type Platform, type ProviderStore } from "@terno/store";
+import { AWAITING_AUTH, FlagObservationError, isFolderOp, oneFolderPerMessage, operationFlagFields, type FlagObservation, type ClassifierInput, type ForwardFiling, type IncomingMessage, type MailStore, type OpRow, type Platform, type ProviderStore } from "@terno/store";
 import type { ImapAccountConfig } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
 import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
@@ -753,7 +753,7 @@ export class BackendCore {
         this.notifyChanged([threadId]);
       },
       // §5: a person's filing on another device plans a category's forward here as a local one would (only the home plans)
-      filed: (threadId, o) => this.planForwards({ threadIds: [threadId], filed: o.one && !o.agent ? [threadId] : [] }),
+      filed: (threadId, o) => this.planForwards({ threadIds: [threadId], filed: o.one && !o.agent ? [{ threadId, categoryIds: o.categoryIds }] : [] }),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     for (const k of [...this.categorySync.adapters(), ...this.filings.adapters()]) this.syncKinds.register(k);
@@ -3962,7 +3962,7 @@ export class BackendCore {
   }
 
   /** Plan 116: new mail or a filing may make forwards; a failure is logged (the start's sweep looks again). */
-  planForwards(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[] }): void {
+  planForwards(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly ForwardFiling[] }): void {
     void this.forwards.plan(p).catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
       this.log("warn", "forwards couldn't be planned", error instanceof Error ? error.message : error);

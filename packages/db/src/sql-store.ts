@@ -112,7 +112,7 @@ import { ruleCanPlace, ruleNote } from "@terno/store";
 import { keptThreads, resolveSimilarPage, similarOffers, similarScopesOf } from "./similar";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, generationForDraft, generationForMessage, generationPairs, judgeProfile, listProfiles, readProfiles, resetProfile, restoreProfiles, sentTo as writingSentTo, threadRecipients, threadsWith as writingThreadsWith, transferGeneration } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
-import { forwardBacklog, forwardSendCancelled, leaveHome, markedThrough, unfinishedSince } from "./forwards";
+import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
@@ -1567,6 +1567,7 @@ export class SqlMailStore implements MailStore {
     nextDue: async (o) => nextForwardDue(this.db, o?.skipAccounts),
     ruleGone: async (rule, now) => forwardRuleGone(this.db, rule, now),
     setSince: async (rule, since) => this.db.tx(() => {
+    lastMark: async () => lastMark(this.db),
       const table = rule.kind === "category" ? "categories" : "filters";
       const state = readRuleState(this.db.get<{ forward_json: string | null }>(`SELECT forward_json FROM ${table} WHERE id = ?`, rule.id)?.forward_json);
       if (!state) return false;
@@ -1581,7 +1582,7 @@ export class SqlMailStore implements MailStore {
     approve: async (rule, now) => approveRule(this.db, rule, now),
     stop: async (rule, now) => stopRule(this.db, rule, now),
     prune: async (now, o) => pruneForwards(this.db, now, o?.keepAccounts),
-    unfinishedSince: async (accountId, o) => unfinishedSince(this.db, accountId, o.bodies),
+    unfinishedSince: async (accountId, o) => unfinishedSince(this.db, accountId, o.bodies, o.unplannedAfter),
     leaveHome: async (accountId, reason, now) => leaveHome(this.db, accountId, reason, now),
     get: async (id) => getForward(this.db, id),
   };

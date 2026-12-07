@@ -181,6 +181,8 @@ export interface FilterSave {
   expect?: FilterState;
   /** plan 321: on insert, its name on every device (another device's filter); absent: a new one */
   syncId?: string;
+  /** plan 321: saved with its forward stopped (an import's): it forwards nothing until the person turns it on */
+  forwardPaused?: boolean;
 }
 
 /**

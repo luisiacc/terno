@@ -1,5 +1,5 @@
 import { copyOpAdmission, nextFilterState, readRuleState, type OpAdmission } from "@terno/store";
-import { filterForwardChanged, forwardRuleGone } from "./forwards";
+import { filterForwardChanged, forwardRuleGone, forwardRuleStopped } from "./forwards";
 import { assetError, bindFlagTarget, linkAssets, localFlagIntent, operationFlagFields, settleFlagEffects, validateAssets, type LocalFlagField } from "@terno/store";
 import { sqlFlags } from "./flag-intents";
 import { RpcError } from "@terno/core/rpc";
@@ -296,7 +296,7 @@ export function saveFilter(db: Db, f: FilterSave, now = Date.now()): Filter {
         f.auto === undefined ? null : f.auto ? 1 : 0,
         f.id,
       );
-      saveFilterForward(db, f.id, previous?.enabled ?? false, now);
+      saveFilterForward(db, f.id, previous?.enabled ?? false, now, f.forwardPaused === true);
       return getFilter(db, f.id)!;
     }
     const position = db.get<{ p: number }>("SELECT coalesce(max(position), -1) + 1 AS p FROM filters")!.p;
@@ -312,17 +312,22 @@ export function saveFilter(db: Db, f: FilterSave, now = Date.now()): Filter {
       now,
       f.syncId ?? db.uuid(),
     ).lastInsertRowid;
-    saveFilterForward(db, Number(id), false, now);
+    saveFilterForward(db, Number(id), false, now, f.forwardPaused === true);
     return getFilter(db, id)!;
   });
 }
 
-/** Plan 116: a saved filter's forward state (a new revision when its addresses changed or it was turned on). */
-function saveFilterForward(db: Db, id: number, wasEnabled: boolean, now: number): void {
+/**
+ * Plan 116: a saved filter's forward state (a new revision when its addresses changed or it was turned on); `paused`
+ * (plan 321, an import's): stopped in the same transaction, as Stop does, so it never forwards before the person says.
+ */
+function saveFilterForward(db: Db, id: number, wasEnabled: boolean, now: number, paused = false): void {
   const row = db.get<{ forward_json: string | null; rule_json: string; enabled: number }>("SELECT forward_json, rule_json, enabled FROM filters WHERE id = ?", id);
   if (!row) return;
-  const next = nextFilterState(readRuleState(row.forward_json), JSON.parse(row.rule_json) as FilterRule, row.enabled === 1, wasEnabled, now);
+  const computed = nextFilterState(readRuleState(row.forward_json), JSON.parse(row.rule_json) as FilterRule, row.enabled === 1, wasEnabled, now);
+  const next = computed && paused ? { ...computed, enabled: false } : computed;
   db.run("UPDATE filters SET forward_json = ? WHERE id = ?", next ? JSON.stringify(next) : null, id);
+  if (next && paused) forwardRuleStopped(db, { kind: "filter", id }, now);
   filterForwardChanged(db, id, now);
 }
 

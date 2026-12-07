@@ -209,7 +209,7 @@ export function createHandlers(b: Backend): Handlers {
     });
     await endTopIfHidden(categoryId, added, added.length ? batchId : null, shownPins);
     // plan 116: new mail filed here may go (one conversation by hand, a suggestion, an agent; never a bulk filing)
-    if (added.length && addedBy !== "bulk" && !(addedBy === "user" && threadIds.length > 1)) b.planForwards({ threadIds: added, filed: addedBy === "user" ? added : [] });
+    if (added.length && addedBy !== "bulk" && !(addedBy === "user" && threadIds.length > 1)) b.planForwards({ threadIds: added, filed: addedBy === "user" ? added.map((threadId) => ({ threadId, categoryIds: [categoryId] })) : [] });
     return { added: added.length, addedIds: added, batchId: added.length ? batchId : null };
   };
   /**
@@ -961,7 +961,7 @@ export function createHandlers(b: Backend): Handlers {
       const r = await store.categories.moveOutcome(batchId);
       await endTopIfHidden(to, threadIds, batchId, shownPins);
       // plan 116: one conversation dragged here by hand may go (a drag of several never)
-      if (r.added.length && threadIds.length === 1) b.planForwards({ threadIds: r.added, filed: ctx.origin === "mcp" ? [] : r.added });
+      if (r.added.length && threadIds.length === 1) b.planForwards({ threadIds: r.added, filed: ctx.origin === "mcp" ? [] : r.added.map((threadId) => ({ threadId, categoryIds: [to] })) });
       return { added: r.added.length, addedIds: r.added, batchId, moved: r.moved };
     },
     "categories.addScope": async ({ categoryId, scope, jobId }) => {

@@ -1746,7 +1746,7 @@ export function saveFilter(c: Ctx, f: FilterSave, now: number): Filter {
       const wasEnabled = previous.enabled === 1;
       filters.update(previous, { name: f.name, enabled: f.enabled ? 1 : 0, source: f.source, rule_json: ruleJson, auto: (f.auto ?? autoOf(previous)) ? 1 : 0 });
       reserveCategoryIds(c.db, categoryReferenceCeiling(ruleJson));
-      saveFilterForward(c, f.id, wasEnabled, now);
+      saveFilterForward(c, f.id, wasEnabled, now, f.forwardPaused === true);
       return getFilter(c, f.id)!;
     }
     let position = -1;
@@ -1757,7 +1757,7 @@ export function saveFilter(c: Ctx, f: FilterSave, now: number): Filter {
     const row: R = { id: undefined, name: f.name, enabled: f.enabled ? 1 : 0, source: f.source, auto: f.auto ? 1 : 0, rule_json: ruleJson, learned_key: f.learnedKey ?? null, hits: 0, position: position + 1, created_at: now, last_applied_at: null, sync_id: sync };
     filters.insert(row);
     reserveCategoryIds(c.db, categoryReferenceCeiling(ruleJson));
-    saveFilterForward(c, row.id, false, now);
+    saveFilterForward(c, row.id, false, now, f.forwardPaused === true);
     return getFilter(c, row.id)!;
   });
 }
