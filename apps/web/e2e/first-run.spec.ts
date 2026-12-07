@@ -388,8 +388,8 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleName("People");
     await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleDescription("Who’s waiting on you, longest first");
     // the refund in plain terms and the mail's privacy in plain sight, beside the button (Gemini's and Claude's review)
-    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund within 14 days · Cancel anytime");
-    await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox stays on your Mac · Not used to train AI");
+    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");
+    await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox is kept on your Mac · AI gets only what a feature needs");
     await expect(page.getByTestId("pro-interval-year")).toHaveText("YearlySave $36");
     await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
     await expect(page.getByTestId("first-run-pro-free")).toHaveText("Without Pro, you get the whole email client, just without AI. It’s still the best way to do email, and you can bring your own AI keys and set them up yourself.");
@@ -419,7 +419,9 @@ test.describe("first-run setup: Pro's offer", () => {
     // Get Pro, or Continue without Pro (the owner, 2026-12-07) where Continue sits; Back to the look; no Skip
     await expect(page.getByTestId("first-run-free")).toHaveText("Continue without Pro");
     // quiet, as Back beside it: the outline drew the eye to the way out, where Continue sat a step before
-    expect(await page.getByTestId("first-run-free").evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(await page.getByTestId("first-run-back").evaluate((el) => getComputedStyle(el).borderTopWidth));
+    const rest = (id: string) => page.getByTestId(id).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopColor]);
+    expect(await rest("first-run-free")).toEqual(await rest("first-run-back"));
+    expect((await rest("first-run-free"))[0]).toBe("rgba(0, 0, 0, 0)");
     await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
     await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
     // the first example shows until another is picked; each is drawn by the app's own components, in sample mail
@@ -554,7 +556,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
     await expect(page.getByTestId("first-run-pro-per-month")).toBeVisible();
     expect((await page.getByTestId("first-run-get-pro").boundingBox())!.y).toBe(before!.y);
-    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund within 14 days · Cancel anytime");
+    await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");
     await axeBothModes(page, "[data-testid=first-run]");
     await page.getByTestId("first-run-get-pro").click();
     await expect.poll(() => server.opened).toEqual([cloud.checkoutUrl]);

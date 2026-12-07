@@ -297,8 +297,9 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
     }
     return c;
   });
-  // the focus ring: primary at the lowest alpha ≥ .55 that reaches 3:1 on the background, on tint groups and on the sidebar
-  def("ring", () => withAlpha(o("primary"), Math.max(...[bg, formatOklch(o("tint")), formatOklch(o("sidebar"))].map((s) => alphaOver(o("primary"), s, bg, 3, 0.55)))));
+  // the focus ring: primary at the lowest alpha ≥ .55 that reaches 3:1 on the background, on tint groups, on the sidebar and
+  // on dialogs (plan 297: a quiet button in the setup's footer is found by its ring alone)
+  def("ring", () => withAlpha(o("primary"), Math.max(...[bg, formatOklch(o("tint")), formatOklch(o("sidebar")), formatOklch(o("popover"))].map((s) => alphaOver(o("primary"), s, bg, 3, 0.55)))));
   def("sidebar-ring", () => o("ring"));
   // plan 08: error and "saved" text that reads on tint groups as well as on the background and menus
   const inkSurfaces = ["background", "tint", "popover"].map((k) => formatOklch(o(k as ThemeToken)));

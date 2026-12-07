@@ -271,3 +271,12 @@ The owner asked for "psycological tricks … to get people to try it and click o
 - **Yearly's saving in money:** "Save $36" (was "Save 20%"), here and in My Account; `pricesOf` works it out from the two prices, nothing when they're in different currencies.
 
 Not built yet, also agreed: a "Without Pro (41)" / "With Pro (6)" switch on What matters' example. The example is a picture by design (inert, hidden from assistive tech, plan 98), so the switch needs a real control outside it and a 41-email Inbox drawn from the sample mailbox: its own small plan. Kept against Neon: the line under the button keeps its room (the owner's earlier "the button jumps"), and Get Pro doesn't say "risk-free" (it charges today).
+
+#### The Codex code review of it (2026-12-07)
+
+- **#1, the privacy line said more than is true.** "Your mailbox stays on your Mac · Not used to train AI": Pro's AI does send text from your mail (through Terno's relay to the models), and the training claim rests on providers' API terms the repo can't show for every route. Now "Your mailbox is kept on your Mac · AI gets only what a feature needs" (es: "Tu buzón se guarda en tu Mac · La IA recibe solo lo necesario"), what the data popover already says.
+- **#2, the refund read as a payout by day 14.** The terms give 14 days from each payment to ask. Now "Full refund on request within 14 days · Cancel anytime" (es: "Reembolso si lo pides en 14 días · Cancela cuando quieras").
+- **#4, the saving was tested on one price.** `pricesOf` is tested to the cent in euros, with a year that isn't cheaper, one dearer, two currencies and a missing price.
+- **#5, the focus ring missed 3:1 on dialogs** in Gruvbox Dark and Luma Dark (and a hair in a third), and a quiet footer button is found by its ring alone. The ring is derived for `popover` too and registered in `CONTRAST_PAIRS`; those palettes' rings go from 0.55–0.65 to 0.6–0.7 alpha.
+- **#6, the footer check passed with the outline back.** It compares background and border colour with Back's, and the background is transparent.
+- **Not changed, #3:** a monthly and a yearly product with different tax modes would overstate the saving. Terno's own catalog sets both; noted for plan 308's admin.

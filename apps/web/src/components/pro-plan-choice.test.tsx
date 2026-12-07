@@ -12,6 +12,7 @@ const call = vi.fn(async (..._args: unknown[]) => ({}));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
 
 const { ProBuy } = await import("./first-run-pro");
+const { pricesOf } = await import("./pro-plan-choice");
 const { useApp } = await import("~/state/app");
 // the plans as the backend answers them: the same as shown
 call.mockImplementation(async (method: unknown) => (method === "plan.catalog" ? useApp.getState().plan : {}));
@@ -40,7 +41,7 @@ describe("plan 307: setup's Get Pro", () => {
     expect(q("pro-interval-year")!.textContent).toBe("YearlySave $36");
     // monthly keeps the line's room, unseen: choosing yearly moves nothing
     expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(true);
-    expect(host.textContent).toContain("Full refund within 14 days · Cancel anytime");
+    expect(host.textContent).toContain("Full refund on request within 14 days · Cancel anytime");
     expect(q("first-run-pro-checkout")!.textContent).toBe("Opens in your browser · How your data is handled");
     await act(async () => q("pro-interval-year")!.click());
     expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
@@ -82,5 +83,17 @@ describe("plan 307: setup's Get Pro", () => {
     const { root } = await mounted({ monthly: MONTHLY, yearly: null });
     expect(call).toHaveBeenCalledWith("plan.catalog", {});
     await act(async () => root.unmount());
+  });
+});
+
+describe("Yearly's saving, said in money (plan 297)", () => {
+  const of = (monthly: { amount: number; currency: string } | null, yearly: { amount: number; currency: string } | null) => pricesOf(tier({ monthly, yearly }) as OfferTier).save;
+  it("twelve months less a year, to the cent; nothing when a year isn't cheaper, when either is missing, or in two currencies", () => {
+    expect(of(MONTHLY, YEARLY)).toBe(36);
+    expect(of({ amount: 9.99, currency: "EUR" }, { amount: 99.5, currency: "EUR" })).toBe(20.38);
+    expect(of(MONTHLY, { amount: 180, currency: "USD" })).toBe(0);
+    expect(of(MONTHLY, { amount: 200, currency: "USD" })).toBe(0);
+    expect(of(MONTHLY, { amount: 144, currency: "EUR" })).toBe(0);
+    expect(of(null, YEARLY)).toBe(0);
   });
 });
