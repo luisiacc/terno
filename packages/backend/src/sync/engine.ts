@@ -405,7 +405,7 @@ export class RecordsEngine {
    * at ingest, which can't be known before it): synchronous, for inside the unit; write-once values, never merged onto the
    * mirror's. Null once stopped. Loaded first, so a call never waits.
    */
-  async recordMaker(kind: string): Promise<((items: readonly { key: string; value: unknown; holds: string }[]) => SyncChange | null) | null> {
+  async recordMaker(kind: string): Promise<((items: readonly { key: string; value: unknown; holds: string; /** a message record's anchor (plan 320 §6) */ anchors?: string[]; /** the local thread it's bound to */ threadId?: number }[]) => SyncChange | null) | null> {
     const adapter = this.host.registry.get(kind);
     if (!adapter) throw new Error(`${kind} isn't a registered record kind`);
     await this.load();
@@ -413,11 +413,11 @@ export class RecordsEngine {
     return (items) => {
       if (this.halted || !items.length) return null;
       const hlc = this.clock.now();
-      const rows = items.map((i) => ({ key: i.key, holds: i.holds, value: JSON.stringify(i.value) }));
+      const rows = items.map((i) => ({ key: i.key, holds: i.holds, value: JSON.stringify(i.value), anchors: i.anchors ?? null, threadId: i.threadId }));
       return {
         acct: this.host.acct,
-        mirror: rows.map((r) => ({ kind, key: r.key, hlc, deleted: false, value: r.value, holds: r.holds })),
-        outbox: rows.map((r) => ({ kind, key: r.key, hlc, payload: payloadOf(adapter, { value: r.value, deleted: false, holds: r.holds, anchors: null }) })),
+        mirror: rows.map((r) => ({ kind, key: r.key, hlc, deleted: false, value: r.value, holds: r.holds, ...(r.anchors ? { anchors: r.anchors } : {}), ...(r.threadId !== undefined ? { threadId: r.threadId } : {}) })),
+        outbox: rows.map((r) => ({ kind, key: r.key, hlc, payload: payloadOf(adapter, { value: r.value, deleted: false, holds: r.holds, anchors: r.anchors }) })),
         state: [this.clock.write()],
         now: this.host.now(),
       };

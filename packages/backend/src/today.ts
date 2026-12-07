@@ -56,7 +56,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemChanges, type ItemSnapshots, type ScheduleSnapshots, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
+import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemIdentity, type ItemSnapshots, type ScheduleSnapshots, type SyncChange, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
@@ -71,8 +71,10 @@ import { historyPage } from "./today-history";
 import { datedTarget, promiseTarget, waitingTarget, type RowTarget } from "./preferences";
 import { TodayLinks } from "./today-links";
 import { scheduleChanges, type ScheduleAsk } from "./today-schedule";
+import { patchesFor, rowItems, type RowItems } from "./today-rows";
 import { suspiciousSender, untrustedSenders, withoutUntrusted, type WrittenTo } from "./suspicious-sender";
 import { choiceOf } from "./sync/kinds/threads";
+import { applyItemAct, type ItemActValue } from "./sync/kinds/acts";
 
 /** Plan 326: every account (no space) */
 const ALL: AccountScope = { kind: "all" };
@@ -97,13 +99,6 @@ const SUMMARY_LINE_CHARS = 160;
 const SUMMARY_LINES_MAX = 100;
 /** plan 210 (iteration 2): the acts on items kept for Undo */
 const UNDO_KEPT = 50;
-
-/** Plan 210 (iteration 2): an act's patch on a dated item and on a promise of yours, as each worker's own act had them. */
-function patchesFor(action: "done" | "dismiss" | "later", now: number, until: number | undefined): { dated: ItemChanges["dated"][number]["patch"]; promise: ItemChanges["promises"][number]["patch"] } {
-  if (action === "later") return { dated: { deferredUntil: until! }, promise: { state: "open", inboxState: "none", deferredUntil: until! } };
-  const state = action === "done" ? "done" : "dismissed";
-  return { dated: { state, closedReason: "user", closedAt: now }, promise: { state, inboxState: "none", closedReason: "user", closedAt: now } };
-}
 
 export interface TodayOps {
   archive(ids: number[], narrow: (chunk: number[]) => Promise<number[]>, progress: (done: number) => void): Promise<{ undoId: number | null }>;
@@ -1131,28 +1126,11 @@ export class TodayService {
    * all or none. Its Undo puts every one back. A promise of yours goes through here from anywhere (the feed, the
    * conversation's card), so a duplicate is never left behind.
    */
-  /**
-   * The items an act on a row is (Codex code review of iteration 2: read alone with the matcher, `links.exclusive`): every
-   * item it's the same thing as, the named ones whatever their state (one closed since is stale), the others while they're
-   * open; with `answering`, the open requests (every reading) the row's promises answer, which Done finishes with them.
-   */
-  private async rowItems(seen: readonly ItemSeen[], answering: boolean): Promise<{ at: Map<string, number>; datedNow: DatedRow[]; promisesNow: FollowupRow[]; answered: DatedRow[] }> {
-    const { store } = this.b;
-    const named = await Promise.all(seen.map((r) => (r.source === "dated" ? store.dated.get(r.id) : store.followups.get(r.id))));
-    if (named.some((r) => !r)) throw new RpcError("STALE", L(seen[0]?.source === "promise" ? "errors.followups.changed" : "errors.dated.changed"));
-    const { dated, promises } = await store.today.members(named.map((r, i) => r!.sameAs ?? refKey(seen[i]!)));
-    const at = new Map(seen.map((r) => [refKey(r), r.revision]));
-    const datedNow = dated.filter((r) => at.has(refKey({ source: "dated", id: r.id })) || r.state === "open");
-    const promisesNow = promises.filter((r) => at.has(refKey({ source: "promise", id: r.id })) || r.state === "open" || r.state === "due");
-    // plan 210 (iteration 3, the Codex review's revision 3): Done on a promise finishes the request it answers with it (its
-    // Undo puts both back); Remove and Later are the promise's alone. Hidden from the history: the promise's line says it
-    const asking = answering ? [...new Set(promisesNow.flatMap((p) => (p.answers != null ? [p.answers] : [])))] : [];
-    const asked = (await Promise.all(asking.map((id) => store.dated.get(id)))).filter((r): r is DatedRow => r?.state === "open");
-    // (Codex code review of iteration 3) the request's item, every reading of it: the projection hides them with the
-    // promise (`withoutAnswered`), so they're settled with it, at once, and come back with its Undo
-    const actedOn = new Set(datedNow.map((r) => r.id));
-    const answered = asked.length ? (await store.today.members(asked.map((r) => r.sameAs ?? refKey({ source: "dated", id: r.id })))).dated.filter((r) => r.state === "open" && !actedOn.has(r.id)) : [];
-    return { at, datedNow, promisesNow, answered };
+  /** the items an act on a row is (`rowItems`); a named one gone is stale */
+  private async rowItems(seen: readonly ItemSeen[], answering: boolean): Promise<RowItems> {
+    const items = await rowItems(this.b.store, seen, answering);
+    if (!items) throw new RpcError("STALE", L(seen[0]?.source === "promise" ? "errors.followups.changed" : "errors.dated.changed"));
+    return items;
   }
 
   async act(seen: readonly ItemSeen[], action: "done" | "dismiss" | "later", until?: number): Promise<{ undoId: string | null }> {
@@ -1162,21 +1140,28 @@ export class TodayService {
     if (seen.some((r) => r.source === "dated" && r.id < 0)) return this.actWanted(seen, action, until);
     const stale = () => new RpcError("STALE", L(seen[0]?.source === "promise" ? "errors.followups.changed" : "errors.dated.changed"));
     if (action === "later" && (until === undefined || until <= now)) throw new RpcError("BAD_REQUEST", L("errors.dated.later"));
+    let sync: SyncChange | null = null;
     // (Codex code review of iteration 2) alone with the matcher: no member joins between reading the members and the write
     const before = await this.links.exclusive(async () => {
       const { at, datedNow, promisesNow, answered } = await this.rowItems(seen, action === "done");
       // the third panel round: Later's own rule on each dated one (a timed item still ahead, before its moment; a Plan, its end)
       if (action === "later" && datedNow.some((r) => (laterBefore(r, now) ?? Infinity) <= until!)) throw new RpcError("BAD_REQUEST", L("errors.dated.laterLate"));
       const patch = patchesFor(action, now, until);
-      return store.today.act({
-        dated: [
-          ...datedNow.map((r) => ({ id: r.id, revision: at.get(refKey({ source: "dated", id: r.id })) ?? r.revision, patch: patch.dated })),
-          ...answered.map((r) => ({ id: r.id, revision: r.revision, patch: { state: "settled" as const, closedReason: ANSWERED_WITH_PROMISE, closedAt: now } })),
-        ],
-        promises: promisesNow.map((r) => ({ id: r.id, revision: at.get(refKey({ source: "promise", id: r.id })) ?? r.revision, patch: patch.promise })),
-      });
+      // plan 320 §6: each item as the act leaves it, recorded with it (a request it settled is the act's consequence)
+      sync = await this.b.aiActs.items([...datedNow.map((r) => ({ source: "dated" as const, row: { ...r, ...patch.dated } })), ...promisesNow.map((r) => ({ source: "promise" as const, row: { ...r, ...patch.promise } }))]);
+      return store.today.act(
+        {
+          dated: [
+            ...datedNow.map((r) => ({ id: r.id, revision: at.get(refKey({ source: "dated", id: r.id })) ?? r.revision, patch: patch.dated })),
+            ...answered.map((r) => ({ id: r.id, revision: r.revision, patch: { state: "settled" as const, closedReason: ANSWERED_WITH_PROMISE, closedAt: now } })),
+          ],
+          promises: promisesNow.map((r) => ({ id: r.id, revision: at.get(refKey({ source: "promise", id: r.id })) ?? r.revision, patch: patch.promise })),
+        },
+        sync,
+      );
     });
     if (!before) throw stale();
+    this.b.aiActs.written(sync);
     const undoId = `t${++this.undoSeq}`;
     this.undo.set(undoId, before);
     while (this.undo.size > UNDO_KEPT) this.undo.delete(this.undo.keys().next().value!);
@@ -1231,8 +1216,11 @@ export class TodayService {
     if (seen.some((r) => r.source !== "dated" || r.id >= 0)) throw stale();
     const state = action === "done" ? "done" : "dismissed";
     const patch = action === "later" ? { deferredUntil: until! } : { state, closedReason: "user", closedAt: now } as const;
-    const before = await this.b.store.whatMatters.wanted.act(seen.map((r) => ({ id: -r.id, revision: r.revision, patch })));
+    const rows = this.b.aiActs.syncing ? await Promise.all(seen.map((r) => this.b.store.whatMatters.wanted.get(-r.id))) : [];
+    const sync = await this.b.aiActs.items(rows.flatMap((r) => (r ? [{ source: "wanted" as const, row: { ...r, ...patch } }] : [])));
+    const before = await this.b.store.whatMatters.wanted.act(seen.map((r) => ({ id: -r.id, revision: r.revision, patch })), sync);
     if (!before) throw stale();
+    this.b.aiActs.written(sync);
     const undoId = `n${++this.undoSeq}`;
     this.wantedUndo.set(undoId, before);
     while (this.wantedUndo.size > UNDO_KEPT) this.wantedUndo.delete(this.wantedUndo.keys().next().value!);
@@ -1245,14 +1233,19 @@ export class TodayService {
     const wanted = this.wantedUndo.get(undoId);
     if (wanted) {
       this.wantedUndo.delete(undoId);
-      if (!(await this.b.store.whatMatters.wanted.restore(wanted))) throw new RpcError("STALE", L("errors.dated.changed"));
+      // plan 320 §6: each item as the Undo leaves it (reopened, its Later back), recorded with it
+      const rows = this.b.aiActs.syncing ? await Promise.all(wanted.map((w) => this.b.store.whatMatters.wanted.get(w.id))) : [];
+      const sync = await this.b.aiActs.items(wanted.flatMap((w, i) => (rows[i] ? [{ source: "wanted" as const, row: { ...rows[i], ...w } }] : [])));
+      if (!(await this.b.store.whatMatters.wanted.restore(wanted, sync))) throw new RpcError("STALE", L("errors.dated.changed"));
+      this.b.aiActs.written(sync);
       this.changed();
       return;
     }
     const before = this.undo.get(undoId);
     if (!before) return;
     this.undo.delete(undoId);
-    await this.b.store.today.restore(before);
+    const sync = await this.b.aiActs.items(await this.restored(before));
+    if (await this.b.store.today.restore(before, sync)) this.b.aiActs.written(sync);
     this.changed();
     if (before.promises.length) await this.b.followups.look();
   }
@@ -1271,14 +1264,23 @@ export class TodayService {
     const stale = () => new RpcError("STALE", L(seen.source === "promise" ? "errors.followups.changed" : "errors.dated.changed"));
     // plan 249: an item the words brought keeps the mail's day (Later moves when it shows)
     if (seen.source === "dated" && seen.id < 0) throw new RpcError("BAD_REQUEST", L("errors.whatMatters.wantedFixed"));
+    let sync: SyncChange | null = null;
     // alone with the matcher, as an act: no member joins between reading the members and the write
     const before = await this.links.exclusive(async () => {
       const named = seen.source === "dated" ? await store.dated.get(seen.id) : await store.followups.get(seen.id);
       if (!named || (seen.source === "promise" && (named as FollowupRow).kind !== "promise")) throw stale();
       const members = await store.today.members([named.sameAs ?? refKey(seen)]);
-      return store.today.schedule(scheduleChanges(seen, named, members, ask, now));
+      const changes = scheduleChanges(seen, named, members, ask, now);
+      // plan 320 §6: each item as the change leaves it (its own day, Later cleared), recorded with it
+      const rows = new Map<string, DatedRow | FollowupRow>([...members.dated.map((r) => [`d${r.id}`, r] as const), ...members.promises.map((r) => [`p${r.id}`, r] as const)]);
+      sync = await this.b.aiActs.items([
+        ...changes.dated.flatMap((c) => (rows.has(`d${c.id}`) ? [{ source: "dated" as const, row: { ...(rows.get(`d${c.id}`) as DatedRow), dueDay: c.to.dueDay, dueAt: c.to.dueAt, timed: c.to.timed, deferredUntil: null, changedAt: changes.at } }] : [])),
+        ...changes.promises.flatMap((c) => (rows.has(`p${c.id}`) ? [{ source: "promise" as const, row: { ...(rows.get(`p${c.id}`) as FollowupRow), dueAt: c.to.dueAt, timed: c.to.timed, state: c.to.state, dueDay: null, deferredUntil: null, changedAt: changes.at } }] : [])),
+      ]);
+      return store.today.schedule(changes, sync);
     });
     if (!before) throw stale();
+    this.b.aiActs.written(sync);
     const undoId = `s${++this.undoSeq}`;
     this.scheduleUndo.set(undoId, before);
     while (this.scheduleUndo.size > UNDO_KEPT) this.scheduleUndo.delete(this.scheduleUndo.keys().next().value!);
@@ -1292,9 +1294,31 @@ export class TodayService {
     const before = this.scheduleUndo.get(undoId);
     if (!before) return;
     this.scheduleUndo.delete(undoId);
-    if (!(await this.b.store.today.unschedule(before))) throw new RpcError("STALE", L(before.dated.length ? "errors.dated.changed" : "errors.followups.changed"));
+    const sync = await this.b.aiActs.items(await this.restored(before));
+    if (!(await this.b.store.today.unschedule(before, sync))) throw new RpcError("STALE", L(before.dated.length ? "errors.dated.changed" : "errors.followups.changed"));
+    this.b.aiActs.written(sync);
     this.changed();
     if (before.promises.length) await this.b.followups.look();
+  }
+
+  /** Plan 320 §6: the rows as an Undo will leave them (each snapshot over the row as it is now), for their records. */
+  private async restored(before: { dated: readonly (Partial<DatedRow> & { id: number })[]; promises: readonly (Partial<FollowupRow> & { id: number })[] }): Promise<{ source: "dated" | "promise"; row: DatedRow | FollowupRow }[]> {
+    const { store } = this.b;
+    if (!this.b.aiActs.syncing) return [];
+    const dated = await Promise.all(before.dated.map(async (s) => ({ s, r: await store.dated.get(s.id) })));
+    const promises = await Promise.all(before.promises.map(async (s) => ({ s, r: await store.followups.get(s.id) })));
+    return [...dated.flatMap(({ s, r }) => (r ? [{ source: "dated" as const, row: { ...r, ...s, revision: r.revision } as DatedRow }] : [])), ...promises.flatMap(({ s, r }) => (r ? [{ source: "promise" as const, row: { ...r, ...s, revision: r.revision } as FollowupRow }] : []))];
+  }
+
+  /**
+   * Plan 320 §6: another device's act on an item here (its records layer found it), alone with the matcher as an act is, in
+   * remote mode (nothing recorded); What matters and Follow-ups read again when it changed something.
+   */
+  async applySyncedAct(item: ItemIdentity, value: ItemActValue): Promise<void> {
+    const changed = await this.links.exclusive(() => applyItemAct(this.b.store, item, value));
+    if (!changed) return;
+    this.changed();
+    if (item.source === "promise") await this.b.followups.look();
   }
 
   // ─── plan 215: Done and Later on a conversation waiting on you ─────────

@@ -76,6 +76,7 @@ import { promptIdentity } from "./prompt-identity";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
 import { ThreadChoicesSync } from "./sync/kinds/threads";
+import { AiActsSync } from "./sync/kinds/acts";
 import { CategoriesSync } from "./sync/kinds/categories";
 import { FilingsSync } from "./sync/kinds/filings";
 import { SyncThreads } from "./sync/threads";
@@ -396,6 +397,8 @@ export class BackendCore {
   readonly threadSync: SyncThreads;
   /** plan 348: pins, reminders and Needs you on every device */
   readonly threadChoices: ThreadChoicesSync;
+  /** plan 320 §6: the person's acts on AI rows, recorded and applied */
+  readonly aiActs: AiActsSync;
   /** plan 321: categories, their order, filters, kept senders and forward approvals on every device (`recorded`: their commands) */
   readonly categorySync: CategoriesSync;
   /** plan 321: a thread's categories, the machine's decisions, rejections and filters' done records on every device */
@@ -572,6 +575,8 @@ export class BackendCore {
       signatures: (list) => this.server.emit("signatures", list, { origins: ["renderer", "dev"] }),
       accounts: () => (this.store.isOpen ? this.emitAccounts() : Promise.resolve()),
     });
+    // plan 320 §6: made after the workers (its records name their rows), read when they act
+    const acts = () => this.aiActs;
     this.followups = new FollowupWorker({
       store: this.store,
       now: () => this.now(),
@@ -596,6 +601,8 @@ export class BackendCore {
       // plan 210 (iteration 3): a reply waits only on a reader that's running
       datedPending: async (threadId, before) => this.dated.isActive && !this.dated.blockedBy && (await this.store.dated.marks.pendingOn(threadId, before)),
       requestsAnswered: () => this.today.changed(),
+      extracted: (ids) => void this.aiActs.extracted(ids),
+      acts: { get syncing() { return acts().syncing; }, items: (after) => acts().items(after), written: (change) => acts().written(change) },
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
     });
@@ -622,6 +629,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       wantedMark: (m) => this.wantedMark(m),
+      extracted: (ids) => void this.aiActs.extracted(ids),
     });
     this.words = new WhatMattersWords({
       store: this.store,
@@ -637,6 +645,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       sync: { change: (words) => this.personal.wordsChange(words), written: (change) => this.personal.writes.written(change) },
+      extracted: (ids) => void this.aiActs.extracted(ids),
     });
     this.mutes = new DatedMutes({
       store: this.store,
@@ -705,6 +714,15 @@ export class BackendCore {
       now: () => this.now(),
     });
     for (const k of this.threadChoices.adapters()) this.syncKinds.register(k);
+    this.aiActs = new AiActsSync(this.threadSync, {
+      store: this.store,
+      engine: () => this.devices.records(),
+      applyItem: (item, value) => this.today.applySyncedAct(item, value),
+      applyReply: (threadId, value) => this.replies.applySynced(threadId, value),
+      now: () => this.now(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    this.syncKinds.register(this.aiActs.adapter());
     this.categorySync = new CategoriesSync({
       store: this.store,
       sink: () => this.devices,
@@ -1673,6 +1691,7 @@ export class BackendCore {
     this.reminders.stop();
     this.pins.stop();
     this.threadSync.stop();
+    this.aiActs.stop();
     await this.today.stop();
     // plan 94: no new scheduled send starts; the one in flight finishes before the store closes (awaited below)
     const scheduledStopped = this.scheduled.stop();
@@ -3806,10 +3825,16 @@ export class BackendCore {
       if (op.kind === "send") log.info("send.done", { durationMs: performance.now() - started });
       if (this.stopped && !this.store.isOpen) return;
       // a warning in Terno's words stays a catalog message (see opInfo)
-      const done = await this.store.ops.complete(op.id, { ...result, ...(sendAccepted && { sendAccepted }), ...(warning !== undefined && { warning: encodeText(warning) }) }, this.now(), { followup: this.followups.isActive, since: this.followups.since, nudgeAfterDays: this.followups.nudgeAfterDays });
+      // plan 320 §6: the person's Hand to… is recorded with what the confirmation closes, in its commit
+      const handed = op.kind === "send" ? await this.aiActs.handedMaker(op.target_json).catch(() => null) : null;
+      const done = await this.store.ops.complete(op.id, { ...result, ...(sendAccepted && { sendAccepted }), ...(warning !== undefined && { warning: encodeText(warning) }) }, this.now(), { followup: this.followups.isActive, since: this.followups.since, nudgeAfterDays: this.followups.nudgeAfterDays, handed });
       if (sending) this.followups.wake();
       // plan 210 (iteration 4): a forward's hand-off closed its items in that commit: What matters and Follow-ups read again
-      if (done.handed) this.today.handed();
+      if (done.handed) {
+        this.today.handed();
+        // its records went in that commit: pushed shortly
+        if (handed) this.devices.records()?.changed();
+      }
       if (sending && receipt) {
         try {
           const stored = await this.store.sendCopies.get(op.id);

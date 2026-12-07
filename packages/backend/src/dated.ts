@@ -69,6 +69,8 @@ export interface DatedHost {
    * want it). Changes nothing of this reading; absent or with no show rule, nothing happens.
    */
   wantedMark?(m: { messageId: number; threadId: number; arrivedAt: number }): Promise<void>;
+  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
+  extracted?(messageIds: readonly number[]): void;
 }
 
 /** HH:MM, local: an open item's time as the model reads it (prompt v7) */
@@ -1518,6 +1520,7 @@ export class DatedWorker {
       const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
       const outcome = await store.dated.finish(write);
       this.retry.forget(src.id);
+      if (outcome === "written" && checked.rows.length) this.host.extracted?.([src.id]);
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();

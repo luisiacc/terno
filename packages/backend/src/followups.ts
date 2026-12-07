@@ -3,7 +3,7 @@ import { inAccountScope, outOfAllInbox, type AccountScope, addressOnly, addressK
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
-import { AWAITING_ITEM, FOLLOWUPS_ACTIVE_MAX, HELD_REQUEST_CLOSED, OWED_RETIRE_MS, OWED_SCAN_DAYS, type FollowupFinish, type FollowupSnapshot, type FollowupSource, type FollowupWrite, type MailStore, type OwedMark, type OwedSource, type OwedWrite, type SentMark } from "@terno/store";
+import { AWAITING_ITEM, FOLLOWUPS_ACTIVE_MAX, HELD_REQUEST_CLOSED, OWED_RETIRE_MS, OWED_SCAN_DAYS, type FollowupFinish, type FollowupSnapshot, type FollowupSource, type FollowupWrite, type MailStore, type OwedMark, type OwedSource, type OwedWrite, type SentMark, type SyncChange } from "@terno/store";
 import { AccountChecks, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY } from "./account-checks";
 import { arrivedNewestFirst, madeNewestFirst } from "./content-order";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
@@ -61,6 +61,10 @@ export interface FollowupHost {
   datedPending(threadId: number, before: number): Promise<boolean>;
   /** Plan 210 (iteration 3): a reply settled a request or a promise answers one: What matters reads again */
   requestsAnswered(): void;
+  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
+  extracted?(messageIds: readonly number[]): void;
+  /** plan 320 §6: the records of the person's act on a follow-up (null while this Mac doesn't sync), and that it was committed */
+  acts?: { readonly syncing: boolean; items(after: readonly { source: "promise"; row: FollowupRow }[]): Promise<SyncChange | null>; written(change: SyncChange | null): void };
   runBudgeted<T>(items: readonly T[], work: (chunk: T[]) => void | Promise<void>): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
 }
@@ -863,6 +867,7 @@ export class FollowupWorker {
       for (const r of finished === "written" ? rows.filter((x) => x.kind === "theirs" && x.personEmail) : []) await this.requeue(src.id, r.personEmail!, src.accountId, src.date);
       // a request settled or answered: What matters reads again
       if (verdicts.length) this.host.requestsAnswered();
+      if (finished === "written" && rows.length) this.host.extracted?.([src.id]);
       await this.look();
       return "next";
     } catch (error) {
@@ -955,6 +960,7 @@ export class FollowupWorker {
         // revision 1: a debt found after the debtor's later mail was read (a check): that mail is read again, once (the
         // code review: only for what was written, under this generation)
         if (outcome === "written" && rows.length && fromScan) await this.requeue(src.id, src.fromEmail, src.accountId, src.date);
+        if (outcome === "written" && rows.length) this.host.extracted?.([src.id]);
         await this.look();
         return "next";
       } catch (error) {
@@ -1283,8 +1289,11 @@ export class FollowupWorker {
       action !== "later" ? { state: action === "done" ? "done" : "dismissed", inboxState: "none", closedReason: "user", closedAt: now }
       : promise ? { state: "open", inboxState: "none", deferredUntil: dueAt ?? now }
       : { state: "open", inboxState: "none", dueAt: dueAt ?? now };
-    const before = await this.host.store.followups.update(id, revision, patch);
+    const was = this.host.acts?.syncing ? await this.host.store.followups.get(id) : null;
+    const sync = was ? ((await this.host.acts?.items([{ source: "promise", row: { ...was, ...patch } }])) ?? null) : null;
+    const before = await this.host.store.followups.update(id, revision, patch, sync);
     if (!before) throw new RpcError("STALE", L("errors.followups.changed"));
+    this.host.acts?.written(sync);
     await this.look();
     const row = await this.host.store.followups.get(id);
     return { undoId: this.remember([{ snapshot: before, expectRevision: before.revision + 1 }]), row };
@@ -1293,7 +1302,11 @@ export class FollowupWorker {
   async undoAct(undoId: string): Promise<void> {
     const entries = this.undo.get(undoId);
     if (!entries) return;
-    const restored = await this.host.store.followups.restore(entries);
+    // plan 320 §6: each as the Undo leaves it, recorded with it
+    const rows = this.host.acts?.syncing ? await Promise.all(entries.map((e) => this.host.store.followups.get(e.snapshot.id))) : [];
+    const sync = (await this.host.acts?.items(entries.flatMap((e, i) => (rows[i] ? [{ source: "promise" as const, row: { ...rows[i], ...e.snapshot, revision: rows[i].revision } }] : [])))) ?? null;
+    const restored = await this.host.store.followups.restore(entries, sync);
+    if (restored) this.host.acts?.written(sync);
     // plan 280 (the code review): a row with no room under the bound stays closed: said, and the Undo kept to try again
     if (restored < entries.length && (await this.refusedForRoom(entries))) throw new RpcError("STALE", L("errors.followups.full"));
     this.undo.delete(undoId);

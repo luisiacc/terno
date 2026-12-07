@@ -464,8 +464,8 @@ export class SyncThreads {
     }
   }
 
-  /** a prune of the waiting records, once, shortly (a burst of them is one) */
-  private pruneSoon(): void {
+  /** a prune of the waiting records, once, shortly (a burst of them is one; plan 320 §6's acts wait here too) */
+  pruneSoon(): void {
     if (this.stopped || this.pruneTimer) return;
     this.pruneTimer = setTimeout(() => {
       this.pruneTimer = null;

@@ -6,6 +6,7 @@ import { L } from "@terno/i18n";
 import { summaryBlocked } from "@terno/store";
 import type { BackendCore as Backend } from "./core";
 import { readSettings } from "./settings";
+import { applyReplyAct, type ReplyActValue } from "./sync/kinds/acts";
 import { withoutQuotes } from "./summaries";
 import { dayIn, readPrefs } from "./writing";
 
@@ -174,6 +175,8 @@ export class ReplyService {
     const write = async (state: ReplyState, body: string | null, extra: { used?: WritingUsed; checks?: PreparedReply["checks"]; answers?: ReplyAnswerOffer[]; by?: AiTasks } = {}): Promise<PreparedReply | null> => {
       if ((entry.dropped || permitted.aborted) && !entry.dismissed) return null;
       const finished = await store.replies.finish({ rowId: globalThis.crypto.randomUUID(), expect: o.prior, threadId, sourceStamp: o.stamp, generationKey: o.key, answeringMessageId: answering.id, state: entry.dismissed ? "dismissed" : state, body, used: extra.used ?? null, checks: extra.checks ?? null, to: p.to, cc: p.cc, model: (extra.by ?? o.ai).model, provider: (extra.by ?? o.ai).providerId, promptVersion: REPLY_PROMPT_VERSION, generatedAt: this.b.now(), clearGeneration: o.clearGeneration, answers: extra.answers ?? [] });
+      // plan 320 §6: another device's Use or Dismiss on a card for the same message lands on this one
+      if (finished === "written") void this.b.aiActs.extracted([answering.id]);
       return finished === "written" ? store.replies.get(threadId) : null;
     };
     try {
@@ -289,7 +292,6 @@ export class ReplyService {
     const { store } = this.b;
     const row = await store.replies.get(p.threadId);
     if (!row || row.rowId !== p.rowId || row.revision !== p.revision) return null;
-    const from = { rowId: row.rowId, state: row.state, revision: row.revision };
     switch (p.action) {
       case "use": {
         if (row.state !== "ready" || !offers(row)) return null;
@@ -306,15 +308,30 @@ export class ReplyService {
         if (!ai) return null;
         const { key } = await this.generationKey({ threadId: p.threadId, accountId, to: p.to, cc: p.cc, timezone: p.timezone }, ai);
         if (key !== row.generationKey) return null;
-        return store.replies.transition(p.threadId, from, "used");
+        return this.transition(row, "used");
       }
       // plan 215: back to ready only while the conversation still waits (the store checks it in the transition itself)
       case "restore":
-        return row.state === "used" ? store.replies.transition(p.threadId, from, "ready") : row.state === "ready" && !row.body && offers(row) ? row : null;
+        return row.state === "used" ? this.transition(row, "ready") : row.state === "ready" && !row.body && offers(row) ? row : null;
       case "dismiss":
-        return row.state === "ready" ? store.replies.transition(p.threadId, from, "dismissed") : null;
+        return row.state === "ready" ? this.transition(row, "dismissed") : null;
       case "undismiss":
-        return row.state === "dismissed" && offers(row) ? store.replies.transition(p.threadId, from, "ready") : null;
+        return row.state === "dismissed" && offers(row) ? this.transition(row, "ready") : null;
     }
+  }
+
+  /** The person's Use, Dismiss or their Undo, with its record (plan 320 §6) in the same unit. */
+  private async transition(row: PreparedReply, to: "used" | "dismissed" | "ready"): Promise<PreparedReply | null> {
+    const sync = await this.b.aiActs.reply(row.answeringMessageId, to);
+    const next = await this.b.store.replies.transition(row.threadId, { rowId: row.rowId, state: row.state, revision: row.revision }, to, sync);
+    if (next) this.b.aiActs.written(sync);
+    return next;
+  }
+
+  /** Plan 320 §6: another device's Use, Dismiss or their Undo on this thread's card, in remote mode; the windows follow. */
+  async applySynced(threadId: number, value: ReplyActValue): Promise<void> {
+    if (!(await applyReplyAct(this.b.store, threadId, value))) return;
+    const row = await this.b.store.replies.get(threadId);
+    this.b.server.emit("aiReply", row?.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" }, { origins: ["renderer", "dev"] });
   }
 }
