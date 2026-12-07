@@ -130,8 +130,8 @@ export function returnPage(lang: Language, state: ReturnState, words: TierWords 
   return framedPage(lang, d.title(name), `<p class="lead">${d.lead}</p><p class="next">${d.next}</p><div class="actions">${open}</div>${list}<p class="foot">${d.foot}</p>`);
 }
 
-/** Terno's icon (brand/terno-icon.svg), inline: the page loads nothing */
-const ICON = `<svg class="icon" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2F5BFF"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#FFFFFF"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#FFFFFF"/></svg>`;
+/** Terno's icon (brand/terno-icon.svg, plan 345's Clear blue tile), inline: the page loads nothing */
+const ICON = `<svg class="icon" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#3A86FF"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#FFFFFF"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#FFFFFF"/></svg>`;
 
 /** Plan 343: the return page's frame, in terno.app's Letter look (its tokens), light and dark by the system. */
 function framedPage(lang: Language, title: string, body: string): string {
