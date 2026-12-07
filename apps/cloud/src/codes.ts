@@ -1,10 +1,12 @@
-import { CODE_TTL_MS, SESSION_TTL_MS, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import { CODE_TTL_MS, SESSION_TTL_MS, STEP_UP_MS, codeRequest, codeVerifyRequest, signOutOthersResponse, signOutRequest, stepUpVerifyRequest, stepUpVerifyResponse, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import type { z } from "zod";
 import { requireInstall, requireSession } from "./auth";
 import type { Ctx } from "./context";
 import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
-import { json, readJson, Refusal } from "./http";
+import { json, readCapped, readJson, Refusal } from "./http";
 import { codeMail, languageOf } from "./copy";
 import { MailError, mayMailCode } from "./mail";
+import { endSessions, shareObject } from "./share/routes";
 import { networkKey, throttle } from "./throttle";
 
 const HOUR = 60 * 60_000;
@@ -101,13 +103,10 @@ export async function sendCode(c: Ctx): Promise<Response> {
 }
 
 /**
- * `POST /v1/auth/code/verify` (install): the install's latest open code for the address. Each try is counted before
- * the code is compared (5 a code), and a right code is used once; then the account (one per address) and a session.
+ * The install's latest open code for the address, right: each try is counted before the code is compared (5 a code).
+ * The caller marks it used in the batch its use writes.
  */
-export async function verifyCode(c: Ctx): Promise<Response> {
-  const { installId } = await requireInstall(c);
-  const { email, code } = await readJson(c.req, codeVerifyRequest);
-  if (isStandIn(email)) throw new Refusal("code_invalid", 400);
+async function checkCode(c: Ctx, installId: string, email: string, code: string): Promise<{ id: string }> {
   const db = c.env.DB;
   const challenge = await db
     .prepare("SELECT id, code_hash, expires_at FROM email_challenges WHERE install_id = ? AND email = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
@@ -118,6 +117,19 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   const counted = await db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND used_at IS NULL RETURNING attempts").bind(challenge.id, CODE_TRIES).first();
   if (!counted) throw new Refusal("too_many_tries", 429);
   if (!sameText(challenge.code_hash, await codeHash(c, installId, email, code))) throw new Refusal("code_invalid", 400);
+  return { id: challenge.id };
+}
+
+/**
+ * `POST /v1/auth/code/verify` (install): the install's latest open code for the address. Each try is counted before
+ * the code is compared (5 a code), and a right code is used once; then the account (one per address) and a session.
+ */
+export async function verifyCode(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const { email, code } = await readJson(c.req, codeVerifyRequest);
+  if (isStandIn(email)) throw new Refusal("code_invalid", 400);
+  const db = c.env.DB;
+  const challenge = await checkCode(c, installId, email, code);
   // review 2026-11-28 #9: the code's use, the account and the session in one transaction, so a failure between them
   // never spends a right code without a session (a retry of the same code then works). Plan 344 (Codex critique #6):
   // the use is marked with this request's own token, and every write after it is gated on that mark
@@ -151,13 +163,60 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   return json({ session, accountId, email } satisfies SessionResponse);
 }
 
-/** `POST /v1/auth/signout` (session): this session ends, and the AI credentials it issued with it. */
+/**
+ * `POST /v1/auth/signout` (session): this session ends, and the AI credentials it issued with it. Plan 320: with
+ * `unpair`, the account's share object also removes the device and releases its forward homes (no Pro needed); a
+ * session that merely ends keeps the pairing. The session ends even if the object can't be reached.
+ */
 export async function signOut(c: Ctx): Promise<Response> {
   const session = await requireSession(c);
+  const { unpair } = await readJson(c.req, signOutRequest);
   const db = c.env.DB;
+  if (unpair) {
+    const share = await db.prepare("SELECT 1 FROM share_objects WHERE account_id = ?").bind(session.accountId).first();
+    if (share) {
+      try {
+        await shareObject(c.env, session.accountId).unpair(session.installId);
+      } catch {
+        c.notes.push("share_unpair_failed");
+      }
+    }
+  }
   await db.batch([
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?").bind(c.now, session.tokenHash),
     db.prepare("DELETE FROM ai_credentials WHERE session_hash = ?").bind(session.tokenHash),
   ]);
   return json({ ok: true });
+}
+
+/**
+ * Plan 320 §3.4, `POST /v1/auth/step-up/verify` (session): a sign-in code this session's install asked for, for the
+ * account's own address, verified for this session: step-up for STEP_UP_MS. No session is minted or rotated, so the
+ * app's token and its AI work carry on.
+ */
+export async function stepUpVerify(c: Ctx): Promise<Response> {
+  const session = await requireSession(c);
+  const { code } = await readJson(c.req, stepUpVerifyRequest);
+  const db = c.env.DB;
+  const account = await db.prepare("SELECT email FROM accounts WHERE id = ?").bind(session.accountId).first<{ email: string }>();
+  // an unproven account's stand-in address gets no code
+  if (!account || isStandIn(account.email)) throw new Refusal("code_invalid", 400);
+  const challenge = await checkCode(c, session.installId, account.email, code);
+  const mark = randomToken();
+  const [used] = await db.batch([
+    db.prepare("UPDATE email_challenges SET used_at = ?1, used_by = ?3 WHERE id = ?2 AND used_at IS NULL").bind(c.now, challenge.id, mark),
+    db.prepare("UPDATE sessions SET step_up_at = ?1 WHERE token_hash = ?2 AND EXISTS (SELECT 1 FROM email_challenges WHERE id = ?3 AND used_by = ?4)").bind(c.now, session.tokenHash, challenge.id, mark),
+  ]);
+  if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
+  return json({ until: c.now + STEP_UP_MS } satisfies z.infer<typeof stepUpVerifyResponse>);
+}
+
+/** Plan 320 §3.4, `POST /v1/auth/signout-others` (session, step-up): every other session of the account ends, with its AI credentials. */
+export async function signOutOthers(c: Ctx): Promise<Response> {
+  const session = await requireSession(c);
+  await readCapped(c.req, 16_384);
+  const row = await c.env.DB.prepare("SELECT step_up_at FROM sessions WHERE token_hash = ?").bind(session.tokenHash).first<{ step_up_at: number | null }>();
+  if (row?.step_up_at == null || c.now - row.step_up_at >= STEP_UP_MS) throw new Refusal("step_up_required", 403);
+  const ended = await endSessions(c.env.DB, session.accountId, { except: session.tokenHash }, c.now);
+  return json({ ended } satisfies z.infer<typeof signOutOthersResponse>);
 }

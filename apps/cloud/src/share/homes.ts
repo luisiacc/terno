@@ -1,0 +1,123 @@
+/**
+ * Plan 321 §5: one forward home per mail account, by its address-only token, in clear for take-over. Only the home
+ * sends; it confirms after a settled sync pass (`home_seen_at`, never throttled, and its sent-through time); another
+ * member takes it over only once it hasn't confirmed for a day, released it, or was removed, and then waits for
+ * `activeAfter`: at once after the home's own release, else its last confirmation plus an hour.
+ */
+import { HOME_HOLD_MS, HOME_STALE_MS, type HomesSetRequest, type HomeView } from "@terno/cloud-protocol";
+import { Refusal } from "../http";
+import { b64, blob, isMember, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+
+interface HomeRow extends Record<string, SqlStorageValue> {
+  token: ArrayBuffer;
+  install_id: string | null;
+  released: number;
+  home_seen_at: number | null;
+  sent_through: number | null;
+}
+
+const rowOf = (core: Core, token: ArrayBuffer): HomeRow | undefined =>
+  core.sql.exec<HomeRow>("SELECT token, install_id, released, home_seen_at, sent_through FROM homes WHERE token = ?", token).toArray()[0];
+
+const viewOf = (token: string, row: HomeRow | undefined): HomeView => ({
+  token,
+  installId: row?.install_id ?? null,
+  released: row ? row.released === 1 : false,
+  homeSeenAt: row?.home_seen_at ?? null,
+  sentThrough: row?.sent_through ?? null,
+});
+
+/** a pull's homes: those of the address tokens it names (each a primary-key read) */
+export function homeViews(core: Core, tokens: string[]): HomeView[] {
+  return tokens.flatMap((t) => {
+    const row = rowOf(core, blob(t));
+    return row ? [viewOf(t, row)] : [];
+  });
+}
+
+/** when a home a member holds may be taken over: a day after its last confirmation (now if released or removed) */
+function takeableAt(core: Core, row: HomeRow): number {
+  if (row.released === 1 || row.install_id === null || !isMember(core, row.install_id) || row.home_seen_at === null) return 0;
+  return row.home_seen_at + HOME_STALE_MS;
+}
+
+/**
+ * Signed. A confirm, move or release from a device that isn't the home changes nothing and answers with the home as it
+ * is (the device then sees it isn't the home and stops sending).
+ */
+export function setHome(core: Core, call: ShareCall): ShareReply {
+  const body = call.body as HomesSetRequest;
+  requireMember(core, call.installId);
+  requireEpoch(core, body.epoch);
+  const now = core.now();
+  const token = blob(body.token);
+  const row = rowOf(core, token);
+  const me = call.installId;
+  const isHome = row !== undefined && row.install_id === me && row.released === 0;
+  const answer = (previous: { installId: string; homeSeenAt: number | null; sentThrough: number | null } | null, activeAfter: number) =>
+    ok(core, { home: viewOf(body.token, rowOf(core, token)), previous, activeAfter });
+  switch (body.op) {
+    case "confirm":
+      if (!isHome) return answer(null, now);
+      core.sql.exec("UPDATE homes SET home_seen_at = ?, sent_through = ? WHERE token = ?", now, body.sentThrough, token);
+      return answer(null, now);
+    case "release":
+      // the home's own signed release: a new home may send at once
+      if (isHome) core.sql.exec("UPDATE homes SET released = 1, home_seen_at = ? WHERE token = ?", now, token);
+      return answer(null, now);
+    case "move": {
+      if (!isHome) return answer(null, now);
+      if (!isMember(core, body.to)) throw new Refusal("bad_request", 400);
+      // a hand-over is the old home's own release, so the new one sends at once; the hand-over counts as its contact
+      core.sql.exec("UPDATE homes SET install_id = ?, released = 0, home_seen_at = ? WHERE token = ?", body.to, now, token);
+      return answer({ installId: me, homeSeenAt: now, sentThrough: row!.sent_through }, now);
+    }
+    case "take": {
+      if (!row) {
+        // the first home, or one whose row went with an epoch change: held until that home's hour has run out
+        core.sql.exec("INSERT INTO homes (token, install_id, released, home_seen_at, sent_through) VALUES (?, ?, 0, ?, NULL)", token, me, now);
+        return answer(null, Math.max(now, core.meta.num("homes_hold_until")));
+      }
+      if (isHome) {
+        core.sql.exec("UPDATE homes SET home_seen_at = ? WHERE token = ?", now, token);
+        return answer(null, now);
+      }
+      const at = takeableAt(core, row);
+      // named another home than the one there now, or the home is still confirming
+      if (body.replaces !== row.install_id || at > now) throw new Refusal("home_active", 409, Math.max(at, now));
+      const activeAfter = row.released === 1 ? now : Math.max(now, (row.home_seen_at ?? 0) + HOME_HOLD_MS);
+      core.sql.exec("UPDATE homes SET install_id = ?, released = 0, home_seen_at = ?, sent_through = NULL WHERE token = ?", me, now, token);
+      return answer(row.install_id === null ? null : { installId: row.install_id, homeSeenAt: row.home_seen_at, sentThrough: row.sent_through }, activeAfter);
+    }
+  }
+}
+
+/** Signing out with unpairing: the device's homes are released, as its own release (its sends end with it). */
+export function releaseHomesOf(core: Core, installId: string): void {
+  core.sql.exec("UPDATE homes SET released = 1, home_seen_at = ? WHERE install_id = ? AND released = 0", core.now(), installId);
+}
+
+/**
+ * An epoch change re-keys `homes`: each old token the starter maps moves to its new one; the rest are deleted, and
+ * `homes_hold_until` keeps the latest deleted home's last confirmation plus an hour, before which a new home holds.
+ */
+export function rekeyHomes(core: Core, map: { from: string; to: string }[]): void {
+  const to = new Map(map.map((m) => [m.from, m.to]));
+  const rows = core.sql.exec<HomeRow>("SELECT token, install_id, released, home_seen_at, sent_through FROM homes").toArray();
+  core.sql.exec("DELETE FROM homes");
+  let hold = core.meta.num("homes_hold_until");
+  for (const row of rows) {
+    const next = to.get(b64(row.token));
+    if (next !== undefined) {
+      core.sql.exec(
+        "INSERT INTO homes (token, install_id, released, home_seen_at, sent_through) VALUES (?, ?, ?, ?, ?) ON CONFLICT(token) DO NOTHING",
+        blob(next),
+        row.install_id,
+        row.released,
+        row.home_seen_at,
+        row.sent_through,
+      );
+    } else if (row.install_id !== null && row.released === 0) hold = Math.max(hold, (row.home_seen_at ?? 0) + HOME_HOLD_MS);
+  }
+  core.meta.set("homes_hold_until", hold);
+}

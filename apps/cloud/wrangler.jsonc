@@ -13,6 +13,11 @@
   "preview_urls": false,
   "observability": { "enabled": false },
   "dev": { "ip": "127.0.0.1", "port": 8789, "local_protocol": "http" },
+  // plan 320 §3: one SQLite Durable Object per Terno account, and the daily cron that deletes those whose Pro ended
+  // 180 days ago. Neither is inherited by an environment: each repeats them (a test checks)
+  "durable_objects": { "bindings": [{ "name": "SHARE", "class_name": "AccountShare" }] },
+  "migrations": [{ "tag": "v1-share", "new_sqlite_classes": ["AccountShare"] }],
+  "triggers": { "crons": ["17 4 * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-dev", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
   "env": {
     // plan 302. vars, D1 and secrets aren't inherited: every one is named here (secrets come with the deploy, never in
@@ -41,6 +46,9 @@
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@staging.terno.app"] }],
       // the deploy's id and time, shown on the home page
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "durable_objects": { "bindings": [{ "name": "SHARE", "class_name": "AccountShare" }] },
+      "migrations": [{ "tag": "v1-share", "new_sqlite_classes": ["AccountShare"] }],
+      "triggers": { "crons": ["17 4 * * *"] },
       "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-staging", "database_id": "ab1c0dfe-45d7-4861-bc95-8ee2927de5b0", "migrations_dir": "migrations" }]
     },
     // plan 340: staging's shape with production's names. Creem's live mode; configProblem accepts these values only here
@@ -65,6 +73,9 @@
       // terno.app is onboarded for Email Sending (SPF, DKIM, DMARC p=reject); the binding can't send as anyone else
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@terno.app"] }],
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "durable_objects": { "bindings": [{ "name": "SHARE", "class_name": "AccountShare" }] },
+      "migrations": [{ "tag": "v1-share", "new_sqlite_classes": ["AccountShare"] }],
+      "triggers": { "crons": ["17 4 * * *"] },
       "d1_databases": [{ "binding": "DB", "database_name": "terno-cloud-production", "database_id": "d2c7544d-2218-40bd-8d4a-3c6f6173a743", "migrations_dir": "migrations" }]
     }
   }

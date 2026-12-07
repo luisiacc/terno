@@ -1,0 +1,139 @@
+/**
+ * Plan 320 §5: the records layer as the object keeps it. One value per record, newest clock wins per id; a pull reads
+ * one index range per `holds` cursor (records_holds_seq, never `holds IN (…)`, which sorts in a temporary B-tree).
+ */
+import { compareHlc, hlcTooFar, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
+import { Refusal } from "../http";
+import { homeViews } from "./homes";
+import { pullQuery } from "./queries";
+import { b64, blob, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+
+interface RecordRow extends Record<string, SqlStorageValue> {
+  id: ArrayBuffer;
+  kind: string;
+  holds: ArrayBuffer;
+  hlc: string;
+  seq: number;
+  expires: number | null;
+  thread: number;
+  ct: ArrayBuffer;
+}
+
+
+/**
+ * A page across the cursors named, at most PULL_PAGE_RECORDS records and PULL_PAGE_BYTES of ciphertext (one record
+ * always, so a page moves). A cursor whose records are exhausted moves to the object's `seq`, so another account's
+ * newer `seq` doesn't make the device pull again and again.
+ */
+export function pull(core: Core, call: ShareCall): ShareReply {
+  requireMember(core, call.installId);
+  const body = call.body as { kinds: string[]; cursors: PullCursor[]; addrs?: string[] };
+  const seq = core.meta.num("seq");
+  const query = pullQuery(body.kinds.length);
+  const records: Omit<WireRecord, never>[] = [];
+  const cursors: PullCursor[] = [];
+  let left = PULL_PAGE_RECORDS;
+  let bytes = PULL_PAGE_BYTES;
+  let more = false;
+  for (const cursor of body.cursors) {
+    if (left === 0 || bytes <= 0) {
+      cursors.push(cursor);
+      more = true;
+      continue;
+    }
+    let after = cursor.after;
+    let exhausted = true;
+    let taken = 0;
+    for (const r of core.sql.exec<RecordRow>(query, blob(cursor.holds), cursor.after, ...body.kinds, left + 1)) {
+      if (taken === left || (r.ct.byteLength > bytes && records.length > 0)) {
+        exhausted = false;
+        break;
+      }
+      records.push({
+        id: b64(r.id),
+        kind: r.kind,
+        holds: cursor.holds,
+        hlc: r.hlc,
+        ct: b64(r.ct),
+        ...(r.expires === null ? {} : { expires: r.expires }),
+        ...(r.thread ? { thread: r.thread as 1 | 2 } : {}),
+      });
+      after = r.seq;
+      bytes -= r.ct.byteLength;
+      taken++;
+    }
+    left -= taken;
+    if (exhausted) after = Math.max(after, seq);
+    else more = true;
+    cursors.push({ holds: cursor.holds, after });
+  }
+  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []) });
+}
+
+/**
+ * Signed. Newest clock wins per id; an older or equal one is dropped quietly (it arrives in a pull). A clock past the
+ * object's time + CLOCK_SKEW_MAX_MS refuses the whole push (`409 clock` with `time`). With `seedFamily`, the records
+ * and the family's mark in one transaction, or nothing (`409 already_seeded`). Past the account's totals, thread
+ * records go to make room: machine decisions first, then the person's oldest; a write is never refused for them.
+ */
+export function push(core: Core, call: ShareCall): ShareReply {
+  const body = call.body as { epoch: number; records: WireRecord[]; seedFamily?: string };
+  requireMember(core, call.installId);
+  requireEpoch(core, body.epoch);
+  const now = core.now();
+  if (body.records.some((r) => hlcTooFar(r.hlc, now))) throw new Refusal("clock", 409, undefined, now);
+  let expiring = false;
+  core.storage.transactionSync(() => {
+    if (body.seedFamily !== undefined && core.meta.get(`seeded:${body.seedFamily}`) !== null) throw new Refusal("already_seeded", 409);
+    let count = core.meta.num("records");
+    let bytes = core.meta.num("record_bytes");
+    let seq = core.meta.num("seq");
+    for (const r of body.records) {
+      const id = blob(r.id);
+      const old = core.sql.exec<{ hlc: string; n: number }>("SELECT hlc, length(ct) AS n FROM records WHERE id = ?", id).toArray()[0];
+      if (old && compareHlc(old.hlc, r.hlc) >= 0) continue;
+      const ct = blob(r.ct);
+      // the schema bounds the text; this, the bytes exactly
+      if (ct.byteLength > RECORD_MAX_BYTES) throw new Refusal("too_large", 413);
+      seq++;
+      const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
+      if (old) {
+        core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);
+        bytes += ct.byteLength - old.n;
+      } else {
+        core.sql.exec("INSERT INTO records (kind, holds, hlc, seq, expires, thread, ct, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ...values, id);
+        bytes += ct.byteLength;
+        count++;
+      }
+      if (r.expires !== undefined) expiring = true;
+    }
+    [count, bytes] = evictThreads(core, count, bytes);
+    core.meta.set("records", count);
+    core.meta.set("record_bytes", bytes);
+    core.meta.set("seq", seq);
+    if (body.seedFamily !== undefined) core.meta.set(`seeded:${body.seedFamily}`, now);
+  });
+  if (expiring) core.armAlarm();
+  return ok(core);
+}
+
+const over = (count: number, bytes: number) => count > SHARE_BOUNDS.records || bytes > SHARE_BOUNDS.recordBytes;
+
+/** §3.2's order by records_thread_seq: machine decisions (1), then the person's thread records (2), oldest first */
+function evictThreads(core: Core, count: number, bytes: number): [number, number] {
+  for (const thread of [1, 2]) {
+    while (over(count, bytes)) {
+      const oldest = core.sql.exec<{ rowid: number; n: number }>("SELECT rowid, length(ct) AS n FROM records WHERE thread > 0 AND thread = ? ORDER BY seq LIMIT 256", thread).toArray();
+      if (oldest.length === 0) break;
+      for (const r of oldest) {
+        core.sql.exec("DELETE FROM records WHERE rowid = ?", r.rowid);
+        count--;
+        bytes -= r.n;
+        if (!over(count, bytes)) break;
+      }
+    }
+  }
+  // only lasting account-wide values left over the totals: the app's own per-kind limits keep this from happening
+  if (over(count, bytes)) throw new Refusal("too_large", 413);
+  return [count, bytes];
+}

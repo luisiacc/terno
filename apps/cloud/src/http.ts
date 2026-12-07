@@ -12,13 +12,20 @@ export class Refusal extends Error {
     readonly error: CloudError,
     readonly status: number,
     readonly until?: number,
+    /** plan 320 §5.2: the server's clock, on `clock` */
+    readonly time?: number,
   ) {
     super(error);
     this.name = "Refusal";
   }
 
   response(): Response {
-    return json(this.until === undefined ? { error: this.error } : { error: this.error, until: this.until }, this.status);
+    return json(this.body(), this.status);
+  }
+
+  /** errorResponse's shape */
+  body(): { error: CloudError; until?: number; time?: number } {
+    return { error: this.error, ...(this.until === undefined ? {} : { until: this.until }), ...(this.time === undefined ? {} : { time: this.time }) };
   }
 }
 

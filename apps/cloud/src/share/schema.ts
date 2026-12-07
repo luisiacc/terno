@@ -1,0 +1,38 @@
+/**
+ * Plan 320 §3.2: the account's share object's tables, in code and versioned in `meta.schema`, run once per wake inside
+ * `blockConcurrencyWhile`. Rowid tables for anything holding ciphertext (an answer is up to 128 KB; `WITHOUT ROWID`
+ * suits small rows only). `kind` is a descriptive value the object checks in code (plan 267); `calls.state` is a
+ * behaviour flag and keeps its CHECK.
+ */
+const STEPS: readonly string[][] = [
+  // 1: the call cache and the substrate
+  [
+    `CREATE TABLE calls (key BLOB PRIMARY KEY, state INTEGER NOT NULL CHECK (state IN (0, 1)), lease TEXT, holder TEXT,
+      attempt TEXT, until INTEGER, at INTEGER NOT NULL, epoch INTEGER NOT NULL, ct BLOB)`,
+    "CREATE INDEX calls_stored_at ON calls(at) WHERE state = 1",
+    "CREATE INDEX calls_held_until ON calls(until) WHERE state = 0",
+    "CREATE TABLE devices (install_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL, added_at INTEGER NOT NULL, seen_at INTEGER) WITHOUT ROWID",
+    `CREATE TABLE homes (token BLOB PRIMARY KEY, install_id TEXT, released INTEGER NOT NULL DEFAULT 0, home_seen_at INTEGER,
+      sent_through INTEGER) WITHOUT ROWID`,
+    "CREATE TABLE pairings (id TEXT PRIMARY KEY, json TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID",
+    `CREATE TABLE records (id BLOB PRIMARY KEY, kind TEXT NOT NULL, holds BLOB NOT NULL, hlc TEXT NOT NULL, seq INTEGER NOT NULL,
+      expires INTEGER, thread INTEGER NOT NULL DEFAULT 0, ct BLOB NOT NULL)`,
+    "CREATE INDEX records_holds_seq ON records(holds, seq)",
+    "CREATE INDEX records_thread_seq ON records(thread, seq) WHERE thread > 0",
+    "CREATE INDEX records_expires ON records(expires) WHERE expires IS NOT NULL",
+  ],
+];
+export const SCHEMA_VERSION = STEPS.length;
+
+/** Brings the object's storage to the current schema: each step and its version in one transaction. */
+export function migrate(storage: DurableObjectStorage): void {
+  const sql = storage.sql;
+  sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID");
+  const at = Number(sql.exec<{ v: string }>("SELECT v FROM meta WHERE k = 'schema'").toArray()[0]?.v ?? 0);
+  for (let v = at; v < STEPS.length; v++) {
+    storage.transactionSync(() => {
+      for (const statement of STEPS[v]!) sql.exec(statement);
+      sql.exec("INSERT INTO meta (k, v) VALUES ('schema', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(v + 1));
+    });
+  }
+}

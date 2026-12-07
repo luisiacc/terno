@@ -3,13 +3,14 @@
  * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
  * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
+import { SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
 import { plans } from "./catalog";
 import { changePlan } from "./change";
 import { checkout, claimStatus, createInstall, redeem, start } from "./claims";
-import { sendCode, signOut, verifyCode } from "./codes";
+import { sendCode, signOut, signOutOthers, stepUpVerify, verifyCode } from "./codes";
 import { configProblem } from "./config";
 import type { Ctx } from "./context";
 import { creemClient } from "./creem";
@@ -19,6 +20,11 @@ import { logRequest } from "./log";
 import { mailSinkFor } from "./mail";
 import { relay, relayRoute } from "./relay";
 import { reportError } from "./report";
+import { sweepShareObjects } from "./share/cron";
+import { share } from "./share/routes";
+
+// plan 320: the account's share object, bound as SHARE (wrangler.jsonc)
+export { AccountShare } from "./share/object";
 
 type Handler = (c: Ctx) => Promise<Response>;
 
@@ -41,6 +47,10 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   // plan 308
   "GET /v1/plans": plans,
   "POST /v1/subscription/change": changePlan,
+  // plan 320 §3.4
+  "POST /v1/auth/step-up/verify": stepUpVerify,
+  "POST /v1/auth/signout-others": signOutOthers,
+  ...Object.fromEntries(SHARE_ROUTES.map((r) => [`POST ${sharePath(r)}`, (c: Ctx) => share(c, r)])),
 };
 
 export default {
@@ -87,5 +97,21 @@ export default {
     const headers = new Headers(res.headers);
     headers.set("x-request-id", rid);
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  },
+
+  /** plan 320 §3.3: the daily cron (wrangler.jsonc's `triggers.crons`) */
+  async scheduled(controller: ScheduledController, env: Env, exec: ExecutionContext): Promise<void> {
+    const started = Date.now();
+    const rid = crypto.randomUUID();
+    const route = "cron share-sweep";
+    let status = 200;
+    try {
+      if (configProblem(env)) status = 503;
+      else await sweepShareObjects(env, controller.scheduledTime);
+    } catch (error) {
+      status = 500;
+      exec.waitUntil(reportError({ env, rid, route }, error, "sweep", 500));
+    }
+    logRequest({ rid, route, status, ms: Date.now() - started, ...(status === 500 ? { notes: ["share_sweep_failed" as const] } : {}) });
   },
 } satisfies ExportedHandler<Env>;

@@ -63,5 +63,18 @@ export function wranglerProblem(config, target) {
     env.send_email?.length === 1 &&
     env.send_email[0].name === "EMAIL" &&
     JSON.stringify(env.send_email[0].allowed_sender_addresses) === JSON.stringify([env.vars.MAIL_FROM]);
-  return ok ? null : `wrangler.jsonc's env.${target} doesn't name ${target}'s own Worker, account, address, database and sign-in mail sender`;
+  if (!ok) return `wrangler.jsonc's env.${target} doesn't name ${target}'s own Worker, account, address, database and sign-in mail sender`;
+  return shareProblem(env) && `wrangler.jsonc's env.${target}: ${shareProblem(env)}`;
+}
+
+/**
+ * Plan 320 §3.6: the share object's binding, its SQLite class migration and the daily cron, which an environment
+ * doesn't inherit from the top level: each names them itself.
+ */
+export function shareProblem(env) {
+  const bound = env.durable_objects?.bindings?.some((b) => b.name === "SHARE" && b.class_name === "AccountShare" && !b.script_name);
+  if (!bound) return "no SHARE binding to AccountShare";
+  if (!env.migrations?.some((m) => m.new_sqlite_classes?.includes("AccountShare"))) return "no migration making AccountShare a SQLite class";
+  if (!(env.triggers?.crons?.length >= 1)) return "no daily cron (triggers.crons)";
+  return null;
 }

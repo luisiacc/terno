@@ -3,7 +3,7 @@ import type { Ctx } from "./context";
 import { sameText, sha256 } from "./crypto";
 import { credential, Refusal } from "./http";
 
-const unauthorized = () => new Refusal("unauthorized", 401);
+export const unauthorized = () => new Refusal("unauthorized", 401);
 
 /** `Authorization: Install <id>:<secret>`: the install, or 401. */
 export async function requireInstall(c: Ctx): Promise<{ installId: string }> {
@@ -26,17 +26,30 @@ export interface Session {
 /** a session's expiry moves forward at most this often (one write a day, not one per request) */
 const SLIDE_EVERY_MS = 24 * 60 * 60_000;
 
-/** `Authorization: Session <token>`: a live session (90 days, sliding, revocable), or 401. */
-export async function requireSession(c: Ctx): Promise<Session> {
+/** the live session for `?1` (its token's hash) at `?2`; other reads of it in a batch name it as a subquery */
+export const LIVE_SESSION = "SELECT account_id FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2";
+
+/** the session's `Authorization`, hashed, or 401 */
+export async function sessionHash(c: Ctx): Promise<string> {
   const token = credential(c.req, "Session");
   if (!token) throw unauthorized();
-  const tokenHash = await sha256(token);
+  return sha256(token);
+}
+
+/** a session's sliding life: its expiry moves forward at most daily */
+export async function slide(c: Ctx, tokenHash: string, usedAt: number): Promise<void> {
+  if (c.now - usedAt <= SLIDE_EVERY_MS) return;
+  await c.env.DB.prepare("UPDATE sessions SET used_at = ?1, expires_at = ?2 WHERE token_hash = ?3 AND revoked_at IS NULL").bind(c.now, c.now + SESSION_TTL_MS, tokenHash).run();
+}
+
+/** `Authorization: Session <token>`: a live session (90 days, sliding, revocable), or 401. */
+export async function requireSession(c: Ctx): Promise<Session> {
+  const tokenHash = await sessionHash(c);
   const row = await c.env.DB.prepare("SELECT account_id, install_id, used_at FROM sessions WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?")
     .bind(tokenHash, c.now)
     .first<{ account_id: string; install_id: string; used_at: number }>();
   if (!row) throw unauthorized();
-  if (c.now - row.used_at > SLIDE_EVERY_MS) {
-    await c.env.DB.prepare("UPDATE sessions SET used_at = ?1, expires_at = ?2 WHERE token_hash = ?3 AND revoked_at IS NULL").bind(c.now, c.now + SESSION_TTL_MS, tokenHash).run();
-  }
+  await slide(c, tokenHash, row.used_at);
   return { tokenHash, accountId: row.account_id, installId: row.install_id };
 }
+

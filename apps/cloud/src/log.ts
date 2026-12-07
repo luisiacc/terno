@@ -14,7 +14,11 @@ export type LogNote =
   | "usage_missing"
   | "client_gone"
   | "mail_failed"
-  | "internal_error";
+  | "internal_error"
+  /** plan 320: a sign-out's unpair didn't reach the share object (the session ended anyway) */
+  | "share_unpair_failed"
+  /** plan 320: the daily cron's sweep of lapsed share objects failed */
+  | "share_sweep_failed";
 
 export interface RequestLine {
   rid: string;

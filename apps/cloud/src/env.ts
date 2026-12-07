@@ -1,4 +1,5 @@
 import type { CloudConfig } from "./config";
+import type { AccountShare } from "./share/object";
 
 /** The Worker's bindings and `.dev.vars` (plan 298 §1). */
 export interface Env extends CloudConfig {
@@ -30,4 +31,6 @@ export interface Env extends CloudConfig {
   ADMIN_TOKEN?: string;
   /** plan 302: whose database a local admin shows (`pnpm admin:staging`), marked on every page */
   ADMIN_TARGET?: string;
+  /** plan 320: one share object per Terno account */
+  SHARE: DurableObjectNamespace<AccountShare>;
 }

@@ -1,0 +1,188 @@
+/**
+ * Plan 320 §3: `AccountShare`, one SQLite Durable Object per Terno account (`idFromName(accountId)` from the session,
+ * never the body). The constructor only brings the schema up to date. Each route is synchronous SQL in one turn after
+ * its signature is checked; a held wait registers in memory before the turn yields and clears its timer whenever it
+ * ends, so an idle object keeps nothing running and can hibernate. One alarm, armed only while something can expire.
+ */
+import { DurableObject } from "cloudflare:workers";
+import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSignedRoute } from "@terno/cloud-protocol";
+import type { Env } from "../env";
+import { Refusal } from "../http";
+import * as calls from "./calls";
+import { DAY, HOUR, Meta, requireMember, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import * as devices from "./devices";
+import { setHome } from "./homes";
+import * as pairing from "./pairing";
+import { pull, push } from "./records";
+import { migrate } from "./schema";
+
+type Handler = (core: Core, call: ShareCall) => ShareReply | Promise<ShareReply>;
+
+const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
+  "calls/lookup": calls.lookup,
+  "calls/claim": calls.claim,
+  "calls/wait": calls.wait,
+  "calls/put": calls.put,
+  "calls/release": calls.release,
+  clear: calls.clear,
+  "records/pull": pull,
+  "records/push": push,
+  "homes/set": setHome,
+  "devices/list": devices.listDevices,
+  "devices/remove": devices.removeDevice,
+  "start-over": devices.startOver,
+  "pair/open": pairing.open,
+  "pair/join": pairing.join,
+  "pair/msg": pairing.message,
+  "pair/wait": pairing.wait,
+  "pair/commit": pairing.commit,
+};
+
+const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);
+
+/** the sweep's page (§3.3) */
+const PAGE = SHARE_BOUNDS.sweepPage;
+
+export class AccountShare extends DurableObject<Env> implements Core {
+  readonly sql: SqlStorage;
+  readonly storage: DurableObjectStorage;
+  readonly meta: Meta;
+  readonly waiting = { n: 0 };
+  readonly answers = new Waiters<{ ct: string }>(this.waiting);
+  readonly pairs = new Waiters<true>(this.waiting);
+  readonly limits = { calls: new Window(SHARE_BOUNDS.callsPerHour, HOUR), puts: new Window(SHARE_BOUNDS.putsPerDay, DAY) };
+  /** when the alarm is set for (null: none), read once on wake */
+  private alarmAt: number | null = null;
+  /** tests only (`debug`): moves the object's clock */
+  private skew = 0;
+  /** storage was deleted under this instance: the schema comes back only if something asks again */
+  private wiped = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.storage = ctx.storage;
+    this.sql = ctx.storage.sql;
+    this.meta = new Meta(this.sql);
+    void ctx.blockConcurrencyWhile(async () => {
+      migrate(this.storage);
+      this.alarmAt = await this.storage.getAlarm();
+    });
+  }
+
+  now(): number {
+    return Date.now() + this.skew;
+  }
+
+  armAlarm(): void {
+    if (this.alarmAt !== null) return;
+    this.alarmAt = Date.now() + DAY;
+    void this.storage.setAlarm(this.alarmAt);
+  }
+
+  private ready(): void {
+    if (!this.wiped) return;
+    this.wiped = false;
+    migrate(this.storage);
+  }
+
+  /** a share route, for the Worker: who and the validated body come from it; refusals come back as answers */
+  async call(call: ShareCall): Promise<ShareReply> {
+    this.ready();
+    try {
+      if (SIGNED.has(call.route)) await this.verify(call);
+      return await ROUTES[call.route](this, call);
+    } catch (error) {
+      if (error instanceof Refusal) return { status: error.status, body: error.body() };
+      throw error;
+    }
+  }
+
+  /**
+   * §4.2: the signature over the exact body bytes, under the epoch's key (the bootstrap's, under the key it registers).
+   * Membership is checked before the crypto and again by the route after it, with the epoch the body names.
+   */
+  private async verify(call: ShareCall): Promise<void> {
+    const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string };
+    let key: string | null;
+    let epoch: number;
+    if (call.route === "pair/open" && body.bootstrap) {
+      key = body.verifyKey!;
+      epoch = 1;
+    } else {
+      requireMember(this, call.installId);
+      key = this.meta.get("verify_key");
+      epoch = body.epoch!;
+    }
+    const raw = key === null ? null : fromBase64Url(key);
+    if (!raw || !call.raw || !(await verifySharedSignature(raw, call.sig ?? null, call.route as ShareSignedRoute, epoch, call.installId, call.raw))) throw new Refusal("bad_signature", 403);
+  }
+
+  /** `POST /v1/auth/signout { unpair }`: the device leaves and releases its homes */
+  async unpair(installId: string): Promise<void> {
+    this.ready();
+    devices.unpair(this, installId);
+  }
+
+  /** the cron (§3.3): Pro ended over 180 days ago; nothing is kept */
+  async wipe(): Promise<void> {
+    this.answers.wakeAll(null);
+    this.pairs.wakeAll(null);
+    await this.storage.deleteAlarm();
+    await this.storage.deleteAll();
+    this.alarmAt = null;
+    this.wiped = true;
+  }
+
+  /** §3.3: what's expired goes, in pages; re-armed while anything can still expire, a day later (at once while pages are full) */
+  override async alarm(): Promise<void> {
+    this.ready();
+    this.alarmAt = null;
+    const now = this.now();
+    let full = false;
+    this.storage.transactionSync(() => {
+      const page = (sql: string, ...args: SqlStorageValue[]) => {
+        const rows = this.sql.exec<{ n: number | null }>(sql, ...args, PAGE).toArray();
+        if (rows.length === PAGE) full = true;
+        return rows.reduce((sum, r) => sum + (r.n ?? 0), 0);
+      };
+      const answers = page("DELETE FROM calls WHERE rowid IN (SELECT rowid FROM calls WHERE state = 1 AND at <= ? ORDER BY at LIMIT ?) RETURNING length(ct) AS n", now - ANSWER_TTL_MS);
+      if (answers) this.meta.set("answer_bytes", Math.max(0, this.meta.num("answer_bytes") - answers));
+      page("DELETE FROM calls WHERE rowid IN (SELECT rowid FROM calls WHERE state = 0 AND until <= ? ORDER BY until LIMIT ?) RETURNING 0 AS n", now);
+      const before = this.meta.num("records");
+      const recordRows = this.sql.exec<{ n: number }>("DELETE FROM records WHERE rowid IN (SELECT rowid FROM records WHERE expires IS NOT NULL AND expires <= ? ORDER BY expires LIMIT ?) RETURNING length(ct) AS n", now, PAGE).toArray();
+      if (recordRows.length === PAGE) full = true;
+      if (recordRows.length) {
+        this.meta.set("records", Math.max(0, before - recordRows.length));
+        this.meta.set("record_bytes", Math.max(0, this.meta.num("record_bytes") - recordRows.reduce((s, r) => s + r.n, 0)));
+      }
+      pairing.sweepPairings(this, now);
+    });
+    if (full || this.expiring()) {
+      this.alarmAt = Date.now() + (full ? 1_000 : DAY);
+      await this.storage.setAlarm(this.alarmAt);
+    } else await this.storage.deleteAlarm();
+  }
+
+  /** anything that can expire: stored answers, held leases, expiring records, pairings (each an index probe) */
+  private expiring(): boolean {
+    return (
+      this.sql.exec(
+        `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
+           OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) AS any`,
+      ).one().any === 1
+    );
+  }
+
+  /**
+   * Tests only (Miniflare, `SHARE_TEST=1` on a dev Worker; refused anywhere else, and no route reaches it): move the
+   * object's clock, read its storage, run the alarm, or see when it's set for.
+   */
+  async debug(op: { advance?: number; sql?: string; params?: SqlStorageValue[]; alarm?: true }): Promise<unknown> {
+    if (this.env.ENVIRONMENT !== "dev" || this.env.SHARE_TEST !== "1") throw new Error("not available");
+    this.ready();
+    if (op.advance !== undefined) this.skew += op.advance;
+    if (op.alarm) await this.alarm();
+    if (op.sql !== undefined) return this.sql.exec(op.sql, ...(op.params ?? [])).toArray();
+    return { alarmAt: await this.storage.getAlarm(), waiting: this.waiting.n };
+  }
+}
