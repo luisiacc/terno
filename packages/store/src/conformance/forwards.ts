@@ -542,6 +542,9 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         const old = await arrive(gmail, NOW - 2000), late = await arrive(gmail, NOW - 500);
         const made = await store.forwards.plan({ messageIds: [old.id, late.id], agentFiles: false, now: NOW, floors: [{ accountId: gmail, after: NOW - 1000 }] });
         expect(made.map((r) => r.messageId)).toEqual([late.id]);
+        // the person filing that conversation by hand: theirs, whenever
+        const filed = await store.forwards.plan({ threadIds: [old.thread], filed: [old.thread], agentFiles: false, now: NOW, floors: [{ accountId: gmail, after: NOW - 1000 }] });
+        expect(filed.map((r) => r.messageId)).toEqual([old.id]);
         expect(await store.forwards.markedThrough(gmail)).toBe(NOW - 500);
         expect(await store.forwards.markedThrough(imap)).toBeNull();
       });

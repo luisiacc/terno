@@ -200,7 +200,8 @@ export function planForwards(db: Db, p: { messageIds?: readonly number[]; thread
     const made: ForwardRow[] = [];
     const seen = new Set<number>();
     for (const e of eligible) {
-      if (seen.has(e.message_id) || skip.has(e.account_id) || e.received <= (floors.get(e.account_id) ?? -Infinity)) continue;
+      // below a floor only a person's own filing of the conversation counts (theirs, whenever)
+      if (seen.has(e.message_id) || skip.has(e.account_id) || (e.received <= (floors.get(e.account_id) ?? -Infinity) && !filed.has(e.thread_id))) continue;
       seen.add(e.message_id);
       for (const rule of rules) {
         if (e.arrived_at < rule.state.since || unapproved.has(`${rule.ref.kind}:${rule.ref.id}:${e.account_id}`)) continue;

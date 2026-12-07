@@ -173,7 +173,7 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   for (const messageId of [...candidates].sort((a, b) => a - b)) {
     const e = eligibleTable.get(messageId);
     const m = messages.get(messageId);
-    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id) || receivedOf(e) <= (floors.get(m.account_id) ?? -Infinity)) continue;
+    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id) || (receivedOf(e) <= (floors.get(m.account_id) ?? -Infinity) && !filed.has(m.thread_id))) continue;
     for (const rule of rules) {
       if (e.arrived_at < rule.state.since || unapproved.has(ruleKey({ ...rule.ref, accountId: m.account_id }))) continue;
       if (rule.ref.kind === "category") {
