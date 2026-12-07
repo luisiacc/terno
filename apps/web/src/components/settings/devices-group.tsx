@@ -1,4 +1,4 @@
-import { FAVORITES_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -37,6 +37,11 @@ import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
 const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
   snippet: (count) => t("devices.notAdded.snippet", { count, max: SNIPPETS_MAX }),
   favFolders: (count) => t("devices.notAdded.favFolders", { count, max: FAVORITES_MAX }),
+  mute: (count) => t("devices.notAdded.mute", { count, max: DATED_MUTES_MAX }),
+  mutePair: (count) => t("devices.notAdded.mutePair", { count, max: DATED_MUTE_PAIRS_MAX }),
+  shown: (count) => t("devices.notAdded.shown", { count, max: SHOWN_SENDERS_MAX }),
+  person: (count) => t("devices.notAdded.person", { count, max: PERSON_RULES_MAX }),
+  notNewsletter: (count) => t("devices.notAdded.notNewsletter", { count, max: NOT_NEWSLETTERS_MAX }),
 };
 
 /** where the group shows at all */
