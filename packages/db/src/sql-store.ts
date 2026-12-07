@@ -1567,6 +1567,7 @@ export class SqlMailStore implements MailStore {
     plan: async (p) => planForwards(this.db, p),
     backlog: async (p) => forwardBacklog(this.db, p),
     markedThrough: async (accountId) => markedThrough(this.db, accountId),
+    lastMark: async () => lastMark(this.db),
     eligiblePage: async (now, after, limit) => eligiblePage(this.db, now, after, limit),
     list: async (_now, limit) => listForwards(this.db, limit),
     holds: async (now) => forwardHolds(this.db, now),
@@ -1577,7 +1578,6 @@ export class SqlMailStore implements MailStore {
     nextDue: async (o) => nextForwardDue(this.db, o?.skipAccounts),
     ruleGone: async (rule, now) => forwardRuleGone(this.db, rule, now),
     setSince: async (rule, since) => this.db.tx(() => {
-    lastMark: async () => lastMark(this.db),
       const table = rule.kind === "category" ? "categories" : "filters";
       const state = readRuleState(this.db.get<{ forward_json: string | null }>(`SELECT forward_json FROM ${table} WHERE id = ?`, rule.id)?.forward_json);
       if (!state) return false;

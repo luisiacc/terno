@@ -1373,9 +1373,9 @@ export function createHandlers(b: Backend): Handlers {
       if (ok) void b.forwards.sweep().catch(() => {});
       return { ok };
     },
+    "forwards.forwardHere": async ({ accountId }) => ({ ok: await b.forwardHere(accountId) }),
     "forwards.takeOver": async ({ accountId }) => {
       const r = await b.takeover.take(accountId);
-    "forwards.forwardHere": async ({ accountId }) => ({ ok: await b.forwardHere(accountId) }),
       if (!r.ok && r.failure.kind !== "notAway" && r.failure.kind !== "homeActive") throw new RpcError("UNAVAILABLE", L("forward.sync.takeFailed"));
       b.forwardSyncChanged();
       return { ok: r.ok };

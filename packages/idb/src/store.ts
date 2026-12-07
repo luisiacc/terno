@@ -2600,6 +2600,7 @@ export class IdbMailStore implements MailStore {
     plan: (p) => this.command(() => planForwards(this.c, p)),
     backlog: (p) => (p.plan ? this.command(() => forwardBacklog(this.c, p)) : this.read(() => forwardBacklog(this.c, p))),
     markedThrough: (accountId) => this.read(() => markedThrough(this.c, accountId)),
+    lastMark: () => this.read(() => lastMark(this.c)),
     eligiblePage: (now, after, limit) => this.read(() => eligiblePage(this.c, now, after, limit)),
     list: (_now, limit) => this.early(() => listForwards(this.c, limit)),
     holds: (now) => this.early(() => forwardHolds(this.c, now)),
@@ -2609,7 +2610,6 @@ export class IdbMailStore implements MailStore {
     filesReady: (p, now) => this.command(() => filesReady(this.c, p, now)),
     nextDue: (o) => this.early(() => nextForwardDue(this.c, o?.skipAccounts)),
     ruleGone: (rule, now) => this.command(() => forwardRuleGone(this.c, rule, now)),
-    lastMark: () => this.read(() => lastMark(this.c)),
     setSince: (rule, since) => this.command(() => {
       const table = T(this.c, rule.kind === "category" ? "categories" : "filters");
       const row = table.get(rule.id);
