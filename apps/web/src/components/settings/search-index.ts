@@ -30,6 +30,8 @@ export interface FindContext {
   contactPhotos: boolean;
   /** how many accounts there are (plan 238: the all-accounts Inbox's switch is offered with several) */
   accounts: number;
+  /** plan 320: My Account's Devices shows (under Pro, or saying syncing stopped) */
+  devices: boolean;
 }
 
 export interface IndexEntry {
@@ -118,6 +120,10 @@ export const SETTINGS_INDEX = [
   // My Account (plan 297): the plan, then the Terno account (Accounts' before)
   { id: "myAccount.plan", tab: "account", label: "pro.plan.title", words: "settings.find.words.plan" },
   { id: "accounts.owner", tab: "account", label: "account.owner.title", hint: "account.owner.footer", words: "settings.find.words.owner" },
+  // plan 320: Devices, under Pro; its switches only once a second device is added (else the group opens)
+  { id: "myAccount.devices", tab: "account", label: "devices.title", hint: "devices.footer", words: "settings.find.words.devices", when: (c) => c.devices },
+  { id: "myAccount.devices.shareAi", tab: "account", group: "devices.title", label: "devices.shareAi", under: "myAccount.devices", when: (c) => c.devices },
+  { id: "myAccount.devices.syncSettings", tab: "account", group: "devices.title", label: "devices.syncSettings", hint: "devices.syncSettings.hint", under: "myAccount.devices", when: (c) => c.devices },
 
   // Appearance
   { id: "appearance.layout", tab: "appearance", group: "settings.appearance.list", label: "settings.appearance.layout", hint: "settings.appearance.layout.hint" },

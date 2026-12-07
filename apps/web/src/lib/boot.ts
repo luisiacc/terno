@@ -200,6 +200,8 @@ export async function boot(): Promise<void> {
     client.on("aiSettings", ({ ai }) => setApp((state) => (state.settings ? { settings: { ...state.settings, ai } } : {})));
     // plan 298: the purchase moved on (paid, confirmed, Pro started or ended, Terno AI's yes)
     client.on("plan", applyPlan);
+    // plan 320: where this Mac stands with the Terno account's devices (a pairing's steps, another device's start over)
+    client.on("devices", (devices) => setApp({ devices }));
     // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
     // deleted (plan 299) leaves where this window holds it unchanged
     client.on("drafts", ({ removed }) => {

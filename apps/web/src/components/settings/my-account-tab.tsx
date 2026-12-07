@@ -11,6 +11,7 @@ import { useApp } from "~/state/app";
 import { ProConfirm, ProPending, ProStarting } from "../pro-confirm";
 import { getProLabel, ProPlanChoice, ProTierChoice, tierName, useProChoice, YearlyPerMonth } from "../pro-plan-choice";
 import { TernoAiReady } from "../terno-ai-ready";
+import { DevicesGroup } from "./devices-group";
 import { OwnerCard } from "./owner-card";
 import { ConfirmDialog, SettingsGroup } from "./parts";
 
@@ -84,7 +85,7 @@ function PlanUpgrade({ upgrade, interval, revision }: { upgrade: OfferTier; inte
   );
 }
 
-/** Plan 297: who you are to Terno and what plan you're on. The Terno account card moved here from Accounts. */
+/** Plan 297: who you are to Terno and what plan you're on. The Terno account card moved here from Accounts; plan 320: Devices under it. */
 export function MyAccountTab() {
   const owner = useApp((s) => s.owner);
   const demo = useApp((s) => s.demo);
@@ -93,6 +94,8 @@ export function MyAccountTab() {
     <div className="grid gap-6">
       <PlanGroup />
       <OwnerCard owner={owner} demo={demo} accounts={accounts} />
+      {/* plan 320: this Mac and the Terno account's other devices, under Pro */}
+      <DevicesGroup />
     </div>
   );
 }

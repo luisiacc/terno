@@ -10,6 +10,7 @@ import { findSettings, type Found, type Range } from "~/lib/settings-find";
 import { StorageSection } from "~/lib/web-parts";
 import { useHasUpdates, useUpdates } from "~/lib/updates";
 import { useApp } from "~/state/app";
+import { devicesShown } from "./devices-group";
 import { openFound } from "./find-open";
 import { findEntries, type FindContext, type FindTarget } from "./search-index";
 import { DEV_TAB, SETTINGS_TABS } from "./tabs";
@@ -92,6 +93,8 @@ export function SettingsSearch() {
   const updater = useHasUpdates();
   const defaultMail = useDefaultMail((s) => s.state?.can === true);
   const contactPhotos = useApp((s) => s.host?.capabilities.contactPhotos === true);
+  // plan 320: Devices shows under Pro (the backend's word once it's been asked, Pro's before)
+  const devices = useApp((s) => devicesShown(s.devices) || s.plan.plan.tier === "pro");
   const updateState = useUpdates((s) => s.state);
   if (!settings) return null;
   const desktop = !!window.ternoDesktop;
@@ -108,6 +111,7 @@ export function SettingsSearch() {
     accounts: accounts.length,
     defaultMail,
     contactPhotos,
+    devices,
   };
   // nothing is built until something is typed
   const results = query.trim() ? findSettings(findEntries(ctx, accounts, categories), query) : [];

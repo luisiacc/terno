@@ -8,11 +8,23 @@ import { checkPurchase, sendCode, verifyCode, watchCode } from "~/lib/pro-accoun
 import { checkout } from "~/lib/pro-offer";
 import { setApp } from "~/state/app";
 
-/** Why the owner confirms who they are: a restore on a new install, or Pro asking again (plan 344: never a purchase). */
-export type ConfirmReason = "restore" | "again";
+/**
+ * Why the owner confirms who they are: a restore on a new install, or Pro asking again (plan 344: never a purchase);
+ * plan 320: or Devices' step-up (adding, removing, starting over), the session kept.
+ */
+export type ConfirmReason = "restore" | "again" | "stepUp";
 
-const TITLE = { restore: "pro.confirm.restore.title", again: "pro.confirm.again.title" } as const;
-const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.body" } as const;
+const TITLE = { restore: "pro.confirm.restore.title", again: "pro.confirm.again.title", stepUp: "devices.stepUp.title" } as const;
+const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.body", stepUp: "devices.stepUp.body" } as const;
+
+/** Who sends the code and checks it: Pro's sign-in by default; Devices' step-up its own (plan 320) */
+export interface CodeVia {
+  send(email: string): Promise<{ email: string } | { error: string }>;
+  /** why not, else null */
+  verify(code: string, email: string | undefined): Promise<string | null>;
+}
+
+const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, email) => verifyCode(code, email) };
 
 /**
  * Plan 298: the person confirms it's them with a 6-digit code mailed to their Terno account's address; the backend then
@@ -22,7 +34,7 @@ const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.bo
  * Plan 320 §3.4: with `other` (a restore), the person may give another address first: a Terno account whose mailbox
  * isn't this Mac's owner's, its code read wherever that mail is.
  */
-export function ProConfirm({ reason, email, other = false }: { reason: ConfirmReason; email: string; other?: boolean }) {
+export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia }) {
   /** plan 320: the address typed instead of `email` (null: `email`) */
   const [address, setAddress] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -48,7 +60,7 @@ export function ProConfirm({ reason, email, other = false }: { reason: ConfirmRe
     setBusy("send");
     setError(null);
     // the address the hint names, always said (plan 320: Pro asking again names the account's, not the owner's)
-    const sent = await sendCode(address === null ? email : address.trim());
+    const sent = await via.send(address === null ? email : address.trim());
     working.current = false;
     setBusy(null);
     if ("error" in sent) return setError(sent.error);
@@ -66,7 +78,7 @@ export function ProConfirm({ reason, email, other = false }: { reason: ConfirmRe
     tried.current.add(digits);
     setBusy("verify");
     setError(null);
-    const why = await verifyCode(digits, sentRef.current ?? undefined);
+    const why = await via.verify(digits, sentRef.current ?? undefined);
     working.current = false;
     setBusy(null);
     // on success the plan's change takes this card away

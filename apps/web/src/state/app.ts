@@ -1,4 +1,4 @@
-import { FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
+import { DEVICES_UNAVAILABLE, FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type DevicesState, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
@@ -46,6 +46,8 @@ export interface AppState {
   devAi: Record<DevAiProvider, boolean> | null;
   /** plan 297: this install's plan and whether Pro can be offered here */
   plan: PlanState;
+  /** plan 320: Settings → My Account → Devices, as the backend last said (asked as it opens, then the `devices` event) */
+  devices: DevicesState;
   /** what the backend's host can do (the web can't run IMAP or agents) */
   host: HostInfo | null;
 
@@ -164,6 +166,7 @@ export const useApp = create<AppState>(() => ({
   demo: false,
   devAi: null,
   plan: FREE_PLAN,
+  devices: DEVICES_UNAVAILABLE,
   host: null,
   view: "inbox",
   accountId: null,
