@@ -38,7 +38,14 @@ export const anthropicBody = z
 export const ANTHROPIC_BETAS: readonly string[] = ["server-side-fallback-2026-07-01", "structured-outputs-2025-12-15"];
 /** plan 340: accepted from the app, never forwarded (see parseRelay) */
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/** an absent `anthropic-version` is taken as the API's first */
 export const ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * The API versions the relay forwards, the one the app sent: what the app's Anthropic SDK sends (1.x sends
+ * 2026-10-21), so the body means upstream what it meant to the adapter that built it. A newer SDK's version is added
+ * here, with the relay test that drives the real adapter through it, before an app that sends it ships.
+ */
+export const ANTHROPIC_VERSIONS: readonly string[] = [ANTHROPIC_VERSION, "2026-10-21"];
 
 // OpenAI Chat Completions, as openai-chat.ts builds them for OpenAI's own models
 const breakpoint = z.object({ mode: z.literal("explicit") }).strict();
@@ -100,6 +107,8 @@ export interface RelayRequest {
   maxOutput: number;
   /** Anthropic's beta features, validated */
   betas: string[];
+  /** Anthropic's API version, validated (ANTHROPIC_VERSIONS); null for the other upstreams */
+  version: string | null;
 }
 
 /**
@@ -145,8 +154,8 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
   }
   const size = raw.byteLength;
   if (upstream === "anthropic") {
-    const version = headers.get("anthropic-version");
-    if (version !== null && version !== ANTHROPIC_VERSION) throw new Refusal("bad_request", 400);
+    const version = headers.get("anthropic-version") ?? ANTHROPIC_VERSION;
+    if (!ANTHROPIC_VERSIONS.includes(version)) throw new Refusal("bad_request", 400);
     const betas = (headers.get("anthropic-beta") ?? "").split(",").map((b) => b.trim()).filter(Boolean);
     if (betas.some((b) => !ANTHROPIC_BETAS.includes(b))) throw new Refusal("bad_request", 400);
     const body = checked(anthropicBody, value);
@@ -160,7 +169,7 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
     // that still sends them is served the model it named)
     const { fallbacks: _fallbacks, ...forwarded } = body;
     const kept = [...new Set(betas)].filter((b) => b !== FALLBACK_BETA);
-    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: kept };
+    return { upstream, model: body.model, price, stream: body.stream === true, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: kept, version };
   }
   if (upstream === "openai") {
     const body = checked(openaiBody, value);
@@ -172,10 +181,10 @@ export function parseRelay(upstream: RelayUpstream, raw: Uint8Array, headers: He
     if (!stream && body.stream_options) throw new Refusal("bad_request", 400);
     // usage arrives in the stream's last chunk only when asked for: the relay always asks, so it can settle
     const forwarded = stream ? { ...body, stream_options: { include_usage: true } } : body;
-    return { upstream, model: body.model, price, stream, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: [] };
+    return { upstream, model: body.model, price, stream, body: JSON.stringify(forwarded), maxMicros: maxMicros(price, size, out), maxOutput: out, betas: [], version: null };
   }
   const body = checked(jevBody, value);
   const price = modelPrice(upstream, body.model);
   // System One writes no text: its output is a choice per question
-  return { upstream, model: body.model, price, stream: false, body: JSON.stringify(body), maxMicros: maxMicros(price, size, 16), maxOutput: 16, betas: [] };
+  return { upstream, model: body.model, price, stream: false, body: JSON.stringify(body), maxMicros: maxMicros(price, size, 16), maxOutput: 16, betas: [], version: null };
 }

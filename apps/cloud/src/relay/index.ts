@@ -25,11 +25,11 @@ export const UPSTREAMS: Readonly<Record<RelayUpstream, string>> = {
 
 const keyOf = (env: Env, upstream: RelayUpstream) => (upstream === "anthropic" ? env.ANTHROPIC_API_KEY : upstream === "openai" ? env.OPENAI_API_KEY : env.JEV_API_KEY);
 
-/** The upstream's headers, built here: Terno's key in the provider's own header, and nothing the client sent but validated betas. */
+/** The upstream's headers, built here: Terno's key in the provider's own header, and nothing the client sent but the validated version and betas. */
 function upstreamHeaders(request: RelayRequest, key: string): Record<string, string> {
   const base = { "content-type": "application/json", accept: request.stream ? "text/event-stream" : "application/json" };
   if (request.upstream !== "anthropic") return { ...base, authorization: `Bearer ${key}` };
-  return { ...base, "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, ...(request.betas.length ? { "anthropic-beta": request.betas.join(",") } : {}) };
+  return { ...base, "x-api-key": key, "anthropic-version": request.version ?? ANTHROPIC_VERSION, ...(request.betas.length ? { "anthropic-beta": request.betas.join(",") } : {}) };
 }
 
 /** The relay's credential, in the header each SDK puts its key in. */

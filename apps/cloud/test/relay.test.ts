@@ -1,5 +1,5 @@
 import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-protocol";
-import { openaiChatTransport } from "@terno/ai";
+import { anthropicTransport, openaiChatTransport, relayConfig } from "@terno/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { requestIdFor } from "../src/relay/request-id";
@@ -141,6 +141,36 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
     expect(JSON.parse(call.body).fallbacks).toBeUndefined();
   });
 
+  it("2026-12-07: takes drafting as the app's Anthropic SDK sends it, and forwards the API version the app sent", async () => {
+    // the shipped app's own adapter and relay fetch (relayConfig), over a real connection: the relay once took only
+    // 2023-06-01 while the SDK sends its own version, so every Claude job under Terno AI was refused with a 400
+    const account = await proAccount(h, "sdk-version@example.com");
+    const access = { credential: async () => account.credential, pausedUntil: () => null, paused: () => {}, hinted: () => {}, now: () => Date.now() };
+    const transport = anthropicTransport(relayConfig({ upstream: "anthropic", baseURL: `${h.origin}/v1/ai/anthropic`, model: "claude-sonnet-5-5", access, fetch: globalThis.fetch, feature: "writing" }));
+    const request = { system: [{ text: "You write mail.", cache: true }], messages: [{ role: "user" as const, content: `Reply: ${CANARY}` }], output: "text" as const, maxTokens: 8000, effort: "low" as const, signal: new AbortController().signal };
+    // the whole event sequence, as the SDK's stream reader needs it
+    const [start, delta] = anthropicStream;
+    h.setUpstream(() =>
+      sse([
+        start!,
+        `event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n`,
+        delta!.slice(0, delta!.indexOf("event: message_delta")),
+        `event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n`,
+        `event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":200}}\n\n`,
+        `event: message_stop\ndata: {"type":"message_stop"}\n\n`,
+      ]),
+    );
+    let streamed = "";
+    for await (const event of transport.stream!(request)) if (event.type === "delta") streamed += event.text;
+    expect(streamed).toBe(CANARY);
+    h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 2 } }));
+    expect((await transport.complete({ ...request, output: "json_schema", schema: { name: "answer", zod: z.object({ ok: z.boolean() }) } })).text).toBe("ok");
+    expect(h.upstreamCalls.map((c) => c.headers["anthropic-version"])).toEqual(["2026-10-21", "2026-10-21"]);
+    // a request without the header is taken as the API's first version
+    expect((await h.post(ANTHROPIC, anthropicBody(), undefined, { "x-api-key": account.credential })).status).toBe(200);
+    expect(h.upstreamCalls[2]!.headers["anthropic-version"]).toBe("2023-06-01");
+  });
+
   it("forwards OpenAI's and JEV's calls with Terno's key as Bearer", async () => {
     h.setUpstream((req) => Response.json(new URL(req.url).host === "api.typesafe.ai" ? { model: "jev-latest", answers: {}, usage: { input_tokens: 500, output_tokens: 1 } } : { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     expect((await asBearer(pro, OPENAI, openaiBody())).status).toBe(200);
@@ -163,6 +193,7 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
       // Astra 7: a 1-hour cache write costs more than the price table's cacheWrite
       [asAnthropic(pro, anthropicBody({ system: [{ type: "text", text: "x", cache_control: { type: "ephemeral", ttl: "1h" } }] })), 400, "bad_request"],
       [asAnthropic(pro, anthropicBody(), { "anthropic-beta": "files-api-2025-04-14" }), 400, "bad_request"],
+      [asAnthropic(pro, anthropicBody(), { "anthropic-version": "2099-01-01" }), 400, "bad_request"],
       [asBearer(pro, OPENAI, openaiBody({ tools: [] })), 400, "bad_request"],
       [asBearer(pro, OPENAI, openaiBody({ max_tokens: 10 })), 400, "bad_request"],
       [asBearer(pro, OPENAI, openaiBody({ n: 5 })), 400, "bad_request"],
