@@ -7,7 +7,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useRef } from "react";
 import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
-import { dismissProBox, useProBox, useProOffered } from "~/lib/pro-offer";
+import { dismissProBox, purchaseUnderway, useProBox, useProOffered } from "~/lib/pro-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 
 /** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
@@ -44,7 +44,7 @@ function ProOfferBox() {
   const message = useProBoxMessage(card, (id) => id !== "unread" || unread >= UNREAD_ENOUGH);
   // plan 348 (the Codex critique #1–3): a purchase under way (a checkout open, paid and starting, or a sign-in asked
   // again) is My Account's, which carries it on; else Pro's offer in its own dialog
-  const underway = useApp((s) => (s.plan.purchase?.claim ?? "none") !== "none" || s.plan.purchase?.signInAgain === true);
+  const underway = useApp(purchaseUnderway);
   const dismiss = () => {
     // focus that was in the card goes to Rules, the next thing down; anywhere else it stays
     const had = card.current?.contains(document.activeElement);

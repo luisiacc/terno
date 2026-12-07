@@ -331,7 +331,7 @@ export function FirstRun() {
         initialFocus={heading}
         data-testid="first-run"
         data-step={step}
-        className="h-[min(860px,92vh)] w-[min(1360px,96vw)] max-w-none grid-cols-[380px_minmax(0,1fr)] grid-rows-1 gap-0 overflow-hidden p-0 sm:max-w-none max-[760px]:grid-cols-1"
+        className="h-[min(860px,92vh)] w-[min(1360px,96vw)] max-w-none grid-cols-[380px_minmax(0,1fr)] grid-rows-1 gap-0 overflow-hidden p-0 sm:max-w-none max-[761px]:grid-cols-1"
       >
         <div className="flex min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between px-6 pt-6">
@@ -389,7 +389,7 @@ export function FirstRun() {
             )}
           </div>
         </div>
-        <div className="relative min-h-0 bg-tint p-6 max-[760px]:hidden">
+        <div className="relative min-h-0 bg-tint p-6 max-[761px]:hidden">
           {/* plan 306: the picture comes in with its step (one --motion-base fade) and then stays: a choice moves inside it
               (lib/setup-motion.ts) or, on the Look step, repaints it in the window's own frame. It was keyed by every choice,
               and each remount faded in from transparent: the Look step's flash */}

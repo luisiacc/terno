@@ -48,6 +48,12 @@ export function useProOffered(): boolean {
   return useApp(offerEligible);
 }
 
+/**
+ * Plan 348: a purchase under way (a checkout open, paid and starting, or a sign-in asked again), which My Account carries
+ * on: the sidebar box sends Get Pro there, and Pro's offer dialog closes when one starts.
+ */
+export const purchaseUnderway = (s: AppState): boolean => (s.plan.purchase?.claim ?? "none") !== "none" || s.plan.purchase?.signInAgain === true;
+
 /** Pro's price as the user's language writes it ("$15", "15 US$"). */
 export function proPrice(monthly: { amount: number; currency: string } | null): string {
   if (!monthly) return "";

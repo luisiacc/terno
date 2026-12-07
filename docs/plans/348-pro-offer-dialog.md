@@ -50,3 +50,13 @@ The before/after switch on What matters' example (plan 297, still to plan); the 
 ## Built (2026-12-07)
 
 As above, plus: the terms lines keep each phrase whole (`Phrases`): a design with larger type breaks a line between two phrases, the "·" ending the first. The privacy line is "Your mailbox is kept on your Mac · AI gets only what it needs" (shorter, so it fits the setup's column in its default design). The dialog's screenshots are in `visual.spec.ts` (light and dark).
+
+## The Codex code review (2026-12-07)
+
+1. **A browser that failed to open closed the dialog silently.** The backend publishes the claim before it opens the browser, and the dialog closed on that "pending". Its own checkout in flight (`asking`) no longer counts; a refusal says why beside Get Pro. Unit test with a checkout that publishes "pending", then fails.
+2. **A late answer could close a later opening.** Each opening closes only itself (`live`, false once unmounted). Unit test: close, reopen, then the first answer lands.
+3. **A sign-in asked again while it's open** left the offer actionable. `purchaseUnderway` (lib/pro-offer) is the box's routing and the dialog's closing, one rule. Unit test.
+4. **Compact rows lost their descriptions** while the preview that says them is hidden from assistive tech. The benefit stays as each row's description, `sr-only` when compact; e2e checks the name and description.
+5. **At 760.5 px the layout and `useWide` disagreed** (`max-[760px]` is width < 760). Both the dialog and the setup use `max-[761px]`, the twin of `min-width: 761px`.
+6. **A phrase wider than the column would overflow,** and the phrase test passed with none. Each phrase is an inline block no wider than its line (a long one wraps inside itself); e2e checks the four phrases by text, each on one line and inside its line's box.
+7. **Focus when the opener went** (the box dismissed in another window): on unmount, if focus fell to the page, it goes to the opener if it's still there, else Rules, as the box's own × does.

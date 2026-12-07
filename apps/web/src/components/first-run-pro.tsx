@@ -87,7 +87,7 @@ export function ProChoices({ value, onValueChange, joined, compact = false, moti
               key={f}
               value={f}
               aria-labelledby={`first-run-pro-${f}-name`}
-              aria-describedby={compact ? undefined : `first-run-pro-${f}-benefit`}
+              aria-describedby={`first-run-pro-${f}-benefit`}
               data-feature={f}
               data-testid={`first-run-pro-${f}`}
               className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground-soft hover:text-foreground data-checked:text-foreground"
@@ -96,11 +96,10 @@ export function ProChoices({ value, onValueChange, joined, compact = false, moti
               <span id={`first-run-pro-${f}-name`} className="text-sm font-medium" data-name>
                 {t(`firstRun.pro.${n}.label`)}
               </span>
-              {!compact && (
-                <span id={`first-run-pro-${f}-benefit`} className="col-start-2 text-xs text-muted-foreground">
-                  {t(`firstRun.pro.${n}.benefit`)}
-                </span>
-              )}
+              {/* compact, still its description: the preview that says it is hidden from assistive tech (Codex #4) */}
+              <span id={`first-run-pro-${f}-benefit`} className={cn("col-start-2 text-xs text-muted-foreground", compact && "sr-only")}>
+                {t(`firstRun.pro.${n}.benefit`)}
+              </span>
             </RadioRow>
           );
         })}
@@ -184,14 +183,15 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
 
 /**
  * A line of " · "-joined phrases, each kept whole: where the column (or a design's larger type) is too narrow, the line
- * breaks between two phrases, the "·" ending the first, never a phrase in two nor a "·" starting a line.
+ * breaks between two phrases, the "·" ending the first, never a "·" starting a line. Each is an inline block no wider
+ * than the line, so a phrase longer than the whole column still wraps inside itself rather than overflow (Codex #6).
  */
 function Phrases({ text }: { text: string }) {
   const parts = text.split(" · ");
   return parts.map((phrase, i) => (
     <Fragment key={i}>
       {i > 0 && " "}
-      <span className="whitespace-nowrap" data-phrase>
+      <span className="inline-block max-w-full" data-phrase>
         {i < parts.length - 1 ? `${phrase} ·` : phrase}
       </span>
     </Fragment>

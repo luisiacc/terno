@@ -35,7 +35,9 @@ test.describe("Pro's offer", () => {
     const dialog = page.getByTestId("pro-offer-dialog");
     await expect(dialog.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
     await expect(dialog).toContainText("Pro turns on Terno’s AI to keep your inbox calm.");
-    await expect(dialog.getByTestId("first-run-pro-features").getByRole("radio")).toHaveText(["What matters", "People", "Summaries", "Reply ready", "Follow-ups", "Ask your mail"]);
+    await expect(dialog.getByTestId("first-run-pro-features").locator("[data-name]")).toHaveText(["What matters", "People", "Summaries", "Reply ready", "Follow-ups", "Ask your mail"]);
+    // the benefits are there for screen readers only (the preview's headline says it)
+    expect((await dialog.getByText("Who’s waiting on you, longest first").boundingBox())!.width).toBeLessThanOrEqual(1);
     await expect(dialog.getByTestId("first-run-pro-free")).toHaveCount(0);
     const preview = dialog.getByTestId("first-run-pro-preview");
     await expect(preview).toHaveAttribute("data-feature", "whatMatters");
@@ -45,8 +47,19 @@ test.describe("Pro's offer", () => {
     await expect(preview).toHaveAttribute("data-feature", "ask");
     await expect(preview).toContainText("€612.40");
     // each terms line whole on one line, in its column
-    // each terms phrase whole (a narrow column breaks a line between two, never inside one)
-    for (const phrase of await dialog.locator("[data-phrase]").all()) expect(await phrase.evaluate((el) => el.getClientRects().length), await phrase.textContent() ?? "").toBe(1);
+    // each terms phrase whole on its line and inside the column (a narrow one breaks a line between two, never inside one)
+    const phrases = await dialog.locator("[data-phrase]").evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect();
+        const line = el.parentElement!.getBoundingClientRect();
+        return { text: el.textContent, lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)), inside: box.left >= line.left - 0.5 && box.right <= line.right + 0.5 };
+      }),
+    );
+    expect(phrases.map((p) => p.text)).toEqual(["Full refund on request within 14 days ·", "Cancel anytime", "Your mailbox is kept on your Mac ·", "AI gets only what it needs"]);
+    for (const p of phrases) expect(p, p.text ?? "").toMatchObject({ lines: 1, inside: true });
+    // compact, each still has its description (the preview that says it is hidden from assistive tech)
+    await expect(dialog.getByTestId("first-run-pro-people")).toHaveAccessibleName("People");
+    await expect(dialog.getByTestId("first-run-pro-people")).toHaveAccessibleDescription("Who’s waiting on you, longest first");
     await axeBothModes(page, "[data-testid=pro-offer-dialog]");
     expect(server.opened).toEqual([]);
     // Esc closes it, back on the box's Get Pro
