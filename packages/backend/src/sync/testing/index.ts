@@ -11,3 +11,4 @@ export { rootName } from "../keys";
 export { DEVICE_KIND, SEED_KIND, type KindAdapter, type MailAccountRef } from "../kinds";
 export { choicesOn } from "./choices";
 export { settingsOn } from "./settings";
+export { threadsOn } from "./threads";

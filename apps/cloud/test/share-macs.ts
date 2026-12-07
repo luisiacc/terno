@@ -3,7 +3,7 @@
  * install and session, and the app's own Devices, records engine, transport and CloudClient; only Pro is played by the
  * test (its session, its Pro, its code sends), as `ProService` would.
  */
-import { choicesOn, CloudClient, memoryKind, openIdbStore, openStore, settingsOn, testMac, type ShareAccess } from "@terno/backend/sync-testing";
+import { choicesOn, CloudClient, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type ShareAccess } from "@terno/backend/sync-testing";
 import { install, lastCode, proAccount, signIn, type Harness, type Install } from "./harness";
 
 /** the Worker's address as the harness dispatches to it */
@@ -15,9 +15,10 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /**
  * A Mac signed in to `email`'s Terno account (`first`: the account is bought here, so it has Pro), with a test record
  * kind ("note", family "notes", whose default `density` is never pushed) and the values given, and plan 348's per-sender
- * kinds on the app's own commands when asked (`choices`), and its settings kinds (`settings`).
+ * kinds on the app's own commands when asked (`choices`), and its settings kinds (`settings`), and its pins and reminders
+ * on a Gmail account of `email`'s (`threads`).
  */
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -43,10 +44,13 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   let records: () => ReturnType<typeof mac.devices.records> = () => null;
   const choices = choicesOn(store, () => records(), () => Date.now() + clock.skew);
   const settings = settingsOn(store, () => records());
+  const threads = threadsOn(store, () => records(), () => Date.now() + clock.skew);
+  const gmail = o.threads ? (await store.accounts.create({ kind: "gmail", email: o.email, displayName: o.name, color: "brown", now: 0 })).account : null;
   const mac = testMac({
     store,
     name: o.name,
-    kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : [])],
+    kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : [])],
+    held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
     now: () => Date.now() + clock.skew,
     access,
     sendCode: async (email) => {
@@ -68,6 +72,8 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     notes,
     choices,
     settings,
+    threads,
+    gmail,
     clock,
     state,
     get id() {
