@@ -241,6 +241,9 @@ export class RecordsEngine {
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
   private seen: Map<string, string> | null = null;
   private lastHomes: HomeView[] = [];
+  /** `homes/set` answers taken in, counted, and the count at each token's last (a pull begun before it says nothing of it: G1) */
+  private homesSets = 0;
+  private readonly homesSetAt = new Map<string, number>();
   /** the family whose first join runs now (its contributions are this Mac's changes) */
   private readonly joining = new Set<string>();
   /** `holds` tokens of this epoch by `accountKey` (HMACs once per account, not per record) */
@@ -345,10 +348,26 @@ export class RecordsEngine {
     }
     if (res.ok) {
       const home = res.value.home;
+      this.homesSetAt.set(home.token, ++this.homesSets);
       this.lastHomes = [...this.lastHomes.filter((h) => h.token !== home.token), home];
       this.host.homes?.(this.lastHomes);
     } else if (isTerminal(res.failure)) this.halt(res.failure);
     return res;
+  }
+
+  /**
+   * A pull's homes taken in (plan 321's final review, G1): a token a `homes/set` answered after the pull began keeps that
+   * answer (the pull may have read the row before it), as does one the pull has an older revision of.
+   */
+  private pulledHomes(homes: readonly HomeView[], began: number): HomeView[] {
+    const had = new Map(this.lastHomes.map((h) => [h.token, h]));
+    const out = homes.filter((h) => !((this.homesSetAt.get(h.token) ?? 0) > began)).map((h) => {
+      const mine = had.get(h.token);
+      return mine?.rev !== undefined && h.rev !== undefined && mine.rev > h.rev ? mine : h;
+    });
+    const named = new Set(out.map((h) => h.token));
+    for (const [token, h] of had) if (!named.has(token) && (this.homesSetAt.get(token) ?? 0) > began) out.push(h);
+    return out;
   }
 
   /** whether "Use this Mac's settings instead" is still offered, and until when */
@@ -632,6 +651,7 @@ export class RecordsEngine {
     for (;;) {
       if (this.halted) return false;
       const cursors = [...named.keys()].map((h) => ({ holds: h, after: Number(this.state.get(cursorKey(h)) ?? 0) || 0 }));
+      const began = this.homesSets;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });
       if (!res.ok) {
         if (isTerminal(res.failure)) this.halt(res.failure);
@@ -639,8 +659,8 @@ export class RecordsEngine {
       }
       const page = res.value;
       if (addrs.length) {
-        this.lastHomes = page.homes;
-        this.host.homes?.(page.homes);
+        this.lastHomes = this.pulledHomes(page.homes, began);
+        this.host.homes?.(this.lastHomes);
       }
       await this.applyPulled(page, page.cursors.filter((c) => named.has(c.holds)).map((c) => ({ k: cursorKey(c.holds), v: String(c.after) })), named);
       if (o.tracksSeq !== false) this.pulledSeq = Math.max(this.pulledSeq, page.seq);

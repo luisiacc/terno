@@ -599,6 +599,40 @@ describe("plan 320's substrate review: the records engine", () => {
   });
 });
 
+describe("plan 321's final review: the records engine's forward homes", () => {
+  it("G1: a pull begun before a homes/set answer never takes that home back to what the pull read (nothing, here)", async () => {
+    const share = new FakeShare();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys: await shareKeys(), kinds: [], held: [{ kind: "gmail", email: "ana@books.test" }] });
+    await A.engine.load();
+    const token = A.engine.addressToken("ana@books.test");
+    const meta = () => ({ time: share.now(), gen: 0, seq: share.seq, epoch: share.epoch });
+    const home = { token, installId: "inst_aaaaaaaa", released: false, homeSeenAt: share.now(), sentThrough: null, activeAfter: 0, rev: 2 };
+    let reading!: () => void;
+    const read = new Promise<void>((r) => (reading = r));
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    share.before = async (route) => {
+      // the pull reads the object before the take, and its answer comes after the take's
+      if (route === "records/pull") {
+        reading();
+        await answered;
+        return Response.json({ ...meta(), records: [], cursors: [], more: false, homes: [] });
+      }
+      if (route === "homes/set") return Response.json({ ...meta(), home, previous: null, activeAfter: 0 });
+    };
+    const pulling = A.engine.pull();
+    await read;
+    expect((await A.engine.setHome({ op: "take", token, replaces: null }))?.ok).toBe(true);
+    answer();
+    await pulling;
+    expect(A.engine.homes()).toEqual([home]);
+    // a pull begun after it says what the object has
+    share.before = async (route) => (route === "records/pull" ? Response.json({ ...meta(), records: [], cursors: [], more: false, homes: [] }) : undefined);
+    await A.engine.pull();
+    expect(A.engine.homes()).toEqual([]);
+  });
+});
+
 describe("plan 348's code review: the records engine", () => {
   /** A seeded the settings family with these; B is a fresh engine of its own with its own values */
   async function joinable(theirs: Record<string, unknown>, mine: Record<string, unknown>) {

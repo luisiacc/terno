@@ -203,17 +203,21 @@ export class ForwardTakeover {
     const ctx = this.state.taking[address];
     const p = t.previous;
     const engine = this.host.engine();
-    if (p && engine) {
-      const offset = engine.serverNow() - this.host.now();
+    if (p) {
+      // the split is kept whether or not the engine still runs: this Mac may send once the take is answered (A5)
+      const serverNow = engine?.serverNow() ?? this.host.now();
+      const offset = serverNow - this.host.now();
       // receive times are the mail servers', near the server's clock: the split is on it
-      const contact = p.lastContact ?? engine.serverNow();
-      const released = ctx?.released ?? t.activeAfter <= contact;
+      const contact = p.lastContact ?? serverNow;
+      // whether the old home had let go is the server's to say (the final review's G8: a release this Mac hadn't heard
+      // of yet, or one it had that another take undid); not said (an older server): as this Mac saw it, else held
+      const released = p.released ?? ctx?.released ?? false;
       const sure = contact + (released ? 0 : HOME_HOLD_MS);
-      const oldest = engine.serverNow() - FORWARD_TAKEOVER_MS;
+      const oldest = serverNow - FORWARD_TAKEOVER_MS;
       const from = Math.max(oldest, (p.sentThrough ?? oldest - 1) + 1);
       this.state.floors[address] = Math.max(ctx?.had ?? 0, sure - 1);
       this.state.backlog[address] = sure;
-      this.state.questions[address] = { installId: p.installId, device: ctx?.device ?? (await this.deviceName(engine, p.installId)), from, to: sure, filedAfter: contact - offset };
+      this.state.questions[address] = { installId: p.installId, device: ctx?.device ?? (engine ? await this.deviceName(engine, p.installId) : null), from, to: sure, filedAfter: contact - offset };
       this.counts.delete(address);
     }
     delete this.state.taking[address];

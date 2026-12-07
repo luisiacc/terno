@@ -4530,6 +4530,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "forward.sync.moving": "Pasando los reenvíos a {device}…",
   "forward.sync.moved": "Los reenvíos se envían ahora desde {device}",
   "forward.sync.moveFailed": "No se pudieron pasar los reenvíos a {device}. Revisa tu conexión e inténtalo de nuevo.",
+  "forward.sync.moveUnfinished": "Los reenvíos siguen en este Mac por ahora: aún está llegando un mensaje. Vuelve a pasarlos a {device} en unos minutos.",
   "forward.sync.holding": "Esperando a Terno para reenviar",
   "forward.sync.localOnly": "Puede que tus otros dispositivos también lo reenvíen.",
   "forward.sync.notHere": "Tus otros dispositivos envían estos reenvíos mientras este Mac no sincroniza.",

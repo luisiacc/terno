@@ -1,4 +1,4 @@
-import { HOME_HOLD_MS, type HomesSetResponse, type HomeView } from "@terno/cloud-protocol";
+import { HOME_HOLD_MS, PRO_RETENTION_MS, type HomesSetResponse, type HomeView } from "@terno/cloud-protocol";
 import type { DevicesStatus } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
@@ -17,13 +17,22 @@ import type { ShareFailure, ShareResult } from "./transport";
  * it stands as it was. So:
  * - **Pro lapsed:** the home keeps confirming through a light link (`homes/set` confirm needs no Pro) and sending;
  *   every other device stays off.
- * - **Sharing gone (`410`):** only the last home goes on, locally (plan 116).
+ * - **Sharing gone (`410`):** only a home that can show it was the last goes on, locally (plan 116): a view newer than any
+ *   it heard said it was the home within GONE_PROOF_MS, and no take or move of its own waits for an answer. A take or a
+ *   move needs Pro, and the object goes only 180 days after the last use under Pro, so nothing changed hands after that
+ *   view (the final review's A1). Any doubt (two Macs that each last saw themselves the home): neither sends until the
+ *   person picks "Forward from this Mac too".
  * - **Syncing off, signing out, removed:** this Mac isn't the home any more (its release, or the removal) and stops.
  * - **Any other device** sends a formerly synced forward only once the person turns forwarding on here for the account
  *   (`forwardHere`, with the dialog's warning that other devices may forward it too).
  *
  * - **What it knows** comes from every pull (`engine.homes()`) and every `homes/set` answer, kept by address (Gmail on
- *   one Mac and IMAP on another are one home).
+ *   one Mac and IMAP on another are one home), and only ever moves forward: each view's revision is the object's, and
+ *   one older than the newest heard is never taken (a pull begun before a move, a release or a confirmation: G1).
+ * - **Which accounts sync manages** is read conservatively: a state kept by an older build (no `managed`) counts every
+ *   address it knew a home for; one that can't be read counts every account, until the records engine says (A3).
+ * - **Becoming the home** (a move here, a take): its floor is kept before this Mac knows itself the home, so nothing
+ *   plans the old home's mail in between (A5).
  * - **Confirming:** before new mail is ingested when the last confirmation is older than 15 minutes (at most 1 s of the
  *   pass's time), after a pass with new mail once its forwards have had their 10 s and their sends settled, and twice a
  *   day while idle, counted from the last confirmation the server has (`homeSeenAt`, kept across restarts: G4). A
@@ -57,6 +66,14 @@ const CONFIRM_BUDGET_MS = 1_000;
 const MOVE_DRAIN_MS = 60_000;
 /** leaving sync waits this long at most for each release */
 const RELEASE_BUDGET_MS = 3_000;
+/**
+ * After `share_gone`, a home goes on alone only if the server said it was the home this recently (this Mac's clock). The
+ * object goes PRO_RETENTION_MS after the last use under Pro (counted daily), and only Pro takes or moves a home, so a
+ * view this recent came after the last change of hands; half of it leaves room for any clock (the final review's A1).
+ */
+export const GONE_PROOF_MS = PRO_RETENTION_MS / 2;
+/** "the server said this Mac is the home" is kept again once it's this much newer (no write on every pull) */
+const HEARD_STEP_MS = 3_600_000;
 /** where this Mac keeps what it knows of its homes (sync_state, the device's own scope) */
 const STATE_SCOPE = "~device";
 const STATE_KEY = "forwardHomes";
@@ -76,11 +93,14 @@ export interface HomesEngine {
   settled(): Promise<void>;
 }
 
-/** a take this Mac made, as the server answered it */
+/** a take this Mac made, as the server answered it (`released`: the home it replaced had let go; null: an older server) */
 export interface TakeAnswer {
   activeAfter: number;
-  previous: { installId: string; lastContact: number | null; sentThrough: number | null } | null;
+  previous: { installId: string; lastContact: number | null; sentThrough: number | null; released: boolean | null } | null;
 }
+
+/** a planned move: done, not done (Terno, the device), or not now (its forwards aren't finished in order: A2) */
+export type MoveResult = { ok: true } | { ok: false; unfinished?: true };
 
 export interface ForwardHomesHost {
   store: Pick<MailStore, "accounts" | "forwards" | "ops" | "syncRecords">;
@@ -132,6 +152,8 @@ export interface KnownHome {
   sentThrough: number | null;
   /** the server's time from which the home may send */
   activeAfter: number;
+  /** the object's revision of this view (null: an older server's) */
+  rev: number | null;
 }
 
 /** what a take answers: when this Mac may send, and the home it replaced (its last contact and sent-through time) */
@@ -141,8 +163,14 @@ interface Stored {
   homes: Record<string, KnownHome>;
   /** per address: the start (server time, less the slack) of the last pass whose forwards settled */
   through: Record<string, number>;
-  /** addresses whose forwards sync manages (frozen while no engine runs) */
-  managed: string[];
+  /** addresses whose forwards sync manages (frozen while no engine runs); null: unknown, every account counts (A3) */
+  managed: string[] | null;
+  /** per address: the newest revision heard of its home (an older view is never taken, even once its row went: G1) */
+  revs: Record<string, number>;
+  /** per address: this Mac's clock when the server last said this Mac is the home (A1) */
+  heard: Record<string, number>;
+  /** per address, once sharing is gone: whether this Mac showed it was the last home (decided once: A1) */
+  gone: Record<string, boolean>;
   /** per address: a settled pass's start not yet reported */
   pending: Record<string, number>;
   /** addresses whose planning was held since the last sweep that planned them: the sent-through time stays (G3) */
@@ -161,6 +189,13 @@ export class ForwardHomes {
   private known = new Map<string, KnownHome>();
   private through = new Map<string, number>();
   private managed = new Set<string>();
+  /** which accounts sync manages isn't known (a state that couldn't be read): every account counts until the engine says */
+  private managedUnknown = false;
+  /** the kept state couldn't be read yet (a start): every account counts as managed meanwhile, never free to send */
+  private unread = false;
+  private revs = new Map<string, number>();
+  private heardAt = new Map<string, number>();
+  private goneVerdicts = new Map<string, boolean>();
   private pending = new Map<string, number>();
   private unswept = new Set<string>();
   private takes = new Map<string, { replaces: string | null }>();
@@ -244,17 +279,22 @@ export class ForwardHomes {
   }
 
   /**
-   * Plan 321 §5 (A1): the accounts sync manages whose forwards this Mac neither sends nor syncs now (syncing off, removed,
-   * signed out, sharing gone where it wasn't the home): the dialog offers to forward them from here too.
+   * Plan 321 §5 (A1): the accounts sync manages whose forwards this Mac doesn't sync now and won't send as their home
+   * (syncing off, removed, signed out, a lapse here with no link or where it isn't the home, sharing gone where it can't
+   * show it was the last home): the dialog offers to forward them from here too (the final review's G9).
    */
   async notHere(): Promise<number[]> {
     await this.load();
-    if (this.host.engine() || this.host.standing() === "lapsed") return [];
+    if (this.host.engine()) return [];
     const gone = this.host.standing() === "gone";
+    const link = gone ? null : await this.link();
     const out: number[] = [];
     for (const a of await this.host.store.accounts.list()) {
       const address = normalizeAddress(a.email);
-      if (this.managed.has(address) && !(gone && isHome(this.known.get(address)))) out.push(a.id);
+      if (!(await this.isManaged(a.id, address))) continue;
+      // the home goes on: confirming over its link (held meanwhile, never offered), or the last home after share_gone
+      const sends = isHome(this.known.get(address)) && (gone ? await this.lastHome(address) : link !== null);
+      if (!sends) out.push(a.id);
     }
     return out;
   }
@@ -266,6 +306,13 @@ export class ForwardHomes {
   async forwardHere(accountId: number): Promise<boolean> {
     const address = await this.addressOf(accountId);
     if (address === null || !(await this.notHere()).includes(accountId)) return false;
+    // what was this Mac's as a home (a send parked under it) never goes now: from now on only
+    if (isHome(this.known.get(address))) await this.serial(() => this.forget(address, accountId));
+    if (this.managedUnknown) {
+      // an unknown set becomes every account but this one, so the others stay off
+      for (const a of await this.host.store.accounts.list()) this.managed.add(normalizeAddress(a.email));
+      this.managedUnknown = false;
+    }
     this.managed.delete(address);
     await this.save();
     this.allowed.delete(accountId);
@@ -280,13 +327,30 @@ export class ForwardHomes {
     const k = this.known.get(address);
     if (!isHome(k)) return false;
     const standing = this.host.standing();
-    // sharing deleted: the home it was goes on locally, as plan 116 does
-    if (standing === "gone") return true;
+    // sharing deleted: the home it was goes on locally, as plan 116 does, if it can show it was the last (A1)
+    if (standing === "gone") return this.lastHome(address);
     if (standing === "removed" || standing === "setUpElsewhere") return false;
     const link = await this.link();
     if (!link || k.homeSeenAt === null) return false;
     const now = link.serverNow();
     return now - k.homeSeenAt < HOME_HOLD_MS && now >= k.activeAfter;
+  }
+
+  /**
+   * After `share_gone` (A1): whether this Mac was surely the address's last home, decided once and kept: a view of the
+   * newest revision it heard named it the home within GONE_PROOF_MS (a take or a move needs Pro, the object goes 180 days
+   * after the last use of it), and no take or move of its own waits for an answer. Otherwise nobody can say who the last
+   * home was (two Macs may each have seen themselves it): it holds until the person turns forwarding on here.
+   */
+  private async lastHome(address: string): Promise<boolean> {
+    await this.load();
+    const had = this.goneVerdicts.get(address);
+    if (had !== undefined) return had;
+    const heard = this.heardAt.get(address);
+    const sure = isHome(this.known.get(address)) && !this.takes.has(address) && !this.moves.has(address) && heard !== undefined && this.host.now() - heard < GONE_PROOF_MS;
+    this.goneVerdicts.set(address, sure);
+    await this.save();
+    return sure;
   }
 
   /** the accounts whose forwards this Mac may not plan or send now */
@@ -324,12 +388,12 @@ export class ForwardHomes {
 
   // ───────────────────────────── pulls and passes ─────────────────────────────
 
-  /** what a pull (or a `homes/set` answer) said of this Mac's addresses' homes */
-  pulled(views: readonly HomeView[]): void {
+  /** what a pull (or a `homes/set` answer) said of this Mac's addresses' homes (taken in when the promise settles) */
+  pulled(views: readonly HomeView[]): Promise<void> {
     this.heard = true;
     // a first take the server refused is asked again once a pull has said whose home it is (A13)
     this.claimed.clear();
-    void this.serial(() => this.update(views, this.host.engine())).catch((error: unknown) => this.host.log("warn", "forward homes couldn't be read", error instanceof Error ? error.name : error));
+    return this.serial(() => this.update(views, this.host.engine())).catch((error: unknown) => this.host.log("warn", "forward homes couldn't be read", error instanceof Error ? error.name : error));
   }
 
   /** Forwarding's first look: the pull that says who the home is (and a stale home's confirmation), 2 s at most. */
@@ -428,7 +492,7 @@ export class ForwardHomes {
       }
       this.failures.delete(address);
       const p = res.value.previous;
-      const take: TakeAnswer = { activeAfter: res.value.activeAfter, previous: p && { installId: p.installId, lastContact: p.homeSeenAt, sentThrough: p.sentThrough } };
+      const take: TakeAnswer = { activeAfter: res.value.activeAfter, previous: p && { installId: p.installId, lastContact: p.homeSeenAt, sentThrough: p.sentThrough, released: p.released ?? null } };
       // the split first (the old home's mail, the person's question, this Mac's own stretch), kept; then it may send
       await this.host.taken?.(accountId, take);
       this.takes.delete(address);
@@ -443,12 +507,15 @@ export class ForwardHomes {
   /**
    * The home hands itself to another device (A4): nothing new is planned from the hand-off boundary (the newest mark
    * now) on, what was marked up to it is planned and its queue finishes, the hand-over point is confirmed, then the move.
-   * Sending holds from the hand-over until the server's answer is heard; a move that wasn't heard is asked again.
+   * Sending holds from the hand-over until the server's answer is heard; a move that wasn't heard is asked again. The
+   * point must be whole (A2): the new home forwards everything received after it, so a forward finished here past
+   * something unfinished (an invoice sent while an earlier message waits for its body) would go twice; such a move
+   * doesn't happen now (`unfinished`), and this Mac stays the home.
    */
-  async move(accountId: number, to: string): Promise<boolean> {
+  async move(accountId: number, to: string): Promise<MoveResult> {
     const engine = this.host.engine();
     const address = await this.addressOf(accountId);
-    if (!engine || address === null || !isHome(this.known.get(address)) || this.moves.has(address) || this.moving.has(accountId)) return false;
+    if (!engine || address === null || !isHome(this.known.get(address)) || this.moves.has(address) || this.moving.has(accountId)) return { ok: false };
     this.moving.add(accountId);
     this.held(address);
     let handed = false;
@@ -459,6 +526,7 @@ export class ForwardHomes {
       await this.host.drained(accountId, MOVE_DRAIN_MS);
       await this.host.forwardsPlanned();
       const point = await this.handOverPoint(accountId, address, boundary);
+      if (point === null) return { ok: false, unfinished: true };
       this.moves.set(address, { to, point });
       await this.save();
       handed = true;
@@ -469,14 +537,14 @@ export class ForwardHomes {
         // maybe moved: sending holds until a confirmation says whose it is
         this.failed(address);
         this.arm();
-        return false;
+        return { ok: false };
       }
       if (!res.ok) return this.endMove(accountId, address);
       this.moves.delete(address);
       this.failures.delete(address);
       await this.save();
       await this.serial(() => this.update(engine.homes(), engine));
-      return !isHome(this.known.get(address));
+      return { ok: !isHome(this.known.get(address)) };
     } finally {
       this.moving.delete(accountId);
       // a move that didn't happen: what its hold skipped is planned (the next look resumes the account)
@@ -486,12 +554,12 @@ export class ForwardHomes {
   }
 
   /** a move that surely didn't happen: this Mac goes on as the home */
-  private async endMove(accountId: number, address: string): Promise<false> {
+  private async endMove(accountId: number, address: string): Promise<{ ok: false }> {
     this.moves.delete(address);
     this.failures.delete(address);
     this.allowed.delete(accountId);
     await this.save();
-    return false;
+    return { ok: false };
   }
 
   /** The home lets go (removing the mail account, leaving sync): signed, no Pro needed; its queue drops. */
@@ -526,6 +594,8 @@ export class ForwardHomes {
       this.takes.clear();
       this.moves.clear();
       this.failures.clear();
+      this.heardAt.clear();
+      this.goneVerdicts.clear();
       // syncing again starts from what its first pull says (never a first take on what this Mac forgot)
       this.heard = false;
       this.claimed.clear();
@@ -563,11 +633,19 @@ export class ForwardHomes {
     return link;
   }
 
-  /** sync manages the account's forwards: the synced rules while the engine runs, else what was kept (A1) */
+  /**
+   * sync manages the account's forwards: the synced rules while the engine runs, else what was kept (A1); while what was
+   * kept can't be read or isn't known, every account (A3: never free to send on a guess)
+   */
   private async isManaged(accountId: number, address: string): Promise<boolean> {
     if (this.host.engine()) return this.synced(accountId);
     await this.load();
-    return this.managed.has(address);
+    return this.unread || this.managedUnknown || this.managed.has(address);
+  }
+
+  /** what's kept says sync manages the address (the timer's reading; unknown counts) */
+  private managedHere(address: string): boolean {
+    return this.managedUnknown || this.managed.has(address);
   }
 
   /** planning for a home was held: its sent-through time stays until a sweep plans what was skipped (G3) */
@@ -588,10 +666,17 @@ export class ForwardHomes {
       for (const [address, t] of Object.entries(v.pending)) this.pending.set(address, t);
       for (const [address, t] of Object.entries(v.takes)) this.takes.set(address, t);
       for (const [address, m] of Object.entries(v.moves)) this.moves.set(address, m);
-      for (const address of v.managed) this.managed.add(address);
+      for (const [address, r] of Object.entries(v.revs)) this.revs.set(address, r);
+      for (const [address, t] of Object.entries(v.heard)) this.heardAt.set(address, t);
+      for (const [address, b] of Object.entries(v.gone)) this.goneVerdicts.set(address, b);
+      if (v.managed === null) this.managedUnknown = true;
+      else for (const address of v.managed) this.managed.add(address);
       for (const address of v.unswept) this.unswept.add(address);
+      this.unread = false;
     })().catch(() => {
-      // the store wasn't open yet (a start): read again next time, never taken as nothing kept
+      // the store wasn't open yet (a start): read again next time, never taken as nothing kept (meanwhile every account
+      // counts as managed: A3)
+      this.unread = true;
       this.loaded = null;
     });
     return this.loaded;
@@ -601,23 +686,33 @@ export class ForwardHomes {
   private save(): Promise<void> {
     const run = this.saving.then(async () => {
       await this.load();
+      // never over a kept state this Mac couldn't read
+      if (this.unread) return;
       const v: Stored = {
         homes: Object.fromEntries(this.known),
         through: Object.fromEntries(this.through),
-        managed: [...this.managed],
+        managed: this.managedUnknown ? null : [...this.managed],
         pending: Object.fromEntries(this.pending),
         unswept: [...this.unswept],
         takes: Object.fromEntries(this.takes),
         moves: Object.fromEntries(this.moves),
+        revs: Object.fromEntries(this.revs),
+        heard: Object.fromEntries(this.heardAt),
+        gone: Object.fromEntries(this.goneVerdicts),
       };
-      const empty = !this.known.size && !this.through.size && !this.managed.size && !this.pending.size && !this.unswept.size && !this.takes.size && !this.moves.size;
+      const empty =
+        !this.managedUnknown && !this.known.size && !this.through.size && !this.managed.size && !this.pending.size && !this.unswept.size && !this.takes.size && !this.moves.size && !this.revs.size && !this.goneVerdicts.size;
       await this.host.store.syncRecords.state.set(STATE_SCOPE, [{ k: STATE_KEY, v: empty ? null : JSON.stringify(v) }]);
     });
     this.saving = run.catch(() => {});
     return run;
   }
 
-  /** what a link says of each held account's address now; a home lost drops its queue; what may send now goes */
+  /**
+   * What a link says of each held account's address now; a home lost drops its queue; what may send now goes. A view
+   * older than the newest heard for the address is never taken (G1: a pull begun before a move, a release or a
+   * confirmation came back after it); one of the same revision says nothing new (a release made here stands).
+   */
   private async update(views: readonly HomeView[], link: HomesEngine | null): Promise<void> {
     await this.load();
     if (!link || this.stopped) return void (await this.reconcile());
@@ -629,23 +724,37 @@ export class ForwardHomes {
       // a confirmation's answer names only its own address: the others stand as they were
       if (!view && link !== this.host.engine()) continue;
       const before = this.known.get(address);
-      const next: KnownHome | undefined = view && { self: view.installId === link.installId, installId: view.installId, released: view.released, homeSeenAt: view.homeSeenAt, sentThrough: view.sentThrough, activeAfter: view.activeAfter };
-      if (JSON.stringify(before) === JSON.stringify(next)) continue;
+      const newest = this.revs.get(address);
+      if (view?.rev !== undefined && newest !== undefined && (view.rev < newest || (view.rev === newest && before))) {
+        if (view.rev === newest) this.heardHome(address, view, link);
+        continue;
+      }
+      if (view?.rev !== undefined && newest !== view.rev) {
+        this.revs.set(address, view.rev);
+        changed = true;
+      }
+      const next: KnownHome | undefined = view && { self: view.installId === link.installId, installId: view.installId, released: view.released, homeSeenAt: view.homeSeenAt, sentThrough: view.sentThrough, activeAfter: view.activeAfter, rev: view.rev ?? null };
+      if (JSON.stringify(before) === JSON.stringify(next)) {
+        if (view) this.heardHome(address, view, link);
+        continue;
+      }
       changed = true;
+      // moved here by the old home: its hand-over point is kept before this Mac knows itself the home, so nothing plans
+      // the old home's mail meanwhile (G2, A5); a take of this Mac's keeps its own split before it's answered
+      if (view && isHome(next) && !isHome(before) && !this.taking.has(address) && !this.takes.has(address)) await this.host.became?.(a.id, view);
       if (next) this.known.set(address, next);
       else this.known.delete(address);
+      if (view) this.heardHome(address, view, link);
       // another device is the home now (or this Mac released it), or one became it while this Mac held sends parked
       // for no home: what this Mac queued for it goes. A home row gone (an epoch change that couldn't map it) holds.
       const another = !!next && next.installId !== null && !next.released && !next.self;
       if (next && (isHome(before) ? !isHome(next) : another && (!before || (before as KnownHome).installId !== next.installId || (before as KnownHome).released))) await this.forget(address, a.id);
-      // a move's answer, or one that wasn't heard: whose the home is now says how it went (still this Mac's: it didn't)
-      if (next && this.moves.has(address) && (!isHome(next) || !this.moving.has(a.id))) {
+      // a move's answer, or one that wasn't heard: another device's home now, it moved (one that names this Mac still is
+      // settled only by a confirmation sent after the move: `confirm`)
+      if (next && this.moves.has(address) && !isHome(next)) {
         this.moves.delete(address);
         this.failures.delete(address);
-        if (isHome(next)) this.allowed.delete(a.id);
       }
-      // moved here by the old home: its hand-over point is kept before anything plans (G2); a take of this Mac's is its own
-      if (view && isHome(next) && !isHome(before) && !this.taking.has(address) && !this.takes.has(address)) await this.host.became?.(a.id, view);
     }
     if (changed) {
       await this.save();
@@ -682,6 +791,16 @@ export class ForwardHomes {
     const engine = this.host.engine();
     const standing = this.host.standing();
     let managedChanged = false;
+    if (engine && this.managedUnknown) {
+      // the records engine says which accounts sync manages: from now on that's known
+      this.managedUnknown = false;
+      managedChanged = true;
+    }
+    // sharing back (set up again): a verdict made while it was gone is made again if it goes again
+    if (standing !== "gone" && this.goneVerdicts.size) {
+      this.goneVerdicts.clear();
+      managedChanged = true;
+    }
     for (const a of await this.host.store.accounts.list()) {
       const address = normalizeAddress(a.email);
       if (engine) {
@@ -692,8 +811,10 @@ export class ForwardHomes {
           else this.managed.delete(address);
         }
       }
-      // removed (or another device started over): this Mac isn't the home any more, whatever it knew
-      if ((standing === "removed" || standing === "setUpElsewhere") && isHome(this.known.get(address))) await this.forget(address, a.id);
+      // removed (or another device started over): this Mac isn't the home any more, whatever it knew; sharing gone where
+      // it can't show it was the last home: what it queued as the home never goes (A1)
+      const home = isHome(this.known.get(address));
+      if (home && (standing === "removed" || standing === "setUpElsewhere" || (standing === "gone" && !(await this.lastHome(address))))) await this.forget(address, a.id);
       if (!(await this.isManaged(a.id, address))) {
         this.allowed.delete(a.id);
         continue;
@@ -784,7 +905,26 @@ export class ForwardHomes {
     // it reported the settled pass's start already: no settle confirmation left for it
     if (!this.pending.has(address)) this.settleAt.delete(address);
     await this.serial(() => this.update(link.homes(), link));
-    return isHome(this.known.get(address));
+    const home = isHome(this.known.get(address));
+    // a move not surely answered, and this confirmation, sent after it, says this Mac is still the home: it didn't happen
+    // (only an answer to a request made after the move says so, never a pull that may have begun before it: G1)
+    if (home && o.sentThrough !== undefined && this.moves.has(address) && !this.moving.has(accountId)) {
+      this.moves.delete(address);
+      this.failures.delete(address);
+      this.allowed.delete(accountId);
+      await this.save();
+      await this.serial(() => this.reconcile());
+    }
+    return home;
+  }
+
+  /** the server said this Mac is the address's home (kept now and then: the proof after `share_gone`, A1) */
+  private heardHome(address: string, view: HomeView, link: HomesEngine): void {
+    if (view.installId !== link.installId || view.released || !isHome(this.known.get(address))) return;
+    const now = this.host.now();
+    if (now - (this.heardAt.get(address) ?? -Infinity) < HEARD_STEP_MS) return;
+    this.heardAt.set(address, now);
+    void this.save();
   }
 
   /** a request that couldn't go: tried again after the backoff (never at once: A14) */
@@ -811,11 +951,17 @@ export class ForwardHomes {
     return Math.max(0, unfinished === null ? settled : Math.min(settled, unfinished - 1));
   }
 
-  /** a move's hand-over point: everything it marked, before anything unfinished or marked past the hand-off boundary */
-  private async handOverPoint(accountId: number, address: string, boundary: number): Promise<number> {
+  /**
+   * A move's hand-over point: everything it marked, before anything unfinished or marked past the hand-off boundary;
+   * null when it isn't whole (A2): a forward finished here received after it (sent, cancelled, failed), which the new
+   * home, forwarding everything after the point, would send again.
+   */
+  private async handOverPoint(accountId: number, address: string, boundary: number): Promise<number | null> {
     const marked = (await this.host.store.forwards.markedThrough(accountId)) ?? 0;
     const open = await this.host.store.forwards.unfinishedSince(accountId, { bodies: await this.host.bodiesRead(), unplannedAfter: boundary });
-    return Math.max(0, open === null ? marked : Math.min(marked, open - 1), this.known.get(address)?.sentThrough ?? 0);
+    const point = Math.max(0, open === null ? marked : Math.min(marked, open - 1), this.known.get(address)?.sentThrough ?? 0);
+    const settled = await this.host.store.forwards.settledThrough(accountId);
+    return settled !== null && settled > point ? null : point;
   }
 
   /** look again soon (a predicate plugged in, a rule changed, a move over): the transitions, a first home and the timer */
@@ -842,7 +988,7 @@ export class ForwardHomes {
     if (link) {
       const offset = link.serverNow() - now;
       for (const [address, k] of this.known) {
-        if (!isHome(k) || this.moves.has(address) || !this.managed.has(address)) continue;
+        if (!isHome(k) || this.moves.has(address) || !this.managedHere(address)) continue;
         const failure = this.failures.get(address);
         next = Math.min(next, failure ? failure.at : (k.homeSeenAt ?? now) - offset + HOME_IDLE_CONFIRM_MS);
         const at = this.settleAt.get(address);
@@ -873,7 +1019,7 @@ export class ForwardHomes {
       if (this.stopped || !link) break;
       const address = normalizeAddress(a.email);
       const k = this.known.get(address);
-      if (!isHome(k) || this.moves.has(address) || !this.managed.has(address)) continue;
+      if (!isHome(k) || this.moves.has(address) || !this.managedHere(address)) continue;
       const failure = this.failures.get(address);
       if (failure && failure.at > now) continue;
       const settle = this.settleAt.get(address);
@@ -887,8 +1033,13 @@ export class ForwardHomes {
   }
 }
 
+/**
+ * What's kept, read conservatively (A3): nothing kept is nothing managed (this Mac never had a synced forward); a state
+ * from before `managed` was kept counts every address it knew a home, a take or a move for; one that can't be read
+ * leaves `managed` unknown (every account counts until the records engine says).
+ */
 function parse(raw: string | undefined): Stored {
-  const out: Stored = { homes: {}, through: {}, managed: [], pending: {}, unswept: [], takes: {}, moves: {} };
+  const out: Stored = { homes: {}, through: {}, managed: [], pending: {}, unswept: [], takes: {}, moves: {}, revs: {}, heard: {}, gone: {} };
   if (!raw) return out;
   try {
     const v = JSON.parse(raw) as Partial<Stored>;
@@ -896,16 +1047,23 @@ function parse(raw: string | undefined): Stored {
     const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
     for (const [address, k] of Object.entries(v.homes ?? {})) {
       if (!k || typeof k !== "object" || typeof k.self !== "boolean") continue;
-      out.homes[address] = { self: k.self, installId: typeof k.installId === "string" ? k.installId : null, released: k.released === true, homeSeenAt: n(k.homeSeenAt), sentThrough: n(k.sentThrough), activeAfter: n(k.activeAfter) ?? 0 };
+      out.homes[address] = { self: k.self, installId: typeof k.installId === "string" ? k.installId : null, released: k.released === true, homeSeenAt: n(k.homeSeenAt), sentThrough: n(k.sentThrough), activeAfter: n(k.activeAfter) ?? 0, rev: n(k.rev) };
     }
     for (const [address, t] of Object.entries(v.through ?? {})) if (n(t) !== null) out.through[address] = t;
     for (const [address, t] of Object.entries(v.pending ?? {})) if (n(t) !== null) out.pending[address] = t;
-    out.managed = strings(v.managed);
     out.unswept = strings(v.unswept);
     for (const [address, t] of Object.entries(v.takes ?? {})) if (t && (t.replaces === null || typeof t.replaces === "string")) out.takes[address] = { replaces: t.replaces };
     for (const [address, m] of Object.entries(v.moves ?? {})) if (m && typeof m.to === "string" && n(m.point) !== null) out.moves[address] = { to: m.to, point: m.point };
+    for (const [address, r] of Object.entries(v.revs ?? {})) if (n(r) !== null) out.revs[address] = r;
+    for (const [address, t] of Object.entries(v.heard ?? {})) if (n(t) !== null) out.heard[address] = t;
+    for (const [address, b] of Object.entries(v.gone ?? {})) if (typeof b === "boolean") out.gone[address] = b;
+    if (v.managed === null) out.managed = null;
+    else if (Array.isArray(v.managed)) out.managed = strings(v.managed);
+    // an older build's state: every address it knew anything of a home for is managed
+    else out.managed = [...new Set([...Object.keys(out.homes), ...Object.keys(out.takes), ...Object.keys(out.moves), ...Object.keys(out.through), ...Object.keys(out.pending)])];
   } catch {
-    // unreadable: known again from the next pull
+    // unreadable: which accounts sync manages isn't known; homes are known again from the next pull
+    out.managed = null;
   }
   return out;
 }

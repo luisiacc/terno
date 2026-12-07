@@ -99,7 +99,7 @@ describe("plan 321 §5: a forward home between two Macs against the real Worker"
       expect(n.homes.home(address)!.sentThrough).not.toBeNull();
 
       // a planned move: the laptop is the home at once, the studio drops its queue
-      expect(await o.homes.move(o.account, N.id)).toBe(true);
+      expect(await o.homes.move(o.account, N.id)).toEqual({ ok: true });
       expect(await o.may()).toBe(false);
       expect(o.dropped).toContain(o.account);
       await n.pull();
@@ -184,6 +184,52 @@ describe("plan 321 §5: a forward home between two Macs against the real Worker"
       expect(await n.may()).toBe(false);
       expect(await n.view()).toMatchObject({ holding: true });
       expect(n.homes.home(address)!.activeAfter).toBeGreaterThan(Date.now());
+    } finally {
+      for (const x of [o, n]) {
+        x.homes.stop();
+        x.takeover.stop();
+      }
+    }
+  }, 60_000);
+
+  it("the final review's G1: every change to a home has a newer revision; a pull's view from before a move never undoes it", async () => {
+    const { address, O, N, o } = await homed("revs");
+    try {
+      const revOf = async () => Number((await objectSql(h, O.accountId, "SELECT rev FROM homes"))[0]!.rev);
+      await o.pull();
+      const first = await revOf();
+      expect(O.devices.records()!.homes()[0]!.rev).toBe(first);
+      // what a pull read, its answer still on the way
+      const stale = [...O.devices.records()!.homes()];
+      O.clock.skew = 16 * 60_000;
+      await o.homes.beforeIngest(o.account);
+      expect(await revOf()).toBeGreaterThan(first);
+      const confirmed = await revOf();
+      expect(await o.homes.move(o.account, N.id)).toEqual({ ok: true });
+      expect(await revOf()).toBeGreaterThan(confirmed);
+      // the old pull's answer comes now: the studio stays not the home, and holds
+      await o.homes.pulled(stale);
+      expect(o.homes.home(address)).toMatchObject({ self: false, installId: N.id });
+      expect(await o.may()).toBe(false);
+    } finally {
+      o.homes.stop();
+    }
+  }, 60_000);
+
+  it("the final review's G8: a take answered after the home let go splits at its release, as the object says, though the taker hadn't heard", async () => {
+    const { O, o, n } = await homed("released-take");
+    try {
+      // a day without the studio's confirmation (the object's clock): the laptop is offered the home
+      await advance(h, O.accountId, DAY + 60_000);
+      await n.pull();
+      expect((await n.view()).away).toMatchObject({ device: "Studio" });
+      // the studio lets go before the laptop's take; the laptop hasn't pulled since
+      await o.homes.release(o.account);
+      const releasedAt = Number((await objectSql(h, O.accountId, "SELECT home_seen_at AS at FROM homes"))[0]!.at);
+      expect(await n.takeover.take(n.account)).toEqual({ ok: true });
+      // its own stretch starts at the release, not an hour after it
+      expect(await n.takeover.floors()).toEqual([{ accountId: n.account, after: releasedAt - 1 }]);
+      expect(await n.may()).toBe(true);
     } finally {
       for (const x of [o, n]) {
         x.homes.stop();

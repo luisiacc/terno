@@ -4598,6 +4598,7 @@ It contains none of your mail, contacts, settings or keys.
   "forward.sync.moving": "Moving forwards to {device}…",
   "forward.sync.moved": "Forwards are sent from {device} now",
   "forward.sync.moveFailed": "Couldn’t move forwards to {device}. Check your connection and try again.",
+  "forward.sync.moveUnfinished": "Forwards stay on this Mac for now: a message is still on its way here. Try moving them to {device} again in a few minutes.",
   "forward.sync.holding": "Waiting for Terno before forwarding",
   "forward.sync.localOnly": "Your other devices may forward this too.",
   "forward.sync.notHere": "Your other devices send these forwards while this Mac isn’t syncing.",

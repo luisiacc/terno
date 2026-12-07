@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyForwardSync, useForwardSync } from "~/lib/forward-sync";
+import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp } from "~/state/app";
 import { ForwardHome } from "./forward-home";
@@ -58,6 +59,16 @@ it("on the home: where forwards go from, and a picker of the account's other dev
   for (const key of "Lap") act(() => void trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   await act(async () => {});
   expect(client.call).toHaveBeenCalledWith("forwards.moveHome", { accountId: 1, to: "inst_laptop" });
+});
+
+it("plan 321's final review, A2: a move that can't happen now (a forward here not finished in order) says so and when to try", async () => {
+  answers({ "forwards.moveHome": { ok: false, unfinished: true } });
+  await show(synced({ accounts: [home({ devices: [{ installId: "inst_laptop", name: "Laptop" }] })] }));
+  const trigger = q("forward-home-picker")!;
+  act(() => trigger.focus());
+  for (const key of "Lap") act(() => void trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+  await act(async () => {});
+  expect(snack.error).toHaveBeenCalledWith("Forwards stay on this Mac for now: a message is still on its way here. Try moving them to Laptop again in a few minutes.");
 });
 
 it("on the home holding its queue; elsewhere, where they go from and where to change it", async () => {

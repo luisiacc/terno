@@ -103,8 +103,10 @@ export async function answerTakeOver(accountId: number, forward: boolean): Promi
 export async function moveHome(accountId: number, to: { installId: string; name: string }): Promise<boolean> {
   busy(accountId, true);
   try {
-    const { ok } = await client.call("forwards.moveHome", { accountId, to: to.installId });
+    const { ok, unfinished } = await client.call("forwards.moveHome", { accountId, to: to.installId });
     if (ok) snack.success(t("forward.sync.moved", { device: to.name }));
+    // a forward here isn't finished in order yet (a message still waiting for its body): later, nothing sent twice
+    else if (unfinished) snack.error(t("forward.sync.moveUnfinished", { device: to.name }));
     else snack.error(t("forward.sync.moveFailed", { device: to.name }));
     return ok;
   } catch (error) {
