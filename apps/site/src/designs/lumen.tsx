@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_DESIGNS, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL, privacyPath } from "../parts/calm";
+import { CALM_DESIGNS, CALM_HERO, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL, privacyPath } from "../parts/calm";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -50,10 +50,13 @@ function Group({ id, title, note, children, className = "" }: { id: string; titl
   );
 }
 
-/** A reason: its words on one side, its picture on the other; `flip` puts the picture first on wide screens. */
-function Row({ f, flip, children }: { f: { title: string; body: string }; flip?: boolean; children: ReactNode }) {
+/**
+ * A reason: its words on one side, its picture on the other; `flip` puts the picture first on wide screens. `lead`: the
+ * first under its group's title and note, set closer to them (the owner, plan 341: the space read as a picture missing).
+ */
+function Row({ f, flip, lead, children }: { f: { title: string; body: string }; flip?: boolean; lead?: boolean; children: ReactNode }) {
   return (
-    <div className="mt-20 grid items-center gap-10 sm:mt-28 lg:grid-cols-12 lg:gap-16">
+    <div className={`${lead ? "mt-14 sm:mt-16" : "mt-20 sm:mt-28"} grid items-center gap-10 lg:grid-cols-12 lg:gap-16`}>
       <div className={`lg:col-span-5 ${flip ? "lg:order-2 lg:col-start-8" : ""}`}>
         <h3 className={h3}>{f.title}</h3>
         <p className={`mt-4 ${lead}`}>{f.body}</p>
@@ -140,9 +143,17 @@ export const Lumen: HomeDesign = ({ copy }) => {
               <WaitlistLink copy={copy} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
             </p>
           </div>
+          {/* the owner (plan 341): the app itself under the promise, “What matters” as a person sees it, large */}
+          <div className="mx-auto mt-16 w-full max-w-[68rem] px-4 sm:mt-20 sm:px-8" data-testid="hero-shot">
+            <Window className="lumen-window lumen-window-hero site-wm-window rounded-[14px] sm:rounded-2xl">
+              <div className="site-wm-shot">
+                <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, 200vw" />
+              </div>
+            </Window>
+          </div>
         </section>
 
-        {/* the pain, then “What matters” answering it, large; promises under it, since the picture is full of them */}
+        {/* the pain, then “What matters” answering it in words (the hero's picture shows it), and a promise of yours as it keeps it */}
         <section id={WM_ANCHOR} aria-labelledby="wm-title" className="lumen-hero scroll-mt-6 overflow-hidden pt-28 pb-8 sm:pt-40">
           <div className={`${wrap} text-center`}>
             <h2 id="wm-title" className={`mx-auto max-w-3xl ${h2}`}>
@@ -158,20 +169,19 @@ export const Lumen: HomeDesign = ({ copy }) => {
               </a>
             </p>
           </div>
-          <div className="mx-auto mt-14 w-full max-w-[68rem] px-4 sm:mt-16 sm:px-8">
-            <Window className="lumen-window lumen-window-hero site-wm-window rounded-[14px] sm:rounded-2xl">
-              <div className="site-wm-shot">
-                <Shot name={CALM_WM.shot} copy={copy} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, 200vw" />
-              </div>
-            </Window>
-          </div>
           <div className={wrap}>
-            <Words f={c.reasons[CALM_WM.under]} className="mt-16 sm:mt-20" />
+            <Row f={c.reasons[CALM_WM.under]} lead>
+              <div className={stage}>
+                <div className={card}>
+                  <Section name={CALM_WM.shot} copy={copy} wide="site-wide" />
+                </div>
+              </div>
+            </Row>
           </div>
         </section>
 
         <Group id="track-title" title={c.track.title} note={c.track.pro}>
-          <Row f={c.reasons[followups.id]}>
+          <Row f={c.reasons[followups.id]} lead>
             <div className={stage}>
               <div className={card}>
                 <Section name={followups.shot} copy={copy} wide="site-wide" />

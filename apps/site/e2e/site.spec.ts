@@ -442,6 +442,40 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
   }
 });
 
+// the owner (plan 341, three blank bands on the live page): every picture on the home page, in English and Spanish and in
+// each calm design, loads and shows once scrolled to, on a desk and on a phone; a slot that stays empty or a file that
+// fails fails here
+for (const [width, height] of [[1440, 900], [390, 844]] as const)
+  test(`every picture slot on the home page loads and shows, ${width}px (plan 341)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const failed: string[] = [];
+    // (a 307 is the asset server's own: the browser asks for `%40` in `@2x`, and it points to the canonical path)
+    page.on("response", (r) => r.url().includes("/shots/") && r.status() >= 400 && failed.push(`${r.status()} ${r.url()}`));
+    page.on("requestfailed", (r) => r.url().includes("/shots/") && failed.push(`${r.failure()?.errorText} ${r.url()}`));
+    for (const path of ["/", "/es/", "/designs/lumen/"]) {
+      await page.goto(path);
+      const shots = page.locator("main [data-shot]");
+      const count = await shots.count();
+      // the hero's, “What matters”' promise, Follow-ups', People's, the archive's, search's and the six designs'
+      expect(count, path).toBeGreaterThanOrEqual(12);
+      for (let i = 0; i < count; i++) {
+        const shot = shots.nth(i);
+        await shot.scrollIntoViewIfNeeded();
+        // the mode shown (the page's light), loaded from its file and drawn at a real size
+        const img = shot.locator("img:visible");
+        await expect(img, `${path} #${i}`).toHaveCount(1);
+        await expect
+          .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: `${path} #${i} ${await img.getAttribute("src")}`, timeout: 10_000 })
+          .toBe(true);
+        const box = (await img.boundingBox())!;
+        expect(box.width * box.height, `${path} #${i}`).toBeGreaterThan(100 * 60);
+      }
+      // the hero shows the app: its picture is the first on the page, under the words
+      await expect(shots.first().locator("img[src^='/shots/ai-what-matters-']").first(), path).toBeAttached();
+    }
+    expect(failed).toEqual([]);
+  });
+
 test("People's picture is wide in every design (plan 288)", async ({ page }) => {
   // the drafted reply it once matched is its portrait reading pane since 2026-11-30 (Midnight only)
   for (const design of DESIGNS) {

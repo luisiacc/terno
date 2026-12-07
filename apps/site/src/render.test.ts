@@ -6,7 +6,7 @@ import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core
 import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
-import { CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL } from "./parts/calm";
+import { CALM_HERO, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL } from "./parts/calm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
@@ -603,7 +603,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
         const doc = page(lang, design);
-        const reasons = [{ id: CALM_WM.under, shot: null as string | null }, ...CALM_TRACK, ...CALM_QUIET];
+        const reasons = [{ id: CALM_WM.under, shot: CALM_WM.shot as string | null }, ...CALM_TRACK, ...CALM_QUIET];
         const titles = reasons.map((r) => heading(doc, c.reasons[r.id].title, "h3")!);
         for (const [i, r] of reasons.entries()) {
           const where = `${lang} ${design} ${r.id}`;
@@ -619,7 +619,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           const between = [...doc.querySelectorAll("h2, h3, img[data-mode=light]")].filter((e) => e !== first && e !== last && after(first, e) && after(e, last));
           expect(between, where).toEqual([]);
         }
-        // “What matters”: its picture in its section, before the promises (the picture is full of them)
+        // “What matters”' section holds the promises and their picture
         const wm = doc.getElementById("what-matters")!;
         expect([...wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`)].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
         expect(wm.contains(titles[0]!), `${lang} ${design}`).toBe(true);
@@ -640,10 +640,31 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const note = [...wm.querySelectorAll("p")].find((p) => p.textContent!.startsWith(c.problem.ai))!;
         expect(note, `${lang} ${design}`).toBeTruthy();
         expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
-        // the pain, then the disclosure, then the picture, then the promises it's full of (Codex code review #11)
-        const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
+        // the pain, then the disclosure, then the promises and their picture (Codex code review #11)
         const promises = heading(doc, c.reasons.promises.title, "h3")!;
-        expect([after(wm.querySelector("h2")!, note), after(note, picture), after(picture, promises)], `${lang} ${design}`).toEqual([true, true, true]);
+        const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
+        expect([after(wm.querySelector("h2")!, note), after(note, promises), after(promises, picture)], `${lang} ${design}`).toEqual([true, true, true]);
+      }
+  });
+
+  it("shows the app under the hero's words: “What matters” in its window, after the line that says it's Terno Pro, first to load, and once (the owner, plan 341)", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const where = `${lang} ${design}`;
+        const doc = page(lang, design);
+        const shot = doc.querySelector("[data-testid=hero-shot]")!;
+        expect(shot, where).not.toBeNull();
+        const imgs = [...shot.querySelectorAll(`img[src^="/shots/${CALM_HERO}-"]`)];
+        expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
+        for (const img of imgs) {
+          expect(img.getAttribute("alt"), where).toBe(COPY[lang].alt[CALM_HERO]);
+          expect(img.getAttribute("fetchpriority"), where).toBe("high");
+        }
+        // under the hero's words and the Pro line, before the pain
+        const h1 = doc.querySelector("h1")!;
+        const pro = doc.querySelector("[data-testid=hero-pro]")!;
+        expect([after(h1, pro), after(pro, imgs[0]!), after(imgs[0]!, doc.getElementById("what-matters")!)], where).toEqual([true, true, true]);
+        expect(doc.querySelectorAll(`img[src^="/shots/${CALM_HERO}-"]`), where).toHaveLength(2);
       }
   });
 

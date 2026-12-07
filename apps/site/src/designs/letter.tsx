@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_DESIGNS, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL, privacyPath } from "../parts/calm";
+import { CALM_DESIGNS, CALM_HERO, CALM_QUIET, CALM_TRACK, CALM_WM, PERFORMANCE_URL, privacyPath } from "../parts/calm";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -31,10 +31,13 @@ const h3 = "text-[1.3rem] leading-[1.25] font-semibold tracking-[-0.018em] text-
 /** a section's space above it: generous, the same everywhere */
 const section = "letter-sub mt-32 sm:mt-44";
 
-/** One reason: its title, a few lines, and its picture under them. */
-function Reason({ f, children }: { f: { title: string; body: string }; children?: ReactNode }) {
+/**
+ * One reason: its title, a few lines, and its picture under them. `lead`: the first under its section's title and note,
+ * set closer to them (the owner, plan 341: a full reason's space under a one-line note read as a picture missing).
+ */
+function Reason({ f, lead, children }: { f: { title: string; body: string }; lead?: boolean; children?: ReactNode }) {
   return (
-    <div className="letter-sub mt-16 sm:mt-20">
+    <div className={`letter-sub ${lead ? "mt-12 sm:mt-14" : "mt-16 sm:mt-20"}`}>
       <h3 className={h3}>{f.title}</h3>
       <p className="letter-prose mt-4">{f.body}</p>
       {children}
@@ -107,8 +110,16 @@ export const Letter: HomeDesign = ({ copy }) => {
         <p className="mt-2 text-[14px] text-(--l-muted)">
           <WaitlistLink copy={copy} className={link} />
         </p>
+        {/* the owner (plan 341): the app itself under the promise, “What matters” as a person sees it, wider than the words */}
+        <figure className="letter-wide mt-16 sm:mt-20" data-testid="hero-shot">
+          <Window className="letter-window site-wm-window">
+            <div className="site-wm-shot">
+              <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1180px) 1088px, (min-width: 640px) calc(100vw - 2.5rem), 200vw" />
+            </div>
+          </Window>
+        </figure>
 
-        {/* the pain, then “What matters” answering it, with its picture; promises under it, since the picture is full of them */}
+        {/* the pain, then “What matters” answering it in words (the picture above shows it), and a promise of yours as it keeps it */}
         <section id={WM_ANCHOR} aria-labelledby="wm-title" className={`${section} scroll-mt-20`}>
           <h2 id="wm-title" className={h2}>
             {c.problem.title}
@@ -121,14 +132,9 @@ export const Letter: HomeDesign = ({ copy }) => {
               {c.problem.aiLink}
             </a>
           </p>
-          <figure className="letter-wide mt-14">
-            <Window className="letter-window site-wm-window">
-              <div className="site-wm-shot">
-                <Shot name={CALM_WM.shot} copy={copy} sizes="(min-width: 1180px) 1088px, (min-width: 640px) calc(100vw - 2.5rem), 200vw" />
-              </div>
-            </Window>
-          </figure>
-          <Reason f={c.reasons[CALM_WM.under]} />
+          <Reason f={c.reasons[CALM_WM.under]} lead>
+            <Detail copy={copy} name={CALM_WM.shot} wide="site-wide" />
+          </Reason>
         </section>
 
         <section aria-labelledby="track-title" className={section}>
@@ -138,7 +144,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           <p className="mt-5 text-[15px] leading-relaxed text-(--l-muted)" data-testid="track-pro">
             {c.track.pro}
           </p>
-          <Reason f={c.reasons[followups.id]}>
+          <Reason f={c.reasons[followups.id]} lead>
             <Detail copy={copy} name={followups.shot} wide="site-wide" />
           </Reason>
           <Reason f={c.reasons[people.id]}>

@@ -9,8 +9,11 @@ import { DESIGN_SHOTS, type ShotName } from "./shot";
 
 type Reason = keyof SiteCopy["calm"]["reasons"];
 
-/** “What matters” answering the pain, right after the hero, with the promises under it (the view lists them too) */
-export const CALM_WM = { shot: "ai-what-matters", under: "promises" } as const satisfies { shot: ShotName; under: Reason };
+/** the app's window on “What matters”, under the hero's words: the first thing the page shows of the app (plan 341) */
+export const CALM_HERO = "ai-what-matters" as const satisfies ShotName;
+
+/** the pain, with “What matters” answering it in words (the hero's picture shows it), then a promise of yours as it keeps it */
+export const CALM_WM = { under: "promises", shot: "ai-promise" } as const satisfies { under: Reason; shot: ShotName };
 
 /** what keeps track for you (runs on AI, which the group says once): Follow-ups peeks up into a stage, People is wide */
 export const CALM_TRACK = [
