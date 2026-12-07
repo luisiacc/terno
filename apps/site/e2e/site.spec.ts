@@ -405,6 +405,21 @@ test("pricing's two cards line up: their buttons and the lines under them start 
   }
 });
 
+// the owner's follow-up (plan 341): the hero's Inbox is sharp where it needs to be and no heavier than that: a Retina
+// desktop takes its 2× file, a 1× phone its 1× file (each window picture's phone `sizes` is its crop's real width)
+test("the hero's picture: the 2× file on a Retina desktop, the 1× file on a 1× phone (plan 341)", async ({ browser }) => {
+  for (const [label, width, height, dpr, file] of [["desktop 2×", 1440, 900, 2, "inbox-light@2x.webp"], ["phone 1×", 390, 844, 1, "inbox-light.webp"]] as const)
+    for (const path of ["/", "/designs/lumen/"]) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
+      const page = await context.newPage();
+      await page.goto(path);
+      const img = page.locator("[data-shot]:has(img[src='/shots/inbox-light.webp']) img[data-mode=light]").first();
+      await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${label} ${path}` }).toBe(true);
+      expect((await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1], `${label} ${path}`).toBe(file);
+      await context.close();
+    }
+});
+
 // the twelfth round: on a laptop the app's picture starts above the fold, under the hero's words and buttons
 test("on a laptop the hero's app picture shows above the fold (plan 341)", async ({ page }) => {
   for (const design of ["letter", "lumen"])
@@ -631,16 +646,18 @@ test("on a phone every picture on the calm page shows whole across: a part's pic
       }
       // [picture, foot, the window's width, its column's start and width] (“What matters”: its larger window's centred column),
       // the window's width the picture's own (Codex review: a recapture at another size fails here, not on a phone)
-      for (const [name, foot, frame, x, w] of [["inbox", 604, 1280, 234, 406], ["ai-what-matters", WM_CROP.foot, WM_CROP.frame, WM_CROP.x, WM_CROP.w], ["ai-people", 427, 1280, 234, 406]] as const) {
+      for (const [name, foot, frame, x, w] of [["inbox", 604, 1520, 234, 406], ["ai-what-matters", WM_CROP.foot, WM_CROP.frame, WM_CROP.x, WM_CROP.w], ["ai-people", 427, 1280, 234, 406]] as const) {
         const box = page.locator(`main .site-app-shot:has(img[src^='/shots/${name}-'])`).first();
         await box.scrollIntoViewIfNeeded();
         const fit = await box.evaluate((b) => {
           const outer = b.getBoundingClientRect();
           const shown = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!;
           const img = shown.getBoundingClientRect();
-          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, natural: shown.getAttribute("width") };
+          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, src: shown.getAttribute("src")! };
         });
-        expect(Number(fit.natural), `${path} ${width} ${name}`).toBe(frame);
+        // the 1× file itself, decoded without its srcset, is the window's width (Codex review: not the attribute's word)
+        const decoded = await page.evaluate((src) => new Promise<number>((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth); i.onerror = () => done(0); i.src = src; }), fit.src);
+        expect(decoded, `${path} ${width} ${name}`).toBe(frame);
         expect(fit.ratio, `${path} ${width} ${name}`).toBeCloseTo(w / foot, 2);
         expect(fit.scale, `${path} ${width} ${name}`).toBeCloseTo(frame / w, 2);
         expect(fit.x, `${path} ${width} ${name}`).toBeCloseTo(x / w, 2);

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
+import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -60,12 +61,12 @@ function Part({ id, f, note, first, links, children }: { id: string; f: { title:
  * The app's window, wide; on a phone its list pane, legible (`.site-app-shot`): `crop` the phone frame's foot (styles.css),
  * a gap between rows.
  */
-function AppWindow({ copy, name, crop, eager, testId }: { copy: SiteCopy; name: ShotName; crop: string; eager?: boolean; testId?: string }) {
+function AppWindow({ copy, name, crop, eager, testId }: { copy: SiteCopy; name: ShotName; crop: AppCrop; eager?: boolean; testId?: string }) {
   return (
     <figure className="letter-wide mt-10" data-testid={testId}>
       <Window className="letter-window site-app-window">
         <div className={`site-app-shot ${crop} ${eager ? "" : "site-tools-none"}`}>
-          <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1180px) 1088px, (min-width: 640px) calc(100vw - 2.5rem), 400vw" />
+          <Shot name={name} copy={copy} eager={eager} sizes={`(min-width: 1180px) 1088px, (min-width: 640px) calc(100vw - 2.5rem), ${phoneSize(crop, "100vw - 2.5rem")}`} />
         </div>
       </Window>
     </figure>
@@ -146,7 +147,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           </a>
         </p>
         {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
-        <AppWindow copy={copy} name={CALM_HERO} crop="" eager testId="hero-shot" />
+        <AppWindow copy={copy} name={CALM_HERO} crop="site-app-hero" eager testId="hero-shot" />
 
         {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
         {CALM_EARLY.map((part, i) => (

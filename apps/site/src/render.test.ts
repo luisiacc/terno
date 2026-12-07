@@ -8,11 +8,12 @@ import APP_ES from "../../../packages/i18n/src/locales/es";
 import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
+import { APP_CROPS } from "./parts/app-crop";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
-import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
+import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
 /** a home page in a language, in a design by name (the previews are English only; / and /es/ render SITE_DESIGN) */
 const homeIn = (lang: "en" | "es", design: (typeof DESIGNS)[number]): Route => ({ ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design });
@@ -768,6 +769,27 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const stray = [...doc.querySelectorAll("[class]")].filter((e) => e.getAttribute("class")!.split(/\s+/).some((t) => ["true", "false", "undefined", "null"].includes(t)));
         expect(stray.map((e) => `${e.tagName} ${e.getAttribute("class")}`), `${lang} ${design}`).toEqual([]);
       }
+  });
+
+  it("takes the hero's Inbox in its bigger window, sharp on Retina at the size the page shows it (the owner's follow-up)", () => {
+    const m = shots as Record<string, { width: number; height: number }>;
+    for (const mode of ["light", "dark"]) expect(m[`inbox-${mode}`], mode).toEqual(HERO_WINDOW);
+    expect(HERO_WINDOW.width / HERO_WINDOW.height).toBeCloseTo(VIEWPORT.width / VIEWPORT.height, 5);
+    // each window picture's phone crop and its phone `sizes` agree: styles.css's frame over pane is APP_CROPS' scale
+    const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+    for (const [crop, scale] of Object.entries(APP_CROPS)) {
+      const rule = css.match(new RegExp(`\\.site-app-shot\\.${crop} \\{([^}]*)\\}`))?.[1] ?? "";
+      const frame = Number(rule.match(/--frame: (\d+)/)?.[1] ?? 1280);
+      const pane = Number(rule.match(/--pane-w: (\d+)/)?.[1] ?? 406);
+      expect(frame / pane, crop).toBeCloseTo(scale, 3);
+    }
+    for (const design of CALM_DESIGNS) {
+      const img = page("en", design).querySelector('[data-testid=hero-shot] img[data-mode=light], #main img[src="/shots/inbox-light.webp"]')!;
+      // its 2× file has at least 2.5 device pixels for each of the page's at the widest it's shown
+      const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
+      expect(img.getAttribute("srcset"), design).toContain(`inbox-light@2x.webp ${HERO_WINDOW.width * 2}w`);
+      expect((HERO_WINDOW.width * 2) / shown, design).toBeGreaterThanOrEqual(2.5);
+    }
   });
 
   it("shows the email app under the hero's words: its Inbox, after the line that says “What matters” is Terno Pro's, first to load, and once (the owner, ninth round)", () => {

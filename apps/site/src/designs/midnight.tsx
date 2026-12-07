@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { phoneSize } from "../parts/app-crop";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
 import { Check, ChevronRight, Github, Inbox, Languages, Mails, Search, Users, X } from "../parts/icons";
@@ -254,7 +255,7 @@ function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
         {/* the app's window, on a phone its list pane (plan 341: the picture is the 1280 × 800 window since the eleventh round) */}
         <Window className="mn-window site-app-window relative rounded-xl">
           <div className="site-app-shot site-app-wm">
-            <Shot name={WM_SHOT} copy={copy} sizes="(min-width: 1200px) 1088px, (min-width: 640px) 94vw, 400vw" />
+            <Shot name={WM_SHOT} copy={copy} sizes={`(min-width: 1200px) 1088px, (min-width: 640px) 94vw, ${phoneSize("site-app-wm", "94vw")}`} />
           </div>
         </Window>
       </div>

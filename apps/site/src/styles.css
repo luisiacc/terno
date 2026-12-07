@@ -258,6 +258,8 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
      owner's follow-up): its one centred column, x 516–1157, a little either side, down past its Earlier pill */
   .site-app-shot.site-app-wm { --frame: 1440; --pane-x: 496; --pane-w: 682; --app-h: 490; }
   .site-app-shot.site-app-people { --app-h: 427; }
+  /* the hero's Inbox, taken in a 1520 px window (the owner's follow-up): the same list pane, a wider window around it */
+  .site-app-shot.site-app-hero { --frame: 1520; }
   .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * var(--frame) / var(--pane-w)); left: calc(var(--w) * var(--pane-x) / var(--pane-w) * -1); top: 0; }
   .site-app-window .site-window-bar { display: none; }
 }
