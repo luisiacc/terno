@@ -890,9 +890,9 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     // the licence named with what it lets you do (the organization-size limit is gone)
     expect(en.trust.code).toContain("free for personal and work email");
     expect(es.trust.code).toContain("gratis para correo personal y de trabajo");
-    // “What matters” told whole: it lists what needs you, you open it, you mark it Done (the app's word) and it leaves
-    expect(en.problem.body).toMatch(/lists what needs you.*open one.*mark it Done and it moves to Earlier/);
-    expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho y pasa a «Antes»/);
+    // “What matters” told whole: it lists what needs you, you open it, you mark it Done (the app's word); where it goes after isn't said (the owner, 2026-12-07)
+    expect(en.problem.body).toMatch(/lists what needs you.*open one.*mark it Done\.$/);
+    expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho\.$/);
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
     for (const design of CALM_DESIGNS) expect(page("en", design).querySelector('.site-wide img[src^="/shots/archive-detail-"]'), design).toBeNull();
   });

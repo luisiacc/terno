@@ -41,7 +41,7 @@ export const en = {
      */
     problem: {
       title: "Someone is waiting on you. Somewhere in there.",
-      body: "Real requests get buried under receipts and newsletters. “What matters” lists what needs you, one line each; open one, and when it’s handled, mark it Done and it moves to Earlier.",
+      body: "Real requests get buried under receipts and newsletters. “What matters” lists what needs you, one line each; open one, and when it’s handled, mark it Done.",
       ai: "Runs on AI, with Terno Pro.",
       aiLink: "What AI sends",
     },

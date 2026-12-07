@@ -23,7 +23,7 @@ export const es: SiteCopy = {
     },
     problem: {
       title: "Alguien te espera. En algún lugar ahí dentro.",
-      body: "Lo que te piden se pierde entre recibos. «Lo importante» muestra lo que te necesita, en una línea; ábrelo y, ya resuelto, márcalo como Hecho y pasa a «Antes».",
+      body: "Lo que te piden se pierde entre recibos. «Lo importante» muestra lo que te necesita, en una línea; ábrelo y, ya resuelto, márcalo como Hecho.",
       ai: "Funciona con IA, con Terno Pro.",
       aiLink: "Qué envía la IA",
     },
