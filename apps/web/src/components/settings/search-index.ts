@@ -1,4 +1,4 @@
-import { aiFeaturesAvailable, allInboxOffered, type Account, type Category } from "@terno/core";
+import { aiFeaturesAvailable, allInboxOffered, managedOwnsAi, type Account, type Category } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { L, getLocale, DEFAULT_LOCALE, t, type ParamsArg, type TextKey } from "@terno/i18n";
 import type { FindEntry } from "~/lib/settings-find";
@@ -54,7 +54,8 @@ export interface IndexEntry {
 }
 
 const ai = (ctx: FindContext) => aiFeaturesAvailable(ctx.settings);
-const ownAi = (ctx: FindContext) => !ctx.settings.ai.fromEnv;
+/** the user's own provider and keys: not under Dev mode's environment (plan 146) nor while Pro holds the AI (plan 298) */
+const ownAi = (ctx: FindContext) => !ctx.settings.ai.fromEnv && !managedOwnsAi(ctx.settings.ai);
 const accountAi = (_ctx: FindContext, account?: Account) => account?.ai !== false;
 /** What matters is in the sidebar (todayOffered: a local build's Dev mode switch too) */
 const shows = (c: FindContext) => ai(c) && (!c.devMode || c.settings.devAi === true) && c.settings.today?.show !== false;

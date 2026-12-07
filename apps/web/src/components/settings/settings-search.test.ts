@@ -187,6 +187,13 @@ describe("the entries a search runs on", async () => {
     expect([...ids({ ...ctx, desktop: false })].filter((id) => id.startsWith("general.badge"))).toEqual(["general.badgeWeb"]);
     expect(ids(ctx).has("storage.engine")).toBe(false);
     expect(ids({ ...ctx, desktop: false, webStorage: true }).has("storage.engine")).toBe(true);
+    // plan 298: while Pro holds the AI, the own provider and keys (JEV's too) aren't there to find
+    const own = ["ai.provider", "ai.key", "ai.jev"] as const;
+    expect(own.filter((id) => ids(ctx).has(id))).toEqual(own);
+    for (const state of ["on", "paused", "needsConsent"]) {
+      const pro = ids({ ...ctx, settings: { ...settings, ai: { ...settings.ai, managed: { state, pausedUntil: null } } } as typeof settings });
+      expect(own.filter((id) => pro.has(id)), state).toEqual([]);
+    }
   });
 
   it("plan 247: with AI, What matters' settings are found in its own section, in its order, each by its row's rule", () => {

@@ -186,11 +186,11 @@ describe("Settings → AI under Pro (plan 298)", () => {
     vi.mocked(client.call).mockReset();
     answer();
   });
-  const PROVIDER_CONTROLS = ["ai-provider", "ai-model", "ai-key-anthropic", "ai-key-openai", "ai-key", "ai-endpoint", "ai-test", "ai-limit", "ai-usage"];
+  const PROVIDER_CONTROLS = ["ai-provider", "ai-model", "ai-key-anthropic", "ai-key-openai", "ai-key", "ai-endpoint", "ai-test", "ai-limit", "ai-usage", "ai-categorize", "jev-key-row"];
 
   it("Terno AI on: the one note, the features, and none of the provider, key, model or ceiling controls; nothing asked of a provider", async () => {
-    // a local model saved before Pro: kept, and not shown
-    const s = settings({ provider: "ollama", model: "qwen3:8b", baseURL: "http://127.0.0.1:11434/v1", local: true, managed: { state: "on", pausedUntil: null } });
+    // a local model and a JEV key saved before Pro: kept, and not shown
+    const s = settings({ provider: "ollama", model: "qwen3:8b", baseURL: "http://127.0.0.1:11434/v1", local: true, keys: { jev: key }, managed: { state: "on", pausedUntil: null } });
     useApp.setState({ devAi: null, settings: s } as never);
     const host = await render(<AiTab settings={s} update={vi.fn() as never} />);
     expect($(host, "ai-managed-note")!.textContent).toContain("AI runs on Terno AI with Pro.");

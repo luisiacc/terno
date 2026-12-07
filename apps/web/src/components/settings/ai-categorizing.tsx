@@ -1,4 +1,4 @@
-import { JEV_DEFAULT_MODEL } from "@terno/core";
+import { JEV_DEFAULT_MODEL, managedOwnsAi } from "@terno/core";
 import type { AiTestResult, AppSettings } from "@terno/core/rpc";
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
@@ -84,9 +84,12 @@ function JevKeyRow({ saved, hint }: { saved: boolean; hint: string | null }) {
   );
 }
 
-/** Settings → AI → Categories: the JEV key. Dev mode's keys come from the environment (plan 146), so it shows none. */
+/**
+ * Settings → AI → Categories: the JEV key. Dev mode's keys come from the environment (plan 146), and under Pro Terno AI
+ * categorizes whatever is saved (plan 298), so neither shows it; a saved key waits, untouched, for when Pro ends.
+ */
 export function CategorizingGroup({ settings }: { settings: AppSettings }) {
-  if (settings.ai.fromEnv) return null;
+  if (settings.ai.fromEnv || managedOwnsAi(settings.ai)) return null;
   const jev = settings.ai.keys.jev;
   return (
     <SettingsGroup title={t("ai.categorize.title")} testId="ai-categorize">

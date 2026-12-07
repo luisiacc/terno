@@ -90,6 +90,9 @@ export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSe
  */
 export const managedRuns = (ai: Pick<RouteFields, "managed"> | null | undefined): boolean => ai?.managed?.state === "on" || ai?.managed?.state === "paused";
 
+/** Plan 298: Pro holds the AI setup (running it, or waiting for the user's yes): the user's own provider and keys, JEV's too, are kept and not shown. */
+export const managedOwnsAi = (ai: Pick<RouteFields, "managed"> | null | undefined): boolean => managedRuns(ai) || ai?.managed?.state === "needsConsent";
+
 /** Pro's routing with both keys and JEV's (plan 168's table): every provider can run, so each job goes where Pro sends it. */
 function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean): AiRoute | null {
   if (job === "categorize" && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };

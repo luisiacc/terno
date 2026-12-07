@@ -1,7 +1,7 @@
 import { localized } from "~/lib/i18n";
 import type { AiProviderId, CompatiblePreset, ModelInfo, PresetDescriptor, ProviderDescriptor } from "@terno/core";
 import type { AiSettings, AiTestResult, AppSettings } from "@terno/core/rpc";
-import { AI_JOBS, routeFor } from "@terno/core";
+import { AI_JOBS, managedOwnsAi, routeFor } from "@terno/core";
 import { AiUseGroup, AskGroup, FollowupsGroup, SummariesGroup } from "./ai-summaries";
 import { DraftingGroup } from "./ai-drafting";
 import { CategorizingGroup } from "./ai-categorizing";
@@ -255,7 +255,7 @@ export function AiTab({ settings, update }: { settings: AppSettings; update: Set
   const [discovery, setDiscovery] = useState<Discovery>({ state: "idle" });
   const discoverySeq = useRef(0);
   // plan 298: under Pro nothing lists models (the backend refuses it too)
-  const managed = ai.managed?.state === "on" || ai.managed?.state === "paused" || ai.managed?.state === "needsConsent";
+  const managed = managedOwnsAi(ai);
   const ownWaits = ai.managed?.state === "ownNeedsConfirm" ? <OwnConfirmGroup /> : null;
   const canDiscover = !ai.fromEnv && !managed && showsModel && (!needsKey || (ai.hasKey && ai.keyConfirmed));
   const discover = async () => {
