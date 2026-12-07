@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseHlc } from "@terno/cloud-protocol";
-import { HANDED, type Account } from "@terno/core";
+import { dayKeyOf, HANDED, type Account, type PreparedReply } from "@terno/core";
 import { IdbMailStore } from "@terno/idb";
 import { demoRegistry } from "@terno/mail";
 import type { DatedWrite, IncomingMessage } from "@terno/store";
@@ -20,7 +20,7 @@ import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
-import { ACT_KIND } from "./acts";
+import { ACT_KIND, textHash } from "./acts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -112,7 +112,7 @@ async function pair(clock = () => NOW) {
   const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB", clock);
   await A.engine.pull();
   await B.engine.pull();
-  return { share, A, B };
+  return { share, keys, A, B };
 }
 
 type Mac = Awaited<ReturnType<typeof mac>>;
@@ -321,5 +321,171 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
     expect(s1!.dueDay).toBe("2026-12-22");
     expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
     expect(await A.acts()).toEqual([]);
+  });
+});
+
+describe("plan 320 §6, the final review", () => {
+  /** a Reply ready card for a message, as its worker writes it (`replaces`: the card it takes the place of) */
+  const card = async (m: Mac, providerMsgId: string, rowId: string, replaces?: PreparedReply) => {
+    const thread = await m.threadOf(providerMsgId);
+    const stamp = (await m.store.aiSummaries.sources(thread))!.stamp;
+    await m.store.replies.finish({ rowId, expect: replaces ? { rowId: replaces.rowId, revision: replaces.revision } : null, threadId: thread, sourceStamp: stamp, generationKey: "k", answeringMessageId: await m.messageId(providerMsgId), state: "ready", body: "Sure", used: null, checks: null, to: [], cc: [], model: "m", provider: "p", promptVersion: 1, generatedAt: NOW, clearGeneration: m.store.replies.clearGeneration(), answers: [] });
+    return (await m.store.replies.get(thread))!;
+  };
+  /** the person's Use, as Reply ready's own transition records it (its other checks are the drafting key's) */
+  const uses = async (m: Mac, row: PreparedReply) => {
+    const sync = await m.backend.aiActs.reply(row.answeringMessageId, "used");
+    expect(await m.store.replies.transition(row.threadId, { rowId: row.rowId, state: row.state, revision: row.revision }, "used", sync)).not.toBeNull();
+    m.backend.aiActs.written(sync);
+  };
+
+  it("A6: two wanted items of one message with the same words are two keys (day, kind and quote): dismissing one never takes the other", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "W2", providerThreadId: "TW2" })]);
+    for (const m of [A, B]) {
+      const id = await m.messageId("W2");
+      await m.store.whatMatters.wanted.marks.add({ messageId: id, threadId: await m.threadOf("W2"), arrivedAt: NOW - DAY, source: "live" }, NOW);
+      await m.store.whatMatters.wanted.finish({ messageId: id, threadId: await m.threadOf("W2"), senderKey: "bob@people.test", arrivedAt: NOW - DAY, rows: [
+        { kind: "event", text: "Spin class", quote: "Spin on the 9th", dueDay: "2026-12-09", dueAt: NOW + 2 * DAY, timed: false, dated: true, actAt: NOW + DAY, rules: ["r1"] },
+        { kind: "event", text: "Spin class", quote: "and again on the 16th", dueDay: "2026-12-16", dueAt: NOW + 9 * DAY, timed: false, dated: true, actAt: NOW + 8 * DAY, rules: ["r1"] },
+      ], now: NOW, model: "m", provider: "p", promptVersion: 1, fromLook: false, revision: 0 });
+      await m.backend.aiActs.extracted([id]);
+    }
+    // every state (a thread's list is its open ones)
+    const byDay = async (m: Mac) => new Map(await Promise.all((await m.store.today.identities({ messageIds: [await m.messageId("W2")] })).map(async (i) => [i.day, (await m.store.whatMatters.wanted.get(i.id))!] as const)));
+    const sixteenth = (await byDay(A)).get("2026-12-16")!;
+    await A.backend.today.act([{ source: "dated", id: -sixteenth.id, revision: sixteenth.revision }], "dismiss");
+    await A.flush();
+    expect(new Set((await A.acts()).map((r) => r.key)).size).toBe(1);
+    await B.pull();
+    const b = await byDay(B);
+    expect(b.get("2026-12-16")).toMatchObject({ state: "dismissed" });
+    expect(b.get("2026-12-09")).toMatchObject({ state: "open" });
+  });
+
+  it("A9: Use on one Mac and Dismiss on the other at once end the same on both, the newer winning", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "R2", providerThreadId: "TR2" })]);
+    const ca = await card(A, "R2", "row-a");
+    const cb = await card(B, "R2", "row-b");
+    clock += 1000;
+    expect(await A.backend.replies.act({ threadId: ca.threadId, rowId: ca.rowId, revision: ca.revision, action: "dismiss", to: [], cc: [], timezone: "UTC" })).toMatchObject({ state: "dismissed" });
+    clock += 1000;
+    await uses(B, cb);
+    await A.flush();
+    await B.flush();
+    await A.pull();
+    await B.pull();
+    expect(await A.store.replies.get(ca.threadId)).toMatchObject({ state: "used" });
+    expect(await B.store.replies.get(cb.threadId)).toMatchObject({ state: "used" });
+  });
+
+  it("A10: an act lands only on the card it verified; one that replaced it meanwhile is left ready, and the act waits", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "R3", providerThreadId: "TR3", rfcMessageId: "r3@x" }), mail(a.id, { providerMsgId: "R4", providerThreadId: "TR3", rfcMessageId: "r4@x", inReplyTo: "r3@x" })]);
+    const ca = await card(A, "R3", "row-a");
+    await card(B, "R3", "row-b");
+    await A.backend.replies.act({ threadId: ca.threadId, rowId: ca.rowId, revision: ca.revision, action: "dismiss", to: [], cc: [], timezone: "UTC" });
+    await A.flush();
+    // as B applies it, its worker writes a card for the newer message in the old one's place
+    const get = B.store.replies.get.bind(B.store.replies);
+    vi.spyOn(B.store.replies, "get").mockImplementationOnce(async (threadId) => {
+      const seen = (await get(threadId))!;
+      await card(B, "R4", "row-b2", seen);
+      return seen;
+    });
+    await B.pull();
+    expect(await B.store.replies.get(await B.threadOf("R3"))).toMatchObject({ rowId: "row-b2", state: "ready" });
+    expect((await B.store.syncRecords.waiting(ACCOUNT, ["R3"])).map((r) => r.kind)).toEqual([ACT_KIND]);
+  });
+
+  it("A12: a timed Change… lands at its instant, whatever day the other Mac's zone called it", async () => {
+    const { B } = await pair();
+    await B.ingest([mail(B.gmail.id, { providerMsgId: "Z1", providerThreadId: "TZ1" })]);
+    await B.read("Z1", [item()]);
+    const [id] = await B.store.today.identities({ messageIds: [await B.messageId("Z1")] });
+    const instant = new Date(2026, 11, 20, 0, 30).getTime();
+    // made where it was still the 19th
+    await B.backend.today.applySyncedAct(id!, { src: "dated", kind: "pay", day: "2026-12-15", at: NOW, state: "open", until: null, sched: { day: "2026-12-19", at: instant, timed: true, changedAt: NOW } });
+    expect((await B.items("Z1"))[0]).toMatchObject({ dueAt: instant, dueDay: "2026-12-20", timed: true, changedAt: NOW });
+  });
+
+  it("G6: a Change… then a Later after its moment passed still lands: a synced day is placed as when it was made, never checked against the later act's time", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "G1", providerThreadId: "TG1" })]);
+    await A.read("G1", [item()]);
+    await B.read("G1", [item()]);
+    const at = NOW + 3_600_000;
+    const d = new Date(at);
+    await A.backend.today.schedule(seen((await A.items("G1"))[0]!), { day: dayKeyOf(at), time: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` });
+    clock = NOW + 2 * 3_600_000;
+    await A.backend.today.act([seen((await A.items("G1"))[0]!)], "later", NOW + 3 * DAY);
+    await A.flush();
+    await B.pull();
+    expect((await B.items("G1"))[0]).toMatchObject({ dueAt: at, timed: true, changedAt: NOW, deferredUntil: NOW + 3 * DAY });
+  });
+
+  it("G7: reopening a promise reopens the request its Done settled as answered there too, even where that request was read otherwise (its own record finds nothing)", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [
+      mail(a.id, { providerMsgId: "Q1", providerThreadId: "TQ1", rfcMessageId: "q1@x" }),
+      mail(a.id, { providerMsgId: "Q2", providerThreadId: "TQ1", rfcMessageId: "q2@x", inReplyTo: "q1@x", references: ["q1@x"], from: me, to: [bob], isSent: true, isRead: true, inInbox: false, gmailLabels: ["SENT"], date: NOW - 1000 }),
+    ]);
+    const request = async (m: Mac) => (await m.items("Q1"))[0]!;
+    for (const m of [A, B]) {
+      // B read the request in its own words and day: the Undo's record of it names nothing there
+      await m.read("Q1", [m === A ? item({ kind: "respond", text: "Send Bob the signed form" }) : item({ kind: "respond", text: "Get the signed form to Bob", dueDay: "2026-12-13", dueAt: NOW + 6 * DAY })]);
+      const asked = await request(m);
+      const id = await m.messageId("Q2");
+      await m.store.followups.marks.queueScan([id], NOW);
+      await m.store.followups.finish({ messageId: id, threadId: await m.threadOf("Q2"), fromScan: true, rows: [{ kind: "promise", item: 0, text: "send the signed form", quote: "I'll send it", personName: bob.name, personEmail: bob.email, dueAt: NOW + DAY, dated: true }], kept: [], verdicts: [{ request: { id: asked.id, revision: asked.revision }, verdict: "promise", item: 0 }], now: NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: m.store.followups.clearGeneration() });
+      await m.backend.aiActs.extracted([id]);
+    }
+    const promiseOf = async (m: Mac) => (await m.store.followups.ofThread(await m.threadOf("Q2"))).find((p) => p.kind === "promise")!;
+    const p = await promiseOf(A);
+    expect(p.answers).toBe((await request(A)).id);
+    const { undoId } = await A.backend.today.act([{ source: "promise", id: p.id, revision: p.revision }], "done");
+    await A.flush();
+    await B.pull();
+    expect(await request(B)).toMatchObject({ state: "settled" });
+    await A.backend.today.undoAct(undoId!);
+    expect(await request(A)).toMatchObject({ state: "open" });
+    await A.flush();
+    await B.pull();
+    expect(await promiseOf(B)).toMatchObject({ state: "open" });
+    expect(await request(B)).toMatchObject({ state: "open", closedReason: null });
+  });
+
+  it("G7: acts waiting for one item land newest first, whatever order their keys have", async () => {
+    let clock = NOW;
+    const { share, keys, A, B } = await pair(() => clock);
+    const C = await mac(share, keys, "inst_cccccccc", "SQL", () => clock);
+    await C.engine.pull();
+    for (const m of [A, B, C]) await m.ingest([mail(m.gmail.id, { providerMsgId: "K1", providerThreadId: "TK1" })]);
+    // worded differently on A and B: two keys; the older act goes under the key that sorts first
+    const words = ["Pay the water bill", "Pay water bill by the 15th"];
+    await A.read("K1", [item({ text: words[0] })]);
+    await B.read("K1", [item({ text: words[1] })]);
+    const [first, second] = textHash(words[0]!) < textHash(words[1]!) ? [A, B] : [B, A];
+    clock += 1000;
+    await first.backend.today.act([seen((await first.items("K1"))[0]!)], "done");
+    clock += 1000;
+    await second.backend.today.act([seen((await second.items("K1"))[0]!)], "later", NOW + 4 * DAY);
+    await first.flush();
+    await second.flush();
+    await C.pull();
+    const waiting = await C.store.syncRecords.waiting(ACCOUNT, ["K1"]);
+    expect(waiting).toHaveLength(2);
+    const applied: string[] = [];
+    const apply = C.backend.today.applySyncedAct.bind(C.backend.today);
+    vi.spyOn(C.backend.today, "applySyncedAct").mockImplementation(async (i, v) => {
+      applied.push(v.state);
+      return apply(i, v);
+    });
+    await C.read("K1", [item({ text: "Pay the bill for water" })]);
+    expect(applied[0]).toBe("open");
+    expect((await C.items("K1"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 4 * DAY });
   });
 });

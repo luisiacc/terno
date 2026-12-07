@@ -15,8 +15,8 @@ export function actsOn(store: MailStore, records: () => RecordsEngine | null, no
   const acts = new AiActsSync(threads, {
     store,
     engine: records,
-    applyItem: async (item, value) => void (await applyItemAct(store, item, value)),
-    applyReply: async (threadId, value) => void (await applyReplyAct(store, threadId, value)),
+    applyItem: async (item, value) => void (await applyItemAct(store, item, value, now())),
+    applyReply: async (seen, value) => (await applyReplyAct(store, seen, value)) !== "changed",
     now,
     log: () => {},
   });

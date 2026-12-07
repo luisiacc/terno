@@ -75,13 +75,13 @@ export function defineAiActsConformance(fresh: () => Promise<MailStore>): void {
       expect(await store.today.identities({ refs: [{ source: "dated", id: 999_999 }], messageIds: [999_999] })).toEqual([]);
     });
 
-    it("a wanted item's identity is its words and day; its act and Undo write their records only when they apply", async () => {
+    it("a wanted item's identity is its words, kind, day and quote; its act and Undo write their records only when they apply", async () => {
       const { store, got } = await setup();
       const m = await got({ providerMsgId: "gym", rfcMessageId: "gym@x" });
       expect(await store.whatMatters.wanted.marks.add({ messageId: m.id, threadId: m.thread, arrivedAt: NOW - 60_000, source: "live" }, NOW)).toBe(true);
       expect(await store.whatMatters.wanted.finish({ messageId: m.id, threadId: m.thread, senderKey: "elena@school.test", arrivedAt: NOW - 60_000, rows: [{ kind: "event", text: "Spin class", quote: "Spin at 6", dueDay: "2026-11-15", dueAt: NOW + 2 * DAY, timed: true, dated: true, actAt: NOW + DAY, rules: ["r1"] }], now: NOW, model: "m", provider: "p", promptVersion: 1, fromLook: false, revision: 0 })).toBe("written");
       const [w] = await store.whatMatters.wanted.ofThread(m.thread);
-      expect(await store.today.identities({ messageIds: [m.id] })).toEqual([{ source: "wanted", id: w!.id, threadId: m.thread, messageId: m.id, item: -1, kind: "event", text: "Spin class", day: "2026-11-15" }]);
+      expect(await store.today.identities({ messageIds: [m.id] })).toEqual([{ source: "wanted", id: w!.id, threadId: m.thread, messageId: m.id, item: -1, kind: "event", text: "Spin class", day: "2026-11-15", quote: "Spin at 6" }]);
       expect(await store.whatMatters.wanted.act([{ id: w!.id, revision: w!.revision + 3, patch: { state: "done" } }], change("W-stale"))).toBeNull();
       const before = await store.whatMatters.wanted.act([{ id: w!.id, revision: w!.revision, patch: { state: "done", closedReason: "user", closedAt: NOW } }], change("W"));
       expect(before).not.toBeNull();

@@ -42,9 +42,11 @@ const stale = (source: ItemSeen["source"]) => new RpcError("STALE", L(source ===
 /**
  * The changes, or an error that says what to do: the named item changed or closed since (stale; an accepted proposal no
  * longer there too), a day and time already past, a day too far ahead for its kind, or an item with no day of its own (a
- * person's ask, which a day would make another kind).
+ * person's ask, which a day would make another kind). `now` is the change's moment; `synced`, another device's Change…
+ * (plan 320 §6): made at `now` there, it was ahead then and isn't checked against this Mac's time again (G6), and a promise
+ * whose moment this Mac's `synced.now` has reached is due.
  */
-export function scheduleChanges(seen: ItemSeen, named: DatedRow | FollowupRow, members: { dated: readonly DatedRow[]; promises: readonly FollowupRow[] }, ask: ScheduleAsk, now: number): ScheduleChanges {
+export function scheduleChanges(seen: ItemSeen, named: DatedRow | FollowupRow, members: { dated: readonly DatedRow[]; promises: readonly FollowupRow[] }, ask: ScheduleAsk, now: number, o: { synced?: { now: number } } = {}): ScheduleChanges {
   if (named.revision !== seen.revision || !open(named)) throw stale(seen.source);
   if (seen.source === "dated" && (named as DatedRow).kind === "ask") throw new RpcError("BAD_REQUEST", L("errors.dated.changeNone"));
   let accepted: ScheduleProposal | null = null;
@@ -58,7 +60,7 @@ export function scheduleChanges(seen: ItemSeen, named: DatedRow | FollowupRow, m
   } else {
     ({ day, time } = ask);
     const moment = time ? momentOf(day, time) : localDay(day) ? dayEnd(day) : Number.NaN;
-    if (!(moment > now)) throw new RpcError("BAD_REQUEST", L("errors.dated.changePast"));
+    if (o.synced ? Number.isNaN(moment) : !(moment > now)) throw new RpcError("BAD_REQUEST", L("errors.dated.changePast"));
   }
   const isNamed = (source: ItemSeen["source"], id: number) => source === seen.source && id === seen.id;
   const dated: ScheduleChanges["dated"][number][] = [];
@@ -90,7 +92,7 @@ export function scheduleChanges(seen: ItemSeen, named: DatedRow | FollowupRow, m
     const timed = mine && accepted ? accepted.timed : time !== null;
     // ahead, it's open again (out of the Inbox's top); a moment already reached is due in the change's own transaction, never
     // left for follow-ups' next look (its revision would make the change's own Undo refuse: Codex's code review, iteration 4)
-    promises.push({ id: r.id, revision: mine ? seen.revision : r.revision, to: { dueAt, timed, state: dueAt > now ? "open" : "due", before: mine && accepted ? (accepted.before ?? null) : null, partOfDay: mine && accepted ? (accepted.partOfDay ?? null) : null } });
+    promises.push({ id: r.id, revision: mine ? seen.revision : r.revision, to: { dueAt, timed, state: dueAt > (o.synced?.now ?? now) ? "open" : "due", before: mine && accepted ? (accepted.before ?? null) : null, partOfDay: mine && accepted ? (accepted.partOfDay ?? null) : null } });
   }
   return { at: now, dated, promises };
 }

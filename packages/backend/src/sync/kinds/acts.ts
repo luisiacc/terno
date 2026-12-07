@@ -1,5 +1,5 @@
 import { ANSWERED_WITH_PROMISE, datedScheduleSnapshot, handoffOfTarget, promiseScheduleSnapshot, type HandedSync, type ItemChanges, type ItemIdentity, type MailStore, type SyncChange } from "@terno/store";
-import { dayKeyOf, HANDED, refKey, type DatedRow, type FollowupRow, type HandedTo, type ReplyState } from "@terno/core";
+import { dayKeyOf, HANDED, refKey, type DatedRow, type FollowupRow, type HandedTo, type PreparedReply, type ReplyState } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { joinChanges } from "../changes";
 import type { RecordsEngine } from "../engine";
@@ -46,8 +46,14 @@ const PART = "\u0002";
 
 export type ItemSource = ItemIdentity["source"];
 
+/**
+ * The person's own day for an item (Change…): a timed one is its instant (`at`, each device its own day and clock of it), an
+ * untimed one its calendar day (`day`, the same day everywhere); `changedAt`, when the person changed it (A12, G6).
+ */
+export type ItemSched = { day: string; at: number; timed: boolean; changedAt?: number };
+
 /** The person's state of an item after their act: what another device puts its row in. */
-export type ItemState = { state: "open"; until: number | null; sched: { day: string; at: number; timed: boolean } | null } | { state: "done" | "dismissed" } | { state: "handed"; to: HandedTo };
+export type ItemState = { state: "open"; until: number | null; sched: ItemSched | null } | { state: "done" | "dismissed" } | { state: "handed"; to: HandedTo };
 
 export type ItemActValue = { src: ItemSource; kind: string; day: string; at: number } & ItemState;
 export type ReplyActValue = { src: "reply"; state: Extract<ReplyState, "used" | "dismissed" | "ready">; at: number };
@@ -95,8 +101,17 @@ export function textHash(s: string): string {
 const SOURCE_TAG: Record<ItemSource, string> = { dated: "d", promise: "p", wanted: "w" };
 const TAG_SOURCE: Record<string, ItemSource | "reply"> = { d: "dated", p: "promise", w: "wanted", r: "reply" };
 
+/** a quote as a wanted item's discriminator: case and spacing aside */
+const normalQuote = (q: string): string => q.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * An item's words, hashed for its key. A wanted item has no place in its message, so its kind, frozen day and quote are in
+ * it too (A6: two "Spin class" rows of one message, on the 9th and the 16th, are two keys).
+ */
+export const itemHash = (i: Pick<ItemIdentity, "source" | "text" | "kind" | "day" | "quote">): string => textHash(i.source === "wanted" ? [i.text, i.kind, i.day, normalQuote(i.quote ?? "")].join(PART) : i.text);
+
 /** an item's part of its key, after its message's: source, place and words' hash */
-const itemPart = (i: Pick<ItemIdentity, "source" | "item" | "text">): string => `${SOURCE_TAG[i.source]}:${i.item}:${textHash(i.text)}`;
+const itemPart = (i: Pick<ItemIdentity, "source" | "item" | "text" | "kind" | "day" | "quote">): string => `${SOURCE_TAG[i.source]}:${i.item}:${itemHash(i)}`;
 
 /** A key's parts: its mail account (`accountKey`), message key, and what of the message it names. */
 export function parseActKey(key: string): { account: string; msgKey: string; src: ItemSource | "reply"; item: number; hash: string } | null {
@@ -125,7 +140,7 @@ export function readAct(raw: unknown): ActValue | null {
   if (raw.state !== "open") return null;
   const until = raw.until == null ? null : time(raw.until) ? raw.until : undefined;
   const s = raw.sched;
-  const sched = s == null ? null : isObject(s) && text(s.day, 10) && time(s.at) && typeof s.timed === "boolean" ? { day: s.day, at: s.at, timed: s.timed } : undefined;
+  const sched = s == null ? null : isObject(s) && text(s.day, 10) && time(s.at) && typeof s.timed === "boolean" && (s.changedAt == null || time(s.changedAt)) ? { day: s.day, at: s.at, timed: s.timed, ...(s.changedAt != null && { changedAt: s.changedAt as number }) } : undefined;
   return until === undefined || sched === undefined ? null : { ...base, state: "open", until, sched };
 }
 
@@ -137,7 +152,7 @@ export function stateOf(source: ItemSource, r: ItemNow): ItemState | null {
   const open = r.state === "open" || (source === "promise" && r.state === "due");
   if (open) {
     const until = source === "promise" && r.kind === "awaiting" ? r.dueAt : r.deferredUntil;
-    const sched = source !== "wanted" && r.changedAt != null ? { day: r.dueDay || dayKeyOf(r.dueAt), at: r.dueAt, timed: r.timed === true } : null;
+    const sched = source !== "wanted" && r.changedAt != null ? { day: r.dueDay || dayKeyOf(r.dueAt), at: r.dueAt, timed: r.timed === true, changedAt: r.changedAt } : null;
     return { state: "open", until: until ?? null, sched };
   }
   if (r.closedReason === "user" && (r.state === "done" || r.state === "dismissed")) return { state: r.state };
@@ -145,14 +160,19 @@ export function stateOf(source: ItemSource, r: ItemNow): ItemState | null {
   return null;
 }
 
-const stateKey = (s: ItemState): string =>
-  s.state === "open" ? `open|${s.until ?? ""}|${s.sched ? `${s.sched.day}|${s.sched.at}|${s.sched.timed}` : ""}` : s.state === "handed" ? `handed|${s.to.email.toLowerCase()}` : s.state;
+/** a day as the person set it: a timed one by its instant (its day differs by zone), an untimed one by its calendar day */
+const schedKey = (s: ItemSched | null): string => (!s ? "" : s.timed ? `t|${s.at}` : `d|${s.day}`);
 
-/** The local item an act names: its own (place and words), else the message's one item of its kind and day. */
+const stateKey = (s: ItemState): string => (s.state === "open" ? `open|${s.until ?? ""}|${schedKey(s.sched)}` : s.state === "handed" ? `handed|${s.to.email.toLowerCase()}` : s.state);
+
+/**
+ * The local item an act names: its own (place and words), else the message's one item of its kind and day. A key two
+ * items here share names neither (it waits).
+ */
 export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource; item: number; hash: string }, value: Pick<ItemActValue, "kind" | "day">): ItemIdentity | null {
   const mine = items.filter((i) => i.source === key.src);
-  const exact = mine.find((i) => i.item === key.item && textHash(i.text) === key.hash);
-  if (exact) return exact;
+  const exact = mine.filter((i) => i.item === key.item && itemHash(i) === key.hash);
+  if (exact.length) return exact.length === 1 ? exact[0]! : null;
   const loose = mine.filter((i) => i.kind === value.kind && i.day === value.day);
   return loose.length === 1 ? loose[0]! : null;
 }
@@ -176,9 +196,9 @@ type ApplyStore = Pick<MailStore, "dated" | "followups" | "today" | "whatMatters
 /**
  * Another device's act on a local item, through the commands the UI uses (What matters' act on its row and members, Change…,
  * a follow-up's own act, the wanted store's), never recording anything. A row closed by mail or the reader stays as it is.
- * True when something changed. The caller runs it alone with What matters' matcher.
+ * True when something changed. The caller runs it alone with What matters' matcher; `now` is this Mac's.
  */
-export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: ItemActValue): Promise<boolean> {
+export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: ItemActValue, now: number): Promise<boolean> {
   const row = await rowOf(store, item);
   if (!row) return false;
   const here = stateOf(item.source, row);
@@ -204,32 +224,37 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
     return (await store.whatMatters.wanted.act([{ id: item.id, revision: row.revision, patch: { state, closedReason: "user", closedAt: v.at } }])) !== null;
   }
   let changed = false;
-  let now: Row | null = row;
+  let current: Row | null = row;
   // reopened (an Undo there), with its Later as it was
   if (here?.state !== "open") {
     if (item.source === "wanted") changed = (await store.whatMatters.wanted.act([{ id: item.id, revision: row.revision, patch: { state: "open", closedReason: null, closedAt: null, deferredUntil: v.until } }])) !== null;
     else if (item.source === "dated") changed = (await store.today.act({ dated: [{ id: item.id, revision: row.revision, patch: { state: "open", closedReason: null, closedAt: null, deferredUntil: v.until, handedTo: null } }], promises: [] })) !== null;
     else if (item.kind === "awaiting") changed = (await store.followups.update(item.id, row.revision, { state: "open", inboxState: "none", closedReason: null, closedAt: null, ...(v.until !== null && { dueAt: v.until }) })) !== null;
-    else changed = (await store.today.act({ dated: [], promises: [{ id: item.id, revision: row.revision, patch: { state: "open", inboxState: "none", closedReason: null, closedAt: null, deferredUntil: v.until, handedTo: null } }] })) !== null;
+    else {
+      // G7: a promise's Done settled the requests it answers; its Reopen puts them back (as its Undo does there), unless an
+      // act of their own closed them since (then they're no longer settled as answered)
+      const answered = actsAsRow(item) ? await answeredBy(store, row as FollowupRow) : [];
+      changed = (await store.today.act({ dated: answered.map((r) => ({ id: r.id, revision: r.revision, patch: { state: "open" as const, closedReason: null, closedAt: null } })), promises: [{ id: item.id, revision: row.revision, patch: { state: "open", inboxState: "none", closedReason: null, closedAt: null, deferredUntil: v.until, handedTo: null } }] })) !== null;
+    }
     if (!changed) return false;
-    now = await rowOf(store, item);
+    current = await rowOf(store, item);
   }
   // its own day (Change…), or the mail's again (its Undo)
-  if (now && actsAsRow(item)) {
-    const had = stateOf(item.source, now);
+  if (current && actsAsRow(item)) {
+    const had = stateOf(item.source, current);
     const sched = had?.state === "open" ? had.sched : null;
-    if (v.sched && (!sched || sched.day !== v.sched.day || sched.at !== v.sched.at || sched.timed !== v.sched.timed)) {
-      changed = (await changeDay(store, item, now, v.sched, v.at)) || changed;
-      now = await rowOf(store, item);
+    if (v.sched && schedKey(sched) !== schedKey(v.sched)) {
+      changed = (await changeDay(store, item, current, v.sched, v.sched.changedAt ?? v.at, now)) || changed;
+      current = await rowOf(store, item);
     } else if (!v.sched && sched) {
-      changed = (await mailDay(store, item, now)) || changed;
-      now = await rowOf(store, item);
+      changed = (await mailDay(store, item, current)) || changed;
+      current = await rowOf(store, item);
     }
   }
   // its Later (a Change… clears it, so after)
-  if (now) {
-    const had = stateOf(item.source, now);
-    if (had?.state === "open" && had.until !== v.until) changed = (await later(store, item, now, v.until)) || changed;
+  if (current) {
+    const had = stateOf(item.source, current);
+    if (had?.state === "open" && had.until !== v.until) changed = (await later(store, item, current, v.until)) || changed;
   }
   return changed;
 }
@@ -240,12 +265,17 @@ const clockOf = (ms: number): string => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-async function changeDay(store: ApplyStore, item: ItemIdentity, row: Row, sched: { day: string; at: number; timed: boolean }, at: number): Promise<boolean> {
+/**
+ * Another device's Change…: a timed day is its instant, as this Mac's day and clock read it; an untimed one its calendar day
+ * (A12). Placed as the person's was when they made it (`changedAt`), never checked against now again (it was ahead then:
+ * G6); a promise is due by this Mac's `now`.
+ */
+async function changeDay(store: ApplyStore, item: ItemIdentity, row: Row, sched: ItemSched, changedAt: number, now: number): Promise<boolean> {
   const seen = { source: item.source as "dated" | "promise", id: item.id, revision: row.revision };
   const members = await store.today.members([row.sameAs ?? refKey(seen)]);
+  const ask = sched.timed ? { day: dayKeyOf(sched.at), time: clockOf(sched.at) } : { day: sched.day, time: null };
   try {
-    // checked as the person's own was, when they made it (a day past now was ahead then)
-    return (await store.today.schedule(scheduleChanges(seen, row as DatedRow | FollowupRow, members, { day: sched.day, time: sched.timed ? clockOf(sched.at) : null }, at))) !== null;
+    return (await store.today.schedule(scheduleChanges(seen, row as DatedRow | FollowupRow, members, ask, changedAt, { synced: { now } }))) !== null;
   } catch (error) {
     if (error instanceof RpcError) return false;
     throw error;
@@ -280,12 +310,24 @@ async function later(store: ApplyStore, item: ItemIdentity, row: Row, until: num
   return (await store.today.act(changes)) !== null;
 }
 
-/** Another device's Reply ready used or dismissed (or its Undo) on this thread's card, as the UI's transition. True: changed. */
-export async function applyReplyAct(store: Pick<MailStore, "replies">, threadId: number, v: ReplyActValue): Promise<boolean> {
-  const row = await store.replies.get(threadId);
-  if (!row || row.state === v.state) return false;
-  const ok = v.state === "ready" ? row.state === "used" || row.state === "dismissed" : row.state === "ready";
-  return ok && (await store.replies.transition(threadId, { rowId: row.rowId, state: row.state, revision: row.revision }, v.state)) !== null;
+/** the requests (every reading) a promise of yours answers that its Done settled with it: still settled as answered */
+async function answeredBy(store: ApplyStore, p: FollowupRow): Promise<DatedRow[]> {
+  if (p.answers == null) return [];
+  const asked = await store.dated.get(p.answers);
+  if (!asked) return [];
+  const { dated } = await store.today.members([asked.sameAs ?? refKey({ source: "dated", id: asked.id })]);
+  return dated.filter((r) => r.state === "settled" && r.closedReason === ANSWERED_WITH_PROMISE);
+}
+
+/**
+ * Another device's Reply ready used or dismissed (or its Undo) on the card verified here (`seen`: its row, state and
+ * revision, A10), as the UI's transition: "changed" when the card moved since (a replacement: the act waits). The person's
+ * Use and Dismiss reconcile both ways, the records' newest deciding (A9); back to ready only from one of them.
+ */
+export async function applyReplyAct(store: Pick<MailStore, "replies">, seen: PreparedReply, v: ReplyActValue): Promise<"applied" | "ignored" | "changed"> {
+  const theirs = (s: ReplyState) => s === "used" || s === "dismissed";
+  if (seen.state === v.state || (v.state === "ready" ? !theirs(seen.state) : seen.state !== "ready" && !theirs(seen.state))) return "ignored";
+  return (await store.replies.transition(seen.threadId, { rowId: seen.rowId, state: seen.state, revision: seen.revision }, v.state)) ? "applied" : "changed";
 }
 
 // ───────────────────────────── the records ─────────────────────────────
@@ -295,8 +337,8 @@ export interface AiActsDeps {
   engine(): RecordsEngine | null;
   /** another device's act on a local item (`applyItemAct`, alone with What matters' matcher; its lists read again) */
   applyItem(item: ItemIdentity, value: ItemActValue): Promise<void>;
-  /** another device's on a thread's Reply ready (`applyReplyAct`; the windows told) */
-  applyReply(threadId: number, value: ReplyActValue): Promise<void>;
+  /** another device's on the card verified here (`applyReplyAct`; the windows told); false: the card changed since (it waits) */
+  applyReply(seen: PreparedReply, value: ReplyActValue): Promise<boolean>;
   now(): number;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
@@ -418,7 +460,9 @@ export class AiActsSync {
     }
     if (!keys.length) return;
     const now = this.deps.now();
-    for (const r of await this.deps.store.syncRecords.waiting(engine.acct, keys)) {
+    // newest first (G7): an item's newest act lands, and its older ones then fold into it rather than over it
+    const waiting = (await this.deps.store.syncRecords.waiting(engine.acct, keys)).sort((a, b) => (a.hlc < b.hlc ? 1 : a.hlc > b.hlc ? -1 : 0));
+    for (const r of waiting) {
       if (r.kind !== ACT_KIND || r.deleted || this.stopped || this.deps.engine() !== engine) continue;
       // past its week it's dropped silently: the mirror's own bound takes it away
       if (now - r.updatedAt > ACT_WAIT_MS) continue;
@@ -442,7 +486,8 @@ export class AiActsSync {
     if (value.src === "reply") {
       const row = await this.deps.store.replies.get(hit.threadId);
       if (!row || row.answeringMessageId !== hit.messageId) return this.waits();
-      await this.deps.applyReply(hit.threadId, value);
+      // on the card just verified, never one that replaced it meanwhile (A10)
+      if (!(await this.deps.applyReply(row, value))) return this.waits();
       return { threadId: hit.threadId };
     }
     const items = await this.deps.store.today.identities({ messageIds: [hit.messageId] });

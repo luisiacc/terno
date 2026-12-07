@@ -203,7 +203,7 @@ export function itemIdentities(c: Ctx, o: { refs?: readonly { source: ItemIdenti
     const base = { id: r.id as number, threadId: r.thread_id as number, messageId: r.message_id as number, kind: r.kind as string };
     if (source === "dated") out.push({ source, ...base, item: r.item, text: r.born_text ?? r.text, day: r.born_day ?? r.due_day });
     else if (source === "promise") out.push({ source, ...base, item: r.item, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at) });
-    else out.push({ source, ...base, item: -1, text: r.text, day: r.due_day });
+    else out.push({ source, ...base, item: -1, text: r.text, day: r.due_day, quote: r.quote ?? "" });
   };
   const table = { dated: "dated_items", promise: "followups", wanted: "wanted_items" } as const;
   for (const ref of o.refs ?? []) add(ref.source, T(c, table[ref.source]).get(ref.id));

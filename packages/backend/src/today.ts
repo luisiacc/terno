@@ -1330,7 +1330,7 @@ export class TodayService {
    * remote mode (nothing recorded); What matters and Follow-ups read again when it changed something.
    */
   async applySyncedAct(item: ItemIdentity, value: ItemActValue): Promise<void> {
-    const changed = await this.links.exclusive(() => applyItemAct(this.b.store, item, value));
+    const changed = await this.links.exclusive(() => applyItemAct(this.b.store, item, value, this.b.now()));
     if (!changed) return;
     this.changed();
     if (item.source === "promise") await this.b.followups.look();

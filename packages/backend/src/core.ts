@@ -725,7 +725,7 @@ export class BackendCore {
       store: this.store,
       engine: () => this.devices.records(),
       applyItem: (item, value) => this.today.applySyncedAct(item, value),
-      applyReply: (threadId, value) => this.replies.applySynced(threadId, value),
+      applyReply: (seen, value) => this.replies.applySynced(seen, value),
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });

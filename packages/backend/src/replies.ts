@@ -328,10 +328,16 @@ export class ReplyService {
     return next;
   }
 
-  /** Plan 320 §6: another device's Use, Dismiss or their Undo on this thread's card, in remote mode; the windows follow. */
-  async applySynced(threadId: number, value: ReplyActValue): Promise<void> {
-    if (!(await applyReplyAct(this.b.store, threadId, value))) return;
+  /**
+   * Plan 320 §6: another device's Use, Dismiss or their Undo on the card verified for it (`seen`), in remote mode; the
+   * windows follow. False: the card changed since (it waits).
+   */
+  async applySynced(seen: PreparedReply, value: ReplyActValue): Promise<boolean> {
+    const done = await applyReplyAct(this.b.store, seen, value);
+    if (done !== "applied") return done === "ignored";
+    const threadId = seen.threadId;
     const row = await this.b.store.replies.get(threadId);
     this.b.server.emit("aiReply", row?.state === "ready" ? { threadId, phase: "ready", row } : { threadId, phase: "none" }, { origins: ["renderer", "dev"] });
+    return true;
   }
 }

@@ -248,15 +248,15 @@ export function itemIdentities(db: Db, o: { refs?: readonly { source: ItemIdenti
      UNION SELECT id, thread_id, message_id, item, kind, text, born_day, due_day, due_at FROM followups WHERE message_id IN (SELECT value FROM json_each(?))`,
     ids("promise"), messages,
   );
-  const wanted = db.all<{ id: number; thread_id: number; message_id: number; kind: string; text: string; due_day: string }>(
-    `SELECT id, thread_id, message_id, kind, text, due_day FROM wanted_items WHERE id IN (SELECT value FROM json_each(?))
-     UNION SELECT id, thread_id, message_id, kind, text, due_day FROM wanted_items INDEXED BY wanted_message WHERE message_id IN (SELECT value FROM json_each(?))`,
+  const wanted = db.all<{ id: number; thread_id: number; message_id: number; kind: string; text: string; due_day: string; quote: string }>(
+    `SELECT id, thread_id, message_id, kind, text, due_day, quote FROM wanted_items WHERE id IN (SELECT value FROM json_each(?))
+     UNION SELECT id, thread_id, message_id, kind, text, due_day, quote FROM wanted_items INDEXED BY wanted_message WHERE message_id IN (SELECT value FROM json_each(?))`,
     ids("wanted"), messages,
   );
   return [
     ...dated.map((r): ItemIdentity => ({ source: "dated", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.day })),
     ...promises.map((r): ItemIdentity => ({ source: "promise", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at) })),
-    ...wanted.map((r): ItemIdentity => ({ source: "wanted", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: -1, kind: r.kind, text: r.text, day: r.due_day })),
+    ...wanted.map((r): ItemIdentity => ({ source: "wanted", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: -1, kind: r.kind, text: r.text, day: r.due_day, quote: r.quote })),
   ];
 }
 

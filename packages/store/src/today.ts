@@ -32,6 +32,8 @@ export interface ItemIdentity {
   text: string;
   /** YYYY-MM-DD */
   day: string;
+  /** a wanted item's quote from its message (its words, kind and day can repeat there: "Spin class" twice); absent otherwise */
+  quote?: string;
 }
 
 /** Plan 320 §6: the due day a row is born with (`born_day`): the day it names, else its moment's local day. */
