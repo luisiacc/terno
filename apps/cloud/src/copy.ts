@@ -30,6 +30,8 @@ export type ReturnState = "done" | "waiting" | "unknown";
 export interface TierWords {
   name: string;
   benefits: readonly string[];
+  /** the language the catalog had them in ("" for none): the list says so when it isn't the page's */
+  lang: string;
 }
 
 /** the deep link the page's button opens: Terno comes forward on My Account (plan 343) */
@@ -42,8 +44,8 @@ const RETURN_PAGE = {
     done: {
       title: (name: string) => `Welcome to Terno ${name}`,
       lead: "Your payment went through.",
-      next: "Open Terno to start using it. If Terno asks you to confirm it’s you, press Send code: the 6-digit code arrives by email and Terno fills it in.",
-      includes: (name: string) => `${name} includes`,
+      next: "Pro starts in Terno on its own, with Terno AI on. Open Terno to see it.",
+      includes: (name: string) => `With ${name} you can`,
       foot: "Receipts, changing plan and cancelling are in Terno, under Settings → My Account.",
     },
     waiting: {
@@ -57,14 +59,14 @@ const RETURN_PAGE = {
       lead: "This page can’t tell how this payment stands. Terno shows your plan under Settings → My Account.",
       foot: (support: string) => `Charged, but no Pro in Terno? Write to ${support}.`,
     },
-    // the default Pro's six, as the app names them (pro.plan.benefit.1…6): the feature, then what it does
+    // plan 344: the default Pro's six in plain words, as the app's welcome says them (pro.welcome.1…6)
     pro: [
-      ["What matters", "only the mail that needs you, most urgent first"],
-      ["People", "who’s waiting on your reply, longest first"],
-      ["Summaries", "where a long conversation stands, and what’s yours"],
-      ["Reply ready", "a draft waiting, in your voice"],
-      ["Follow-ups", "your promises and theirs, kept until they’re done"],
-      ["Ask your mail", "answers from your email, citing the messages"],
+      "See only the email that needs you, most urgent first",
+      "Know who’s waiting for your reply",
+      "Get the gist of a long conversation in a few lines",
+      "Find a reply already written, in your voice",
+      "Keep track of what you promised, and what you’re owed",
+      "Ask your email anything, and see where the answer came from",
     ],
   },
   es: {
@@ -72,8 +74,8 @@ const RETURN_PAGE = {
     done: {
       title: (name: string) => `Te damos la bienvenida a Terno ${name}`,
       lead: "Tu pago se ha completado.",
-      next: "Abre Terno para empezar a usarlo. Si Terno te pide confirmar que eres tú, pulsa Enviar código: el código de 6 dígitos llega por correo y Terno lo rellena.",
-      includes: (name: string) => `${name} incluye`,
+      next: "Pro empieza solo en Terno, con Terno AI activado. Abre Terno para verlo.",
+      includes: (name: string) => `Con ${name} puedes`,
       foot: "Los recibos, el cambio de plan y la cancelación están en Terno, en Ajustes → Mi cuenta.",
     },
     waiting: {
@@ -88,12 +90,12 @@ const RETURN_PAGE = {
       foot: (support: string) => `¿Te han cobrado y no tienes Pro en Terno? Escribe a ${support}.`,
     },
     pro: [
-      ["Lo importante", "solo el correo que te necesita, lo más urgente primero"],
-      ["Personas", "quién espera tu respuesta, quien más lleva primero"],
-      ["Resúmenes", "en qué punto está una conversación larga y qué te toca"],
-      ["Respuesta lista", "un borrador esperándote, con tu forma de escribir"],
-      ["Seguimientos", "tus promesas y las suyas, hasta que se cumplen"],
-      ["Pregunta a tu correo", "respuestas desde tu correo, citando los mensajes"],
+      "Ver solo el correo que te necesita, lo más urgente primero",
+      "Saber quién espera tu respuesta",
+      "Entender una conversación larga en pocas líneas",
+      "Encontrar una respuesta ya escrita, con tu forma de escribir",
+      "No perder de vista lo que prometiste y lo que te deben",
+      "Preguntarle cualquier cosa a tu correo y ver de dónde sale la respuesta",
     ],
   },
 } as const;
@@ -121,8 +123,10 @@ export function returnPage(lang: Language, state: ReturnState, words: TierWords 
   }
   const d = copy.done;
   const name = words ? esc(words.name) : "Pro";
-  const items = words ? words.benefits.map((line) => `<li>${esc(line)}</li>`) : copy.pro.map(([feature, what]) => `<li><b>${feature}</b>: ${what}</li>`);
-  const list = items.length ? `<section><h2>${d.includes(name)}</h2><ul>${items.join("")}</ul></section>` : "";
+  const lines = words ? words.benefits.map(esc) : copy.pro;
+  // Codex review #10: English words on a Spanish page are read as English; #11: Safari keeps a styled list a list
+  const listLang = words?.lang && words.lang !== lang ? ` lang="${esc(words.lang)}"` : "";
+  const list = lines.length ? `<section><h2>${d.includes(name)}</h2><ul role="list"${listLang}>${lines.map((line) => `<li>${line}</li>`).join("")}</ul></section>` : "";
   return framedPage(lang, d.title(name), `<p class="lead">${d.lead}</p><p class="next">${d.next}</p><div class="actions">${open}</div>${list}<p class="foot">${d.foot}</p>`);
 }
 
@@ -142,7 +146,7 @@ function framedPage(lang: Language, title: string, body: string): string {
 :root { --bg: #ffffff; --ink: #111214; --soft: #3a3c42; --muted: #676a72; --line: #e8e8eb; --key: #f5f5f6; --blue: #2f5bff; --on-blue: #ffffff; --link: #2f5bff; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0b; --ink: #ededef; --soft: #c8c9ce; --muted: #8f929a; --line: #232428; --key: #17181b; --link: #8ea7ff; } }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink);
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); overflow-wrap: anywhere;
   font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 main { width: 100%; max-width: 30rem; padding: 56px 16px; }
 .icon { display: block; width: 56px; height: 56px; margin: 0 0 28px; }
@@ -159,13 +163,12 @@ h1 { font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -0.02e
 section { margin: 36px 0 0; padding: 24px 0 0; border-top: 1px solid var(--line); }
 h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0 0 12px; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-li { color: var(--muted); padding-left: 18px; position: relative; }
+li { color: var(--soft); padding-left: 18px; position: relative; }
 li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); opacity: 0.7; }
-li b { color: var(--ink); font-weight: 590; }
 .foot { margin: 32px 0 0; font-size: 13px; color: var(--muted); }
-a { color: var(--link); text-decoration: none; }
-a:hover { text-decoration: underline; }
-.button:hover { text-decoration: none; }
+/* Codex review #9: a link in a sentence is underlined, not told by its color alone */
+a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.button, .button:hover { text-decoration: none; }
 </style>
 </head>
 <body><main>${ICON}<h1>${title}</h1>${body}</main></body>

@@ -14,7 +14,7 @@ const HOUR = 60 * 60_000;
 /** a pending claim asks Creem at most this often (the app asks on focus) */
 export const RECHECK_MS = 5_000;
 /** a paid claim's subscription is re-read when older than a minute (plan 298 §3) */
-const PAID_RESYNC_MS = 60_000;
+export const PAID_RESYNC_MS = 60_000;
 
 /** `POST /v1/installs`: an install and its secret (kept hashed). Throttled per network, by a keyed hash, never the address. */
 export async function createInstall(c: Ctx): Promise<Response> {
@@ -94,13 +94,24 @@ async function provenClaim(c: Ctx): Promise<ClaimRow> {
 export const stateOf = (claim: ClaimRow, now: number): ClaimStatus["state"] =>
   claim.status === "redeemed" ? "redeemed" : claim.status === "pending" ? "pending" : claim.status === "paid" && now < claim.expires_at ? "paid" : "none";
 
+/**
+ * Plan 343 (Codex review #4): a pending claim is asked about at Creem at most every `RECHECK_MS`, whoever asks (the
+ * app's status, the return page) and however many at once: the check is reserved in D1 before Creem is called, so two
+ * callers can't both pass, and a failed call still counts.
+ */
+export async function reserveCheck(c: Ctx, claim: ClaimRow): Promise<boolean> {
+  if (claim.status !== "pending") return false;
+  const reserved = await c.env.DB.prepare("UPDATE claims SET checked_at = ?1 WHERE id = ?2 AND status = 'pending' AND (checked_at IS NULL OR checked_at <= ?3)").bind(c.now, claim.id, c.now - RECHECK_MS).run();
+  return reserved.meta.changes === 1;
+}
+
 /** `POST /v1/claims/status` (install + the claim's proof): reconciled from Creem if the browser never came back. */
 export async function claimStatus(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const claim = await provenClaim(c);
   if (claim.install_id !== installId) throw new Refusal("not_found", 404);
   let now = claim;
-  if (claim.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) now = await reconcileClaim(c, claim, { strict: true });
+  if (await reserveCheck(c, claim)) now = await reconcileClaim(c, claim, { strict: true });
   else if (claim.status === "paid" && claim.subscription_id) {
     const sub = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
     if (sub) await resyncStale(c, [sub], PAID_RESYNC_MS);

@@ -1,9 +1,9 @@
-import { AI_CREDENTIAL_TTL_MS, type AiCredential, type EntitlementResponse } from "@terno/cloud-protocol";
+import { AI_CREDENTIAL_TTL_MS, PRO_TIER, type AiCredential, type EntitlementResponse } from "@terno/cloud-protocol";
 import { requireSession } from "./auth";
-import { reconcileClaim, type ClaimRow } from "./billing";
+import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
-import { catalogOf, tierById, tierWords } from "./catalog";
-import { stateOf, RECHECK_MS } from "./claims";
+import { catalogOf, tierById, tierWords, type Catalog } from "./catalog";
+import { PAID_RESYNC_MS, reserveCheck, stateOf } from "./claims";
 import { homePage, languageOf, returnPage, type ReturnState, type TierWords } from "./copy";
 import { CreemError, isCreemPage } from "./creem";
 import { randomToken, sha256 } from "./crypto";
@@ -94,18 +94,35 @@ export async function checkoutReturn(c: Ctx): Promise<Response> {
   let state: ReturnState = "unknown";
   let words: TierWords | null = null;
   let claim = checkoutId && checkoutId.length <= 128 ? await c.env.DB.prepare("SELECT * FROM claims WHERE checkout_id = ?").bind(checkoutId).first<ClaimRow>() : null;
-  if (claim?.status === "pending" && (claim.checked_at === null || c.now - claim.checked_at >= RECHECK_MS)) claim = await reconcileClaim(c, claim);
+  if (claim && (await reserveCheck(c, claim))) claim = await reconcileClaim(c, claim);
   const stands = claim ? stateOf(claim, c.now) : "none";
   if (stands === "pending") state = "waiting";
   else if (claim && (stands === "paid" || stands === "redeemed") && claim.subscription_id) {
-    const sub = await c.env.DB.prepare("SELECT eligible_until FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<{ eligible_until: number }>();
+    // Codex review #3: the subscription as Creem has it now, when it wasn't read in the last minute (a refund or a
+    // renewal whose webhook never came), so the page and the app give the same answer
+    const read = () => c.env.DB.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim!.subscription_id).first<SubscriptionRow>();
+    let sub = await read();
+    if (sub) {
+      await resyncStale(c, [sub], PAID_RESYNC_MS);
+      sub = await read();
+    }
     if (sub && sub.eligible_until > c.now) {
       state = "done";
-      // the tier as the catalog has it, retired or not; the default Pro is worded by the page
-      const tier = tierById(await catalogOf(c), claim.tier);
-      const own = tier ? tierWords(tier, lang) : null;
-      words = own?.lang ? { name: own.copy.name, benefits: own.copy.benefits } : tier || !claim.tier ? null : { name: claim.tier, benefits: [] };
+      words = wordsOf(await catalogOf(c), claim.tier, lang);
     }
   }
   return new Response(returnPage(lang, state, words), { headers: PAGE_HEADERS });
+}
+
+/**
+ * The tier bought, in words for the page: the catalog's (the language it found them in kept for the list), retired
+ * or not. The default Pro with no words of its own is worded by the page (null); another tier with none keeps its name
+ * and lists nothing (Codex review #7).
+ */
+function wordsOf(cat: Catalog, tierId: string | null | undefined, lang: string): TierWords | null {
+  const tier = tierById(cat, tierId);
+  if (!tier) return tierId && tierId !== PRO_TIER ? { name: tierId, benefits: [], lang: "" } : null;
+  const own = tierWords(tier, lang);
+  if (own.lang) return { name: own.copy.name, benefits: own.copy.benefits, lang: own.lang };
+  return tier.id === PRO_TIER ? null : { name: own.copy.name, benefits: [], lang: "" };
 }

@@ -113,13 +113,16 @@ describe("plan 298: payment confirmed from Creem (revision 1)", () => {
     expect(page).toContain("Welcome to Terno Pro");
     expect(page).toContain("Your payment went through.");
     expect(page).toContain('href="terno://pro"');
-    expect(page).toContain("Pro includes");
-    expect(page).toContain("<b>What matters</b>");
+    // plan 344: no code to ask for; what Pro does in plain words
+    expect(page).toContain("Pro starts in Terno on its own");
+    expect(page).not.toMatch(/Send code|6-digit/);
+    expect(page).toContain("With Pro you can");
+    expect(page).toContain("<li>See only the email that needs you, most urgent first</li>");
     for (const echoed of [p.checkoutId, "<script", "cust_x", p.claimId]) expect(page).not.toContain(echoed);
     expect((await claimRow(p.claimId))?.status).toBe("paid");
     const es = await (await h.fetch(`/v1/return?checkout_id=${p.checkoutId}`, { headers: { "accept-language": "es-ES,es;q=0.9" } })).text();
     expect(es).toContain("Te damos la bienvenida a Terno Pro");
-    expect(es).toContain("<b>Lo importante</b>");
+    expect(es).toContain("<li>Ver solo el correo que te necesita, lo más urgente primero</li>");
     expect(es).toContain("Abrir Terno");
     expect(es).toContain('lang="es"');
   });
@@ -501,9 +504,46 @@ describe("plan 343: the page after paying", () => {
       expect(text).toContain(title.replace("Welcome to", "Te damos la bienvenida a"));
       expect(text).not.toContain("<i>");
       expect(text).not.toContain("<a href=//evil>");
-      expect(text).not.toContain("Lo importante");
-      if (tier === "max_343") expect(text).toContain("<li>Everything in Pro</li>");
-      else expect(text).not.toContain("<ul>");
+      expect(text).not.toContain("Ver solo el correo");
+      if (tier === "max_343") {
+        expect(text).toContain("<li>Everything in Pro</li>");
+        // Codex review #10: English words on a Spanish page say so
+        expect(text).toContain('<ul role="list" lang="en">');
+      } else expect(text).not.toContain("<ul");
     }
+  });
+
+  it("Codex review #7: a retired tier the admin left with no words keeps its own name and lists nothing, never Pro's six", async () => {
+    await h.db.prepare("INSERT INTO plan_tiers (id, rank, offered, guard_micros, prompt_micros, copy, updated_at) VALUES ('mute_343', 32, 0, 1, NULL, '{}', 0)").run();
+    const p = await buy(h, await install(h));
+    h.creem.pay(p.checkoutId);
+    await recheck(p.claimId);
+    await h.db.prepare("UPDATE claims SET tier = 'mute_343' WHERE id = ?").bind(p.claimId).run();
+    const text = await page(p.checkoutId);
+    expect(text).toContain("Welcome to Terno mute_343");
+    expect(text).not.toContain("<ul");
+  });
+
+  it("Codex review #3: a refund Creem knows of whose webhook never came: the page reads the subscription again and says nothing", async () => {
+    const pro = await proAccount(h, "page-343-stale@example.com");
+    expect(await page(pro.purchase.checkoutId)).toContain("Welcome to Terno Pro");
+    const last = h.creem.subscriptions.get(pro.subscriptionId)!.last_transaction!;
+    h.creem.update(pro.subscriptionId, { last_transaction: { ...last, status: "refunded" } });
+    await stale(pro.subscriptionId);
+    expect(await page(pro.purchase.checkoutId)).toContain("Nothing to confirm here");
+  });
+
+  it("Codex review #4: a Creem failure still counts toward the gate, and the app's status shares it", async () => {
+    const ins = await install(h);
+    const p = await buy(h, ins);
+    await recheck(p.claimId);
+    h.creem.failing = 1;
+    const before = h.creem.calls.length;
+    expect(await page(p.checkoutId)).toContain("Confirming your payment");
+    expect(h.creem.calls.length).toBe(before + 1);
+    // reloads and the app's status within the gate don't reach Creem
+    await page(p.checkoutId);
+    expect((await status(ins, p)).status).toBe(200);
+    expect(h.creem.calls.length).toBe(before + 1);
   });
 });
