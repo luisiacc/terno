@@ -109,7 +109,7 @@ describe("plan 344: Pro starts with no code", () => {
 });
 
 describe("plan 344: a code restores Pro on another Mac", () => {
-  it("adopts the account the purchase made for that address: the new Mac has its Pro, the first Mac's sessions and AI credentials end", async () => {
+  it("adopts the account the purchase made for that address: the new Mac has its Pro, and the first Mac keeps it (Pro on every device at once)", async () => {
     const { ins, p } = await paid();
     const first = await started(ins, p, "restore-344@example.com");
     const cred = (await (await credential(first.session)).json()) as { token: string };
@@ -117,10 +117,11 @@ describe("plan 344: a code restores Pro on another Mac", () => {
     expect(other.accountId).toBe(first.accountId);
     expect(await account(first.accountId)).toMatchObject({ email: "restore-344@example.com", adopted_at: expect.any(Number) });
     expect(entitlementResponse.parse(await (await entitlement(other.session)).json()).token).not.toBeNull();
-    // the first Mac signs in with a code too from now on
-    expect((await entitlement(first.session)).status).toBe(401);
+    // the owner (2026-12-06): every device stays on Pro; the first Mac's session and AI credential still work
+    expect(entitlementResponse.parse(await (await entitlement(first.session)).json()).token).not.toBeNull();
     expect(cred.token).toBeTruthy();
-    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE session_hash = ?").bind(sha(first.session)).first("n")).toBe(0);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE session_hash = ?").bind(sha(first.session)).first("n")).toBe(1);
+    expect((await credential(first.session)).status).toBe(200);
     // a second code to the same address changes nothing more
     const again = await signIn(h, await install(h), "restore-344@example.com");
     expect(again.accountId).toBe(first.accountId);

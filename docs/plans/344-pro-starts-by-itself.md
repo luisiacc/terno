@@ -31,7 +31,7 @@ The owner's choice (2026-12-06), from three options (no code with this Mac first
   - A retry after a lost answer gets a new session for the same account: the claim is redeemed to an account with no proven address, and it's this install's.
   - Everything else is refused as today: still being paid → `claim_not_paid`; void or expired → `not_found`; no Pro → `not_pro`; someone else's → `claim_used`.
 - **Restoring on another Mac (a code):** proving an address that has no account yet adopts the oldest account that claimed it and has no proven address: its email is set and `adopted_at` stamped, in the code's batch. The new Mac then has the same account, its subscription and its Pro.
-  - Every other session of the adopted account is revoked in the same batch, with their AI credentials. Whoever planted a claim on someone else's address would otherwise share that person's account after they prove it. The first Mac (normally the same person) keeps Pro on its signed token, and the next refresh asks it for a code once.
+  - The account's other Macs stay signed in: Pro is on every device at once (the owner, 2026-12-06, after the first build revoked them). The cost, accepted: someone who claimed another person's address for their own purchase shares that account once the address's owner proves it.
   - An address that already has an account adopts nothing; the admin can still find the purchase by its claimed address.
 - **Admin:** an account with no proven address shows "no address proven" and its claimed one; search finds claimed addresses too.
 
@@ -73,7 +73,7 @@ The page after paying (plan 343) says the same six lines and no longer mentions 
 4. **Adoption by a code is kept** (the owner's choice: restoring on another Mac). It's guarded:
    - the claimed address is the owner's connected mailbox, as the app said;
    - only the oldest unproven account for the address is adopted, and never when the address already has an account;
-   - the account's other sessions and AI credentials end in the same batch.
+   - (built first with the account's other sessions ended in the same batch; the owner then chose every device on Pro at once, so they stay)
 5. **Unproven sessions keep billing access.** The payer is the install that paid, and the customer portal's existing `portal_shared` check stands.
 6. **A unique mark per code use.** `email_challenges.used_by` gates every write after it (adoption, revocation, account, session).
 7. **A lost answer.** A purchase the server reports redeemed is kept locally as paid and asked again: a start retry gets a session for the same account, a redemption the same entitlement, anyone else's is refused.
@@ -93,7 +93,7 @@ The page after paying (plan 343) says the same six lines and no longer mentions 
 
 - **Cloud:**
   - start: a paid claim → session, new account (no proven address, the claimed one kept), entitlement verifies; pending → `claim_not_paid`; void/expired → `not_found`; another install's → `not_found`; a retry → the same account; an address already with an account is never joined.
-  - Adoption: a code for the claimed address adopts the account, revokes its other sessions and their AI credentials; an address with an account adopts nothing; the oldest of two is adopted.
+  - Adoption: a code for the claimed address adopts the account, and the first Mac keeps its session and AI credential; an address with an account adopts nothing; the oldest of two is adopted.
   - The migration keeps every row; admin pages with an unproven account.
 - **App (`ProService` against the real Worker, `app-client.test.ts`):** install → checkout → paid → wake-up → Pro with no code, `aiConsent` and `welcome` set; welcomeSeen clears it; no owner waits, then ownerChanged starts it; a start that fails keeps the purchase and the next wake-up retries.
 - **Renderer:**
@@ -116,7 +116,7 @@ Of 12 findings, these were fixed, each with a test that fails without it unless 
 
 - **#3 Retry after a refund.** A start retry gets a session only while the purchase still gives Pro.
 - **#4 Lost answer to a signed-in redemption.** The purchase is kept as paid and redeemed again, so Terno AI and the welcome are set as it ends.
-- **#5 Two codes at the same moment.** Adoption records the code use that made it (`accounts.adopted_by`), and only that request ends the account's other sessions. No test: the Worker's clock can't be pinned to make two verifications share a millisecond.
+- **#5 Two codes at the same moment** could end each other's new sessions. Moot: adoption no longer ends any session (the owner's call, every device on Pro at once).
 - **#7 A failed or refused start.**
   - The status publishes what it learned before failing, so the window shows paid, not a checkout still open.
   - A refusal such as `not_pro` is said in plain words ("Your payment went through, but it doesn't show as Pro just yet…") with Try again.

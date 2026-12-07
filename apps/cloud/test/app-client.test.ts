@@ -94,7 +94,7 @@ describe("plan 298, plan 344: the app's client against the Worker", () => {
     expect(await h.db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE claimed_email = 'lossy@example.com'").first("n")).toBe(1);
   });
 
-  it("restored on another Mac with a code: Pro there, and the first Mac is asked for a code too", async () => {
+  it("restored on another Mac with a code: Pro on both Macs at once", async () => {
     const first = app("both@example.com");
     await first.pro.checkout();
     pay(first.opened);
@@ -106,8 +106,11 @@ describe("plan 298, plan 344: the app's client against the Worker", () => {
     // Terno AI on with Pro restored; no welcome (nothing was bought here)
     expect(restored.purchase).toMatchObject({ aiConsent: true });
     expect(restored.purchase?.welcome).toBeUndefined();
+    // the owner (2026-12-06): the first Mac stays signed in and on Pro
     const after = await first.pro.refresh();
-    expect(after.purchase?.signInAgain).toBe(true);
+    expect(after.plan.tier).toBe("pro");
+    expect(after.purchase?.signInAgain).toBe(false);
+    expect((await first.pro.aiCredential()).token.length).toBeGreaterThan(31);
   });
 
   it("Terno AI turned off stays off when Pro is restored", async () => {

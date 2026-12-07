@@ -8,12 +8,10 @@
 ALTER TABLE accounts ADD COLUMN started_by TEXT;
 ALTER TABLE accounts ADD COLUMN claimed_email TEXT;
 ALTER TABLE accounts ADD COLUMN adopted_at INTEGER;
--- Codex code review #5: the code use (email_challenges.used_by) that adopted it, so only that request ends its sessions
-ALTER TABLE accounts ADD COLUMN adopted_by TEXT;
 
 -- a code adopts the oldest unproven account that claimed its address
 CREATE INDEX accounts_claimed ON accounts(claimed_email, created_at, id) WHERE started_by IS NOT NULL AND adopted_at IS NULL;
 
--- Codex critique #6: a code's use is marked by the one request that used it, so only that request's batch adopts,
--- revokes and opens a session (two at the same millisecond can't both pass)
+-- Codex critique #6: a code's use is marked by the one request that used it, so only that request's batch adopts and
+-- opens a session (two at the same millisecond can't both pass)
 ALTER TABLE email_challenges ADD COLUMN used_by TEXT;

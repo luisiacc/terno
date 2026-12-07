@@ -113,27 +113,16 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   const session = randomToken();
   const mark = randomToken();
   const ours = "EXISTS (SELECT 1 FROM email_challenges WHERE id = ?2 AND used_by = ?3)";
-  const [used, , , , , made] = await db.batch([
+  const [used, , , made] = await db.batch([
     db.prepare("UPDATE email_challenges SET used_at = ?1, used_by = ?3 WHERE id = ?2 AND used_at IS NULL").bind(c.now, challenge.id, mark),
     // plan 344: an address no account has yet adopts the oldest account a purchase made for it (Pro restored on another
-    // Mac): the account takes the proven address…
+    // Mac). Its other Macs stay signed in: Pro is on every device at once (the owner, 2026-12-06)
     db
       .prepare(
-        `UPDATE accounts SET email = ?4, adopted_at = ?1, adopted_by = ?3
+        `UPDATE accounts SET email = ?4, adopted_at = ?1
          WHERE id = (SELECT id FROM accounts WHERE claimed_email = ?4 AND started_by IS NOT NULL AND adopted_at IS NULL ORDER BY created_at, id LIMIT 1)
            AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?4) AND ${ours}`,
       )
-      .bind(c.now, challenge.id, mark, email),
-    // …and its other sessions end with their AI credentials: whoever started it signs in with a code too, so an address
-    // planted on someone else's purchase never shares their account once they prove it
-    db
-      .prepare(
-        `DELETE FROM ai_credentials WHERE session_hash IN (SELECT s.token_hash FROM sessions s JOIN accounts a ON a.id = s.account_id
-           WHERE a.email = ?4 AND a.adopted_by = ?3 AND s.revoked_at IS NULL) AND ${ours}`,
-      )
-      .bind(c.now, challenge.id, mark, email),
-    db
-      .prepare(`UPDATE sessions SET revoked_at = ?1 WHERE account_id = (SELECT id FROM accounts WHERE email = ?4 AND adopted_by = ?3) AND revoked_at IS NULL AND ${ours}`)
       .bind(c.now, challenge.id, mark, email),
     db.prepare(`INSERT INTO accounts (id, email, created_at) SELECT ?5, ?4, ?1 WHERE ${ours} ON CONFLICT(email) DO NOTHING`).bind(c.now, challenge.id, mark, email, randomId("acct")),
     db
