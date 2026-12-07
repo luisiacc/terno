@@ -70,6 +70,45 @@ Built and run first: a local fixture harness, no server, no migrations.
 - **A decision for the owner, with the numbers:** the cache's machinery is worth its complexity only for the money (about $0.50–1.50 a month per extra device at these jobs' costs), the allowance lasting longer, and devices agreeing. Stage 0 reports all three, and the owner decides whether to build the cache before step 4 (§13).
 - **Canonical-request test vectors** come out of it: for each shared job, a fixture and the exact first request it must produce, in both stores. Any future client (a phone) must pass them.
 
+#### Stage 0's numbers (2026-12-07)
+
+**How it was measured.** `scripts/stage0/run.stage0.ts` (run with `pnpm exec vitest run --config scripts/stage0/vitest.config.ts`; full output in `scripts/stage0/RESULTS.txt`). Two devices take plan 292's written mailbox (7,118 messages, 4 accounts) on their own: A on SQLite, B on IndexedDB (fake-indexeddb), with accounts created in the other order and history taken oldest first on A and newest first on B, so every id differs. Each is the real backend (`packages/backend/src/test/stage0.ts`): its workers, limiter (20 background requests a minute, waited out in the device's simulated time), stores and checks, under a simulated clock; a model call takes 6 s of the device's time, one after another. 14 live days end at the corpus's anchor; a first sync takes the year before (30 days in the sync-window case), then the account checks. Push: a device sees a message 0.5–3 s after it's sent; polls: each device on its own 40 s phase. A scripted model answers every task with an answer its check takes: whether it notes something, the quote and the day come from the mail; the words come from the request (one request, one answer, as the cache would give a twin; a different request words it differently 2 times in 3). A request's identity is the SHA-256 of `canonicalRequest(firstRequest(task, output))` (`packages/ai/src/canonical.ts`): system and messages as block texts and boundaries without cache marks, output, schema name and JSON Schema, maxTokens, effort, reasoningEffort, verbosity. **Avoidable**: a live call whose twin the other device had sent no later (answered or in flight), as a share of the smaller device's live calls. **Agreement**: open dated items and follow-ups both devices hold, 2·|A∩B|/(|A|+|B|), by identity (message key + item + text) and with the fallback (message key + kind + due day), the mean of the daily snapshots from day 3. Reply ready and categorizing are off (§1.1 leaves them out).
+
+**After the cheap fixes (§7), avoidable live calls** (A's calls / B's):
+
+| Scenario | Dated reader | Promise reads, sent | Promise reads, owed | New-mail summaries | Digest | Words matcher |
+|---|---|---|---|---|---|---|
+| both live, IMAP push | 100% (502/500) | 100% (201/200) | 100% (224/223) | 100% (225/223) | 100% (15/15) | – |
+| both live, Gmail 40 s polls | 100% | 100% | 100% | 100% | 100% | – |
+| one asleep a day, catching up | 100% | 100% | 100% | 92% | 87% | – |
+| one added after a week | 70% (502/266) | 93% (201/85) | 76% (224/120) | 99% | 75% (15/8) | – |
+| one in another time zone | 0% | 0% | 0% | 93% | 33% | – |
+
+**Settings varied on B** (differing → synced): display name 0% → 100% for the dated reader and owed reads, 78% → 100% for sent; language 0% → 100% for every job; signature 64% → 100% for sent reads (the rest unaffected); mutes 97% → 100% (B simply asks less); always-shown senders, person rules and What matters words changed no request of the other jobs (100% either way); the words matcher runs only with words and was 74% avoidable with them synced. Sync window (sent history 30 days against a year) and a body fetched 20 minutes later on one device changed nothing measurable (99–100%); neither is a setting to sync.
+
+**Account checks (backfill)** match like live mail: 99–100% with settings alike, 71% (dated) and 84% (owed) for a device added after a week, whose open items and promises differ from the first device's.
+
+**The gates** (settings alike: the five live scenarios and every synced variation, pooled):
+
+| Job | Avoidable | Without the other time zone | Gate (≥ 60%) |
+|---|---|---|---|
+| dated reader | 90% (5,106 of 5,698) | 98% | shared |
+| promise reads (sent) | 91% | 100% | shared |
+| promise reads (owed) | 90% | 99% | shared |
+| new-mail summaries | 99% | 99% | shared |
+| digest | 92% | 97% | shared |
+| words matcher | 74% (87 of 117) | 74% | shared |
+
+**Open-row agreement** with settings alike: 99% with the fallback identity, 93% by identity alone (100% and 99% without the other time zone): **Part 2's gate (≥ 97%) passes.** What breaks identity is the request, not the store: a display name differing leaves 31% of dated items and 49% of follow-ups with the same identity, a language 0%, a device added after a week 64% and 77% (91% and 88% with the fallback: it never read the older mail its rows came from), another time zone 42% and 35%.
+
+**What the cheap fixes changed.** Nothing measurable on this corpus: before and after differ by a few calls of run-to-run noise (5,114 against 5,106 avoidable dated calls; one run's account checks spilled into its live phase under load, which moves calls between the two tables but not their twins). The corpus has few same-millisecond ties and every device ingests live mail in the same order. The fixes matter where ties exist: the request vectors (`packages/backend/src/shared-requests.test.ts`, tied timestamps, reversed ids) fail without them for the summary (a conversation's order), the sent-mail read (the message it answers) and the digest (its batch order), and pass with them. What was fixed: ties broken by the message's key (`messageKeySql`/`messageKey`: its Message-ID, else its provider's id) in the account checks' candidates (dated, follow-ups, owed), a sent message's answered message, a conversation's order for its summary, and the open items and owed promises a reading is shown, in both stores; the lists a prompt names in content order (`packages/backend/src/content-order.ts`: a reading's promises, a sent mail's open promises and requests, a digest's batches). Mail order within a conversation needed nothing: every queue (dated, sent, owed marks; summaries) already reads oldest first, an account check included; only same-millisecond marks still order by local id inside a store's keyset (left: changing the keyset is a migration-sized change for no measured gain).
+
+**The formatter: skipped.** `inWords`' output for 480 instants (four zones, en-GB and es) is byte-identical on Node 24.21 (ICU 78.3, CLDR 48), Chromium 156 and Electron 45 (ICU 78.2, CLDR 48). Safari and Firefox (the web build only) weren't measured.
+
+**What isn't simulated, so not numbered:** version skew (two prompt versions), a travelling laptop's zone changing under it, Outlook, real model nondeterminism beyond the scripted wording. Agreement assumes a twin gets the same answer (what the cache gives); the fallback identity matches whenever the due day comes from the mail, which the scripted model guarantees, so the fallback figure is an upper bound and the identity figure is the one to watch. The words matcher is asked once a simulated day, as an open What matters would.
+
+**For the owner's decision (§13 step 4):** every candidate job clears the 60% gate once settings sync (plan 348), and agreement clears 97%, both under the assumptions above. The misses that remain are a device added later (its own history of open items shapes its prompts) and a second time zone.
+
 ### 1. What's shared, and the call key
 
 #### 1.1 Candidate jobs

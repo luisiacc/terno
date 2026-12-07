@@ -1,0 +1,213 @@
+Plan 320, Stage 0: 2026-12-07. Two devices (A: SQLite, B: IndexedDB through fake-indexeddb) take
+the written demo mailbox (plan 292: 7118 messages, 4 accounts) on their own: A each account
+oldest first, B newest first and its accounts in the other order, so ids differ. Each runs the real backend: its
+workers, limiter (20 background requests a minute, waited out in simulated time), stores and checks; a model call takes
+6 s of the device's time, one after another. 14 live days end at the corpus's anchor; each device's first sync takes
+the year before (30 days with the shorter window), then its account checks. Push: each device sees a message 0.5–3 s
+after it's sent; polls: each on its own 40 s phase. A scripted model answers every task with an answer its check takes:
+whether it notes something, its quote and its day come from the mail (the same on every device), its words from the
+request (one request, one answer: what the call cache would give a twin; a different request words it differently 2
+times in 3). Avoidable: a live call whose canonical first request the other device had already sent (answered or in
+flight). Replies (Reply ready) and categorizing are off: §1.1 leaves them out.
+
+Not simulated faithfully, so not numbered: version skew (two prompt versions during an update), a travelling laptop's
+zone changing under it, Outlook. The words matcher is asked what an open What matters shows, once a simulated day (a
+person opening it more often asks more, in batches made the same way); it runs only where the person has words, so it
+has calls only in the What matters words scenarios.
+
+── before ──
+
+Avoidable live calls: the share of the smaller device's live calls whose twin (the same canonical first request) the other device had sent no later.
+scenario                                              dated reader  promise reads (sent)  promise reads (owed)    new-mail summaries                digest         words matcher
+both live, IMAP push                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+both live, Gmail 40 s polls                         100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+one asleep a day, then catching up                  100% (502/500)        100% (201/200)        100% (224/223)         92% (225/224)           87% (15/15)                     –
+one added after a week                               70% (502/266)          93% (201/85)         76% (224/120)         99% (225/115)            75% (15/8)                     –
+one in another time zone                              0% (502/502)          0% (201/200)          0% (224/223)         93% (225/223)           33% (15/15)                     –
+display name: differing                               0% (502/500)         78% (201/200)          0% (224/223)        100% (225/223)          100% (15/15)                     –
+display name: synced                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+language: differing                                   0% (502/500)          0% (201/200)          0% (224/223)          0% (225/223)            0% (15/15)                     –
+language: synced                                    100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+signature: differing                                 99% (502/500)         64% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+signature: synced                                   100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+mutes: differing                                     97% (502/430)         97% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+mutes: synced                                       100% (432/430)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+always-shown senders: differing                     100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+always-shown senders: synced                        100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+person rules: differing                             100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+person rules: synced                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+What matters words: differing                       100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)             – (0/113)
+What matters words: synced                          100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)         70% (120/117)
+sync window (sent mail history): differing          100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+a body fetched on one only: differing                99% (502/500)        100% (201/200)        100% (224/223)        100% (225/221)           93% (15/15)                     –
+
+The first sync's account checks (backfill), the same way:
+both live, IMAP push                                100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+both live, Gmail 40 s polls                         100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+one asleep a day, then catching up                  100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+one added after a week                               71% (399/452)        100% (229/319)         84% (166/179)                     –                     –                     –
+one in another time zone                              0% (399/402)          0% (229/229)          0% (166/166)                     –                     –                     –
+display name: differing                               0% (399/399)         95% (229/229)          0% (166/166)                     –                     –                     –
+display name: synced                                100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+language: differing                                   0% (399/399)          0% (229/229)          0% (166/166)                     –                     –                     –
+language: synced                                    100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+signature: differing                                 99% (399/399)         59% (229/229)        100% (166/166)                     –                     –                     –
+signature: synced                                   100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+mutes: differing                                     99% (399/357)         99% (229/229)        100% (166/166)                     –                     –                     –
+mutes: synced                                       100% (356/357)        100% (229/229)        100% (166/166)                     –                     –                     –
+always-shown senders: differing                     100% (399/402)        100% (229/229)        100% (166/166)                     –                     –                     –
+always-shown senders: synced                        100% (402/402)        100% (229/229)        100% (166/166)                     –                     –                     –
+person rules: differing                             100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+person rules: synced                                 99% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+What matters words: differing                       100% (399/399)        100% (229/229)        100% (166/166)                     –                     –               – (0/5)
+What matters words: synced                          100% (399/399)        100% (229/229)        100% (166/166)                     –                     –              0% (7/3)
+sync window (sent mail history): differing          100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+a body fetched on one only: differing               100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+
+Open-row agreement, steady state (mean of the daily snapshots from day 3): identity / with the fallback identity, rows on A and B at the end.
+scenario                                                           dated items                        follow-ups   queued at end A/B
+both live, IMAP push                                    100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+both live, Gmail 40 s polls                             100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+one asleep a day, then catching up                      100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+one added after a week                                    64% / 91% (117, 116)                77% / 88% (89, 72)                 0/0
+one in another time zone                                  42% / 99% (117, 117)                35% / 99% (89, 86)                 0/0
+display name: differing                                  31% / 100% (117, 117)                49% / 99% (89, 89)                 0/0
+display name: synced                                    100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+language: differing                                       0% / 100% (117, 117)                 0% / 99% (89, 88)                 0/0
+language: synced                                        100% / 100% (117, 117)              100% / 100% (88, 88)                 0/0
+signature: differing                                     99% / 100% (117, 117)               86% / 100% (89, 89)                 0/0
+signature: synced                                       100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+mutes: differing                                          94% / 96% (117, 106)              100% / 100% (89, 89)                 0/0
+mutes: synced                                           100% / 100% (106, 106)              100% / 100% (89, 89)                 0/0
+always-shown senders: differing                         100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+always-shown senders: synced                            100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+person rules: differing                                 100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+person rules: synced                                    100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+What matters words: differing                           100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+What matters words: synced                              100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+sync window (sent mail history): differing              100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+a body fetched on one only: differing                    99% / 100% (117, 116)              100% / 100% (89, 89)                 0/0
+
+── The gates (settings alike: the five live scenarios and every synced variation) ──
+
+dated reader             90% avoidable (5114 of 5698)  → shared (≥ 60%)
+promise reads (sent)     91% avoidable (2079 of 2285)  → shared (≥ 60%)
+promise reads (owed)     90% avoidable (2321 of 2573)  → shared (≥ 60%)
+new-mail summaries       99% avoidable (2534 of 2569)  → shared (≥ 60%)
+digest                   92% avoidable (159 of 173)  → shared (≥ 60%)
+words matcher            70% avoidable (82 of 117)  → shared (≥ 60%)
+
+open-row agreement: 99% with the fallback identity (93% by identity alone) → Part 2 passes (≥ 97%)
+
+── The gates (the same without the device in another time zone (§7 accepts that miss)) ──
+
+dated reader             98% avoidable (5114 of 5196)  → shared (≥ 60%)
+promise reads (sent)     100% avoidable (2079 of 2085)  → shared (≥ 60%)
+promise reads (owed)     99% avoidable (2321 of 2350)  → shared (≥ 60%)
+new-mail summaries       99% avoidable (2327 of 2346)  → shared (≥ 60%)
+digest                   97% avoidable (154 of 158)  → shared (≥ 60%)
+words matcher            70% avoidable (82 of 117)  → shared (≥ 60%)
+
+open-row agreement: 100% with the fallback identity (99% by identity alone) → Part 2 passes (≥ 97%)
+
+
+── after ──
+
+Avoidable live calls: the share of the smaller device's live calls whose twin (the same canonical first request) the other device had sent no later.
+scenario                                              dated reader  promise reads (sent)  promise reads (owed)    new-mail summaries                digest         words matcher
+both live, IMAP push                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+both live, Gmail 40 s polls                         100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+one asleep a day, then catching up                  100% (502/500)        100% (201/200)        100% (224/223)         92% (225/224)           87% (15/15)                     –
+one added after a week                               70% (502/266)          93% (201/85)         76% (224/120)         99% (225/115)            75% (15/8)                     –
+one in another time zone                              0% (502/502)          0% (201/200)          0% (224/223)         93% (225/223)           33% (15/15)                     –
+display name: differing                               0% (502/500)         78% (201/200)          0% (224/223)        100% (225/223)          100% (15/15)                     –
+display name: synced                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+language: differing                                   0% (502/500)          0% (201/200)          0% (224/223)          0% (225/223)            0% (15/15)                     –
+language: synced                                    100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+signature: differing                                 99% (502/500)         64% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+signature: synced                                   100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+mutes: differing                                     97% (502/430)         97% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+mutes: synced                                       100% (432/430)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+always-shown senders: differing                     100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+always-shown senders: synced                        100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+person rules: differing                             100% (502/500)        100% (317/200)        100% (285/223)        100% (225/223)          100% (15/15)                     –
+person rules: synced                                100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+What matters words: differing                       100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)             – (0/115)
+What matters words: synced                          100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)         74% (120/117)
+sync window (sent mail history): differing          100% (502/500)        100% (201/200)        100% (224/223)        100% (225/223)          100% (15/15)                     –
+a body fetched on one only: differing                99% (502/500)        100% (201/200)        100% (224/223)        100% (225/221)           93% (15/15)                     –
+
+The first sync's account checks (backfill), the same way:
+both live, IMAP push                                100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+both live, Gmail 40 s polls                          99% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+one asleep a day, then catching up                  100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+one added after a week                               71% (399/452)        100% (229/319)         84% (166/179)                     –                     –                     –
+one in another time zone                              0% (399/402)          0% (229/229)          0% (166/166)                     –                     –                     –
+display name: differing                               0% (399/399)         95% (229/229)          0% (166/166)                     –                     –                     –
+display name: synced                                 99% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+language: differing                                   0% (399/399)          0% (229/229)          0% (166/166)                     –                     –                     –
+language: synced                                    100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+signature: differing                                 99% (399/399)         59% (229/229)        100% (166/166)                     –                     –                     –
+signature: synced                                   100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+mutes: differing                                     98% (399/357)         99% (229/229)        100% (166/166)                     –                     –                     –
+mutes: synced                                       100% (356/357)        100% (229/229)        100% (166/166)                     –                     –                     –
+always-shown senders: differing                     100% (399/402)        100% (229/229)        100% (166/166)                     –                     –                     –
+always-shown senders: synced                        100% (402/402)        100% (229/229)        100% (166/166)                     –                     –                     –
+person rules: differing                             100% (399/399)        100% (113/229)        100% (105/166)                     –                     –                     –
+person rules: synced                                100% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+What matters words: differing                        99% (399/399)        100% (229/229)        100% (166/166)                     –                     –               – (0/5)
+What matters words: synced                          100% (399/399)        100% (229/229)        100% (166/166)                     –                     –             20% (9/5)
+sync window (sent mail history): differing           99% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+a body fetched on one only: differing                99% (399/399)        100% (229/229)        100% (166/166)                     –                     –                     –
+
+Open-row agreement, steady state (mean of the daily snapshots from day 3): identity / with the fallback identity, rows on A and B at the end.
+scenario                                                           dated items                        follow-ups   queued at end A/B
+both live, IMAP push                                    100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+both live, Gmail 40 s polls                             100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+one asleep a day, then catching up                      100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+one added after a week                                    64% / 91% (117, 116)                77% / 88% (89, 72)                 0/0
+one in another time zone                                  42% / 99% (117, 117)                35% / 99% (89, 86)                 0/0
+display name: differing                                  31% / 100% (117, 117)                49% / 99% (89, 89)                 0/0
+display name: synced                                     99% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+language: differing                                       0% / 100% (117, 117)                 0% / 99% (89, 88)                 0/0
+language: synced                                         99% / 100% (117, 117)              100% / 100% (88, 88)                 0/0
+signature: differing                                     99% / 100% (117, 117)               86% / 100% (89, 89)                 0/0
+signature: synced                                        99% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+mutes: differing                                          94% / 96% (117, 106)              100% / 100% (89, 89)                 0/0
+mutes: synced                                            99% / 100% (106, 106)              100% / 100% (89, 89)                 0/0
+always-shown senders: differing                         100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+always-shown senders: synced                            100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+person rules: differing                                 100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+person rules: synced                                    100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+What matters words: differing                           100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+What matters words: synced                              100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+sync window (sent mail history): differing              100% / 100% (117, 117)              100% / 100% (89, 89)                 0/0
+a body fetched on one only: differing                    99% / 100% (117, 116)              100% / 100% (89, 89)                 0/0
+
+── The gates (settings alike: the five live scenarios and every synced variation) ──
+
+dated reader             90% avoidable (5106 of 5698)  → shared (≥ 60%)
+promise reads (sent)     91% avoidable (2079 of 2285)  → shared (≥ 60%)
+promise reads (owed)     90% avoidable (2321 of 2573)  → shared (≥ 60%)
+new-mail summaries       99% avoidable (2534 of 2569)  → shared (≥ 60%)
+digest                   92% avoidable (159 of 173)  → shared (≥ 60%)
+words matcher            74% avoidable (87 of 117)  → shared (≥ 60%)
+
+open-row agreement: 99% with the fallback identity (93% by identity alone) → Part 2 passes (≥ 97%)
+
+── The gates (the same without the device in another time zone (§7 accepts that miss)) ──
+
+dated reader             98% avoidable (5106 of 5196)  → shared (≥ 60%)
+promise reads (sent)     100% avoidable (2079 of 2085)  → shared (≥ 60%)
+promise reads (owed)     99% avoidable (2321 of 2350)  → shared (≥ 60%)
+new-mail summaries       99% avoidable (2327 of 2346)  → shared (≥ 60%)
+digest                   97% avoidable (154 of 158)  → shared (≥ 60%)
+words matcher            74% avoidable (87 of 117)  → shared (≥ 60%)
+
+open-row agreement: 100% with the fallback identity (99% by identity alone) → Part 2 passes (≥ 97%)
+
+Notes. The cheap fixes (§7) changed nothing measurable here: the corpus has few same-millisecond ties and both devices
+take live mail in one order; the differences between the two runs are run-to-run noise (in "after", the "person rules:
+differing" run's account checks on A spilled into its live phase under machine load: calls moved between the two
+tables, not their twins). The request vectors (packages/backend/src/shared-requests.test.ts) are where the fixes show:
+without them the summary, the sent-mail read and the digest differ between SQLite and IndexedDB.
