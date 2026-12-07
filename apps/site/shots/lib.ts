@@ -174,11 +174,24 @@ export async function checkLook(page: Page, mode: "light" | "dark", o: { design?
 }
 
 /**
- * Follow-ups' picture (plans 224, 341), shared by shots:ai (the showcase mailbox) and shots:demo: the reading pane's head,
- * the subject and an unanswered question's card, with the toolbar above and the messages under it left out.
+ * A card the reader shows under a conversation's subject, as a picture frames it: Follow-ups' (an unanswered question,
+ * plans 224, 341) or What matters' (a promise of yours, plan 341). `card` is the card's test id, `item` its line's, whose
+ * `data-kind` must be `kind`.
  */
-export async function followupHead(page: Page): Promise<Box> {
-  const [subject, card, reader] = (await page.evaluate(() => ["reader-subject", "followup-line", "reader"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect, DOMRect];
+export interface HeadCard {
+  card: string;
+  item: string;
+  kind: string;
+}
+export const FOLLOWUP_CARD: HeadCard = { card: "followup-line", item: "followup-line", kind: "awaiting" };
+export const PROMISE_CARD: HeadCard = { card: "thread-dated", item: "thread-dated-item", kind: "promise" };
+
+/**
+ * The reading pane's head as a picture (shots:ai on the showcase mailbox, shots:demo): the subject and the card under it,
+ * with the toolbar above and the messages under it left out.
+ */
+export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise<Box> {
+  const [subject, card, reader] = (await page.evaluate((ids) => ids.map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect), ["reader-subject", c.card, "reader"])) as [DOMRect, DOMRect, DOMRect];
   // within the reader (a narrow one leaves no room for the whole margin)
   const x = Math.max(reader.x, Math.min(subject.x, card.x) - 28);
   const width = Math.min(reader.right, Math.max(subject.right, card.right) + 28) - x;
@@ -203,15 +216,16 @@ export async function followupHead(page: Page): Promise<Box> {
 }
 
 /**
- * The head holds only its subject and an unanswered question's card ("awaiting": never someone's promise to you, which
- * shares the card), nothing between (where a one-message conversation names its sender), and no painted address.
+ * The head holds only its subject and the card, its first line of the card's kind (Follow-ups' "awaiting": never someone's
+ * promise to you, which shares the card), nothing between (where a one-message conversation names its sender), and no
+ * painted address.
  */
-export async function safeFollowupHead(page: Page, box: Box): Promise<boolean> {
-  return page.evaluate((box) => {
+export async function safeCardHead(page: Page, box: Box, c: HeadCard = FOLLOWUP_CARD): Promise<boolean> {
+  return page.evaluate(({ box, c }) => {
     const subject = document.querySelector("[data-testid=reader-subject]")!.getBoundingClientRect();
-    const line = document.querySelector<HTMLElement>("[data-testid=followup-line]");
-    if (!line || line.dataset.kind !== "awaiting") return false;
-    const card = line.getBoundingClientRect();
+    const line = document.querySelector<HTMLElement>(`[data-testid=${c.item}]`);
+    if (!line || line.dataset.kind !== c.kind) return false;
+    const card = document.querySelector(`[data-testid=${c.card}]`)!.getBoundingClientRect();
     if (card.top - subject.bottom > 48) return false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -225,8 +239,11 @@ export async function safeFollowupHead(page: Page, box: Box): Promise<boolean> {
       if (inside && painted && /@/.test(n.textContent ?? "")) return false;
     }
     return true;
-  }, box);
+  }, { box, c });
 }
+
+export const followupHead = (page: Page) => cardHead(page, FOLLOWUP_CARD);
+export const safeFollowupHead = (page: Page, box: Box) => safeCardHead(page, box, FOLLOWUP_CARD);
 
 /**
  * Opens Follow-ups (under More when the sidebar keeps it folded, plan 282) and the first conversation whose head can be
@@ -249,12 +266,13 @@ export async function openFollowup(page: Page, fits: (box: Box) => Promise<boole
   return false;
 }
 
-/** The frame of the follow-up `openFollowup` chose, checked again as it is now, right before each capture (Codex review). */
-export async function checkedFollowupHead(page: Page): Promise<Box> {
-  const box = await followupHead(page);
-  if (!(await safeFollowupHead(page, box))) throw new Error("the follow-up's head no longer holds only its subject and an unanswered question's card: nothing taken");
+/** The frame of the head chosen, checked again as it is now, right before each capture (Codex review). */
+export async function checkedCardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise<Box> {
+  const box = await cardHead(page, c);
+  if (!(await safeCardHead(page, box, c))) throw new Error(`the head no longer holds only its subject and its card (${c.kind}): nothing taken`);
   return box;
 }
+export const checkedFollowupHead = (page: Page) => checkedCardHead(page, FOLLOWUP_CARD);
 
 /** Pictures the site no longer shows: never encoded again from an old capture. `ai-today`: the list before plan 210. */
 const RETIRED = ["ai-today"];
