@@ -463,10 +463,12 @@ export class FollowupWorker {
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private armedAt: number | null = null;
   private ids = new Set<number>();
-  /** plan 342: counts every wake, each a moment something may have been marked */
+  /** plan 342: counts every wake and requeue, each a moment something may have been marked */
   private marked = 0;
   /** plan 342 (Codex code review): a requeue marked mail again, maybe behind the pass's cursor: the pass ends, and `again` starts it afresh */
   private rewound = false;
+  /** the received mail the running pass read last (its cursor's time), for `requeue` */
+  private owedAt: number | null = null;
   /** plans 218, 277: the conversations in Trash or Spam at the last look, whose rows show nowhere; `looked` once there's been one */
   private away: ReadonlySet<number> = new Set();
   private looked = false;
@@ -703,8 +705,9 @@ export class FollowupWorker {
    * Plan 342: a queue found empty is looked at again once something may have been marked since (`marked`), never written off
    * for the pass: the two checks queue at once (plan 211), and what you sent, queued a moment after a pass began on what you
    * got, waited behind all of it. Not at every step: a page reads its whole store on IndexedDB. Both queues are filled before
-   * a head is chosen (Codex code review): a mark landing while the other queue is read is still in the choice. A requeue starts
-   * the pass again, so what it marked behind the cursor is read in its place, not after what's ahead (Codex code review).
+   * a head is chosen, looked at once more when a wake came during the reads (Codex code review: a mark landing while the other
+   * queue is read is in the choice; a later one waits for the next step, so wakes can't keep a ready mark waiting). A requeue
+   * that may have marked mail behind the cursor starts the pass again, so it's read in its place (Codex code review).
    */
   private async pass(generation: AbortController): Promise<void> {
     const { store } = this.host;
@@ -718,9 +721,10 @@ export class FollowupWorker {
     const held = new Set<number>();
     const heldSenders = new Set<string>();
     this.rewound = false;
+    this.owedAt = null;
     const stale = () => (!sent.length && sentEmptyAt !== this.marked) || (!owed.length && owedEmptyAt !== this.marked);
     for (;;) {
-      while (stale()) {
+      for (let look = 0; look < 2 && stale(); look++) {
         if (!sent.length && sentEmptyAt !== this.marked) {
           const at = this.marked;
           if (!(sent = await store.followups.marks.page(afterSent, PAGE)).length) sentEmptyAt = at;
@@ -746,6 +750,7 @@ export class FollowupWorker {
       }
       owed.shift();
       afterOwed = { arrivedAt: o!.arrivedAt, messageId: o!.messageId };
+      this.owedAt = o!.arrivedAt;
       // (the Astra review: one held by its conversation holds its sender too, so their mail elsewhere waits for it)
       if (held.has(o!.threadId) || heldSenders.has(o!.senderKey)) {
         held.add(o!.threadId);
@@ -978,8 +983,13 @@ export class FollowupWorker {
     if (this.requeued.has(key)) return;
     this.requeued.add(key);
     if (this.requeued.size > REQUEUED_KEPT) this.requeued.delete(this.requeued.values().next().value!);
-    // plan 342: the pass starts again (`rewound`), from the oldest
-    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) this.again = this.rewound = true;
+    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) {
+      this.marked++;
+      this.again = true;
+      // plan 342: what it marked may be behind the pass's cursor (a debt read after later mail): the pass starts again, from
+      // the oldest. Marked only after it (their own mail's debt, read in order), the pass reads it in its place
+      if (this.owedAt !== null && since < this.owedAt) this.rewound = true;
+    }
   }
 
   private async owedTexts(src: OwedSource): Promise<{ text: string; answering: string | null }> {

@@ -374,4 +374,22 @@ describe("reading their mail (plan 280)", () => {
     const after = read.slice(read.indexOf("sent") + 1);
     expect(after.filter((r) => r === "lark" || r === "wren")).toEqual(["lark", "wren"]);
   });
+
+  it("plan 342 (Codex code review, round 2): wakes during every look at an empty queue never keep a ready mark waiting", async () => {
+    const { model, got, settled, backend } = await setup();
+    let looks = 0;
+    let looksBefore = -1;
+    model.their = () => ((looksBefore = looks), theirs());
+    // every look at what you sent (empty) comes with a wake, as busy mail would bring; bounded, so a test without the bound ends
+    const marks = backend.store.followups.marks;
+    const page = marks.page.bind(marks);
+    marks.page = async (...args) => {
+      if (++looks < 200) backend.followups.wake();
+      return page(...args);
+    };
+    await got({ subject: "Kestrel", bodyText: "I'll send you the Kestrel draft by Thursday." });
+    await settled();
+    expect(looksBefore).toBeGreaterThanOrEqual(0);
+    expect(looksBefore).toBeLessThan(10);
+  });
 });
