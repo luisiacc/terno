@@ -406,14 +406,15 @@ const AI_EXTRAS: Thread[] = [
 ];
 
 /**
- * Senders whose older mail fills the archive (and the counts of "everything from …"). Their subjects ask nothing either
+ * Senders whose older mail fills the archive (and the counts of "everything from …"). Their subjects ask nothing and book
+ * nothing either (a receipt titled "Your Saturday morning ride with Hopper" read as a ride ahead, a plan in What matters)
  * (the twelfth round: "Can you look at this before standup?", repeated, put seven near-identical asks in People)
  */
 const BULK: { from: Address; tag: ThreadTag; list?: string; subjects: string[]; account: number; share: number }[] = [
   { from: fieldnotes, tag: "newsletter", list: "fieldnotes.email", account: 0, share: 3, subjects: ["Issue {n}: Small software", "Issue {n}: The case for less", "Issue {n}: Tools that last", "Issue {n}: Notes on focus"] },
   { from: outfitter, tag: "promo", list: "news.outfitter.co", account: 0, share: 4, subjects: ["Weekend only: free shipping", "New arrivals for the trail", "You left something in your cart", "{n}% off ends tonight"] },
   { from: { name: "Lumière Candles", email: "hello@lumierecandles.com" }, tag: "promo", list: "hello.lumierecandles.com", account: 0, share: 2, subjects: ["Back in stock: Fig & Cedar", "A gift guide for slow evenings", "{n}% off sitewide"] },
-  { from: { name: "Hopper Rides", email: "receipts@hopperrides.com" }, tag: "receipt", account: 0, share: 4, subjects: ["Your {weekday} morning ride with Hopper", "Your {weekday} evening ride with Hopper", "Your {weekday} afternoon ride with Hopper"] },
+  { from: { name: "Hopper Rides", email: "receipts@hopperrides.com" }, tag: "receipt", account: 0, share: 4, subjects: ["Receipt for your {weekday} morning ride", "Receipt for your {weekday} evening ride", "Receipt for your {weekday} afternoon ride"] },
   { from: { name: "Pantry Market", email: "orders@pantrymarket.com" }, tag: "receipt", account: 0, share: 3, subjects: ["Your Pantry Market order #{n}"] },
   { from: { name: "Parcelpoint", email: "track@parcelpoint.com" }, tag: "shipping", account: 0, share: 2, subjects: ["Your package is on its way", "Delivered: your package from Pantry Market"] },
   { from: { name: "Harbor Bank", email: "statements@harborbank.com" }, tag: "bank", account: 3, share: 1, subjects: ["Your statement is ready", "Payment received, thank you"] },

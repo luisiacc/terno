@@ -43,6 +43,8 @@ const JOB_MS = 300_000;
 // a promise of yours waits for What matters' reader to have read the conversation before it (plan 210), and on the showcase
 // mailbox that reader works through some 300 messages first: about 20 minutes on real models
 const PROMISE_MS = 30 * 60_000;
+/** “What matters”' window: larger than the others', so its picture reads zoomed out (the owner's follow-up) */
+const WM_WINDOW = { width: 1440, height: 900 };
 
 /** What the pictures ask, in the user's words. */
 export const AI_INPUTS = {
@@ -521,21 +523,19 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   }
   if (!only || only.includes("ai-what-matters")) {
     await go("today");
-    await page.setViewportSize(VIEWPORT);
+    // a larger window, so the app reads smaller and roomier in a picture the page shows at the same size (the owner's
+    // follow-up to the thirteenth round: "a bit more zoom out … more white space")
+    await page.setViewportSize(WM_WINDOW);
     await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
     // the digest's row only as today's digest ("3 newsletters · today's digest"); a row left "0 archived" by an earlier
     // step turns the digest off, as it is by default (the thirteenth round)
     const live = (t: string) => /\d+ newsletters? · today|\d+ automated messages?/.test(t.replace(/\s+/g, " "));
-    if ((await digestRow.count()) && !live(await digestRow.innerText())) {
-      await blur();
-      await page.keyboard.press("Meta+,");
-      await page.getByTestId("tab-whatMatters").click();
-      if ((await page.getByTestId("ai-digest-switch").getAttribute("aria-checked")) !== "false") await page.getByTestId("ai-digest-switch").click();
-      await page.waitForFunction(() => document.querySelector("[data-testid=ai-digest-switch]")?.getAttribute("aria-checked") === "false");
-      await page.keyboard.press("Escape");
-      await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
-      await go("today");
-      await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
+    // the digest's row as it settles (never switched off here: coming back, What matters can reopen its page, Codex review)
+    await page.waitForFunction(() => !/Preparing/.test(document.querySelector("[data-testid=wm-item][data-digest]")?.textContent ?? ""), null, { timeout: JOB_MS }).catch(() => {});
+    // nothing open beside the list: a digest page left open by an earlier step is closed with its own control
+    if (await page.getByTestId("digest-close").count()) {
+      await page.getByTestId("digest-close").first().click();
+      await page.getByTestId("digest-page").first().waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
     }
     await page.waitForTimeout(600);
     const items = page.locator("[data-testid=wm-item]:not([data-digest])");
@@ -543,10 +543,9 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     const texts = await items.allInnerTexts();
     const digestInView = await digestRow.isVisible();
     // the bar (the twelfth round): the list as the read mailbox has it, of more than one kind: what others ask of you
-    // beside an invite, a promise or a day (its length the showcase's own: a shorter list would be a staged one). The line
-    // opened is your promise if there is one, else the first, so its card shows Done (the story: listed, opened, Done)
+    // beside an invite, a promise or a day (its length the showcase's own: a shorter list would be a staged one); nothing
+    // is opened (the owner's follow-up: the list alone)
     const promise = texts.findIndex((t) => /^You said|^You promised/.test(t.trim()));
-    const ask = (t: string) => /^(Answer|Tell|Send|Comment|Reply)|wrote back/.test(t.trim());
     // kinds (the thirteenth round): someone waiting ("since …") beside a line with its day or time (a request due
     // tomorrow, your promise, a bill), or beside today's digest
     const waitingLine = (t: string) => /\nsince /.test(t);
@@ -563,15 +562,11 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     const counted = (lead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
     console.log(`  what matters: lead "${lead}" counts ${counted} of ${lines} lines; ${once ? "each line once" : "a line twice"}`);
     wmGood = wmGood && once && counted === lines;
-    const asked = texts.findIndex((t) => ask(t));
-    const own = asked >= 0 ? asked : promise >= 0 ? promise : 0;
-    if (lines > 0) {
-      await items.nth(own).getByTestId("wm-item-open").click();
-      await page.getByTestId("reader-subject").waitFor();
-      await page.locator("[data-testid=thread-dated]").first().waitFor({ timeout: 10_000 }).catch(() => {});
-      await page.waitForTimeout(600);
-    }
-    // again once the line is open, as the picture is taken: a late promise may have joined the list
+    // the list alone, nothing open (the owner's follow-up: "cleaner to just show the list without clicking an item"): the
+    // view as it opens, never a key that could close something else (Codex review)
+    void promise;
+    await page.waitForTimeout(600);
+    // again as the picture is taken: a late promise may have joined the list
     if (lines > 0) {
       const now = await items.allInnerTexts();
       const nowFirsts = now.map((t) => t.trim().split("\n")[0]!.trim());
@@ -579,7 +574,14 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
       const nowCounted = (nowLead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
       const digestLeft = (await digestRow.count()) && !live(await digestRow.innerText());
       console.log(`  what matters, as taken: "${nowLead}" counts ${nowCounted} of ${now.length} lines${digestLeft ? ", a stale digest row" : ""}`);
-      wmGood = wmGood && nowCounted === now.length && new Set(nowFirsts).size === nowFirsts.length && !digestLeft;
+      // (Codex review) the whole bar again on the rows as taken, nothing open, and a promise of yours never quoting a
+      // relative day its own line contradicts ("…call Daniel tomorrow…" beside "Was due yesterday")
+      // nothing open: no conversation, no digest page, no line marked open
+      const open = (await page.getByTestId("reader-subject").count()) + (await page.getByTestId("digest-page").count()) + (await page.locator("[data-testid=wm-item][data-open]").count());
+      const nowMixed = now.some(waitingLine) && (now.some((t) => !waitingLine(t)) || digestLive);
+      const relative = now.some((t) => /^You (said|promised)/.test(t.trim()) && /\b(today|tonight|tomorrow|yesterday)\b/i.test(t.trim().split("\n")[0]!));
+      console.log(`  what matters, as taken: ${open ? "a conversation open" : "nothing open"}${relative ? ", a promise saying a relative day" : ""}`);
+      wmGood = wmGood && now.length >= 3 && nowMixed && !open && !relative && nowCounted === now.length && new Set(nowFirsts).size === nowFirsts.length && !digestLeft;
     }
     if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
     else console.log(`  ai-what-matters: below the bar (${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
