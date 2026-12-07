@@ -322,7 +322,7 @@ describe("the digest", () => {
     vi.spyOn(t.backend.aiService, "forTask").mockImplementation(async (job, o) => {
       const ai = await real(job, o);
       if (job !== "digest") return ai;
-      asked.push({ foreground: o.foreground, share: o.share === true });
+      asked.push({ foreground: o?.foreground === true, share: o?.share === true });
       // one at a time; the call cache's wait stands as one that ends only when its request is promoted
       return {
         ...ai,
