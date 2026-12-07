@@ -355,6 +355,8 @@ export function createHandlers(b: Backend): Handlers {
   const rulesChanged = async () => {
     await b.forwards.rules();
     b.putAwayChanged({ rules: true });
+    // plan 321 §5: which accounts' forwards are synced, and a first home where one was turned on
+    b.forwardRulesChanged();
   };
   const placedAt = async (threadId: number, at: number) => {
     const placed = await store.putAway.of(threadId, b.now());
@@ -1360,11 +1362,24 @@ export function createHandlers(b: Backend): Handlers {
       if (!keep && rule.kind === "category") b.server.emit("categories", await store.categories.list());
       return { ok: true as const };
     },
-    "forwards.syncState": () => b.categorySync.syncState(),
+    "forwards.syncState": () => b.forwardSyncState(),
     "forwards.approve": async ({ rule }) => {
       const ok = await b.categorySync.approve(rule);
       // what waited for the approval is planned now (only the home plans)
       if (ok) b.forwards.poke();
+      b.forwardSyncChanged();
+      return { ok };
+    },
+    "forwards.takeOver": async ({ accountId }) => {
+      const r = await b.takeover.take(accountId);
+      if (!r.ok && r.failure.kind !== "notAway" && r.failure.kind !== "homeActive") throw new RpcError("UNAVAILABLE", L("forward.sync.takeFailed"));
+      b.forwardSyncChanged();
+      return { ok: r.ok };
+    },
+    "forwards.answerTakeOver": async ({ accountId, forward }) => ({ planned: await b.takeover.answer(accountId, forward) }),
+    "forwards.moveHome": async ({ accountId, to }) => {
+      const ok = await b.forwardHomes.move(accountId, to);
+      b.forwardSyncChanged();
       return { ok };
     },
     "categories.setForward": async ({ categoryId, forward }) => {

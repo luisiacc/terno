@@ -37,19 +37,45 @@ export const FORWARD_ADDRESSES_MAX_CHARS = 256 * 1024;
 
 export type ForwardRuleKind = "category" | "filter";
 
+/** Plan 321 §5 and §8: a mail account's forward home, as the forward dialog and the take-over notice read it. */
+export interface ForwardHomeState {
+  accountId: number;
+  /** the device that forwards its mail (`self`: this Mac; `device`: its name); null: none yet */
+  home: { self: boolean; device: string | null } | null;
+  /** this Mac is the home and holds its queue until Terno answers ("Waiting for Terno before forwarding") */
+  holding: boolean;
+  /** the home hasn't confirmed for a day, released it or was removed: "Send them from this Mac" (`since`: its last contact, this Mac's clock) */
+  away: { device: string | null; since: number | null } | null;
+  /** after a take-over, what may not have gone out from the old home (receive times): "Forward them" / "Leave them" */
+  unsure: { device: string | null; count: number; from: number; to: number } | null;
+  /** the account's other devices (the home's picker of where its forwards are sent from) */
+  devices: { installId: string; name: string }[];
+}
+
+/** a forwarding rule as plan 321 shows it: who approved it for which accounts, where it was turned on, whether it syncs */
+export interface ForwardRuleSyncState {
+  kind: ForwardRuleKind;
+  id: number;
+  /** the category's or the filter's name, and where it forwards (for "Turn it on here?") */
+  name: string;
+  to: Address[];
+  /** the accounts here no device holding them approved it for as it is now */
+  unapproved: number[];
+  /** the device that turned it on (null: this Mac, or unknown) */
+  turnedOnFrom: string | null;
+  /** its list is too long to sync: it forwards from this device only */
+  tooLarge: boolean;
+}
+
 /**
  * Plan 321 §5: forwarding on a Mac whose categories and filters sync, as the forward dialog reads it (empty while it
  * doesn't sync: plan 116 as it is).
  */
 export interface ForwardSyncState {
-  /** each mail account here: the device that forwards its mail (`self`: this Mac; `device`: its name; null: none yet) */
-  accounts: { accountId: number; home: { self: boolean; device: string | null } | null }[];
-  /**
-   * each forwarding rule: the accounts here no device holding them approved it for as it is now ("…was turned on from
-   * {device}. Turn it on here?"), the device that turned it on, and whether its list is too long to sync (it forwards from
-   * this device only)
-   */
-  rules: { kind: ForwardRuleKind; id: number; unapproved: number[]; turnedOnFrom: string | null; tooLarge: boolean }[];
+  accounts: ForwardHomeState[];
+  rules: ForwardRuleSyncState[];
+  /** paired with other devices while this Mac's syncing is off: a forward turned on here may go from another device too */
+  localOnly: boolean;
 }
 
 export interface ForwardRuleRef {

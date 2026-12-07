@@ -1,4 +1,4 @@
-import { CATEGORY_COLORS, filterRuleSchema, forwardAddresses, type ForwardSyncState, type Address, type Category, type CategoryColor, type CategoryForward, type CategoryPatch, type Condition, type Filter, type FilterAction, type FilterRule, type FilterSave, type FilterState } from "@terno/core";
+import { CATEGORY_COLORS, filterRuleSchema, forwardAddresses, type ForwardHomeState, type ForwardRuleSyncState, type Address, type Category, type CategoryColor, type CategoryForward, type CategoryPatch, type Condition, type Filter, type FilterAction, type FilterRule, type FilterSave, type FilterState } from "@terno/core";
 import type { MailStore, SyncChange, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { joinChanges, type ChangeSink, type RecordEdit } from "../changes";
@@ -548,6 +548,11 @@ export class CategoriesSync {
 
   private forwarding: { at: number; accounts: Set<number> } | null = null;
 
+  /** a forward rule changed here or arrived: the accounts with a synced forward are worked out again */
+  forwardsChanged(): void {
+    this.forwarding = null;
+  }
+
   private async computeSyncedForwards(): Promise<Set<number>> {
     const out = new Set<number>();
     if (!this.host.sink().records()) return out;
@@ -576,8 +581,26 @@ export class CategoriesSync {
     return out;
   }
 
+  /** §5: the accounts with a synced forward this Mac may plan (approved for them here): a first home, a take-over */
+  async approvedAccounts(): Promise<Set<number>> {
+    const synced = await this.syncedForwardAccounts();
+    if (!synced.size) return synced;
+    const unapproved = new Set((await this.unapproved()).map((u) => `${u.kind}:${u.id}:${u.accountId}`));
+    const out = new Set<number>();
+    for (const c of await this.store.categories.list()) {
+      if (!c.forward?.enabled || !c.syncId) continue;
+      for (const id of synced) if (!unapproved.has(`category:${c.id}:${id}`)) out.add(id);
+    }
+    for (const f of await this.store.filters.list()) {
+      if (!f.enabled || !f.syncId || f.forwardPaused || !f.rule.actions.some((a) => a.type === "forward")) continue;
+      const only = f.rule.conditions.filter((c) => c.field === "account" && !c.negate).map((c) => c.value as number);
+      for (const id of synced) if ((!only.length || only.includes(id)) && !unapproved.has(`filter:${f.id}:${id}`)) out.add(id);
+    }
+    return out;
+  }
+
   /** §5: what the forward dialog shows on a Mac that syncs (each account's home; each rule's approvals; empty otherwise) */
-  async syncState(): Promise<ForwardSyncState> {
+  async syncState(): Promise<{ accounts: Pick<ForwardHomeState, "accountId" | "home">[]; rules: ForwardRuleSyncState[] }> {
     const engine = this.host.sink().records();
     if (!engine) return { accounts: [], rules: [] };
     const deviceName = async (installId: string | null | undefined) => {
@@ -585,15 +608,15 @@ export class CategoriesSync {
       const r = await engine.current(DEVICE_KIND, installId);
       return r && !r.deleted ? (readDeviceRecord(r.value)?.name ?? null) : null;
     };
-    const accounts: ForwardSyncState["accounts"] = [];
+    const accounts: Pick<ForwardHomeState, "accountId" | "home">[] = [];
     for (const a of await this.accounts()) {
       const h = this.host.home?.(a.email) ?? null;
       accounts.push({ accountId: a.id, home: h && h.installId && !h.released ? { self: h.self, device: h.self ? null : await deviceName(h.installId) } : null });
     }
     const unapproved = await this.unapproved();
     const n = await this.names();
-    const rules: ForwardSyncState["rules"] = [];
-    const ruleOf = async (kind: "category" | "filter", id: number, syncId: string | undefined, tooLarge: boolean) => {
+    const rules: ForwardRuleSyncState[] = [];
+    const ruleOf = async (kind: "category" | "filter", id: number, name: string, to: Address[], syncId: string | undefined, tooLarge: boolean) => {
       let from: string | null = null;
       if (syncId) {
         for (const a of await this.accounts()) {
@@ -602,12 +625,12 @@ export class CategoriesSync {
           if (by && by !== engine.installId) from ??= await deviceName(by);
         }
       }
-      rules.push({ kind, id, unapproved: unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId), turnedOnFrom: from, tooLarge });
+      rules.push({ kind, id, name, to, unapproved: unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId), turnedOnFrom: from, tooLarge });
     };
-    for (const c of n.categories) if (c.forward) await ruleOf("category", c.id, c.syncId, JSON.stringify(c.forward.addresses).length > FORWARD_SYNC_MAX_CHARS);
+    for (const c of n.categories) if (c.forward) await ruleOf("category", c.id, c.name, c.forward.addresses, c.syncId, JSON.stringify(c.forward.addresses).length > FORWARD_SYNC_MAX_CHARS);
     for (const f of await this.store.filters.list()) {
       const action = f.rule.actions.find((a) => a.type === "forward");
-      if (action?.type === "forward") await ruleOf("filter", f.id, f.syncId, false);
+      if (action?.type === "forward") await ruleOf("filter", f.id, f.name, action.to, f.syncId, false);
     }
     return { accounts, rules };
   }

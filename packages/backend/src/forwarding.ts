@@ -19,7 +19,7 @@ import { captureError } from "@terno/core/diag";
 import { RpcError } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, LOCALES, type LocaleId } from "@terno/i18n";
 import type { OpState } from "@terno/core";
-import type { ForwardRow, MailStore, ModelDelta, SendCommand } from "@terno/store";
+import type { ForwardFloor, ForwardRow, MailStore, ModelDelta, SendCommand } from "@terno/store";
 
 /**
  * Plan 116's forwards, on the backend: new mail a rule matches waits 10 s
@@ -69,12 +69,16 @@ export interface ForwardingHost {
    * hasn't confirmed within the hour); none for an account without a synced forward
    */
   heldAccounts?(): Promise<readonly number[]>;
+  /** …and those it plans nothing new for (a home being moved lets its queue finish); `heldAccounts` when absent */
+  planningHeld?(): Promise<readonly number[]>;
   /** …and the accounts whose eligibility marks are kept for a take-over */
   keepAccounts?(): Promise<readonly number[]>;
   /** the first look waits for this: the pull that says who the home is (2 s at most) */
   beforeFirstLook?(): Promise<void>;
   /** plan 321 §5: rules a device holding the account hasn't approved for it as they are now (`fwd.allowed`): not planned for its mail */
   unapproved?(): Promise<readonly (ForwardRuleRef & { accountId: number })[]>;
+  /** plan 321 §5: after a take-over or a move, each account's marks up to its floor are the old home's (or the person's to decide) */
+  floors?(): Promise<readonly ForwardFloor[]>;
 }
 
 const isStale = (error: unknown) => error instanceof RpcError && error.code === "STALE";
@@ -133,7 +137,7 @@ export class Forwarding {
       for (let after = 0; !this.stopped; ) {
         const page = await this.host.store.forwards.eligiblePage(this.host.now(), after, SWEEP_PAGE);
         if (!page.length) break;
-        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [], skipRules: (await this.host.unapproved?.()) ?? [] }));
+        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: await this.planningHeld(), skipRules: (await this.host.unapproved?.()) ?? [], floors: (await this.host.floors?.()) ?? [] }));
         after = page[page.length - 1]!;
         await this.host.yieldTurn();
       }
@@ -162,6 +166,10 @@ export class Forwarding {
     }
   }
 
+  private async planningHeld(): Promise<readonly number[]> {
+    return (await (this.host.planningHeld?.() ?? this.host.heldAccounts?.())) ?? [];
+  }
+
   private track<T>(work: Promise<T>): Promise<T> {
     this.planning.add(work);
     void work.finally(() => this.planning.delete(work)).catch(() => {});
@@ -179,7 +187,7 @@ export class Forwarding {
    */
   async plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[] }): Promise<void> {
     if (!this.isActive || (!p.messageIds?.length && !p.threadIds?.length)) return;
-    const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: (await this.host.heldAccounts?.()) ?? [], skipRules: (await this.host.unapproved?.()) ?? [] }))());
+    const made = await this.track((async () => this.host.store.forwards.plan({ ...p, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: await this.planningHeld(), skipRules: (await this.host.unapproved?.()) ?? [], floors: (await this.host.floors?.()) ?? [] }))());
     if (made.length) this.poke();
   }
 

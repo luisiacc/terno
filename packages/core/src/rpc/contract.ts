@@ -1273,6 +1273,12 @@ export const contract = {
   "forwards.syncState": m<import("../forwarding").ForwardSyncState>()(empty),
   /** plan 321 §5: "Turn it on here": this Mac, holding the accounts, approves the rule's forward as it is now */
   "forwards.approve": m<{ ok: boolean }>()(z.object({ rule: z.object({ kind: z.enum(["category", "filter"]), id }).strict() }).strict()),
+  /** plan 321 §5: "Send them from this Mac": take over the account's forwards from a device that's away (false: it isn't now) */
+  "forwards.takeOver": m<{ ok: boolean }>()(z.object({ accountId: id }).strict()),
+  /** plan 321 §5: what a take-over couldn't be sure went out: Forward them (true) or Leave them; how many were planned */
+  "forwards.answerTakeOver": m<{ planned: number }>()(z.object({ accountId: id, forward: z.boolean() }).strict()),
+  /** plan 321 §5: on the home, its forwards are sent from another of the account's devices from now on (its queue finishes first) */
+  "forwards.moveHome": m<{ ok: boolean }>()(z.object({ accountId: id, to: z.string().min(1).max(128) }).strict()),
   /** a category's trigger: where its new mail is forwarded (null: nowhere) */
   "categories.setForward": m<Category>()(z.object({ categoryId: id, forward: z.object({ addresses: z.array(address).min(1), enabled: z.boolean() }).strict().nullable() }).strict()),
   "scheduled.list": m<ScheduledSnapshot>()(empty),
@@ -1962,6 +1968,8 @@ export interface Events {
   forwards: import("../forwarding").ForwardSnapshot;
   /** plan 351: the signatures, whenever they changed; never MCP */
   signatures: Signature[];
+  /** plan 321 §5: forwarding where categories and filters sync changed (a home, a take-over, an approval); never MCP */
+  forwardSync: import("../forwarding").ForwardSyncState;
   /**
    * plan 103: a long sync's progress, at most every 2 s an account; null: it's over. Its own event (only the sync
    * card listens): the accounts event would re-render everything that reads accounts (the reader, the composer).

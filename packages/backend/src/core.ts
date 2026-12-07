@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction } from "@terno/core";
+import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -51,6 +51,7 @@ import { TabsBackfill } from "./tabs";
 import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { Forwarding } from "./forwarding";
 import { ForwardHomes } from "./sync/homes";
+import { ForwardTakeover } from "./sync/takeover";
 import { createHandlers } from "./handlers";
 import { forgetOwnGoogleClient, oauthClientFor, rememberedClient, type GoogleClients, type OAuthClientSet } from "./oauth-clients";
 import { restorePending } from "./import";
@@ -455,6 +456,12 @@ export class BackendCore {
   readonly forwards: Forwarding;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
   readonly forwardHomes: ForwardHomes;
+  /** plan 321 §5: taking a home over from a device that's away, and what the windows show of the homes */
+  readonly takeover: ForwardTakeover;
+  /** what Devices last said (the take-over reads the account's devices; the dialog, whether syncing is off here) */
+  private devicesState: DevicesState | null = null;
+  private forwardSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private forwardSyncSent = "";
   /** plan 96 */
   readonly unsubscribeTransport: UnsubscribeTransport | null;
   private warming: Promise<void> | null = null;
@@ -504,7 +511,12 @@ export class BackendCore {
       heldAccounts: async () => (await this.store.accounts.list()).map((a) => ({ kind: a.kind, email: a.email })),
       // none (the web): the windows word it
       deviceName: () => options.deviceName ?? "",
-      emit: (state) => this.server.emit("devices", state, { origins: ["renderer", "dev"] }),
+      emit: (state) => {
+        this.server.emit("devices", state, { origins: ["renderer", "dev"] });
+        // plan 321 §5: a device removed may be a home to take over at once; syncing on or off changes the dialog
+        this.devicesState = state;
+        this.takeover?.refresh();
+      },
       // plan 321 §5: what each pull says of the forward homes, and leaving sync releasing them
       homes: (views) => this.forwardHomes.pulled(views),
       leavingSync: () => this.forwardHomes.leaveSync(),
@@ -690,6 +702,7 @@ export class BackendCore {
       rulesChanged: async () => {
         await this.forwards.rules();
         this.putAwayChanged({ rules: true });
+        this.forwardRulesChanged();
       },
       categoryArrived: () => this.filings.categoryArrived(),
       home: (address) => this.forwardHomes.home(address),
@@ -742,10 +755,13 @@ export class BackendCore {
       log: (level, message, extra) => this.log(level, message, extra),
       // plan 321 §5: only an account's home plans and sends its synced forwards; every holding device keeps marks
       heldAccounts: () => this.forwardHomes.heldAccounts(),
+      planningHeld: () => this.forwardHomes.planningHeld(),
       keepAccounts: () => this.forwardHomes.keepAccounts(),
       beforeFirstLook: () => this.forwardHomes.ready(),
       // plan 321 §5: a synced rule no device holding the account approved as it is now isn't planned for its mail
       unapproved: () => this.categorySync.unapproved(),
+      // plan 321 §5: after a take-over or a move, what came before is the old home's (or the person's to decide)
+      floors: () => this.takeover.floors(),
     });
     this.forwardHomes = new ForwardHomes({
       store: this.store,
@@ -757,17 +773,40 @@ export class BackendCore {
       resumed: (accountId) => {
         void this.store.ops.resumeHome(accountId, this.now()).then((ids) => ids.length && this.kickWorker(), () => {});
         void this.forwards.sweep().catch(() => {});
+        this.takeover.resumed(accountId);
+        this.forwardSyncChanged();
       },
       dropped: (_accountId, touched) => {
         if (touched.length) this.notifyChanged(touched);
         this.forwards.poke();
+        this.forwardSyncChanged();
       },
+      became: (accountId, view, taken) => this.takeover.became(accountId, view, taken),
+      // plan 321 §5: the first home is a device the forward was approved on for the account
+      mayClaim: async (accountId) => (await this.categorySync.approvedAccounts()).has(accountId),
+      changed: () => this.takeover.refresh(),
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     // plan 321 §5: an account's forwards are gated by its home exactly when a synced forward rule exists for it (none while
     // this Mac doesn't sync: plan 116 as today)
     this.forwardHomes.useSyncedForwards(async (accountId) => (await this.categorySync.syncedForwardAccounts()).has(accountId));
+    this.takeover = new ForwardTakeover({
+      store: this.store,
+      homes: this.forwardHomes,
+      engine: () => this.devices.records(),
+      members: () => {
+        const listed = this.devicesState?.devices ?? [];
+        return listed.length && listed.every((d) => d.installId) ? new Set(listed.map((d) => d.installId!)) : null;
+      },
+      offered: async (accountId) => (await this.categorySync.approvedAccounts()).has(accountId),
+      unapproved: () => this.categorySync.unapproved(),
+      planned: () => this.forwards.poke(),
+      changed: () => this.forwardSyncChanged(),
+      now: () => this.now(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    this.syncKinds.register(this.takeover.adapter());
     const web = options.host?.kind === "web";
     this.autocomplete = new Autocomplete({
       source: this.store.autocomplete,
@@ -1623,6 +1662,8 @@ export class BackendCore {
     const scheduledStopped = this.scheduled.stop();
     const forwardsStopped = this.forwards.stop();
     this.forwardHomes.stop();
+    this.takeover.stop();
+    if (this.forwardSyncTimer) clearTimeout(this.forwardSyncTimer);
     for (const n of this.autoNotices.values()) if (n.timer) clearTimeout(n.timer);
     this.categorizer.stop();
     // the slice in flight finishes; the next start resumes where the store's progress says
@@ -1814,6 +1855,42 @@ export class BackendCore {
    * an offer answered, a filter that holds one back made or gone. Windows and dev tools only, never MCP.
    */
   /** Plan 282: placements changed (new ones, or one seen): the windows' Inbox line asks again. */
+  /**
+   * Plan 321 §5 and §8: forwarding as the windows see it where categories and filters sync: each account's home (who
+   * forwards, held, away and offered, what a take-over left to the person, the devices to move it to), each rule's
+   * approvals, and whether syncing is off here while paired (empty and false otherwise: plan 116 as it is).
+   */
+  async forwardSyncState(): Promise<ForwardSyncState> {
+    const d = this.devicesState;
+    const localOnly = !!d && d.status === "paired" && !d.switches.syncSettings;
+    const base = await this.categorySync.syncState();
+    const homes = await this.takeover.view();
+    const none = { holding: false, away: null, unsure: null, devices: [] };
+    return { accounts: base.accounts.map((a) => ({ ...a, ...none, ...homes.get(a.accountId) })), rules: base.rules, localOnly };
+  }
+
+  /** Plan 321 §5: a forward rule changed (here or from another device): which accounts are gated, a first home, the windows */
+  forwardRulesChanged(): void {
+    this.categorySync.forwardsChanged();
+    this.forwardHomes.rulesChanged();
+    this.forwardSyncChanged();
+  }
+
+  /** the windows hear the forward state again once a burst of changes settles (never twice the same) */
+  forwardSyncChanged(): void {
+    if (this.forwardSyncTimer) return;
+    this.forwardSyncTimer = setTimeout(() => {
+      this.forwardSyncTimer = null;
+      void this.forwardSyncState().then((state) => {
+        const key = JSON.stringify(state);
+        if (key === this.forwardSyncSent) return;
+        this.forwardSyncSent = key;
+        this.server.emit("forwardSync", state, { origins: ["renderer", "dev"] });
+      }, () => {});
+    }, 200);
+    (this.forwardSyncTimer as { unref?: () => void }).unref?.();
+  }
+
   putAwayChanged(o: { rules?: boolean } = {}): void {
     this.server.emit("putAwayChanged", o.rules ? { rules: true } : {}, { origins: ["renderer", "dev"] });
   }

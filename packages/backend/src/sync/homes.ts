@@ -21,8 +21,9 @@ import type { ShareFailure, ShareResult } from "./transport";
  * - **Losing the home** (another device took it, or this Mac released or moved it): its forwards waiting or held are
  *   cancelled and its undispatched sends taken back (`ops.cancelForwardOp`). **Gaining it**, or its hour coming back:
  *   the sends parked for it go (`ops.resumeHome`) and the marks it skipped are planned.
- * - **Take, move, release** are the person's (the take-over and the forward dialog, plan 321's later stages) and leaving
- *   sync's: signed `homes/set` requests through the records engine.
+ * - **Take, move, release** are the person's (the take-over and the forward dialog: sync/takeover.ts) and leaving
+ *   sync's: signed `homes/set` requests through the records engine. An account with a synced forward and no home yet
+ *   gets its first from a device that approved the forward for it (the server keeps the first take).
  */
 
 /** before new mail, a confirmation older than this is made again (well inside the hour, so a busy home never holds) */
@@ -76,6 +77,18 @@ export interface ForwardHomesHost {
   resumed(accountId: number): void;
   /** another device is the account's home: its forward sends were taken back (what they touched) */
   dropped(accountId: number, touched: number[]): void;
+  /**
+   * This Mac became the account's home (`view`: as the server has it). `taken`: by its own take (the take's caller splits
+   * the mail); otherwise the old home moved it here, and `view.sentThrough` is its hand-over point.
+   */
+  became?(accountId: number, view: HomeView, taken: boolean): void;
+  /**
+   * The account has no home yet and this Mac may be its first (a synced forward approved for it here): it takes it. The
+   * server keeps the first take; another device's is refused, and the next pull says whose it is.
+   */
+  mayClaim?(accountId: number): Promise<boolean>;
+  /** what this Mac knows of a home changed (the windows' forward state reads it again) */
+  changed?(): void;
   now(): number;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
@@ -121,6 +134,12 @@ export class ForwardHomes {
   private allowed = new Map<number, boolean>();
   /** accounts whose home is being moved: nothing new is planned for them */
   private moving = new Set<number>();
+  /** addresses this Mac is taking now (its own take: `became` says so) */
+  private taking = new Set<string>();
+  /** addresses whose first take this Mac tried this run (refused: the next pull says whose it is) */
+  private claimed = new Set<string>();
+  /** a pull has said what the server has of this Mac's addresses' homes (none listed: none there) */
+  private heard = false;
   private synced: (accountId: number) => boolean | Promise<boolean> = () => false;
   private loaded: Promise<void> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
@@ -133,6 +152,11 @@ export class ForwardHomes {
   /** plan 321's records feed this: whether an account has a synced forward (none until they do) */
   useSyncedForwards(fn: (accountId: number) => boolean | Promise<boolean>): void {
     this.synced = fn;
+    this.kick();
+  }
+
+  /** a forward rule changed: whether each account is gated (and may get its first home) is looked at again */
+  rulesChanged(): void {
     this.kick();
   }
 
@@ -157,8 +181,14 @@ export class ForwardHomes {
     return may;
   }
 
+  /** Plan 321 §8: this Mac is the account's home and holds its queue ("Waiting for Terno before forwarding") */
+  async holding(accountId: number): Promise<boolean> {
+    if (!(await this.synced(accountId)) || this.host.gone()) return false;
+    const address = await this.addressOf(accountId);
+    return address !== null && isHome(this.known.get(address)) && !(await this.allows(accountId));
+  }
+
   private async allows(accountId: number): Promise<boolean> {
-    if (this.moving.has(accountId)) return false;
     const address = await this.addressOf(accountId);
     // a gone account's send fails on its own
     if (address === null) return true;
@@ -177,6 +207,11 @@ export class ForwardHomes {
     const out: number[] = [];
     for (const a of await this.host.store.accounts.list()) if (!(await this.mayForward(a.id))) out.push(a.id);
     return out;
+  }
+
+  /** …and those it plans nothing new for: an account whose home it's moving too (what it queued still goes) */
+  async planningHeld(): Promise<number[]> {
+    return [...new Set([...(await this.heldAccounts()), ...this.moving])];
   }
 
   /** accounts with a synced forward: their eligibility marks are kept for a take-over, and written while one exists */
@@ -203,6 +238,7 @@ export class ForwardHomes {
 
   /** what a pull (or a `homes/set` answer) said of this Mac's addresses' homes */
   pulled(views: readonly HomeView[]): void {
+    this.heard = true;
     void this.serial(() => this.update(views)).catch((error: unknown) => this.host.log("warn", "forward homes couldn't be read", error instanceof Error ? error.name : error));
   }
 
@@ -257,10 +293,16 @@ export class ForwardHomes {
     const engine = this.host.engine();
     const address = await this.addressOf(accountId);
     if (!engine || address === null) return { ok: false, failure: { kind: "notSyncing" } };
-    const res = await engine.setHome({ op: "take", token: engine.addressToken(address), replaces });
-    if (!res) return { ok: false, failure: { kind: "notSyncing" } };
-    if (!res.ok) return { ok: false, failure: res.failure };
-    await this.serial(() => this.update(engine.homes()));
+    this.taking.add(address);
+    let res: ShareResult<HomesSetResponse> | null;
+    try {
+      res = await engine.setHome({ op: "take", token: engine.addressToken(address), replaces });
+      if (!res) return { ok: false, failure: { kind: "notSyncing" } };
+      if (!res.ok) return { ok: false, failure: res.failure };
+      await this.serial(() => this.update(engine.homes()));
+    } finally {
+      this.taking.delete(address);
+    }
     this.confirmedAt.set(address, this.host.now());
     const p = res.value.previous;
     return { ok: true, activeAfter: res.value.activeAfter, previous: p && { installId: p.installId, lastContact: p.homeSeenAt, sentThrough: p.sentThrough } };
@@ -274,7 +316,8 @@ export class ForwardHomes {
     this.moving.add(accountId);
     try {
       await this.host.drained(accountId, MOVE_DRAIN_MS);
-      await this.confirm(accountId, address);
+      // the hand-over point: everything this Mac marked (what it didn't finish is cancelled as it leaves)
+      await this.confirm(accountId, address, { handOver: true });
       const res = await engine.setHome({ op: "move", token: engine.addressToken(address), to });
       if (!res?.ok) return false;
       await this.serial(() => this.update(engine.homes()));
@@ -309,9 +352,13 @@ export class ForwardHomes {
       this.through.clear();
       this.pending.clear();
       this.settleAt.clear();
+      // syncing again starts from what its first pull says (never a first take on what this Mac forgot)
+      this.heard = false;
+      this.claimed.clear();
       await this.save();
     });
     this.arm();
+    this.host.changed?.();
   }
 
   /** the backend is stopping: no timer outlives it */
@@ -370,9 +417,15 @@ export class ForwardHomes {
       // for no home: what this Mac queued for it goes. A home row gone (an epoch change that couldn't map it) holds.
       const another = !!next && next.installId !== null && !next.released && !next.self;
       if (next && (isHome(before) ? !isHome(next) : another && (!before || (before as KnownHome).installId !== next.installId || (before as KnownHome).released))) await this.forget(address, a.id);
+      if (view && isHome(next) && !isHome(before)) this.host.became?.(a.id, view, this.taking.has(address));
+      if (next) this.claimed.delete(address);
     }
-    if (changed) await this.save();
+    if (changed) {
+      await this.save();
+      this.host.changed?.();
+    }
     await this.reconcile();
+    await this.claimFirst();
   }
 
   /** the account's queue drops, and what this Mac kept for reporting it as the home */
@@ -411,6 +464,24 @@ export class ForwardHomes {
     this.arm();
   }
 
+  /**
+   * Plan 321 §5: an account with a synced forward and no home (none listed by a pull this run) gets its first: this Mac
+   * takes it when it may (its forward approved for the account here). Outside the chain: a take updates through it.
+   */
+  private async claimFirst(): Promise<void> {
+    const engine = this.host.engine();
+    if (!this.heard || !engine || this.stopped || this.host.gone() || !this.host.mayClaim) return;
+    for (const a of await this.host.store.accounts.list()) {
+      const address = normalizeAddress(a.email);
+      if (this.known.has(address) || this.claimed.has(address) || this.taking.has(address) || !(await this.synced(a.id)) || !(await this.host.mayClaim(a.id))) continue;
+      this.claimed.add(address);
+      void this.take(a.id, null).then(
+        (r) => !r.ok && this.host.log("info", "forwards: another device became an account's first home", r.failure.kind),
+        () => {},
+      );
+    }
+  }
+
   /** a confirmation is due before new mail: over 15 minutes old, or the last one couldn't go */
   private async stale(address: string): Promise<boolean> {
     await this.load();
@@ -426,11 +497,11 @@ export class ForwardHomes {
     }
   }
 
-  /** The home's confirmation, with its sent-through time; true while it's still the home. */
-  private async confirm(accountId: number, address: string): Promise<boolean> {
+  /** The home's confirmation, with its sent-through time (`handOver`: a planned move's, everything marked); true while it's still the home. */
+  private async confirm(accountId: number, address: string, o: { handOver?: boolean } = {}): Promise<boolean> {
     const engine = this.host.engine();
     if (!engine || this.stopped || !isHome(this.known.get(address))) return false;
-    const sentThrough = await this.sentThrough(accountId, address);
+    const sentThrough = await this.sentThrough(accountId, address, o.handOver === true);
     const res = await engine.setHome({ op: "confirm", token: engine.addressToken(address), sentThrough });
     if (!res?.ok) {
       this.failed.add(address);
@@ -448,8 +519,14 @@ export class ForwardHomes {
    * The receive time up to which the home has sent or cancelled everything: just before its earliest marked message not
    * finished, never past the start of the last pass whose forwards settled (adopted now: planning done).
    */
-  private async sentThrough(accountId: number, address: string): Promise<number> {
+  private async sentThrough(accountId: number, address: string, handOver = false): Promise<number> {
     await this.host.forwardsPlanned();
+    if (handOver) {
+      // planning stopped and the queue drained: what this Mac marked is its own, up to what it didn't finish
+      const marked = (await this.host.store.forwards.markedThrough(accountId)) ?? 0;
+      const open = await this.host.store.forwards.unfinishedSince(accountId, { bodies: await this.host.bodiesRead() });
+      return Math.max(0, open === null ? marked : Math.min(marked, open - 1), this.known.get(address)?.sentThrough ?? 0);
+    }
     const pending = this.pending.get(address);
     if (pending !== undefined) {
       this.through.set(address, Math.max(this.through.get(address) ?? 0, pending));
