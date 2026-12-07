@@ -88,6 +88,7 @@ export class DevicesService {
   private pairing: PairingView | null = null;
   private pairingAbort: AbortController | null = null;
   private stepUpUntil: number | null = null;
+  private aloneUntil: number | null = null;
   private emitted = "";
   /** every change to this Mac's standing, one at a time */
   private chain: Promise<unknown> = Promise.resolve();
@@ -106,6 +107,12 @@ export class DevicesService {
   /** "Share AI work between devices" is on and this Mac is paired (the call cache's gate) */
   sharesAiWork(): boolean {
     return this.status === "paired" && this.local.switches.shareAiWork;
+  }
+
+  /** the call cache's local guard (§3.3): past the day's limit, unshared until `until` (null: sharing again); Devices says so */
+  localGuard(until: number | null): void {
+    this.aloneUntil = until;
+    this.publish();
   }
 
   /** plan 321: what the last pull said about this Mac's addresses' forward homes */
@@ -217,6 +224,7 @@ export class DevicesService {
       pairing: this.pairing,
       stepUpUntil: this.stepUpUntil !== null && this.stepUpUntil > this.host.now() ? this.stepUpUntil : null,
       restoreUntil: this.records()?.restoreUntil() ?? null,
+      aloneUntil: this.aloneUntil !== null && this.aloneUntil > this.host.now() ? this.aloneUntil : null,
     };
   }
 

@@ -190,4 +190,17 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     await o.devices.refresh();
     expect(o.last().status).toBe("lapsed");
   });
+
+  it("the local guard tells the windows until when this Mac works on its own, and that it's over once past", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    await o.devices.start();
+    const until = share.now() + 60_000;
+    o.devices.localGuard(until);
+    expect(o.last().aloneUntil).toBe(until);
+    o.devices.localGuard(null);
+    expect(o.last().aloneUntil).toBeNull();
+    o.devices.localGuard(share.now() - 1);
+    expect((await o.devices.state()).aloneUntil).toBeNull();
+  });
 });
