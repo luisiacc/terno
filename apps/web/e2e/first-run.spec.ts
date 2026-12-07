@@ -372,10 +372,10 @@ test.describe("first-run setup: Pro's offer", () => {
     await toPro(page);
     const pro = page.getByTestId("first-run-pro-preview");
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
-    // Gemini's review (2026-12-07): the title says Terno is at its best with Pro, the line under it that Pro is the AI and
-    // why it's paid; each row leads with the feature's name; the terms are two whole lines; Free is two lines about Free
+    // Gemini's review (2026-12-07): the title says Terno is at its best with Pro, the line under it that Pro is the AI (not
+    // why it's paid: the owner); each row leads with the feature's name; the terms are two whole lines; Free is two lines about Free
     await expect(page.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
-    await expect(step(page)).toContainText("Pro turns on Terno’s AI to keep your inbox calm. It’s paid because it runs on paid models, with nothing for you to set up.");
+    await expect(step(page)).toContainText("Pro turns on Terno’s AI to keep your inbox calm.");
     await expect(page.getByTestId("first-run-pro-features").getByRole("radio")).toHaveText([
       "What mattersOnly the emails that need you, urgent first",
       "PeopleWho’s waiting on you, longest first",

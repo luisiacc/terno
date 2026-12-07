@@ -1323,7 +1323,7 @@ const en = {
   "firstRun.sample.7.subject": "Re: Moving the sync to 3 pm",
   "firstRun.sample.7.snippet": "Works for me. I’ll update the invite.",
   "firstRun.pro.title": "Terno is at its best with Pro",
-  "firstRun.pro.description": "Pro turns on Terno’s AI to keep your inbox calm. It’s paid because it runs on paid models, with nothing for you to set up.",
+  "firstRun.pro.description": "Pro turns on Terno’s AI to keep your inbox calm.",
   "firstRun.pro.features": "What Pro does",
   "firstRun.pro.terms": "14-day money-back guarantee · Cancel anytime",
   "firstRun.pro.checkout": "Opens in your browser · <data>How your data is handled</data>",

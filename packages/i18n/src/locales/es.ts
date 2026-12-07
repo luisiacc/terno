@@ -1308,7 +1308,7 @@ const es = {
   "firstRun.sample.7.subject": "Re: Pasar la reunión a las 15:00",
   "firstRun.sample.7.snippet": "Me viene bien. Actualizo la invitación.",
   "firstRun.pro.title": "Terno da lo mejor de sí con Pro",
-  "firstRun.pro.description": "Pro activa la IA de Terno para mantener tu bandeja en calma. Es de pago porque funciona con modelos de pago, y no tienes nada que configurar.",
+  "firstRun.pro.description": "Pro activa la IA de Terno para mantener tu bandeja en calma.",
   "firstRun.pro.features": "Lo que hace Pro",
   "firstRun.pro.terms": "Devolución garantizada 14 días · Cancela cuando quieras",
   "firstRun.pro.checkout": "Se abre en tu navegador · <data>Cómo se tratan tus datos</data>",

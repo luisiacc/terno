@@ -249,3 +249,7 @@ Built:
 - **#6, each radio's name read the benefit too.** Named by the feature (`aria-labelledby`), the benefit its description; checked by name and description.
 - **#7, nothing caught a clipped example.** The feature loop checks Reply ready's "Use as draft" and Follow-ups' nudge end inside the example's frame.
 - **#8, the Reply ready note dropped "Use as draft".** Back in both languages.
+
+### The owner: no reason for the price (2026-12-07)
+
+The owner: "i don't think we need to say 'It’s paid because it runs on paid models, with nothing for you to set up.', we don't need to justify why its paid". The line under the title is now "Pro turns on Terno’s AI to keep your inbox calm." (es: "Pro activa la IA de Terno para mantener tu bandeja en calma."). That Pro is the AI stays said; why it costs isn't.
