@@ -174,7 +174,7 @@ export async function boot(): Promise<void> {
     installReplies();
     installAsk();
     installActionPreview();
-    const followups = loadFollowups().catch((error) => console.warn("[followups] could not load", error));
+    void loadFollowups().catch((error) => console.warn("[followups] could not load", error));
     // before the first list, so the Inbox opens with its due ones on top (one local call)
     const reminders = loadReminders().catch((error) => console.warn("[reminders] could not load", error));
     // plan 179: the pinned conversations, before the first list too (the Inbox opens with Pinned on top)
@@ -228,7 +228,8 @@ export async function boot(): Promise<void> {
     // plan 24: history and pages; a reload on a conversation (List) reopens it before the list's first answer can pick row 0
     installPage();
     const reopened = bootPage();
-    await Promise.all([reminders, followups, pins]);
+    // (the Inbox's top is pins and due reminders: follow-ups load beside the first list, plan 350)
+    await Promise.all([reminders, pins]);
     await reloadList({ keepSelection: reopened !== null });
     // the frame that paints the first rows, if there are any: what a launch is measured to (startup.perf.ts)
     requestAnimationFrame(() => {

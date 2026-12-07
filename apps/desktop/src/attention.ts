@@ -8,7 +8,7 @@
  * Plan 335: a verification code's notice, with Copy: never while a Terno window has focus (the pill is right there),
  * taken away from Notification Center when its code stops being offered.
  */
-import { BRIEF_NOTICE_THREAD, CODE_CLOCK_SKEW, CODE_MAX_AGE } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, CODE_CLOCK_SKEW, CODE_MAX_AGE, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
 import { badgeText, NOTICE_SENDERS, noticeText, type MailNotice } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { OpenTarget } from "@terno/core/mail-link";
@@ -61,7 +61,9 @@ export function parseNotice(v: unknown): MailNotice | null {
   // plan 145: the brief names nobody and no thread, and opens Today
   const brief = n.kind === "brief" && n.threadId === BRIEF_NOTICE_THREAD && n.senderCount === 0;
   if (!brief && (!Number.isSafeInteger(n.senderCount) || (n.senderCount as number) < 1)) return null;
-  if (!brief && n.threadId !== null && !isId(n.threadId)) return null;
+  // plan 350: follow-ups of several conversations open Follow-ups
+  const followups = n.kind === "followup" && n.threadId === FOLLOWUPS_NOTICE_THREAD;
+  if (!brief && !followups && n.threadId !== null && !isId(n.threadId)) return null;
   // none: "Show sender and subject" is off (the backend redacted it)
   if (!Array.isArray(n.senders) || n.senders.length > NOTICE_SENDERS) return null;
   const senders = n.senders.map((s) => text(s));

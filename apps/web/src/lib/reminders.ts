@@ -2,7 +2,6 @@ import type { Reminder, ReminderKind, RemindPresetId } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { ReminderInfo, RemindersSnapshot } from "@terno/core/rpc";
 import { create } from "zustand";
-import { useFollowups } from "~/state/followups";
 import { useReminders } from "~/state/reminders";
 import { client } from "~/rpc/connection";
 import { registerUndo, snack } from "~/lib/snack";
@@ -96,7 +95,7 @@ export async function clearReminder(threadIds: readonly number[]): Promise<void>
     return;
   }
   if (cleared.length === 0) return;
-  const lifted = leaveTop(cleared.map((r) => r.threadId), { reminder: true });
+  const lifted = leaveTop(cleared.map((r) => r.threadId));
   const run = () => client.call("reminders.restore", { drop: [], put: cleared }).then(() => undefined);
   const undo = registerUndo(() => (lifted ? lifted.undo(run) : run()));
   snack.success(t("remind.snack.cleared", { count: cleared.length }), { action: { label: t("common.undo"), name: t("remind.undoClear"), undo } });
@@ -133,7 +132,6 @@ useApp.subscribe((s, prev) => {
   // (only the Reminders part holds an opened row: Pinned's rows stay where they are, plan 179)
   if (prev.selectedId === null || s.selectedId === prev.selectedId || inboxTop.ids.indexOf(prev.selectedId) < inboxTop.pinned) return;
   if (useReminders.getState().byThread.get(prev.selectedId)?.due) return;
-  if (useFollowups.getState().byThread.get(prev.selectedId)?.some((r) => r.inboxState === "onTop")) return;
   if (inPlainInbox(s)) void reloadList({ keepSelection: true });
 });
 

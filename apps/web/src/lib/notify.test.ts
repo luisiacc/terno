@@ -3,7 +3,7 @@
  * Plan 41: a notification's click in the page (openFromNotice), in Split and
  * List. The RPC client mocked (as page.test.ts).
  */
-import type { ThreadSummary } from "@terno/core";
+import { FOLLOWUPS_NOTICE_THREAD, type ThreadSummary } from "@terno/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => {
@@ -81,6 +81,17 @@ describe("a notification's click (plan 41)", () => {
     expect(currentPage()).toBe("thread");
     openFromNotice(null);
     expect(currentPage()).toBe("list");
+  });
+
+  it("plan 350: follow-ups of several conversations open Follow-ups; with follow-ups off, the Inbox", () => {
+    const keys = { anthropic: true, openai: false, jev: false };
+    setApp({ devAi: keys, settings: { followups: { enabled: true }, devAi: true } as never, dialog: "settings" });
+    openFromNotice(FOLLOWUPS_NOTICE_THREAD);
+    expect(getApp()).toMatchObject({ followups: true, dialog: null });
+    setApp({ settings: { followups: { enabled: true }, devAi: false } as never });
+    openFromNotice(FOLLOWUPS_NOTICE_THREAD);
+    expect(getApp()).toMatchObject({ view: "inbox", followups: false });
+    setApp({ devAi: null, settings: null });
   });
 
   it("Codex code review #8: List, a new message over the Inbox: a summary's click shows the Inbox (the draft kept)", () => {

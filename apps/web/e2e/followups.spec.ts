@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { SettingsPatch } from "@terno/core/rpc";
-import { expect, fresh, focusList, ingestConversation, rows, scenario, selectedRow, test, type DevServerFixture } from "./fixtures";
+import { expect, fresh, focusList, ingestConversation, rows, scenario, test, type DevServerFixture } from "./fixtures";
 import { E2E_NOW } from "./constants";
 import { unclipped } from "./helpers/unclipped";
 import { fakeDraft } from "../../../packages/ai/src/fake";
@@ -76,20 +76,18 @@ async function toggleOnFirstLine(page: Page) {
 }
 
 test.describe("follow-ups (plan 142)", () => {
-  test("a due promise: on the Inbox's top with its line, opening ends the row and the list keeps it, Done and Undo, the thread's line", async ({ app: page, server }) => {
+  test("a due promise: never on the Inbox's top, Follow-ups lists it with its line, opening marks it seen, Done and Undo, the thread's line", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    await tracked(server, "The contract", "promise", true);
+    const threadId = await tracked(server, "The contract", "promise", true);
     await fresh(page);
 
-    await scenario("on top, under the heading, saying what's owed", async () => {
-      await expect(page.getByTestId("inbox-reminders-label")).toBeVisible();
+    await scenario("plan 350: not on the Inbox's top; Follow-ups lists it, saying what's owed", async () => {
+      await expect(rows(page).first()).toBeVisible();
+      await expect(page.getByTestId("inbox-reminders-label")).toHaveCount(0);
+      await expect(page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).filter({ hasText: "You told Tom Reed" })).toHaveCount(0);
+      await page.getByTestId("palette-go-followups").or(page.getByTestId("nav-followups")).first().click();
       await expect(rows(page).first()).toContainText("You told Tom Reed you’d send the contract");
-      // a reminder set for next month on the same thread doesn't speak for it: what brought it here does
-      const id = Number(await rows(page).first().getAttribute("data-thread-id"));
-      await server.backend.server.invoke("reminders.set", { threadIds: [id], dueAt: E2E_NOW + 30 * 86_400_000, kind: "always" }, dev);
-      await expect(rows(page).first().getByTestId("row-date")).toHaveAttribute("data-due-at", /\d+/);
-      await expect(rows(page).first().getByTestId("row-reminder")).toHaveCount(0);
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-top-light.png` });
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-list-light.png` });
     });
 
     await scenario("the thread's line: the promise on the reader's one line, with its actions", async () => {
@@ -124,7 +122,7 @@ test.describe("follow-ups (plan 142)", () => {
       expect((await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=thread-dated]").analyze()).violations).toEqual([]);
     });
 
-    await scenario("opening ended the top; Follow-ups keeps it", async () => {
+    await scenario("opening marked it seen; Follow-ups keeps it", async () => {
       await expect.poll(async () => (await server.backend.store.followups.active())[0]!.inboxState).toBe("seen");
       await page.getByTestId("palette-go-followups").or(page.getByTestId("nav-followups")).first().click();
       await expect(rows(page)).toHaveCount(1);
@@ -167,9 +165,9 @@ test.describe("follow-ups (plan 142)", () => {
 
   test("a wait: its line says how long, Nudge opens a draft on the thread and sends nothing", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    await tracked(server, "Are you in", "awaiting", true);
+    const threadId = await tracked(server, "Are you in", "awaiting", true);
     await fresh(page);
-    await rows(page).first().click();
+    await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
     // sent moments ago in this conversation: "yet", never "in 1 day" (plan 161; whole days are a unit test)
     await expect(page.getByTestId("followup-text")).toHaveText("Waiting for Tom Reed’s reply");
     const sends = (await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length;
@@ -178,33 +176,6 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(page.getByTestId("composer")).toBeVisible();
     await expect(page.getByTestId("composer")).toContainText("Tom Reed");
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
-  });
-
-  test("a due wait opened, then dismissed: it leaves the Inbox's top at once and the next reminder opens, as Archive's does; Undo goes back to it; Later stays", async ({ app: page, server }) => {
-    await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    await tracked(server, "Lunch plans", "awaiting", true);
-    await tracked(server, "Dinner plans", "awaiting", true);
-    await fresh(page);
-    const label = page.getByTestId("inbox-reminders-label");
-    await expect(label).toHaveText(/\(2\)/);
-    const [first, second] = [Number(await rows(page).nth(0).getAttribute("data-thread-id")), Number(await rows(page).nth(1).getAttribute("data-thread-id"))];
-    await rows(page).nth(0).click();
-    // opening ended its place on the top; the row stays there while it's open, so it doesn't jump under the reader (plan 87)
-    await expect.poll(async () => (await server.backend.store.followups.active()).find((r) => r.threadId === first)!.inboxState).toBe("seen");
-    await expect(label).toHaveText(/\(2\)/);
-    // Dismiss is the user's own act: it goes to its place now, and the cursor on to the reminder below (the owner, 2026-12-06)
-    await page.getByTestId("followup-dismiss").click();
-    await expect(label).toHaveText(/\(1\)/);
-    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(second));
-    await expect(rows(page).nth(0)).toHaveAttribute("data-thread-id", String(second));
-    await page.locator("[data-testid=snack]").getByRole("button", { name: /undo/i }).click();
-    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(first));
-    // Later only puts the one below off: it leaves the top, the reader staying on it
-    await page.locator(`[data-testid=thread-row][data-thread-id="${second}"]`).click();
-    await page.getByTestId("followup-later").click();
-    await page.getByTestId("followup-later-menu").getByRole("menuitem").filter({ has: page.getByTestId("followup-later-when") }).first().click();
-    await expect(label).toHaveCount(0);
-    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(second));
   });
 
   test.describe("plan 161: the line's anatomy", () => {
@@ -216,7 +187,7 @@ test.describe("follow-ups (plan 142)", () => {
       await page.locator(`[data-thread-id="${threadId}"]`).first().click();
       // pass 3: the fact first, as the card's title; when it comes back, and on what, under it
       await expect(page.getByTestId("followup-header")).toHaveText("Waiting for Tom Reed’s reply");
-      await expect(page.getByTestId("followup-due")).toHaveText(/^Comes back to your Inbox (Tomorrow|Today) \d.* if there’s no reply$/);
+      await expect(page.getByTestId("followup-due")).toHaveText(/^Due (Tomorrow|Today) \d.* if there’s no reply$/);
       expect((await page.getByTestId("followup-header").boundingBox())!.y).toBeLessThan((await page.getByTestId("followup-due").boundingBox())!.y);
       await expect(page.getByTestId("followup-nudge")).toHaveText("Write a follow-up");
       // pass 3: the source named for where it goes, whose message and when
@@ -278,7 +249,7 @@ test.describe("follow-ups (plan 142)", () => {
       const was = before.rows.find((r) => r.threadId === threadId)!.dueAt;
       await page.getByTestId("followup-later-set").click();
       await expect(page.getByTestId("followup-later-custom")).toHaveCount(0);
-      await expect(page.locator("[data-testid=snack]").filter({ hasText: /^Back on top of your Inbox/ })).toBeVisible();
+      await expect(page.locator("[data-testid=snack]").filter({ hasText: /^Due again / })).toBeVisible();
       await expect.poll(async () => ((await server.backend.server.invoke("followups.list", {}, dev)) as { rows: { threadId: number; dueAt: number }[] }).rows.find((r) => r.threadId === threadId)?.dueAt).not.toBe(was);
       // Codex review: a moment that passes while the picker is open says so, and isn't set
       await page.getByTestId("followup-later").click();
@@ -351,13 +322,13 @@ test.describe("follow-ups (plan 142)", () => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, layout: "list", followups: { enabled: true } });
     await tracked(server, "The contract", "promise", true);
     await fresh(page);
-    await expect(rows(page).first()).toContainText("You told Tom Reed you’d send the contract");
     // one owed: the row sits above More, not behind it
     const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
     expect(await top("nav-followups")).toBeLessThan(await top("nav-more"));
     expect(await top("nav-followups")).toBeGreaterThan(await top("nav-sent"));
     await page.getByTestId("nav-followups").click();
     await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText("You told Tom Reed you’d send the contract");
     await expect(rows(page).first().getByTestId("row-date")).toHaveAttribute("data-due-at", /\d+/);
     // plan 285: List's row says it's late too
     await expect(rows(page).first().getByTestId("row-late")).toBeVisible();
@@ -378,16 +349,17 @@ test.describe("follow-ups (plan 142)", () => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, language: "es", followups: { enabled: true } });
     await tracked(server, "El contrato", "promise", true);
     await fresh(page);
-    await expect(rows(page).first()).toContainText("Le dijiste a Tom Reed que ibas a send the contract");
     await expect(page.getByTestId("nav-followups")).toContainText("Seguimientos");
+    await page.getByTestId("nav-followups").click();
+    await expect(rows(page).first()).toContainText("Le dijiste a Tom Reed que ibas a send the contract");
   });
 
   test("the line beside its neighbours in every design; plan 161, pass 3: nothing in its menu or popover is clipped, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
     // plan 210 (iteration 3): a wait's card (a promise is on the reader's line, its Later today.spec's)
-    await tracked(server, "The contract", "awaiting", true);
+    const threadId = await tracked(server, "The contract", "awaiting", true);
     await fresh(page);
-    await rows(page).first().click();
+    await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
     await expect(page.getByTestId("followup-line")).toBeVisible();
     // plan 296: Hide follow-ups on the chips line's first row in every reader header
     await toggleOnFirstLine(page);
@@ -427,18 +399,18 @@ test.describe("follow-ups (plan 142)", () => {
     expect((await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=thread-followups]").analyze()).violations).toEqual([]);
   });
 
-  test("plan 280: owed to you: a late promise of theirs on top with its card, Done and Undo; a tentative one off the top, quiet, under its debtor's name; one they wrote after asks first", async ({ app: page, server }) => {
+  test("plan 280: owed to you: a late promise of theirs with its card, Done and Undo; a tentative one quiet, under its debtor's name; one they wrote after asks first", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
     await owedTracked(server, "Signed contract", { firm: true });
     await owedTracked(server, "Draft budget", { firm: false, debtor: { name: "Tom Reed", email: "tom.reed@example.com" }, unread: true });
     await owedTracked(server, "Venue deposit", { firm: true, later: true });
     await fresh(page);
 
-    await scenario("a firm one, late, is on the Inbox's top saying what's owed; a tentative one isn't", async () => {
-      await expect(page.getByTestId("inbox-reminders-label")).toBeVisible();
+    await scenario("a firm one, late, is in Follow-ups saying what's owed (plan 350: never the Inbox's top)", async () => {
+      await expect(page.getByTestId("thread-row").filter({ hasText: "Signed contract" }).first()).toBeVisible();
+      await expect(page.getByTestId("inbox-reminders-label")).toHaveCount(0);
+      await page.getByTestId("palette-go-followups").or(page.getByTestId("nav-followups")).first().click();
       await expect(page.getByTestId("thread-row").filter({ hasText: "Promised to send you the contract" }).first()).toBeVisible();
-      // the two firm ones are the top's; the tentative one stays in its place in the Inbox
-      await expect(page.getByTestId("inbox-reminders-label")).toHaveText(/\(2\)/);
     });
 
     await scenario("its card: what was promised and when, Done first, the reminder the one filled button, Later and Not a promise", async () => {

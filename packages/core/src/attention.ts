@@ -178,11 +178,14 @@ export function reminderNotice(rows: readonly { threadId: number; dueAt: number;
  * Plan 142 revision 7: promises that came due: one says who and what ("You told Tom you'd send the contract"), carried in
  * `snippet`, which redaction empties. Several together count rows, not threads: two on one thread are two.
  */
+/** Plan 350: a follow-up notice for several conversations names no thread and opens Follow-ups (the brief's -1 idiom) */
+export const FOLLOWUPS_NOTICE_THREAD = -2;
+
 export function followupNotice(rows: readonly { threadId: number; text: string; personName: string | null; subject: string }[], id: string): MailNotice | null {
   const first = rows[0];
   if (!first) return null;
   const threads = new Set(rows.map((r) => r.threadId));
-  return { id, kind: "followup", count: rows.length, threadId: threads.size === 1 ? first.threadId : null, senders: first.personName ? [clip(first.personName, MAX_FIELD)] : [], senderCount: 1, subject: clip(first.subject, MAX_FIELD), snippet: rows.length === 1 ? clip(first.text, NOTICE_SNIPPET) : "" };
+  return { id, kind: "followup", count: rows.length, threadId: threads.size === 1 ? first.threadId : FOLLOWUPS_NOTICE_THREAD, senders: first.personName ? [clip(first.personName, MAX_FIELD)] : [], senderCount: 1, subject: clip(first.subject, MAX_FIELD), snippet: rows.length === 1 ? clip(first.text, NOTICE_SNIPPET) : "" };
 }
 
 /** One notice for a burst of important messages (any order in, newest first out); null for none. */

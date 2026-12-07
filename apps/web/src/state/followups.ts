@@ -9,9 +9,7 @@ interface FollowupsState {
   late: ReadonlySet<number>;
   /** the threads with something due: the sidebar's number (`late`'s size) */
   due: number;
-  /** the threads on the Inbox's top */
-  onTop: number;
   loaded: boolean;
 }
 
-export const useFollowups = create<FollowupsState>(() => ({ rows: [], byThread: new Map(), late: new Set(), due: 0, onTop: 0, loaded: false }));
+export const useFollowups = create<FollowupsState>(() => ({ rows: [], byThread: new Map(), late: new Set(), due: 0, loaded: false }));

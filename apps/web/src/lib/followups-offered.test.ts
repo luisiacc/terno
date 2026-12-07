@@ -23,12 +23,12 @@ describe("a follow-up that's hidden isn't seen (plan 147)", () => {
     useFollowups.setState({ byThread: new Map([[7, [{ inboxState: "onTop" }]]]) } as never);
   });
 
-  it("Dev mode's switch off: opening the thread leaves it on the Inbox's top for when it shows again", () => {
+  it("Dev mode's switch off: opening the thread leaves it unseen for when it shows again", () => {
     setApp({ devAi: keys, settings: enabled(false) });
     expect(handler.opened(7)).toBeFalsy();
   });
 
-  it("showing, opening it is what ends the row", () => {
+  it("showing, opening it marks it seen", () => {
     setApp({ devAi: keys, settings: enabled(true) });
     expect(handler.opened(7)).toBe(true);
     setApp({ devAi: null, settings: enabled(false) });

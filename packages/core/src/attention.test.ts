@@ -4,7 +4,7 @@ import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
 import { ARRIVAL_WINDOW_MS, badgeText, codeArrival, codeNotice, importance, noticeText, redact, reminderNotice, stillNew, summarize, type ArrivalRow } from "./attention";
 import { CODE_MAX_AGE } from "./codes";
-import { followupNotice } from "./attention";
+import { followupNotice, FOLLOWUPS_NOTICE_THREAD } from "./attention";
 
 const NOW = Date.UTC(2026, 9, 26, 12);
 
@@ -169,6 +169,8 @@ describe("follow-ups (plan 142)", () => {
     expect(two.threadId).toBe(1);
     expect(noticeText(two).title).toBe("2 promises are due");
     expect(followupNotice([], "z")).toBeNull();
+    // plan 350: several conversations open Follow-ups (they're never on the Inbox's top)
+    expect(followupNotice([rows[0]!, { ...rows[0]!, threadId: 2 }], "w")!.threadId).toBe(FOLLOWUPS_NOTICE_THREAD);
   });
 });
 

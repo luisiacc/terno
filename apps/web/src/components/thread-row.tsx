@@ -1,6 +1,6 @@
 import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
-import { lineRows, listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
+import { listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
@@ -231,28 +231,26 @@ export const NOTHING_OWED: RowOwed = { line: null, dueAt: null, dayOnly: false, 
 type Debtor = { name: string; email: string };
 
 /**
- * The row's second line. Plan 142: on the Inbox's top and in its own list, what's owed takes its place, in the attention
- * ink. One Map read: a row with nothing owed never re-renders for follow-ups.
+ * The row's second line. Plan 142: in the Follow-ups list, what's owed takes its place, in the attention ink (plan 350:
+ * only there, never on the Inbox's top). One Map read: a row with nothing owed never re-renders for follow-ups.
  */
-function useOwed(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): RowOwed {
+function useOwed(thread: Pick<ThreadSummary, "id">): RowOwed {
   const followupsList = useApp((s) => s.followups);
   const owed = useFollowups((s) => s.byThread.get(thread.id));
-  return owedOf(owed, { list: followupsList, onTop: reminderTop });
+  return owedOf(owed, { list: followupsList });
 }
 
-/** The rows that speak for a row: all of them in Follow-ups (`list`), on the Inbox's top (`onTop`) what put it there. */
-function speakingRows(owed: readonly FollowupRow[] | undefined, list: boolean, onTop = false): FollowupRow[] | undefined {
-  const shows = !!owed && (list || (onTop && owed.some((r) => r.inboxState === "onTop")));
-  // plan 280 (the code review): on the top, the row that put it there speaks for it, never a quiet one beside it
-  return shows ? lineRows(owed, !list) : undefined;
+/** The rows that speak for a row: all of them, in Follow-ups (`list`). */
+function speakingRows(owed: readonly FollowupRow[] | undefined, list: boolean): readonly FollowupRow[] | undefined {
+  return list ? owed : undefined;
 }
 
 /**
  * What a conversation's follow-ups make its row say (plan 297: the setup step's sample rows say it too). `offered`: the
  * follow-ups are on, which the live row asks the app.
  */
-export function owedOf(owed: readonly FollowupRow[] | undefined, { list, onTop, offered }: { list: boolean; onTop?: boolean; offered?: boolean }): RowOwed {
-  const speaking = speakingRows(owed, list, onTop);
+export function owedOf(owed: readonly FollowupRow[] | undefined, { list, offered }: { list: boolean; offered?: boolean }): RowOwed {
+  const speaking = speakingRows(owed, list);
   const lead = speaking ? mostUrgent(speaking) : undefined;
   // plan 280 (the QA panel): a promise of theirs says the day it was promised for, never the moment it's late, as a date
   // ("Nov 16": the second round read "Mon" beside "Nov 9" as last Monday), what it is on hover ("Was due Monday"); one
@@ -267,17 +265,17 @@ export function owedOf(owed: readonly FollowupRow[] | undefined, { list, onTop, 
  * Plan 280 (the QA panel): a row a promise of theirs speaks for shows who owes it, by name and picture: a conversation's
  * last sender is often you ("Margaret O'Neill · Maeve promised to send you…").
  */
-export function debtorOf(owed: readonly FollowupRow[] | undefined, { list, onTop }: { list: boolean; onTop?: boolean }): Debtor | null {
-  const speaking = speakingRows(owed, list, onTop);
+export function debtorOf(owed: readonly FollowupRow[] | undefined, { list }: { list: boolean }): Debtor | null {
+  const speaking = speakingRows(owed, list);
   const lead = speaking ? mostUrgent(speaking) : undefined;
   return lead?.kind === "theirs" && lead.personEmail ? { email: lead.personEmail, name: lead.personName || lead.personEmail.split("@")[0]! } : null;
 }
 
 /** `debtorOf`, read as one string, so nothing else re-renders a row. */
-function useDebtor(thread: Pick<ThreadSummary, "id">, reminderTop?: boolean): Debtor | null {
+function useDebtor(thread: Pick<ThreadSummary, "id">): Debtor | null {
   const followupsList = useApp((s) => s.followups);
   const key = useFollowups((s) => {
-    const debtor = debtorOf(s.byThread.get(thread.id), { list: followupsList, onTop: reminderTop });
+    const debtor = debtorOf(s.byThread.get(thread.id), { list: followupsList });
     return debtor ? `${debtor.email}\n${debtor.name}` : null;
   });
   if (key === null) return null;
@@ -403,16 +401,16 @@ function RowDate({ owed: { dueAt, dayOnly, noDay, said }, fallback, className, t
 
 /** The list's row: who owes what it says, read here, so a change renders the view and never ThreadRow. */
 function LiveRowView(props: ViewProps) {
-  return <ThreadRowView {...props} debtor={useDebtor(props.thread, props.reminderTop)} live />;
+  return <ThreadRowView {...props} debtor={useDebtor(props.thread)} live />;
 }
 
 /** A live row's date and preview: what's owed (and a preview's reason) read by the leaf that shows it. */
-function LiveOwed({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode }) {
-  return draw(useOwed(thread, reminderTop), useReason(thread));
+function LiveOwed({ thread, draw }: { thread: ThreadSummary; draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode }) {
+  return draw(useOwed(thread), useReason(thread));
 }
 
-function LiveDate({ thread, reminderTop, draw }: { thread: ThreadSummary; reminderTop: boolean; draw: (owed: RowOwed) => React.ReactNode }) {
-  return draw(useOwed(thread, reminderTop));
+function LiveDate({ thread, draw }: { thread: ThreadSummary; draw: (owed: RowOwed) => React.ReactNode }) {
+  return draw(useOwed(thread));
 }
 
 /**
@@ -421,8 +419,8 @@ function LiveDate({ thread, reminderTop, draw }: { thread: ThreadSummary; remind
  */
 export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false }: ViewProps) {
   // what's owed and a preview's reason: the live row's leaves read them, a preview's are given
-  const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed, reason));
-  const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} reminderTop={reminderTop} draw={draw} /> : draw(owed));
+  const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} draw={draw} /> : draw(owed, reason));
+  const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} draw={draw} /> : draw(owed));
   const cats = thread.categoryIds.length ? categories.filter((c) => c.id !== inCategory && thread.categoryIds.includes(c.id)) : [];
   const classic = layout === "classic";
   const big = layout === "large-avatar";

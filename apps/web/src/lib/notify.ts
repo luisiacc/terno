@@ -5,9 +5,9 @@
  * installed app's icon where the browser has setAppBadge, and a notification
  * for the backend's `notify` event while this tab is hidden.
  */
-import { BRIEF_NOTICE_THREAD, inAllInbox } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD, inAllInbox } from "@terno/core";
 import { openFeedback } from "~/state/feedback";
-import { todayOffered } from "~/lib/ai";
+import { followupsOffered, todayOffered } from "~/lib/ai";
 import { badgeCount, noticeText, type MailNotice } from "@terno/core";
 import { client } from "~/rpc/connection";
 import { reconcileSettings } from "~/lib/appearance";
@@ -42,7 +42,7 @@ export const pageNotificationsSupported = (): boolean => !desktop() && typeof No
 export function openFromNotice(threadId: number | null, accountId?: number): void {
   // plan 326: a notice of one conversation that names no account (a reminder's, a follow-up's), in a space: its account
   // is read first, so it opens in the space that holds it (a newer open meanwhile wins)
-  if (accountId === undefined && threadId !== null && threadId !== BRIEF_NOTICE_THREAD && getApp().spaceId !== null) {
+  if (accountId === undefined && threadId !== null && threadId > 0 && getApp().spaceId !== null) {
     const mine = ++noticeSeq;
     // the user's own move while it's read wins too (another conversation, another space), as a mail link's does
     installFocusIntent();
@@ -63,7 +63,7 @@ let noticeSeq = 0;
 function openNotice(threadId: number | null, accountId?: number): void {
   // plan 326: every space notifies; a notice of mail outside the window's space opens it where it is: the first space
   // holding its account, else every account (a notice for several accounts, or the brief, is every account's)
-  const to = noticeSpace(getApp(), threadId === BRIEF_NOTICE_THREAD ? undefined : accountId);
+  const to = noticeSpace(getApp(), threadId !== null && threadId < 0 ? undefined : accountId);
   if (to !== undefined) switchSpace(to);
   const s = getApp();
   // plan 145: the brief's notice opens Today
@@ -73,6 +73,14 @@ function openNotice(threadId: number | null, accountId?: number): void {
       return navigate({ today: true });
     }
     // no Today any more: the Inbox, as a notice with no thread opens
+    threadId = null;
+  }
+  // plan 350: follow-ups of several conversations open Follow-ups (they're never on the Inbox's top)
+  if (threadId === FOLLOWUPS_NOTICE_THREAD) {
+    if (followupsOffered(s)) {
+      if (s.dialog) setApp({ dialog: null });
+      return navigate({ followups: true });
+    }
     threadId = null;
   }
   if (s.dialog) setApp({ dialog: null });

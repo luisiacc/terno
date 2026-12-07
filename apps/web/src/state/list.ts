@@ -1,7 +1,6 @@
 import { inAllInbox, separatesTabs, showsFinished, type ThreadSummary } from "@terno/core";
 import { RpcError, type ThreadScope } from "@terno/core/rpc";
 import { keepInPage } from "@terno/store/list";
-import { followupsOffered } from "~/lib/ai";
 import { prune } from "~/lib/selection";
 import { activeFilter } from "~/lib/unread-filter";
 import { DIGEST_ROW_ID, matchesFilter } from "@terno/core";
@@ -17,8 +16,7 @@ import { cursorKey, heldRows, historyCursor, historyThrough, leaveHistory, publi
 import type { HistoryKey, TodayHistoryItem } from "@terno/core";
 /** plan 210: the most history lines one page asks for (the backend's bound) */
 const HISTORY_PAGE_MAX = 100;
-import { useFollowups } from "./followups";
-import { anyDue, useReminders } from "./reminders";
+import { anyDue } from "./reminders";
 import { anyPinned } from "./pins";
 import { useDrag } from "./drag";
 
@@ -196,8 +194,8 @@ export function keptIds(s = getApp()): number[] {
 
 /**
  * The plain Inbox's top: first the pinned conversations (plan 179, newest pin
- * first), then those whose reminder is due (plan 87, newest due first) and the
- * follow-ups on top (plan 142), wherever they live. They lead the first page
+ * first), then those whose reminder is due (plan 87, newest due first),
+ * wherever they live. Follow-ups stay in their own list (plan 350). They lead the first page
  * and every later page leaves them out. One the user opened stays in the
  * Reminders part while it's open (its reminder ended), so it doesn't jump away
  * under the reader. `pinned`: how many of `ids` lead as pins.
@@ -245,15 +243,12 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   const space = within(s);
   const pinning = anyPinned() ? client.call("pins.threads", { accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   const due = anyDue() ? client.call("reminders.threads", { dueOnly: true, accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
-  // plan 142: follow-ups have their own way onto the top, one row a thread under the same heading
-  const followsOnTop = followupsOffered(getApp()) && useFollowups.getState().onTop > 0;
-  const following = followsOnTop ? client.call("followups.threads", { onTop: true, accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   // plan 179: the Inbox's own count for its heading under the top, as "select all N" counts it; asked only when a top may lead
   const scope = currentScope();
-  const counting = (anyPinned() || anyDue() || followsOnTop) && scope ? client.call("threads.scopeCount", { scope }).then((r) => ({ n: r.count, capped: r.capped }), () => null) : Promise.resolve(null);
-  const [p, pinRowsAll, dueRowsAll, followRowsAll, total] = await Promise.all([page, pinning, due, following, counting]);
+  const counting = (anyPinned() || anyDue()) && scope ? client.call("threads.scopeCount", { scope }).then((r) => ({ n: r.count, capped: r.capped }), () => null) : Promise.resolve(null);
+  const [p, pinRowsAll, dueRowsAll, total] = await Promise.all([page, pinning, due, counting]);
   // plan 238: the all-accounts Inbox's top leaves out an account that's out of it, as its page does (its own Inbox,
-  // Reminders and Follow-ups still have them); read at the answer, so a switch flipped meanwhile counts
+  // Reminders still has them); read at the answer, so a switch flipped meanwhile counts
   // (plan 326: a space's Inbox holds an account out of the all-accounts one: the space names it)
   const outOfInbox = accountId === undefined && !space.accounts ? new Set(getApp().accounts.filter((a) => !inAllInbox(a)).map((a) => a.id)) : null;
   const shown = (rows: ThreadSummary[]) => (outOfInbox?.size ? rows.filter((t) => !outOfInbox.has(t.accountId)) : rows);
@@ -261,10 +256,10 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   // as the page and the counts read it (plan 275's code review #8)
   const accounts = getApp().accounts;
   const tabbed = (t: ThreadSummary) => !!t.tab && accounts.some((a) => a.id === t.accountId && separatesTabs(a));
-  const [pinRows, dueRows, followRows] = [shown(pinRowsAll).filter((t) => !tabbed(t)), shown(dueRowsAll), shown(followRowsAll)];
+  const [pinRows, dueRows] = [shown(pinRowsAll).filter((t) => !tabbed(t)), shown(dueRowsAll)];
   // a pinned one is in Pinned only, whatever else it has
   const pinnedIds = new Set(pinRows.map((t) => t.id));
-  const reminding = [...dueRows, ...followRows.filter((t) => !dueRows.some((d) => d.id === t.id))].filter((t) => !pinnedIds.has(t.id));
+  const reminding = dueRows.filter((t) => !pinnedIds.has(t.id));
   const held = heldInReminders(s.selectedId, pinnedIds);
   if (held && !outOfInbox?.has(held.row.accountId) && !reminding.some((t) => t.id === held.row.id)) reminding.splice(Math.min(held.at, reminding.length), 0, held.row);
   const rows = [...pinRows, ...reminding];
@@ -284,7 +279,7 @@ useApp.subscribe((s) => {
 });
 
 /**
- * The user ended what kept these on the Inbox's top themselves (a follow-up's Done, Dismiss or Later, a reminder set or cleared):
+ * The user ended what kept these on the Inbox's top themselves (a reminder set or cleared):
  * the open one goes to its place now, as an act's row does, rather than when the selection moves on. Opening alone still
  * holds it, so the row doesn't jump away under the reader (plan 87).
  */
@@ -296,22 +291,15 @@ export function letGoOfTop(threadIds: readonly number[]): void {
   if (inPlainInbox(getApp()) && inboxTop.ids.indexOf(open) >= inboxTop.pinned) void reloadList({ keepSelection: true });
 }
 
-/** What an act ended for a conversation on the Inbox's top: its reminder, or one of its follow-ups. */
-export type TopEnded = { reminder: true } | { followupId: number };
-
 /**
- * Those of these the act takes off the top's Reminders part, when the open one is among them (the owner, 2026-12-06): on
- * that part, and nothing else keeps them there now (a due reminder, another follow-up on top). Empty: the open one stays
- * where it is, or isn't open there.
+ * Those of these clearing their reminders takes off the top's Reminders part, when the open one is among them (the owner,
+ * 2026-12-06). Empty: the open one stays where it is, or isn't open there.
  */
-export function leavingTop(threadIds: readonly number[], ended: TopEnded): number[] {
+export function leavingTop(threadIds: readonly number[]): number[] {
   const s = getApp();
   if (s.selectedId === null || !threadIds.includes(s.selectedId) || !inPlainInbox(s) || useList.getState().itemsKey !== listKey()) return [];
   const reminding = new Set(inboxTop.ids.slice(inboxTop.pinned));
-  const kept = (id: number) =>
-    (!("reminder" in ended) && useReminders.getState().byThread.get(id)?.due === true) ||
-    (followupsOffered(s) && !!useFollowups.getState().byThread.get(id)?.some((r) => r.inboxState === "onTop" && !("followupId" in ended && r.id === ended.followupId)));
-  const leaving = threadIds.filter((id) => reminding.has(id) && !kept(id));
+  const leaving = threadIds.filter((id) => reminding.has(id));
   return leaving.includes(s.selectedId) ? leaving : [];
 }
 

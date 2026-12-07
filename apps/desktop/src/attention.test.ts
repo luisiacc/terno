@@ -1,4 +1,4 @@
-import { BRIEF_NOTICE_THREAD } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
 import { redact, type MailNotice } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { codeNotice, type ArrivalRow } from "@terno/core";
@@ -212,6 +212,13 @@ describe("the brief (plan 145)", () => {
     expect(parseNotice(brief)).toMatchObject({ kind: "brief", threadId: BRIEF_NOTICE_THREAD, senderCount: 0 });
     expect(parseNotice({ ...brief, kind: undefined })).toBeNull();
     expect(parseNotice({ ...brief, threadId: 7, senderCount: 0 })).toBeNull();
+  });
+
+  it("plan 350: follow-ups of several conversations carry Follow-ups' sentinel; nothing else may", () => {
+    const followups = { id: "followup-x", count: 2, threadId: FOLLOWUPS_NOTICE_THREAD, senders: ["Tom"], senderCount: 1, subject: "a", snippet: "", kind: "followup" };
+    expect(parseNotice(followups)).toMatchObject({ kind: "followup", threadId: FOLLOWUPS_NOTICE_THREAD });
+    expect(parseNotice({ ...followups, kind: "reminder" })).toBeNull();
+    expect(parseNotice({ ...followups, kind: undefined })).toBeNull();
   });
 });
 

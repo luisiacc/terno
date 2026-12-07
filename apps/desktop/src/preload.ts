@@ -170,7 +170,7 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
       const threadId = t?.kind === "thread" ? t.threadId : null;
       // plan 238: the one account the notice's mail is in
       const accountId = t?.kind === "thread" && Number.isSafeInteger(t.accountId) && (t.accountId as number) > 0 ? (t.accountId as number) : undefined;
-      listener({ kind: "thread", threadId: Number.isSafeInteger(threadId) && ((threadId as number) > 0 || threadId === -1 /* plan 145: the brief, BRIEF_NOTICE_THREAD: opens Today */) ? (threadId as number) : null, ...(accountId !== undefined && { accountId }) });
+      listener({ kind: "thread", threadId: Number.isSafeInteger(threadId) && ((threadId as number) > 0 || threadId === -1 /* plan 145: the brief, BRIEF_NOTICE_THREAD: opens Today */ || threadId === -2 /* plan 350: FOLLOWUPS_NOTICE_THREAD: opens Follow-ups */) ? (threadId as number) : null, ...(accountId !== undefined && { accountId }) });
     };
     ipcRenderer.on("terno:open", relay);
     ipcRenderer.send("terno:open-ready");

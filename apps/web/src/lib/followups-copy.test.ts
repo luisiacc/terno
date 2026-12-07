@@ -28,8 +28,8 @@ describe("the follow-up's line (plan 161)", () => {
 
   it("under the fact, when it comes back, with its date and why; a due one says it's due (pass 3)", () => {
     // the fact is the title now ("hasn't replied yet"): this line says what happens, and on what condition
-    expect(followupWhen(row(), NOW)).toBe("Comes back to your Inbox Tue, Oct 27, 9:00 AM if there’s no reply");
-    expect(followupWhen(row({ dueAt: new Date(2026, 9, 23, 9, 0).getTime() }), NOW)).toBe("Comes back to your Inbox Tomorrow 9:00 AM if there’s no reply");
+    expect(followupWhen(row(), NOW)).toBe("Due Tue, Oct 27, 9:00 AM if there’s no reply");
+    expect(followupWhen(row({ dueAt: new Date(2026, 9, 23, 9, 0).getTime() }), NOW)).toBe("Due Tomorrow 9:00 AM if there’s no reply");
     expect(followupWhen(row({ state: "due", dueAt: NOW - MIN }), NOW)).toMatch(/^Due Today /);
   });
 
@@ -48,7 +48,7 @@ describe("the follow-up's line (plan 161)", () => {
   it("in Spanish too", () => {
     setLocale("es", es as never);
     expect(followupLine(row(), NOW)).toBe("Esperando la respuesta de Arjun Ramírez");
-    expect(followupWhen(row(), NOW)).toMatch(/^Vuelve a tu Entrada mar, 27 oct, 09:00 si no hay respuesta$/);
+    expect(followupWhen(row(), NOW)).toMatch(/^Vence mar, 27 oct, 09:00 si no hay respuesta$/);
     expect(followupWhen(row({ kind: "promise", dated: true }), NOW)).toBe("Vence el martes");
   });
 });

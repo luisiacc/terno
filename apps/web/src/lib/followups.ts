@@ -2,14 +2,14 @@ import { addressKey, dayKeyOf, dueCutoff, followupDaysSince, localDay, mostUrgen
 import type { FollowupsSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { followupsOffered } from "~/lib/ai";
-import { leaveTop, type LeftRows } from "~/lib/actions";
+import type { LeftRows } from "~/lib/actions";
 import { promiseWhen, taskSaid } from "~/lib/dated";
 import { onExplicitOpen } from "~/lib/open-dwell";
 import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
-import { getApp, inPlainInbox, navigate, useApp } from "~/state/app";
+import { getApp, navigate, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
+import { reloadList } from "~/state/list";
 import { dayDate, reminderDated } from "~/lib/when";
 
 /**
@@ -20,16 +20,16 @@ export function applyFollowups(snapshot: FollowupsSnapshot): void {
   const before = useFollowups.getState();
   const byThread = new Map<number, FollowupRow[]>();
   for (const r of snapshot.rows) byThread.set(r.threadId, [...(byThread.get(r.threadId) ?? []), r]);
-  const onTop = new Set(snapshot.rows.filter((r) => r.inboxState === "onTop").map((r) => r.threadId)).size;
   const late = new Set(snapshot.rows.filter(countsLate).map((r) => r.threadId));
-  useFollowups.setState({ rows: snapshot.rows, byThread, late, due: late.size, onTop, loaded: true });
+  useFollowups.setState({ rows: snapshot.rows, byThread, late, due: late.size, loaded: true });
   const s = getApp();
-  if (!before.loaded && useList.getState().itemsKey === "") return;
+  // (the first snapshot moves nothing: the Follow-ups list reads the backend itself)
+  if (!before.loaded) return;
   // a promise's Later (plan 204, the fifth panel round) moves its place in the list, not its moment
-  const key = (rows: readonly FollowupRow[]) => JSON.stringify(rows.map((r) => [r.id, r.state, r.inboxState, r.dueAt, r.deferredUntil]));
-  // the Inbox's top is what's on it; the Follow-ups list is all of them
-  const changed = s.followups ? key(before.rows) !== key(snapshot.rows) : inPlainInbox(s) && JSON.stringify(before.rows.filter((r) => r.inboxState === "onTop").map((r) => r.threadId)) !== JSON.stringify(snapshot.rows.filter((r) => r.inboxState === "onTop").map((r) => r.threadId));
-  if (changed) void reloadList({ keepSelection: true });
+  // (not `inboxState`: opening one marks it seen, which moves nothing in the list)
+  const key = (rows: readonly FollowupRow[]) => JSON.stringify(rows.map((r) => [r.id, r.state, r.dueAt, r.deferredUntil]));
+  // only the Follow-ups list shows them as rows (plan 350: never the Inbox's top)
+  if (s.followups && key(before.rows) !== key(snapshot.rows)) void reloadList({ keepSelection: true });
 }
 
 export async function loadFollowups(): Promise<void> {
@@ -37,8 +37,6 @@ export async function loadFollowups(): Promise<void> {
 }
 
 const on = () => followupsOffered(getApp());
-
-export const anyFollowupOnTop = (): boolean => on() && useFollowups.getState().onTop > 0;
 
 /**
  * Plan 280 (the second QA round): a promise of theirs that's late for certain, what's red and counted: past the day they
@@ -109,7 +107,7 @@ export function withoutPerson(text: string, names: readonly string[]): string | 
 
 /**
  * Plan 161: when the line comes back, never a bare weekday. Pass 3: under the fact (the title), so it says what happens and
- * on what: "Comes back to your Inbox Wed, Oct 28, 9:00 AM if there's no reply", or that it's due. The fourth panel round
+ * on what: "Due Wed, Oct 28, 9:00 AM if there's no reply", or that it's due. The fourth panel round
  * (revision 10): a promise of yours says its day as Today does ("Due Tuesday", "Was due yesterday"), never the moment it's
  * placed at (a "9:00 AM" no one said); one that named no day says none (null).
  */
@@ -147,13 +145,9 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
-    // the Inbox's top (plan 87): the open one goes to its place; Done and Dismiss finish with it, so the cursor goes on to
-    // the next, while Later only puts it off and stays on it (the owner, 2026-12-06)
-    const lifted = action === "later" ? (letGoOfTop([row.threadId]), undefined) : leaveTop([row.threadId], { followupId: row.id });
-    // plan 210 (iteration 2): What matters' rows it took out come back with its Undo, as the top's selection does
-    const rows = left ?? lifted;
     const run = () => client.call("followups.undo", { undoId: undoId! }).then(() => undefined);
-    const undo = undoId === null ? null : registerUndo(() => (rows ? rows.undo(run) : run()));
+    // plan 210 (iteration 2): What matters' rows it took out come back with its Undo
+    const undo = undoId === null ? null : registerUndo(() => (left ? left.undo(run) : run()));
     // plan 280: a promise of theirs is done, or wasn’t one
     const theirs = row.kind === "theirs";
     const said = text !== null ? taskSaid(action, text) : action === "done" ? t("followup.snack.done") : action === "dismiss" ? t(theirs ? "followup.snack.notAPromise" : "followup.snack.dismissed") : t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });
@@ -165,23 +159,19 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
   }
 }
 
-/** Opening ends the Inbox row, not the follow-up, once it stayed on screen. What's hidden (plan 147) isn't seen: it stays for when it shows again. */
+/** Opening marks a due one seen (not done) once it stayed on screen: a promise seen isn't announced. What's hidden (plan 147) isn't seen: it stays for when it shows again. */
 onExplicitOpen({
   opened: (id) => (on() && useFollowups.getState().byThread.get(id)?.some((r) => r.inboxState === "onTop") ? true : null),
   settled: (id) => void client.call("followups.seen", { threadId: id }).catch(() => {}),
 });
 
-/** Plan 142 §8: off hides the row, the list and the lines at once, here and in every window; on brings them back. */
+/** Plan 142 §8: off hides the list and the lines at once, here and in every window: the Follow-ups list leaves for the Inbox. */
 useApp.subscribe((s, prev) => {
   if (!prev.settings) return;
   const now = followupsOffered(s);
   if (followupsOffered(prev) === now) return;
   if (!now && s.followups) navigate({ view: "inbox" });
-  else if (inPlainInbox(s)) void reloadList({ keepSelection: true });
 });
-
-/** The selection left a thread the Inbox's top held only because it was open: it goes to its place. */
-export const leftTop = (threadId: number): boolean => inboxTop.ids.includes(threadId) && !useFollowups.getState().byThread.get(threadId)?.some((r) => r.inboxState === "onTop");
 
 /**
  * Plan 280 (§6): a promise of theirs that may have been kept already, so no reminder is offered: the debtor wrote in this

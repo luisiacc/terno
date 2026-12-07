@@ -9,7 +9,7 @@ import { activeFilter } from "~/lib/unread-filter";
 import { forgetReturned } from "~/state/put-away";
 import type { ListFilter } from "@terno/core";
 import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, openedByApp, setApp, setAppOpened, type AppState, type ScopeSelection, ownList } from "~/state/app";
-import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList, type TopEnded } from "~/state/list";
+import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
 import { invalidateThreads, useThreads } from "~/state/threads";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
@@ -437,15 +437,14 @@ export function leaveRows(targets: readonly number[]): LeftRows {
 }
 
 /**
- * Plan 87 (the owner, 2026-12-06): an act that finishes with the open conversation on the Inbox's top (a follow-up's Done
- * or Dismiss, its reminder cleared; never one that only puts it off, a Later or a new time) takes it off the top as Archive
- * takes a row: the cursor on the row below (the
- * next reminder), the conversation to its place with the refresh. The rows it left, for the act's Undo to put the selection
- * back with; none when the open one stays where it is (the refresh still lets go of it).
+ * Plan 87 (the owner, 2026-12-06): clearing the reminder of the open conversation on the Inbox's top (never a new time,
+ * which only puts it off) takes it off the top as Archive takes a row: the cursor on the row below (the next reminder),
+ * the conversation to its place with the refresh. The rows it left, for the act's Undo to put the selection back with;
+ * none when the open one stays where it is (the refresh still lets go of it).
  */
-export function leaveTop(threadIds: readonly number[], ended: TopEnded): LeftRows | undefined {
+export function leaveTop(threadIds: readonly number[]): LeftRows | undefined {
   // (all of them a batch takes off it: the cursor never lands on one that's going too, Codex review)
-  const leaving = leavingTop(threadIds, ended);
+  const leaving = leavingTop(threadIds);
   if (!leaving.length) {
     letGoOfTop(threadIds);
     return undefined;

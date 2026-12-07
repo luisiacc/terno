@@ -45,7 +45,7 @@ export type Narrow = (action: ThreadAction, ids: number[]) => number[];
 /**
  * What a drop on each place would do to these rows: the ones not there yet (Archive: the ones in the Inbox, all its
  * action changes), narrowed as the action's own button would. A row whose place isn't known (an older backend) is
- * never there yet: the backend decides. `onTop`: on the Inbox's top for a due reminder or follow-up (plans 87, 142),
+ * never there yet: the backend decides. `onTop`: on the Inbox's top for a due reminder (plan 87),
  * which Archive ends wherever the row lives.
  */
 export function actionFacts(rows: readonly Row[], narrow: Narrow = (_, ids) => ids, onTop: (id: number) => boolean = () => false): ActionFacts {
