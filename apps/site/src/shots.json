@@ -120,12 +120,12 @@
     "height": 800
   },
   "ai-action-dark": {
-    "width": 1035,
-    "height": 494
+    "width": 1038,
+    "height": 481
   },
   "ai-action-light": {
-    "width": 1035,
-    "height": 494
+    "width": 1038,
+    "height": 481
   },
   "ai-ask-dark": {
     "width": 680,
@@ -136,12 +136,12 @@
     "height": 441
   },
   "ai-digest-dark": {
-    "width": 623,
-    "height": 755
+    "width": 636,
+    "height": 788
   },
   "ai-digest-light": {
-    "width": 623,
-    "height": 755
+    "width": 636,
+    "height": 788
   },
   "ai-followups-dark": {
     "width": 556,
@@ -168,12 +168,12 @@
     "height": 800
   },
   "ai-reply-dark": {
-    "width": 614,
-    "height": 827
+    "width": 628,
+    "height": 647
   },
   "ai-reply-light": {
-    "width": 614,
-    "height": 827
+    "width": 628,
+    "height": 647
   },
   "ai-rule-dark": {
     "width": 1080,
@@ -184,12 +184,12 @@
     "height": 776
   },
   "ai-summary-dark": {
-    "width": 615,
-    "height": 470
+    "width": 628,
+    "height": 483
   },
   "ai-summary-light": {
-    "width": 615,
-    "height": 470
+    "width": 628,
+    "height": 483
   },
   "archive-detail-dark": {
     "width": 512,
@@ -272,12 +272,12 @@
     "height": 800
   },
   "ai-what-matters-light": {
-    "width": 1200,
-    "height": 860
+    "width": 960,
+    "height": 740
   },
   "ai-what-matters-dark": {
-    "width": 1200,
-    "height": 860
+    "width": 960,
+    "height": 740
   },
   "inbox-relief-dark": {
     "width": 1280,

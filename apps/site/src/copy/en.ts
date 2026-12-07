@@ -218,7 +218,7 @@ export const en = {
     guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
     reply: {
       title: "Replies that sound like you.",
-      body: "When someone is waiting on you, a reply is ready under their message, in your voice. Fill the gaps, then send.",
+      body: "When someone is waiting on you, a reply is ready under their message, in your voice, or a few answers to choose from where only you can decide. Then send.",
       points: ["Learned from the mail you’ve sent", "Marks what only you can decide", "Turn rough notes into an email with ⌘J"],
     },
     ask: {
@@ -375,9 +375,9 @@ export const en = {
     "palette-solarized": "Terno with Solarized in light mode and Tokyo Night in dark mode",
     "palette-catppuccin": "Terno with the Catppuccin color theme, Latte in light mode and Mocha in dark mode",
     "palette-gruvbox": "Terno with the Gruvbox color theme",
-    "ai-reply": "A conversation open in Terno, with a reply already drafted under the last message and one gap marked to fill in",
+    "ai-reply": "A conversation open in Terno, with a reply ready under the last message: answers to choose from where only you can decide",
     "ai-ask": "Ask your mail answering “What did Isabella say about the payment?”, with numbered links to the emails it came from",
-    "ai-what-matters": "The “What matters” view: what you missed, what’s due today and who’s waiting on your answer, one plain sentence each, with when it’s due",
+    "ai-what-matters": "The “What matters” view: a short list of who’s waiting on your answer, one plain line each with since when, and today’s newsletters folded into one row",
     "ai-people": "One person’s page in People: what’s open between you, each with its kind and how long it’s been, then your recent conversations; beside it, the list of people with something open, longest waiting first",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",
     "ai-digest": "Today’s newsletters on one page, one line each, with a button to archive them all",

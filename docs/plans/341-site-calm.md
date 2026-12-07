@@ -199,3 +199,41 @@ Codex reviewed `11ab7765f..cb834556c` and raised five points; all are fixed, eac
 3. **The AI pictures' runners** check the painted design and palette before each capture too (`ai-shots.ts`, `demo-shots.ts`), so a failed appearance call stops the run instead of publishing a picture in another look.
 4. **A browser's automatic dark theme** (Chrome's Auto Dark) could still darken a light-only page: those pages say `color-scheme: only light`, in the head and in CSS; e2e turns Chrome's automatic dark theme on and checks the page stays white.
 5. **The waitlist's in-place outcome on /waitlist/** under a dark system is held to light's green and red by an e2e test (the theme test only saw the no-JS outcome).
+
+## The owner's fourth round (2026-12-06): Atelier everywhere, a calm “What matters”
+
+> Retake ALL pictures needed so that Atelier, with Atelier's own palette, is everywhere on the site. […] You're now authorized to run the AI demo capture […] with the repo's AI keys. […] Make “What matters” look calm. The current capture reads "5 missed and 9 to do today. 82 waiting on you", which contradicts the page. Capture it from a lighter state […]. Never fake or edit the UI. […] Extend the capture script's palette check to the AI captures so this can't drift again.
+
+### What was retaken, and how
+
+- **`shots:ai`** (the showcase mailbox, Sam Rivera, on real models through the owner's keys, read by the existing scripts and never printed): the summary, the drafted reply, ⌘J's two (generate, generated), Ask, the action, the rule, the digest, and now **“What matters”**, all in Atelier with `atelier-light`/`atelier-dark`, each capture checked against what the app painted (`checkLook`, also in `demo-shots.ts`).
+- **“What matters” is the showcase's own list**: "3 waiting on you.", three lines (Priya, Isabella, Elena) and "7 newsletters · today's digest", with Earlier folded. Nothing is edited or marked done: it's the app's list for that mailbox on real models. The AI demo's written mailbox, prepared fresh for this round, showed 96 lines ("96 waiting on you"); left to one account it was still 9 or more, so the picture moved to `shots:ai`. It's taken at the width of the demo's earlier picture (960 CSS pixels, the app at 125 % of a 1200 window), so the site's frames and phone crop hold, and a little taller (740), so the sidebar's last account isn't cut. Its bar: 3 to 8 lines and a digest row that counts newsletters; the digest's model sometimes files every issue under "other" ("0 archived"), so the digest is re-prepared up to four times, and short of it the earlier capture stays.
+- **People** (`shots:demo`, on a fresh AI demo prepared in a temp profile): Hamish Fairweather's page beside the list, in Atelier, with the sidebar's More folded as the app opens it.
+- **The drafted reply follows plan 339**: where only Sam can decide (move the walkthrough or not), the card offers answers to choose from; the picture shows the card as the app gives it, its bar the answers' count and length. Its alt text and Midnight's Pro line say so (en and es).
+
+### Not retaken: Follow-ups
+
+Follow-ups' picture is still the earlier one (Lumen, GitHub light palette). Today's app found no unanswered question to picture in either mailbox: the fresh demo's sent-mail scan wrote three promises and no "awaiting" row (its `followups` table: `promise|open|3`), and the showcase's Follow-ups was empty ("Nothing to follow up") though it holds an unanswered request sent six days before its clock ("Raw files from the workshop shoot"). The owner's own demo profile, which the earlier picture came from, holds an earlier mailbox the demo refuses. Picturing a promise card under "No answer? It comes back." would misstate it, so the picture waits for a mailbox where the app finds one; the follow-up detection itself is worth a look in its own plan.
+
+### Scripts
+
+- `lib.ts`: Follow-ups' framing and its no-address check are shared (`openFollowup`, `followupHead`, `safeFollowupHead`), so `shots:ai` tries the showcase first and `shots:demo` takes it otherwise; `serveWeb` starts the renderer's preview in its own process group and stops the whole group (stopping pnpm alone had left vite servers running).
+- `ai-shots.ts`: plan 324's list has no headings (it waited for one); the digest's bar reads its words whatever their line breaks; the reply's bar knows answers; “What matters” and Follow-ups are taken; the app's usage book is printed for a failed run too.
+- `demo-shots.ts`: Follow-ups is reached under More when the sidebar folds it (plan 282); “What matters” is no longer taken there.
+
+### Spend
+
+The fresh ledger (`TERNO_AI_LEDGER`) stayed empty: neither pipeline writes it; both count in the app's own usage book. The demo's preparation: 139 requests, about US$0.15. `shots:ai`: ten runs (the first ones stopped on the old Reply ready, plan 324's headings and the digest's variance); the four that printed their book spent US$0.0173, US$0.0367, US$0.0306 and US$0.0230 (about 32 requests each), and the six before the book printed on failure about as much each at most, so `shots:ai` came to roughly US$0.25. In all, about US$0.40.
+
+### What the Codex code review of the scripts changed
+
+Eight points; six fixed, two left:
+
+1. **Follow-ups' crop is checked again right before each capture** (`checkedFollowupHead`), not only when the conversation is chosen.
+2. **A picture's light and dark are kept together or not at all**: `shots:ai` takes both aside (`.pending`) and keeps them only once both are taken.
+3. **The renderer's preview** is signalled only while its group's leader, ours, still runs, and a Ctrl-C stops it too.
+4. **The throwaway profile is removed** even when the key scan meets an unreadable file.
+7. **“What matters” is never taken below its bar** with no earlier picture to keep, and its lines and digest row are counted in the window it's taken in.
+8. **Follow-ups' card must be an unanswered question** (`data-kind="awaiting"`), never someone's promise to you, which shares the card.
+
+Left: an earlier capture kept by a later run isn't checked against the mailbox it came from (the raw folder is keyed on the window and the look, and a mailbox change is rare), and the digest's re-preparation can read back the same empty result (one run in four got a digest with newsletters this way). Debug screenshots of the whole window stay in the run's own debug folder, never published.

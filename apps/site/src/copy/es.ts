@@ -198,7 +198,7 @@ export const es: SiteCopy = {
     guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {
       title: "Respuestas que suenan como tú.",
-      body: "Cuando alguien espera tu respuesta, la tienes lista bajo su mensaje, con tu forma de escribir. Completa lo que falta y envía.",
+      body: "Cuando alguien espera tu respuesta, la tienes lista bajo su mensaje, con tu forma de escribir, o unas respuestas para elegir donde solo tú puedes decidir. Después, envía.",
       points: ["Aprende del correo que has enviado", "Marca lo que solo tú puedes decidir", "Convierte unas notas en un correo con ⌘J"],
     },
     ask: {
@@ -346,9 +346,9 @@ export const es: SiteCopy = {
     "palette-solarized": "Terno con Solarized en modo claro y Tokyo Night en modo oscuro",
     "palette-catppuccin": "Terno con el tema de color Catppuccin, Latte en modo claro y Mocha en modo oscuro",
     "palette-gruvbox": "Terno con el tema de color Gruvbox",
-    "ai-reply": "Una conversación abierta en Terno, con una respuesta ya redactada bajo el último mensaje y un hueco marcado para completar",
+    "ai-reply": "Una conversación abierta en Terno, con una respuesta lista bajo el último mensaje: respuestas para elegir donde solo tú puedes decidir",
     "ai-ask": "Pregunta a tu correo respondiendo a «What did Isabella say about the payment?», con enlaces numerados a los correos de donde sale",
-    "ai-what-matters": "La vista «Lo importante»: lo que se te pasó, lo que vence hoy y quién espera tu respuesta, una frase clara para cada cosa, con su fecha",
+    "ai-what-matters": "La vista «Lo importante»: una lista corta de quién espera tu respuesta, una línea clara para cada cosa con desde cuándo, y los boletines de hoy reunidos en una fila",
     "ai-people": "La página de una persona en Personas: lo pendiente entre ustedes, cada cosa con su tipo y cuánto lleva, y luego sus conversaciones recientes; al lado, la lista de quienes tienen algo pendiente, primero lo que más lleva esperando",
     "ai-followups": "Una pregunta sin respuesta, de vuelta en Seguimientos con un botón para escribir un seguimiento",
     "ai-digest": "Los boletines de hoy en una página, una línea cada uno, con un botón para archivarlos todos",
