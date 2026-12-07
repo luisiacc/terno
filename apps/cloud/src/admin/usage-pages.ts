@@ -4,7 +4,7 @@
  */
 import { barChart, lineChart, meter, share, type Point } from "./charts";
 import { day, href, html, type Html, type PageContent } from "./html";
-import type { AccountView } from "./read";
+import { accountLabel, type AccountView } from "./read";
 import {
   addMonths,
   avgDuration,
@@ -212,9 +212,9 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
   const latest = v.subscriptions.filter((s) => s.source === "creem").sort((a, b) => Number(a.revoked !== null) - Number(b.revoked !== null) || (b.period_end ?? 0) - (a.period_end ?? 0))[0];
   const price = monthPrice(latest?.interval);
   return {
-    title: `Usage · ${v.account.email}`,
+    title: `Usage · ${accountLabel(v.account)}`,
     body: html`<p><a href="${href("/admin/usage", { month: u.month })}">← Usage</a> · <a href="${href("/admin/account", { id })}">Account</a></p>
-      <div class="bar-head"><h1>${v.account.email}</h1>${monthNav(u.month, now, link)}</div>
+      <div class="bar-head"><h1>${accountLabel(v.account)}</h1>${monthNav(u.month, now, link)}</div>
       <p class="muted">Their AI through Terno, in totals. Metrics only: no content is stored.${paid ? "" : " Their Pro was given, not bought."}</p>
       <div class="stats usage">
         ${stat(money(t.cost_micros), `AI cost in ${short(u.month)}`, `${count(t.requests)} calls${t.refused ? ` · ${count(t.refused)} refused` : ""}`)}
@@ -226,7 +226,7 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
       ${b
         ? html`<p>${meter(b.spent / b.ceiling)}This period: ${money(b.spent)} of ${money(b.ceiling)}${b.inFlight ? html` <span class="muted">(${money(b.inFlight)} in flight)</span>` : ""} · ends ${day(b.end)}</p>`
         : html`<p class="muted">Not Pro now.</p>`}
-      <div class="charts"><section><h2>Cost by month</h2>${u.months.length ? barChart({ label: `AI cost by month for ${v.account.email}`, summary: `${money(u.allTime.cost_micros)} in all, over ${u.months.length} months.`, points, format: axisMoney }) : html`<p class="muted">No AI through Terno yet.</p>`}</section></div>
+      <div class="charts"><section><h2>Cost by month</h2>${u.months.length ? barChart({ label: `AI cost by month for ${accountLabel(v.account)}`, summary: `${money(u.allTime.cost_micros)} in all, over ${u.months.length} months.`, points, format: axisMoney }) : html`<p class="muted">No AI through Terno yet.</p>`}</section></div>
       <h2>By feature</h2>
       ${groupTable(u.byFeature, t.cost_micros, (r) => featureName(r.feature), "Feature")}
       <h2>By model</h2>

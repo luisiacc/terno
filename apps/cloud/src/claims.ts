@@ -1,4 +1,4 @@
-import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, checkoutRequest, claimRequest, type CheckoutResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
+import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, SESSION_TTL_MS, UNPROVEN_DOMAIN, checkoutRequest, claimRequest, claimStartRequest, type CheckoutResponse, type ClaimStartResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
 import { requireInstall, requireSession } from "./auth";
 import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import { catalogOf, sellingProduct, tierById } from "./catalog";
@@ -84,8 +84,8 @@ export async function checkout(c: Ctx): Promise<Response> {
 }
 
 /** The claim named by the body, proven by its secret; the wrong secret or an unknown id reads as not found. */
-async function provenClaim(c: Ctx): Promise<ClaimRow> {
-  const { claimId, claimSecret } = await readJson(c.req, claimRequest);
+async function provenClaim(c: Ctx, body?: { claimId: string; claimSecret: string }): Promise<ClaimRow> {
+  const { claimId, claimSecret } = body ?? (await readJson(c.req, claimRequest));
   const claim = await c.env.DB.prepare("SELECT * FROM claims WHERE id = ?").bind(claimId).first<ClaimRow>();
   if (!claim || !sameText(claim.secret_hash, await sha256(claimSecret))) throw new Refusal("not_found", 404);
   return claim;
@@ -164,4 +164,60 @@ export async function redeem(c: Ctx): Promise<Response> {
   if (after?.status !== "redeemed" || after.account_id !== session.accountId) throw new Refusal("claim_used", 409);
   const pro = await proFor(c, session.accountId);
   return json({ token: pro ? await mint(c, session.accountId, pro) : null } satisfies EntitlementResponse);
+}
+
+/** Plan 344: an address worth keeping as a hint (the owner's, as the app said it), or null */
+function hintOf(raw: string | undefined): string | null {
+  const email = raw?.trim().toLowerCase() ?? "";
+  return email.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith(`@${UNPROVEN_DOMAIN}`) ? email : null;
+}
+
+/**
+ * Plan 344: `POST /v1/claims/start` (install + the claim's proof): Pro starts on the install that paid, with no code.
+ * The paid claim moves to a NEW account no address has proven yet (never an existing one: only the purchase is
+ * trusted, not the address), and this install gets a session for it. Codex critique #3: one batch, every write gated
+ * on the claim still being this install's, paid, unexpired and its subscription giving Pro, so a second start, a
+ * redemption or a refund racing it leaves nothing behind. A retry after a lost answer (the claim already moved to the
+ * unproven account it made) gets a new session for that account; once a code has proven its address, a code it is.
+ */
+export async function start(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const body = await readJson(c.req, claimStartRequest);
+  let claim = await provenClaim(c, body);
+  if (claim.install_id !== installId) throw new Refusal("not_found", 404);
+  if (await reserveCheck(c, claim)) claim = await reconcileClaim(c, claim, { strict: true });
+  const db = c.env.DB;
+  if (claim.status === "paid") {
+    if (c.now >= claim.expires_at) throw new Refusal("not_found", 404);
+    const sub = await db.prepare("SELECT eligible_until FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<{ eligible_until: number }>();
+    if (!sub || sub.eligible_until <= c.now) throw new Refusal("not_pro", 403);
+    const accountId = randomId("acct");
+    const live = `EXISTS (SELECT 1 FROM claims k JOIN subscriptions s ON s.id = k.subscription_id
+       WHERE k.id = ?2 AND k.install_id = ?3 AND k.status = 'paid' AND k.expires_at > ?4 AND s.eligible_until > ?4 AND s.account_id IS NULL)`;
+    await db.batch([
+      db
+        .prepare(`INSERT INTO accounts (id, email, created_at, started_by, claimed_email) SELECT ?1, ?1 || '@${UNPROVEN_DOMAIN}', ?4, ?2, ?5 WHERE ${live}`)
+        .bind(accountId, claim.id, installId, c.now, hintOf(body.email)),
+      ...redeemStatements(db, claim.id, accountId, c.now),
+    ]);
+    claim = (await db.prepare("SELECT * FROM claims WHERE id = ?").bind(claim.id).first<ClaimRow>()) ?? claim;
+    // lost the race (or the claim changed under it): the account it would have made goes, if it was made at all
+    if (claim.account_id !== accountId) await db.prepare("DELETE FROM accounts WHERE id = ? AND NOT EXISTS (SELECT 1 FROM claims WHERE account_id = ?1)").bind(accountId).run();
+  }
+  if (claim.status === "pending") throw new Refusal("claim_not_paid", 409);
+  if (claim.status !== "redeemed") throw new Refusal("not_found", 404);
+  // the account this claim's start made, still unproven, and this install's: a session for it (a first start or a retry)
+  const session = randomToken();
+  const made = await db
+    .prepare(
+      `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
+       SELECT ?1, a.id, ?2, ?3, ?3, ?4 FROM accounts a JOIN claims k ON k.account_id = a.id
+       WHERE k.id = ?5 AND k.install_id = ?2 AND k.status = 'redeemed' AND a.started_by = ?5 AND a.adopted_at IS NULL
+       RETURNING account_id`,
+    )
+    .bind(await sha256(session), installId, c.now, c.now + SESSION_TTL_MS, claim.id)
+    .first<{ account_id: string }>();
+  if (!made) throw new Refusal("claim_used", 409);
+  const pro = await proFor(c, made.account_id);
+  return json({ session, accountId: made.account_id, token: pro ? await mint(c, made.account_id, pro) : null } satisfies ClaimStartResponse);
 }

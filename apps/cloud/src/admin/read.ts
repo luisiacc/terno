@@ -11,7 +11,18 @@ export interface AccountRow {
   id: string;
   email: string;
   created_at: number;
+  /** plan 344: made by a purchase's start (no code), its address claimed and not proven until a code adopts it */
+  started_by?: string | null;
+  claimed_email?: string | null;
+  adopted_at?: number | null;
 }
+
+/** Plan 344: an account no code has proven yet (its `email` is only a stand-in) */
+export const unproven = (a: Pick<AccountRow, "started_by" | "adopted_at">) => !!a.started_by && !a.adopted_at;
+/** an account as text: its proven address, or "Not proven:" and the address its purchase claimed */
+export const accountLabel = (a: AccountRow) => (unproven(a) ? `Not proven: ${a.claimed_email ?? a.id}` : a.email);
+/** the same, in SQL over `accounts a`, for the usage pages' joins */
+export const ACCOUNT_LABEL_SQL = "CASE WHEN a.started_by IS NOT NULL AND a.adopted_at IS NULL THEN 'Not proven: ' || coalesce(a.claimed_email, a.id) ELSE a.email END";
 
 export interface LogEntry {
   id: number;
@@ -97,10 +108,15 @@ export async function search(db: D1Database, raw: string): Promise<Found> {
   if (sub?.account_id) return { go: `account:${sub.account_id}` };
   if (sub?.claim_id) return { go: `claim:${sub.claim_id}` };
   // an address: exactly (its page), then by its start (LIKE's wildcards in it taken literally)
+  // plan 344 (Codex critique #12): a proven address goes to its page only when no purchase claims it unproven too
   const exact = await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(q.toLowerCase()).first<{ id: string }>();
-  if (exact) return { go: `account:${exact.id}` };
+  const claimed = await db.prepare("SELECT 1 FROM accounts WHERE claimed_email = ? AND started_by IS NOT NULL AND adopted_at IS NULL LIMIT 1").bind(q.toLowerCase()).first();
+  if (exact && !claimed) return { go: `account:${exact.id}` };
   const like = `${q.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-  const found = await db.prepare("SELECT * FROM accounts WHERE email = ? OR email LIKE ? ESCAPE '\\' ORDER BY email LIMIT 50").bind(q.toLowerCase(), like).all<AccountRow>();
+  const found = await db
+    .prepare("SELECT * FROM accounts WHERE email = ?1 OR email LIKE ?2 ESCAPE '\\' OR (claimed_email LIKE ?2 ESCAPE '\\' AND started_by IS NOT NULL AND adopted_at IS NULL) ORDER BY coalesce(claimed_email, email) LIMIT 50")
+    .bind(q.toLowerCase(), like)
+    .all<AccountRow>();
   return { accounts: found.results };
 }
 

@@ -77,6 +77,16 @@ export type CheckoutResponse = z.infer<typeof checkoutResponse>;
 export const CLAIM_STATES = ["none", "pending", "paid", "redeemed"] as const;
 export const claimRequest = z.object({ claimId: id, claimSecret: z.string().min(32).max(128) });
 export const claimStatusResponse = z.object({ state: z.enum(CLAIM_STATES), claimId: id.nullable() });
+/**
+ * Plan 344: Pro starts on the install that paid, with no code: the claim's proof, and the owner's address as a hint the
+ * server keeps but never trusts (a code to it later restores Pro on another Mac). Answered with a session for the
+ * account the purchase made, and its entitlement.
+ */
+export const claimStartRequest = claimRequest.extend({ email: z.string().max(320).optional() });
+export const claimStartResponse = z.object({ session: z.string().min(32).max(128), accountId: id, token: z.string().max(4096).nullable() });
+export type ClaimStartResponse = z.infer<typeof claimStartResponse>;
+/** Plan 344: the address an unproven account holds until a code proves one (RFC 2606's .invalid: never deliverable) */
+export const UNPROVEN_DOMAIN = "unproven.invalid";
 export type ClaimStatus = z.infer<typeof claimStatusResponse>;
 
 export const codeRequest = z.object({ email });

@@ -8,7 +8,7 @@ import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
 import { plans } from "./catalog";
 import { changePlan } from "./change";
-import { checkout, claimStatus, createInstall, redeem } from "./claims";
+import { checkout, claimStatus, createInstall, redeem, start } from "./claims";
 import { sendCode, signOut, verifyCode } from "./codes";
 import { configProblem } from "./config";
 import type { Ctx } from "./context";
@@ -30,6 +30,8 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   "POST /v1/billing/webhook": webhook,
   "POST /v1/claims/status": claimStatus,
   "POST /v1/claims/redeem": redeem,
+  // plan 344
+  "POST /v1/claims/start": start,
   "POST /v1/auth/code": sendCode,
   "POST /v1/auth/code/verify": verifyCode,
   "POST /v1/auth/signout": signOut,

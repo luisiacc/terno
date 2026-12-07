@@ -1,4 +1,4 @@
-import { CODE_TTL_MS, SESSION_TTL_MS, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import { CODE_TTL_MS, SESSION_TTL_MS, UNPROVEN_DOMAIN, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
 import { requireInstall, requireSession } from "./auth";
 import type { Ctx } from "./context";
 import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
@@ -33,7 +33,8 @@ async function retryAt(c: Ctx, email: string, installId: string): Promise<number
 export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email } = await readJson(c.req, codeRequest);
-  if (!mayMailCode(c.env, email)) throw new Refusal("bad_request", 400);
+  // plan 344: an unproven account's stand-in address is no one's
+  if (!mayMailCode(c.env, email) || email.endsWith(`@${UNPROVEN_DOMAIN}`)) throw new Refusal("bad_request", 400);
   const db = c.env.DB;
   const code = sixDigits();
   const id = randomId("chl");
@@ -107,19 +108,42 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   if (!counted) throw new Refusal("too_many_tries", 429);
   if (!sameText(challenge.code_hash, await codeHash(c, installId, email, code))) throw new Refusal("code_invalid", 400);
   // review 2026-11-28 #9: the code's use, the account and the session in one transaction, so a failure between them
-  // never spends a right code without a session (a retry of the same code then works)
+  // never spends a right code without a session (a retry of the same code then works). Plan 344 (Codex critique #6):
+  // the use is marked with this request's own token, and every write after it is gated on that mark
   const session = randomToken();
-  const [used, , made] = await db.batch([
-    db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(c.now, challenge.id),
-    db.prepare("INSERT INTO accounts (id, email, created_at) SELECT ?1, ?2, ?3 WHERE changes() = 1 ON CONFLICT(email) DO NOTHING").bind(randomId("acct"), email, c.now),
+  const mark = randomToken();
+  const ours = "EXISTS (SELECT 1 FROM email_challenges WHERE id = ?2 AND used_by = ?3)";
+  const [used, , , , , made] = await db.batch([
+    db.prepare("UPDATE email_challenges SET used_at = ?1, used_by = ?3 WHERE id = ?2 AND used_at IS NULL").bind(c.now, challenge.id, mark),
+    // plan 344: an address no account has yet adopts the oldest account a purchase made for it (Pro restored on another
+    // Mac): the account takes the proven address…
+    db
+      .prepare(
+        `UPDATE accounts SET email = ?4, adopted_at = ?1
+         WHERE id = (SELECT id FROM accounts WHERE claimed_email = ?4 AND started_by IS NOT NULL AND adopted_at IS NULL ORDER BY created_at, id LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?4) AND ${ours}`,
+      )
+      .bind(c.now, challenge.id, mark, email),
+    // …and its other sessions end with their AI credentials: whoever started it signs in with a code too, so an address
+    // planted on someone else's purchase never shares their account once they prove it
+    db
+      .prepare(
+        `DELETE FROM ai_credentials WHERE session_hash IN (SELECT s.token_hash FROM sessions s JOIN accounts a ON a.id = s.account_id
+           WHERE a.email = ?4 AND a.adopted_at = ?1 AND s.revoked_at IS NULL) AND ${ours}`,
+      )
+      .bind(c.now, challenge.id, mark, email),
+    db
+      .prepare(`UPDATE sessions SET revoked_at = ?1 WHERE account_id = (SELECT id FROM accounts WHERE email = ?4 AND adopted_at = ?1) AND revoked_at IS NULL AND ${ours}`)
+      .bind(c.now, challenge.id, mark, email),
+    db.prepare(`INSERT INTO accounts (id, email, created_at) SELECT ?5, ?4, ?1 WHERE ${ours} ON CONFLICT(email) DO NOTHING`).bind(c.now, challenge.id, mark, email, randomId("acct")),
     db
       .prepare(
         `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
-         SELECT ?1, a.id, ?2, ?3, ?3, ?4 FROM accounts a
-         WHERE a.email = ?5 AND EXISTS (SELECT 1 FROM email_challenges WHERE id = ?6 AND used_at = ?3)
+         SELECT ?5, a.id, ?6, ?1, ?1, ?7 FROM accounts a
+         WHERE a.email = ?4 AND ${ours}
          RETURNING account_id`,
       )
-      .bind(await sha256(session), installId, c.now, c.now + SESSION_TTL_MS, email, challenge.id),
+      .bind(c.now, challenge.id, mark, email, await sha256(session), installId, c.now + SESSION_TTL_MS),
   ]);
   if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
   const accountId = (made?.results[0] as { account_id?: string } | undefined)?.account_id;

@@ -7,6 +7,7 @@ import type { SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
 import { budgetOf } from "../pro";
 import { monthOf } from "../relay/ledger";
+import { ACCOUNT_LABEL_SQL } from "./read";
 
 /** The counters every totals row has. */
 export interface Counters {
@@ -114,7 +115,7 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
     by === "user"
       ? db
           .prepare(
-            `SELECT u.*, a.email,
+            `SELECT u.*, ${ACCOUNT_LABEL_SQL} AS email,
                     (SELECT SUM(cost_micros) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_cost,
                     (SELECT SUM(requests) FROM ai_usage_users x WHERE x.account_id = u.account_id) AS all_requests,
                     EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = u.account_id AND s.source = 'creem') AS paid,
@@ -137,7 +138,7 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
     // candidates near the guard in any period; which period is current is decided below, by the one rule
     db
       .prepare(
-        `SELECT s.account_id, s.period, s.settled_micros + s.in_flight_micros AS spent, a.email,
+        `SELECT s.account_id, s.period, s.settled_micros + s.in_flight_micros AS spent, ${ACCOUNT_LABEL_SQL} AS email,
                 (SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts l WHERE l.account_id = s.account_id AND l.period = s.period) AS lifted
          FROM ai_spend s JOIN accounts a ON a.id = s.account_id
          WHERE s.settled_micros + s.in_flight_micros >= ?1`,

@@ -7,7 +7,7 @@ import type { ActionName } from "./actions";
 import { day, dollars, href, html, time, type Html, type PageContent } from "./html";
 
 const page = (title: string, body: Html): PageContent => ({ title, body });
-import type { AccountView, ClaimView, LogEntry, Overview } from "./read";
+import { accountLabel, unproven, type AccountRow, type AccountView, type ClaimView, type LogEntry, type Overview } from "./read";
 import { PLAN_ACTION_NAMES } from "./plans";
 
 /** a notice above a page: what an action did, or why it didn't */
@@ -31,7 +31,9 @@ function notice(n: Notice): Html {
   return html`<div class="notice ${n.kind}" role="status"><strong>${n.text}</strong>${n.detail ? html`<div class="mono muted">${n.detail}</div>` : ""}</div>`;
 }
 
-const accountLink = (id: string, label: string) => html`<a href="${href("/admin/account", { id })}">${label}</a>`;
+const accountLink = (id: string, label: string | Html) => html`<a href="${href("/admin/account", { id })}">${label}</a>`;
+/** plan 344: an account by its proven address, or "Not proven" and the address its purchase claimed */
+const accountName = (a: AccountRow) => (unproven(a) ? html`<span class="muted">Not proven</span> ${a.claimed_email ?? "no address claimed"}` : a.email);
 const claimLink = (id: string) => html`<a class="mono" href="${href("/admin/claim", { id })}">${id}</a>`;
 
 /** a purchase's own ids at Creem, as its dashboard shows them, to match a payment to it */
@@ -55,7 +57,7 @@ export function overviewPage(o: Overview, now: number, q: string, found: { email
         : found.length === 0
           ? html`<p class="muted">Nothing matches that.</p>`
           : html`<table><thead><tr><th>Email</th><th>Account</th><th>Since</th></tr></thead><tbody>${found.map(
-              (a) => html`<tr><td>${accountLink(a.id, a.email)}</td><td class="mono">${a.id}</td><td>${day(a.created_at)}</td></tr>`,
+              (a) => html`<tr><td>${accountLink(a.id, accountName(a))}</td><td class="mono">${a.id}</td><td>${day(a.created_at)}</td></tr>`,
             )}</tbody></table>`}
       <div class="stats">
         <div class="stat"><b>${o.accounts}</b><span class="muted">Accounts</span></div>
@@ -76,7 +78,7 @@ export function overviewPage(o: Overview, now: number, q: string, found: { email
         ? html`<p class="muted">No accounts yet.</p>`
         : html`<table><thead><tr><th>Email</th><th>Pro</th><th>Since</th></tr></thead><tbody>${o.recent.map(
             (a) =>
-              html`<tr><td>${accountLink(a.id, a.email)}</td><td>${a.pro ? html`<span class="good">Pro</span> <span class="muted">${proWhen(a.pro, a.periodEnd)}</span>` : html`<span class="muted">Free</span>`}</td><td>${day(a.created_at)}</td></tr>`,
+              html`<tr><td>${accountLink(a.id, accountName(a))}</td><td>${a.pro ? html`<span class="good">Pro</span> <span class="muted">${proWhen(a.pro, a.periodEnd)}</span>` : html`<span class="muted">Free</span>`}</td><td>${day(a.created_at)}</td></tr>`,
           )}</tbody></table>`}`,
   );
 }
@@ -123,10 +125,10 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
   const hasCreem = v.subscriptions.some((s) => s.source === "creem");
   const b = v.budget;
   return page(
-    v.account.email,
+    accountLabel(v.account),
     html`<p><a href="${href("/admin")}">← Overview</a></p>
-      <h1>${v.account.email}</h1>
-      <p class="muted"><span class="mono">${v.account.id}</span> · since ${day(v.account.created_at)}</p>
+      <h1>${accountName(v.account)}</h1>
+      <p class="muted"><span class="mono">${v.account.id}</span> · since ${day(v.account.created_at)}${unproven(v.account) ? html` · made by the purchase ${claimLink(v.account.started_by!)}; a code to its address proves it` : v.account.adopted_at ? html` · proven by a code ${day(v.account.adopted_at)}` : ""}</p>
       ${notice(n)}
       <p>${v.pro
         ? html`<span class="pill good">Pro</span> ${proWhen(v.pro.elig, v.pro.row.period_end)} · from ${v.pro.row.source === "grant" ? "Pro given here" : "a Creem subscription"}`
@@ -213,7 +215,7 @@ export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
         <tr><th>Paid</th><td>${time(c.paid_at)}</td></tr>
         <tr><th>Redeemable until</th><td>${day(c.expires_at)}</td></tr>
         <tr><th>Creem subscription</th><td class="mono">${c.subscription_id ?? "—"}${v.subscription ? html` <span class="muted">(${v.subscription.status})</span>` : ""}</td></tr>
-        <tr><th>Account</th><td>${v.account ? accountLink(v.account.id, v.account.email) : "—"}</td></tr>
+        <tr><th>Account</th><td>${v.account ? accountLink(v.account.id, accountName(v.account)) : "—"}</td></tr>
       </tbody></table>
       ${redeemable
         ? html`<h2>Actions</h2><div class="actions">${actionForm({
