@@ -126,4 +126,24 @@ function RadioCard({ className, onClick, onFocus, ...props }: RadioPrimitive.Roo
   )
 }
 
-export { RadioGroup, Radio, RadioCard, RadioDot }
+/**
+ * A radio drawn as a plain row: no box of its own, a tint wash on hover. Its group shows the choice, with a fill the
+ * caller slides behind the chosen row (Pro's setup step). The wash is the fill's colour, so over the chosen row it
+ * changes nothing.
+ */
+function RadioRow({ className, onClick, onFocus, ...props }: RadioPrimitive.Root.Props) {
+  const handlers = useReselect({ value: props.value, onClick, onFocus })
+  return (
+    <RadioPrimitive.Root
+      data-slot="radio-row"
+      className={cn(
+        "group/radio relative flex cursor-pointer rounded-xl text-left text-foreground transition-colors outline-none select-none hover:bg-tint/60 focus-visible:ring-2 focus-visible:ring-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        className
+      )}
+      {...props}
+      {...handlers}
+    />
+  )
+}
+
+export { RadioGroup, Radio, RadioCard, RadioDot, RadioRow }

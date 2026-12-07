@@ -2,8 +2,9 @@ import type { Price } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
-import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
-import { useEffect, useState } from "react";
+import { RadioGroup, RadioRow } from "@terno/ui/components/radio-group";
+import { cn } from "@terno/ui/lib/utils";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { richT } from "~/lib/i18n";
 import { readPlans } from "~/lib/pro-account";
 import { useApp } from "~/state/app";
@@ -23,26 +24,92 @@ export const PRO_FEATURE_N = { whatMatters: 1, people: 2, summary: 3, reply: 4, 
 
 const strong = (chunk: React.ReactNode) => <strong className="font-medium text-foreground">{chunk}</strong>;
 
-export function ProChoices({ value, onValueChange }: { value: ProFeature; onValueChange: (f: ProFeature) => void }) {
+/**
+ * The six, and the tab behind the chosen one: the preview's tint, sliding from row to row on setup's curve as the example
+ * cross-fades (plan 306's 240 ms). `joined` (the preview beside the column): the tab runs to the column's edge and flows
+ * into the preview through two concave corners, a speech bubble's tail; under the six (a narrow window) it is a plain
+ * rounded fill.
+ */
+export function ProChoices({ value, onValueChange, joined }: { value: ProFeature; onValueChange: (f: ProFeature) => void; joined: boolean }) {
+  const group = useRef<HTMLDivElement>(null);
+  const tab = useRef<HTMLSpanElement>(null);
+  /** placed once: the first placement, and a resize, put it there at once; only a choice slides it */
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (placeTab(group.current, tab.current, value, placed.current)) placed.current = true;
+  }, [value]);
+  // the rows' height follows the column's width and the fonts (a resize observer, no polling)
+  useEffect(() => {
+    const box = group.current;
+    if (!box) return;
+    const observer = new ResizeObserver(() => placeTab(box, tab.current, box.dataset.value ?? "", false));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   return (
     <>
       {/* the owner: say the rows open an example, or they read as a list */}
       <p id="first-run-pro-hint" className="mb-2 text-xs text-muted-foreground" data-testid="first-run-pro-hint">
         {t("firstRun.pro.hint")}
       </p>
-      <RadioGroup aria-label={t("firstRun.pro.features")} aria-describedby="first-run-pro-hint" value={value} onValueChange={(v) => onValueChange(v as ProFeature)} className="gap-1" data-testid="first-run-pro-features">
+      {/* -mx-3: the rows' words on the column's line, their shapes wider */}
+      <RadioGroup
+        ref={group}
+        aria-label={t("firstRun.pro.features")}
+        aria-describedby="first-run-pro-hint"
+        value={value}
+        onValueChange={(v) => onValueChange(v as ProFeature)}
+        className="relative -mx-3 gap-1"
+        data-value={value}
+        data-testid="first-run-pro-features"
+      >
+        <span
+          ref={tab}
+          aria-hidden
+          // -right-3: the step's px-6 less the group's -mx-3, the column's edge
+          className={cn("pointer-events-none absolute top-0 left-0 h-0 bg-tint transition-[transform,height] duration-(--motion-setup) ease-drawer", joined ? "-right-3 rounded-l-xl" : "right-0 rounded-xl")}
+          data-joined={joined || undefined}
+          data-testid="first-run-pro-tab"
+        >
+          {joined && (
+            <>
+              <span className="absolute right-0 bottom-full size-(--radius-xl)" style={CORNER_ABOVE} />
+              <span className="absolute top-full right-0 size-(--radius-xl)" style={CORNER_BELOW} />
+            </>
+          )}
+        </span>
         {PRO_FEATURES.map((f) => {
           const n = PRO_FEATURE_N[f];
           return (
-            <RadioCard key={f} value={f} data-testid={`first-run-pro-${f}`} className="w-full flex-col items-start gap-0.5 px-3 py-1.5">
+            <RadioRow key={f} value={f} data-feature={f} data-testid={`first-run-pro-${f}`} className="w-full flex-col items-start gap-0.5 px-3 py-1.5">
               <span className="text-sm font-medium">{t(`firstRun.pro.${n}.pain`)}</span>
               <span className="text-xs text-muted-foreground">{richT(`firstRun.pro.${n}.fix`, { b: strong })}</span>
-            </RadioCard>
+            </RadioRow>
           );
         })}
       </RadioGroup>
     </>
   );
+}
+
+/** the concave corners where the tab meets the preview: the tint outside a circle of the tab's own radius */
+const corner = (at: string): React.CSSProperties => ({ background: `radial-gradient(circle at ${at}, transparent calc(var(--radius-xl) - 0.5px), var(--color-tint) calc(var(--radius-xl) + 0.5px))` });
+const CORNER_ABOVE = corner("0 0");
+const CORNER_BELOW = corner("0 100%");
+
+/** Puts the tab behind `value`'s row, sliding there or at once; false when there's nothing to place yet. */
+function placeTab(group: HTMLElement | null, tab: HTMLElement | null, value: string, slide: boolean): boolean {
+  const row = group?.querySelector<HTMLElement>(`[data-feature="${value}"]`);
+  if (!tab || !row) return false;
+  if (!slide) tab.style.transition = "none";
+  tab.style.transform = `translateY(${row.offsetTop}px)`;
+  tab.style.height = `${row.offsetHeight}px`;
+  if (!slide) {
+    // the jump lands before the transition comes back
+    void tab.offsetHeight;
+    tab.style.transition = "";
+  }
+  return true;
 }
 
 /** The price, the one button, and what keeps it honest: Free on your own keys, and where the mail goes. */

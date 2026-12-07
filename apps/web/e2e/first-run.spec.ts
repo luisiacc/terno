@@ -371,6 +371,25 @@ test.describe("first-run setup: Pro's offer", () => {
       await expect(pro).toHaveAttribute("data-feature", feature);
       await expect(pro).toContainText(text);
     }
+    // the tab: the preview's tint behind the chosen row, sliding there, and running into the preview at the column's
+    // edge without scrolling the column sideways
+    const tab = page.getByTestId("first-run-pro-tab");
+    const pane = pro.locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' bg-tint ')][1]");
+    await expect
+      .poll(async () => {
+        const [at, row] = await Promise.all([tab.boundingBox(), page.getByTestId("first-run-pro-ask").boundingBox()]);
+        return [Math.round(at!.y - row!.y), Math.round(at!.height - row!.height)];
+      })
+      .toEqual([0, 0]);
+    const [at, beside] = await Promise.all([tab.boundingBox(), pane.boundingBox()]);
+    expect(Math.round(at!.x + at!.width)).toBe(Math.round(beside!.x));
+    expect(await tab.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await pane.evaluate((el) => getComputedStyle(el).backgroundColor));
+    const sideways = await tab.evaluate((el) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      return box!.scrollWidth - box!.clientWidth;
+    });
+    expect(sideways).toBe(0);
     // arrows move between them, as any radio group
     await page.keyboard.press("ArrowUp");
     await expect(pro).toHaveAttribute("data-feature", "followups");
@@ -599,6 +618,29 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await expect(features.nth(2)).toHaveAttribute("aria-checked", "true");
     // the example shown is the one picked
     await expect(page.getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", (await features.nth(2).getAttribute("data-testid"))!.replace("first-run-pro-", ""));
+    // the tab behind the rows slides with it, on the same 240 ms, through the rows between (the choice lands in the
+    // move's update, a frame or two after the click: watched frame by frame)
+    const slide = await page.getByTestId("first-run-pro-tab").evaluate(
+      (tab) =>
+        new Promise<{ durations: number[]; from: number; to: number; between: boolean }>((done) => {
+          const rows = [...tab.parentElement!.querySelectorAll<HTMLElement>("[data-feature]")];
+          const from = tab.getBoundingClientRect().top;
+          const to = rows.at(-1)!.getBoundingClientRect().top;
+          const durations = new Set<number>();
+          let between = false;
+          const started = performance.now();
+          const tick = () => {
+            for (const a of tab.getAnimations()) if ((a as CSSTransition).transitionProperty === "transform") durations.add(Number(a.effect!.getTiming().duration));
+            const top = tab.getBoundingClientRect().top;
+            if (top > from + 1 && top < to - 1) between = true;
+            if (performance.now() - started < 600) requestAnimationFrame(tick);
+            else done({ durations: [...durations], from, to: Math.round(top - to), between });
+          };
+          rows.at(-1)!.click();
+          requestAnimationFrame(tick);
+        }),
+    );
+    expect(slide).toMatchObject({ durations: [240], to: 0, between: true });
   });
 
   test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {

@@ -313,7 +313,7 @@ export function FirstRun() {
     ),
     pro: (
       <div className="flex min-h-full flex-col">
-        <ProChoices value={feature} onValueChange={showFeature} />
+        <ProChoices value={feature} onValueChange={showFeature} joined={wide} />
         {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six */}
         {!wide && (
           <div className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">

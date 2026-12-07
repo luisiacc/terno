@@ -99,6 +99,7 @@ Each item says what differs from BoardUI and why.
 - **Skeleton and spinner:** the skeleton pulses without BoardUI's sheen, and the spinner has no glow layers. Both effects would repaint continuously.
 - **Social Button (plan 276):** only BoardUI's outlined `white` appearance, the one that carries each provider's real mark (no colorful, black, icon-only or `href`: our sign-ins are calls). It is our `outline` Button, so it loads, focuses and presses as every button does; its words come from the caller's catalog, never a built-in English default. The marks are React paths, not `dangerouslySetInnerHTML`, and Microsoft's squares have soft corners and a wider gap (the owner's pick).
 - **Radio card:** BoardUI's radio has no card variant, so Terno's is the radio drawn as a bordered card.
+- **Radio row:** nor a row variant: Terno's is the radio with no box of its own, a tint wash on hover, its choice shown by a fill its group slides behind it (Pro's setup step).
 - **Progress:** plain markup rather than Base UI's.
 - **Search clear:** out of the tab order, as BoardUI's.
 - **Text fields' focus (owner, 2026-11-25):** input, textarea, input group, number and time fields focus as a 2 px ring outside the ring-colored border, 3 px in all, rather than BoardUI's 3 px ring (4 px in all): the wide one read as heavy around a calm form. Invalid fields take the same width. Buttons, checkboxes, radios and switches keep 3 px, since they ring only under Tab.
