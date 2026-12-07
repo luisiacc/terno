@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
-import { Check, CircleCheck, Sparkles } from "@terno/ui/icons";
+import { Check, CircleCheck } from "@terno/ui/icons";
 import { applyPlan } from "~/lib/pro-account";
 import { client } from "~/rpc/connection";
 import { useApp, type AppState } from "~/state/app";
@@ -84,7 +84,7 @@ export function ProWelcome({ held }: { held: boolean }) {
 
 /**
  * The purchase worked: a big green check on soft green rings, popping in (within the motion cap; none when motion is
- * reduced or off), with a few sparkles around it. Decorative: the title says it.
+ * reduced or off). Decorative: the title says it. (The sparkles around it went: the owner, 2026-12-07.)
  */
 function WelcomePicture() {
   return (
@@ -94,10 +94,6 @@ function WelcomePicture() {
       <div className="relative flex size-18 items-center justify-center rounded-full bg-success-ink text-background shadow-lg animate-in zoom-in-50 fade-in-0 duration-base ease-motion">
         <Check className="size-9 [--icon-line:3px]" />
       </div>
-      <Sparkles className="absolute top-6 left-[calc(50%+3rem)] size-5 text-success-ink" />
-      <Sparkles className="absolute bottom-7 left-[calc(50%-4.5rem)] size-4 text-star" />
-      <Sparkles className="absolute top-9 left-[calc(50%-4rem)] size-3 text-success-ink" />
-      <Sparkles className="absolute right-[calc(50%-4.75rem)] bottom-9 size-3 text-star" />
     </div>
   );
 }
