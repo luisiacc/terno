@@ -150,6 +150,8 @@ export class RecordsEngine {
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
   private seen: Map<string, string> | null = null;
   private lastHomes: HomeView[] = [];
+  /** the family whose first join runs now (its contributions are this Mac's changes) */
+  private readonly joining = new Set<string>();
   /** families joined again this run because the new epoch was seeded fresh (their records aren't re-uploaded) */
   private readonly firstJoinedFresh = new Set<string>();
 
@@ -229,6 +231,8 @@ export class RecordsEngine {
     const adapter = this.host.registry.get(kind);
     if (!adapter) throw new Error(`${kind} isn't a registered record kind`);
     await this.load();
+    // a family not seeded or joined here yet: this Mac's value is its own until the first join decides (plan 348 §3)
+    if (adapter.family && !this.joined(adapter.family) && !this.joining.has(adapter.family)) return null;
     const current = await this.host.store.get(this.host.acct, kind, key);
     const deleted = "deleted" in next;
     let value = "null";
@@ -555,6 +559,15 @@ export class RecordsEngine {
    * its own values are kept 30 days for "Use this Mac's settings instead". A family may decide otherwise (plan 321).
    */
   private async firstJoin(family: string): Promise<void> {
+    this.joining.add(family);
+    try {
+      await this.joinFamily(family);
+    } finally {
+      this.joining.delete(family);
+    }
+  }
+
+  private async joinFamily(family: string): Promise<void> {
     const adapters = this.host.registry.family(family);
     const kept: Snapshot["values"] = [];
     const notAdded: Record<string, number> = {};

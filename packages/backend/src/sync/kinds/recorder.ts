@@ -52,15 +52,16 @@ export class SyncRecorder implements SyncedWrite {
       const before = await store.settings.get<T>(key, fallback);
       const seen = JSON.stringify(before);
       // a refusal (a full list, a stale edit) is the command's answer, as it would be inside the unit
-      const { value: after } = fn(before);
-      const change = await this.change(await this.editsOf(key, before, after));
+      const computed = fn(before);
+      const change = await this.change(await this.editsOf(key, before, computed.value));
       try {
         const result = await store.settings.update<T, R>(
           key,
           fallback,
+          // what's written is exactly what the records were worked out from (`fn` may mint ids: run once)
           (current) => {
             if (JSON.stringify(current) !== seen) throw new Moved();
-            return fn(current);
+            return computed;
           },
           change,
         );
