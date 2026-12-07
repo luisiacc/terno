@@ -501,7 +501,7 @@ Spacing is a third tighter (sections 128/96 px from 176/128, parts 64/56, the he
 - **“What matters”** is taken once its reader has read the whole showcase (about 14 minutes), not before: "5 waiting on you", of mixed kinds (an invitation at 2:00 PM, a comment due tomorrow, Priya, Marcus and Isabella waiting on answers, dinner Saturday at 7, a flight on Tuesday). The first line is open beside it with its Done and Later. The bar is now "what others ask beside another kind", with no cap on length (a shorter list would be a staged one); it opens your promise when the list has one, else the first line. One run listed the missed promise to call Daniel and one didn't (the model's reading varies); the picture is the later run's, encoded from that run's own screenshots, light and dark.
 - **The showcase's older mail asks nothing in its subjects either**: Jonah's archived "Can you look at this before standup?", seeded several times, put seven near-identical "Answer Jonah…" asks in People and at the foot of “What matters”. It's "Notes from standup" now, and Elena's "Quick question about the logo files" is "Logo files, final".
 - **People** picks the person whose open items are each a different ask (their first words differ): Priya Natarajan, two asks from one conversation.
-- **Search**: "payment" across Studio and Outlook, in the list pane only, at the column's size.
+- **Search**: "payment" across Studio and Outlook, in the list pane only, kept near its own size (440 px in Letter, 400 in Lumen), not blown up to the column.
 - **The account**: "Use AI with this account" switched off, "Show in “What matters”" on.
 - **The looks** reuse the free captures (`inbox-graphite`, `palette-nord`), the Nord one shown dark from the start (`Shot`'s `show`).
 

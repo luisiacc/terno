@@ -40,12 +40,12 @@ export const CALM_LOOKS = [
   { id: "nord", shot: "palette-nord", mode: "dark" },
 ] as const satisfies readonly { id: keyof SiteCopy["calm"]["free"]["looks"]; shot: ShotName; mode: "light" | "dark" }[];
 
-/** the free app's own parts, after its break */
+/** the free app's own parts, after its break; `narrow`: a list pane's picture, kept near its own size (the twelfth round: calmer) */
 export const CALM_FREE = [
-  { id: "archive", shot: "archive-detail" },
-  { id: "search", shot: "find-detail" },
-  { id: "agents", shot: "agents-detail" },
-] as const satisfies readonly { id: Reason; shot: ShotName }[];
+  { id: "archive", shot: "archive-detail", narrow: false },
+  { id: "search", shot: "find-detail", narrow: true },
+  { id: "agents", shot: "agents-detail", narrow: false },
+] as const satisfies readonly { id: Reason; shot: ShotName; narrow: boolean }[];
 
 /** the quiet downloads after who can read your mail, and the closing's */
 export const MID_DOWNLOAD = "get-mid";

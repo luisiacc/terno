@@ -274,7 +274,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 ))}
               </ul>
             </section>
-            {CALM_FREE.map(({ id, shot }, i) => (
+            {CALM_FREE.map(({ id, shot, narrow }, i) => (
               <Row
                 key={id}
                 id={id}
@@ -289,7 +289,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 }
               >
                 <div className={stage}>
-                  <div className={`${card} ${id === "search" ? "mx-auto max-w-[400px]" : ""}`}>
+                  <div className={`${card} ${narrow ? "mx-auto max-w-[400px]" : ""}`}>
                     <Section name={shot} copy={copy} />
                   </div>
                 </div>

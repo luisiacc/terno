@@ -721,6 +721,9 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           expect(img.getAttribute("sizes"), `${lang} ${design} ${name}`).toMatch(/^\(min-width: 11\d\dpx\) 5\d\dpx/);
           expect([...looks.querySelectorAll("figcaption")].some((f) => f.textContent === c.free.looks[id]), `${lang} ${design} ${id}`).toBe(true);
         }
+        // search's picture, a list pane, near its own size (the twelfth round: calmer, never blown up to the column)
+        const find = doc.querySelector('img[src^="/shots/find-detail-"]')!.closest(design === "letter" ? ".letter-detail" : ".lumen-card")!;
+        expect(find.className, `${lang} ${design}`).toMatch(/max-w-\[4[04]0px\]/);
         // two designs in two themes, light and dark, beside the hero's Atelier
         expect(new Set(CALM_LOOKS.map((l) => l.mode))).toEqual(new Set(["light", "dark"]));
       }

@@ -73,11 +73,11 @@ function AppWindow({ copy, name, crop, eager, testId }: { copy: SiteCopy; name: 
   );
 }
 
-/** One part of the app from its own section picture (`<part>-detail`), set in the column like a quotation. */
-function Detail({ copy, name }: { copy: SiteCopy; name: ShotName }) {
+/** One part of the app from its own section picture (`<part>-detail`), set in the column like a quotation; `narrow` near its own size. */
+function Detail({ copy, name, narrow }: { copy: SiteCopy; name: ShotName; narrow?: boolean }) {
   return (
-    <div className="letter-detail site-tools-none mt-8">
-      <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
+    <div className={`letter-detail site-tools-none mt-8 ${narrow ? "max-w-[440px]" : ""}`}>
+      <Shot name={name} copy={copy} sizes={narrow ? "(min-width: 480px) 440px, calc(100vw - 2.5rem)" : "(min-width: 700px) 640px, calc(100vw - 2.5rem)"} className="block h-auto w-full" />
     </div>
   );
 }
@@ -218,7 +218,7 @@ export const Letter: HomeDesign = ({ copy }) => {
             ))}
           </ul>
         </section>
-        {CALM_FREE.map(({ id, shot }) => (
+        {CALM_FREE.map(({ id, shot, narrow }) => (
           <Part
             key={id}
             id={id}
@@ -231,7 +231,7 @@ export const Letter: HomeDesign = ({ copy }) => {
               )
             }
           >
-            <Detail copy={copy} name={shot} />
+            <Detail copy={copy} name={shot} narrow={narrow} />
           </Part>
         ))}
         <Part id="try" f={c.tryIt} />
