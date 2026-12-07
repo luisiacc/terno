@@ -409,7 +409,12 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   // the reader's check of what you sent and what you got (plan 211) is read in the order mail came, a model's read at a
   // time: Follow-ups is looked at once it has found an unanswered question or caught up (a mark held for a body or for
   // What matters' reading may stay), as a person who turned AI on and came back later (plan 342)
-  const caughtUp = async () => (await backend.store.followups.marks.count()) + (await backend.store.followups.owed.marks.count()) === 0;
+  // caught up: every account's two checks queued (their records, plan 211), and nothing left in either queue (Codex review)
+  const checked = async (key: string) => {
+    const record = await backend.store.settings.get<Record<string, unknown>>(key, {});
+    return (await backend.store.accounts.list()).every((a) => String(a.id) in record);
+  };
+  const caughtUp = async () => (await checked("followups:checked")) && (await checked("followups:owedChecked")) && (await backend.store.followups.marks.count()) + (await backend.store.followups.owed.marks.count()) === 0;
   const found = async () => (await backend.store.followups.active()).some((r) => r.kind === "awaiting");
   const started = Date.now();
   while (!(await found()) && !(await caughtUp()) && Date.now() - started < JOB_MS) await page.waitForTimeout(2000);

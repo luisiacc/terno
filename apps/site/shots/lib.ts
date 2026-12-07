@@ -178,24 +178,27 @@ export async function checkLook(page: Page, mode: "light" | "dark", o: { design?
  * the subject and an unanswered question's card, with the toolbar above and the messages under it left out.
  */
 export async function followupHead(page: Page): Promise<Box> {
-  const [subject, card] = (await page.evaluate(() => ["reader-subject", "followup-line"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect];
-  const x = Math.min(subject.x, card.x) - 28;
-  const width = Math.max(subject.right, card.right) + 28 - x;
+  const [subject, card, reader] = (await page.evaluate(() => ["reader-subject", "followup-line", "reader"].map((id) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect().toJSON() as DOMRect))) as [DOMRect, DOMRect, DOMRect];
+  // within the reader (a narrow one leaves no room for the whole margin)
+  const x = Math.max(reader.x, Math.min(subject.x, card.x) - 28);
+  const width = Math.min(reader.right, Math.max(subject.right, card.right) + 28) - x;
   // never through a line of text: a design that sets the conversation's line (its account, Hide follow-ups) above the
-  // subject (Atelier, plan 341) has it whole in the picture, not cut in half
-  const y = await page.evaluate(({ x, width, edge }) => {
+  // subject (Atelier, plan 341) has it whole in the picture, not cut in half. Painted lines in the reader only (Codex
+  // review: a hidden sticky subject isn't one), and never above the reader's top
+  const y = await page.evaluate(({ x, width, edge, top }) => {
     const lines: DOMRect[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(document.querySelector("[data-testid=reader]")!, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       const r = range.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && r.right > x && r.x < x + width) lines.push(r);
+      if (r.width > 0 && r.height > 0 && r.top >= top && r.right > x && r.x < x + width) lines.push(r);
     }
     // the edge moves above a line it would cut, with the same margin, until it cuts none
     for (let cut = lines.find((r) => r.top < edge && r.bottom > edge); cut; cut = lines.find((r) => r.top < edge && r.bottom > edge)) edge = cut.top - 12;
-    return edge;
-  }, { x, width, edge: subject.y - 12 });
+    return Math.max(top, edge);
+  }, { x, width, edge: subject.y - 12, top: reader.top });
   return { x, y, width, height: card.bottom + 18 - y };
 }
 
