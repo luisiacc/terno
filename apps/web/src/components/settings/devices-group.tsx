@@ -1,4 +1,4 @@
-import type { DevicesState, DevicesStatus, DeviceView, PairingView } from "@terno/core";
+import { FAVORITES_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -32,6 +32,12 @@ import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
  * say syncing stopped); nothing shows without a Terno account or Pro, where Pro's card above says what to do. The
  * backend holds every step: this draws its state and asks it to act, a code to the Terno account first when it asks.
  */
+
+/** plan 348 §5: what a first join's union past a limit left out, said per record kind (a kind with no line says nothing) */
+const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
+  snippet: (count) => t("devices.notAdded.snippet", { count, max: SNIPPETS_MAX }),
+  favFolders: (count) => t("devices.notAdded.favFolders", { count, max: FAVORITES_MAX }),
+};
 
 /** where the group shows at all */
 const SHOWN: ReadonlySet<DevicesStatus> = new Set(["off", "paired", "lapsed", "gone", "setUpElsewhere", "removed"]);
@@ -212,7 +218,7 @@ function Devices({ state }: { state: DevicesState }) {
             </SettingsRow>
             {state.restoreUntil !== null && (
               <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-joined">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.joined")}</p>
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{[t("devices.joined"), ...state.notAdded.flatMap((n) => NOT_ADDED[n.kind]?.(n.count) ?? [])].join(" ")}</p>
                 <Button
                   variant="outline"
                   size="sm"

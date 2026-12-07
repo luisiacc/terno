@@ -71,6 +71,8 @@ export interface DevicesState {
   stepUpUntil: number | null;
   /** "Use this Mac's settings instead" is offered until then, after this device first took the account's settings */
   restoreUntil: number | null;
+  /** plan 348 §5: while that's offered, how many of this Mac's own a first join couldn't add past a limit, per record kind */
+  notAdded: { kind: string; count: number }[];
   /** the local guard (§3.3): past the day's lookups, this device works on its own until then (its next midnight) */
   aloneUntil: number | null;
 }
@@ -84,5 +86,6 @@ export const DEVICES_UNAVAILABLE: DevicesState = {
   pairing: null,
   stepUpUntil: null,
   restoreUntil: null,
+  notAdded: [],
   aloneUntil: null,
 };

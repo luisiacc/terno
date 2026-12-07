@@ -228,6 +228,7 @@ export class DevicesService {
       pairing: this.pairing,
       stepUpUntil: this.stepUpUntil !== null && this.stepUpUntil > this.host.now() ? this.stepUpUntil : null,
       restoreUntil: this.records()?.restoreUntil() ?? null,
+      notAdded: this.records()?.notAdded() ?? [],
       aloneUntil: this.aloneUntil !== null && this.aloneUntil > this.host.now() ? this.aloneUntil : null,
     };
   }

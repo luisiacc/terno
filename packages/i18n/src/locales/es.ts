@@ -953,6 +953,8 @@ const es = {
   "devices.syncSettings": "Sincronizar ajustes, categorías y filtros",
   "devices.syncSettings.hint": "Tus ajustes, elecciones, categorías y filtros son los mismos en todos tus dispositivos. El tamaño de la ventana, las descargas y los ajustes de red son de cada dispositivo.",
   "devices.joined": "Este Mac ahora usa los ajustes de tus otros dispositivos.",
+  "devices.notAdded.snippet": { one: "Terno guarda como máximo {max} plantillas; la más antigua de este Mac no se añadió.", other: "Terno guarda como máximo {max} plantillas; las # más antiguas de este Mac no se añadieron." },
+  "devices.notAdded.favFolders": { one: "Terno guarda como máximo {max} favoritas; la más antigua de este Mac no se añadió.", other: "Terno guarda como máximo {max} favoritas; las # más antiguas de este Mac no se añadieron." },
   "devices.restore": "Usar los ajustes de este Mac",
   "devices.restored": "Este Mac vuelve a tener sus propios ajustes, y tus otros dispositivos también los usan.",
   "devices.alone": "Este dispositivo compartió mucho trabajo de la IA hoy, así que trabaja por su cuenta hasta mañana.",

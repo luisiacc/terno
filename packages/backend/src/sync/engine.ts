@@ -90,7 +90,7 @@ interface Sealed {
 }
 
 type Opened = RemoteChange & { id: string };
-type Snapshot = { until: number; values: { kind: string; key: string; value: string }[] };
+type Snapshot = { until: number; values: { kind: string; key: string; value: string }[]; notAdded?: Record<string, number> };
 
 export interface EngineHost {
   /** the Terno account */
@@ -205,6 +205,13 @@ export class RecordsEngine {
     return snap && snap.until > this.host.now() ? snap.until : null;
   }
 
+  /** plan 348 §5: what the first join's unions past this Mac's limits left out, per kind, while the note is offered */
+  notAdded(): { kind: string; count: number }[] {
+    const snap = this.snapshot();
+    if (!snap || snap.until <= this.host.now() || !isObject(snap.notAdded)) return [];
+    return Object.entries(snap.notAdded).flatMap(([kind, count]) => (typeof count === "number" && count > 0 ? [{ kind, count }] : []));
+  }
+
   /** a family's first join (or seed) is done on this Mac */
   joined(family: string): boolean {
     return this.state.get(K.joined(family)) === "1";
@@ -243,6 +250,11 @@ export class RecordsEngine {
       state: [this.clock.write()],
       now: this.host.now(),
     };
+  }
+
+  /** the mirror's record of a value (plan 348: what a local edit keeps of addresses this Mac doesn't hold) */
+  current(kind: string, key: string): Promise<SyncRecord | null> {
+    return this.host.store.get(this.host.acct, kind, key);
   }
 
   /** A change to a kind with no table of its own (`device`): the mirror and the outbox in one transaction, then pushed. */
@@ -545,6 +557,7 @@ export class RecordsEngine {
   private async firstJoin(family: string): Promise<void> {
     const adapters = this.host.registry.family(family);
     const kept: Snapshot["values"] = [];
+    const notAdded: Record<string, number> = {};
     const contributed: SyncChange[] = [];
     const ctx: FirstJoinContext = {
       acct: this.host.acct,
@@ -558,11 +571,16 @@ export class RecordsEngine {
         if (change) contributed.push(change);
       },
       keep: (kind, key, value) => void kept.push({ kind, key, value }),
+      notAdded: (kind, count) => void (notAdded[kind] = (notAdded[kind] ?? 0) + count),
     };
     const custom = adapters.find((a) => a.firstJoin);
     if (custom) await custom.firstJoin!(ctx);
     else {
       for (const adapter of adapters) {
+        if (adapter.joinKind) {
+          await adapter.joinKind(ctx);
+          continue;
+        }
         const own = new Map<string, LocalValue>();
         for await (const v of this.localValues(adapter)) {
           own.set(v.key, v);
@@ -581,7 +599,9 @@ export class RecordsEngine {
     }
     const snap = this.snapshot();
     const values = [...(snap?.values ?? []), ...kept];
-    const state: SyncStateWrite[] = [{ k: K.joined(family), v: "1" }, ...(values.length ? [{ k: K.snapshot, v: JSON.stringify({ until: this.host.now() + SNAPSHOT_MS, values }) }] : [])];
+    const left = { ...snap?.notAdded };
+    for (const [kind, n] of Object.entries(notAdded)) left[kind] = (left[kind] ?? 0) + n;
+    const state: SyncStateWrite[] = [{ k: K.joined(family), v: "1" }, ...(values.length ? [{ k: K.snapshot, v: JSON.stringify({ until: this.host.now() + SNAPSHOT_MS, values, ...(Object.keys(left).length ? { notAdded: left } : {}) }) }] : [])];
     await this.host.store.writeLocal({ acct: this.host.acct, mirror: contributed.flatMap((c) => c.mirror ?? []), outbox: contributed.flatMap((c) => c.outbox ?? []), state: [...state, this.clock.write()], now: this.host.now() });
     for (const s of state) this.state.set(s.k, s.v!);
     if (contributed.length) this.kick();

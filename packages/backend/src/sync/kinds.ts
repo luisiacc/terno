@@ -65,6 +65,8 @@ export interface FirstJoinContext {
   contribute(kind: string, key: string, value: unknown, holds?: MailAccountRef | ""): Promise<void>;
   /** keeps this Mac's value as it was, for "Use this Mac's settings instead" */
   keep(kind: string, key: string, value: string): void;
+  /** plan 348 §5: a union past this Mac's own limit kept the newest; this many of this Mac's own weren't added (the note says so) */
+  notAdded(kind: string, count: number): void;
 }
 
 export interface KindAdapter {
@@ -94,6 +96,11 @@ export interface KindAdapter {
   differsFromDefault?(key: string, value: string): boolean;
   /** the family's first join, instead of the default (one adapter of the family at most) */
   firstJoin?(ctx: FirstJoinContext): Promise<void>;
+  /**
+   * Within the family's default first join, this kind's own instead of "the account's value wins" for it alone (plan 348:
+   * the AI switches that only tighten, a union bounded by this Mac's limit). It keeps, applies and contributes through `ctx`.
+   */
+  joinKind?(ctx: FirstJoinContext): Promise<void>;
 }
 
 /** The engine's own kind: a family's seeded mark, written in the family's seed push (its value: whether it was seeded fresh). */

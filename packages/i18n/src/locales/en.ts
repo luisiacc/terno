@@ -963,6 +963,8 @@ const en = {
   "devices.syncSettings": "Sync settings, categories and filters",
   "devices.syncSettings.hint": "Your settings, choices, categories and filters stay the same on all your devices. Window size, downloads and network settings stay per device.",
   "devices.joined": "This Mac now uses the settings from your other devices.",
+  "devices.notAdded.snippet": { one: "{max} snippets is the most Terno keeps; the oldest one from this Mac wasn’t added.", other: "{max} snippets is the most Terno keeps; the # oldest from this Mac weren’t added." },
+  "devices.notAdded.favFolders": { one: "{max} favorites is the most Terno keeps; the oldest one from this Mac wasn’t added.", other: "{max} favorites is the most Terno keeps; the # oldest from this Mac weren’t added." },
   "devices.restore": "Use this Mac’s settings instead",
   "devices.restored": "This Mac’s own settings are back, and your other devices use them too.",
   "devices.alone": "This device shared a lot of AI work today, so it’s working on its own until tomorrow.",
