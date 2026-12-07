@@ -272,8 +272,6 @@ export class RecordsEngine {
     return this.pulling ?? Promise.resolve();
   }
 
-  /** Stops for good: no timer, no request (a new epoch or a sign-out makes a new engine). */
-  stop(): void {
   /**
    * These kinds' capped collections settle again now, after the pull running (plan 321's code review, A12: a local clear
    * made room, so a member the list left out comes back here as it does on the device that pulls the clear).
@@ -289,6 +287,8 @@ export class RecordsEngine {
     }
   }
 
+  /** Stops for good: no timer, no request (a new epoch or a sign-out makes a new engine). */
+  stop(): void {
     this.halted = true;
     this.abort.abort();
     if (this.pushTimer) clearTimeout(this.pushTimer);
