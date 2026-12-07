@@ -5,6 +5,8 @@ import { COPY } from "../src/copy";
 import { DESIGNS, SITE_DESIGN } from "../src/site";
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+/** “What matters”' phone crop (styles.css `.site-app-wm`): its window's width, its column's start and width, its foot */
+const WM_CROP = { frame: 1440, x: 496, w: 682, foot: 490 };
 
 for (const design of DESIGNS)
   for (const colorScheme of ["light", "dark"] as const)
@@ -564,8 +566,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       await page.goto(path);
       const shots = page.locator("main [data-shot]");
       const count = await shots.count();
-      // the hero's, “What matters”', who can read your mail's, the AI parts', the two looks and the free app's parts'
-      expect(count, path).toBeGreaterThanOrEqual(13);
+      // the hero's, “What matters”', who can read your mail's, the AI parts', the two looks and the free app's parts' (the
+      // AI tools' connector is drawn, below)
+      expect(count, path).toBeGreaterThanOrEqual(12);
       for (let i = 0; i < count; i++) {
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
         // itself (the slot adds no box: `display: contents`, Codex review)
@@ -578,6 +581,12 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
         const box = (await img.boundingBox())!;
         expect(box.width * box.height, `${path} #${i}`).toBeGreaterThan(100 * 60);
       }
+      // the drawn slot (the AI tools' connector): there, shown, at a real size, within the screen
+      const art = page.locator("main [data-illustration=agents]");
+      await art.scrollIntoViewIfNeeded();
+      await expect(art, path).toBeVisible();
+      const artBox = (await art.boundingBox())!;
+      expect([artBox.width > 200, artBox.height > 150, artBox.x >= 0, artBox.x + artBox.width <= width + 0.5], path).toEqual([true, true, true, true]);
       // the hero shows the email app: its Inbox is the first picture on the page, under the words (plan 341, ninth round)
       await expect(shots.first().locator("img[src='/shots/inbox-light.webp']"), path).toBeAttached();
     }
@@ -590,9 +599,22 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
 test("on a phone every picture on the calm page shows whole across: a part's picture all of it, a window its list pane (plan 341)", async ({ page }) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const path of ["/", "/designs/lumen/"]) {
+    for (const path of ["/", "/es/", "/designs/lumen/"]) {
       await page.goto(path);
-      for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail", "agents-detail"]) {
+      // the AI tools' connector, drawn: stacked (one column), every part inside the drawing and the screen, either side
+      const art = page.locator("main [data-illustration=agents]");
+      await art.scrollIntoViewIfNeeded();
+      const fits = await art.evaluate((f) => {
+        const b = f.getBoundingClientRect();
+        const inside = [...f.querySelectorAll("*")].every((e) => {
+          const r = e.getBoundingClientRect();
+          return r.left >= Math.max(0, b.left) - 0.5 && r.right <= Math.min(innerWidth, b.right) + 0.5;
+        });
+        const columns = getComputedStyle(f.firstElementChild!).gridTemplateColumns.split(" ").length;
+        return { inside, columns };
+      });
+      expect(fits, `${path} ${width} agents`).toEqual({ inside: true, columns: 1 });
+      for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail"]) {
         const img = page.locator(`main img[src^='/shots/${name}-']:visible`);
         await img.scrollIntoViewIfNeeded();
         const cut = await img.evaluate((i) => {
@@ -607,17 +629,21 @@ test("on a phone every picture on the calm page shows whole across: a part's pic
         // and no switch or enlarge button over its words (Codex review): a tap on the picture still opens it whole
         await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
       }
-      for (const [name, foot] of [["inbox", 604], ["ai-what-matters", 650], ["ai-people", 427]] as const) {
+      // [picture, foot, the window's width, its column's start and width] (“What matters”: its larger window's centred column),
+      // the window's width the picture's own (Codex review: a recapture at another size fails here, not on a phone)
+      for (const [name, foot, frame, x, w] of [["inbox", 604, 1280, 234, 406], ["ai-what-matters", WM_CROP.foot, WM_CROP.frame, WM_CROP.x, WM_CROP.w], ["ai-people", 427, 1280, 234, 406]] as const) {
         const box = page.locator(`main .site-app-shot:has(img[src^='/shots/${name}-'])`).first();
         await box.scrollIntoViewIfNeeded();
         const fit = await box.evaluate((b) => {
           const outer = b.getBoundingClientRect();
-          const img = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!.getBoundingClientRect();
-          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width };
+          const shown = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!;
+          const img = shown.getBoundingClientRect();
+          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, natural: shown.getAttribute("width") };
         });
-        expect(fit.ratio, `${path} ${width} ${name}`).toBeCloseTo(406 / foot, 2);
-        expect(fit.scale, `${path} ${width} ${name}`).toBeCloseTo(1280 / 406, 2);
-        expect(fit.x, `${path} ${width} ${name}`).toBeCloseTo(234 / 406, 2);
+        expect(Number(fit.natural), `${path} ${width} ${name}`).toBe(frame);
+        expect(fit.ratio, `${path} ${width} ${name}`).toBeCloseTo(w / foot, 2);
+        expect(fit.scale, `${path} ${width} ${name}`).toBeCloseTo(frame / w, 2);
+        expect(fit.x, `${path} ${width} ${name}`).toBeCloseTo(x / w, 2);
       }
     }
   }

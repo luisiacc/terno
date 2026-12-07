@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { AgentsArt } from "../parts/agents-art";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -148,21 +149,21 @@ export const Letter: HomeDesign = ({ copy }) => {
         <AppWindow copy={copy} name={CALM_HERO} crop="" eager testId="hero-shot" />
 
         {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
-        {CALM_EARLY.map(({ id, shot, narrow }, i) => (
+        {CALM_EARLY.map((part, i) => (
           <Part
-            key={id}
-            id={id}
-            f={c.reasons[id]}
+            key={part.id}
+            id={part.id}
+            f={c.reasons[part.id]}
             first={i === 0}
             links={
-              id === "agents" && (
+              part.id === "agents" && (
                 <a href={`${privacyPath(copy)}#agents`} className={link}>
                   {c.links.agents}
                 </a>
               )
             }
           >
-            <Detail copy={copy} name={shot} narrow={narrow} />
+            {"art" in part ? <AgentsArt copy={copy} className="mt-10" /> : <Detail copy={copy} name={part.shot} narrow={part.narrow} />}
           </Part>
         ))}
 

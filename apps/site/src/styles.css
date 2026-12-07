@@ -251,11 +251,14 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 .site-app-shot img { display: block; width: 100%; height: auto; }
 @media (max-width: 639px) {
   .site-app-window { container-type: inline-size; }
-  .site-app-shot { --w: 100cqw; --app-h: 604; position: relative; overflow: hidden; height: calc(var(--w) * var(--app-h) / 406); }
-  /* each list's own foot: “What matters” a little under its Earlier pill, People after its Open people */
-  .site-app-shot.site-app-wm { --app-h: 650; }
+  /* the frame: the window's width (`--frame`), where its column starts (`--pane-x`) and how wide it is (`--pane-w`), all in
+     the capture's own pixels; by default the 1280 px window's list pane */
+  .site-app-shot { --w: 100cqw; --frame: 1280; --pane-x: 234; --pane-w: 406; --app-h: 604; position: relative; overflow: hidden; height: calc(var(--w) * var(--app-h) / var(--pane-w)); }
+  /* each list's own foot: People after its Open people. “What matters” is taken in a 1440 px window with nothing open (the
+     owner's follow-up): its one centred column, x 516–1157, a little either side, down past its Earlier pill */
+  .site-app-shot.site-app-wm { --frame: 1440; --pane-x: 496; --pane-w: 682; --app-h: 490; }
   .site-app-shot.site-app-people { --app-h: 427; }
-  .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1280 / 406); left: calc(var(--w) * -234 / 406); top: 0; }
+  .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * var(--frame) / var(--pane-w)); left: calc(var(--w) * var(--pane-x) / var(--pane-w) * -1); top: 0; }
   .site-app-window .site-window-bar { display: none; }
 }
 

@@ -2,7 +2,9 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { COPY } from "./copy";
 import { render, routes } from "./entry-server";
-import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
+import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
+import APP_EN from "../../../packages/i18n/src/locales/en";
+import APP_ES from "../../../packages/i18n/src/locales/es";
 import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
@@ -233,9 +235,9 @@ describe("screenshots", () => {
 
   it("a design that shows one part of the app shows a section picture of it, never a window moved behind a frame", () => {
     const parts: Record<string, string[]> = {
-      "/designs/lumen/": ["archive", "find", "agents"],
+      "/designs/lumen/": ["archive", "find"],
       "/designs/midnight/": ["unified", "search", "filed", "palette", "snippets", "code", "shortcuts"],
-      "/designs/letter/": ["archive", "find", "agents"],
+      "/designs/letter/": ["archive", "find"],
     };
     for (const [path, names] of Object.entries(parts)) {
       const page = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
@@ -650,13 +652,14 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const main = doc.querySelector("main")!;
         const stop = doc.getElementById("pricing")!;
         // a picture is a shot's light image; the free app's looks are one picture
-        const pictures = [...main.querySelectorAll("[data-shot] img[data-mode=light]")].filter((img) => after(img, stop) && !img.closest("li:not(:first-child)"));
+        // (and a drawing, the AI tools' connector, is one picture: its few words are its own, not text between pictures)
+        const pictures = [...main.querySelectorAll("[data-shot] img[data-mode=light], [data-illustration]")].filter((img) => after(img, stop) && !img.closest("li:not(:first-child)"));
         expect(pictures.length, `${lang} ${design}`).toBeGreaterThanOrEqual(12);
         const walker = doc.createTreeWalker(main, 4);
         const texts: Node[] = [];
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           // a place to download is buttons, not words to read (the twelfth round's quiet one sits between two pictures)
-          if (n.parentElement!.closest("[data-shot], figcaption, [data-downloads]") || !n.textContent!.trim()) continue;
+          if (n.parentElement!.closest("[data-shot], figcaption, [data-downloads], [data-illustration]") || !n.textContent!.trim()) continue;
           texts.push(n);
         }
         const trustRows = doc.querySelector("[data-testid=trust-rows]")!;
@@ -684,8 +687,9 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const doc = page(lang, design);
         const wm = doc.getElementById("what-matters")!;
         // every part a section of its own (an h2, set as a part's title); the AI's after who can read your mail (the twelfth round)
-        const freePart = (r: { id: keyof typeof c.reasons; shot: string }) => ({ id: r.id, shots: [r.shot] as readonly string[], ai: false });
-        const parts = [...CALM_EARLY.map(freePart), ...CALM_AI.map((r) => ({ id: r.id, shots: r.shots as readonly string[], ai: true })), ...CALM_FREE.map(freePart)];
+        // a drawn part (the AI tools' connector) has its drawing where a picture would be, and no picture
+        const freePart = (r: { id: keyof typeof c.reasons } & ({ shot: string } | { art: string })) => ({ id: r.id, shots: ("shot" in r ? [r.shot] : []) as readonly string[], art: "art" in r ? r.art : undefined, ai: false });
+        const parts = [...CALM_EARLY.map(freePart), ...CALM_AI.map((r) => ({ id: r.id, shots: r.shots as readonly string[], art: undefined, ai: true })), ...CALM_FREE.map(freePart)];
         const titles = parts.map((r) => heading(doc, c.reasons[r.id].title, "h2")!);
         for (const [i, r] of parts.entries()) {
           const where = `${lang} ${design} ${r.id}`;
@@ -699,6 +703,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           else expect(title.closest("section")!.querySelector("[data-testid=part-pro]"), where).toBeNull();
           expect(title.closest("section")?.getAttribute("aria-labelledby"), where).toBe(title.id);
           if (i) expect(after(titles[i - 1]!, title), where).toBe(true);
+          if (r.art) {
+            const art = title.closest("section")!.querySelectorAll(`[data-illustration="${r.art}"]`);
+            expect(art, where).toHaveLength(1);
+            expect(title.closest("section")!.querySelectorAll("img"), where).toHaveLength(0);
+          }
           for (const [k, shot] of r.shots.entries()) {
             const imgs = [...doc.querySelectorAll(`img[src^="/shots/${shot}-"]`)];
             expect(imgs.map((img) => img.getAttribute("data-mode")), `${where} ${shot}`).toEqual(["light", "dark"]);
@@ -864,6 +873,29 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho y pasa a «Antes»/);
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
     for (const design of CALM_DESIGNS) expect(page("en", design).querySelector('.site-wide img[src^="/shots/archive-detail-"]'), design).toBeNull();
+  });
+
+  it("draws the AI tools' connector (the owner's follow-up): the tools with their own marks, Terno on this computer at the app's Read only, the accounts, only while Terno is running; one picture to assistive technology", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const where = `${lang} ${design}`;
+        const a = COPY[lang].calm.agentsArt;
+        const art = page(lang, design).querySelector("[data-illustration=agents]")!;
+        expect([art.tagName, art.getAttribute("role"), art.getAttribute("aria-label")], where).toEqual(["FIGURE", "img", a.label]);
+        for (const name of ["Claude Code", "Codex", "Claude Desktop"]) expect(art.textContent, `${where} ${name}`).toContain(name);
+        // Claude's mark for Claude Code and Claude Desktop, OpenAI's for Codex; Terno's own icon
+        expect([...art.querySelectorAll("[data-agent-mark]")].map((m) => m.getAttribute("data-agent-mark")), where).toEqual(["claude", "openai", "claude"]);
+        expect(art.querySelector('svg rect[fill="#3A86FF"]'), where).not.toBeNull();
+        for (const words of [a.computer, a.read, a.more, a.accounts, a.running]) expect(art.textContent, `${where} ${words}`).toContain(words);
+        // no inline style (the CSP refuses them)
+        expect(art.querySelectorAll("[style]"), where).toHaveLength(0);
+      }
+    // the app's own default level and its words (Codex review: from the app, so a rename or a new default fails here); the
+    // site's "running" (not the app's "open")
+    expect(DEFAULT_AGENTS).toEqual({ enabled: true, access: "read" });
+    expect([COPY.en.calm.agentsArt.read, COPY.es.calm.agentsArt.read]).toEqual([APP_EN["settings.agents.access.read"], APP_ES["settings.agents.access.read"]]);
+    expect(COPY.en.calm.agentsArt.running).toBe("Only while Terno is running");
+    for (const lang of LANGS) expect(COPY[lang].calm.agentsArt.label, lang).not.toMatch(/all your mail|todo tu correo|spam|papelera|trash/i);
   });
 
   it("counts the app's designs and palettes as the app has them", () => {

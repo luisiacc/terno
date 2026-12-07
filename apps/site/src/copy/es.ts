@@ -74,6 +74,14 @@ export const es: SiteCopy = {
       looks: { graphite: "El diseño Grafito, claro", nord: "El diseño Lumen con el tema Nord, oscuro" },
     },
     links: { agents: "Qué pueden alcanzar los agentes" },
+    agentsArt: {
+      label: "Claude Code, Codex y Claude Desktop se conectan por MCP a Terno en este ordenador, y a través de Terno los agentes pueden leer el correo de tus cuentas. Por defecto solo leen, salvo que les des más permisos, y solo con Terno en marcha.",
+      computer: "En este ordenador",
+      read: "Solo leer",
+      more: "Puedes darles más permisos",
+      accounts: "Tus cuentas",
+      running: "Solo con Terno en marcha",
+    },
     closing: {
       title: "Tu correo, hecho a medida.",
       body: "La app de correo es gratis para Mac y Linux. Terno Pro añade la IA.",
@@ -353,7 +361,7 @@ export const es: SiteCopy = {
     "palette-gruvbox": "Terno con el tema de color Gruvbox",
     "ai-reply": "Una conversación abierta en Terno, con una respuesta lista bajo el último mensaje: respuestas para elegir donde solo tú puedes decidir",
     "ai-ask": "Pregunta a tu correo respondiendo a «What did Isabella say about the payment?», con enlaces numerados a los correos de donde sale",
-    "ai-what-matters": "«Lo importante» junto a una conversación abierta: arriba, cuántos esperan tu respuesta, y debajo una línea por asunto, una petición para mañana y quien espera tu respuesta y desde cuándo, y el resumen de boletines de hoy en una fila; la primera línea abierta al lado, con Hecho y Más tarde",
+    "ai-what-matters": "«Lo importante» solo, sin nada abierto: arriba, cuántos asuntos se te pasaron y cuántos esperan tu respuesta, y debajo una línea por asunto, una promesa tuya que vencía ayer, peticiones con fecha límite y personas que esperan tu respuesta, con el tiempo que llevan esperando, y el resumen de boletines de hoy en una fila",
     "ai-people": "Personas: quienes tienen algo pendiente contigo, primero quien más lleva esperando, cada uno con lo pendiente y desde cuándo; al lado, la página de una persona con los dos asuntos pendientes entre vosotros y vuestras conversaciones",
     "ai-promise": "Una promesa que hiciste, bajo su conversación, «Quote: letterpress cards»: vencía ayer; dijiste que llamarías a Daniel para repasar los detalles, con botones para marcarla como hecha, posponerla o cambiar la fecha",
     "ai-followups": "Una pregunta sin respuesta, de vuelta en Seguimientos con un botón para escribir un seguimiento",

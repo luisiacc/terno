@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { AgentsArt } from "../parts/agents-art";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -169,14 +170,14 @@ export const Lumen: HomeDesign = ({ copy }) => {
 
         {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
         <div className={`${wrap} pb-6`}>
-          {CALM_EARLY.map(({ id, shot, narrow }, i) => (
+          {CALM_EARLY.map((part, i) => (
             <Row
-              key={id}
-              id={id}
-              f={c.reasons[id]}
+              key={part.id}
+              id={part.id}
+              f={c.reasons[part.id]}
               flip={i % 2 === 1}
               links={
-                id === "agents" && (
+                part.id === "agents" && (
                   <a href={`${privacyPath(copy)}#agents`} className="lumen-link">
                     {c.links.agents}
                   </a>
@@ -184,9 +185,13 @@ export const Lumen: HomeDesign = ({ copy }) => {
               }
             >
               <div className={stage}>
-                <div className={`${card} ${narrow ? "mx-auto max-w-[400px]" : ""}`}>
-                  <Section name={shot} copy={copy} />
-                </div>
+                {"art" in part ? (
+                  <AgentsArt copy={copy} bare />
+                ) : (
+                  <div className={`${card} ${part.narrow ? "mx-auto max-w-[400px]" : ""}`}>
+                    <Section name={part.shot} copy={copy} />
+                  </div>
+                )}
               </div>
             </Row>
           ))}

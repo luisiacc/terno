@@ -95,6 +95,19 @@ export const en = {
       looks: { graphite: "The Graphite design, light", nord: "The Lumen design in the Nord theme, dark" },
     },
     links: { agents: "What agents can reach" },
+    /**
+     * the AI tools' connector, drawn (parts/agents-art.tsx): its words, few, and its whole sentence for assistive technology.
+     * "Read only" is the app's own level (settings.agents.access.read); "running", not the app's "open": closing the last
+     * window leaves Terno running
+     */
+    agentsArt: {
+      label: "Claude Code, Codex and Claude Desktop connect over MCP to Terno on this computer, and through Terno agents can read the mail in your accounts. By default they only read, unless you allow more, and only while Terno is running.",
+      computer: "On this computer",
+      read: "Read only",
+      more: "You can allow more",
+      accounts: "Your accounts",
+      running: "Only while Terno is running",
+    },
     closing: {
       title: "Your mail, made to measure.",
       body: "The email app is free for Mac and Linux. Terno Pro adds the AI.",
@@ -399,7 +412,7 @@ export const en = {
     "palette-gruvbox": "Terno with the Gruvbox color theme",
     "ai-reply": "A conversation open in Terno, with a reply ready under the last message: answers to choose from where only you can decide",
     "ai-ask": "Ask your mail answering “What did Isabella say about the payment?”, with numbered links to the emails it came from",
-    "ai-what-matters": "“What matters” beside an open conversation: its lead says how many are waiting on you, and under it one line each, a request due tomorrow and people waiting on your answer since when, then today’s newsletter digest in one row; the first line open beside it, with Done and Later",
+    "ai-what-matters": "“What matters” on its own, nothing open: its lead says how many you missed and how many are waiting on you, and under it one line each, a promise of yours that was due yesterday, requests due by a day, and people waiting on your answer since when, then today’s newsletter digest in one row",
     "ai-people": "People: the people with something open between you, longest waiting first, each with what’s open and for how long; beside it, one person’s page with the two things open between you and your conversations",
     "ai-promise": "A promise you made, under its conversation, “Quote: letterpress cards”: “Was due yesterday · You said you’d call Daniel to go over the details”, with buttons to mark it done, put it off or change its day",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",
