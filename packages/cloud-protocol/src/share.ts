@@ -272,8 +272,9 @@ export const recordsPushRequest = z
  * Signed. `confirm`: the home reports, after a settled sync pass, the receive time up to which it has sent or cancelled
  * everything. `move`: the home hands itself to another member (its own release: the new home sends at once). `take`:
  * the caller becomes the home, replacing `replaces` (null: there's none), accepted only if that home hasn't confirmed
- * for HOME_STALE_MS, released it or was removed (else `409 home_active` with `until`). `release`: the home lets go
- * (needs no Pro).
+ * for HOME_STALE_MS, released it or was removed (else `409 home_active` with `until`; also when `replaces` isn't the
+ * home there now). `release`: the home lets go (needs no Pro). A `confirm`, `move` or `release` from a device that isn't
+ * the home changes nothing and is answered with the home as it is, so the device sees it isn't the home.
  */
 export const homesSetRequest = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("confirm"), epoch, token: b32, sentThrough: ms }),
@@ -298,7 +299,11 @@ export type HomesSetResponse = z.infer<typeof homesSetResponse>;
 // ---- devices and epochs (§4.4) ----
 
 export const devicesListRequest = z.strictObject({});
-/** a non-member with step-up sees only when each was added and last seen (no install ids) */
+/**
+ * A non-member with step-up sees only when each was added and last seen (no install ids). An account with no share
+ * object (none set up yet, or deleted after Pro ended) answers `initialized: false` and epoch 0; every other route but
+ * the bootstrap is then `410 share_gone`.
+ */
 export const devicesListResponse = shareMeta.and(
   z.object({
     member: z.boolean(),
