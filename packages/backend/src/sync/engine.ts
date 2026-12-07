@@ -239,6 +239,11 @@ export class RecordsEngine {
     return this.halted;
   }
 
+  /** the Terno account (plan 321's thread records read the mirror by it) */
+  get acct(): string {
+    return this.host.acct;
+  }
+
   private halt(failure: ShareFailure): void {
     if (this.halted) return;
     this.stop();
@@ -705,7 +710,7 @@ export class RecordsEngine {
       let bytes = ENVELOPE_BYTES;
       let skipped = false;
       for (const r of records) {
-        const w = await this.seal(r.kind, r.key, r.hlc, { v: r.deleted ? null : r.value, d: r.deleted, h: r.holds, a: r.anchors ?? null, ...extras(r.adapter) });
+        const w = await this.seal(r.kind, r.key, r.hlc, { v: r.deleted ? null : r.value, d: r.deleted, h: r.holds, a: r.anchors ?? null, ...extras(r.adapter, r.deleted ? null : r.value) });
         if (!w) {
           skipped = true;
           continue;
@@ -1226,12 +1231,13 @@ export class RecordsEngine {
 const mirrorWrite = (r: SyncMirrorWrite): SyncMirrorWrite => ({ kind: r.kind, key: r.key, hlc: r.hlc, deleted: r.deleted, value: r.value, holds: r.holds, ...(r.anchors ? { anchors: r.anchors } : {}) });
 
 function payloadOf(adapter: KindAdapter | null, r: { value: string | null; deleted: boolean; holds: string; anchors: string[] | null | undefined }): string {
-  const p: Payload = { v: r.deleted ? null : r.value, d: r.deleted, h: r.holds, ...(r.anchors?.length ? { a: r.anchors } : {}), ...extras(adapter) };
+  const p: Payload = { v: r.deleted ? null : r.value, d: r.deleted, h: r.holds, ...(r.anchors?.length ? { a: r.anchors } : {}), ...extras(adapter, r.deleted ? null : r.value) };
   return JSON.stringify(p);
 }
 
-function extras(adapter: KindAdapter | null): Pick<Payload, "t" | "x"> {
-  return { ...(adapter?.thread ? { t: adapter.thread } : {}), ...(adapter?.ttlMs ? { x: adapter.ttlMs } : {}) };
+function extras(adapter: KindAdapter | null, value: string | null): Pick<Payload, "t" | "x"> {
+  const ttl = (adapter?.ttlFor && value !== null ? adapter.ttlFor(parseJson(value)) : undefined) ?? adapter?.ttlMs;
+  return { ...(adapter?.thread ? { t: adapter.thread } : {}), ...(ttl ? { x: ttl } : {}) };
 }
 
 function parsePayload(text: string): Payload | null {

@@ -114,6 +114,8 @@ export interface KindAdapter {
   readonly thread?: 0 | 1 | 2;
   /** the server deletes a record this long after its clock (clears, done-records, acts); none: lasting */
   readonly ttlMs?: number;
+  /** a value's own expiry, over `ttlMs` (plan 348: an unpinned pin or a cleared reminder goes after 120 days, a pin lasts) */
+  ttlFor?(value: unknown): number | undefined;
   /** order within a pulled page, lower first (custom themes before the choices naming them); clears and deletions always come first */
   readonly order?: number;
   /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
