@@ -263,7 +263,7 @@ export type RecordsPullResponse = z.infer<typeof recordsPullResponse>;
  */
 export const recordsPushRequest = z
   .strictObject({ epoch, records: z.array(wireRecord).min(1).max(SEED_PUSH_MAX_RECORDS), seedFamily: seedFamilySchema.optional() })
-  .refine((p) => p.seedFamily !== undefined || p.records.length <= PUSH_MAX_RECORDS, { message: "too many records", path: ["records"] });
+  .refine((p) => p.seedFamily !== undefined || p.records.length <= PUSH_MAX_RECORDS, { message: "records_max", path: ["records"] });
 // …answered with `shareMeta` alone
 
 // ---- homes (plan 321 §5) ----
