@@ -330,6 +330,41 @@ async function addAccount(page: Page) {
   await page.getByTestId("imap-password").fill("app-password");
 }
 
+/**
+ * The tab behind Pro's six: on the chosen row, in the preview's tint. Joined (the preview beside the column, nothing
+ * between), it ends at the preview's left edge; otherwise it is a rounded fill. Either way the column never scrolls
+ * sideways, and the chosen row's ink stands apart from the others' (the tint is all but the dialog's colour in dark).
+ */
+async function tabOn(page: Page, joined?: boolean) {
+  const tab = page.getByTestId("first-run-pro-tab");
+  const chosen = page.getByTestId("first-run-pro-features").locator("[aria-checked=true]");
+  await expect
+    .poll(async () => {
+      const [at, row] = await Promise.all([tab.boundingBox(), chosen.boundingBox()]);
+      return [Math.round(at!.y - row!.y), Math.round(at!.height - row!.height)];
+    })
+    .toEqual([0, 0]);
+  const facts = await tab.evaluate((el) => {
+    let box = el.parentElement;
+    while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+    // the pane beside the column: the dialog's second column
+    const pane = box!.closest("[data-testid=first-run]")!.lastElementChild as HTMLElement;
+    const ink = (sel: string) => getComputedStyle(el.parentElement!.querySelector(sel)!.firstElementChild!).color;
+    return {
+      joined: el.hasAttribute("data-joined"),
+      gap: Math.round(pane.getBoundingClientRect().left - el.getBoundingClientRect().right),
+      gutter: box!.offsetWidth - box!.clientWidth,
+      sideways: box!.scrollWidth - box!.clientWidth,
+      same: getComputedStyle(el).backgroundColor === getComputedStyle(pane).backgroundColor,
+      inkApart: ink("[aria-checked=true]") !== ink("[aria-checked=false]"),
+    };
+  });
+  expect(facts).toMatchObject({ sideways: 0, same: true, inkApart: true });
+  if (joined !== undefined) expect(facts.joined).toBe(joined);
+  // joined only with nothing between, and then flush with the preview
+  if (facts.joined) expect([facts.gap, facts.gutter]).toEqual([0, 0]);
+}
+
 test.describe("first-run setup: Pro's offer", () => {
   test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
 
@@ -365,31 +400,14 @@ test.describe("first-run setup: Pro's offer", () => {
     // the first example shows until another is picked; each is drawn by the app's own components, in sample mail
     await expect(page.getByTestId("first-run-pro-whatMatters")).toHaveAttribute("aria-checked", "true");
     await expect(pro).toHaveAttribute("data-feature", "whatMatters");
+    await tabOn(page, true);
     await expect(pro.getByTestId("wm-item").first()).toBeVisible();
     for (const [feature, text] of [["people", "Sara Lindqvist"], ["summary", "Halden renewal"], ["reply", "Book the six"], ["followups", "Jonas Weber"], ["ask", "€612.40"]] as const) {
       await page.getByTestId(`first-run-pro-${feature}`).click();
       await expect(pro).toHaveAttribute("data-feature", feature);
       await expect(pro).toContainText(text);
     }
-    // the tab: the preview's tint behind the chosen row, sliding there, and running into the preview at the column's
-    // edge without scrolling the column sideways
-    const tab = page.getByTestId("first-run-pro-tab");
-    const pane = pro.locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' bg-tint ')][1]");
-    await expect
-      .poll(async () => {
-        const [at, row] = await Promise.all([tab.boundingBox(), page.getByTestId("first-run-pro-ask").boundingBox()]);
-        return [Math.round(at!.y - row!.y), Math.round(at!.height - row!.height)];
-      })
-      .toEqual([0, 0]);
-    const [at, beside] = await Promise.all([tab.boundingBox(), pane.boundingBox()]);
-    expect(Math.round(at!.x + at!.width)).toBe(Math.round(beside!.x));
-    expect(await tab.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await pane.evaluate((el) => getComputedStyle(el).backgroundColor));
-    const sideways = await tab.evaluate((el) => {
-      let box = el.parentElement;
-      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
-      return box!.scrollWidth - box!.clientWidth;
-    });
-    expect(sideways).toBe(0);
+    await tabOn(page, true);
     // arrows move between them, as any radio group
     await page.keyboard.press("ArrowUp");
     await expect(pro).toHaveAttribute("data-feature", "followups");
@@ -404,6 +422,7 @@ test.describe("first-run setup: Pro's offer", () => {
 
     await page.reload();
     await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await tabOn(page, true);
     await page.getByTestId("first-run-free").click();
     await addAccount(page);
     await page.getByTestId("imap-submit").click();
@@ -431,9 +450,14 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(narrow).toHaveAttribute("data-feature", "whatMatters");
     await page.getByTestId("first-run-pro-people").click();
     await expect(narrow).toHaveAttribute("data-feature", "people");
+    await tabOn(page, false);
     // and the footer's block still opens from the bottom of the column
     await page.getByTestId("first-run-pro-data").click();
     await expect(page.getByTestId("first-run-pro-data-popover")).toBeInViewport();
+    await page.keyboard.press("Escape");
+    // wide again but short: the column scrolls, and a scrollbar that takes room leaves nothing to join (never a gap)
+    await page.setViewportSize({ width: 1400, height: 560 });
+    await tabOn(page);
   });
 
   test("the Codex code review #4: a detour to Settings while the account connects still ends the setup", async ({ app: page, server }) => {
@@ -618,29 +642,28 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await expect(features.nth(2)).toHaveAttribute("aria-checked", "true");
     // the example shown is the one picked
     await expect(page.getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", (await features.nth(2).getAttribute("data-testid"))!.replace("first-run-pro-", ""));
-    // the tab behind the rows slides with it, on the same 240 ms, through the rows between (the choice lands in the
-    // move's update, a frame or two after the click: watched frame by frame)
+    // the tab behind the rows slides with it, on the same 240 ms, through the rows between: held halfway, then finished
+    // (the choice lands in the move's update, a frame or two after the click)
     const slide = await page.getByTestId("first-run-pro-tab").evaluate(
       (tab) =>
-        new Promise<{ durations: number[]; from: number; to: number; between: boolean }>((done) => {
+        new Promise<{ duration: number; between: boolean; landed: number }>((done) => {
           const rows = [...tab.parentElement!.querySelectorAll<HTMLElement>("[data-feature]")];
           const from = tab.getBoundingClientRect().top;
           const to = rows.at(-1)!.getBoundingClientRect().top;
-          const durations = new Set<number>();
-          let between = false;
-          const started = performance.now();
           const tick = () => {
-            for (const a of tab.getAnimations()) if ((a as CSSTransition).transitionProperty === "transform") durations.add(Number(a.effect!.getTiming().duration));
+            const move = tab.getAnimations().find((a) => (a as CSSTransition).transitionProperty === "transform");
+            if (!move) return requestAnimationFrame(tick);
+            move.pause();
+            move.currentTime = 120;
             const top = tab.getBoundingClientRect().top;
-            if (top > from + 1 && top < to - 1) between = true;
-            if (performance.now() - started < 600) requestAnimationFrame(tick);
-            else done({ durations: [...durations], from, to: Math.round(top - to), between });
+            move.finish();
+            done({ duration: Number(move.effect!.getTiming().duration), between: top > from + 1 && top < to - 1, landed: Math.round(tab.getBoundingClientRect().top - to) });
           };
           rows.at(-1)!.click();
           requestAnimationFrame(tick);
         }),
     );
-    expect(slide).toMatchObject({ durations: [240], to: 0, between: true });
+    expect(slide).toEqual({ duration: 240, between: true, landed: 0 });
   });
 
   test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {
@@ -655,5 +678,24 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await page.waitForTimeout(300);
     expect(await moved(page)).toEqual({ marked: [], pseudo: {} });
+    // and Pro's tab jumps to the row chosen
+    while ((await step(page).getAttribute("data-step")) !== "pro") await page.getByTestId("first-run-continue").click();
+    const tab = page.getByTestId("first-run-pro-tab");
+    const slides = tab.evaluate(
+      (el) =>
+        new Promise<number>((done) => {
+          let seen = 0;
+          const started = performance.now();
+          const tick = () => {
+            seen += el.getAnimations().length;
+            if (performance.now() - started < 400) requestAnimationFrame(tick);
+            else done(seen);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("first-run-pro-ask").click();
+    expect(await slides).toBe(0);
+    await tabOn(page, true);
   });
 });

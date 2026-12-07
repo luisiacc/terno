@@ -215,3 +215,12 @@ The owner: "when something is selected it would have the same background as the 
 - **One tab behind them,** the preview's `bg-tint`, placed behind the chosen row by measuring it (`offsetTop`, `offsetHeight`; a resize observer re-places it at once as the rows rewrap). With the preview beside the column it runs to the column's edge and meets the preview through two concave corners of the tab's own radius (`--radius-xl`), the speech bubble's tail. Under the six (a narrow window) it is a plain rounded fill.
 - **A choice slides it** on setup's curve and length (`--motion-setup`, 240 ms, drawer ease), the owner's setup exception to the 100 ms cap, so the tab and the example's cross-fade move as one. The first placement and a resize jump; motion off, nothing moves.
 - **Tests:** `first-run.spec.ts`: the tab sits on the chosen row, ends at the preview's left edge in the preview's colour, and leaves the column without sideways scroll; with motion on it slides through the rows between on 240 ms. The Pro offer's visual baselines are retaken.
+
+### The Codex code review of the joined tab (2026-12-07)
+
+- **#1, the choice vanished in dark.** The tint is a hair off the dialog in dark palettes (Relief Dark: the same colour), and the rows had lost their checked edge. The chosen row now also says so in its ink: the others' words are grey until hovered. `tabOn` checks that the chosen row's ink differs from the others'.
+- **#2, a scrollbar that takes room** (macOS's "always show") sat between the tab and the preview. The tab joins only when the column's scroller has no gutter, else it's the plain rounded fill; `tabOn` asserts a joined tab is flush with the preview and never leaves a gap, also in a short, wide window.
+- **#3, a rewrap the group's height hides:** the resize observer watches each row as well as the group.
+- **#5, the slide's test** read frames in a 600 ms window; it now holds the transition halfway (`currentTime = 120`), checks it is between the rows, then finishes it and checks where it lands.
+- **#6, coverage:** the tab is checked on first entry, after a reload, in a narrow window and a short one, and with motion off (it jumps, no animation).
+- **Not changed, #4:** a choice reversed mid-slide runs CSS's shortened reverse, so the tab can land a little before the example's fresh 240 ms cross-fade. It's barely visible and both end in the right place.
