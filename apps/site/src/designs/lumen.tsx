@@ -31,13 +31,19 @@ const stage = "lumen-stage rounded-3xl p-3 sm:p-10";
 const section = "py-28 sm:py-40";
 
 /** A group's title, centered, with what's under it. */
-function Group({ id, title, children, className = "" }: { id: string; title: string; children: ReactNode; className?: string }) {
+function Group({ id, title, note, children, className = "" }: { id: string; title: string; note?: string; children: ReactNode; className?: string }) {
   return (
     <section aria-labelledby={id} className={`${section} ${className}`}>
       <div className={wrap}>
         <h2 id={id} className={`mx-auto max-w-3xl text-center ${h2}`}>
           {title}
         </h2>
+        {/* a quiet line under the title (plan 341: an AI group says it's Terno Pro's) */}
+        {note && (
+          <p className="mx-auto mt-4 max-w-2xl text-center text-sm leading-relaxed text-(--l-muted)" data-testid="track-pro">
+            {note}
+          </p>
+        )}
         {children}
       </div>
     </section>
@@ -123,8 +129,15 @@ export const Lumen: HomeDesign = ({ copy }) => {
             <div id={DOWNLOAD_ANCHOR} className="mt-10 flex scroll-mt-24 flex-col items-center gap-4 sm:flex-row">
               <Downloads copy={copy} />
             </div>
-            <p className="mt-6 text-sm text-(--l-muted)">
-              {c.hero.note} · <WaitlistLink copy={copy} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
+            {/* the owner (plan 341, honesty): what's free and what's Pro, right under the promise */}
+            <p className="mt-7 max-w-xl text-[0.98rem] leading-relaxed text-balance text-(--l-muted)" data-testid="hero-pro">
+              {c.hero.note}{" "}
+              <a href="#pricing" className="lumen-link whitespace-nowrap">
+                {copy.pro.seePricing}
+              </a>
+            </p>
+            <p className="mt-2 text-sm text-(--l-muted)">
+              <WaitlistLink copy={copy} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
             </p>
           </div>
         </section>
@@ -157,7 +170,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
           </div>
         </section>
 
-        <Group id="track-title" title={c.track.title}>
+        <Group id="track-title" title={c.track.title} note={c.track.pro}>
           <Row f={c.reasons[followups.id]}>
             <div className={stage}>
               <div className={card}>

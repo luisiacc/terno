@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR } from "./download";
-import { Archive, Bot, CheckCheck, Command, Download, Focus, HardDrive, Inbox, KeyRound, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Settings2, ShieldCheck, Sun, Tags, Users } from "./icons";
+import { Archive, Bot, CheckCheck, Command, Download, Focus, HardDrive, Inbox, Keyboard, Mails, MessageSquareText, Newspaper, NotepadText, PenLine, Repeat, Search, Settings2, ShieldCheck, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
 /**
@@ -23,7 +23,6 @@ export const FREE_POINTS = [
   ["palette", Command],
   ["keyboard", Keyboard],
   ["agents", Bot],
-  ["ownKey", KeyRound],
 ] as const satisfies readonly (readonly [FreePoint, Icon])[];
 
 export const PRO_POINTS = [
@@ -142,6 +141,10 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
           </ul>
         </div>
       </article>
+      {/* the one quiet line for own keys (plan 341): under Pro, never a Free point */}
+      <p className="site-plan-foot md:col-span-2 mx-auto mt-3 max-w-2xl text-center text-sm leading-relaxed text-pretty" data-testid="plan-own-key">
+        {p.ownKey}
+      </p>
     </div>
   );
 }

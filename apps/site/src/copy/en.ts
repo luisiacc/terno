@@ -6,7 +6,7 @@ export const en = {
   meta: {
     title: "Terno: the calm email app for Mac and Linux",
     description:
-      "Terno is the calm email app for Mac and Linux. “What matters” lists what needs you and keeps the rest out of your way. Your mail stays on your computer. Free, every feature, no card; Terno Pro adds AI with no keys to set up.",
+      "Terno is the calm email app for Mac and Linux. The email app is free and keeps your mailbox on your computer. Terno Pro, US$15 a month, adds the AI behind “What matters”: one calm list of what needs you.",
   },
   skip: "Skip to content",
   /**
@@ -18,15 +18,16 @@ export const en = {
     hero: {
       title: "See what needs you. Then close it.",
       subtitle: "Terno is the calm email app. “What matters” lists what needs you, one plain line each, and keeps the rest out of your way.",
-      note: "Free · Every feature · No card",
+      /** the owner (plan 341, honesty): the hero's promise is mostly AI, so right under it, what's free and what's Pro */
+      note: "The email app is free. “What matters” and the AI behind it come with Terno Pro, US$15 a month.",
     },
     /** the pain first, then “What matters” answering it, with its picture; promises sit under it (the picture is full of them) */
     problem: {
       title: "Someone is waiting on you. Somewhere in there.",
       body: "A busy inbox hides the emails that matter: the client waiting on your answer, the bill due Friday, the call you said you’d make.",
       answer: "“What matters” finds them. It reads your mail as it arrives and lists only what needs you, each with its day when it has one. Press D when it’s done. Your Inbox keeps everything else.",
-      /** said once, plainly, at the first AI claim: what runs on AI and how you get it (Free can bring its own) */
-      ai: "“What matters”, promises, follow-ups and People run on AI: Terno Pro, or free with your own key or a model on your computer.",
+      /** said plainly at the first AI claim: what runs on AI, and that it's Pro's (own keys are pricing's one quiet line) */
+      ai: "“What matters”, the promises in it, follow-ups and People run on AI, with Terno Pro.",
       aiLink: "What AI sends",
     },
     reasons: {
@@ -56,7 +57,7 @@ export const en = {
       },
     },
     /** the reasons in two groups: what runs on AI (keeps track) and what doesn't (stays out of your way) */
-    track: { title: "It keeps track, so you don’t have to." },
+    track: { title: "It keeps track, so you don’t have to.", pro: "Follow-ups and People run on AI, with Terno Pro." },
     quiet: { title: "And it stays out of your way." },
     trust: {
       title: "Calm you can check.",
@@ -88,7 +89,7 @@ export const en = {
     },
     closing: {
       title: "Your mail, made to measure.",
-      body: "Free on Mac and Linux. No account, no card.",
+      body: "The email app is free for Mac and Linux, with no account and no card. Terno Pro adds the AI.",
     },
   },
   nav: { features: "Features", pro: "Pro", pricing: "Pricing", privacy: "Privacy", source: "Source", download: "Download", language: "Español", languageHref: "/es/", languageMenu: "Language", sourceOnGithub: "Source code on GitHub", home: "Terno home" },
@@ -98,7 +99,7 @@ export const en = {
     subtitle: "Unified inbox. Instant search. Archive one email, and every one like it goes too. Fully local, no sign-up. Turn on AI, and Terno keeps track of what needs you: who’s waiting on your answer, what you promised, and who hasn’t replied.",
     /** the link above the title, down to “What matters” in Pro (the owner, 2026-11-23: it belongs in the first lines) */
     news: { tag: "New", text: "“What matters”: only the email that needs you" },
-    note: "Free · macOS on Apple silicon and Linux",
+    note: "The email app is free · macOS on Apple silicon and Linux",
   },
   download: {
     mac: "Download for Mac",
@@ -250,7 +251,7 @@ export const en = {
     privacy: "AI is off until you turn it on. With Pro, each feature sends only the mail details it needs to Claude, OpenAI or TypeSafe AI, through Terno’s relay, which stores none of it. Terno’s AI never sends an email for you.",
     /** Midnight: under Pro's title, beside the link to Pricing */
     seePricing: "See pricing",
-    ownKey: "Pro is AI with no keys to set up. These features also work without Pro, on your own Claude or OpenAI key or a model on your computer. Your provider may charge for use.",
+    ownKey: "Pro is AI with no keys to set up. Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, instead; a cloud provider charges for use, and the results depend on the model.",
   },
   /**
    * The owner (2026-11-30): a pricing section that says clearly what's free and what Pro adds, laid out like BoardUI's
@@ -260,13 +261,16 @@ export const en = {
    * Each list's order and icons are in parts/pricing.ts.
    */
   pricing: {
-    title: "Free. Every feature. No card.",
-    body: "The email app is free, with no account and no sign-up. Pro adds Terno AI, with no keys to set up.",
+    /** the owner (plan 341, honesty): free is the email app; the AI that makes it calm is Pro, and why it costs money */
+    title: "A free email app. Its AI is Terno Pro.",
+    body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month.",
+    /** the one quiet line for own keys (plan 341: a release build offers them to anyone without Pro, Settings → AI) */
+    ownKey: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model.",
     free: {
       name: "Free",
-      blurb: "The whole email app, on your computer, with no account and no sign-up.",
+      blurb: "The email app, on your computer, with no account and no sign-up.",
       price: "US$0",
-      per: "everything but Terno AI",
+      per: "the email app, without AI",
       note: "no account, no card",
       cta: "Download for free",
       points: {
@@ -277,14 +281,13 @@ export const en = {
         organize: "Categories and rules",
         snippets: "Snippets",
         palette: "Command palette",
-        keyboard: "Keyboard shortcuts for everything",
+        keyboard: "Keyboard shortcuts for your everyday mail",
         agents: "MCP for your AI agents",
-        ownKey: "AI with your own key or a local model",
       },
     },
     pro: {
       name: "Pro",
-      blurb: "Everything in Free, plus Terno AI: no keys to set up and no usage bills.",
+      blurb: "Everything in Free, plus the AI that makes Terno calm: no keys to set up and no usage bills.",
       save: "Save 20% yearly",
       price: "US$15",
       per: "a month",
@@ -320,7 +323,7 @@ export const en = {
   ],
   closing: {
     title: "Take back your inbox.",
-    body: "Free. No account. No sign-up. Just your mail.",
+    body: "The email app is free. No account. No sign-up.",
   },
   waitlist: {
     title: "Windows is coming.",

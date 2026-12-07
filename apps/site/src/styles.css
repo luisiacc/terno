@@ -253,6 +253,7 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 .site-plan-muted { color: var(--plan-muted); }
 .site-plan-icon { color: var(--plan-icon, var(--plan-muted)); }
 .site-plan-dim { color: var(--plan-dim, var(--plan-muted)); }
+.site-plan-foot { color: var(--plan-muted, inherit); }
 .site-plan-accent { color: var(--plan-accent); }
 .site-plan-button { display: inline-flex; align-items: center; }
 .site-plan-mark {

@@ -802,3 +802,79 @@ describe("no organization-size limit (the owner, 2026-11-30; plan 341)", () => {
     }
   });
 });
+
+describe("honest about what's free and what's Pro (the owner, plan 341)", () => {
+  const live = routes().filter((r) => !r.path.startsWith("/designs/"));
+  const doc = (route: Route) => {
+    const { head, body } = render(route);
+    return new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
+  };
+
+  it("no page, in either language, says every feature is free (title, description, text, alt text)", () => {
+    for (const route of [...live, ...routes().filter((r) => r.path.startsWith("/designs/"))]) {
+      const d = doc(route);
+      const all = [d.title, d.querySelector('meta[name="description"]')?.getAttribute("content") ?? "", d.body.textContent ?? "", ...[...d.querySelectorAll("img")].map((i) => i.getAttribute("alt") ?? "")].join(" ");
+      // (the privacy policy's "Terno AI hace todas las funciones de IA" says what Terno AI runs, not what's free)
+      expect(all, route.path).not.toMatch(/every feature|todas las funciones(?! de IA)/i);
+    }
+  });
+
+  it("“no card” is said only of the free email app", () => {
+    for (const lang of LANGS) {
+      const c = COPY[lang];
+      const said = (JSON.stringify(c).match(/[^"]*(no card|sin tarjeta)[^"]*/gi) ?? []).sort();
+      expect(said, lang).toEqual([c.calm.closing.body, c.pricing.body, c.pricing.free.note].sort());
+      // and each says it of the email app
+      for (const s of [c.calm.closing.body, c.pricing.body]) expect(s, lang).toMatch(lang === "es" ? /app de correo|son gratis/ : /email app|are free/);
+    }
+  });
+
+  it("right under the hero, the promise is said to be Pro's, at the app's price, with the way to pricing", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const d = new JSDOM(render(homeIn(lang, design)).body).window.document;
+        const where = `${lang} ${design}`;
+        const note = d.querySelector("[data-testid=hero-pro]")!;
+        expect(note.textContent, where).toContain(COPY[lang].calm.hero.note);
+        expect(COPY[lang].calm.hero.note, where).toContain(`Terno Pro, US$${PRO_MONTHLY.amount}`);
+        expect(note.querySelector('a[href="#pricing"]'), where).not.toBeNull();
+        expect(!!(d.getElementById("download")!.compareDocumentPosition(note) & 4), where).toBe(true);
+        expect(!!(note.compareDocumentPosition(d.getElementById("what-matters")!) & 4), where).toBe(true);
+        // every section that shows an AI feature says it's Terno Pro's
+        expect(d.getElementById("what-matters")!.textContent, where).toContain(COPY[lang].calm.problem.ai);
+        expect(d.querySelector("[data-testid=track-pro]")?.textContent, where).toBe(COPY[lang].calm.track.pro);
+        for (const s of [COPY[lang].calm.problem.ai, COPY[lang].calm.track.pro]) expect(s, where).toContain("Terno Pro");
+      }
+  });
+
+  it("pricing says why Pro costs money, gives own keys one quiet line under the plans, and Free lists only what runs without AI", () => {
+    for (const lang of LANGS)
+      for (const design of DESIGNS) {
+        const d = new JSDOM(render(homeIn(lang, design)).body).window.document;
+        const where = `${lang} ${design}`;
+        const pricing = d.getElementById("pricing")!;
+        expect(pricing.textContent, where).toContain(`US$${PRO_MONTHLY.amount}`);
+        const own = pricing.querySelectorAll("[data-testid=plan-own-key]");
+        expect(own, where).toHaveLength(1);
+        expect(!!(pricing.querySelector("[data-testid=plan-pro]")!.compareDocumentPosition(own[0]!) & 4), where).toBe(true);
+        // never a Free point
+        expect(pricing.querySelector("[data-testid=plan-free]")!.textContent, where).not.toContain(COPY[lang].pricing.ownKey);
+      }
+    expect(COPY.en.pricing.body).toMatch(/every email it reads costs real money to run, so Pro is US\$15 a month/);
+    expect(COPY.es.pricing.body).toMatch(/cada correo que lee cuesta dinero de verdad, así que Pro cuesta US\$15 al mes/);
+    for (const lang of LANGS) {
+      // the Free card's own words never promise AI: an own key is pricing's one line, not a Free point
+      const free = Object.values(COPY[lang].pricing.free.points).join(" ");
+      expect(free, lang).not.toMatch(/\bkeys?\b|clave|local model|modelo local/i);
+      expect(COPY[lang].pricing.free.blurb, lang).not.toMatch(/whole|toda la/i);
+      expect(COPY[lang].meta.description, lang).toContain(`Terno Pro, US$${PRO_MONTHLY.amount}`);
+      // Codex's review: own keys don't promise the same results (a local model may do less), a shortcut to an AI view
+      // isn't free, the agents themselves aren't Terno's, and the mailbox (not every byte of mail) stays on the computer
+      expect(COPY[lang].pricing.ownKey, lang).not.toMatch(/same features|mismas funciones/i);
+      expect(COPY[lang].pricing.ownKey, lang).toMatch(lang === "es" ? /dependen del modelo/ : /depend on the model/);
+      expect(COPY[lang].pricing.free.points.keyboard, lang).not.toMatch(/everything|todo/i);
+      expect(COPY[lang].pricing.body, lang).toMatch(lang === "es" ? /el conector para tus agentes de IA/ : /the connector for your AI agents/);
+      expect(COPY[lang].meta.description, lang).toMatch(lang === "es" ? /guarda tu buzón en tu ordenador/ : /keeps your mailbox on your computer/);
+    }
+  });
+});

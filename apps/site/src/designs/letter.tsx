@@ -97,8 +97,15 @@ export const Letter: HomeDesign = ({ copy }) => {
         <div id={DOWNLOAD_ANCHOR} className="mt-10 flex scroll-mt-20 flex-wrap items-center gap-3">
           <Downloads copy={copy} />
         </div>
-        <p className="mt-5 text-[14px] text-(--l-muted)">
-          {c.hero.note} · <WaitlistLink copy={copy} className={link} />
+        {/* the owner (plan 341, honesty): what's free and what's Pro, right under the promise */}
+        <p className="mt-6 text-[15px] leading-relaxed text-(--l-soft)" data-testid="hero-pro">
+          {c.hero.note}{" "}
+          <a href="#pricing" className={`whitespace-nowrap ${link}`}>
+            {copy.pro.seePricing}
+          </a>
+        </p>
+        <p className="mt-2 text-[14px] text-(--l-muted)">
+          <WaitlistLink copy={copy} className={link} />
         </p>
 
         {/* the pain, then “What matters” answering it, with its picture; promises under it, since the picture is full of them */}
@@ -128,6 +135,9 @@ export const Letter: HomeDesign = ({ copy }) => {
           <h2 id="track-title" className={h2}>
             {c.track.title}
           </h2>
+          <p className="mt-5 text-[15px] leading-relaxed text-(--l-muted)" data-testid="track-pro">
+            {c.track.pro}
+          </p>
           <Reason f={c.reasons[followups.id]}>
             <Detail copy={copy} name={followups.shot} wide="site-wide" />
           </Reason>
