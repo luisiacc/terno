@@ -18,7 +18,7 @@ export const en = {
     hero: {
       title: "See what needs you. Then close it.",
       /** a free reason to try it, right under the promise (the twelfth round): search, on the computer, even offline */
-      subtitle: "All your accounts in one inbox on your computer, searchable as you type, even offline. Add Terno Pro, and it shows you what matters.",
+      subtitle: "All your accounts in one inbox on your computer, searchable as you type, even offline. Add Terno Pro, and it filters out the noise and shows you what matters.",
       /**
        * two short lines under the buttons (the thirteenth round): trying it beside your own app, with what it works with
        * (iCloud is one of the IMAP presets); then what's free and what's Pro (the price is pricing's alone), with pricing

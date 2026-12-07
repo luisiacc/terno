@@ -11,7 +11,7 @@ export const es: SiteCopy = {
   calm: {
     hero: {
       title: "Mira lo que te necesita. Y ciérralo.",
-      subtitle: "Todas tus cuentas en una bandeja en tu ordenador, con búsqueda mientras escribes, incluso sin conexión. Añade Terno Pro y te muestra lo importante.",
+      subtitle: "Todas tus cuentas en una bandeja en tu ordenador, con búsqueda mientras escribes, incluso sin conexión. Añade Terno Pro y filtra el ruido para mostrarte lo que importa.",
       tryIt: "Añade Gmail, Outlook, iCloud o IMAP junto a tu app de siempre; el correo de tu móvil sigue al día.",
       note: "La app de correo es gratis; Terno Pro añade la IA.",
       windows: "Lista de espera de Windows",
