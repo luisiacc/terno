@@ -31,6 +31,8 @@ const ADDED: Record<number, { dated?: Record<string, unknown>; followups?: Recor
   85: { followups: { firm: 1, due_day: null, person_key: null, arrived_hint: null, moved_at: null, moved_by: null } },
   // plan 351: a draft's signature (none: its account's default)
   88: { drafts: { signature_json: null } },
+  // plan 320 §6: an item's words and day as read (none for a row read before)
+  92: { dated: { born_text: null, born_day: null }, followups: { born_day: null } },
 };
 /** the columns `table` gains migrating from `from` to today's schema, from iteration 4's migrations */
 const addedSince = (from: number, table: "dated" | "followups" | "drafts"): Record<string, unknown> =>
@@ -843,7 +845,7 @@ describe("migration v71: a part of the day (plan 210, iteration 5)", () => {
     expect(migrate(db)).toEqual({ from: 70, to: SCHEMA_VERSION });
     expect(db.all<Record<string, unknown>>("SELECT * FROM dated_items ORDER BY id")).toEqual(dated.map((r) => ({ ...r, ...addedSince(70, "dated") })));
     expect(db.all<Record<string, unknown>>("SELECT * FROM followups ORDER BY id")).toEqual(followups.map((r) => ({ ...r, ...addedSince(70, "followups") })));
-    expect(addedSince(70, "dated")).toEqual({ part_of_day: null });
+    expect(addedSince(70, "dated")).toEqual({ part_of_day: null, born_text: null, born_day: null });
   });
 });
 
@@ -1017,7 +1019,7 @@ describe("migration v77: What matters in your words (plan 249)", () => {
     // of the rules a mailbox with threads was computed with (plan 278)
     const [threads, messages, items, settings] = before;
     const stamped = [...settings!, { key: "facts_rules", value_json: "1" }].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
-    expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null })), messages!.map((m) => ({ ...m, code: null })), items, stamped]);
+    expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null })), messages!.map((m) => ({ ...m, code: null })), items!.map((r) => ({ ...r, ...addedSince(76, "dated") })), stamped]);
     for (const t of ["preference_verdicts", "wanted_items", "wanted_marks"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('preference_verdicts', 'wanted_items', 'wanted_marks') AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["preference_verdicts_at", "wanted_marks_order", "wanted_message", "wanted_open", "wanted_thread"]);
     const item = (thread: number, message: number, state: string) =>

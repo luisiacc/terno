@@ -1,5 +1,5 @@
-import { accountScope, addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
-import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemSnapshots, type WaitingRow } from "@terno/store";
+import { accountScope, addressKey, dayKeyOf, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated, type DatedRaw } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup, type FollowupRaw } from "./followups";
 import { ownAddresses } from "./facts";
@@ -225,8 +225,39 @@ const atRevision = (db: Db, table: string, id: number, revision: number): boolea
 export function actOnItems(db: Db, changes: ItemChanges): ItemSnapshots | null {
   return db.tx(() => {
     if (!changes.dated.every((c) => atRevision(db, "dated_items", c.id, c.revision)) || !changes.promises.every((c) => atRevision(db, "followups", c.id, c.revision))) return null;
-    return { dated: changes.dated.map((c) => updateDated(db, c.id, c.revision, c.patch)!), promises: changes.promises.map((c) => updateFollowup(db, c.id, c.revision, c.patch)!) };
+    // plan 320 §6: another device's Hand to… names whom it went to; its Reopen clears it
+    const handed = (table: string, id: number, to: ItemChanges["dated"][number]["patch"]["handedTo"]) => to !== undefined && db.run(`UPDATE ${table} SET handed_to = ? WHERE id = ?`, to ? JSON.stringify(to) : null, id);
+    return {
+      dated: changes.dated.map((c) => (handed("dated_items", c.id, c.patch.handedTo), updateDated(db, c.id, c.revision, c.patch)!)),
+      promises: changes.promises.map((c) => (handed("followups", c.id, c.patch.handedTo), updateFollowup(db, c.id, c.revision, c.patch)!)),
+    };
   });
+}
+
+/** Plan 320 §6: see the store's `identities` (each table's own index: its id, or its message). */
+export function itemIdentities(db: Db, o: { refs?: readonly { source: ItemIdentity["source"]; id: number }[]; messageIds?: readonly number[] }): ItemIdentity[] {
+  const ids = (source: ItemIdentity["source"]) => JSON.stringify((o.refs ?? []).filter((r) => r.source === source).map((r) => r.id));
+  const messages = JSON.stringify([...new Set(o.messageIds ?? [])]);
+  const dated = db.all<{ id: number; thread_id: number; message_id: number; item: number; kind: string; text: string; day: string }>(
+    `SELECT id, thread_id, message_id, item, kind, coalesce(born_text, text) AS text, coalesce(born_day, due_day) AS day FROM dated_items WHERE id IN (SELECT value FROM json_each(?))
+     UNION SELECT id, thread_id, message_id, item, kind, coalesce(born_text, text), coalesce(born_day, due_day) FROM dated_items WHERE message_id IN (SELECT value FROM json_each(?))`,
+    ids("dated"), messages,
+  );
+  const promises = db.all<{ id: number; thread_id: number; message_id: number; item: number; kind: string; text: string; born_day: string | null; due_day: string | null; due_at: number }>(
+    `SELECT id, thread_id, message_id, item, kind, text, born_day, due_day, due_at FROM followups WHERE id IN (SELECT value FROM json_each(?))
+     UNION SELECT id, thread_id, message_id, item, kind, text, born_day, due_day, due_at FROM followups WHERE message_id IN (SELECT value FROM json_each(?))`,
+    ids("promise"), messages,
+  );
+  const wanted = db.all<{ id: number; thread_id: number; message_id: number; kind: string; text: string; due_day: string }>(
+    `SELECT id, thread_id, message_id, kind, text, due_day FROM wanted_items WHERE id IN (SELECT value FROM json_each(?))
+     UNION SELECT id, thread_id, message_id, kind, text, due_day FROM wanted_items INDEXED BY wanted_message WHERE message_id IN (SELECT value FROM json_each(?))`,
+    ids("wanted"), messages,
+  );
+  return [
+    ...dated.map((r): ItemIdentity => ({ source: "dated", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.day })),
+    ...promises.map((r): ItemIdentity => ({ source: "promise", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at) })),
+    ...wanted.map((r): ItemIdentity => ({ source: "wanted", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: -1, kind: r.kind, text: r.text, day: r.due_day })),
+  ];
 }
 
 /** Its Undo: every row still at the revision the act left, or none restored. */

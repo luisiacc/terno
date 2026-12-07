@@ -264,7 +264,7 @@ export function finishDated(c: Ctx, w: DatedFinish): DatedFinishOutcome {
     rows.put({
       thread_id: src.threadId, message_id: w.messageId, item: r.item, kind: r.kind, text: r.text, quote: r.quote, sender_key: src.senderKey, due_day: r.dueDay, due_at: r.dueAt, timed: r.timed ? 1 : 0, dated: r.dated ? 1 : 0, act_at: r.actAt,
       deferred_until: !closed && asked && waiting.until !== null && waiting.until > w.now ? waiting.until : null, arrived_at: src.date, state: closed ? "dismissed" : "open", closed_reason: closed ? WAITING_CLOSED : null, closed_at: closed ? w.now : null, from_scan: w.fromScan ? 1 : 0, revision: 0, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now, early: r.early ? 1 : 0, lapses: r.lapses ? 1 : 0,
-      before_day: r.before ?? null, confirms: null, wall: wallRecord(r.wall), part_of_day: r.partOfDay ?? null,
+      before_day: r.before ?? null, confirms: null, wall: wallRecord(r.wall), part_of_day: r.partOfDay ?? null, born_text: r.text, born_day: r.dueDay,
     });
     if (!closed) open++;
   }

@@ -1,5 +1,5 @@
 import { addressKey, ANSWERED_KINDS, COMES_DUE_SQL, FOLLOWUP_KINDS, isFollowupKind, onTopEligible, parseHandedTo, readPartOfDay, refKey, replyAnswers, replyClosedReason, replyRecipients, type FollowupRow } from "@terno/core";
-import { FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
+import { bornDayOf, FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
 import { messageKeySql } from "./ai-summaries";
 import { ownAddresses } from "./facts";
 import { scheduleFields } from "./schedule";
@@ -248,10 +248,10 @@ export function finishFollowups(db: Db, w: FollowupFinish): FollowupFinishOutcom
     // 7): nor records or closes a promise of theirs (IMAP marks any message claiming your From as sent)
     const yours = mark.confirmed === 1 || !!db.get(`SELECT 1 FROM messages WHERE id = ? AND ${TRUSTED_SENT}`, w.messageId);
     const add = (r: FollowupFinish["rows"][number]) => db.run(
-      `INSERT OR IGNORE INTO followups (thread_id, message_id, rfc_message_id, item, kind, text, quote, person_name, person_email, sent_at, due_at, dated, state, inbox_state, from_scan, model, provider, prompt_version, created_at, timed, part_of_day, firm, due_day, person_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'none', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO followups (thread_id, message_id, rfc_message_id, item, kind, text, quote, person_name, person_email, sent_at, due_at, dated, state, inbox_state, from_scan, model, provider, prompt_version, created_at, timed, part_of_day, firm, due_day, person_key, born_day)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'none', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       src.threadId, w.messageId, src.rfcMessageId, r.item, r.kind, r.text, r.quote, r.personName, r.personEmail, src.date, r.dueAt, r.dated ? 1 : 0, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, r.timed ? 1 : 0, r.partOfDay ?? null,
-      r.firm === false ? 0 : 1, r.kind === "theirs" ? (r.dueDay ?? null) : null, r.kind === "theirs" && r.personEmail ? addressKey(r.personEmail) : null,
+      r.firm === false ? 0 : 1, r.kind === "theirs" ? (r.dueDay ?? null) : null, r.kind === "theirs" && r.personEmail ? addressKey(r.personEmail) : null, bornDayOf({ dueAt: r.dueAt, dueDay: r.kind === "theirs" ? r.dueDay : null }),
     ).changes;
     const later = db.get("SELECT 1 FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND date > ? AND is_sent = 1 AND is_draft = 0 AND is_trash = 0 AND is_spam = 0 AND provider_msg_id NOT LIKE 'local:%' LIMIT 1", src.threadId, src.date);
     // plan 210 (round 14's faults, the second morning): a promise said again is the older's (`FollowupWrite.renews`): each

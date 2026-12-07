@@ -180,10 +180,13 @@ export interface WhatMattersStore {
      * the one there), the mark consumed. "stale": the revision moved (the mark stays); "gone": no mark (cleared or taken).
      */
     finish(w: WantedFinish): Promise<"written" | "stale" | "gone">;
-    /** each change at its revision, all or none: the rows as they were (for Undo), or null when one changed */
-    act(changes: readonly { id: number; revision: number; patch: WantedPatch }[]): Promise<WantedSnapshot[] | null>;
+    /**
+     * each change at its revision, all or none: the rows as they were (for Undo), or null when one changed. `sync` (plan 320
+     * §6): the act's records, written only when it applied
+     */
+    act(changes: readonly { id: number; revision: number; patch: WantedPatch }[], sync?: SyncChange | null): Promise<WantedSnapshot[] | null>;
     /** an act's Undo: each back as it was, at the revision the act left (none when one changed since) */
-    restore(before: readonly WantedSnapshot[]): Promise<boolean>;
+    restore(before: readonly WantedSnapshot[], sync?: SyncChange | null): Promise<boolean>;
     /**
      * Keeps `orphanedAt` in step with the rules now current (set when none of an item's is, cleared when one is again), and
      * drops orphans past `WANTED_ORPHAN_KEEP_MS` and closed items past `WANTED_CLOSED_KEEP_MS`; the number removed.

@@ -1,5 +1,5 @@
 import { addressKey, type FollowupRow } from "@terno/core";
-import { followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
+import { bornDayOf, followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
 import { keyOrder, newestFirst, received, receivedOwn } from "./ai-summaries";
 import { datedSource } from "./dated";
 import { admitFollowup, followupRow, trustedSend } from "./followups";
@@ -147,7 +147,7 @@ export function finishOwed(c: Ctx, w: OwedFinish): FollowupFinishOutcome {
     if (addressKey(r.personEmail) !== src.senderKey) continue;
     if (rows.by("identity", w.messageId, r.item).length) continue;
     if (!admitFollowup(c, followupWorth({ kind: "theirs", dated: r.dated, firm: r.firm }))) continue;
-    rows.put({ thread_id: src.threadId, message_id: w.messageId, rfc_message_id: rfc, item: r.item, kind: "theirs", text: r.text, quote: r.quote, person_name: r.personName, person_email: r.personEmail, person_key: src.senderKey, sent_at: src.date, due_at: r.dueAt, dated: r.dated ? 1 : 0, due_day: r.dueDay, firm: r.firm ? 1 : 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: w.fromScan ? 1 : 0, revision: 0, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now, timed: r.timed ? 1 : 0, part_of_day: r.partOfDay ?? null, arrived_hint: null });
+    rows.put({ thread_id: src.threadId, message_id: w.messageId, rfc_message_id: rfc, item: r.item, kind: "theirs", text: r.text, quote: r.quote, person_name: r.personName, person_email: r.personEmail, person_key: src.senderKey, sent_at: src.date, due_at: r.dueAt, dated: r.dated ? 1 : 0, due_day: r.dueDay, firm: r.firm ? 1 : 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: w.fromScan ? 1 : 0, revision: 0, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now, timed: r.timed ? 1 : 0, part_of_day: r.partOfDay ?? null, arrived_hint: null, born_day: bornDayOf(r) });
   }
   // as SQL's: only the debtor's own mail, in this account, after the promise, at the revision shown
   const mine = (ref: { id: number; revision: number }, debtor = true): R | null => {

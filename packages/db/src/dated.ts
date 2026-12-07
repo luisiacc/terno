@@ -234,9 +234,9 @@ export function finishDated(db: Db, w: DatedFinish): DatedFinishOutcome {
       const asked = waiting !== undefined && ANSWERED_KINDS.includes(r.kind);
       if (asked && waiting.state === "done") {
         db.run(
-          `INSERT OR IGNORE INTO dated_items (thread_id, message_id, item, kind, text, quote, sender_key, due_day, due_at, timed, dated, act_at, deferred_until, arrived_at, state, closed_reason, closed_at, from_scan, revision, model, provider, prompt_version, created_at, early, lapses, before_day, wall, part_of_day)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'dismissed', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          src.threadId, w.messageId, r.item, r.kind, r.text, r.quote, src.senderKey, r.dueDay, r.dueAt, r.timed ? 1 : 0, r.dated ? 1 : 0, r.actAt, src.date, WAITING_CLOSED, w.now, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, r.early ? 1 : 0, r.lapses ? 1 : 0, r.before ?? null, wallJson(r.wall), r.partOfDay ?? null,
+          `INSERT OR IGNORE INTO dated_items (thread_id, message_id, item, kind, text, quote, sender_key, due_day, due_at, timed, dated, act_at, deferred_until, arrived_at, state, closed_reason, closed_at, from_scan, revision, model, provider, prompt_version, created_at, early, lapses, before_day, wall, part_of_day, born_text, born_day)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'dismissed', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          src.threadId, w.messageId, r.item, r.kind, r.text, r.quote, src.senderKey, r.dueDay, r.dueAt, r.timed ? 1 : 0, r.dated ? 1 : 0, r.actAt, src.date, WAITING_CLOSED, w.now, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, r.early ? 1 : 0, r.lapses ? 1 : 0, r.before ?? null, wallJson(r.wall), r.partOfDay ?? null, r.text, r.dueDay,
         );
         continue;
       }
@@ -249,9 +249,9 @@ export function finishDated(db: Db, w: DatedFinish): DatedFinishOutcome {
         open--;
       }
       open += Number(db.run(
-        `INSERT OR IGNORE INTO dated_items (thread_id, message_id, item, kind, text, quote, sender_key, due_day, due_at, timed, dated, act_at, deferred_until, arrived_at, state, from_scan, revision, model, provider, prompt_version, created_at, early, lapses, before_day, wall, part_of_day)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        src.threadId, w.messageId, r.item, r.kind, r.text, r.quote, src.senderKey, r.dueDay, r.dueAt, r.timed ? 1 : 0, r.dated ? 1 : 0, r.actAt, asked && waiting.until !== null && waiting.until > w.now ? waiting.until : null, src.date, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, r.early ? 1 : 0, r.lapses ? 1 : 0, r.before ?? null, wallJson(r.wall), r.partOfDay ?? null,
+        `INSERT OR IGNORE INTO dated_items (thread_id, message_id, item, kind, text, quote, sender_key, due_day, due_at, timed, dated, act_at, deferred_until, arrived_at, state, from_scan, revision, model, provider, prompt_version, created_at, early, lapses, before_day, wall, part_of_day, born_text, born_day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        src.threadId, w.messageId, r.item, r.kind, r.text, r.quote, src.senderKey, r.dueDay, r.dueAt, r.timed ? 1 : 0, r.dated ? 1 : 0, r.actAt, asked && waiting.until !== null && waiting.until > w.now ? waiting.until : null, src.date, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, r.early ? 1 : 0, r.lapses ? 1 : 0, r.before ?? null, wallJson(r.wall), r.partOfDay ?? null, r.text, r.dueDay,
       ).changes);
     }
     // plan 210 (iteration 4, revision 11): an ask that confirms an event of this message, linked to that event's row

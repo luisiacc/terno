@@ -1,3 +1,4 @@
+import type { SyncChange } from "./sync-records";
 import { REPLY_BODIES_MAX, REPLY_BODY_MAX, REPLY_DECISIONS_MAX, type PreparedReply, type ReplyState } from "@terno/core";
 
 /**
@@ -17,8 +18,8 @@ export interface ReplyStore {
   get(threadId: number): Promise<PreparedReply | null>;
   /** in one command: the thread is still as it was read, and not in Spam or Trash; then the bounds */
   finish(row: ReplyWrite): Promise<ReplyFinish>;
-  /** only from this state and revision. The new row, or null when it was refused */
-  transition(threadId: number, from: { rowId: string; state: ReplyState; revision: number }, to: ReplyState): Promise<PreparedReply | null>;
+  /** only from this state and revision. The new row, or null when it was refused; `sync` (plan 320 §6) written only then */
+  transition(threadId: number, from: { rowId: string; state: ReplyState; revision: number }, to: ReplyState, sync?: SyncChange | null): Promise<PreparedReply | null>;
   clear(): Promise<void>;
   clearGeneration(): number;
 }

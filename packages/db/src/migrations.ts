@@ -2109,6 +2109,14 @@ CREATE TABLE filter_live (
 );
 CREATE INDEX filter_live_at ON filter_live(at);
 ` },
+  // plan 320 §6: an AI row as the person's acts on it are named across devices, frozen when it was read: a dated item's words
+  // and due day, a follow-up's due day (a later mail's move and the person's Change… rewrite the live ones). Written by every
+  // insert from now on; a row read before reads as none, and its words and day stand for them. Shape only.
+  { version: 92, name: "AI rows keep their words and day as read (plan 320)", sql: `
+ALTER TABLE dated_items ADD COLUMN born_text TEXT;
+ALTER TABLE dated_items ADD COLUMN born_day TEXT;
+ALTER TABLE followups ADD COLUMN born_day TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

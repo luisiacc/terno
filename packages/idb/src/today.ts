@@ -1,5 +1,5 @@
-import { accountScope, inAccountScope, addressKey, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
-import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemSnapshots, type WaitingRow } from "@terno/store";
+import { accountScope, inAccountScope, addressKey, dayKeyOf, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup } from "./followups";
 import { inboxHiddenTest, T, type Ctx, type R } from "./mail";
@@ -182,7 +182,39 @@ const atRevision = (c: Ctx, table: "dated_items" | "followups", id: number, revi
 /** Plan 210 (iteration 2): one act on every item a row is, each at the revision it was seen at, or on none (one command). */
 export function actOnItems(c: Ctx, changes: ItemChanges): ItemSnapshots | null {
   if (!changes.dated.every((x) => atRevision(c, "dated_items", x.id, x.revision)) || !changes.promises.every((x) => atRevision(c, "followups", x.id, x.revision))) return null;
-  return { dated: changes.dated.map((x) => updateDated(c, x.id, x.revision, x.patch)!), promises: changes.promises.map((x) => updateFollowup(c, x.id, x.revision, x.patch)!) };
+  // plan 320 §6: another device's Hand to… names whom it went to; its Reopen clears it
+  const handed = (table: "dated_items" | "followups", id: number, to: ItemChanges["dated"][number]["patch"]["handedTo"]) => {
+    const r = to === undefined ? undefined : T(c, table).get(id);
+    if (r) T(c, table).update(r, { handed_to: to ? JSON.stringify(to) : null });
+  };
+  return {
+    dated: changes.dated.map((x) => (handed("dated_items", x.id, x.patch.handedTo), updateDated(c, x.id, x.revision, x.patch)!)),
+    promises: changes.promises.map((x) => (handed("followups", x.id, x.patch.handedTo), updateFollowup(c, x.id, x.revision, x.patch)!)),
+  };
+}
+
+/** Plan 320 §6: see the store's `identities` (each table's own key, or its message index). */
+export function itemIdentities(c: Ctx, o: { refs?: readonly { source: ItemIdentity["source"]; id: number }[]; messageIds?: readonly number[] }): ItemIdentity[] {
+  const out: ItemIdentity[] = [];
+  const seen = new Set<string>();
+  const add = (source: ItemIdentity["source"], r: R | undefined) => {
+    if (!r || seen.has(`${source}:${r.id}`)) return;
+    seen.add(`${source}:${r.id}`);
+    const base = { id: r.id as number, threadId: r.thread_id as number, messageId: r.message_id as number, kind: r.kind as string };
+    if (source === "dated") out.push({ source, ...base, item: r.item, text: r.born_text ?? r.text, day: r.born_day ?? r.due_day });
+    else if (source === "promise") out.push({ source, ...base, item: r.item, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at) });
+    else out.push({ source, ...base, item: -1, text: r.text, day: r.due_day });
+  };
+  const table = { dated: "dated_items", promise: "followups", wanted: "wanted_items" } as const;
+  for (const ref of o.refs ?? []) add(ref.source, T(c, table[ref.source]).get(ref.id));
+  for (const m of new Set(o.messageIds ?? [])) {
+    for (const r of T(c, "dated_items").by("message", m)) add("dated", r);
+    // (no index by message alone: its thread's, as the message names it)
+    const thread = T(c, "messages").get(m)?.thread_id as number | undefined;
+    if (thread !== undefined) for (const r of T(c, "followups").by("fk_thread_id", thread)) if (r.message_id === m) add("promise", r);
+    for (const r of T(c, "wanted_items").by("message", m)) add("wanted", r);
+  }
+  return out;
 }
 
 /** Its Undo: every row still at the revision the act left, or none restored. */

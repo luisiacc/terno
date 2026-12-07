@@ -1,5 +1,5 @@
 import { addressKey, ANSWERED_KINDS, comesDue, isFollowupKind, onTopEligible, parseHandedTo, readPartOfDay, refKey, replyAnswers, replyClosedReason, replyRecipients, type FollowupRow } from "@terno/core";
-import { FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
+import { bornDayOf, FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
 import { newestFirst } from "./ai-summaries";
 import { T, type Ctx, type R } from "./mail";
 import { scheduleFields } from "./schedule";
@@ -254,7 +254,7 @@ export function finishFollowups(c: Ctx, w: FollowupFinish): FollowupFinishOutcom
     if (r.kind === "theirs" && (!yours || !r.personEmail)) continue;
     // plan 280 (revision 9): one admission rule for every row that becomes active
     if (!admitFollowup(c, followupWorth(r))) continue;
-    rows.put({ thread_id: src.threadId, message_id: w.messageId, rfc_message_id: src.rfcMessageId, item: r.item, kind: r.kind, text: r.text, quote: r.quote, person_name: r.personName, person_email: r.personEmail, sent_at: src.date, due_at: r.dueAt, dated: r.dated ? 1 : 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: w.fromScan ? 1 : 0, revision: 0, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now, timed: r.timed ? 1 : 0, part_of_day: r.partOfDay ?? null, firm: r.firm === false ? 0 : 1, due_day: r.kind === "theirs" ? (r.dueDay ?? null) : null, person_key: r.kind === "theirs" && r.personEmail ? addressKey(r.personEmail) : null, arrived_hint: null });
+    rows.put({ thread_id: src.threadId, message_id: w.messageId, rfc_message_id: src.rfcMessageId, item: r.item, kind: r.kind, text: r.text, quote: r.quote, person_name: r.personName, person_email: r.personEmail, sent_at: src.date, due_at: r.dueAt, dated: r.dated ? 1 : 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: w.fromScan ? 1 : 0, revision: 0, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now, timed: r.timed ? 1 : 0, part_of_day: r.partOfDay ?? null, firm: r.firm === false ? 0 : 1, due_day: r.kind === "theirs" ? (r.dueDay ?? null) : null, person_key: r.kind === "theirs" && r.personEmail ? addressKey(r.personEmail) : null, arrived_hint: null, born_day: bornDayOf({ dueAt: r.dueAt, dueDay: r.kind === "theirs" ? r.dueDay : null }) });
   }
   const dated = T(c, "dated_items");
   const settle = (r: R, revision: number): boolean => {

@@ -2,7 +2,7 @@ import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSen
 import { mergedOutcome, ruleCanPlace, ruleNote, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentRefs, readPassages, readThreadContext, type SentRef } from "@terno/store";
 import { ClosedOrder } from "./closed-order";
-import { actOnItems, fromOf, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
+import { actOnItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { scheduleItems, unscheduleItems } from "./schedule";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
@@ -2200,11 +2200,12 @@ export class IdbMailStore implements MailStore {
     // plan 210 (iteration 2): items and promises are early tables; a write is one command over both
     members: (keys) => this.early(() => itemMembers(this.c, keys)),
     link: (o) => this.command(() => linkItems(this.c, o)),
-    act: (changes) => this.command(() => actOnItems(this.c, changes)),
-    restore: (snapshots) => this.command(() => restoreItems(this.c, snapshots)),
+    act: (changes, sync) => this.command(() => withSync(this.c, actOnItems(this.c, changes), (r) => r !== null, sync)),
+    restore: (snapshots, sync) => this.command(() => withSync(this.c, restoreItems(this.c, snapshots), (r) => r, sync)),
     // plan 210 (iteration 4, Change…): one command over both tables, as an act
-    schedule: (changes) => this.command(() => scheduleItems(this.c, changes)),
-    unschedule: (snapshots) => this.command(() => unscheduleItems(this.c, snapshots)),
+    schedule: (changes, sync) => this.command(() => withSync(this.c, scheduleItems(this.c, changes), (r) => r !== null, sync)),
+    unschedule: (snapshots, sync) => this.command(() => withSync(this.c, unscheduleItems(this.c, snapshots), (r) => r, sync)),
+    identities: (o) => this.read(() => itemIdentities(this.c, o)),
     needsCount: (now) => this.needs(now, (walk) => needsCount(this.c, walk)),
     digestFacts: (ids) => this.read(() => digestFacts(this.c, ids)),
     digestLive: (ids) => this.read(() => digestLive(this.c, ids)),
@@ -2246,7 +2247,7 @@ export class IdbMailStore implements MailStore {
   readonly replies: MailStore["replies"] = {
     get: (threadId) => this.read(() => getReply(this.c, threadId)),
     finish: (w) => this.command(() => (w.clearGeneration === this.replyClears ? finishReply(this.c, w) : "cleared")),
-    transition: (threadId, from, to) => this.command(() => transitionReply(this.c, threadId, from, to)),
+    transition: (threadId, from, to, sync) => this.command(() => withSync(this.c, transitionReply(this.c, threadId, from, to), (r) => r !== null, sync)),
     clear: () => {
       this.replyClears++;
       return this.command(() => clearReplies(this.c));
@@ -2296,8 +2297,8 @@ export class IdbMailStore implements MailStore {
     endTop: (ids) => this.command(() => endFollowupTop(this.c, ids)),
     // (plan 277: the thread records only, an early read)
     inTrashOrSpam: (ids) => this.early(() => followupsInTrashOrSpam(this.c, ids)),
-    update: (id, revision, patch) => this.command(() => updateFollowup(this.c, id, revision, patch)),
-    restore: (rows) => this.command(() => restoreFollowups(this.c, rows)),
+    update: (id, revision, patch, sync) => this.command(() => withSync(this.c, updateFollowup(this.c, id, revision, patch), (r) => r !== null, sync)),
+    restore: (rows, sync) => this.command(() => withSync(this.c, restoreFollowups(this.c, rows), (n) => n > 0, sync)),
     prune: (now) => this.command(() => pruneFollowups(this.c, now)),
     clear: () => this.command(() => {
       this.followupClears++;
@@ -2374,8 +2375,8 @@ export class IdbMailStore implements MailStore {
       get: (id) => this.early(() => getWanted(this.c, id)),
       ofThread: (id) => this.early(() => threadWanted(this.c, id)),
       finish: (w) => this.command(() => finishWanted(this.c, w)),
-      act: (changes) => this.command(() => actWanted(this.c, changes), { early: true }),
-      restore: (before) => this.command(() => restoreWanted(this.c, before), { early: true }),
+      act: (changes, sync) => this.command(() => withSync(this.c, actWanted(this.c, changes), (r) => r !== null, sync), { early: !sync }),
+      restore: (before, sync) => this.command(() => withSync(this.c, restoreWanted(this.c, before), (r) => r, sync), { early: !sync }),
       reconcile: (current, now) => this.command(() => reconcileWanted(this.c, current, now), { early: true }),
       clear: () => this.command(() => clearWanted(this.c)),
       marks: {

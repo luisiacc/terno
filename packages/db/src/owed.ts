@@ -1,5 +1,5 @@
 import { addressKey, type FollowupRow } from "@terno/core";
-import { followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
+import { bornDayOf, followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
 import { messageKeySql, RECEIVED_SQL } from "./ai-summaries";
 import { datedSource } from "./dated";
 import { admitFollowup, followupRow, TRUSTED_SENT, type FollowupRaw } from "./followups";
@@ -143,9 +143,9 @@ export function finishOwed(db: Db, w: OwedFinish): FollowupFinishOutcome {
       if (db.get("SELECT 1 FROM followups WHERE message_id = ? AND item = ?", w.messageId, r.item)) continue;
       if (!admitFollowup(db, followupWorth({ kind: "theirs", dated: r.dated, firm: r.firm }))) continue;
       db.run(
-        `INSERT INTO followups (thread_id, message_id, rfc_message_id, item, kind, text, quote, person_name, person_email, person_key, sent_at, due_at, dated, due_day, firm, timed, part_of_day, state, inbox_state, from_scan, model, provider, prompt_version, created_at)
-         VALUES (?, ?, ?, ?, 'theirs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'none', ?, ?, ?, ?, ?)`,
-        src.threadId, w.messageId, rfc, r.item, r.text, r.quote, r.personName, r.personEmail, src.senderKey, src.date, r.dueAt, r.dated ? 1 : 0, r.dueDay, r.firm ? 1 : 0, r.timed ? 1 : 0, r.partOfDay ?? null, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now,
+        `INSERT INTO followups (thread_id, message_id, rfc_message_id, item, kind, text, quote, person_name, person_email, person_key, sent_at, due_at, dated, due_day, firm, timed, part_of_day, state, inbox_state, from_scan, model, provider, prompt_version, created_at, born_day)
+         VALUES (?, ?, ?, ?, 'theirs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'none', ?, ?, ?, ?, ?, ?)`,
+        src.threadId, w.messageId, rfc, r.item, r.text, r.quote, r.personName, r.personEmail, src.senderKey, src.date, r.dueAt, r.dated ? 1 : 0, r.dueDay, r.firm ? 1 : 0, r.timed ? 1 : 0, r.partOfDay ?? null, w.fromScan ? 1 : 0, w.model, w.provider, w.promptVersion, w.now, bornDayOf(r),
       );
     }
     // §2 and revision 8: only the debtor's own mail, in this account, after the promise, at the revision shown

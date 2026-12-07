@@ -2,6 +2,14 @@ import { AWAITING_ITEM } from "./followups";
 import { ANSWERED_WITH_PROMISE } from "./today";
 import { addressesOf } from "./autocomplete-source";
 import { addressKey, followupDue, handedRecipient, HANDED, parseHandoff, type HandedTo, type Handoff, type HandoffItem } from "@terno/core";
+import type { SyncChange } from "./sync-records";
+
+/**
+ * Plan 320 §6: the person's Hand to… recorded with what it closed, in `ops.complete`'s commit: given the items closing as
+ * handed (never a request a handed promise answered: that's the act's consequence) and whom to, their records (made before
+ * the commit, so synchronous), or null.
+ */
+export type HandedSync = (closed: readonly HandoffItem[], to: HandedTo) => SyncChange | null;
 
 /**
  * Plan 210 (iteration 4, Codex review of the design, revision 3): what both stores do with a send's hand-off when the

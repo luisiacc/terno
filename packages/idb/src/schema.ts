@@ -67,10 +67,12 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * SQL v89 (plan 321) adds `forward_eligible.received_at`: an absent one reads as none, so no version change.
  * Version 47 adds `filter_live` (SQL v90, plan 321); v90's `categories.sync_id` and `filters.sync_id` read as none when
  * absent, and their unique indexes are in-memory ones here (`sync`).
+ * SQL v91 (plan 320 §6) adds `dated_items.born_text` and `born_day` and `followups.born_day`: absent on older records reads as
+ * none (the words and day now stand for them), so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 90;
+export const LOGICAL_SCHEMA = 91;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 

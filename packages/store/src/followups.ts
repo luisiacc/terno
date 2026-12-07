@@ -1,5 +1,6 @@
 import { addressKey, type FollowupKind, type FollowupRow, type FollowupState, type PartOfDay } from "@terno/core";
 import type { ClosedAt } from "./dated";
+import type { SyncChange } from "./sync-records";
 
 /**
  * Plan 142: what you've promised and who owes you a reply.
@@ -194,13 +195,13 @@ export interface FollowupStore {
    * plan 277). Read live, never written: out of Trash or Spam, its follow-ups are back.
    */
   inTrashOrSpam(threadIds: readonly number[]): Promise<Set<number>>;
-  /** a change by the user, conditional on the revision they saw */
-  update(id: number, revision: number, patch: Partial<Pick<FollowupRow, "state" | "dueAt" | "deferredUntil" | "inboxState" | "closedReason" | "closedAt">>): Promise<FollowupSnapshot | null>;
+  /** a change by the user, conditional on the revision they saw; `sync` (plan 320 §6): the act's record, written only when it applied */
+  update(id: number, revision: number, patch: Partial<Pick<FollowupRow, "state" | "dueAt" | "deferredUntil" | "inboxState" | "closedReason" | "closedAt">>, sync?: SyncChange | null): Promise<FollowupSnapshot | null>;
   /**
    * Undo: each row only if nothing else changed it since. Plan 280 (revision 9): a row it would make active again past the
    * bound is admitted as a new row is (`followupWorth`); one with no room is left as it is (counted out), so the caller can say why
    */
-  restore(rows: readonly { snapshot: FollowupSnapshot; expectRevision: number }[]): Promise<number>;
+  restore(rows: readonly { snapshot: FollowupSnapshot; expectRevision: number }[], sync?: SyncChange | null): Promise<number>;
   prune(now: number): Promise<number>;
   clear(): Promise<void>;
   clearGeneration(): number;

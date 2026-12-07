@@ -5,7 +5,7 @@ import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";
-import { actOnItems, fromOf, itemMembers, linkItems, liveAmong, needsCount, restoreItems, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
+import { actOnItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, needsCount, restoreItems, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
 import { scheduleItems, unscheduleItems } from "./schedule";
@@ -1276,10 +1276,11 @@ export class SqlMailStore implements MailStore {
     liveAmong: async (ids) => liveAmong(this.db, ids),
     members: async (keys) => itemMembers(this.db, keys),
     link: async (o) => linkItems(this.db, o),
-    act: async (changes) => actOnItems(this.db, changes),
-    restore: async (snapshots) => restoreItems(this.db, snapshots),
-    schedule: async (changes) => scheduleItems(this.db, changes),
-    unschedule: async (snapshots) => unscheduleItems(this.db, snapshots),
+    act: async (changes, sync) => withSync(this.db, () => actOnItems(this.db, changes), (r) => r !== null, sync),
+    restore: async (snapshots, sync) => withSync(this.db, () => restoreItems(this.db, snapshots), (r) => r, sync),
+    schedule: async (changes, sync) => withSync(this.db, () => scheduleItems(this.db, changes), (r) => r !== null, sync),
+    unschedule: async (snapshots, sync) => withSync(this.db, () => unscheduleItems(this.db, snapshots), (r) => r, sync),
+    identities: async (o) => itemIdentities(this.db, o),
     digestFacts: async (ids) => digestFacts(this.db, ids),
     digestLive: async (ids) => digestLive(this.db, ids),
     digestRead: async (ids) => digestRead(this.db, ids),
@@ -1319,7 +1320,7 @@ export class SqlMailStore implements MailStore {
   readonly replies: MailStore["replies"] = {
     get: async (threadId) => getReply(this.db, threadId),
     finish: async (w) => (w.clearGeneration === this.replyClears ? finishReply(this.db, w) : "cleared"),
-    transition: async (threadId, from, to) => transitionReply(this.db, threadId, from, to),
+    transition: async (threadId, from, to, sync) => withSync(this.db, () => transitionReply(this.db, threadId, from, to), (r) => r !== null, sync),
     clear: async () => {
       this.replyClears++;
       clearReplies(this.db);
@@ -1364,8 +1365,8 @@ export class SqlMailStore implements MailStore {
     closeAnswered: async (ids, now) => closeAnsweredFollowups(this.db, ids, now),
     endTop: async (ids) => endFollowupTop(this.db, ids),
     inTrashOrSpam: async (ids) => followupsInTrashOrSpam(this.db, ids),
-    update: async (id, revision, patch) => updateFollowup(this.db, id, revision, patch),
-    restore: async (rows) => restoreFollowups(this.db, rows),
+    update: async (id, revision, patch, sync) => withSync(this.db, () => updateFollowup(this.db, id, revision, patch), (r) => r !== null, sync),
+    restore: async (rows, sync) => withSync(this.db, () => restoreFollowups(this.db, rows), (n) => n > 0, sync),
     prune: async (now) => pruneFollowups(this.db, now),
     clear: async () => {
       this.followupClears++;
@@ -1436,8 +1437,8 @@ export class SqlMailStore implements MailStore {
       get: async (id) => getWanted(this.db, id),
       ofThread: async (id) => threadWanted(this.db, id),
       finish: async (w) => finishWanted(this.db, w),
-      act: async (changes) => actWanted(this.db, changes),
-      restore: async (before) => restoreWanted(this.db, before),
+      act: async (changes, sync) => withSync(this.db, () => actWanted(this.db, changes), (r) => r !== null, sync),
+      restore: async (before, sync) => withSync(this.db, () => restoreWanted(this.db, before), (r) => r, sync),
       reconcile: async (current, now) => reconcileWanted(this.db, current, now),
       clear: async () => clearWanted(this.db),
       marks: {

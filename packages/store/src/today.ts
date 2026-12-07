@@ -1,4 +1,4 @@
-import { addressKey, CALENDAR_ANSWER_PREFIXES, SUMMARY_WHO_ACTS_SINCE, type DatedMute, type DatedRow, type DigestItem, type DigestState, type FollowupRow, type ItemRef, type ShownSender } from "@terno/core";
+import { addressKey, CALENDAR_ANSWER_PREFIXES, dayKeyOf, SUMMARY_WHO_ACTS_SINCE, type DatedMute, type DatedRow, type DigestItem, type DigestState, type FollowupRow, type HandedTo, type ItemRef, type ShownSender } from "@terno/core";
 import type { DatedSnapshot } from "./dated";
 import type { SyncChange } from "./sync-records";
 import type { FollowupSnapshot } from "./followups";
@@ -10,9 +10,32 @@ import type { WaitingActsStore } from "./waiting-acts";
  * `dated.update`'s, a promise's `followups.update`'s.
  */
 export interface ItemChanges {
-  dated: readonly { id: number; revision: number; patch: Partial<Pick<DatedRow, "state" | "deferredUntil" | "closedReason" | "closedAt">> }[];
-  promises: readonly { id: number; revision: number; patch: Partial<Pick<FollowupRow, "state" | "dueAt" | "deferredUntil" | "inboxState" | "closedReason" | "closedAt">> }[];
+  /** plan 320 §6: `handedTo`, whom another device's Hand to… went to (absent: left as it is), and none on its Reopen */
+  dated: readonly { id: number; revision: number; patch: Partial<Pick<DatedRow, "state" | "deferredUntil" | "closedReason" | "closedAt">> & { handedTo?: HandedTo | null } }[];
+  promises: readonly { id: number; revision: number; patch: Partial<Pick<FollowupRow, "state" | "dueAt" | "deferredUntil" | "inboxState" | "closedReason" | "closedAt">> & { handedTo?: HandedTo | null } }[];
 }
+
+/**
+ * Plan 320 §6: an AI row as the person's acts on it are named across devices, frozen when it was read: its message (local),
+ * its item there, its kind, and its words and due day as the reader first wrote them (a later mail's move or the person's
+ * Change… never changes them; a row read before v91 has none kept, so its words and day now stand for them).
+ */
+export interface ItemIdentity {
+  source: "dated" | "promise" | "wanted";
+  /** the local row (a wanted item's own id, positive) */
+  id: number;
+  threadId: number;
+  messageId: number;
+  /** its place among the message's items (a wanted item has none: -1) */
+  item: number;
+  kind: string;
+  text: string;
+  /** YYYY-MM-DD */
+  day: string;
+}
+
+/** Plan 320 §6: the due day a row is born with (`born_day`): the day it names, else its moment's local day. */
+export const bornDayOf = (r: { dueAt: number; dueDay?: string | null }): string => r.dueDay || dayKeyOf(r.dueAt);
 
 /**
  * Plan 210 (iteration 3): a request closed with the promise of yours that answered it (Done on the promise's row): it's
@@ -177,18 +200,24 @@ export interface TodayStore {
   /**
    * Plan 210 (iteration 2): an act on a row, on every item it is at once (Done, Remove, Later on a merged one), each at the
    * revision it was read at: all or none (null: one changed since). Each row's revision ups, as `dated.update` and
-   * `followups.update` do; what comes back is what Undo puts back
+   * `followups.update` do; what comes back is what Undo puts back. `sync` (plan 320 §6): the records layer's write for the
+   * person's act, in the same transaction, written only when it applied
    */
-  act(changes: ItemChanges): Promise<ItemSnapshots | null>;
-  /** Its Undo: every row only if none changed since (all or none; false: one had) */
-  restore(snapshots: ItemSnapshots): Promise<boolean>;
+  act(changes: ItemChanges, sync?: SyncChange | null): Promise<ItemSnapshots | null>;
+  /** Its Undo: every row only if none changed since (all or none; false: one had). `sync` (plan 320 §6): written only then */
+  restore(snapshots: ItemSnapshots, sync?: SyncChange | null): Promise<boolean>;
   /**
    * Plan 210 (iteration 4, Change…): a new day and time on every item a row is, each at the revision it was read at and still
    * open, all or none (null: one changed or closed since); see `ScheduleChanges`. What comes back is what its Undo puts back
    */
-  schedule(changes: ScheduleChanges): Promise<ScheduleSnapshots | null>;
+  schedule(changes: ScheduleChanges, sync?: SyncChange | null): Promise<ScheduleSnapshots | null>;
   /** Its Undo: every field of every row back, only if none changed since (all or none; false: one had) */
-  unschedule(snapshots: ScheduleSnapshots): Promise<boolean>;
+  unschedule(snapshots: ScheduleSnapshots, sync?: SyncChange | null): Promise<boolean>;
+  /**
+   * Plan 320 §6: the identities of these items (dated, promise or wanted; those gone are left out), and of every item these
+   * messages gave: one indexed read a message (each table's message index)
+   */
+  identities(o: { refs?: readonly { source: ItemIdentity["source"]; id: number }[]; messageIds?: readonly number[] }): Promise<ItemIdentity[]>;
   /** of these messages, those that qualify; `arrivedAt` also for those that don't is what a walk stops on */
   digestFacts(messageIds: readonly number[]): Promise<{ facts: DigestFact[]; oldest: number | null }>;
   /** of these listed threads, how many are still as a digest would act on them: in the Inbox and unread */
