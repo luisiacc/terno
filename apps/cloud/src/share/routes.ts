@@ -64,9 +64,14 @@ const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "pair/cancel": pairCancelRequest,
 };
 
-/** §3.4's table: the routes that work without Pro (reading, releasing, clearing, leaving, cancelling, and a home letting go) */
+/**
+ * §3.4's table: the routes that work without Pro (reading, releasing, clearing, leaving, cancelling), and a forward home
+ * confirming or letting go (plan 321 §5: a Pro lapse changes nothing for forwards, the home keeps its hour; taking or
+ * moving one stays Pro's)
+ */
 const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over", "pair/cancel"]);
-const needsPro = (route: ShareRoute, body: unknown) => !FREE.has(route) && !(route === "homes/set" && (body as { op: string }).op === "release");
+const FREE_HOME_OPS: ReadonlySet<string> = new Set(["confirm", "release"]);
+const needsPro = (route: ShareRoute, body: unknown) => !FREE.has(route) && !(route === "homes/set" && FREE_HOME_OPS.has((body as { op: string }).op));
 
 const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);
 

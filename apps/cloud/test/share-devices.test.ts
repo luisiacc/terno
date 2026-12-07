@@ -291,4 +291,16 @@ describe("plan 321 §5: forward homes", () => {
     expect(moved.body).toMatchObject({ home: { installId: s.N.id, released: false }, previous: { installId: s.O.id } });
     expect(moved.body.activeAfter).toBeLessThanOrEqual(moved.body.time);
   });
+
+  it("a Pro lapse changes nothing for forwards (review G1): the home still confirms and releases; take and move stay Pro's", async () => {
+    const s = await shared(h, "lapse");
+    const token = rand();
+    await s.O.share("homes/set", { op: "take", epoch: 1, token, replaces: null }, { keys: s.keys });
+    await h.db.prepare("UPDATE subscriptions SET suspended_at = ?1, eligible_until = 0 WHERE account_id = ?2").bind(Date.now(), s.O.accountId).run();
+    const confirmed = await s.O.share("homes/set", { op: "confirm", epoch: 1, token, sentThrough: 77 }, { keys: s.keys });
+    expect(confirmed).toMatchObject({ status: 200, body: { home: { installId: s.O.id, sentThrough: 77 } } });
+    expect(await s.O.share("homes/set", { op: "move", epoch: 1, token, to: s.N.id }, { keys: s.keys })).toMatchObject({ status: 403, body: { error: "not_pro" } });
+    expect(await s.N.share("homes/set", { op: "take", epoch: 1, token, replaces: s.O.id }, { keys: s.keys })).toMatchObject({ status: 403, body: { error: "not_pro" } });
+    expect((await s.O.share("homes/set", { op: "release", epoch: 1, token }, { keys: s.keys })).body.home.released).toBe(true);
+  });
 });

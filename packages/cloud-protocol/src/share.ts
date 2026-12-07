@@ -281,7 +281,8 @@ export type RecordsPushResponse = z.infer<typeof recordsPushResponse>;
  * everything. `move`: the home hands itself to another member (its own release: the new home sends at once). `take`:
  * the caller becomes the home, replacing `replaces` (null: there's none), accepted only if that home hasn't confirmed
  * for HOME_STALE_MS, released it or was removed (else `409 home_active` with `until`; also when `replaces` isn't the
- * home there now). `release`: the home lets go (needs no Pro). A `confirm`, `move` or `release` from a device that isn't
+ * home there now). `release`: the home lets go. `confirm` and `release` need no Pro (a lapse changes nothing for
+ * forwards: the home keeps its hour; nobody can take it meanwhile). A `confirm`, `move` or `release` from a device that isn't
  * the home changes nothing and is answered with the home as it is, so the device sees it isn't the home.
  */
 export const homesSetRequest = z.discriminatedUnion("op", [
