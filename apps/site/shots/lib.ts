@@ -51,16 +51,24 @@ export async function seedProfile(dir: string, o: { ai?: boolean } = {}): Promis
   }
 }
 
+/** the previews `serveWeb` started and hasn't stopped, each by its own stop */
+const previews = new Set<() => void>();
+function interrupted() {
+  for (const stop of previews) stop();
+  process.exit(130);
+}
+
 /**
  * A production build of the renderer on a free loopback port. Every resource registers its disposal before it's
- * acquired (Codex review 3): `cleanup` runs them in reverse, each on its own.
+ * acquired (Codex review 3): `cleanup` runs them in reverse, each on its own. `probe` builds it with the test hooks
+ * (VITE_RENDER_PROBE: nothing drawn changes), for a picture that needs a stand-in for the desktop app's main (plan 341).
  */
-export async function serveWeb(cleanup: (() => unknown)[]): Promise<number> {
+export async function serveWeb(cleanup: (() => unknown)[], o: { probe?: boolean } = {}): Promise<number> {
   execFileSync(process.execPath, [join(repo, "packages/backend/scripts/build-incoming-worker.mjs")], { stdio: "inherit" });
   const webPort = await freePort();
   const dist = `dist-shots-${webPort}`;
   cleanup.push(() => rmSync(join(web, dist), { recursive: true, force: true }));
-  execFileSync("pnpm", ["vite", "build", "--outDir", dist], { cwd: web, stdio: "inherit" });
+  execFileSync("pnpm", ["vite", "build", "--outDir", dist], { cwd: web, stdio: "inherit", env: { ...process.env, ...(o.probe && { VITE_RENDER_PROBE: "1" }) } });
   // its own process group, so the cleanup stops pnpm and the vite server under it (killing pnpm alone left vite running).
   // The group is signalled only while its leader, ours, still runs: its id can't belong to anyone else then (Codex
   // review, plan 341); Ctrl-C stops it too, since a detached group isn't the terminal's
@@ -68,15 +76,19 @@ export async function serveWeb(cleanup: (() => unknown)[]): Promise<number> {
   const stop = () => {
     if (preview.pid && preview.exitCode === null && preview.signalCode === null) process.kill(-preview.pid);
   };
-  const interrupted = () => {
-    stop();
-    process.exit(130);
-  };
-  process.once("SIGINT", interrupted);
-  process.once("SIGTERM", interrupted);
+  // one handler stops every preview still up (a run may serve two builds: the first handler's exit left the other up,
+  // Codex review)
+  if (!previews.size) {
+    process.once("SIGINT", interrupted);
+    process.once("SIGTERM", interrupted);
+  }
+  previews.add(stop);
   cleanup.push(() => {
-    process.off("SIGINT", interrupted);
-    process.off("SIGTERM", interrupted);
+    previews.delete(stop);
+    if (!previews.size) {
+      process.off("SIGINT", interrupted);
+      process.off("SIGTERM", interrupted);
+    }
     stop();
   });
   for (let i = 0; i < 100; i++) {

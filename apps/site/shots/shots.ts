@@ -17,7 +17,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import type { DesignId } from "@terno/core";
 import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
-import { FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
+import { AGENTS_WINDOW, FILED_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw");
@@ -36,6 +36,16 @@ interface Shot {
   detailsOnly?: boolean;
   /** section pictures of this state, each framed from the elements it shows: `<name>-detail` */
   details?: Record<string, (page: Page) => Promise<Box>>;
+  /** needs the renderer's test hooks (a stand-in for the desktop app's main): built and served on its own */
+  probe?: boolean;
+}
+
+/** Settings, open on one tab */
+async function settingsTab(page: Page, tab: string) {
+  await blur(page);
+  await page.keyboard.press("Meta+Comma");
+  await page.getByTestId(`tab-${tab}`).click();
+  await page.getByTestId(`${tab}-tab`).waitFor();
 }
 
 /** the space around a section, the same in every one */
@@ -198,6 +208,58 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // plan 341: your mail stays on your computer, as Settings → Storage says it: what Terno keeps on this Mac, by mailbox
+    name: "storage",
+    detailsOnly: true,
+    setup: async (p) => {
+      await settingsTab(p, "storage");
+      await p.locator("[data-testid=storage-buckets] [data-testid^=storage-bucket-]").first().waitFor();
+      await p.waitForFunction(() => !document.querySelector("[data-testid=storage-tab] [data-slot=skeleton]"));
+      await p.waitForTimeout(300);
+    },
+    // what Terno keeps on this Mac, its size and the bar under it, on Storage's own pane: below its title (from inside the
+    // header's empty foot, its last 4 px), never the dialog's rounded corner nor the rows under it (they list the
+    // showcase's empty Spam and Trash); even all round
+    details: {
+      storage: async (p) => {
+        const [pane, header] = await p.getByTestId("settings-header").evaluate((el) => [el.parentElement!.getBoundingClientRect().toJSON() as Box, el.getBoundingClientRect().toJSON() as Box]);
+        const top = header.y + header.height - 4;
+        return around([p.getByTestId("storage-usage-summary")], { pad: 24, within: { x: pane.x, y: top, width: pane.width, height: pane.y + pane.height - top } });
+      },
+    },
+  },
+  {
+    // plan 341: Settings → Agents, each agent app one click away. The rows need the desktop app's main, so the page gets
+    // the stand-in the plan 330 e2e drives (a render-probe build): the three apps found and not set up, as a new user sees
+    name: "agents",
+    detailsOnly: true,
+    probe: true,
+    viewport: AGENTS_WINDOW,
+    setup: async (p) => {
+      // a script, not a function: the runner's name helper (__name) isn't in the page
+      await p.evaluate(`window.__terno.agentAppsBridge({
+        read: async (id) => ({ can: true, seq: 0, app: { id, status: "absent", ...(id === "claude-code" ? { skill: "missing" } : {}) } }),
+        add: async () => null,
+        remove: async () => null,
+        addSkill: async () => null,
+        onChanged: () => () => {},
+      })`);
+      await settingsTab(p, "agents");
+      for (const id of ["claude-code", "codex", "claude-desktop"]) await p.getByTestId(`agent-app-${id}`).waitFor();
+      await p.waitForTimeout(300);
+    },
+    // the three apps and their Add, on their card: its width and top, down to the last app's end (never the copy block
+    // under them, "Other apps"), the rows' own room around their words
+    details: {
+      agents: async (p) => {
+        const rows = ["claude-code", "codex", "claude-desktop"].map((id) => p.getByTestId(`agent-app-${id}`));
+        const card = await rows[0]!.evaluate((el) => el.parentElement!.getBoundingClientRect().toJSON() as Box);
+        const last = (await rows[2]!.boundingBox())!;
+        return { x: Math.ceil(card.x), y: Math.ceil(card.y), width: Math.floor(card.width), height: Math.floor(last.y + last.height - Math.ceil(card.y)) };
+      },
+    },
+  },
+  {
     name: "shortcuts",
     viewport: SHORTCUTS_WINDOW,
     setup: async (p) => {
@@ -226,13 +288,15 @@ async function main() {
     const template = mkdtempSync(join(tmpdir(), "terno-shots-template-"));
     cleanup.push(() => rmSync(template, { recursive: true, force: true }));
     await seedProfile(template);
-    const webPort = await serveWeb(cleanup);
+    const wanted = (name: string) => !only || only.includes(name);
+    const wantedShots = SHOTS.filter((s) => picturesOf(s).some(wanted));
+    // the plain build for every picture; a render-probe build, apart, only for those that need it
+    const webPort = wantedShots.some((s) => !s.probe) ? await serveWeb(cleanup) : 0;
+    const probePort = wantedShots.some((s) => s.probe) ? await serveWeb(cleanup, { probe: true }) : 0;
     const browser = await chromium.launch();
     cleanup.push(() => browser.close());
-    for (const shot of SHOTS) {
-      const pictures = picturesOf(shot);
-      const wanted = (name: string) => !only || only.includes(name);
-      if (!pictures.some(wanted)) continue;
+    for (const shot of wantedShots) {
+      const port = shot.probe ? probePort : webPort;
       for (const mode of shot.modes ?? (["light", "dark"] as const)) {
         // a fresh copy of the profile per picture: actions in one never show in the next
         const dir = mkdtempSync(join(tmpdir(), "terno-shots-"));
@@ -241,9 +305,9 @@ async function main() {
           execFileSync("cp", ["-R", `${template}/.`, dir]);
           server = await startDevServer({ port: 0, dataDir: dir, token: "shots", autoSync: false, now: () => SHOWCASE_NOW });
           await server.backend.server.invoke("settings.update", pictureSettings(mode, shot) as never, ctx);
-          const page = await fencedPage(browser, { webPort, backendUrl: server.url, mode, blocked, viewport: shot.viewport });
+          const page = await fencedPage(browser, { webPort: port, backendUrl: server.url, mode, blocked, viewport: shot.viewport });
           await page.clock.setFixedTime(new Date(SHOWCASE_NOW));
-          await openApp(page, webPort, server.url, "shots");
+          await openApp(page, port, server.url, "shots");
           // the app painted this picture's design in its palette (plan 341: each design in its own, Atelier's by default)
           await checkLook(page, mode, shot);
           const target = await shot.setup?.(page);

@@ -9,3 +9,5 @@ export const VIEWPORT = { width: 1280, height: 800 };
 export const SHORTCUTS_WINDOW = { width: VIEWPORT.width, height: 900 };
 /** The filed newsletter with the offer under it: short enough that the snackbar sits just under the reply bar. */
 export const FILED_WINDOW = { width: VIEWPORT.width, height: 510 };
+/** Settings → Agents' rows (plan 341): the desktop app's narrowest window (apps/desktop's window-size.ts), never a layout it can't reach */
+export const AGENTS_WINDOW = { width: 980, height: 800 };
