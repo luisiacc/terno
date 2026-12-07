@@ -247,6 +247,7 @@ Every `/v1/share/*` route takes the **session** (one D1 read, as the relay's cre
 | `pair/commit` | the member that opened the pairing, signed | yes | a stolen session can't enrol a device |
 | `pair/join` | any signed-in install of the account | yes | binds the pairing to that install |
 | `pair/msg`, `pair/wait` | the two installs bound to the pairing | yes | anyone else: 404 |
+| `pair/cancel` | the opener, or the joiner once bound | no | Cancel on either side, and a try that failed (a wrong code): ends the pairing at once, the other side's wait hears `ended`; a failed try only once a joiner was bound |
 
 **Signing in to a Terno account from a Mac that doesn't hold its mailbox** (the substrate builds it; a change to plan 298's rule): `plan.sendCode(email)` and `plan.verifyCode(email, code)` take the Terno account's email, defaulting to the owner's; `linked()` checks the signed-in account, not the owner; plan 304's code watch runs only when that mailbox is on this Mac (otherwise the person types the code from wherever they read that mail). **Three more owner checks change with it** (Gemini): `verifyCode` refusing an email that isn't the owner's (`packages/backend/src/cloud/pro.ts:715`), claims redeemed only when the owner is the signed-in email (`:722-724`, so a purchase made on a Mac with another owner mailbox would never redeem), and the code watch ending when the owner isn't the code's mailbox (`packages/backend/src/core.ts:655`; it should follow whichever connected account is the Terno account's). **The Mac's owner address is recorded at sign-in**, and the Mac signs out of the Terno account (and unpairs) when its owner row changes from that address, as `ownerChanged` does today (`packages/backend/src/cloud/pro.ts:348`, run on every owner event, `packages/backend/src/core.ts:1906`), so a Mac handed to someone else with a new owner mailbox doesn't keep the first person's key, Pro and rules (Fable). **No cap on member devices** (Fable: a cap on pairing wouldn't limit Pro's use, since the relay serves any signed-in session, `apps/cloud/src/auth.ts:30-41`); the account's allowance and guard bound what it spends. If the owner wants a limit, it's on live sessions per account, at `code/verify`.
 
@@ -256,6 +257,8 @@ Every `/v1/share/*` route takes the **session** (one D1 read, as the relay's cre
 - `POST /v1/auth/signout { unpair? }` (exists): with `unpair`, the object also removes the device. The app sends it from a sign-out the person chooses (new) and when the Mac's owner row changes from the address recorded at sign-in (above: the device is leaving that Terno account, and drops its key for it too). A session that merely ends (expiry, sign out all other devices) keeps the pairing.
 - `POST /v1/auth/signout-others` (step-up): ends every other session of the account.
 - `pair/commit` upserts `devices`, so a device that signed out offline and pairs again isn't refused as already present.
+
+**`not_member` carries the account's current `epoch`**, so a device tells "removed" (its own epoch) from "set up again elsewhere" (a newer one: Start over, or a lost-or-stolen removal) without a step-up to read the list.
 
 Logs as today: route pattern, status, duration. Never a key, size, count, install id, pairing id or code.
 
