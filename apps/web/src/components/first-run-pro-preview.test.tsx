@@ -44,7 +44,7 @@ describe("Pro's setup step: the six examples", () => {
       document.body.append(host);
       const root = createRoot(host);
       const theme = THEMES.find((x) => x.id === "github-light")!;
-      await act(async () => root.render(<ProPreview feature={feature} design={designById("lumen")} theme={theme} base={theme.id} mode="light" />));
+      await act(async () => root.render(<ProPreview feature={feature} design={designById("lumen")} theme={theme} base={theme.id} mode="light" caption="Sample mail." />));
       const example = host.querySelector<HTMLElement>("[data-testid=first-run-pro-example]")!;
       const text = example.textContent ?? "";
       // its own words, as the app frames them (the promise said by the app's sentence, the reply as it was written)

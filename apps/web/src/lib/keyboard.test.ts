@@ -366,6 +366,20 @@ describe("Help's commands (plan 333)", () => {
   });
 });
 
+describe("Dev Stuff → Show Pro Offer (plan 348, a local build's menu)", () => {
+  it("opens the sidebar box's Pro offer, in place of the dialog that was open", () => {
+    let menu!: (command: string) => void;
+    (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
+    const uninstall = installKeyboard();
+    setApp({ dialog: "settings" });
+    menu("dev.showProOffer");
+    expect(getApp().dialog).toBe("proOffer");
+    setApp({ dialog: null });
+    uninstall();
+    delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
+  });
+});
+
 describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
   it("shows the setup as a preview, over any dialog; while it shows, mail's keys do nothing behind it", async () => {
     const { useSetup } = await import("./first-run");

@@ -190,8 +190,8 @@ export function helpMenu(o: { exportDiagnostics: () => void; showLogs: () => voi
 
 /**
  * Plan 345: Dev Stuff, a local build's only (never shipped, never a test build): a simulated Pro purchase (Settings →
- * My Account, Get Pro clicked, paid a few seconds later on a local stand-in for Terno's server), and the setup again
- * (plan 297, moved here from Help).
+ * My Account, Get Pro clicked, paid a few seconds later on a local stand-in for Terno's server), the sidebar box's
+ * Pro offer (plan 348), and the setup again (plan 297, moved here from Help).
  */
 export function devMenu(send: (command: DevCommand) => void): MenuItemConstructorOptions {
   return {
@@ -199,6 +199,8 @@ export function devMenu(send: (command: DevCommand) => void): MenuItemConstructo
     label: t("menu.devStuff"),
     submenu: [
       { id: "simulate-purchase", label: t("menu.simulatePurchase"), click: () => send("dev.simulatePurchase") },
+      // plan 348: the sidebar box's offer, whatever the offer is (a build that sells nothing says so beside Get Pro)
+      { id: "show-pro-offer", label: t("menu.showProOffer"), click: () => send("dev.showProOffer") },
       { type: "separator" },
       { id: "show-setup", label: t("menu.showSetup"), click: () => send("setup.show") },
     ],

@@ -12,7 +12,7 @@ export type FindCommand = (typeof FIND_COMMANDS)[number];
 export const HELP_COMMANDS = ["palette.open", "help.shortcuts", "tips.reset"] as const;
 export type HelpCommand = (typeof HELP_COMMANDS)[number];
 /** plan 345: Dev Stuff's (a local build's menu only): the setup again, and a simulated Pro purchase */
-export const DEV_COMMANDS = ["setup.show", "dev.simulatePurchase"] as const;
+export const DEV_COMMANDS = ["setup.show", "dev.simulatePurchase", "dev.showProOffer"] as const;
 export type DevCommand = (typeof DEV_COMMANDS)[number];
 export const MENU_COMMANDS = [...PRINT_COMMANDS, "list.toggleUnread", "updates.check", "nav.back", "nav.forward", ...FIND_COMMANDS, ...HELP_COMMANDS, ...DEV_COMMANDS] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];

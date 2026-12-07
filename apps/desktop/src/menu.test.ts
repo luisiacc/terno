@@ -29,9 +29,9 @@ describe("main: the menu bar", () => {
       // before Window and Help
       expect(menus.indexOf(dev)).toBe(menus.length - (platform === "darwin" ? 3 : 2));
       const items = sub(dev).filter((i) => i.type !== "separator");
-      expect(items.map((i) => i.label)).toEqual(["Simulate a Pro Purchase", "Show Setup Again"]);
+      expect(items.map((i) => i.label)).toEqual(["Simulate a Pro Purchase", "Show Pro Offer", "Show Setup Again"]);
       for (const item of items) (item.click as () => void)();
-      expect(sent).toEqual(["dev.simulatePurchase", "setup.show"]);
+      expect(sent).toEqual(["dev.simulatePurchase", "dev.showProOffer", "setup.show"]);
       for (const c of sent) expect(MENU_COMMANDS).toContain(c);
       expect(labels([menus.at(-1)!])).not.toContain("Show Setup Again");
     }

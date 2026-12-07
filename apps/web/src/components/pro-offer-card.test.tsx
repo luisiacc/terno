@@ -44,14 +44,34 @@ beforeEach(() => {
 });
 
 describe("ProOfferCard", () => {
-  it("says what Pro does and offers it, opening the checkout on a click", async () => {
+  it("says what Pro does and offers it; plan 348: Get Pro opens Pro's offer in its own dialog, never a checkout", async () => {
+    openSettings.mockClear();
     await show();
     expect(shown()!.textContent).toBe("Only see what matters.Pro shows you the emails that actually need your attention, and when.");
     const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
     // the owner (2026-12-01): no price on the box's button
     expect(get.textContent).toBe("Get Pro");
     await act(async () => get.click());
-    expect(call).toHaveBeenCalledWith("plan.checkout", {});
+    expect(useApp.getState().dialog).toBe("proOffer");
+    expect(openSettings).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
+    useApp.setState({ dialog: null });
+  });
+
+  it("plan 348 (the Codex critique #1–3): a purchase under way is My Account's, which carries it on", async () => {
+    for (const purchase of [
+      { claim: "pending", account: null, signInAgain: false, aiConsent: false },
+      { claim: "none", account: "ana@example.com", signInAgain: true, aiConsent: false },
+    ]) {
+      openSettings.mockClear();
+      await show({ plan: { ...OFFER, purchase }, dialog: null });
+      await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!.click());
+      expect(openSettings, JSON.stringify(purchase)).toHaveBeenCalledWith("account");
+      expect(useApp.getState().dialog).toBeNull();
+    }
+    // paid and starting: no box at all (the offer's rule), so nothing to open
+    await show({ plan: { ...OFFER, purchase: { claim: "paid", account: "ana@example.com", signInAgain: false, aiConsent: false } } });
+    expect(card()).toBeNull();
   });
 
   it("plan 307 (Codex review #1): a checkout for another interval asked while one opens waits for it, then opens its own", async () => {
@@ -73,14 +93,13 @@ describe("ProOfferCard", () => {
     ]);
   });
 
-  it("plan 307: with a yearly price too, it opens My Account, where the two are chosen", async () => {
+  it("plan 307, 348: with a yearly price too, the dialog is where the two are chosen", async () => {
     openSettings.mockClear();
-    await show({ plan: { ...OFFER, offer: { ...OFFER.offer, tiers: [{ ...PRO, yearly: { amount: 144, currency: "USD" } }] } } });
-    const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
-    expect(get.textContent).toBe("Get Pro");
-    await act(async () => get.click());
-    expect(openSettings).toHaveBeenCalledWith("account");
-    expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
+    await show({ plan: { ...OFFER, offer: { ...OFFER.offer, tiers: [{ ...PRO, yearly: { amount: 144, currency: "USD" } }] } }, dialog: null });
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!.click());
+    expect(useApp.getState().dialog).toBe("proOffer");
+    expect(openSettings).not.toHaveBeenCalled();
+    useApp.setState({ dialog: null });
   });
 
   it("isn't there with no offer, on Pro, under Dev mode's Pro AI or in a demo", async () => {
@@ -109,15 +128,14 @@ describe("ProOfferCard", () => {
     expect(document.activeElement).toBe(rules);
   });
 
-  it("plan 308: with more than one plan sold, it opens My Account (where the plan is chosen), never a checkout", async () => {
+  it("plan 308, 348: with more than one plan sold, the dialog is where the plan is chosen, never a checkout", async () => {
     openSettings.mockClear();
-    await show({ plan: { ...OFFER, offer: { available: true, tiers: [PRO, PLUS], revision: 4 } } });
-    const get = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!;
-    // the owner (2026-12-01): no price on the box's button
-    expect(get.textContent).toBe("Get Pro");
-    await act(async () => get.click());
-    expect(openSettings).toHaveBeenCalledWith("account");
+    await show({ plan: { ...OFFER, offer: { available: true, tiers: [PRO, PLUS], revision: 4 } }, dialog: null });
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-get]")!.click());
+    expect(useApp.getState().dialog).toBe("proOffer");
+    expect(openSettings).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalledWith("plan.checkout", expect.anything());
+    useApp.setState({ dialog: null });
   });
 
   it("plan 308: a checkout for another plan asked while one opens waits for it, then opens its own", async () => {

@@ -211,6 +211,13 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("pro-offer")).toBeVisible();
       await stabilize(page);
       await expect(page.getByTestId("sidebar")).toHaveScreenshot(`sidebar-pro-offer${suffix}.png`);
+      // plan 348: the box's Get Pro opens Pro's offer in its own dialog
+      await page.getByTestId("pro-offer-get").click();
+      await expect(page.getByTestId("pro-offer-dialog").getByTestId("first-run-pro-preview")).toHaveAttribute("data-feature", "whatMatters");
+      await stabilize(page);
+      await expect(page).toHaveScreenshot(`pro-offer-dialog${suffix}.png`);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("pro-offer-dialog")).toHaveCount(0);
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-account").click();
       await expect(page.getByTestId("owner-email")).toHaveText("luis@fastmail.com");

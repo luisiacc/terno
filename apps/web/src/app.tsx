@@ -62,6 +62,7 @@ import { FirstRun } from "./components/first-run";
 import { useSetup } from "./lib/first-run";
 import { FirstScreenAsk, FirstScreenDialog } from "./components/first-screen-dialog";
 import { ProWelcome } from "./components/pro-welcome";
+import { ProOfferDialog } from "./components/pro-offer-dialog";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
 import { WebGate } from "~/lib/web-parts";
@@ -301,6 +302,8 @@ export function App() {
       {/* plan 207: asked once, when What matters is first offered */}
       <FirstScreenAsk />
       {dialog === "firstScreen" && <FirstScreenDialog />}
+      {/* plan 348: Pro's offer from the sidebar's box (and Dev Stuff) */}
+      {dialog === "proOffer" && <ProOfferDialog />}
       {setup && dialog === null && <FirstRun />}
       {/* inside the settings sheet it opens over the sheet (a nested dialog) */}
       {dialog !== "settings" && <ReportPreview />}

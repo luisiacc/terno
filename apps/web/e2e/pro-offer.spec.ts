@@ -1,6 +1,6 @@
 /** Plans 297 and 298: where Pro is offered after setup: the sidebar box above Rules, and Settings → My Account. */
 import { E2E_CHECKOUT } from "./constants";
-import { expect, test } from "./fixtures";
+import { axeBothModes, expect, test } from "./fixtures";
 
 test.describe("Pro's offer", () => {
   test.use({ backendOptions: { pro: true, ownerClaims: true } });
@@ -28,19 +28,45 @@ test.describe("Pro's offer", () => {
     await expect(page.getByTestId("plan-group")).toContainText("No trial, and a 14-day money-back guarantee. Checkout opens in your browser. Cancel anytime.");
     await page.keyboard.press("Escape");
     expect(server.cloud!.calls.map((c) => [c.path, c.auth])).toEqual([["/v1/plans", null]]);
-    // plan 307: with a yearly price, the box says the lowest a month and opens My Account, where the two are chosen
-    // the owner (2026-12-01): the box's button is just "Get Pro"; My Account says the prices
+    // plan 348: the box's Get Pro (the owner, 2026-12-01: just "Get Pro") opens Pro's offer in its own dialog, not Settings:
+    // the setup's title and line, the six by name, no Free note, the chosen one drawn beside them without its notes
     await expect(page.getByTestId("pro-offer-get")).toHaveText("Get Pro");
     await page.getByTestId("pro-offer-get").click();
-    await expect(page.getByTestId("plan-offer")).toBeVisible();
+    const dialog = page.getByTestId("pro-offer-dialog");
+    await expect(dialog.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
+    await expect(dialog).toContainText("Pro turns on Terno’s AI to keep your inbox calm.");
+    await expect(dialog.getByTestId("first-run-pro-features").getByRole("radio")).toHaveText(["What matters", "People", "Summaries", "Reply ready", "Follow-ups", "Ask your mail"]);
+    await expect(dialog.getByTestId("first-run-pro-free")).toHaveCount(0);
+    const preview = dialog.getByTestId("first-run-pro-preview");
+    await expect(preview).toHaveAttribute("data-feature", "whatMatters");
+    await expect(preview.getByTestId("first-run-pro-notes")).toHaveCount(0);
+    await expect(preview).toContainText("Sample mail. With Pro, your inbox works this way.");
+    await dialog.getByTestId("first-run-pro-ask").click();
+    await expect(preview).toHaveAttribute("data-feature", "ask");
+    await expect(preview).toContainText("€612.40");
+    // each terms line whole on one line, in its column
+    // each terms phrase whole (a narrow column breaks a line between two, never inside one)
+    for (const phrase of await dialog.locator("[data-phrase]").all()) expect(await phrase.evaluate((el) => el.getClientRects().length), await phrase.textContent() ?? "").toBe(1);
+    await axeBothModes(page, "[data-testid=pro-offer-dialog]");
     expect(server.opened).toEqual([]);
-    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $15 a month");
-    await page.getByTestId("pro-interval-year").click();
-    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
-    await expect(page.getByTestId("plan-per-month")).toHaveText("$12 a month, billed yearly");
-    await page.getByTestId("plan-get-pro").click();
+    // Esc closes it, back on the box's Get Pro
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("pro-offer-get")).toBeFocused();
+    // plan 307: monthly first, yearly chosen in it; Get Pro opens that checkout and the dialog closes
+    await page.getByTestId("pro-offer-get").click();
+    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await dialog.getByTestId("pro-interval-year").click();
+    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
+    await expect(dialog.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await dialog.getByTestId("first-run-get-pro").click();
     await expect.poll(() => server.opened).toEqual([E2E_CHECKOUT]);
     expect(server.cloud!.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year", tier: "pro", revision: 1 });
+    await expect(dialog).toHaveCount(0);
+    // with a checkout open, the box's Get Pro goes to My Account, which carries the purchase on (the Codex critique #1)
+    await page.getByTestId("pro-offer-get").click();
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
 
     // plan 298: the checkout is open: My Account says so and opens the same one again, rather than offering Pro twice
     await expect(page.getByTestId("plan-pending")).toContainText("Your checkout is open in your browser");
@@ -51,10 +77,11 @@ test.describe("Pro's offer", () => {
     // plan 307 (Codex review #5): the other plan can still be chosen, on request
     await page.getByTestId("plan-switch").click();
     await expect(page.getByTestId("plan-offer")).toBeVisible();
-    // (the choice made before is kept) and the other picked
-    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
-    await page.getByTestId("pro-interval-month").click();
+    // (yearly was chosen in the dialog; My Account starts on monthly, as it always opens) and the other picked
     await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $15 a month");
+    await page.getByTestId("pro-interval-year").click();
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
+    await expect(page.getByTestId("plan-per-month")).toHaveText("$12 a month, billed yearly");
     await page.keyboard.press("Escape");
 
     await page.getByTestId("pro-offer-dismiss").click();

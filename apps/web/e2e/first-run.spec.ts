@@ -389,9 +389,14 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleDescription("Who’s waiting on you, longest first");
     // the refund in plain terms and the mail's privacy in plain sight, beside the button (Gemini's and Claude's review)
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");
-    await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox is kept on your Mac · AI gets only what a feature needs");
+    await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox is kept on your Mac · AI gets only what it needs");
     await expect(page.getByTestId("pro-interval-year")).toHaveText("YearlySave $36");
     await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
+    // in the setup's column every terms line is whole on one line
+    for (const id of ["first-run-pro-terms", "first-run-pro-privacy", "first-run-pro-checkout"]) {
+      const lines = await page.getByTestId(id).evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(lines, id).toBe(1);
+    }
     await expect(page.getByTestId("first-run-pro-free")).toHaveText("Without Pro, you get the whole email client, just without AI. It’s still the best way to do email, and you can bring your own AI keys and set them up yourself.");
     // the preview: no label over its headline (the tab names the feature), its notes in a row under the example
     await expect(pro.locator("header").first().locator("> *")).toHaveText(["41 emails arrived. Six need you.", "You’d find them by reading all 41. “What matters” shows only the six, with what each one asks and when."]);

@@ -476,6 +476,8 @@ export function installKeyboard(): () => void {
     }
     // plan 345: Dev Stuff → Simulate a Pro Purchase (a local build only)
     if (command === "dev.simulatePurchase") return void simulatePurchase();
+    // plan 348: Dev Stuff → Show Pro Offer (a local build only): in place of whatever dialog is open
+    if (command === "dev.showProOffer") return void setApp({ dialog: "proOffer" });
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)

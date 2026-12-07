@@ -7,22 +7,22 @@ import { cn } from "@terno/ui/lib/utils";
 import { useRef } from "react";
 import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
-import { dismissProBox, getPro, useProBox, useProOffered } from "~/lib/pro-offer";
+import { dismissProBox, useProBox, useProOffered } from "~/lib/pro-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 
 /** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
 export const UNREAD_ENOUGH = 20;
-import { chosenTier, pricesOf, tierName, useProTiers } from "./pro-plan-choice";
+import { tierName } from "./pro-plan-choice";
 import { useSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
-import { useApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 
 /**
  * Plan 297: the sidebar's offer, last in the pill stack so it sits right above Rules. The owner's pick (box B): a title
  * and one line on what Pro does, and Get Pro, with no price (the owner, 2026-12-01: "only say 'Get Pro'"; the price is
- * on the next screen). The × hides it for good; Settings → My Account stays the way in. Plan 307 (Codex #10): with a
- * yearly price as well, it opens My Account, where monthly or yearly is chosen; monthly only, it opens the checkout. Plan 334: the title and line rotate,
- * one an hour of being seen (`lib/pro-box-rotation.ts`).
+ * on the next screen). The × hides it for good; Settings → My Account stays the way in. Plan 348: Get Pro opens Pro's
+ * offer in its own dialog (the plans, monthly or yearly, and the checkout are chosen there). Plan 334: the title and
+ * line rotate, one an hour of being seen (`lib/pro-box-rotation.ts`).
  */
 export function ProOfferCard() {
   const offered = useProOffered();
@@ -37,15 +37,14 @@ export function ProOfferCard() {
 
 /** the card itself, mounted only when shown, so the rotation watches the real element from its first render */
 function ProOfferBox() {
-  // plan 308: the first plan sold (Pro); the rest are chosen in My Account
-  const tiers = useProTiers();
-  const { yearly } = pricesOf(chosenTier(tiers, null));
-  const more = tiers.length > 1;
   const card = useRef<HTMLDivElement>(null);
   // plan 334: the user's own unread count leads when it's a pain (the owner: "See the 2 that need you instead of 47
   // unread"; the 2 would need Pro's AI, so only the 47 is said). Live, like the sidebar's.
   const unread = useApp((s) => s.counts.inboxUnread);
   const message = useProBoxMessage(card, (id) => id !== "unread" || unread >= UNREAD_ENOUGH);
+  // plan 348 (the Codex critique #1–3): a purchase under way (a checkout open, paid and starting, or a sign-in asked
+  // again) is My Account's, which carries it on; else Pro's offer in its own dialog
+  const underway = useApp((s) => (s.plan.purchase?.claim ?? "none") !== "none" || s.plan.purchase?.signInAgain === true);
   const dismiss = () => {
     // focus that was in the card goes to Rules, the next thing down; anywhere else it stays
     const had = card.current?.contains(document.activeElement);
@@ -67,7 +66,7 @@ function ProOfferBox() {
           </div>
         ))}
       </div>
-      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={() => (yearly || more ? openSettings("account") : void getPro())}>
+      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={() => (underway ? openSettings("account") : setApp({ dialog: "proOffer" }))}>
         {t("pro.box.get")}
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Button>

@@ -10,13 +10,14 @@ import { builtinTheme, themesFor } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "~/state/app";
 import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
 import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
-import { ProChoices, ProBuy, PRO_FEATURES, type ProFeature } from "./first-run-pro";
+import { ProChoices, ProBuy, ProFreeNote, PRO_FEATURES, type ProFeature } from "./first-run-pro";
+import { useWide } from "~/lib/wide";
 import { ProPreview } from "./first-run-pro-preview";
 import { SetupConfirm } from "./setup-confirm";
 import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/appearance";
@@ -31,14 +32,6 @@ import type { Price } from "@terno/core";
 
 type Step = SetupStep;
 
-/** The window holds the preview beside the column (the dialog's own breakpoint); narrower, it sits in the column. */
-const WIDE = "(min-width: 761px)";
-const onWidth = (change: () => void) => {
-  const query = window.matchMedia(WIDE);
-  query.addEventListener("change", change);
-  return () => query.removeEventListener("change", change);
-};
-const useWide = () => useSyncExternalStore(onWidth, () => window.matchMedia(WIDE).matches);
 
 /**
  * What's typed for the account while the setup is away (unmounted, as behind
@@ -320,11 +313,12 @@ export function FirstRun() {
           <div className="mt-3 h-112 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
             {/* the example moves, not its card (Codex code review #9) */}
             <div ref={proScope} data-setup-scope className="size-full">
-              <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+              <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} caption={t("firstRun.pro.sampleNote")} />
             </div>
           </div>
         )}
         <ProBuy onBuy={buy} />
+        <ProFreeNote />
       </div>
     ),
     confirm: <SetupConfirm />,
@@ -403,7 +397,7 @@ export function FirstRun() {
             wide && (
               <div key="pro" className="size-full animate-in fade-in-0 duration-base ease-motion">
                 <div ref={proScope} data-setup-scope className="size-full">
-                  <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />
+                  <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} caption={t("firstRun.pro.sampleNote")} />
                 </div>
               </div>
             )
