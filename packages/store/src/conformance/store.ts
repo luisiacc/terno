@@ -19,6 +19,7 @@ import { definePinConformance } from "./pins";
 import { defineSyncRecordsConformance } from "./sync-records";
 import { defineChoicesSyncConformance } from "./choices-sync";
 import { defineThreadSyncConformance } from "./thread-sync";
+import { defineCategorySyncConformance } from "./category-sync";
 import { defineScheduledConformance } from "./scheduled";
 import { defineForwardsConformance } from "./forwards";
 import { defineAiSummariesConformance } from "./ai-summaries";
@@ -208,6 +209,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
     });
     defineChoicesSyncConformance(fresh);
     defineThreadSyncConformance(fresh);
+    defineCategorySyncConformance(fresh);
     definePersonRulesConformance(fresh, async (s) => {
       const next = await harness.reopen(s);
       open.push(next);

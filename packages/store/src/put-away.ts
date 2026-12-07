@@ -50,9 +50,9 @@ export interface PutAwayStore {
   /** Undo of release: those rows back as they were (a conversation or category gone since stays gone) */
   refile(rows: readonly PutAwayMembership[]): Promise<void>;
   /** "Don't file {sender} automatically": the sender kept, and this conversation out of the category without an example. */
-  keep(p: { categoryId: number; sender: string; threadId: number | null; now: number }): Promise<{ added: boolean; at: number; withdrawn: PutAwayWithdrawn | null }>;
+  keep(p: { categoryId: number; sender: string; threadId: number | null; now: number }, sync?: import("./sync-records").SyncChange | null): Promise<{ added: boolean; at: number; withdrawn: PutAwayWithdrawn | null }>;
   /** Undo of keep: only what it did (a kept row made since by another hand stays; a newer decision isn't replaced) */
-  unkeep(p: { categoryId: number; sender: string; added: boolean; at: number; withdrawn: PutAwayWithdrawn | null }): Promise<void>;
+  unkeep(p: { categoryId: number; sender: string; added: boolean; at: number; withdrawn: PutAwayWithdrawn | null }, sync?: import("./sync-records").SyncChange | null): Promise<void>;
   /** A rule's placements that still hold (that rule as it was: its id and hash), newest first: what Stop's second step brings back */
   /** (plan 326: `accounts`, a space's: theirs only, tested where the placements are read) */
   byRule(filterId: number, ruleHash: string, now: number, accounts?: readonly number[]): Promise<{ threadId: number; at: number }[]>;
@@ -60,7 +60,7 @@ export interface PutAwayStore {
   inInbox(threadIds: readonly number[]): Promise<number[]>;
   kept(): Promise<KeptSender[]>;
   /** Settings: back to automatic filing */
-  removeKept(categoryId: number, sender: string): Promise<boolean>;
+  removeKept(categoryId: number, sender: string, sync?: import("./sync-records").SyncChange | null): Promise<boolean>;
 }
 
 // ───────────────────────────── shared by both stores' watches ─────────────────────────────

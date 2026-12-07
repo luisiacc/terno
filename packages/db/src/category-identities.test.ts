@@ -97,10 +97,10 @@ it.each(["filter", "pending", "moveSource", "moveRow"] as const)("migrates retai
   expect(db.all("SELECT * FROM filters")).toEqual(filters);
   migrate(db);
   // unchanged but for v35's auto column (plan 90: a manual filter without a learned key is the user's) and v44's forward state (plan 116: none)
-  expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), auto: 0, forward_json: null })));
+  expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), auto: 0, forward_json: null, sync_id: null })));
   expect(db.get("SELECT rule_json FROM filters WHERE id=?", f.id)).toEqual({ rule_json: JSON.stringify(rule(ids.filter)) });
-  // v44 adds the categories' forward state (plan 116) and v86 their note for the AI (plan 319); nothing else about them changes
-  const later = (row: Record<string, unknown>) => (row.type === "table" && row.name === "categories" ? { ...row, sql: String(row.sql).replace(/\)$/, ", forward_json TEXT, ai_note TEXT)") } : row);
+  // v44 adds the categories' forward state (plan 116), v86 their note for the AI (plan 319) and v90 both tables' sync_id (plan 321); nothing else about them changes
+  const later = (row: Record<string, unknown>) => (row.type === "table" && row.name === "categories" ? { ...row, sql: String(row.sql).replace(/\)$/, ", forward_json TEXT, ai_note TEXT, sync_id TEXT)") } : row.type === "table" && row.name === "filters" ? { ...row, sql: String(row.sql).replace(/\)$/, ", sync_id TEXT)") } : row);
   for (const row of schema) expect(db.all("SELECT type,name,sql FROM sqlite_master WHERE name=?", row.name as string)).toContainEqual(later(row as Record<string, unknown>));
   expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
   expect(createCategory(db, "After upgrade", "amber").id).toBeGreaterThan(200);
@@ -138,11 +138,17 @@ it("upgrades the installed alias guard atomically without changing categories or
   const file = path(); const db = new Db(sqliteDriver(), file); opened.add(db);
   for (const migration of MIGRATIONS.filter((m) => m.version <= 39)) db.exec(migration.sql);
   db.exec("PRAGMA user_version = 39");
-  const old = createCategory(db, "Original lifetime", "amber");
+  // written as the v39 app did (today's createCategory knows v90's sync_id)
+  const v39Category = (name: string) => {
+    const id = db.get<{ last_id: number }>("SELECT last_id FROM category_counter WHERE id = 1")!.last_id + 1;
+    db.run("INSERT INTO categories (id, name, color, position, show_in_inbox) VALUES (?, ?, 'amber', (SELECT coalesce(max(position), -1) + 1 FROM categories), 1)", id, name);
+    return { id };
+  };
+  const old = v39Category("Original lifetime");
   // written as the v39 app did (today's saveFilter knows v44's forward state)
   const filter = { id: Number(db.run("INSERT INTO filters(name,enabled,source,rule_json,position,created_at) VALUES('Preserved rule',1,'manual',?,0,0)", JSON.stringify(rule(old.id))).lastInsertRowid) };
   deleteCategory(db, old.id);
-  const replacement = createCategory(db, "Replacement lifetime", "amber");
+  const replacement = v39Category("Replacement lifetime");
   expect(old.id).toBe(1); expect(replacement.id).toBe(2);
   const categories = db.all("SELECT * FROM categories");
   const filters = db.all("SELECT * FROM filters");
@@ -161,8 +167,8 @@ it("upgrades the installed alias guard atomically without changing categories or
   migrate(db);
   expect(() => db.run("UPDATE categories SET rowid=1 WHERE id=2")).toThrow("Category identity cannot change");
   // unchanged but for v44's forward state (plan 116: none) and v86's note for the AI (plan 319: none)
-  expect(db.all("SELECT * FROM categories")).toEqual(categories.map((x) => ({ ...(x as object), forward_json: null, ai_note: null })));
-  expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), forward_json: null })));
+  expect(db.all("SELECT * FROM categories")).toEqual(categories.map((x) => ({ ...(x as object), forward_json: null, ai_note: null, sync_id: null })));
+  expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), forward_json: null, sync_id: null })));
   expect(db.get("SELECT rule_json FROM filters WHERE id=?", filter.id)).toEqual({ rule_json: JSON.stringify(rule(1)) });
   close(db); const reopened = open(file);
   expect(() => reopened.run("UPDATE categories SET oid=1 WHERE id=2")).toThrow("Category identity cannot change");

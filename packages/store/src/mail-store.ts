@@ -597,9 +597,10 @@ export interface MailStore {
   filters: {
     list(): Promise<Filter[]>;
     get(id: number): Promise<Filter | null>;
-    save(f: FilterSave, now: number): Promise<Filter>;
+    /** plan 321: `sync`, the records layer's write, in the same unit */
+    save(f: FilterSave, now: number, sync?: SyncChange | null): Promise<Filter>;
     /** plan 90: with `expect`, only while the filter is still exactly that (else CANCELLED) */
-    delete(id: number, expect?: FilterState): Promise<void>;
+    delete(id: number, expect?: FilterState, sync?: SyncChange | null): Promise<void>;
     preview(rule: FilterRule, now: number, limit: number): Promise<{ count: number; sample: ThreadSummary[] }>;
     /** message id bounds, for windowed matching */
     messageIdRange(): Promise<{ lo: number; hi: number } | null>;
@@ -874,19 +875,24 @@ export interface MailStore {
     exists(id: number): Promise<boolean>;
     /** plan 143: anything filed there, Trash and Spam too */
     hasThreads(id: number): Promise<boolean>;
-    /** shown in the Inbox unless `showInInbox: false` (seeds and imports keep their data's; the RPC hides new ones) */
-    create(name: string, color: CategoryColor, options?: { showInInbox?: boolean }): Promise<Category>;
+    /**
+     * shown in the Inbox unless `showInInbox: false` (seeds and imports keep their data's; the RPC hides new ones);
+     * `syncId` (plan 321): another device's category under its name there (absent: a new name). Plan 321: every command
+     * here that changes a synced thing takes the records layer's write (`sync`) into its own unit, written only when it
+     * changed something.
+     */
+    create(name: string, color: CategoryColor, options?: { showInInbox?: boolean; syncId?: string }, sync?: SyncChange | null): Promise<Category>;
     /** `aiNote` (plan 319): null clears it */
-    update(id: number, patch: CategoryPatch): Promise<Category | null>;
+    update(id: number, patch: CategoryPatch, sync?: SyncChange | null): Promise<Category | null>;
     /** positions in this order, in one unit (ids it leaves out keep their order after those); the new list */
-    reorder(ids: readonly number[]): Promise<Category[]>;
-    delete(id: number): Promise<void>;
+    reorder(ids: readonly number[], sync?: SyncChange | null): Promise<Category[]>;
+    delete(id: number, sync?: SyncChange | null): Promise<void>;
     createBatch(categoryId: number, source: string, scope: unknown, now: number): Promise<number>;
     /** adds (and trains on explicit origins); counts the adds into the batch, in one unit */
-    add(a: { categoryId: number; threadIds: readonly number[]; addedBy: AddedBy; now: number; batchId?: number | null }): Promise<CategorizeOutcome>;
-    remove(r: { categoryId: number; threadIds: readonly number[]; reason: "user" | "undo"; now: number }): Promise<{ removed: number[]; deltas: ModelDelta[] }>;
+    add(a: { categoryId: number; threadIds: readonly number[]; addedBy: AddedBy; now: number; batchId?: number | null }, sync?: SyncChange | null): Promise<CategorizeOutcome>;
+    remove(r: { categoryId: number; threadIds: readonly number[]; reason: "user" | "undo"; now: number }, sync?: SyncChange | null): Promise<{ removed: number[]; deltas: ModelDelta[] }>;
     batchThreads(batchId: number): Promise<number[]>;
-    undoBatchPart(batchId: number, threadIds: readonly number[], now: number): Promise<{ removed: number[]; deltas: ModelDelta[] }>;
+    undoBatchPart(batchId: number, threadIds: readonly number[], now: number, sync?: SyncChange | null): Promise<{ removed: number[]; deltas: ModelDelta[] }>;
     finishUndo(batchId: number, now: number): Promise<void>;
     /**
      * an exclusive move, recorded: afterwards every thread will be in `to` and no other category; applyMoveSlice moves them.
@@ -902,12 +908,21 @@ export interface MailStore {
     /** one slice of a move, one unit: these threads leave every other category (journaled per row) and join `to` */
     /** Plan 143: a move that failed: what it hadn't reached isn't resumed at startup; what it did stays, and still comes back with its Undo. */
     abandonMove(batchId: number): Promise<void>;
-    applyMoveSlice(batchId: number, threadIds: readonly number[], now: number): Promise<{ deltas: ModelDelta[]; touched: number[] }>;
+    applyMoveSlice(batchId: number, threadIds: readonly number[], now: number, sync?: SyncChange | null): Promise<{ deltas: ModelDelta[]; touched: number[] }>;
     trainMoveSlice(batchId: number, threadIds: readonly number[], now: number): Promise<ModelDelta[]>;
     /** starts an undo (false: nothing left to undo); undoMoveSlice then restores memberships and decisions */
     undoMoveBegin(batchId: number, now: number): Promise<boolean>;
     undoMoveSlice(batchId: number, threadIds: readonly number[], now: number): Promise<{ removed: number[]; restored: number[]; deltas: ModelDelta[] }>;
-    restoreMoveSlice(batchId: number, threadIds: readonly number[]): Promise<ModelDelta[]>;
+    /** the undo's last step: what the move took them out of, back (`sync`: their categories as they are after, plan 321) */
+    restoreMoveSlice(batchId: number, threadIds: readonly number[], sync?: SyncChange | null): Promise<ModelDelta[]>;
+    /** plan 321 §1: categories and filters without a `sync_id` get one, at most `limit` of them a call (the background fill) */
+    fillSyncIds(limit: number): Promise<import("./category-sync").SyncIdFill>;
+    /** plan 321 §4: a category or filter takes the account's name for it at a first join (false: it's gone, or the name is taken) */
+    setSyncId(kind: import("./category-sync").SyncedRuleKind, id: number, syncId: string): Promise<boolean>;
+    /** these threads' categories, and who filed each */
+    memberships(threadIds: readonly number[]): Promise<import("./category-sync").ThreadMembership[]>;
+    /** plan 321 §3: a thread's categories as another device's record says, training as a local act would, in one unit */
+    reconcileThread(r: import("./category-sync").ReconcileThread, sync?: SyncChange | null): Promise<import("./category-sync").ReconcileOutcome>;
   };
 
   /**
@@ -965,7 +980,7 @@ export interface MailStore {
     /** inAllInbox (plan 323): only threads of accounts in the all-accounts Inbox (To sort's list); its counts always are */
     /** `accounts` (plan 326): a space's To sort, its accounts' (wins over inAllInbox: the space names them) */
     pendingSuggestions(o: { categoryId?: number; threadId?: number; limit: number; inAllInbox?: boolean; accounts?: readonly number[] }): Promise<PendingSuggestion[]>;
-    reject(threadId: number, categoryId: number, now: number): Promise<ModelDelta[]>;
+    reject(threadId: number, categoryId: number, now: number, sync?: SyncChange | null): Promise<ModelDelta[]>;
     stats(): Promise<CategoryModelStats[]>;
     // model upkeep
     loadSnapshot(): Promise<{ snapshot: { featuresV: number; builtAt: number; fingerprint: string; blob: Uint8Array } | null; fingerprint: string }>;

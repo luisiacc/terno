@@ -117,6 +117,7 @@ import { deleteScheduled, failScheduled, getScheduled, listScheduled, putSchedul
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
+import { fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
@@ -1504,7 +1505,7 @@ export class SqlMailStore implements MailStore {
 
   readonly forwards: MailStore["forwards"] = {
     active: async () => forwardsActive(this.db),
-    setCategory: async (categoryId, forward, now) => setCategoryForward(this.db, categoryId, forward, now),
+    setCategory: async (categoryId, forward, now, sync) => withSync(this.db, () => setCategoryForward(this.db, categoryId, forward, now), (r) => r !== null, sync),
     plan: async (p) => planForwards(this.db, p),
     eligiblePage: async (now, after, limit) => eligiblePage(this.db, now, after, limit),
     list: async (_now, limit) => listForwards(this.db, limit),
@@ -1533,8 +1534,8 @@ export class SqlMailStore implements MailStore {
   readonly filters: MailStore["filters"] = {
     list: async () => listFilters(this.db),
     get: async (id) => getFilter(this.db, id),
-    save: async (f, now) => saveFilter(this.db, f, now),
-    delete: async (id, expect) => deleteFilter(this.db, id, expect),
+    save: async (f, now, sync) => withSync(this.db, () => saveFilter(this.db, f, now), () => true, sync),
+    delete: async (id, expect, sync) => withSync(this.db, () => deleteFilter(this.db, id, expect), () => true, sync),
     preview: async (rule, now, limit) => this.bodyCommand(async () => {
       const prepared = await prepareBodyMatches(this.db, rule.conditions.flatMap((c) => c.field === "body" ? [{ op: c.op, value: c.value }] : c.field === "text" ? [{ op: "contains" as const, value: c.value }] : []), this.yieldTo);
       const matches = withBodyMatches(this.db, prepared, () => findRuleMatches(this.db, rule, now));
@@ -1635,24 +1636,27 @@ export class SqlMailStore implements MailStore {
     list: async () => listCategories(this.db),
     exists: async (id) => this.db.get("SELECT 1 FROM categories WHERE id = ?", id) !== undefined,
     hasThreads: async (id) => this.db.get("SELECT 1 FROM thread_categories WHERE category_id = ? LIMIT 1", id) !== undefined,
-    create: async (name, color, options) => createCategory(this.db, name, color, options),
-    update: async (id, patch) => updateCategory(this.db, id, patch),
-    reorder: async (ids) => reorderCategories(this.db, ids),
-    delete: async (id) => this.db.tx(() => {
+    create: async (name, color, options, sync) => withSync(this.db, () => createCategory(this.db, name, color, options), () => true, sync),
+    update: async (id, patch, sync) => withSync(this.db, () => updateCategory(this.db, id, patch), (c) => c !== null, sync),
+    reorder: async (ids, sync) => withSync(this.db, () => reorderCategories(this.db, ids), () => true, sync),
+    delete: async (id, sync) => this.db.tx(() => {
+      const existed = this.db.get("SELECT 1 FROM categories WHERE id = ?", id) !== undefined;
       deleteCategory(this.db, id);
       // plan 116: what its trigger waited or held never goes
       forwardRuleGone(this.db, { kind: "category", id }, Date.now());
+      if (existed && sync) writeSyncChange(this.db, sync);
     }),
     createBatch: async (categoryId, source, scope, now) => createBatch(this.db, categoryId, source, scope, now),
-    add: async (a) =>
+    add: async (a, sync) =>
       this.db.tx(() => {
         const r = addToCategory(this.db, a);
         if (a.batchId != null) finishBatch(this.db, a.batchId, r.added.length);
+        if (sync && r.added.length) writeSyncChange(this.db, sync);
         return r;
       }),
-    remove: async (r) => removeFromCategory(this.db, r),
+    remove: async (r, sync) => withSync(this.db, () => removeFromCategory(this.db, r), (x) => x.removed.length > 0, sync),
     batchThreads: async (batchId) => batchThreads(this.db, batchId),
-    undoBatchPart: async (batchId, threadIds, now) => undoBatchPart(this.db, batchId, threadIds, now),
+    undoBatchPart: async (batchId, threadIds, now, sync) => withSync(this.db, () => undoBatchPart(this.db, batchId, threadIds, now), (x) => x.removed.length > 0, sync),
     finishUndo: async (batchId, now) => finishUndo(this.db, batchId, now),
     beginMove: async (m) => beginMove(this.db, m),
     moveOutcome: async (batchId) => moveOutcome(this.db, batchId),
@@ -1661,10 +1665,14 @@ export class SqlMailStore implements MailStore {
     unfinishedMoves: async () => unfinishedMoves(this.db),
     abandonMove: async (batchId) => abandonMove(this.db, batchId),
     trainMoveSlice: async (batchId, threadIds, now) => trainMoveSlice(this.db, batchId, threadIds, now),
-    applyMoveSlice: async (batchId, threadIds, now) => applyMoveSlice(this.db, batchId, threadIds, now),
+    applyMoveSlice: async (batchId, threadIds, now, sync) => withSync(this.db, () => applyMoveSlice(this.db, batchId, threadIds, now), () => true, sync),
     undoMoveBegin: async (batchId, now) => undoMoveBegin(this.db, batchId, now),
     undoMoveSlice: async (batchId, threadIds, now) => undoMoveSlice(this.db, batchId, threadIds, now),
-    restoreMoveSlice: async (batchId, threadIds) => restoreMoveSlice(this.db, batchId, threadIds),
+    restoreMoveSlice: async (batchId, threadIds, sync) => withSync(this.db, () => restoreMoveSlice(this.db, batchId, threadIds), () => true, sync),
+    fillSyncIds: async (limit) => fillSyncIds(this.db, limit),
+    setSyncId: async (kind, id, syncId) => setSyncId(this.db, kind, id, syncId),
+    memberships: async (threadIds) => threadMemberships(this.db, threadIds),
+    reconcileThread: async (r, sync) => withSync(this.db, () => reconcileThreadCategories(this.db, r), () => true, sync),
   };
 
   readonly reminders: MailStore["reminders"] = {
@@ -1775,7 +1783,7 @@ export class SqlMailStore implements MailStore {
     resolveScope: async (categoryId, scope, now, limit) => this.preparedScope(scope, () => resolveScope(this.db, categoryId, scope, now, limit)),
     predict: async (threadId, model, mode, now) => predictThread(this.db, threadId, model, mode, now),
     pendingSuggestions: async (o) => pendingSuggestions(this.db, o),
-    reject: async (threadId, categoryId, now) => rejectSuggestion(this.db, threadId, categoryId, now),
+    reject: async (threadId, categoryId, now, sync) => withSync(this.db, () => rejectSuggestion(this.db, threadId, categoryId, now), () => true, sync),
     stats: async () => categoryStats(this.db),
     loadSnapshot: async () => ({ snapshot: loadSnapshot(this.db), fingerprint: examplesFingerprint(this.db) }),
     saveSnapshot: async (s) => saveSnapshot(this.db, { ...s, fingerprint: examplesFingerprint(this.db) }),
@@ -1926,10 +1934,10 @@ export class SqlMailStore implements MailStore {
     needsLook: async (p) => placementsNeedingLook(this.db, p),
     release: async (threadIds) => this.db.tx(() => releaseHiddenFilings(this.db, threadIds)),
     refile: async (rows) => this.db.tx(() => refileHiddenFilings(this.db, rows)),
-    keep: async (p) => this.db.tx(() => keepSender(this.db, p)),
-    unkeep: async (p) => this.db.tx(() => unkeepSender(this.db, p)),
+    keep: async (p, sync) => this.db.tx(() => withSync(this.db, () => keepSender(this.db, p), (r) => r.added, sync)),
+    unkeep: async (p, sync) => this.db.tx(() => withSync(this.db, () => unkeepSender(this.db, p), () => p.added, sync)),
     kept: async () => listKeptSenders(this.db),
-    removeKept: async (categoryId, sender) => removeKeptSender(this.db, categoryId, sender),
+    removeKept: async (categoryId, sender, sync) => withSync(this.db, () => removeKeptSender(this.db, categoryId, sender), (r) => r, sync),
   };
 
   readonly providerCooldown: MailStore["providerCooldown"] = {

@@ -213,6 +213,7 @@ import { answeredReminders, deleteExactReminders, deleteReminders, listReminders
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
+import { fillSyncIds, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
@@ -1853,8 +1854,8 @@ export class IdbMailStore implements MailStore {
   readonly filters: MailStore["filters"] = {
     list: () => this.early(() => listFilters(this.c)),
     get: (id) => this.early(() => getFilter(this.c, id)),
-    save: (f, now) => this.command(() => saveFilter(this.c, f, now)),
-    delete: (id, expect) =>
+    save: (f, now, sync) => this.command(() => withSync(this.c, saveFilter(this.c, f, now), () => true, sync)),
+    delete: (id, expect, sync) =>
       this.command(() => {
         const current = expect ? getFilter(this.c, id) : null;
         // plan 90: an automatic delete only takes what it made, unchanged (an edit meanwhile wins)
@@ -1862,6 +1863,7 @@ export class IdbMailStore implements MailStore {
         T(this.c, "filters").delete(id);
         // plan 116: its forwards never go
         forwardRuleGone(this.c, { kind: "filter", id }, Date.now());
+        withSync(this.c, true, () => true, sync);
       }),
     preview: async (rule, now, limit) => this.bodyCommand(async () => {
       const matches = await this.matchAll(rule, now);
@@ -2527,7 +2529,7 @@ export class IdbMailStore implements MailStore {
   // plan 116: messages are read by most of these, so they wait for them (the list and the next due don't)
   readonly forwards: MailStore["forwards"] = {
     active: () => this.early(() => forwardsActive(this.c)),
-    setCategory: (categoryId, forward, now) => this.command(() => setCategoryForward(this.c, categoryId, forward, now)),
+    setCategory: (categoryId, forward, now, sync) => this.command(() => withSync(this.c, setCategoryForward(this.c, categoryId, forward, now), (r) => r !== null, sync)),
     plan: (p) => this.command(() => planForwards(this.c, p)),
     eligiblePage: (now, after, limit) => this.read(() => eligiblePage(this.c, now, after, limit)),
     list: (_now, limit) => this.early(() => listForwards(this.c, limit)),
@@ -2564,27 +2566,28 @@ export class IdbMailStore implements MailStore {
     list: () => this.early(() => listCategories(this.c)),
     exists: (id) => this.early(() => T(this.c, "categories").has(id)),
     hasThreads: (id) => this.early(() => T(this.c, "thread_categories").by("fk_category_id", id).length > 0),
-    create: (name, color, options) => this.command(() => createCategory(this.c, name, color, options)),
-    update: (id, patch) => this.command(() => updateCategory(this.c, id, patch)),
-    reorder: (ids) => this.command(() => reorderCategories(this.c, ids)),
-    delete: (id) => this.command(() => {
-      T(this.c, "categories").delete(id);
+    create: (name, color, options, sync) => this.command(() => withSync(this.c, createCategory(this.c, name, color, options), () => true, sync)),
+    update: (id, patch, sync) => this.command(() => withSync(this.c, updateCategory(this.c, id, patch), (c) => c !== null, sync)),
+    reorder: (ids, sync) => this.command(() => withSync(this.c, reorderCategories(this.c, ids), () => true, sync)),
+    delete: (id, sync) => this.command(() => {
+      const existed = T(this.c, "categories").delete(id);
       // plan 116: what its trigger waited or held never goes
       forwardRuleGone(this.c, { kind: "category", id }, Date.now());
+      withSync(this.c, existed, (x) => !!x, sync);
     }),
     createBatch: (categoryId, source, scope, now) => this.command(() => createBatch(this.c, categoryId, source, scope, now)),
-    add: (a) =>
+    add: (a, sync) =>
       this.command(
         () => {
           const r = addToCategory(this.c, a);
           if (a.batchId != null) finishBatch(this.c, a.batchId, r.added.length);
-          return r;
+          return withSync(this.c, r, (x) => x.added.length > 0, sync);
         },
         { prefetch: () => this.prefetchRoots(a.threadIds) },
       ),
-    remove: (r) => this.command(() => removeFromCategory(this.c, r), { prefetch: () => this.prefetchRoots(r.threadIds) }),
+    remove: (r, sync) => this.command(() => withSync(this.c, removeFromCategory(this.c, r), (x) => x.removed.length > 0, sync), { prefetch: () => this.prefetchRoots(r.threadIds) }),
     batchThreads: (batchId) => this.read(() => batchThreads(this.c, batchId)),
-    undoBatchPart: (batchId, threadIds, now) => this.command(() => undoBatchPart(this.c, batchId, threadIds, now), { prefetch: () => this.prefetchRoots(threadIds) }),
+    undoBatchPart: (batchId, threadIds, now, sync) => this.command(() => withSync(this.c, undoBatchPart(this.c, batchId, threadIds, now), (x) => x.removed.length > 0, sync), { prefetch: () => this.prefetchRoots(threadIds) }),
     finishUndo: (batchId, now) => this.command(() => finishUndo(this.c, batchId, now)),
     beginMove: (m) => this.command(() => beginMove(this.c, m)),
     moveOutcome: (batchId) => this.read(() => moveOutcome(this.c, batchId)),
@@ -2593,10 +2596,14 @@ export class IdbMailStore implements MailStore {
     unfinishedMoves: () => this.early(() => unfinishedMoves(this.c)),
     trainMoveSlice: (batchId, threadIds, now) => this.command(() => trainMoveSlice(this.c, batchId, threadIds, now), { prefetch: () => this.prefetchRoots(threadIds) }),
     abandonMove: (batchId) => this.command(() => abandonMove(this.c, batchId)),
-    applyMoveSlice: (batchId, threadIds, now) => this.command(() => applyMoveSlice(this.c, batchId, threadIds, now)),
+    applyMoveSlice: (batchId, threadIds, now, sync) => this.command(() => withSync(this.c, applyMoveSlice(this.c, batchId, threadIds, now), () => true, sync)),
     undoMoveBegin: (batchId, now) => this.command(() => undoMoveBegin(this.c, batchId, now)),
     undoMoveSlice: (batchId, threadIds, now) => this.command(() => undoMoveSlice(this.c, batchId, threadIds, now), { prefetch: () => this.prefetchRoots(threadIds) }),
-    restoreMoveSlice: (batchId, threadIds) => this.command(() => restoreMoveSlice(this.c, batchId, threadIds)),
+    restoreMoveSlice: (batchId, threadIds, sync) => this.command(() => withSync(this.c, restoreMoveSlice(this.c, batchId, threadIds), () => true, sync)),
+    fillSyncIds: (limit) => this.command(() => fillSyncIds(this.c, limit)),
+    setSyncId: (kind, id, syncId) => this.command(() => setSyncId(this.c, kind, id, syncId)),
+    memberships: (threadIds) => this.early(() => threadMemberships(this.c, threadIds)),
+    reconcileThread: (r, sync) => this.command(() => withSync(this.c, reconcileThreadCategories(this.c, r), () => true, sync), { prefetch: () => this.prefetchRoots([r.threadId]) }),
   };
 
   readonly similar: MailStore["similar"] = {
@@ -2670,7 +2677,7 @@ export class IdbMailStore implements MailStore {
       });
     },
     pendingSuggestions: (o) => this.early(() => pendingSuggestions(this.c, o)),
-    reject: (threadId, categoryId, now) => this.command(() => rejectSuggestion(this.c, threadId, categoryId, now), { prefetch: () => this.prefetchRoots([threadId]) }),
+    reject: (threadId, categoryId, now, sync) => this.command(() => withSync(this.c, rejectSuggestion(this.c, threadId, categoryId, now), () => true, sync), { prefetch: () => this.prefetchRoots([threadId]) }),
     stats: () => this.early(() => categoryStats(this.c)),
     loadSnapshot: () => this.early(() => ({ snapshot: loadSnapshot(this.c), fingerprint: examplesFingerprint(this.c) })),
     saveSnapshot: (s) => this.command(() => saveSnapshot(this.c, { ...s, fingerprint: examplesFingerprint(this.c) })),
@@ -2880,10 +2887,10 @@ export class IdbMailStore implements MailStore {
     needsLook: (p) => this.read(() => placementsNeedingLook(this.c, p)),
     release: (threadIds) => this.command(() => releaseHiddenFilings(this.c, threadIds)),
     refile: (rows) => this.command(() => refileHiddenFilings(this.c, rows)),
-    keep: (p) => this.command(() => keepSender(this.c, p)),
-    unkeep: (p) => this.command(() => unkeepSender(this.c, p)),
+    keep: (p, sync) => this.command(() => withSync(this.c, keepSender(this.c, p), (r) => r.added, sync)),
+    unkeep: (p, sync) => this.command(() => withSync(this.c, unkeepSender(this.c, p), () => p.added, sync)),
     kept: () => this.read(() => listKeptSenders(this.c)),
-    removeKept: (categoryId, sender) => this.command(() => removeKeptSender(this.c, categoryId, sender)),
+    removeKept: (categoryId, sender, sync) => this.command(() => withSync(this.c, removeKeptSender(this.c, categoryId, sender), (r) => r, sync)),
   };
 
   readonly providerCooldown: MailStore["providerCooldown"] = {

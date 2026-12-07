@@ -179,7 +179,7 @@ export interface ForwardsStore {
   /** any rule that forwards (an enabled category trigger, an enabled filter with a forward action): ingest marks new mail only then */
   active(): Promise<boolean>;
   /** a category's trigger (null: none); cancels its waiting and held forwards when it changes; null when the category is gone */
-  setCategory(categoryId: number, forward: CategoryForward | null, now: number): Promise<{ changed: boolean } | null>;
+  setCategory(categoryId: number, forward: CategoryForward | null, now: number, sync?: import("./sync-records").SyncChange | null): Promise<{ changed: boolean } | null>;
   /**
    * New forwards for eligible messages (by message or by thread) whose rules
    * match them now, due in FORWARD_DELAY_MS. `filed`: threads the user filed

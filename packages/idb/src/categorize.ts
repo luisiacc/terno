@@ -230,6 +230,18 @@ export function removeFromCategory(c: Ctx, r: { categoryId: number; threadIds: r
   return { removed, deltas };
 }
 
+/** Plan 321 §3: "not this", learned from another device's removal even where the thread was never in the category (as packages/db's) */
+export function learnRemoval(c: Ctx, threadId: number, categoryId: number, now: number): ModelDelta[] {
+  if (!T(c, "categories").has(categoryId)) return [];
+  const set = threadFeatures(c, [threadId]).get(threadId);
+  return set ? putExample(c, { threadId, categoryId, label: -1, source: "removal", at: now, batchId: null, set }) : [];
+}
+
+/** a membership taken without an example (a machine's filing another device's record replaced), as a thread leaving its last category counts */
+export function dropMembership(c: Ctx, threadId: number, categoryId: number, now: number): ModelDelta[] {
+  return T(c, "thread_categories").delete(threadId, categoryId) ? backgroundDeltas(c, [threadId], now) : [];
+}
+
 export function rejectSuggestion(c: Ctx, threadId: number, categoryId: number, now: number): ModelDelta[] {
   return c.db.tx(() => {
     const decisions = T(c, "cls_decisions");

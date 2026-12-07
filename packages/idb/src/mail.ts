@@ -1678,17 +1678,21 @@ export function reorderAccounts(c: Ctx, ids: readonly number[]): Account[] {
 export function listCategories(c: Ctx): Category[] {
   return [...T(c, "categories").all()].sort(byPosition).map((r) => {
     const forward = readRuleState(r.forward_json);
-    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(r.ai_note && { aiNote: r.ai_note as string }) };
+    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(r.ai_note && { aiNote: r.ai_note as string }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }) };
   });
 }
 
-export function createCategory(c: Ctx, name: string, color: CategoryColor, { showInInbox = true }: { showInInbox?: boolean } = {}): Category {
+/** `syncId` (plan 321): another device's category, under its name there; absent: a new one */
+export function createCategory(c: Ctx, name: string, color: CategoryColor, { showInInbox = true, syncId }: { showInInbox?: boolean; syncId?: string } = {}): Category {
   const categories = T(c, "categories");
+  const sync = syncId ?? c.uuid();
+  // SQL's unique index
+  if (categories.by("sync", sync).length) throw new Error("A category has this sync id already");
   let position = -1;
   for (const r of categories.all()) position = Math.max(position, r.position);
-  const row: R = { id: nextCategoryId(c.db), name, color, position: position + 1, auto_apply: 1, show_in_inbox: showInInbox ? 1 : 0 };
+  const row: R = { id: nextCategoryId(c.db), name, color, position: position + 1, auto_apply: 1, show_in_inbox: showInInbox ? 1 : 0, sync_id: sync };
   categories.insert(row);
-  return { id: row.id, name, color: categoryColor(color), position: position + 1, autoApply: true, showInInbox };
+  return { id: row.id, name, color: categoryColor(color), position: position + 1, autoApply: true, showInInbox, syncId: sync };
 }
 
 export function updateCategory(c: Ctx, id: number, patch: CategoryPatch): Category | null {
@@ -1718,7 +1722,7 @@ export function reorderCategories(c: Ctx, ids: readonly number[]): Category[] {
 
 // plan 90: a record written before `auto` existed is automatic when SimilarFilters made it (manual with a learned key), as SQL's v35 backfill says
 const autoOf = (r: R): boolean => (r.auto === undefined ? r.source === "manual" && r.learned_key != null : r.auto === 1);
-const toFilter = (r: R): Filter => ({ id: r.id, name: r.name, enabled: r.enabled === 1, source: r.source, auto: autoOf(r), rule: JSON.parse(r.rule_json) as FilterRule, hits: r.hits, createdAt: r.created_at, ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }) });
+const toFilter = (r: R): Filter => ({ id: r.id, name: r.name, enabled: r.enabled === 1, source: r.source, auto: autoOf(r), rule: JSON.parse(r.rule_json) as FilterRule, hits: r.hits, createdAt: r.created_at, ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }), ...(typeof r.learned_key === "string" && { learnedKey: r.learned_key }) });
 
 export function listFilters(c: Ctx): Filter[] {
   return [...T(c, "filters").all()].sort(byPosition).map(toFilter);
@@ -1747,7 +1751,10 @@ export function saveFilter(c: Ctx, f: FilterSave, now: number): Filter {
     }
     let position = -1;
     for (const r of filters.all()) position = Math.max(position, r.position);
-    const row: R = { id: undefined, name: f.name, enabled: f.enabled ? 1 : 0, source: f.source, auto: f.auto ? 1 : 0, rule_json: ruleJson, learned_key: f.learnedKey ?? null, hits: 0, position: position + 1, created_at: now, last_applied_at: null };
+    const sync = f.syncId ?? c.uuid();
+    // SQL's unique index
+    if (filters.by("sync", sync).length) throw new Error("A filter has this sync id already");
+    const row: R = { id: undefined, name: f.name, enabled: f.enabled ? 1 : 0, source: f.source, auto: f.auto ? 1 : 0, rule_json: ruleJson, learned_key: f.learnedKey ?? null, hits: 0, position: position + 1, created_at: now, last_applied_at: null, sync_id: sync };
     filters.insert(row);
     reserveCategoryIds(c.db, categoryReferenceCeiling(ruleJson));
     saveFilterForward(c, row.id, false, now);

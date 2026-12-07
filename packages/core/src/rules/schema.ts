@@ -144,6 +144,10 @@ export interface Filter {
   createdAt: number;
   /** plan 116: its forward action is paused ("Stop" at the cap); saving it from the builder turns it on again */
   forwardPaused?: boolean;
+  /** plan 321: its name on every device (a UUID; absent until the background fill reaches it) */
+  syncId?: string;
+  /** what a learned filter was learned from (plan 321: it travels with the filter) */
+  learnedKey?: string;
 }
 
 /** What a filter's owner can change: an automatic write compares it before it writes (plan 90). */
@@ -173,6 +177,8 @@ export interface FilterSave {
   keepApplications?: boolean;
   /** plan 90: refused (CANCELLED) unless the filter is still exactly this (an edit made meanwhile wins) */
   expect?: FilterState;
+  /** plan 321: on insert, its name on every device (another device's filter); absent: a new one */
+  syncId?: string;
 }
 
 /**

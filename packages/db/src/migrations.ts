@@ -2092,8 +2092,22 @@ CREATE TABLE sync_state (
 ` },
   // plan 321 §5: a live forward's eligibility mark keeps the mail server's receive time (Gmail's internalDate, IMAP's
   // INTERNALDATE, Graph's receivedDateTime), the one time every device agrees on; null when the provider gave none. Shape only.
-  { version: 89, name: "Forward marks keep the server's receive time (plan 321)", sql: `
+  { version: 90, name: "Forward marks keep the server's receive time (plan 321)", sql: `
 ALTER TABLE forward_eligible ADD COLUMN received_at INTEGER;
+` },
+  // plan 321 §1: categories and filters named alike on every device (a UUID the app fills in background slices, plan 112;
+  // new rows get one), and live mail a body filter may still act on (§5: on a syncing device a filter's mailbox actions run
+  // only on live mail; a body that arrives later is acted on only when its message came in live). Shape only.
+  { version: 91, name: "Categories and filters on every device (plan 321)", sql: `
+ALTER TABLE categories ADD COLUMN sync_id TEXT;
+CREATE UNIQUE INDEX categories_sync_id ON categories(sync_id) WHERE sync_id IS NOT NULL;
+ALTER TABLE filters ADD COLUMN sync_id TEXT;
+CREATE UNIQUE INDEX filters_sync_id ON filters(sync_id) WHERE sync_id IS NOT NULL;
+CREATE TABLE filter_live (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL
+);
+CREATE INDEX filter_live_at ON filter_live(at);
 ` },
 ];
 

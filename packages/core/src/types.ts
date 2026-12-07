@@ -370,6 +370,8 @@ export interface Category {
   forward?: import("./forwarding").CategoryForward;
   /** plan 319: what the user told the AI belongs here, trimmed (absent: nothing) */
   aiNote?: string;
+  /** plan 321: its name on every device (a UUID; absent until the background fill reaches it) */
+  syncId?: string;
 }
 
 /** Plan 319: the longest note about a category the AI is given. */

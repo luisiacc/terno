@@ -342,6 +342,21 @@ export function removeFromCategory(
   return { removed, deltas };
 }
 
+/**
+ * Plan 321 §3: the person took this thread out of the category on another device: "not this" is learned here too, even
+ * where it was never in it (`removeFromCategory` learns only from a membership it took).
+ */
+export function learnRemoval(db: Db, threadId: number, categoryId: number, now: number): ModelDelta[] {
+  if (!db.get("SELECT 1 FROM categories WHERE id = ?", categoryId)) return [];
+  const set = threadFeatures(db, [threadId]).get(threadId);
+  return set ? putExample(db, { threadId, categoryId, label: -1, source: "removal", at: now, batchId: null, set }) : [];
+}
+
+/** a membership taken without an example (a machine's filing another device's record replaced), as a thread leaving its last category counts */
+export function dropMembership(db: Db, threadId: number, categoryId: number, now: number): ModelDelta[] {
+  return db.run("DELETE FROM thread_categories WHERE thread_id = ? AND category_id = ?", threadId, categoryId).changes > 0 ? backgroundDeltas(db, [threadId], now) : [];
+}
+
 /** "No, it isn't": a rejected suggestion is a negative example of weight 1. */
 export function rejectSuggestion(db: Db, threadId: number, categoryId: number, now: number): ModelDelta[] {
   return db.tx(() => {

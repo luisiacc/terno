@@ -176,20 +176,22 @@ export function reorderAccounts(db: Db, ids: readonly number[]): Account[] {
 
 export function listCategories(db: Db): Category[] {
   return db
-    .all<Category & { auto_apply: number; show_in_inbox: number; forward_json: string | null; ai_note: string | null }>("SELECT id, name, color, position, auto_apply, show_in_inbox, forward_json, ai_note FROM categories ORDER BY position, id")
-    .map(({ auto_apply, show_in_inbox, forward_json, ai_note, ...c }) => {
+    .all<Category & { auto_apply: number; show_in_inbox: number; forward_json: string | null; ai_note: string | null; sync_id: string | null }>("SELECT id, name, color, position, auto_apply, show_in_inbox, forward_json, ai_note, sync_id FROM categories ORDER BY position, id")
+    .map(({ auto_apply, show_in_inbox, forward_json, ai_note, sync_id, ...c }) => {
       const forward = readRuleState(forward_json);
-      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(ai_note && { aiNote: ai_note }) };
+      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(ai_note && { aiNote: ai_note }), ...(sync_id && { syncId: sync_id }) };
     });
 }
 
-export function createCategory(db: Db, name: string, color: CategoryColor, { showInInbox = true }: { showInInbox?: boolean } = {}): Category {
+/** `syncId` (plan 321): another device's category, under its name there; absent: a new one */
+export function createCategory(db: Db, name: string, color: CategoryColor, { showInInbox = true, syncId }: { showInInbox?: boolean; syncId?: string } = {}): Category {
   return db.tx(() => {
     const position = db.get<{ p: number }>("SELECT coalesce(max(position), -1) + 1 AS p FROM categories")!.p;
     const id = db.get<{ last_id: number }>("SELECT last_id FROM category_counter WHERE id = 1")!.last_id + 1;
     if (!Number.isSafeInteger(id)) throw new Error("Category identity space exhausted");
-    db.run("INSERT INTO categories (id, name, color, position, show_in_inbox) VALUES (?, ?, ?, ?, ?)", id, name, color, position, showInInbox ? 1 : 0);
-    return { id, name, color: categoryColor(color), position, autoApply: true, showInInbox };
+    const sync = syncId ?? db.uuid();
+    db.run("INSERT INTO categories (id, name, color, position, show_in_inbox, sync_id) VALUES (?, ?, ?, ?, ?, ?)", id, name, color, position, showInInbox ? 1 : 0, sync);
+    return { id, name, color: categoryColor(color), position, autoApply: true, showInInbox, syncId: sync };
   });
 }
 
@@ -248,6 +250,7 @@ interface FilterRow {
   learned_key: string | null;
   auto: number;
   forward_json: string | null;
+  sync_id: string | null;
 }
 
 function toFilter(r: FilterRow): Filter {
@@ -261,6 +264,8 @@ function toFilter(r: FilterRow): Filter {
     hits: r.hits,
     createdAt: r.created_at,
     ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }),
+    ...(r.sync_id && { syncId: r.sync_id }),
+    ...(r.learned_key && { learnedKey: r.learned_key }),
   };
 }
 
@@ -295,7 +300,7 @@ export function saveFilter(db: Db, f: FilterSave, now = Date.now()): Filter {
     }
     const position = db.get<{ p: number }>("SELECT coalesce(max(position), -1) + 1 AS p FROM filters")!.p;
     const id = db.run(
-      "INSERT INTO filters (name, enabled, source, auto, rule_json, learned_key, position, created_at) VALUES (?,?,?,?,?,?,?,?)",
+      "INSERT INTO filters (name, enabled, source, auto, rule_json, learned_key, position, created_at, sync_id) VALUES (?,?,?,?,?,?,?,?,?)",
       f.name,
       f.enabled ? 1 : 0,
       f.source,
@@ -304,6 +309,7 @@ export function saveFilter(db: Db, f: FilterSave, now = Date.now()): Filter {
       f.learnedKey ?? null,
       position,
       now,
+      f.syncId ?? db.uuid(),
     ).lastInsertRowid;
     saveFilterForward(db, Number(id), false, now);
     return getFilter(db, id)!;

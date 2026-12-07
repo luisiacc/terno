@@ -64,10 +64,13 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * are an in-memory index here (sync-records.ts).
  * Version 46 moves the mirror's values and anchors to a lazy store, `sync_values`, whose IndexedDB index of anchors is SQL's
  * `sync_anchor` (plan 320's substrate review, G9; no SQL change).
+ * SQL v89 (plan 321) adds `forward_eligible.received_at`: an absent one reads as none, so no version change.
+ * Version 47 adds `filter_live` (SQL v90, plan 321); v90's `categories.sync_id` and `filters.sync_id` read as none when
+ * absent, and their unique indexes are in-memory ones here (`sync`).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 88;
+export const LOGICAL_SCHEMA = 90;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 
@@ -108,7 +111,8 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "attachment_links", key: ["id"], indexes: { ...fk("asset_id"), ...fk("draft_id"), ...fk("message_id"), ...fk("op_id") } },
   { name: "attachments", key: ["id"], autoId: true, indexes: fk("message_id") },
   { name: "category_counter", early: true, key: ["id"] },
-  { name: "categories", early: true, key: ["id"], autoId: true },
+  // plan 321: `sync`, a category by its name on every device (SQL's unique index; absent until filled)
+  { name: "categories", early: true, key: ["id"], autoId: true, indexes: { sync: { columns: ["sync_id"], where: (r) => typeof r.sync_id === "string" } } },
   // plan 68: an account's own folders, and which threads are in them (the sidebar and counts read both at startup)
   // (`aliased`: the few a pending IMAP rename here still caches mail for elsewhere, plan 107 round 16 #1; in memory only)
   { name: "folders", early: true, key: ["account_id", "key"], indexes: { ...fk("account_id"), aliased: { columns: ["account_id"], where: (r) => Array.isArray(r.aliases) && r.aliases.length > 0 } } },
@@ -119,7 +123,9 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "reminders", early: true, key: ["thread_id"] },
   // plan 179: a conversation pinned to the Inbox's top (a handful; the renderer reads them at startup)
   { name: "pins", early: true, key: ["thread_id"] },
-  { name: "filters", early: true, key: ["id"], autoId: true },
+  { name: "filters", early: true, key: ["id"], autoId: true, indexes: { sync: { columns: ["sync_id"], where: (r) => typeof r.sync_id === "string" } } },
+  // plan 321 §5: live mail a body filter may still act on, on a syncing device
+  { name: "filter_live", key: ["message_id"], indexes: { ...fk("message_id"), at: ["at"] } },
   { name: "filter_applications", key: ["filter_id", "message_id"], indexes: { ...fk("filter_id"), ...fk("message_id") } },
   // plan 127: `folder_moves`, the unsettled folder moves membership reads (one lookup, however many other ops wait; in memory only)
   { name: "ops", early: true, key: ["id"], indexes: { ...fk("account_id"), state: ["state"], folder_moves: { columns: ["account_id"], where: (r) => (r.kind === "moveToFolder" || r.kind === "leaveFolder") && (r.state === "queued" || r.state === "running") } }, track: ["seq"] },
@@ -258,6 +264,7 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("drafts", "account_id", "accounts"),
   c("scheduled_sends", "draft_id", "drafts"),
   c("forward_eligible", "message_id", "messages"),
+  c("filter_live", "message_id", "messages"),
   c("forwards", "message_id", "messages"),
   c("forwards", "account_id", "accounts"),
   c("forward_recipients", "message_id", "messages"),
@@ -500,6 +507,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 45) for (const name of ["sync_local", "sync_outbox", "sync_state"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 320's substrate review, G9: the mirror's values and anchors move to their own lazy store, indexed by anchor
       if (event.oldVersion < 46) upgradeSyncValues(db, tx, track, scan, event.oldVersion === 45);
+      // plan 321 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 47 && !db.objectStoreNames.contains("filter_live")) db.createObjectStore("filter_live");
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)
