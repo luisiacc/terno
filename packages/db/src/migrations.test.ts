@@ -1234,3 +1234,13 @@ describe("migration v88: the records sync's local store (plan 320)", () => {
     expect(() => db.run("INSERT INTO sync_local (acct, kind, stable_key, hlc, deleted, value, updated_at) VALUES ('a', 'x', 'y', '1', 2, '{}', 1)")).toThrow();
   });
 });
+
+describe("migration v89: forward marks keep the server's receive time (plan 321)", () => {
+  it("adds received_at to the marks, null on the ones there; shape only", () => {
+    const { db } = legacyMail(88, { threads: 5, seed: 12 });
+    const message = db.get<{ id: number }>("SELECT id FROM messages ORDER BY id LIMIT 1")!.id;
+    db.run("INSERT INTO forward_eligible (message_id, arrived_at) VALUES (?, 5)", message);
+    expect(migrate(db)).toEqual({ from: 88, to: SCHEMA_VERSION });
+    expect(db.all("SELECT * FROM forward_eligible")).toEqual([{ message_id: message, arrived_at: 5, received_at: null }]);
+  });
+});

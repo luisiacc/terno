@@ -2090,6 +2090,11 @@ CREATE TABLE sync_state (
   PRIMARY KEY (acct, k)
 ) WITHOUT ROWID;
 ` },
+  // plan 321 §5: a live forward's eligibility mark keeps the mail server's receive time (Gmail's internalDate, IMAP's
+  // INTERNALDATE, Graph's receivedDateTime), the one time every device agrees on; null when the provider gave none. Shape only.
+  { version: 89, name: "Forward marks keep the server's receive time (plan 321)", sql: `
+ALTER TABLE forward_eligible ADD COLUMN received_at INTEGER;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
