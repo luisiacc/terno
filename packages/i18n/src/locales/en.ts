@@ -1332,7 +1332,7 @@ const en = {
   "firstRun.pro.data.sorts": "Pro sorts your mail as it arrives, once you turn Pro on.",
   "firstRun.pro.data.relay": "Only the text a feature needs from a conversation is sent. Terno’s relay passes it on and stores none of it, and Anthropic’s and OpenAI’s API terms say they don’t train their models on it.",
   "firstRun.pro.data.local": "Everything else stays on your Mac: your mailbox, search and settings.",
-  "firstRun.pro.continueFree": "Continue with Free",
+  "firstRun.pro.continueFree": "Continue without Pro",
   "firstRun.pro.sampleNote": "Sample mail. With Pro, your inbox works this way as soon as you connect.",
   "firstRun.pro.1.label": "What matters",
   "firstRun.pro.1.benefit": "Only the emails that need you, urgent first",

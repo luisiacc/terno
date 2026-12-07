@@ -368,7 +368,7 @@ async function tabOn(page: Page, joined?: boolean) {
 test.describe("first-run setup: Pro's offer", () => {
   test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
 
-  test("before the account: six examples to click through; a reload comes back to it; Continue with Free goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
+  test("before the account: six examples to click through; a reload comes back to it; Continue without Pro goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
     await toPro(page);
     const pro = page.getByTestId("first-run-pro-preview");
     await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
@@ -413,7 +413,8 @@ test.describe("first-run setup: Pro's offer", () => {
     await page.keyboard.press("Escape");
     await expect(data).toHaveCount(0);
     await expect(step(page)).toHaveAttribute("data-step", "pro");
-    // Get Pro, or Continue with Free where Continue sits; Back to the look; no Skip
+    // Get Pro, or Continue without Pro (the owner, 2026-12-07) where Continue sits; Back to the look; no Skip
+    await expect(page.getByTestId("first-run-free")).toHaveText("Continue without Pro");
     await expect(page.getByTestId("first-run-skip")).toHaveCount(0);
     await expect(page.getByTestId("first-run-continue")).toHaveCount(0);
     // the first example shows until another is picked; each is drawn by the app's own components, in sample mail

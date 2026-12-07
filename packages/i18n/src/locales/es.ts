@@ -1317,7 +1317,7 @@ const es = {
   "firstRun.pro.data.sorts": "Pro ordena tu correo a medida que llega, una vez que activas Pro.",
   "firstRun.pro.data.relay": "Solo se envía el texto que una función necesita de una conversación. El relé de Terno lo pasa sin guardar nada, y las condiciones de la API de Anthropic y OpenAI dicen que no entrenan sus modelos con él.",
   "firstRun.pro.data.local": "Todo lo demás se queda en tu Mac: tu buzón, la búsqueda y los ajustes.",
-  "firstRun.pro.continueFree": "Seguir con Gratis",
+  "firstRun.pro.continueFree": "Seguir sin Pro",
   "firstRun.pro.sampleNote": "Correo de ejemplo. Con Pro, tu bandeja funciona así en cuanto la conectes.",
   "firstRun.pro.1.label": "Lo importante",
   "firstRun.pro.1.benefit": "Solo los correos que te necesitan, lo urgente primero",
