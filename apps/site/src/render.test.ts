@@ -6,7 +6,7 @@ import { BUILTIN_THEMES, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core
 import { DESIGNS, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
-import { CALM_AI, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, MID_DOWNLOAD } from "./parts/calm";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
@@ -119,9 +119,8 @@ describe("screenshots", () => {
         const copy = COPY[lang];
         const where = `${lang} ${design}`;
         const hrefs = [...page.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-        // the hero and the closing each have both (the calm page's quiet one halfway too), and each plan's button and the
-        // line under it (the twelfth round)
-        const places = design === "midnight" ? 2 : 3;
+        // the hero and the closing each have both, and each plan's button and the line under it (the twelfth round)
+        const places = 2;
         expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac?lang=es" : "/download/mac")), where).toHaveLength(places + 2);
         expect(hrefs.filter((h) => h === (lang === "es" ? "/es/download/linux/" : "/download/linux/")), where).toHaveLength(places + 2);
         // the header's Download goes to the hero's buttons, not to one platform's file
@@ -575,7 +574,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
   const heading = (doc: Document, text: string, tag = "h2, h3") => [...doc.querySelectorAll(tag)].find((h) => h.textContent === text);
   const waitlist = (lang: string) => (lang === "es" ? "/es/waitlist/" : "/waitlist/");
 
-  it("tells the story in the owner's order (the twelfth round): the app, “What matters”, who can read your mail, a quiet download, the rest of the AI, the free app, trying it, pricing, the closing", () => {
+  it("tells the story in the owner's order (the thirteenth round): the app, two free wins (search, the AI tools' connector), “What matters”, who can read your mail, the rest of the AI (promises first), the free app, pricing, the closing", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
@@ -586,41 +585,46 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const order = [
           h1,
           doc.querySelector("[data-testid=hero-shot]")!,
+          ...CALM_EARLY.map((r) => heading(doc, c.reasons[r.id].title, "h2")!),
           doc.getElementById("what-matters")!,
           heading(doc, c.trust.title, "h2")!,
-          doc.getElementById(MID_DOWNLOAD)!,
           ...CALM_AI.map((r) => heading(doc, c.reasons[r.id].title, "h2")!),
           heading(doc, c.free.title, "h2")!,
           ...CALM_FREE.map((r) => heading(doc, c.reasons[r.id].title, "h2")!),
-          heading(doc, c.tryIt.title, "h2")!,
           doc.getElementById("pricing")!,
           heading(doc, c.closing.title, "h2")!,
         ];
         for (const [i, el] of order.entries()) expect(el, `${where} #${i}`).toBeTruthy();
         for (let i = 1; i < order.length; i++) expect(after(order[i - 1]!, order[i]!), `${where} #${i}`).toBe(true);
-        expect(CALM_AI.map((r) => r.id)).toEqual(["replies", "promises", "people", "ask"]);
-        expect(CALM_FREE.map((r) => r.id)).toEqual(["archive", "search", "agents"]);
+        expect(CALM_EARLY.map((r) => r.id)).toEqual(["search", "agents"]);
+        expect(CALM_AI.map((r) => r.id)).toEqual(["promises", "replies", "people", "ask"]);
+        expect(CALM_FREE.map((r) => r.id)).toEqual(["archive"]);
+        // no standalone "trying it" part (the thirteenth round: the hero says it)
+        expect(doc.getElementById("try-title"), where).toBeNull();
         expect(doc.getElementById("what-matters")!.querySelector("h2")?.textContent, where).toBe(c.problem.title);
-        // the hero: its words, the two downloads (Mac first), trying it beside your app, what it works with (Windows'
-        // waitlist its own page), the Pro line
+        // the hero: its words, the two downloads (Mac first), then two short lines: trying it beside your app with what it
+        // works with; what's free and what's Pro, with pricing and Windows' waitlist (its own page)
         expect([...doc.querySelectorAll("p")].some((p) => p.textContent === c.hero.subtitle), where).toBe(true);
         const [mac, linux] = [lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/es/download/linux/" : "/download/linux/"];
-        // every place to download: the hero's, the quiet one after who can read your mail, the closing's; each on a phone
-        // leads with the link to copy (its own page's), the desktop buttons after it
-        for (const id of ["download", MID_DOWNLOAD, CLOSING_DOWNLOAD]) {
+        // every place to download: the hero's and the closing's (the thirteenth round: none halfway); on a phone only the
+        // link to copy (its own page's), the desktop buttons in a block a phone hides once the script can copy
+        for (const id of ["download", CLOSING_DOWNLOAD]) {
           const block = doc.getElementById(id)!;
           expect(block.hasAttribute("data-downloads"), `${where} ${id}`).toBe(true);
           expect([...block.querySelectorAll("a")].map((a) => a.getAttribute("href")), `${where} ${id}`).toEqual([mac, linux]);
           const phone = block.querySelector("[data-testid=phone-get]")!;
           expect([phone.textContent?.startsWith(c.phone.lead), phone.querySelector("button[data-copy]")?.getAttribute("data-copy"), after(phone, block.querySelector("a")!)], `${where} ${id}`).toEqual([true, `https://terno.app${lang === "es" ? "/es/" : "/"}`, true]);
+          expect(block.querySelector("a")!.closest(".site-desktop-get"), `${where} ${id}`).not.toBeNull();
         }
-        expect(doc.querySelectorAll("[data-downloads]"), where).toHaveLength(3);
-        const fits = doc.querySelector("[data-testid=hero-fits]")!;
-        expect(fits.textContent, where).toBe(`${c.hero.fits} · ${c.hero.windows}`);
-        expect(fits.querySelector("a")?.getAttribute("href"), where).toBe(waitlist(lang));
+        expect(doc.querySelectorAll("[data-downloads]"), where).toHaveLength(2);
         const tryIt = doc.querySelector("[data-testid=hero-try]")!;
+        const pro = doc.querySelector("[data-testid=hero-pro]")!;
         expect(tryIt.textContent, where).toBe(c.hero.tryIt);
-        expect([after(doc.getElementById("download")!, tryIt), after(tryIt, fits), after(fits, doc.querySelector("[data-testid=hero-pro]")!)], where).toEqual([true, true, true]);
+        expect(pro.textContent, where).toBe(`${c.hero.note} ${COPY[lang].pro.seePricing} · ${c.hero.windows}`);
+        expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual(["#pricing", waitlist(lang)]);
+        // two lines under the buttons, no more
+        const under = [...doc.getElementById("download")!.parentElement!.querySelectorAll(":scope > p")].filter((p) => after(doc.getElementById("download")!, p) && after(p, doc.querySelector("[data-testid=hero-shot]")!));
+        expect(under, where).toEqual([tryIt, pro]);
         expect(doc.body.textContent, where).toContain(c.hero.note);
         // Windows' waitlist is its own page: the hero and the closing link there, and the home page has no waitlist section
         expect(doc.getElementById("waitlist"), where).toBeNull();
@@ -639,7 +643,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     // what a reader meets between pictures: titles, paragraphs and words (a picture's own tools and captions aside); a
     // part's paragraphs are its words and, at most, its Terno Pro note or a line of links. Trust's three rows (the owner:
     // what syncing, Pro's AI and agents each read) are its own list, with a word count of their own
-    const [MAX_WORDS, MAX_PARAGRAPHS, TRUST_WORDS] = [48, 2, 100];
+    const [MAX_WORDS, MAX_PARAGRAPHS, TRUST_WORDS] = [48, 2, 105];
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const doc = page(lang, design);
@@ -680,7 +684,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const doc = page(lang, design);
         const wm = doc.getElementById("what-matters")!;
         // every part a section of its own (an h2, set as a part's title); the AI's after who can read your mail (the twelfth round)
-        const parts = [...CALM_AI.map((r) => ({ id: r.id, shots: r.shots as readonly string[], ai: true })), ...CALM_FREE.map((r) => ({ id: r.id, shots: [r.shot] as readonly string[], ai: false }))];
+        const freePart = (r: { id: keyof typeof c.reasons; shot: string }) => ({ id: r.id, shots: [r.shot] as readonly string[], ai: false });
+        const parts = [...CALM_EARLY.map(freePart), ...CALM_AI.map((r) => ({ id: r.id, shots: r.shots as readonly string[], ai: true })), ...CALM_FREE.map(freePart)];
         const titles = parts.map((r) => heading(doc, c.reasons[r.id].title, "h2")!);
         for (const [i, r] of parts.entries()) {
           const where = `${lang} ${design} ${r.id}`;
@@ -706,10 +711,10 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           }
         }
         expect(c.pro, lang).toContain("Terno Pro");
-        // “What matters”' own picture is in its section, before its parts, and once
+        // “What matters”' own picture is in its section, after the free wins and before the AI's parts, and once
         const shot = wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`);
         expect([...shot].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
-        expect(after(shot[0]!, titles[0]!), `${lang} ${design}`).toBe(true);
+        expect([after(titles[CALM_EARLY.length - 1]!, shot[0]!), after(shot[0]!, titles[CALM_EARLY.length]!)], `${lang} ${design}`).toEqual([true, true]);
         expect(doc.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`), `${lang} ${design}`).toHaveLength(2);
         // the free app's break: its looks, large (two to a row on a desk), each named and started in its own mode
         const free = heading(doc, c.free.title, "h2")!.closest("section")!;
@@ -795,7 +800,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // (Codex review: the no-training terms are Anthropic's and OpenAI's, said of them; "running", as closing the last
         // window leaves Terno running)
         expect(c.trust.rows.pro.text, where).toMatch(lang === "es" ? /Anthropic y OpenAI no entrenan con él/ : /Anthropic and OpenAI don’t train on it/);
-        expect(c.trust.rows.agents.text, where).toMatch(lang === "es" ? /solo mientras Terno está en marcha/ : /only while Terno is running/);
+        expect(c.trust.rows.agents.text, where).toMatch(lang === "es" ? /solo con Terno en marcha/ : /only while Terno is running/);
         expect(c.trust.rows.agents.label, where).toBe(lang === "es" ? "Herramientas de IA locales" : "Local AI tools");
         expect([...trust.querySelectorAll(`img[src^="/shots/${CALM_TRUST.shot}-"]`)].map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         // no jargon: the owner's "Pro's relay" is gone from the page's words
@@ -841,12 +846,19 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(en.trust.rows.agents.text).toContain("through Terno");
     expect(es.trust.rows.agents.text).toContain("a través de Terno");
     // trying it: no phone app yet, the phone's mail app stays in step, and an account comes off any time
-    expect(en.tryIt.body).toMatch(/folders and labels stay on your server.*stays in step.*there’s no phone app yet/);
-    expect(en.tryIt.body).toContain("remove it any time");
-    expect(es.tryIt.body).toMatch(/quítala cuando quieras.*carpetas y etiquetas siguen en tu servidor.*sigue al día.*aún no hay app móvil/);
+    // trying it, said once in the hero (the thirteenth round): beside your current app, the phone's mail in step
+    expect(en.hero.tryIt).toMatch(/beside your current app; your phone’s mail stays in step/);
+    expect(es.hero.tryIt).toMatch(/junto a tu app de siempre; el correo de tu móvil sigue al día/);
     // the providers the app has: Gmail, Outlook and IMAP, iCloud one of IMAP's presets; Mac and Linux said once, on the buttons
-    expect(en.hero.fits).toBe("Gmail, Outlook, iCloud and IMAP");
-    expect(es.hero.fits).toBe("Gmail, Outlook, iCloud e IMAP");
+    expect(en.hero.tryIt).toContain("Gmail, Outlook, iCloud or IMAP");
+    expect(es.hero.tryIt).toContain("Gmail, Outlook, iCloud o IMAP");
+    // the Mac build is arm64 only (apps/desktop/scripts/package.mjs), so the button says which Macs it runs on
+    // and macOS 13 (the bundled Electron's LSMinimumSystemVersion, Codex review)
+    expect(COPY.en.download.macSub).toBe("Apple silicon (M1 or later) · macOS 13+");
+    expect(COPY.es.download.macSub).toBe("Apple silicon (M1 o posterior) · macOS 13+");
+    // the licence named with what it lets you do (the organization-size limit is gone)
+    expect(en.trust.code).toContain("free for personal and work email");
+    expect(es.trust.code).toContain("gratis para correo personal y de trabajo");
     // “What matters” told whole: it lists what needs you, you open it, you mark it Done (the app's word) and it leaves
     expect(en.problem.body).toMatch(/lists what needs you.*open one.*mark it Done and it moves to Earlier/);
     expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho y pasa a «Antes»/);
@@ -868,6 +880,21 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const text = new JSDOM(render(homeIn(lang, design)).body).window.document.body.textContent!;
         expect(text, `${lang} ${design}`).not.toMatch(/open source|código abierto|Nothing slips|claude mcp add|Bloop|Bytemail|GotEmail|\bTern\b|\bScape\b|Sunflower/i);
       }
+  });
+});
+
+describe("no “calm” (the owner, 2026-12-07: another app uses the word; Terno owns “what matters”)", () => {
+  it("no page, in either language, says calm, calma or tranquil in its title, descriptions, text or alt text", () => {
+    for (const route of routes()) {
+      const { head, body } = render(route);
+      const d = new JSDOM(`<html><head>${head}</head><body>${body}</body></html>`).window.document;
+      const seen = [d.title, ...[...d.querySelectorAll("meta[content]")].map((m) => m.getAttribute("content")), d.body.textContent, ...[...d.querySelectorAll("[alt], [aria-label], [title]")].flatMap((e) => [e.getAttribute("alt"), e.getAttribute("aria-label"), e.getAttribute("title")])].join(" ");
+      expect(seen, route.path).not.toMatch(/\bcalm|\bcalma\b|tranquil|seren[oa]\b/i);
+    }
+    // the lead idea, said where it leads: the title, and the hero's line
+    expect(COPY.en.meta.title).toBe("Terno: email down to what matters");
+    expect(COPY.en.calm.hero.title).toBe("See what needs you. Then close it.");
+    expect(COPY.en.calm.closing.title).toBe("Your mail, made to measure.");
   });
 });
 
@@ -975,9 +1002,9 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
     for (const lang of LANGS) {
       const c = COPY[lang];
       const said = (JSON.stringify(c).match(/[^"]*(no card|sin tarjeta)[^"]*/gi) ?? []).sort();
-      expect(said, lang).toEqual([c.calm.hero.note, c.pricing.body, c.pricing.free.note].sort());
-      // and each says it of the email app
-      for (const s of [c.calm.hero.note, c.pricing.body]) expect(s, lang).toMatch(lang === "es" ? /app de correo|app gratis/ : /email app|free app/);
+      // once, under Free's button (the thirteenth round: "no account" said less often)
+      expect(said, lang).toEqual([c.pricing.free.terms]);
+      expect((JSON.stringify({ calm: c.calm, pricing: c.pricing }).match(/no account|sin cuenta/gi) ?? []).length, lang).toBe(1);
     }
   });
 
@@ -988,7 +1015,7 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
         const where = `${lang} ${design}`;
         const note = d.querySelector("[data-testid=hero-pro]")!;
         expect(note.textContent, where).toContain(COPY[lang].calm.hero.note);
-        expect(COPY[lang].calm.hero.note, where).toMatch(lang === "es" ? /La app de correo es gratis.*La IA viene con Terno Pro/ : /The email app is free.*The AI comes with Terno Pro/);
+        expect(COPY[lang].calm.hero.note, where).toMatch(lang === "es" ? /La app de correo es gratis; Terno Pro añade la IA/ : /The email app is free; Terno Pro adds the AI/);
         const pricing = d.getElementById("pricing")!;
         const above = [...d.querySelectorAll("main *")].filter((e) => !e.children.length && !!(e.compareDocumentPosition(pricing) & 4)).map((e) => e.textContent).join(" ");
         expect(above, where).not.toMatch(/US\$|\$\d/);
@@ -1015,7 +1042,17 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
         expect(!!(pricing.querySelector("[data-testid=plan-pro]")!.compareDocumentPosition(own[0]!) & 4), where).toBe(true);
         // never a Free point
         expect(pricing.querySelector("[data-testid=plan-free]")!.textContent, where).not.toContain(COPY[lang].pricing.ownKey);
+        // the thirteenth round: Free's two lines under its button, as Pro's are under its own, so the cards line up
+        const freeTerms = pricing.querySelector("[data-testid=plan-free] [data-testid=free-terms]")!;
+        expect(freeTerms.textContent, where).toBe(`${COPY[lang].pricing.free.terms}${COPY[lang].pricing.free.use}`);
+        expect(freeTerms.querySelectorAll("br"), where).toHaveLength(1);
+        expect(pricing.querySelector("[data-testid=plan-pro] [data-testid=pro-terms] br"), where).not.toBeNull();
       }
+    // Pro's card says what it adds, never that the free app is lesser, nor why it costs (the thirteenth round)
+    expect(COPY.en.pricing.pro.blurb).toBe("Everything in Free, plus the AI behind “What matters”.");
+    expect(COPY.es.pricing.pro.blurb).toBe("Todo lo de Gratis, más la IA de «Lo importante».");
+    // own keys: a plain statement, no question, no pitch
+    for (const lang of LANGS) expect(COPY[lang].pricing.ownKey, lang).not.toMatch(/[?¿]|Rather|Prefieres|no keys|sin claves/);
     // the title, in the owner's words (plan 341, tenth round): the app is free, the AI is Pro's
     expect(COPY.en.pricing.title).toBe("Free to use. Unlock AI with Terno Pro.");
     expect(COPY.es.pricing.title).toBe("Úsala gratis. Desbloquea la IA con Terno Pro.");

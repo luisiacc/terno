@@ -60,8 +60,10 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
   const p = copy.pricing;
   const button = "site-plan-button mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]";
   return (
-    <div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-2">
-      <article className="site-plan flex flex-col rounded-[1.75rem] p-2" aria-labelledby="plan-free" data-testid="plan-free">
+    // side by side, the two cards share their rows (subgrid), so each one's button and the lines under it start level
+    // whatever their words' lengths (the thirteenth round, Codex review)
+    <div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-2 md:gap-y-0">
+      <article className="site-plan flex flex-col rounded-[1.75rem] p-2 md:row-span-6 md:grid md:grid-rows-subgrid" aria-labelledby="plan-free" data-testid="plan-free">
         <div className="site-plan-panel rounded-[1.375rem] p-6">
           <span className="site-plan-mark" aria-hidden="true">
             <Inbox size={18} />
@@ -81,6 +83,12 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
           </span>
         </div>
         <GetButton copy={copy} className={`${button} ${buttons.free}`} label={p.free.cta} />
+        {/* the thirteenth round: two lines under it, as Pro's terms and guarantee are under its own, so the cards line up */}
+        <p className="site-plan-dim mx-3 mt-3 text-center text-[0.8rem] leading-snug text-pretty" data-testid="free-terms">
+          {p.free.terms}
+          <br />
+          <span className="whitespace-nowrap">{p.free.use}</span>
+        </p>
         <div className="site-plan-panel mt-6 flex-1 rounded-[1.375rem] p-6">
           <ul role="list" className="site-plan-muted grid gap-3.5 text-[0.95rem] leading-snug">
             {FREE_POINTS.map(([id, Icon]) => (
@@ -93,7 +101,7 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
         </div>
       </article>
 
-      <article className="site-plan site-plan-pro flex flex-col rounded-[1.75rem] p-2" aria-labelledby="plan-pro" data-testid="plan-pro">
+      <article className="site-plan site-plan-pro flex flex-col rounded-[1.75rem] p-2 md:row-span-6 md:grid md:grid-rows-subgrid" aria-labelledby="plan-pro" data-testid="plan-pro">
         <div className="site-plan-panel relative rounded-[1.375rem] p-6">
           {/* the app's own mark for “What matters”, what Pro is for (not the sparkles every AI product wears) */}
           <span className="site-plan-mark site-plan-mark-pro" aria-hidden="true">

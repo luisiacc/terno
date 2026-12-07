@@ -53,7 +53,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
 // pricing's buttons (parts/pricing.tsx `GetButton`): the Mac's without this; on Linux the Linux packages first and the
 // Mac's below; on a phone the closing's downloads, whose first action is a link to copy (plan 341, the twelfth round)
 const agent = navigator.userAgent;
-const os = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? "phone" : /Linux|X11/.test(agent) ? "linux" : "mac";
+// (a narrow window counts as a phone too: the places to download show it only the link to copy, styles.css, Codex review)
+const os = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) || matchMedia("(max-width: 639px)").matches ? "phone" : /Linux|X11/.test(agent) ? "linux" : "mac";
 for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-get]")) {
   const primary = a.dataset.get === "primary";
   if (os === "phone") {

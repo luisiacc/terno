@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, MID_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -12,11 +12,11 @@ import type { HomeDesign } from "./types";
 
 /**
  * Letter (plan 97, design 5), the calm page (plan 341): one narrow reading column, written like a letter. Picture, short
- * text, picture (the owner, the ninth round), pain first (the eleventh); the twelfth round's order: the app under the
- * hero; “What matters” told whole; who can read your mail; a quiet download; the rest of the AI, each part saying it's
- * Terno Pro's; the free app; trying it beside your own; the price; the downloads. Its space a third tighter than before
- * (the twelfth round), so the app shows above the fold on a laptop. Wide pictures break out of the column
- * (`.letter-wide`); section pictures stay in it. Layout and colors: letter.css.
+ * text, picture (the owner, the ninth round), pain first (the eleventh); the thirteenth round's order: the app under the
+ * hero; two free wins (search, the AI tools' connector); “What matters” told whole; who can read your mail; the rest of
+ * the AI, promises first, each part saying it's Terno Pro's; the free app; the price; the downloads. Its space a third
+ * tighter than before (the twelfth round), so the app shows above the fold on a laptop. Wide pictures break out of the
+ * column (`.letter-wide`); section pictures stay in it. Layout and colors: letter.css.
  */
 
 const link = "text-(--l-link) underline decoration-(--l-link)/30 underline-offset-[0.22em] transition-colors duration-100 hover:decoration-(--l-link)";
@@ -26,8 +26,6 @@ const button =
 /** the button's outlined twin, for the second download */
 const quietButton =
   "inline-flex items-center gap-3 rounded-full py-2.5 pr-6 pl-5 text-[15px] font-medium text-(--l-ink) shadow-[inset_0_0_0_1px_var(--l-line)] transition-shadow duration-100 hover:shadow-[inset_0_0_0_1px_var(--l-muted)]";
-/** on a phone the Mac's button is quiet too: the link to copy leads (`PhoneGet`) */
-const macButton = `${button} max-sm:bg-transparent max-sm:text-(--l-ink) max-sm:shadow-[inset_0_0_0_1px_var(--l-line)]`;
 const h2 = "text-[1.875rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]";
 const h3 = "text-[1.3rem] leading-[1.25] font-semibold tracking-[-0.018em] text-balance sm:text-[1.5rem]";
 /** a section's space above it, the same everywhere (the twelfth round: a third less) */
@@ -83,15 +81,15 @@ function Detail({ copy, name, narrow }: { copy: SiteCopy; name: ShotName; narrow
 }
 
 /**
- * A place to download (`id` its anchor; the header's Download goes to the nearest, client.ts): on a phone the link to
- * copy first, then the desktop buttons, quiet.
+ * A place to download (`id` its anchor; the header's Download goes to the nearest, client.ts): on a phone only the link
+ * to copy (the thirteenth round: no file a phone can't open), elsewhere the desktop buttons.
  */
-function Downloads({ copy, id, className, testId }: { copy: SiteCopy; id: string; className: string; testId?: string }) {
+function Downloads({ copy, id, className }: { copy: SiteCopy; id: string; className: string }) {
   return (
-    <div id={id} className={`scroll-mt-20 ${className}`} data-downloads data-testid={testId}>
-      <PhoneGet copy={copy} className="mb-5" leadClassName="text-[17px] leading-snug text-(--l-ink) text-pretty" buttonClassName={`${button} mt-4`} />
-      <div className="flex flex-wrap items-center gap-3">
-        <DownloadMac copy={copy} className={macButton} subClassName="text-[13px] font-normal opacity-80" />
+    <div id={id} className={`scroll-mt-20 ${className}`} data-downloads>
+      <PhoneGet copy={copy} leadClassName="text-[17px] leading-snug text-(--l-ink) text-pretty" buttonClassName={`${button} mt-4`} />
+      <div className="site-desktop-get flex flex-wrap items-center gap-3">
+        <DownloadMac copy={copy} className={button} subClassName="text-[13px] font-normal opacity-80" />
         <DownloadLinux copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
       </div>
     </div>
@@ -127,29 +125,46 @@ export const Letter: HomeDesign = ({ copy }) => {
         </div>
       </header>
 
-      <main id="main" className="letter-flow pt-12 sm:pt-20">
+      <main id="main" className="letter-flow pt-10 sm:pt-14">
         <h1 className="text-[2.75rem] leading-[1.02] font-semibold tracking-[-0.04em] text-balance sm:text-[4.25rem]">{c.hero.title}</h1>
         <p className="letter-prose letter-lead mt-6">{c.hero.subtitle}</p>
         <Downloads copy={copy} id={DOWNLOAD_ANCHOR} className="mt-8" />
-        {/* trying it costs nothing (the twelfth round), what it works with, Windows' waitlist its own page */}
+        {/* two short lines (the thirteenth round): trying it beside your own app, with what it works with; then what's free
+            and what's Pro (the price is pricing's), with pricing and Windows' waitlist (its own page) */}
         <p className="mt-5 text-[15px] leading-relaxed text-(--l-soft)" data-testid="hero-try">
           {c.hero.tryIt}
         </p>
-        <p className="mt-1 text-[14px] text-(--l-muted)" data-testid="hero-fits">
-          {c.hero.fits} ·{" "}
-          <a href={pathIn(copy.lang, "waitlist")} className={link}>
-            {c.hero.windows}
-          </a>
-        </p>
-        {/* the owner (plan 341, honesty): what's free and what's Pro, right under the promise; the price is pricing's */}
         <p className="mt-1 text-[14px] text-(--l-muted)" data-testid="hero-pro">
           {c.hero.note}{" "}
           <a href="#pricing" className={`whitespace-nowrap ${link}`}>
             {copy.pro.seePricing}
+          </a>{" "}
+          ·{" "}
+          <a href={pathIn(copy.lang, "waitlist")} className={`whitespace-nowrap ${link}`}>
+            {c.hero.windows}
           </a>
         </p>
         {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
         <AppWindow copy={copy} name={CALM_HERO} crop="" eager testId="hero-shot" />
+
+        {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
+        {CALM_EARLY.map(({ id, shot, narrow }, i) => (
+          <Part
+            key={id}
+            id={id}
+            f={c.reasons[id]}
+            first={i === 0}
+            links={
+              id === "agents" && (
+                <a href={`${privacyPath(copy)}#agents`} className={link}>
+                  {c.links.agents}
+                </a>
+              )
+            }
+          >
+            <Detail copy={copy} name={shot} narrow={narrow} />
+          </Part>
+        ))}
 
         {/* “What matters”, the whole story: what needs you listed, opened, marked Done */}
         <section id={WM_ANCHOR} aria-labelledby="wm-title" className={`${section} scroll-mt-20`}>
@@ -189,9 +204,6 @@ export const Letter: HomeDesign = ({ copy }) => {
           <Detail copy={copy} name={CALM_TRUST.shot} />
         </section>
 
-        {/* a quiet place to download, halfway (the twelfth round) */}
-        <Downloads copy={copy} id={MID_DOWNLOAD} className="mt-16 sm:mt-20" testId="mid-download" />
-
         {/* the rest of the AI, each part saying it's Terno Pro's */}
         {CALM_AI.map(({ id, shots }, i) => (
           <Part key={id} id={id} f={c.reasons[id]} note={c.pro} first={i === 0}>
@@ -219,22 +231,10 @@ export const Letter: HomeDesign = ({ copy }) => {
           </ul>
         </section>
         {CALM_FREE.map(({ id, shot, narrow }) => (
-          <Part
-            key={id}
-            id={id}
-            f={c.reasons[id]}
-            links={
-              id === "agents" && (
-                <a href={`${privacyPath(copy)}#agents`} className={link}>
-                  {c.links.agents}
-                </a>
-              )
-            }
-          >
+          <Part key={id} id={id} f={c.reasons[id]}>
             <Detail copy={copy} name={shot} narrow={narrow} />
           </Part>
         ))}
-        <Part id="try" f={c.tryIt} />
 
         <section id="pricing" aria-labelledby="pricing-title" className={`${section} scroll-mt-20`}>
           <h2 id="pricing-title" className={h2}>

@@ -118,7 +118,11 @@ html:not(.js) .site-copy { display: none; }
 /* a phone's first download action (parts/download.tsx `PhoneGet`, plan 341): only on a phone; its copy button only with
    the script that runs it, its check in place of its copy icon for a moment */
 .site-phone-get { display: none; }
-@media (max-width: 639px) { .site-phone-get { display: block; } }
+@media (max-width: 639px) {
+  .site-phone-get { display: block; }
+  /* (the thirteenth round) on a phone the link to copy alone; the desktop files only when there's no script to copy it */
+  html.js .site-desktop-get { display: none; }
+}
 html:not(.js) .site-phone-copy { display: none; }
 .site-copy-link .site-copy-done, .site-copy-link[data-copied] .site-copy-icon { display: none; }
 .site-copy-link[data-copied] .site-copy-done { display: inline; }
@@ -249,7 +253,7 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
   .site-app-window { container-type: inline-size; }
   .site-app-shot { --w: 100cqw; --app-h: 604; position: relative; overflow: hidden; height: calc(var(--w) * var(--app-h) / 406); }
   /* each list's own foot: “What matters” a little under its Earlier pill, People after its Open people */
-  .site-app-shot.site-app-wm { --app-h: 512; }
+  .site-app-shot.site-app-wm { --app-h: 650; }
   .site-app-shot.site-app-people { --app-h: 427; }
   .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * 1280 / 406); left: calc(var(--w) * -234 / 406); top: 0; }
   .site-app-window .site-window-bar { display: none; }

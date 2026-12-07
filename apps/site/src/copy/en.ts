@@ -4,9 +4,9 @@ import type { Lang } from "../site";
 export const en = {
   lang: "en" as Lang,
   meta: {
-    title: "Terno: the calm email app for Mac and Linux",
+    title: "Terno: email down to what matters",
     description:
-      "Terno is the calm email app for Mac and Linux. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”: one calm list of what needs you.",
+      "Terno is an email app for Mac and Linux that shows what matters: see what needs you, then close it. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”.",
   },
   skip: "Skip to content",
   /**
@@ -18,17 +18,19 @@ export const en = {
     hero: {
       title: "See what needs you. Then close it.",
       /** a free reason to try it, right under the promise (the twelfth round): search, on the computer, even offline */
-      subtitle: "Terno is the calm email app: all your accounts in one quiet inbox, on your computer. Search all of it as you type, even offline.",
-      /** what it works with (iCloud is one of the IMAP presets); Windows' waitlist its own page */
-      fits: "Gmail, Outlook, iCloud and IMAP",
+      subtitle: "All your accounts in one inbox on your computer, searchable as you type, even offline. Add Terno Pro, and it shows you what matters.",
+      /**
+       * two short lines under the buttons (the thirteenth round): trying it beside your own app, with what it works with
+       * (iCloud is one of the IMAP presets); then what's free and what's Pro (the price is pricing's alone), with pricing
+       * and Windows' waitlist (its own page)
+       */
+      tryIt: "Add Gmail, Outlook, iCloud or IMAP beside your current app; your phone’s mail stays in step.",
+      note: "The email app is free; Terno Pro adds the AI.",
       windows: "Windows waitlist",
-      tryIt: "Add one account and keep your current app; your phone’s mail stays in step.",
-      /** the owner (plan 341, honesty): what's free and what's Pro, right under the promise; the price is pricing's alone */
-      note: "The email app is free, with no account and no card. The AI comes with Terno Pro.",
     },
     /** a phone: Terno is a desktop app, so the first thing it offers is the link, the downloads below it */
     phone: {
-      lead: "Terno is for Mac and Linux. Open this page on your computer to download it.",
+      lead: "Terno is for Mac and Linux. Open terno.app on your computer to download it.",
       copy: "Copy download link",
       copied: "Link copied",
     },
@@ -51,7 +53,7 @@ export const en = {
         body: "Say what you mean in a few words, and Terno writes the reply, in your style once it has learned it, ready to edit. Nothing is sent until you send it.",
       },
       promises: {
-        title: "You said Tuesday. They never wrote back.",
+        title: "Promises slip. Replies go quiet.",
         body: "Terno reads what you send for promises and lists each on the day you gave, or with a reminder in a few days. When you’re waiting on a reply, Follow-ups reminds you, a follow-up one click away.",
       },
       people: {
@@ -79,22 +81,18 @@ export const en = {
     trust: {
       title: "You should know who can read your mail.",
       rows: {
-        sync: { label: "Your mail", text: "syncs straight between your computer and your provider, never through our servers." },
+        sync: { label: "Your mail", text: "syncs between your computer and your provider, never through our servers." },
         pro: { label: "Terno Pro", text: "sends the text a feature needs to the AI provider for that task. Under their API terms, Anthropic and OpenAI don’t train on it. Our server passes it on and keeps none of it." },
         agents: { label: "Local AI tools", text: "you connect read it through Terno, only while Terno is running, and change nothing unless you allow it. Each tool’s own privacy terms apply." },
       },
       privacy: "Privacy policy",
-      code: "Read the code on GitHub (Business Source License)",
+      code: "Read the code on GitHub (Business Source License, free for personal and work email)",
     },
     /** the free app's break: what it looks like, three of its designs and themes large enough to see */
     free: {
-      title: "A quiet email app, even with AI off.",
-      body: "Your inbox shouldn’t feel loud. Pick one of six designs and twenty-four color themes, light or dark, with snippets and keyboard shortcuts for your everyday mail.",
+      title: "With AI off, it’s still a full email app.",
+      body: "Make it look the way you like: six designs and twenty-four color themes, light or dark, with snippets and keyboard shortcuts for your everyday mail.",
       looks: { graphite: "The Graphite design, light", nord: "The Lumen design in the Nord theme, dark" },
-    },
-    tryIt: {
-      title: "Trying a new mail app shouldn’t mean switching.",
-      body: "Add one account beside your current app and remove it any time. Your folders and labels stay on your server, so your phone’s mail stays in step; there’s no phone app yet.",
     },
     links: { agents: "What agents can reach" },
     closing: {
@@ -109,11 +107,11 @@ export const en = {
     subtitle: "Unified inbox. Instant search. Archive one email, and every one like it goes too. Fully local, no sign-up. Turn on AI, and Terno keeps track of what needs you: who’s waiting on your answer, what you promised, and who hasn’t replied.",
     /** the link above the title, down to “What matters” in Pro (the owner, 2026-11-23: it belongs in the first lines) */
     news: { tag: "New", text: "“What matters”: only the email that needs you" },
-    note: "The email app is free · macOS on Apple silicon and Linux",
+    note: "The email app is free · macOS on Apple silicon (M1 or later) and Linux",
   },
   download: {
     mac: "Download for Mac",
-    macSub: "Apple silicon",
+    macSub: "Apple silicon (M1 or later) · macOS 13+",
     linux: "Download for Linux",
     linuxSub: ".deb · .rpm",
     other: "Windows",
@@ -274,16 +272,19 @@ export const en = {
     /** the owner (plan 341, honesty): free is the email app, the AI is Pro's; no line justifying the price (2026-12-07) */
     title: "Free to use. Unlock AI with Terno Pro.",
     /** what Pro's AI is (the twelfth round): its routing under Pro sends each job to a model chosen for it, Claude, OpenAI's and, for categorizing, TypeSafe AI's */
-    body: "The email app is free, with no account and no card. Terno Pro adds the AI: a set of models, each chosen for the work it does best, including the best models from OpenAI and Anthropic. One subscription covers all your accounts.",
+    body: "The email app is free. Terno Pro adds the AI: a set of models, each chosen for the work it does best, including the best models from OpenAI and Anthropic. One subscription covers all your accounts.",
     /** the one quiet line for own keys (plan 341: a release build offers them to anyone without Pro, Settings → AI) */
-    ownKey: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model.",
+    ownKey: "Without Pro, you can use your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for its use, and results depend on the model.",
     free: {
       name: "Free",
-      blurb: "The email app, on your computer, with no account and no sign-up.",
+      blurb: "All your accounts in one inbox, on your computer.",
       price: "US$0",
       per: "the email app, without Terno AI",
-      note: "no account, no card",
+      note: "for Mac and Linux",
       cta: "Download for free",
+      /** under Free's button, as Pro's terms are under its own (the thirteenth round: the cards line up) */
+      terms: "No Terno account · No card",
+      use: "Free for personal and work email",
       points: {
         accounts: "Unlimited accounts, one inbox",
         search: "Instant search, even offline",
@@ -297,7 +298,7 @@ export const en = {
     },
     pro: {
       name: "Pro",
-      blurb: "Everything in Free, plus the AI that makes Terno calm: no keys to set up and no usage bills.",
+      blurb: "Everything in Free, plus the AI behind “What matters”.",
       save: "Save 20% yearly",
       price: "US$15",
       per: "a month",
@@ -368,7 +369,7 @@ export const en = {
     "inbox-atelier": "Terno in the Atelier design, with serif titles on paper",
     "inbox-lumen": "Terno in the Lumen design, the app’s default: warm paper and the brand blue",
     "inbox-luma": "Terno in the Luma design, between Lumen and macOS: Inter, rounded shapes, a blue accent",
-    "inbox-graphite": "Terno in the Graphite design, quiet and neutral: greys, hairlines and pill buttons",
+    "inbox-graphite": "Terno in the Graphite design: neutral greys, hairlines and pill buttons",
     "inbox-relief": "Terno in the Relief design, tactile greys: raised pills, recessed tracks and soft shadows",
     code: "A verification code shown on its message in the list, with a copy button",
     search: "Search results for “hopper ride”: more than 100 results, instantly",
@@ -379,9 +380,9 @@ export const en = {
     shortcuts: "The keyboard shortcuts sheet",
     "unified-detail": "Four accounts in Terno’s sidebar and their conversations in one list, each row naming its account",
     "code-detail": "A verification code on its message in the list, with a copy button",
-    "ai-draft": "A reply to Marta written with AI: her message asking about dinner Saturday, and under it the composer with the draft that says yes and asks if Alex can come, ready to send",
+    "ai-draft": "A reply to Theo written with AI: his message sharing the Q4 roadmap draft and asking for comments by Friday, and under it the composer with the draft that thanks him, says the comments will be in the doc by Thursday and asks whether onboarding includes the new setup step, ready to send",
     "find-detail": "Search for “payment” across accounts: the results from more than one account, each row naming its account, with the matching words highlighted",
-    "ai-account": "Settings → Accounts, one account's AI: Use AI with this account switched off (its note: off, its mail is never sent to the AI provider), and Show in “What matters” on",
+    "ai-account": "Settings → Accounts, one account's AI, both switches off: Use AI with this account (its note: off, its mail is never sent to the AI provider) and Show in “What matters”",
     "storage-detail": "Settings → Storage: 8.0 MB used by Terno on this Mac, with a bar of what each mailbox takes",
     "agents-detail": "Settings → Agents: Allow agents on, What agents can do set to Read only, Claude Code set up with Remove, and Codex and Claude Desktop not set up yet, each with Add",
     "search-detail": "Search for “hopper ride”: more than 100 results, instantly, with the matching words highlighted",
@@ -398,7 +399,7 @@ export const en = {
     "palette-gruvbox": "Terno with the Gruvbox color theme",
     "ai-reply": "A conversation open in Terno, with a reply ready under the last message: answers to choose from where only you can decide",
     "ai-ask": "Ask your mail answering “What did Isabella say about the payment?”, with numbered links to the emails it came from",
-    "ai-what-matters": "“What matters” beside an open conversation: what needs you, one line each, of several kinds: an invitation with its time, a comment due tomorrow, people waiting on your answer since when, a dinner and a flight with their days; the first line open beside it, with Done and Later",
+    "ai-what-matters": "“What matters” beside an open conversation: its lead says how many are waiting on you, and under it one line each, a request due tomorrow and people waiting on your answer since when, then today’s newsletter digest in one row; the first line open beside it, with Done and Later",
     "ai-people": "People: the people with something open between you, longest waiting first, each with what’s open and for how long; beside it, one person’s page with the two things open between you and your conversations",
     "ai-promise": "A promise you made, under its conversation, “Quote: letterpress cards”: “Was due yesterday · You said you’d call Daniel to go over the details”, with buttons to mark it done, put it off or change its day",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",

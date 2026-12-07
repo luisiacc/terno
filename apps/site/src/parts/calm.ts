@@ -3,10 +3,11 @@ import type { ShotName } from "./shot";
 
 /**
  * The calm home page (plan 341), shared by Letter and Lumen: which parts it shows, in what order and with which picture,
- * so the two designs can't drift. The twelfth round's story: “What matters” told whole (it lists what needs you, you open
- * it, you mark it Done), who can read your mail right after it, a quiet download, the rest of the AI (fewer, stronger
- * parts, each saying it's Terno Pro's), then the free app; pain first in every part, a title and a sentence or two with
- * its own picture (the owner). Each design lays them out its own way; the words are `copy.calm`.
+ * so the two designs can't drift. The thirteenth round's story: two free wins (search, the AI tools' connector), then
+ * “What matters” told whole (it lists what needs you, you open it, you mark it Done), who can read your mail right after
+ * it, the rest of the AI (promises first, each part saying it's Terno Pro's), then the free app; pain first in every part,
+ * a title and a sentence or two with its own picture (the owner). Each design lays them out its own way; the words are
+ * `copy.calm`.
  */
 
 type Reason = keyof SiteCopy["calm"]["reasons"];
@@ -21,12 +22,12 @@ export const CALM_WM = { shot: "ai-what-matters" } as const satisfies { shot: Sh
 export const CALM_TRUST = { shot: "ai-account" } as const satisfies { shot: ShotName };
 
 /**
- * The rest of the AI story, each part with its pictures and its Terno Pro note: the draft written in the composer; a
- * promise and an unanswered question, one part (the twelfth round: fewer, stronger); a person's page; Ask.
+ * The rest of the AI story, each part with its pictures and its Terno Pro note: promises and follow-ups first, the
+ * strongest reason to pay (the thirteenth round), then the draft written in the composer, a person's page, Ask.
  */
 export const CALM_AI = [
-  { id: "replies", shots: ["ai-draft"] },
   { id: "promises", shots: ["ai-promise", "ai-followups"] },
+  { id: "replies", shots: ["ai-draft"] },
   { id: "people", shots: ["ai-people"] },
   { id: "ask", shots: ["ai-ask"] },
 ] as const satisfies readonly { id: Reason; shots: readonly ShotName[] }[];
@@ -40,15 +41,21 @@ export const CALM_LOOKS = [
   { id: "nord", shot: "palette-nord", mode: "dark" },
 ] as const satisfies readonly { id: keyof SiteCopy["calm"]["free"]["looks"]; shot: ShotName; mode: "light" | "dark" }[];
 
-/** the free app's own parts, after its break; `narrow`: a list pane's picture, kept near its own size (the twelfth round: calmer) */
-export const CALM_FREE = [
-  { id: "archive", shot: "archive-detail", narrow: false },
+type FreePart = { id: Reason; shot: ShotName; narrow: boolean };
+
+/**
+ * The free wins right under the hero (the thirteenth round): search across every account, then the connector for AI tools
+ * (for developers, near the top). `narrow`: a list pane's picture, kept near its own size.
+ */
+export const CALM_EARLY = [
   { id: "search", shot: "find-detail", narrow: true },
   { id: "agents", shot: "agents-detail", narrow: false },
-] as const satisfies readonly { id: Reason; shot: ShotName; narrow: boolean }[];
+] as const satisfies readonly FreePart[];
 
-/** the quiet downloads after who can read your mail, and the closing's */
-export const MID_DOWNLOAD = "get-mid";
+/** the free app's own parts after its break */
+export const CALM_FREE = [{ id: "archive", shot: "archive-detail", narrow: false }] as const satisfies readonly FreePart[];
+
+/** the closing's downloads (the hero's are `DOWNLOAD_ANCHOR`; the thirteenth round dropped the one halfway, a repeat) */
 export const CLOSING_DOWNLOAD = "get";
 
 /** the privacy page, in the page's language */

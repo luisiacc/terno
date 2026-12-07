@@ -95,10 +95,6 @@ html[data-design="lumen"] .lumen-btn-quiet {
   transition: box-shadow 100ms ease;
 }
 html[data-design="lumen"] .lumen-btn-quiet:hover { box-shadow: 0 0 0 1px var(--l-muted); }
-/* on a phone the Mac's button is quiet too: the link to copy leads (parts/download.tsx `PhoneGet`, plan 341) */
-@media (max-width: 639px) {
-  html[data-design="lumen"] .lumen-mac { background: var(--l-bg); color: var(--l-fg); box-shadow: 0 0 0 1px var(--l-line); }
-}
 html[data-design="lumen"] .lumen-link {
   color: var(--l-accent-ink); font-weight: 500; text-decoration: underline; text-decoration-color: transparent;
   text-underline-offset: 4px; transition: text-decoration-color 100ms ease;
