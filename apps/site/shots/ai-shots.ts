@@ -269,6 +269,15 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   await say("draft", page.getByTestId("compose-body"));
   await blur();
   await both("ai-generated");
+  // the draft as the site shows it (plan 341, the twelfth round): the conversation's title, her message and the composer
+  // with the draft written in it, its top never through a line
+  await both("ai-draft", async () => {
+    const box = await around([page.getByTestId("reader-subject"), page.getByTestId("composer")], { pad: 28 });
+    const subject = (await page.getByTestId("reader-subject").boundingBox())!;
+    const reader = (await page.getByTestId("reader").boundingBox())!;
+    const { y } = await clearTop(page, { x: box.x, width: box.width, edge: subject.y - 12, top: reader.y });
+    return { ...box, y, height: box.y + box.height - y };
+  });
   await page.getByTestId("compose-discard").click();
   await page.getByTestId("composer").waitFor({ state: "detached" });
   await page.getByTestId("snack").first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -378,87 +387,6 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await page.keyboard.press("Escape");
     await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
     await go("today");
-  }
-
-  // --- What matters (plan 341, the owner: a calm one): the showcase mailbox's own list, short, as the app built it on
-  // real models, with the digest's row at its foot. The width of the AI demo's earlier picture, 1200 with the app at 125 %
-  // (960 CSS pixels), so the site's frames and phone crop hold; a little taller (740), so the sidebar's last account
-  // isn't cut to a sliver. The bar: a short list (a handful of lines) with its digest's row counting newsletters; short of
-  // it, the earlier run's picture stays (as the other states'), never a busy one or a digest that came out empty ---
-  await page.setViewportSize({ width: 960, height: 740 });
-  await page.waitForTimeout(300);
-  // counted in the window it's taken in, with the digest's row in view (Codex review)
-  const lines = await page.locator("[data-testid=wm-item]:not([data-digest])").count();
-  const digestInView = await digestRow.isVisible();
-  const wmGood = digestGood && digestInView && lines >= 3 && lines <= 8;
-  await say("what matters", page.getByTestId("wm-feed"));
-  // the picture (plan 341, the eleventh round): the window, its first line open beside the list, so the list is a column
-  // whose lines wrap whole (a phone shows that column, every word of it) and the email it points to is right there
-  await page.setViewportSize(VIEWPORT);
-  // (Codex review) opened only when the picture is wanted and has a line to open
-  const wmWanted = !only || only.includes("ai-what-matters");
-  if (wmWanted && lines > 0) {
-    await page.locator("[data-testid=wm-item]:not([data-digest])").first().getByTestId("wm-item-open").click();
-    await page.getByTestId("reader-subject").waitFor();
-    await page.waitForTimeout(600);
-  }
-  // below the bar with no earlier picture of it, nothing is taken: a busy one or an empty digest never ships
-  if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
-  else console.log(`  ai-what-matters: below the bar (${lines} lines, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
-  if (debug) console.log(`  what matters (debug): list pane ${JSON.stringify(await page.getByTestId("wm-feed").boundingBox())}`);
-
-  // --- People (plan 341, the eleventh round): the showcase's own, calm (its counts are a person's, not the demo
-  // corpus's hundreds), in the window, with the person whose page holds the most open between you ---
-  if (!only || only.includes("ai-people")) {
-    await go("people");
-    await page.getByTestId("person-row").first().waitFor({ timeout: JOB_MS }).catch(() => {});
-    const rows = await page.getByTestId("person-row").count();
-    let pick = { i: -1, items: 0 };
-    for (let i = 0; i < Math.min(rows, 6); i++) {
-      await page.getByTestId("person-row").nth(i).click();
-      await page.getByTestId("person-items").waitFor({ timeout: 10_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      const items = await page.getByTestId("person-item").count();
-      if (items > pick.items) pick = { i, items };
-    }
-    console.log(`  people: ${rows} with something open; person #${pick.i + 1}, ${pick.items} items`);
-    if (pick.i >= 0) {
-      await page.getByTestId("person-row").nth(pick.i).click();
-      await page.getByTestId("person-items").waitFor();
-      await page.waitForTimeout(500);
-      // the bar: a calm list (a few people) and a page with something open
-      await both("ai-people", undefined, rows >= 2 && rows <= 8 && pick.items >= 1);
-      if (debug) console.log(`  people (debug): list ${JSON.stringify(await page.getByTestId("people-rows").boundingBox())}`);
-    } else console.log("  ai-people: nobody with something open: nothing taken");
-  }
-  await page.setViewportSize(VIEWPORT);
-
-  // --- each account's AI, in Settings → Accounts (plan 341, the eleventh round: who can read your mail): the first
-  // account's AI part, "Use AI with this account" (off: its mail is never sent to the AI provider), down to Follow-ups ---
-  if (!only || only.includes("ai-account")) {
-    await blur();
-    await page.keyboard.press("Meta+,");
-    await page.getByTestId("tab-accounts").click();
-    await page.getByTestId("account-toggle").first().click();
-    await page.getByTestId("account-part-ai").first().waitFor();
-    // the opened account's AI part sits below Settings' fold: scrolled to, whole, before it's framed
-    await page.getByTestId("account-part-ai").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(400);
-    await both("ai-account", async () => {
-      const part = page.getByTestId("account-part-ai").first();
-      const [box, end, pane] = await part.evaluate((el) => {
-        const rows = [...el.querySelector(".hairline-divide")!.children];
-        const last = rows.find((r) => r.querySelector("[data-testid=account-followups]")) ?? rows.find((r) => r.querySelector("[data-testid=account-feed]"))!;
-        return [el.getBoundingClientRect().toJSON(), last.getBoundingClientRect().bottom, document.querySelector("[data-testid=settings-scroller]")!.getBoundingClientRect().toJSON()] as [Box, number, Box];
-      });
-      // below the hairline over the part (the account's last part's), 16 px either side inside Settings' pane, to the
-      // last switch's row's end (the writing style's hairline follows it)
-      const x = Math.ceil(Math.max(pane.x, box.x - 16));
-      const y = Math.ceil(box.y + 1);
-      return { x, y, width: Math.floor(Math.min(pane.x + pane.width, box.x + box.width + 16) - x), height: Math.floor(end - y) };
-    });
-    await page.keyboard.press("Escape");
-    await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
   }
 
   // --- a summary with its To do, on a scope decision that waits for Sam --- (after What matters and People, plan 341's
@@ -581,8 +509,75 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await go("today");
   }
 
+  // --- What matters and People once What matters' reader has read the mailbox (plan 341, the twelfth round): its list
+  // as a person sees it after turning AI on and coming back, its kinds mixed (someone waiting, a promise, a request with
+  // its day, the digest's row); the line opened is one of its own (a request or a promise with its card), not a reply ---
+  const lateWanted = !only || only.includes("ai-what-matters") || only.includes("ai-people");
+  if (lateWanted) {
+    const readFrom = Date.now();
+    while ((await backend.store.dated.marks.count()) > 0 && Date.now() - readFrom < PROMISE_MS) await page.waitForTimeout(5000);
+    console.log(`  what matters: its reader ${(await backend.store.dated.marks.count()) ? "still reading" : "caught up"} after ${Math.round((Date.now() - readFrom) / 1000)} s more`);
+  }
+  if (!only || only.includes("ai-what-matters")) {
+    await go("today");
+    await page.setViewportSize(VIEWPORT);
+    await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
+    await page.waitForTimeout(600);
+    const items = page.locator("[data-testid=wm-item]:not([data-digest])");
+    const lines = await items.count();
+    const texts = await items.allInnerTexts();
+    const digestInView = await digestRow.isVisible();
+    // the bar (the twelfth round): the list as the read mailbox has it, of more than one kind: what others ask of you
+    // beside an invite, a promise or a day (its length the showcase's own: a shorter list would be a staged one). The line
+    // opened is your promise if there is one, else the first, so its card shows Done (the story: listed, opened, Done)
+    const promise = texts.findIndex((t) => /^You said|^You promised/.test(t.trim()));
+    const ask = (t: string) => /^(Answer|Tell|Send|Comment|Reply)|wrote back/.test(t.trim());
+    const mixed = texts.some(ask) && texts.some((t) => !ask(t));
+    const wmGood = lines >= 3 && mixed;
+    console.log(`  what matters: ${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "in view" : "not in view"}`);
+    await say("what matters", page.getByTestId("wm-feed"));
+    const own = promise >= 0 ? promise : Math.max(0, texts.findIndex((t) => !/wrote back/.test(t)));
+    if (lines > 0) {
+      await items.nth(own).getByTestId("wm-item-open").click();
+      await page.getByTestId("reader-subject").waitFor();
+      await page.locator("[data-testid=thread-dated]").first().waitFor({ timeout: 10_000 }).catch(() => {});
+      await page.waitForTimeout(600);
+    }
+    if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
+    else console.log(`  ai-what-matters: below the bar (${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
+    if (debug) console.log(`  what matters (debug): list pane ${JSON.stringify(await page.getByTestId("wm-feed").boundingBox())}`);
+  }
+  // People: the person whose page holds the most open between you, more than one thing, each a different one (the
+  // twelfth round: seven near-identical "Answer Jonah…" lines read as noise)
+  if (!only || only.includes("ai-people")) {
+    await go("people");
+    await page.setViewportSize(VIEWPORT);
+    await page.getByTestId("person-row").first().waitFor({ timeout: JOB_MS }).catch(() => {});
+    const rows = await page.getByTestId("person-row").count();
+    let pick = { i: -1, items: 0, distinct: 0 };
+    for (let i = 0; i < Math.min(rows, 8); i++) {
+      await page.getByTestId("person-row").nth(i).click();
+      await page.getByTestId("person-items").waitFor({ timeout: 10_000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const said = await page.getByTestId("person-item").allInnerTexts();
+      // each a different ask: its line's first words (several asks from one conversation are still different ones)
+      const distinct = new Set(said.map((t) => t.trim().split(/\s+/).slice(0, 4).join(" "))).size;
+      const items = said.length;
+      if (distinct === items && distinct > pick.distinct) pick = { i, items, distinct };
+    }
+    console.log(`  people: ${rows} rows; person #${pick.i + 1}, ${pick.items} items, all different`);
+    if (pick.i >= 0) {
+      await page.getByTestId("person-row").nth(pick.i).click();
+      await page.getByTestId("person-items").waitFor();
+      await page.waitForTimeout(500);
+      await both("ai-people", undefined, rows >= 2 && rows <= 10 && pick.items >= 2);
+    } else console.log("  ai-people: nobody with something open: nothing taken");
+  }
+  await page.setViewportSize(VIEWPORT);
+
   // --- the digest page --- (Codex review: a run that keeps other pictures doesn't open it)
   if (digestGood && (!only || only.includes("ai-digest"))) {
+    await go("today");
     await digestRow.click();
     await visible("digest-page");
     await page.getByTestId("digest-item").first().waitFor({ timeout: JOB_MS });
@@ -594,6 +589,36 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await both("ai-digest", () => around([page.getByTestId("digest-page")], { pad: 0 }));
     await page.setViewportSize(VIEWPORT);
   } else console.log("  ai-digest: below the bar, keeping the earlier picture");
+
+  // --- who can read your mail (plan 341, the twelfth round): the first account's AI part with "Use AI with this
+  // account" switched off, as a person keeps one account from the AI. Last: it changes what the AI reads ---
+  if (!only || only.includes("ai-account")) {
+    await blur();
+    await page.keyboard.press("Meta+,");
+    await page.getByTestId("tab-accounts").click();
+    await page.getByTestId("account-toggle").first().click();
+    await page.getByTestId("account-part-ai").first().waitFor();
+    const ai = page.getByTestId("account-ai").first();
+    if ((await ai.getAttribute("aria-checked")) !== "false") await ai.click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=account-ai]")?.getAttribute("aria-checked") === "false");
+    // the opened account's AI part sits below Settings' fold: scrolled to, whole, before it's framed
+    await page.getByTestId("account-part-ai").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(400);
+    await both("ai-account", async () => {
+      const part = page.getByTestId("account-part-ai").first();
+      const [box, end, pane] = await part.evaluate((el) => {
+        const rows = [...el.querySelector(".hairline-divide")!.children];
+        const last = rows.find((r) => r.querySelector("[data-testid=account-followups]")) ?? rows.find((r) => r.querySelector("[data-testid=account-feed]")) ?? rows.find((r) => r.querySelector("[data-testid=account-ai]"))!;
+        return [el.getBoundingClientRect().toJSON(), last.getBoundingClientRect().bottom, document.querySelector("[data-testid=settings-scroller]")!.getBoundingClientRect().toJSON()] as [Box, number, Box];
+      });
+      // below the hairline over the part, 16 px either side inside Settings' pane, to its last switch's row's end
+      const x = Math.ceil(Math.max(pane.x, box.x - 16));
+      const y = Math.ceil(box.y + 1);
+      return { x, y, width: Math.floor(Math.min(pane.x + pane.width, box.x + box.width + 16) - x), height: Math.floor(end - y) };
+    });
+    await page.keyboard.press("Escape");
+    await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
+  }
 }
 
 await main().catch((error: unknown) => {

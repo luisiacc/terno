@@ -404,7 +404,10 @@ const AI_EXTRAS: Thread[] = [
   ]),
 ];
 
-/** Senders whose older mail fills the archive (and the counts of "everything from …"). */
+/**
+ * Senders whose older mail fills the archive (and the counts of "everything from …"). Their subjects ask nothing either
+ * (the twelfth round: "Can you look at this before standup?", repeated, put seven near-identical asks in People)
+ */
 const BULK: { from: Address; tag: ThreadTag; list?: string; subjects: string[]; account: number; share: number }[] = [
   { from: fieldnotes, tag: "newsletter", list: "fieldnotes.email", account: 0, share: 3, subjects: ["Issue {n}: Small software", "Issue {n}: The case for less", "Issue {n}: Tools that last", "Issue {n}: Notes on focus"] },
   { from: outfitter, tag: "promo", list: "news.outfitter.co", account: 0, share: 4, subjects: ["Weekend only: free shipping", "New arrivals for the trail", "You left something in your cart", "{n}% off ends tonight"] },
@@ -418,8 +421,8 @@ const BULK: { from: Address; tag: ThreadTag; list?: string; subjects: string[]; 
   { from: { name: "Stayhaus", email: "bookings@stayhaus.com" }, tag: "travel", account: 3, share: 1, subjects: ["Booking confirmed: 3 nights in Kyoto", "How was your stay?"] },
   { from: { name: "The Margin", email: "letters@themargin.press" }, tag: "newsletter", list: "themargin.press", account: 0, share: 2, subjects: ["The grid, revisited", "On whitespace", "Letters from the studio"] },
   { from: priya, tag: "client", account: 2, share: 2, subjects: ["Product page feedback", "Workshop photos", "Next phase timeline"] },
-  { from: elena, tag: "client", account: 2, share: 2, subjects: ["Kickoff notes", "Brand guidelines, final", "Quick question about the logo files"] },
-  { from: jonah, tag: "work", account: 1, share: 3, subjects: ["Sprint notes", "Hiring: second designer", "Can you look at this before standup?"] },
+  { from: elena, tag: "client", account: 2, share: 2, subjects: ["Kickoff notes", "Brand guidelines, final", "Logo files, final"] },
+  { from: jonah, tag: "work", account: 1, share: 3, subjects: ["Sprint notes", "Hiring: second designer", "Notes from standup"] },
   { from: theo, tag: "work", account: 1, share: 3, subjects: ["Roadmap sync", "Metrics for the board deck", "Offsite agenda"] },
   { from: marta, tag: "personal", account: 0, share: 2, subjects: ["Photos from the hike", "Book club: next pick", "Happy birthday!"] },
 ];

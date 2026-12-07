@@ -154,6 +154,21 @@ const SHOTS: Shot[] = [
     details: { search: async (p) => around([p.getByTestId("list-title").first(), rows(p, 1)], { pad: 0, x: await listPane(p), top: (await listBox(p)).y }) },
   },
   {
+    // plan 341, the twelfth round: search across accounts, as the calm page says it (a word several accounts' mail holds,
+    // three results); Midnight keeps "search", the same sender's rides
+    name: "find",
+    detailsOnly: true,
+    setup: async (p) => {
+      await open(p, "Lisbon offsite: flights and the plan");
+      await blur(p);
+      if (!(await p.getByTestId("search-input").isVisible())) await p.keyboard.press("/");
+      await p.getByTestId("search-input").pressSequentially("payment", { delay: 30 });
+      await p.getByTestId("search-stats").waitFor();
+      await p.waitForTimeout(400);
+    },
+    details: { find: async (p) => around([p.getByTestId("list-title").first(), rows(p, 2)], { pad: 0, x: await listPane(p), top: (await listBox(p)).y }) },
+  },
+  {
     name: "palette",
     setup: async (p) => {
       await open(p, "Last chance: 30% off all outerwear");

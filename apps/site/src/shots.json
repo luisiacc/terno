@@ -337,10 +337,26 @@
   },
   "ai-account-dark": {
     "width": 572,
-    "height": 208
+    "height": 149
   },
   "ai-account-light": {
     "width": 572,
-    "height": 208
+    "height": 149
+  },
+  "find-detail-dark": {
+    "width": 390,
+    "height": 334
+  },
+  "find-detail-light": {
+    "width": 390,
+    "height": 334
+  },
+  "ai-draft-dark": {
+    "width": 628,
+    "height": 542
+  },
+  "ai-draft-light": {
+    "width": 628,
+    "height": 542
   }
 }
