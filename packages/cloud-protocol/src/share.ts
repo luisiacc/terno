@@ -237,7 +237,12 @@ export const recordsPullRequest = z.strictObject({
   addrs: z.array(b32).max(PULL_MAX_ADDRS).optional(),
 });
 
-/** plan 321 §5: a mail account's forward home, by its address token; `activeAfter`, when it may send (its take's answer) */
+/**
+ * plan 321 §5: a mail account's forward home, by its address token; `activeAfter`, when it may send (its take's answer).
+ * `rev` (the final review's G1): the row's revision, from one counter of the object's that every change to any home
+ * bumps, so a device never takes an older view (a pull begun before a move, a release or a confirmation) over a newer
+ * one. Absent from an older server.
+ */
 export const homeView = z.object({
   token: b32,
   installId: id.nullable(),
@@ -245,6 +250,7 @@ export const homeView = z.object({
   homeSeenAt: ms.nullable(),
   sentThrough: ms.nullable(),
   activeAfter: ms,
+  rev: z.number().int().nonnegative().optional(),
 });
 export type HomeView = z.infer<typeof homeView>;
 
@@ -300,7 +306,8 @@ export type HomesSetRequest = z.infer<typeof homesSetRequest>;
 export const homesSetResponse = shareMeta.and(
   z.object({
     home: homeView,
-    previous: z.object({ installId: id, homeSeenAt: ms.nullable(), sentThrough: ms.nullable() }).nullable(),
+    // `released` (the final review's G8): whether the home replaced had let go (the split starts at its release then)
+    previous: z.object({ installId: id, homeSeenAt: ms.nullable(), sentThrough: ms.nullable(), released: z.boolean().optional() }).nullable(),
     activeAfter: ms,
   }),
 );

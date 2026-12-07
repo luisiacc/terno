@@ -24,6 +24,9 @@ const STEPS: readonly string[][] = [
   // 2: a home's send deadline and the home it replaced (JSON the object checks), kept with the assignment, so a retried
   // take, a confirmation and a pull all answer the deadline the first take set (plan 320's substrate review, A4)
   ["ALTER TABLE homes ADD COLUMN active_after INTEGER NOT NULL DEFAULT 0", "ALTER TABLE homes ADD COLUMN previous TEXT"],
+  // 3: each home's revision (the object's `homes_rev`, rising with every change to any home), so a device orders what it
+  // hears (plan 321's final review, G1: a pull begun before a move never undoes it)
+  ["ALTER TABLE homes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 
