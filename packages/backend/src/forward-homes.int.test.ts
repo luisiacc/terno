@@ -251,6 +251,31 @@ describe("plan 321 §5: a forward's home, on one Mac", () => {
     expect(await t.backend.store.forwards.eligiblePage(t.clock.now, 0, 10)).toContain(later);
   });
 
+  it("sends parked while no device was the home are taken back once another device takes it", async () => {
+    const t = await homed();
+    t.engine.pull({});
+    await t.backend.forwardHomes.refresh();
+    const id = await arrive(t, "Factura 8");
+    await queue(t);
+    const op = await opOf(t, id);
+    // the home row went (an epoch change it couldn't map): no device is the home, the send parks
+    t.engine.views.clear();
+    await t.backend.forwardHomes.refresh();
+    await t.backend.runWorker();
+    expect((await t.backend.store.ops.get(op))?.next_attempt_at).toBe(AWAITING_HOME);
+    // the laptop takes it: this Mac's parked send is taken back, never sent
+    t.engine.pull({ installId: OTHER });
+    await t.backend.forwardHomes.refresh();
+    expect(await t.backend.store.ops.get(op)).toBeNull();
+    expect(await forwardOf(t, id)).toMatchObject({ status: "cancelled", reason: "forward.reason.otherDevice" });
+    // the laptop confirming again changes nothing more here
+    const dropped = vi.spyOn(t.backend.store.forwards, "leaveHome");
+    t.clock.now += 60_000;
+    t.engine.pull({ installId: OTHER });
+    await t.backend.forwardHomes.refresh();
+    expect(dropped).not.toHaveBeenCalled();
+  });
+
   it("the sent-through time: the last settled pass's start, less the slack, never past the earliest forward not finished", async () => {
     const t = await homed();
     t.engine.pull({});

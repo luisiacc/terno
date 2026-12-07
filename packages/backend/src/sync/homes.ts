@@ -366,8 +366,10 @@ export class ForwardHomes {
       changed = true;
       if (next) this.known.set(address, next);
       else this.known.delete(address);
-      // another device is the home now (or none, this Mac's released): what this Mac queued for it goes
-      if (isHome(before) && !isHome(next)) await this.forget(address, a.id);
+      // another device is the home now (or this Mac released it), or one became it while this Mac held sends parked
+      // for no home: what this Mac queued for it goes. A home row gone (an epoch change that couldn't map it) holds.
+      const another = !!next && next.installId !== null && !next.released && !next.self;
+      if (next && (isHome(before) ? !isHome(next) : another && (!before || before.installId !== next.installId || before.released))) await this.forget(address, a.id);
     }
     if (changed) await this.save();
     await this.reconcile();
