@@ -53,6 +53,8 @@ export interface SyncMirrorWrite {
   holds: string;
   threadId?: number | null;
   anchors?: string[] | null;
+  /** written whatever clock the mirror's row has: a fresh epoch's record over an older epoch's row (plan 348's code review, A10) */
+  replace?: boolean;
 }
 
 /** A record to push: `payload` is what the engine seals (the value and what it needs: holds, deleted, expiry, thread mark). */

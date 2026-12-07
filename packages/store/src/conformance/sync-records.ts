@@ -104,6 +104,16 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.syncRecords.outbox.count(A)).toBe(2);
     });
 
+    it("plan 348's review A10: a write marked `replace` takes the row's place whatever its clock; others go by clock", async () => {
+      const store = await fresh();
+      await store.syncRecords.put(A, [rec("setting", "x", 50)], NOW);
+      expect(await store.syncRecords.put(A, [rec("setting", "x", 10)], NOW)).toEqual([false]);
+      expect(await store.syncRecords.applyPage(A, { mirror: [{ ...rec("setting", "x", 10), replace: true }], state: [] }, NOW + 1)).toEqual([true]);
+      const row = (await store.syncRecords.get(A, "setting", "x"))!;
+      expect([row.hlc, row.updatedAt]).toEqual([hlc(10), NOW + 1]);
+      expect(await store.syncRecords.put(A, [rec("setting", "x", 9)], NOW)).toEqual([false]);
+    });
+
     it("a refused clock restamps the queued push at its version, the mirror's own copy and the clock's state together", async () => {
       const store = await fresh();
       await store.syncRecords.writeLocal({ acct: A, mirror: [rec("setting", "x", 100), rec("setting", "y", 100)], outbox: [{ kind: "setting", key: "x", hlc: hlc(100), payload: "{}" }, { kind: "setting", key: "y", hlc: hlc(100), payload: "{}" }], now: NOW });

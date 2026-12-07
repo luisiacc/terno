@@ -50,7 +50,7 @@ export function syncRecordsOfThread(db: Db, acct: string, threadId: number): Syn
 function putOne(db: Db, acct: string, w: SyncMirrorWrite, now: number): boolean {
   checkMirrorWrite(w);
   const current = db.get<{ hlc: string; thread_id: number | null }>("SELECT hlc, thread_id FROM sync_local WHERE acct = ? AND kind = ? AND stable_key = ?", acct, w.kind, w.key);
-  if (current && !newerClock(w.hlc, current.hlc)) return false;
+  if (current && !w.replace && !newerClock(w.hlc, current.hlc)) return false;
   let thread = w.threadId === undefined ? (current?.thread_id ?? null) : w.threadId;
   if (thread !== null && w.threadId !== undefined && !db.get("SELECT 1 FROM threads WHERE id = ?", thread)) thread = null;
   const anchors = w.anchors == null ? null : JSON.stringify(w.anchors);

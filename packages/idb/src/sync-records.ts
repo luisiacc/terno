@@ -316,7 +316,7 @@ function putOne(c: Ctx, acct: string, w: SyncMirrorWrite, now: number): boolean 
   checkMirrorWrite(w);
   const table = T(c, "sync_local");
   const current = table.get(acct, w.kind, w.key);
-  if (current && !newerClock(w.hlc, current.hlc)) return false;
+  if (current && !w.replace && !newerClock(w.hlc, current.hlc)) return false;
   let thread = w.threadId === undefined ? (current?.thread_id ?? null) : w.threadId;
   if (thread !== null && w.threadId !== undefined && !T(c, "threads").has(thread)) thread = null;
   const anchored = w.anchors != null;
