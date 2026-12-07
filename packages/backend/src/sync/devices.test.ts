@@ -103,6 +103,8 @@ describe("plan 320 §4.3: adding a device", () => {
     const failed = await errorOf(n.devices.join(wrong));
     expect(failed?.details).toMatchObject({ pairing: "mismatch" });
     expect(n.last().pairing).toMatchObject({ phase: "failed", failure: "mismatch" });
+    // ended on the server at once (where it counts as a failed try), not left open until the code runs out
+    expect(share.pairing?.state).toBe("ended");
     await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "failed", failure: "tryFailed" }));
     expect(await errorOf(n.devices.join(code))).toMatchObject({ details: { pairing: "expired" } });
     expect(share.devices.size).toBe(1);
@@ -208,6 +210,17 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     expect(n.devices.records()).toBeNull();
   });
 
+  it("Start over on a Mac that isn't a member asks for the step-up first, then starts the next epoch alone", async () => {
+    const { share } = await paired();
+    const f = macOn(share, { install: "inst_ffffffff", name: "New Mac" });
+    await f.devices.start();
+    expect(await errorOf(f.devices.startOver())).toMatchObject({ details: { stepUp: true } });
+    await f.devices.verifyCode("123456");
+    expect((await f.devices.startOver()).status).toBe("paired");
+    expect(share.epoch).toBe(2);
+    expect([...share.devices.keys()]).toEqual(["inst_ffffffff"]);
+  });
+
   it("another Mac starting over: a paired Mac that hears the new epoch says sharing was set up again elsewhere", async () => {
     const { share, o, n } = await paired();
     await o.devices.verifyCode("123456");
@@ -218,6 +231,17 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     const state = await n.devices.state();
     expect(state.status).toBe("setUpElsewhere");
     expect(n.devices.records()).toBeNull();
+  });
+
+  it("sharing deleted after Pro ended: Devices opening on the lapsed Mac says syncing stopped, and a pull with Pro back hears 410", async () => {
+    const { share, o, n } = await paired();
+    o.access.pro = false;
+    await o.devices.refresh();
+    expect(o.last().status).toBe("lapsed");
+    share.deleted = true;
+    expect((await o.devices.state()).status).toBe("gone");
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.last().status).toBe("gone"));
   });
 
   it("the switch off stops syncing without signing out; Pro ending says syncing stopped", async () => {

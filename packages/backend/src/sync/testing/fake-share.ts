@@ -51,6 +51,8 @@ export class FakeShare {
   readonly devices = new Map<string, { addedAt: number; seenAt: number | null }>();
   readonly records = new Map<string, Rec>();
   pairing: Pairing | null = null;
+  /** the cron deleted the account's object (Pro ended long ago): the list says so, everything else is 410 */
+  deleted = false;
   readonly sessions = new Map<string, FakeSession>();
   /** every request: its path and install */
   readonly calls: { route: string; installId: string }[] = [];
@@ -112,6 +114,10 @@ export class FakeShare {
         ended++;
       }
       return Response.json({ ended });
+    }
+    if (this.deleted) {
+      if (route === "devices/list") return Response.json({ time: this.now(), gen: 0, seq: 0, epoch: 0, member: false, initialized: false, devices: [] });
+      return this.err(410, "share_gone");
     }
     const member = this.devices.has(s.installId);
     const signed = (SHARE_SIGNED_ROUTES as readonly string[]).includes(route);

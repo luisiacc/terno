@@ -93,6 +93,8 @@ export class OpenerPairing {
   private readonly pairingId = b64(random(16));
   private readonly nO = random(PAIR_NONCE_BYTES);
   until = 0;
+  /** the server said the pairing ended (nothing left to cancel) */
+  private over = false;
 
   constructor(private readonly side: OpenerSide) {}
 
@@ -110,6 +112,16 @@ export class OpenerPairing {
   }
 
   async run(): Promise<string> {
+    try {
+      return await this.steps();
+    } catch (error) {
+      // a try that failed ends on the server at once (and counts there), not when the code runs out
+      if (error instanceof PairingFailed && !this.over && error.share?.kind !== "pairingGone" && !this.side.signal.aborted) await this.cancel().catch(() => {});
+      throw error;
+    }
+  }
+
+  private async steps(): Promise<string> {
     const { transport, signal } = this.side;
     let opener: PairOpener | null = null;
     let installN: string | null = null;
@@ -149,6 +161,7 @@ export class OpenerPairing {
         if (m.step === "confirmN") confirmed = true;
       }
       if (w.state === "ended" || w.state === "committed") {
+        this.over = true;
         if (!confirmed) throw new PairingFailed(opener ? "tryFailed" : "expired");
       }
     }
@@ -178,7 +191,7 @@ export interface JoinerSide {
 /**
  * N, the device being added: joins the account's open pairing with the code typed here and returns the epoch and `R`
  * the opener sealed for it. A wrong code fails here first (N checks O's confirmation before sending its own); N then
- * answers with a confirmation that can't match, so the opener's try ends at once too rather than at the code's expiry.
+ * cancels the pairing, so the opener's try ends at once too rather than at the code's expiry.
  */
 export async function joinPairing(code: string, side: JoinerSide): Promise<Committed> {
   const { transport, signal } = side;
@@ -217,8 +230,8 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
         out = joiner.receive(m.step, fromBase64Url(m.data) ?? new Uint8Array());
       } catch (error) {
         if (!(error instanceof PairingError)) throw error;
-        // the opener's try ends now too: a confirmation that can't match (nothing about the code is in it)
-        if (error.reason === "mismatch") await send("confirmN", random(32)).catch(() => {});
+        // the opener's try ends now too: the pairing ends on the server, and the opener's wait hears it
+        await cancelPairing(transport, pairingId).catch(() => {});
         throw new PairingFailed("mismatch");
       }
       if (out) await send(out.step, out.data);

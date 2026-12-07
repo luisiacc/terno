@@ -25,6 +25,8 @@ import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "
 const LOCAL_KEY = "devices";
 /** the opener waits this long after its commit for the new device's own record ("Added") */
 const ADDED_WAIT_MS = 60_000;
+/** …pulling soon after the commit (the new device writes its record within a moment), then backing off to every 2 s */
+const ADDED_POLL_FIRST_MS = 250;
 const ADDED_POLL_MS = 2_000;
 /** a commit whose device record hasn't shown is looked for again when Devices opens, for this long */
 const PENDING_ADDED_MS = 24 * 60 * 60_000;
@@ -376,7 +378,9 @@ export class DevicesService {
       return;
     }
     this.listed = res.value;
-    if (this.local.paired && !this.local.stopped && !res.value.member) await this.stopWith(this.local.epoch !== null && res.value.epoch > this.local.epoch ? "setUpElsewhere" : "removed");
+    // no share object any more (deleted long after Pro ended): stopped for good, never "removed"
+    if (this.local.paired && !this.local.stopped && !res.value.initialized) await this.stopWith("gone");
+    else if (this.local.paired && !this.local.stopped && !res.value.member) await this.stopWith(this.notMemberWhy(res.value.epoch));
     await this.readNames();
   }
 
@@ -505,10 +509,12 @@ export class DevicesService {
     });
     // §4.3 step 6: "Added" once N's sealed record appears; given up after a minute (Devices opening looks again)
     const until = this.host.now() + ADDED_WAIT_MS;
+    let poll = ADDED_POLL_FIRST_MS;
     while (!abort.signal.aborted && this.local.pendingAdded?.installId === installN && this.host.now() < until) {
       await this.records()?.pull();
       if (this.local.pendingAdded?.installId !== installN) break;
-      await new Promise((resolve) => setTimeout(resolve, ADDED_POLL_MS));
+      await new Promise((resolve) => setTimeout(resolve, poll));
+      poll = Math.min(ADDED_POLL_MS, poll * 2);
     }
     this.pairingDone(abort);
   }
@@ -686,11 +692,16 @@ export class DevicesService {
       if (!access) throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
       if (!access.pro) throw new RpcError("BAD_REQUEST", L("errors.devices.needsPro"));
       const t = await this.ownTransport();
-      // the server's epoch, so the new one is the next (a non-member's list needs step-up: the error says so)
+      // the server's epoch, so the new one is the next: from the list, or a non-member's refusal of it without step-up
+      // (start-over itself then asks for the step-up)
       const listed = await t.call("devices/list", {}, devicesListResponse);
-      if (!listed.ok) throw shareError(listed.failure);
-      this.listed = listed.value;
-      const current = Math.max(listed.value.epoch, this.local.epoch ?? 0);
+      let server: number;
+      if (listed.ok) {
+        this.listed = listed.value;
+        server = listed.value.epoch;
+      } else if (listed.failure.kind === "notMember" && listed.failure.epoch !== null) server = listed.failure.epoch;
+      else throw shareError(listed.failure);
+      const current = Math.max(server, this.local.epoch ?? 0);
       await this.newEpoch(access, this.local.epoch, current + 1, (body) => t.call("start-over", body, startOverResponse));
       return this.publish();
     });
