@@ -33,7 +33,7 @@ The renders are in `renders/`: `Terno - <film> - 4K.mp4`, plus `1080p/` for post
 5. **The first 2 seconds hook.** The thumbnail frame (0.0 s) is never blank, and something big moves within 0.5 s. Examples: four inbox names falling into one window, a giant `/` keycap slamming down, a wall of mail racing upward.
    **Say what it is first** (the owner, 2026-12-02): a first-time viewer must know within the first seconds that this is an email app, before any feature. Never open straight on bare UI. Film F is the pattern: frame 0 stacks picture and line (the Terno icon with its real unread badge, and "Email, made to measure."), a click opens the app at 0.5 s, a click opens an email at 1.5 s, and the first promise lands by 2.5 s. Words must be on screen from frame 0: most viewers watch muted. The introduction is the most important part of the film.
 6. **Titles carry the story, and the UI proves it.** A viewer with the sound off must follow every beat from the titles alone. Titles sit on flat ground beside the UI, never over it.
-7. **It ends on the mark.** The last beat folds into the Terno mark and wordmark, then "The last email client you'll try." and then `Free · Mac and Linux · terno.app`. Hold it for at least 2 s.
+7. **It ends on the mark.** The last beat folds into the Terno mark and wordmark, then "The last email client you'll try." and then `Mac and Linux · terno.app`. Hold it for at least 2 s.
 
 ### Story order
 
@@ -75,7 +75,7 @@ If the feature has an AI variant, it comes after the no-AI version, behind its o
 - **Sub-lines**: one sentence of concrete fact, in the app's own words. Examples: "100+ conversations in all your accounts", "They fill in the name, too.", "With links to the emails it came from."
 - **Underline the proof.** When the app shows the line that makes the claim, underline it in accent for about 1 s. Examples: "Future mail like this is archived too.", or "Priya" filled in by a snippet.
 - **Feature names follow the app**: Snippets, What matters (quoted mid-sentence), Ask your mail, Follow-ups.
-- **The CTA**: `Free · Mac and Linux · terno.app`. Pricing details stay on the site.
+- **The CTA**: `Mac and Linux · terno.app`. **Honesty about price** (the owner, 2026-12-06, every film): "Free" may only describe the email app itself, never "every feature", never "no card" in a way that suggests the AI is free. The AI is Terno Pro ($15 a month: AI costs money to run). A film that shows any AI feature (What matters, promises, follow-ups, People's waiting, drafts, summaries, Ask, the digest) never ends on a bare "Free"; if it names a price, it says the AI is Terno Pro: "The app is free. / The AI is Terno Pro." (F, G, H).
 - **Privacy**: only the showcase mailbox and its fictional people (Priya, Isabella Grant, Jonah, Outfitter Co., Fieldnotes Weekly). Never real mail, names or addresses.
 
 ---
@@ -120,7 +120,8 @@ These rules hold in every film:
 | Arrivals | `expo.out`, 0.5–0.7 s |
 | Exits | `power3.in`, 0.22–0.45 s, 40–50% shorter than the arrival, with blur 12 → 0 |
 | Title words | per word: opacity 0 → 1 and blur 8 → 0 px in 0.14–0.16 s, 0.07 s apart, **no translate**. Out: reverse, 0.22 s, 0.03 s apart |
-| Frame swaps | **hard cuts** (`tl.set` opacity). The app is acting, so never crossfade two captures |
+| Frame swaps | **hard cuts** (`tl.set` opacity) when the app's change is instant. When one shot steps through a change the app animates (a card becoming the composer, AI writing a reply), never jump: press feedback on the clicked control, a ≤ 0.2 s crossfade, a layout grow before the fade so nothing doubles, a spinner that turns, text revealed word by word (the owner, film J v3) |
+| Focus on a feature | the rest of the window slightly blurred (backdrop blur 1.6 CSS px) and washed (white 22%) through a feathered rounded hole over the feature; in 0.35 s once the camera settles, out 0.3 s before it moves on. Titles, keys and cursor stay sharp (the owner, film J v4) |
 | Key press | face down 5–12 px in 0.07 s `power2.in`, back in 0.14–0.18 s `power2.out`. The shadow shrinks while it's down |
 | Keycap landing (B) | y −900 → 0, `elastic.out(1, 0.55)`, 0.7 s. Opacity never bounces |
 | Small key appearing (A) | scale 0.6 → 1, `back.out(1.7)`, 0.42 s |
@@ -179,7 +180,7 @@ DPR=4 TZ=America/Los_Angeles ./node_modules/.bin/tsx ~/projects/terno-launch-fil
 DPR=6 TZ=America/Los_Angeles ./node_modules/.bin/tsx ~/projects/terno-launch-films/tools/video-shots.mts /tmp/cap6 light,dark snippets
 ```
 
-Two settings change what is captured, both the app's own: `DESIGN=<design>` (`lumen`, `atelier`, `graphite`, `macos`, …) captures in that design on its own palette, as Settings sets it (unset: Lumen on the GitHub palettes, the site's look), and `PREVIEW_LINES=0` captures list rows with no preview line (the owner's choice for films since film E; search rows still show the line where the match was found). Film F re-cuts one inbox through four designs this way.
+Two settings change what is captured, both the app's own: `DESIGN=<design>` (`lumen`, `atelier`, `graphite`, `macos`, …) captures in that design on its own palette, as Settings sets it (unset: Lumen on the GitHub palettes, the site's look), and `PREVIEW_LINES=0` captures list rows with no preview line (the owner's choice for films since film E; search rows still show the line where the match was found). Film F re-cuts one inbox through four designs this way. A third, `VIEW_H=<px>`, captures a taller window (the real layout at that height): film G's hook travels down one 1280×2200 frame of the whole inbox column.
 
 To add a feature, add a new entry to `SEQUENCES`:
 1. Open the right showcase thread and call `blur()` and `still()`.
@@ -190,7 +191,7 @@ To add a feature, add a new entry to `SEQUENCES`:
 `tools/frames.sh /tmp/cap4 /tmp/cap6 <region> x y w h …` writes `shared/ui`, `shared/ui3200` and `shared/crops6x/<region>`, and merges the rects. Add the new region to `shared/crops6x/REGIONS.md`, then copy the files into each film's `assets/` (`ui/`, `ui4x/`, `crops6x/`).
 
 ### AI scenes
-Use the kit (`shared/kit/`): `ai-kit.css` plus `part-*.html` (switch, follow-up, summary, draft, ask, terminal, wordmark; What matters is `part-wm-calm` since plan 324, `part-wm` is the old briefing feed). To check a part, open `preview-light.html`, `preview-dark.html` or `preview-ask.html`. When you add a part, prefix its classes (`.tk-ask …`) and avoid generic names: the kit's `.sub` once clashed with a film's `.sub` and broke the layout.
+Use the kit (`shared/kit/`): `ai-kit.css` plus `part-*.html` (switch, follow-up, summary, draft, ask, terminal, wordmark; What matters is `part-wm-calm` since plan 324, `part-wm` is the old briefing feed). To check a part, open `preview-light.html`, `preview-dark.html` or `preview-ask.html`. When you add a part, prefix its classes (`.tk-ask …`) and avoid generic names: the kit's `.sub` once clashed with a film's `.sub` and broke the layout. **What matters, for real** (film H): the AI demo's window (`pnpm dev:demo-ai`, docs/AI-DEMO.md) holds the real view, its Done and its real calm state. Run it on a copy of `~/.local/terno-demo-ai` with `TERNO_USER_DATA=<copy> TERNO_REMOTE_DEBUGGING_PORT=<port>`, drive it over CDP as `apps/site/shots/demo-shots.ts` does (4× with `Emulation.setDeviceMetricsOverride`), and keep its reader out of frame (the demo's persona is named there). Stop the processes you launched by PID.
 
 ### Author
 Each film is generated by its **`build.py`**: `python3 build.py` writes `index.html` and `compositions/*.html`. **Never hand-edit the generated HTML.**
