@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { requestIdFor } from "../src/relay/request-id";
+import { sseMeter } from "../src/relay/usage";
 import { proAccount, startWorker, statements, type Harness, type ProAccount } from "./harness";
 
 // Plan 305: what Terno AI costs, kept as totals as each request ends; no content, no row per request kept.
@@ -79,6 +80,18 @@ describe("plan 305: recording, with no content", () => {
     await res.text();
     await until(async () => (await totals(pro.accountId)).detail.length > 0);
     expect((await totals(pro.accountId)).detail).toEqual([expect.objectContaining({ feature: "writing", outcome: "ok", metered: 1, input_tokens: 500, output_tokens: 80, cache_read_tokens: 40 })]);
+  });
+
+  it("2026-12-07 (Codex): a delta's null counter keeps the last one seen, and a later delta keeps an earlier delta's", () => {
+    const meter = sseMeter("anthropic");
+    const enc = new TextEncoder();
+    for (const event of [
+      `data: {"type":"message_start","message":{"usage":{"input_tokens":500,"output_tokens":1,"cache_read_input_tokens":40,"cache_creation_input_tokens":0}}}\n\n`,
+      `data: {"type":"message_delta","delta":{},"usage":{"input_tokens":null,"output_tokens":10,"cache_read_input_tokens":60,"cache_creation_input_tokens":null}}\n\n`,
+      `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":80}}\n\n`,
+    ])
+      meter.push(enc.encode(event));
+    expect(meter.final()).toEqual({ input: 500, output: 80, cacheRead: 60, cacheWrite: 0 });
   });
 
   it("nothing of the prompt, the answer, the retry key or an unlisted feature header is stored anywhere", async () => {

@@ -85,15 +85,18 @@ export function sseMeter(upstream: "anthropic" | "openai"): UsageMeter {
       const usage = obj(obj(event.message)?.usage);
       if (usage) start = anthropicUsage(usage);
     } else if (event.type === "message_delta") {
-      // cumulative: its fields replace message_start's where present
+      // cumulative: a counted field replaces the last one seen (an earlier delta's, else message_start's); a null or
+      // missing one keeps it, never reads as zero
       const usage = obj(event.usage);
-      if (usage && typeof usage.output_tokens === "number" && start) {
+      const last = done ?? start;
+      if (usage && typeof usage.output_tokens === "number" && last) {
         const delta = anthropicUsage(usage);
+        const counted = (key: string) => typeof usage[key] === "number";
         done = {
-          input: "input_tokens" in usage ? delta.input : start.input,
+          input: counted("input_tokens") ? delta.input : last.input,
           output: delta.output,
-          cacheRead: "cache_read_input_tokens" in usage ? delta.cacheRead : start.cacheRead,
-          cacheWrite: "cache_creation_input_tokens" in usage ? delta.cacheWrite : start.cacheWrite,
+          cacheRead: counted("cache_read_input_tokens") ? delta.cacheRead : last.cacheRead,
+          cacheWrite: counted("cache_creation_input_tokens") ? delta.cacheWrite : last.cacheWrite,
         };
       }
     }
