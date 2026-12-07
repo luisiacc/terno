@@ -68,7 +68,7 @@ it("a home away a day: when its forwards stopped, and Send them from this Mac ta
 
 it("what a take-over couldn't be sure of is put to the person: Forward them, or Leave them", async () => {
   await show(synced({ accounts: [home({ home: { self: true, device: null }, unsure: { device: "Studio", count: 3, from: SINCE, to: SINCE + 3_600_000 } })] }));
-  expect(q("forward-unsure")!.textContent).toContain("Up to 3 messages from Tue, Nov 3, 4:00 PM to Tue, Nov 3, 5:00 PM may not have been forwarded from Studio.");
+  expect(q("forward-unsure")!.textContent).toContain("Up to 3 messages from Tue, Nov 3, 4:00 PM to 5:00 PM may not have been forwarded from Studio.");
   answers({ "forwards.answerTakeOver": { planned: 3 } });
   await act(async () => q("forward-unsure-forward")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.answerTakeOver", { accountId: 1, forward: true });

@@ -3,8 +3,11 @@ import { Announcement } from "@terno/ui/components/announcement";
 import { Button } from "@terno/ui/components/button";
 import { Forward } from "@terno/ui/icons";
 import { answerTakeOver, askedHere, putOffTurnOn, takeOver, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
-import { whenDate } from "~/lib/when";
+import { reminderTime, whenDate } from "~/lib/when";
 import { useApp } from "~/state/app";
+
+/** a stretch within one day says its day once: "Tue, Nov 3, 10:00 AM to 11:00 AM" */
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 /**
  * Plan 321 §8: forwarding's questions where categories and filters sync, in the cap question's place above the list (in
@@ -51,7 +54,7 @@ export function ForwardSyncNotices() {
             role="group"
             data-testid="forward-unsure"
             icon={<Forward />}
-            title={t("forward.sync.unsure", { count: unsure.count, from: whenDate(unsure.from), to: whenDate(unsure.to), device: other(unsure.device) })}
+            title={t("forward.sync.unsure", { count: unsure.count, from: whenDate(unsure.from), to: sameDay(unsure.from, unsure.to) ? reminderTime(unsure.to) : whenDate(unsure.to), device: other(unsure.device) })}
             description={email && t("forward.sync.awayAccount", { account: email })}
             actions={
               <>
