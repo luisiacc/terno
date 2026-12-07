@@ -86,6 +86,8 @@ export class FilingsSync {
   private refolding: Promise<void> | null = null;
   /** threads a person's record applied to lately (a page's mirror rows are written after its slice), by when */
   private readonly personal = new Map<number, number>();
+  /** the first upload's walk: the last key of each page handed out, to the thread id it reached */
+  private readonly uploadAt = new Map<string, number>();
 
   constructor(private readonly host: FilingsHost) {}
 
@@ -344,29 +346,37 @@ export class FilingsSync {
     return [threadCats, decision, reject, done];
   }
 
-  /** the threads a person filed here, after `after` (a record key), as `threadCats` values */
+  /**
+   * The threads a person filed here, a page at a time, as `threadCats` values. Their keys are made from each thread's
+   * identity, so the walk is by thread id: a page ends at a whole thread (`limit` values or a few past it), and the key
+   * it ends on stands for the thread id it reached (`uploadAt`), so memory holds one page however many threads are filed
+   * (the cap is 200,000). A cursor this Mac doesn't know (a restart midway) starts over: what went up already is skipped.
+   */
   private async localThreadCats(after: string | null, limit: number): Promise<LocalValue[]> {
-    // one page of every person-filed thread: their keys are made here, so the walk is by thread id, kept in the key order
-    if (after !== null) return [];
+    let at = after === null ? 0 : this.uploadAt.get(after);
+    if (after === null) this.uploadAt.clear();
+    if (at === undefined) return [];
     const { syncOf } = await this.syncIds();
     const out: LocalValue[] = [];
-    let at = 0;
     const now = this.host.now();
-    for (;;) {
+    while (out.length < limit) {
       const threads = await this.personFiled(at, limit);
       if (!threads.length) break;
-      at = threads.at(-1)!;
       const members = await this.memberships(threads);
       for (const threadId of threads) {
+        at = threadId;
         const ref = await this.host.threads.threadRef(threadId);
         if (!ref) continue;
         const value = JSON.stringify({ cats: (members.get(threadId) ?? []).flatMap((c) => syncOf.get(c) ?? []), removed: [], made: "user", at: now } satisfies ThreadCatsValue);
         for (const key of ref.keys) out.push({ key, value, holds: ref.account, anchors: ref.anchors });
+        if (out.length >= limit) break;
       }
       await this.host.yieldTurn();
       if (threads.length < limit) break;
     }
-    return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    // a cursor per page handed out (the engine walks one upload at a time)
+    if (out.length) this.uploadAt.set(out.at(-1)!.key, at);
+    return out;
   }
 
   /** threads with a filing of a person's, by id after `after` */

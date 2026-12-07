@@ -360,6 +360,33 @@ describe("plan 321 §2–§3: a thread's categories", () => {
     expect(await B.cats(b)).toEqual(["Travel"]);
     expect((await B.store.debug.snapshot()).examples.filter((e) => e.threadId === b && e.label > 0)).toHaveLength(1);
   });
+
+  it("the first upload of a person's filings comes a page at a time, every filed thread once (memory stays one page)", async () => {
+    const share = new FakeShare();
+    share.now = () => NOW;
+    const A = await mac(share, await shareKeys(), "inst_aaaaaaaa", "SQL");
+    A.offline();
+    const travel = await A.client.call("categories.create", { name: "Travel", color: "rose" });
+    const ms = Array.from({ length: 5 }, (_, i) => mail(A.gmail.id, { providerMsgId: `u${i}`, providerThreadId: `U${i}` }));
+    await A.ingest(ms);
+    const threads = await Promise.all(ms.map((m) => A.thread(m.providerMsgId!)));
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: threads, source: "picker" });
+    const adapter = A.backend.syncKinds.get(THREAD_CATS_KIND)!;
+    const pages: number[] = [];
+    const keys = new Set<string>();
+    for (let after: string | null = null; ; ) {
+      const page = await adapter.localValues!(after, 2);
+      if (!page.length) break;
+      pages.push(page.length);
+      for (const v of page) keys.add(v.key);
+      if (page.length < 2) break;
+      after = page.at(-1)!.key;
+    }
+    expect(pages).toEqual([2, 2, 1]);
+    expect(keys.size).toBe(5);
+    // a cursor it never handed out (a restart midway) ends the walk; the next upload starts over
+    expect(await adapter.localValues!("unknown", 2)).toEqual([]);
+  });
 });
 
 describe("plan 321 §5: a filter's mailbox actions once across devices", () => {
