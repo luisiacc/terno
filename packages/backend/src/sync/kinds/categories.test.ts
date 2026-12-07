@@ -462,6 +462,50 @@ describe("plan 321 §2–§3: a thread's categories", () => {
     expect((await B.store.putAway.kept()).map((k) => [k.categoryId, k.sender])).toEqual([[bTravel, "boss@work.test"]]);
   });
 
+  it("A11: a category arriving after a restart folds the threads that waited for it before the restart too, not only those since", async () => {
+    const { A, B } = await pair();
+    const msgs = [mail(A.gmail.id, { providerMsgId: "x1", providerThreadId: "X1" }), mail(A.gmail.id, { providerMsgId: "x2", providerThreadId: "X2" })];
+    await A.ingest(msgs);
+    await B.ingest(msgs.map((m) => ({ ...m, accountId: B.gmail.id })));
+    const catAdapter = B.backend.syncKinds.get(CAT_KIND)!;
+    const held = vi.spyOn(catAdapter, "applyRemote").mockResolvedValue({ ignored: "held" });
+    const travel = await A.client.call("categories.create", { name: "Travel", color: "rose" });
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: [await A.thread("x1")], source: "picker" });
+    await A.flush();
+    await B.pull();
+    // the backend started again: what its run remembered is gone, what it kept isn't
+    (B.backend.filings as unknown as { waits: unknown }).waits = null;
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: [await A.thread("x2")], source: "picker" });
+    await A.flush();
+    await B.pull();
+    held.mockRestore();
+    const r = (await B.store.syncRecords.get(ACCOUNT, CAT_KIND, travel.syncId!))!;
+    await catAdapter.applyRemote({ kind: r.kind, key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors }, { remote: true, acct: ACCOUNT, now: NOW });
+    await vi.waitFor(async () => expect(await B.cats(await B.thread("x2"))).toEqual(["Travel"]));
+    await vi.waitFor(async () => expect(await B.cats(await B.thread("x1"))).toEqual(["Travel"]));
+  });
+
+  it("G10a: the categories waited for are each Terno account's own: another account signed in here keeps its own list", async () => {
+    const { A, B } = await pair();
+    const msgs = [mail(A.gmail.id, { providerMsgId: "y1", providerThreadId: "Y1" }), mail(A.gmail.id, { providerMsgId: "y2", providerThreadId: "Y2" })];
+    await A.ingest(msgs);
+    await B.ingest(msgs.map((m) => ({ ...m, accountId: B.gmail.id })));
+    vi.spyOn(B.backend.syncKinds.get(CAT_KIND)!, "applyRemote").mockResolvedValue({ ignored: "held" });
+    const travel = await A.client.call("categories.create", { name: "Travel", color: "rose" });
+    await A.client.call("categories.addThreads", { categoryId: travel.id, threadIds: [await A.thread("y1"), await A.thread("y2")], source: "picker" });
+    await A.flush();
+    // the first record under this account, the next under another one signed in here
+    const records = (await A.store.syncRecords.listByKind(ACCOUNT, THREAD_CATS_KIND, null, 10)).filter((x) => !x.deleted);
+    expect(records).toHaveLength(2);
+    const adapter = B.backend.syncKinds.get(THREAD_CATS_KIND)!;
+    const apply = (x: (typeof records)[number], acct: string) => adapter.applyRemote({ kind: x.kind, key: x.key, value: x.value, deleted: x.deleted, hlc: x.hlc, holds: x.holds, anchors: x.anchors }, { remote: true, acct, now: NOW });
+    await apply(records[0]!, ACCOUNT);
+    const other = "acct_87654321";
+    vi.spyOn(B.backend.devices, "records").mockReturnValue(Object.create(B.engine, { acct: { value: other } }) as RecordsEngine);
+    await apply(records[1]!, other);
+    expect(JSON.parse((await B.store.syncRecords.state.get(other, "filings:waitingCats"))!)).toEqual([travel.syncId]);
+  });
+
   it("G11: a forward started again on one Mac starts again on the other", async () => {
     const { A, B } = await pair();
     const rule = { match: "all" as const, conditions: [{ field: "from" as const, op: "contains" as const, value: "shop" }], actions: [{ type: "forward" as const, to: [{ name: "", email: "b@out.test" }] }] };

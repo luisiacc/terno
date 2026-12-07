@@ -93,15 +93,23 @@ const WAITING_IDS_MAX = 1_000;
 /** the kinds a thread's categories fold from */
 const FOLDED = [THREAD_CATS_KIND, DECISION_KIND, REJECT_KIND];
 
-export class FilingsSync {
-  /**
-   * Categories a record named that weren't here when it applied, and the threads it was about (null: too many, or a
-   * restart forgot them): a category arriving refolds just those threads, newest record first (the code review's A10, G10).
-   */
-  private readonly waiting = new Map<string, Set<number> | null>();
-  private waitingThreads = 0;
+/**
+ * Categories a Terno account's records named that weren't here when they applied (the code review's A10, G10), its own
+ * (G10a: another account signed in here starts afresh): a category arriving refolds just those threads, newest record first.
+ */
+interface Waiting {
+  acct: string;
+  /** each category's threads, as this run applied them (null: too many) */
+  threads: Map<string, Set<number> | null>;
+  count: number;
   /** the ids kept in sync_state, as last read or written */
-  private waitingSaved: Set<string> | null = null;
+  saved: Set<string>;
+  /** the ids an earlier run kept: their threads before the restart are found in the records (A11) */
+  before: Set<string>;
+}
+
+export class FilingsSync {
+  private waits: Waiting | null = null;
   private refolds: Promise<void> = Promise.resolve();
   /** threads a person's record applied to lately (a page's mirror rows are written after its slice), by when */
   private readonly personal = new Map<number, number>();
@@ -270,38 +278,37 @@ export class FilingsSync {
 
   /** what a record named that isn't here: remembered with its thread, and the category's id kept across a restart */
   private async waitFor(missing: readonly string[], threadId: number): Promise<void> {
-    if (!missing.length) return;
+    const engine = this.host.engine();
+    if (!missing.length || !engine) return;
+    const w = await this.waitingOf(engine.acct);
     for (const id of missing) {
-      const threads = this.waiting.has(id) ? this.waiting.get(id)! : new Set<number>();
+      const threads = w.threads.has(id) ? w.threads.get(id)! : new Set<number>();
       if (threads && !threads.has(threadId)) {
-        if (this.waitingThreads < WAITING_THREADS_MAX) {
+        if (w.count < WAITING_THREADS_MAX) {
           threads.add(threadId);
-          this.waitingThreads++;
+          w.count++;
         } else {
-          this.waitingThreads -= threads.size;
-          this.waiting.set(id, null);
+          w.count -= threads.size;
+          w.threads.set(id, null);
         }
       }
-      if (!this.waiting.has(id)) this.waiting.set(id, threads);
+      if (!w.threads.has(id)) w.threads.set(id, threads);
     }
-    const saved = await this.savedWaiting();
-    if (missing.every((id) => saved.has(id))) return;
-    const engine = this.host.engine();
-    if (!engine) return;
-    for (const id of missing) saved.add(id);
+    if (missing.every((id) => w.saved.has(id))) return;
+    for (const id of missing) w.saved.add(id);
     // a category deleted elsewhere never arrives: the oldest ids go past the cap (their threads are only looked for)
-    const ids = [...saved].slice(-WAITING_IDS_MAX);
-    this.waitingSaved = new Set(ids);
-    await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify(ids) }]);
+    w.saved = new Set([...w.saved].slice(-WAITING_IDS_MAX));
+    await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify([...w.saved]) }]);
   }
 
-  private async savedWaiting(): Promise<Set<string>> {
-    if (this.waitingSaved) return this.waitingSaved;
-    const engine = this.host.engine();
-    const raw = engine ? await this.host.store.syncRecords.state.get(engine.acct, WAITING_KEY) : null;
-    const list = parse(raw ?? "[]");
-    this.waitingSaved = new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
-    return this.waitingSaved;
+  /** the account's waiting categories: read once from sync_state, then kept with every write */
+  private async waitingOf(acct: string): Promise<Waiting> {
+    if (this.waits?.acct === acct) return this.waits;
+    const list = parse((await this.host.store.syncRecords.state.get(acct, WAITING_KEY)) ?? "[]");
+    const ids = Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    // read meanwhile by another caller: theirs stands
+    if (this.waits?.acct !== acct) this.waits = { acct, threads: new Map(), count: 0, saved: new Set(ids), before: new Set(ids) };
+    return this.waits;
   }
 
   /**
@@ -311,12 +318,15 @@ export class FilingsSync {
   private async refold(syncId: string): Promise<void> {
     const engine = this.host.engine();
     if (!engine) return;
-    const saved = await this.savedWaiting();
-    const known = this.waiting.get(syncId);
-    if (known === undefined && !saved.has(syncId)) return;
-    this.waiting.delete(syncId);
-    if (known) this.waitingThreads -= known.size;
-    const threads = known ?? (await this.namingThreads(engine.acct, syncId));
+    const w = await this.waitingOf(engine.acct);
+    const known = w.threads.get(syncId);
+    if (known === undefined && !w.saved.has(syncId)) return;
+    w.threads.delete(syncId);
+    if (known) w.count -= known.size;
+    // A11: what this run applied is all of it only for a category first missed in this run; one an earlier run kept has
+    // threads only its records name now
+    const threads = known && !w.before.has(syncId) ? known : new Set([...(known ?? []), ...(await this.namingThreads(engine.acct, syncId))]);
+    w.before.delete(syncId);
     // a turn between slices of the slicer's budget (a thread's fold is a read, and a write when it changed)
     let slice = performance.now();
     for (const threadId of threads) {
@@ -328,7 +338,7 @@ export class FilingsSync {
         slice = performance.now();
       }
     }
-    if (saved.delete(syncId)) await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify([...saved]) }]);
+    if (w.saved.delete(syncId)) await this.host.store.syncRecords.state.set(engine.acct, [{ k: WAITING_KEY, v: JSON.stringify([...w.saved]) }]);
   }
 
   /** the local threads whose filing records name this category (a restart forgot them), a page at a time */
