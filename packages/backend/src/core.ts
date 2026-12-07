@@ -71,6 +71,8 @@ import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
+import { ThreadChoicesSync } from "./sync/kinds/threads";
+import { SyncThreads } from "./sync/threads";
 import { SettingsCommands } from "./settings-commands";
 import { engineChanges } from "./sync/changes";
 import { choicesKinds } from "./sync/kinds/choices";
@@ -377,6 +379,10 @@ export class BackendCore {
   readonly syncKinds = new KindRegistry().register(deviceAdapter);
   /** plan 348: the person's settings and choices on every device (what its commands record, and its record kinds) */
   readonly personal = new PersonalSync(this);
+  /** plan 320 §5.2a: threads and messages named alike on every device (plan 321's thread records build on it) */
+  readonly threadSync: SyncThreads;
+  /** plan 348: pins, reminders and Needs you on every device */
+  readonly threadChoices: ThreadChoicesSync;
   /** the general settings' writes, one at a time, each with what it sets off (Settings' own, another device's) */
   readonly settingsCommands = new SettingsCommands(this);
   readonly aiService: AiService;
@@ -637,8 +643,23 @@ export class BackendCore {
       notify: (notice) => this.attention.remind(notice),
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
+      sync: { set: (rows) => this.threadChoices.reminderSet(rows), cleared: (ids) => this.threadChoices.reminderCleared(ids), written: (c) => this.threadChoices.written(c) },
     });
-    this.pins = new Pins({ store: this.store, now: () => this.now(), emit: (snapshot) => this.server.emit("pins", snapshot) });
+    this.pins = new Pins({
+      store: this.store,
+      now: () => this.now(),
+      emit: (snapshot) => this.server.emit("pins", snapshot),
+      sync: { pinned: (rows) => this.threadChoices.pinned(rows), unpinned: (ids) => this.threadChoices.unpinned(ids), written: (c) => this.threadChoices.written(c) },
+    });
+    this.threadSync = new SyncThreads({ store: this.store, engine: () => this.devices.records(), now: () => this.now(), yieldTurn: () => this.platform.yield(), log: (level, message, extra) => this.log(level, message, extra) });
+    this.threadChoices = new ThreadChoicesSync(this.threadSync, {
+      store: this.store,
+      applyPin: (threadId, pinnedAt) => this.pins.applySynced(threadId, pinnedAt),
+      applyReminder: (threadId, reminder) => this.reminders.applySynced(threadId, reminder),
+      applyNeedsYou: (messageId, choice) => this.today.applySyncedWaiting(messageId, choice),
+      now: () => this.now(),
+    });
+    for (const k of this.threadChoices.adapters()) this.syncKinds.register(k);
     this.tabs = new TabsBackfill(this);
     this.scheduled = new ScheduledSends({
       store: this.store,
@@ -1515,6 +1536,7 @@ export class BackendCore {
     this.attention.stop();
     this.reminders.stop();
     this.pins.stop();
+    this.threadSync.stop();
     await this.today.stop();
     // plan 94: no new scheduled send starts; the one in flight finishes before the store closes (awaited below)
     const scheduledStopped = this.scheduled.stop();
@@ -2058,6 +2080,8 @@ export class BackendCore {
       inserted.push(...r.inserted);
       // plan 41: each committed slice, so a pass that fails later still hands over what it stored
       onInserted?.(r.inserted);
+      // plan 320 §5.2a: records waiting for this mail apply, merged threads fold again (after the commit; nothing unless syncing)
+      void this.threadSync.arrived(r.inserted, r.merged);
       // RAM follows the database, never the other way round
       this.categorizer.apply(r.deltas);
       this.categorizer.noteBackfill(r.backfill);

@@ -47,6 +47,7 @@
     "src/shared-requests.test.ts",
     "src/sync/testing/idb.ts",
     "src/sync/testing/index.ts",
-    "src/sync/kinds/personal.test.ts"
+    "src/sync/kinds/personal.test.ts",
+    "src/sync/kinds/threads.test.ts"
   ]
 }

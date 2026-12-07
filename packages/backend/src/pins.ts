@@ -1,6 +1,6 @@
 import { PINS_MAX, type Pin } from "@terno/core";
 import type { PinsSnapshot } from "@terno/core/rpc";
-import type { MailStore } from "@terno/store";
+import type { MailStore, SyncChange } from "@terno/store";
 
 /**
  * Plan 179's pins, on the backend: the snapshot to the windows whenever it
@@ -12,10 +12,18 @@ import type { MailStore } from "@terno/store";
 /** after mail changed, at most one look a second (an ingest burst) */
 const TOUCH_EVERY_MS = 1000;
 
+/** Plan 348: each pin and unpin writes its `pin` record with it (null while this Mac doesn't sync). */
+export interface PinsSync {
+  pinned(rows: readonly Pin[]): Promise<SyncChange | null>;
+  unpinned(threadIds: readonly number[]): Promise<SyncChange | null>;
+  written(change: SyncChange | null): void;
+}
+
 export interface PinsHost {
   readonly store: MailStore;
   now(): number;
   emit(snapshot: PinsSnapshot): void;
+  sync?: PinsSync;
 }
 
 export class Pins {
@@ -77,16 +85,46 @@ export class Pins {
 
   /** Puts these rows in as they are (an Undo) where nothing is pinned now; null past the cap, nothing put. What it put. */
   async putBack(rows: readonly Pin[]): Promise<Pin[] | null> {
-    const r = await this.host.store.pins.add(rows, PINS_MAX);
+    const sync = (await this.host.sync?.pinned(rows)) ?? null;
+    const r = await this.host.store.pins.add(rows, PINS_MAX, sync);
     if (!r.ok) return null;
-    if (r.added.length) await this.refresh();
+    if (r.added.length) {
+      this.host.sync?.written(sync);
+      await this.refresh();
+    }
     return r.added;
   }
 
   async remove(threadIds: readonly number[]): Promise<Pin[]> {
-    const removed = await this.host.store.pins.delete(threadIds);
-    if (removed.length) await this.refresh();
+    return this.unpin(threadIds);
+  }
+
+  /** unpins these, their records with them (only the ones pinned, as of the last look) */
+  private async unpin(threadIds: readonly number[], exact?: readonly Pin[]): Promise<Pin[]> {
+    const pinned = exact ? exact.map((p) => p.threadId) : threadIds.filter((id) => this.ids.has(id));
+    const sync = pinned.length ? ((await this.host.sync?.unpinned(pinned)) ?? null) : null;
+    const removed = exact ? await this.host.store.pins.deleteExact(exact, sync) : await this.host.store.pins.delete(threadIds, sync);
+    if (removed.length) {
+      this.host.sync?.written(sync);
+      await this.refresh();
+    }
     return removed;
+  }
+
+  /**
+   * Plan 348: another device pinned it (at its time) or unpinned it (null), in remote mode: nothing recorded. `full`: past
+   * the cap, nothing pinned.
+   */
+  async applySynced(threadId: number, pinnedAt: number | null): Promise<"ok" | "full"> {
+    if (pinnedAt === null) {
+      if ((await this.host.store.pins.delete([threadId])).length) await this.refresh();
+      return "ok";
+    }
+    const r = await this.host.store.pins.add([{ threadId, pinnedAt }], PINS_MAX);
+    if (!r.ok) return "full";
+    if (pinnedAt > this.last) this.last = pinnedAt;
+    if (r.added.length) await this.refresh();
+    return "ok";
   }
 
   /**
@@ -95,8 +133,8 @@ export class Pins {
    * nothing put back.
    */
   async restore(drop: readonly Pin[], put: readonly Pin[]): Promise<boolean> {
-    if (drop.length) await this.host.store.pins.deleteExact(drop);
-    const ok = put.length === 0 || (await this.host.store.pins.add(put, PINS_MAX)).ok;
+    if (drop.length) await this.unpin([], drop);
+    const ok = put.length === 0 || (await this.putBack(put)) !== null;
     await this.refresh();
     return ok;
   }
@@ -112,9 +150,7 @@ export class Pins {
   /** These conversations were put away (archived, trashed, marked as spam, filed out of the Inbox): their pins end. */
   async end(threadIds: readonly number[]): Promise<Pin[]> {
     if (this.ids.size === 0 || !threadIds.some((id) => this.ids.has(id))) return [];
-    const ended = await this.host.store.pins.delete(threadIds);
-    if (ended.length) await this.refresh();
-    return ended;
+    return this.unpin(threadIds);
   }
 
   private async look(): Promise<PinsSnapshot> {

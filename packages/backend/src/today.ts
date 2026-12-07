@@ -56,7 +56,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemChanges, type ItemSnapshots, type ScheduleSnapshots, type WaitingSnapshot } from "@terno/store";
+import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemChanges, type ItemSnapshots, type ScheduleSnapshots, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
@@ -72,6 +72,7 @@ import { datedTarget, promiseTarget, waitingTarget, type RowTarget } from "./pre
 import { TodayLinks } from "./today-links";
 import { scheduleChanges, type ScheduleAsk } from "./today-schedule";
 import { suspiciousSender, untrustedSenders, withoutUntrusted, type WrittenTo } from "./suspicious-sender";
+import { choiceOf } from "./sync/kinds/threads";
 
 /** Plan 326: every account (no space) */
 const ALL: AccountScope = { kind: "all" };
@@ -1309,8 +1310,12 @@ export class TodayService {
     const now = this.b.now();
     if (o.action === "later" && (o.until === undefined || o.until <= now)) throw new RpcError("BAD_REQUEST", L("errors.dated.later"));
     const state = o.action === "remove" ? "removed" : o.action;
-    const before = await this.b.store.today.waiting.act({ threadId: o.threadId, since: o.since, message: o.message, rev: o.rev, state, until: o.action === "later" ? o.until! : null, now });
+    const until = o.action === "later" ? o.until! : null;
+    // plan 348: the choice's `needsYou` record, written with it
+    const sync = await this.b.threadChoices.needsYou(o.message, { state, until, at: now });
+    const before = await this.b.store.today.waiting.act({ threadId: o.threadId, since: o.since, message: o.message, rev: o.rev, state, until, now }, sync);
     if (!before) throw new RpcError("STALE", L("errors.dated.changed"));
+    this.b.threadChoices.written(sync);
     const undoId = `w${++this.undoSeq}`;
     this.waitingSnapshots.set(undoId, before);
     while (this.waitingSnapshots.size > UNDO_KEPT) this.waitingSnapshots.delete(this.waitingSnapshots.keys().next().value!);
@@ -1324,9 +1329,19 @@ export class TodayService {
     const before = this.waitingSnapshots.get(undoId);
     if (!before) throw new RpcError("STALE", L("errors.dated.changed"));
     this.waitingSnapshots.delete(undoId);
-    const thread = await this.b.store.today.waiting.restore(before);
+    const sync = await this.b.threadChoices.needsYou(before.messageId, before.before ? choiceOf(before.before) : null);
+    const thread = await this.b.store.today.waiting.restore(before, sync);
     if (thread === null) throw new RpcError("STALE", L("errors.dated.changed"));
+    this.b.threadChoices.written(sync);
     this.waitingMoved(thread, false);
+  }
+
+  /** Plan 348: another device's choice on a message (null: cleared), in remote mode: nothing recorded. */
+  async applySyncedWaiting(messageId: number, choice: WaitingChoice | null): Promise<void> {
+    const thread = await this.b.store.today.waiting.applySynced({ messageId, choice, now: this.b.now() });
+    if (thread === null) return;
+    if (choice?.state === "removed") this.changed();
+    else this.waitingMoved(thread, choice?.state === "done");
   }
 
   /** A waiting record moved: the conversation's fact may have (Done, an Undo), and What matters' rows and clock did. */

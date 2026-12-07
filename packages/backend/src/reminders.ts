@@ -1,7 +1,7 @@
 import { REMINDERS_MAX, reminderNotice, type MailNotice, type Reminder } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import type { RemindersSnapshot } from "@terno/core/rpc";
-import type { MailStore } from "@terno/store";
+import type { MailStore, SyncChange } from "@terno/store";
 
 /**
  * Plan 87's reminders, on the backend: one timer for the soonest one that
@@ -21,6 +21,13 @@ export const NOTIFIED_KEY = "reminders:notifiedUpTo";
 /** one that came due longer ago than this (Terno was closed for days) is on the Inbox's top, not announced */
 const NOTIFY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** Plan 348: each reminder set or cleared writes its `reminder` record with it (null while this Mac doesn't sync). */
+export interface RemindersSync {
+  set(rows: readonly Reminder[]): Promise<SyncChange | null>;
+  cleared(threadIds: readonly number[]): Promise<SyncChange | null>;
+  written(change: SyncChange | null): void;
+}
+
 export interface RemindersHost {
   readonly store: MailStore;
   now(): number;
@@ -30,6 +37,7 @@ export interface RemindersHost {
   /** slices with a turn between them (the slicer's budget) */
   runBudgeted<T>(items: readonly T[], work: (chunk: T[]) => void | Promise<void>): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+  sync?: RemindersSync;
 }
 
 export class Reminders {
@@ -96,8 +104,10 @@ export class Reminders {
   async set(threadIds: readonly number[], dueAt: number, kind: Reminder["kind"]): Promise<{ rows: Reminder[]; replaced: Reminder[] } | null> {
     const setAt = this.host.now();
     const rows = threadIds.map((threadId) => ({ threadId, dueAt, kind, setAt }));
-    const r = await this.host.store.reminders.put(rows, REMINDERS_MAX);
+    const sync = (await this.host.sync?.set(rows)) ?? null;
+    const r = await this.host.store.reminders.put(rows, REMINDERS_MAX, { sync });
     if (!r.ok) return null;
+    if (r.put.length) this.host.sync?.written(sync);
     void this.refresh();
     const put = new Set(r.put);
     return { rows: rows.filter((x) => put.has(x.threadId)), replaced: r.replaced };
@@ -106,15 +116,52 @@ export class Reminders {
   /** Only these rows, if still exactly these (and due, with `dueOnly`): an open ends the reminder it saw, never a replacement. */
   async clearExact(rows: readonly Reminder[], dueOnly: boolean): Promise<Reminder[]> {
     const now = this.host.now();
-    const cleared = await this.host.store.reminders.deleteExact(rows.filter((r) => !dueOnly || r.dueAt <= now));
-    if (cleared.length) void this.refresh();
-    return cleared;
+    return this.clearRows(rows.filter((r) => !dueOnly || r.dueAt <= now));
   }
 
   async clear(threadIds: readonly number[], dueOnly: boolean): Promise<Reminder[]> {
-    const cleared = await this.host.store.reminders.delete(threadIds, dueOnly ? { dueBy: this.host.now() } : undefined);
-    if (cleared.length) void this.refresh();
+    const dueBy = dueOnly ? this.host.now() : undefined;
+    return this.clearThreads(threadIds, dueBy);
+  }
+
+  /** these exactly (unless replaced since), their records with them */
+  private async clearRows(rows: readonly Reminder[]): Promise<Reminder[]> {
+    if (!rows.length) return [];
+    const sync = (await this.host.sync?.cleared(rows.map((r) => r.threadId))) ?? null;
+    const cleared = await this.host.store.reminders.deleteExact(rows, sync);
+    if (cleared.length) {
+      this.host.sync?.written(sync);
+      void this.refresh();
+    }
     return cleared;
+  }
+
+  /** these threads' reminders (due by then, with `dueBy`), their records with them: the ones there now are recorded */
+  private async clearThreads(threadIds: readonly number[], dueBy?: number): Promise<Reminder[]> {
+    const asked = new Set(threadIds);
+    const there = this.host.sync ? (await this.host.store.reminders.list()).filter((r) => asked.has(r.threadId) && (dueBy === undefined || r.dueAt <= dueBy)) : [];
+    const sync = there.length ? ((await this.host.sync?.cleared(there.map((r) => r.threadId))) ?? null) : null;
+    const cleared = await this.host.store.reminders.delete(threadIds, { ...(dueBy !== undefined ? { dueBy } : {}), sync });
+    if (cleared.length) {
+      this.host.sync?.written(sync);
+      void this.refresh();
+    }
+    return cleared;
+  }
+
+  /**
+   * Plan 348: another device set this reminder or cleared it (null), in remote mode: nothing recorded. `full`: past the
+   * cap, nothing set.
+   */
+  async applySynced(threadId: number, reminder: Reminder | null): Promise<"ok" | "full"> {
+    if (reminder === null) {
+      if ((await this.host.store.reminders.delete([threadId])).length) void this.refresh();
+      return "ok";
+    }
+    const r = await this.host.store.reminders.put([reminder], REMINDERS_MAX);
+    if (!r.ok) return "full";
+    if (r.put.length) void this.refresh();
+    return "ok";
   }
 
   /**
@@ -123,8 +170,16 @@ export class Reminders {
    * Over the cap: refused, nothing put back.
    */
   async restore(drop: readonly Reminder[], put: readonly Reminder[]): Promise<boolean> {
-    if (drop.length) await this.host.store.reminders.deleteExact(drop);
-    const ok = put.length === 0 || (await this.host.store.reminders.put(put, REMINDERS_MAX, { ifAbsent: true })).ok;
+    if (drop.length) await this.clearRows(drop);
+    let ok = true;
+    if (put.length) {
+      // only where nothing was set since: those are the ones put back, and recorded
+      const set = this.host.sync ? new Set((await this.host.store.reminders.list()).map((r) => r.threadId)) : new Set<number>();
+      const sync = (await this.host.sync?.set(put.filter((r) => !set.has(r.threadId)))) ?? null;
+      const r = await this.host.store.reminders.put(put, REMINDERS_MAX, { ifAbsent: true, sync });
+      ok = r.ok;
+      if (r.ok && r.put.length) this.host.sync?.written(sync);
+    }
     void this.refresh();
     return ok;
   }
@@ -132,9 +187,7 @@ export class Reminders {
   /** Due reminders of these threads end (they were archived, trashed or marked as spam). */
   async endDue(threadIds: readonly number[]): Promise<Reminder[]> {
     if (this.ids.size === 0 || !threadIds.some((id) => this.ids.has(id))) return [];
-    const ended = await this.host.store.reminders.delete(threadIds, { dueBy: this.host.now() });
-    if (ended.length) void this.refresh();
-    return ended;
+    return this.clearThreads(threadIds, this.host.now());
   }
 
   private async look(): Promise<RemindersSnapshot> {
@@ -148,7 +201,12 @@ export class Reminders {
         for (const id of await store.reminders.answered(chunk)) answered.add(id);
       });
       if (answered.size) {
-        const ended = new Set((await store.reminders.deleteExact(noReply.filter((r) => answered.has(r.threadId)))).map((r) => r.threadId));
+        const done = noReply.filter((r) => answered.has(r.threadId));
+        // (recorded: a fold on another device never brings an answered one back)
+        const sync = (await this.host.sync?.cleared(done.map((r) => r.threadId))) ?? null;
+        const gone = await store.reminders.deleteExact(done, sync);
+        if (gone.length) this.host.sync?.written(sync);
+        const ended = new Set(gone.map((r) => r.threadId));
         list = list.filter((r) => !ended.has(r.threadId));
       }
     }
