@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalRequest } from "@terno/ai";
 import type { MockDataset, MockMessage } from "@terno/mock-data";
-import { HOUR, MIN, openDevice, type CallRecord, type Device } from "./test/stage0";
+import { HOUR, MIN, openDevice, type CallRecord, type Device } from "./test/stage0.fixture";
 
 const DAY0 = Date.UTC(2026, 10, 10, 7, 0);
 const ana = { name: "Ana Ruiz", email: "ana@studio.test" };

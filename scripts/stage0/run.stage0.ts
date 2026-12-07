@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { demoCorpusDataset, type MockDataset, type MockMessage } from "../../packages/mock-data/src/index";
 import { DEMO_CORPUS_DIR, readCorpusSources } from "../../packages/mock-data/src/demo-corpus/node";
 import { afterAll, describe, it } from "vitest";
-import { DAY, DEFAULT_DEVICE_SETTINGS, fnv, HOUR, MIN, openDevice, openRows, SEC, type CallRecord, type Device, type DeviceSettings, type OpenRow } from "../../packages/backend/src/test/stage0";
+import { DAY, DEFAULT_DEVICE_SETTINGS, fnv, HOUR, MIN, openDevice, openRows, SEC, type CallRecord, type Device, type DeviceSettings, type OpenRow } from "../../packages/backend/src/test/stage0.fixture";
 
 const LABEL = process.env.STAGE0_LABEL ?? "after";
 const OUT_DIR = process.env.STAGE0_DIR ?? join(tmpdir(), "terno-stage0");

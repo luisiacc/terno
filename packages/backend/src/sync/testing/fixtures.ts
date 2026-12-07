@@ -1,8 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DevicesState } from "@terno/core";
-import { openDatabase, SqlMailStore } from "@terno/db";
 import type { MailStore } from "@terno/store";
 import { deriveShareKeys, newRoot, type ShareKeys } from "@terno/sync";
 import { CloudClient } from "../../cloud/client";
@@ -14,6 +11,7 @@ import { RecordsEngine } from "../engine";
 import { KindRegistry, deviceAdapter, type KindAdapter, type LocalValue, type MailAccountRef, type RemoteChange } from "../kinds";
 import { ShareTransport, TimeSync } from "../transport";
 import type { FakeShare } from "./fake-share";
+import { sqliteStore, type SqlMailStore } from "./sqlite.fixture";
 
 /**
  * Plan 320's sync tests: a Mac (its own store and secrets) against a `FakeShare`, or (`testMac`) against any share
@@ -39,11 +37,10 @@ export function cleanup(): void {
 export const yieldTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 export function openStore(): SqlMailStore {
-  const dir = mkdtempSync(join(tmpdir(), "terno-sync-"));
+  const { store, dir, close } = sqliteStore();
   dirs.push(dir);
-  const db = openDatabase(join(dir, "m.db"));
-  closers.push(() => db.close());
-  return new SqlMailStore(db);
+  closers.push(close);
+  return store;
 }
 
 /** no keychain in tests: the secret as text (as Dev's own plaintext cipher, without loading the backend's core) */
