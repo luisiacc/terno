@@ -179,7 +179,7 @@ describe("plan 320: Devices in My Account", () => {
   });
 
   it("paired: This Mac first, then the others by name with when each was added and last seen; the switches; the first-join note; the local guard", async () => {
-    await show({ ...PAIRED, restoreUntil: NOW + 86_400_000, aloneUntil: NOW + 3_600_000 });
+    await show({ ...PAIRED, restoreUntil: NOW + 86_400_000, notAdded: [{ kind: "snippet", count: 12 }, { kind: "aKindWithNoLine", count: 3 }], aloneUntil: NOW + 3_600_000 });
     const rows = [...document.querySelectorAll('[data-testid="devices-row"]')].map((r) => r.textContent);
     expect(rows).toEqual(["This MacStudio · Added Nov 12", "AirAdded Nov 12 · Not seen since it was addedRemove", "LaptopAdded Nov 12 · Last seen todayRemove"]);
     expect(q("devices-sync-settings")!.textContent).toContain("Window size, downloads and network settings stay per device.");
@@ -187,7 +187,7 @@ describe("plan 320: Devices in My Account", () => {
     await click("devices-share-ai-switch");
     expect(calls("devices.setSwitch")).toEqual([{ switch: "shareAiWork", on: false }]);
     expect(q("devices-share-ai-switch")!.getAttribute("aria-checked")).toBe("false");
-    expect(text("devices-joined")).toContain("This Mac now uses the settings from your other devices.");
+    expect(text("devices-joined")).toContain("This Mac now uses the settings from your other devices. 200 snippets is the most Terno keeps; the 12 oldest from this Mac weren’t added.Use this Mac’s settings instead");
     answers.set("devices.restoreOwnSettings", () => PAIRED);
     await click("devices-restore");
     await settle();
