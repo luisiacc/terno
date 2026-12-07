@@ -4,14 +4,31 @@ import type { Key, MemDb, Row } from "./mem";
 
 /**
  * Plan 320 §5.3 on IndexedDB (version 45), like SQL's (packages/db/src/sync-records.ts). SQL's `sync_anchor` and its
- * triggers are derived state here: the waiting records' anchors, and each kind's keys in order, kept in memory as rows
- * change (undo and loading included), as `ClosedOrder` is. A store command that changes a synced thing calls
- * `writeSyncChange` inside its own unit: one MemDb transaction, then one IndexedDB transaction for all of it.
+ * triggers are derived state here: the waiting records' anchors, each kind's keys in order and each account's queued
+ * pushes in order, kept in memory as rows change (undo and loading included), as `ClosedOrder` is. A store command that
+ * changes a synced thing calls `writeSyncChange` inside its own unit: one MemDb transaction, then one IndexedDB
+ * transaction for all of it.
  */
 
 const SEP = "\u0000";
 const waits = (r: Row | undefined): r is R => !!r && r.thread_id == null && r.anchors != null;
 const bucketOf = (r: Row): string => `${r.acct as string}${SEP}${r.kind as string}`;
+
+/** past this many gone ids (and over half the list), a queue's list is rebuilt from its rows */
+const QUEUE_TIDY_MIN = 1_024;
+
+/**
+ * An account's queued pushes in SQL's `sync_outbox_order`: ids ascending (an id is handed out as a push is first queued,
+ * and never reused, so a new one goes at the end). A push that goes leaves its id in place, skipped and dropped by the
+ * next walk over it, so the oldest page is a walk of about `limit` ids, never a sort of the account's backlog.
+ */
+interface Queue {
+  ids: number[];
+  /** the ids before it are gone */
+  head: number;
+  /** ids at or past `head` whose rows are gone */
+  gone: number;
+}
 
 class SyncIndex {
   /** acct + message key → the waiting records anchored there */
@@ -20,9 +37,17 @@ class SyncIndex {
   readonly waiting = new Map<string, Set<Key>>();
   /** acct + kind → its stable keys sorted, built on the first read after a key came or went */
   private readonly orders = new Map<string, string[]>();
+  /** acct → its queued pushes, oldest first */
+  private readonly queues = new Map<string, Queue>();
 
   constructor(private readonly db: MemDb) {
     db.onRow((name, row, prev) => {
+      if (name === "sync_outbox") {
+        // an edit keeps its id and place; only a push that comes or goes moves the order
+        if (row && !prev) this.queued(row.acct as string, row.id as number);
+        else if (!row && prev) this.unqueued(prev.acct as string);
+        return;
+      }
       if (name !== "sync_local") return;
       const table = db.table("sync_local");
       if (waits(prev)) this.unwait(table.keyOfRow(prev), prev);
@@ -30,6 +55,58 @@ class SyncIndex {
       // a value's change keeps the order; a key that comes or goes doesn't
       if (!row || !prev) this.orders.delete(bucketOf((row ?? prev)!));
     });
+  }
+
+  private queued(acct: string, id: number): void {
+    let q = this.queues.get(acct);
+    if (!q) this.queues.set(acct, (q = { ids: [], head: 0, gone: 0 }));
+    const n = q.ids.length;
+    if (q.head === n || id > q.ids[n - 1]!) {
+      q.ids.push(id);
+      return;
+    }
+    // a push put back (an undo), or rows loaded out of order: its place among the ids
+    let lo = q.head;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (q.ids[mid]! < id) lo = mid + 1;
+      else hi = mid;
+    }
+    if (q.ids[lo] === id) q.gone--;
+    else if (lo === q.head && q.head > 0) q.ids[--q.head] = id;
+    else q.ids.splice(lo, 0, id);
+  }
+
+  private unqueued(acct: string): void {
+    const q = this.queues.get(acct);
+    if (!q) return;
+    q.gone++;
+    const waste = q.head + q.gone;
+    if (waste <= QUEUE_TIDY_MIN || waste * 2 <= q.ids.length) return;
+    const rows = this.db.table("sync_outbox").rows;
+    q.ids = q.ids.slice(q.head).filter((id) => rows.has(id));
+    q.head = 0;
+    q.gone = 0;
+    if (!q.ids.length) this.queues.delete(acct);
+  }
+
+  /** the oldest `limit` queued pushes; the gone ids walked over are dropped, the live ones keeping their order */
+  next(acct: string, limit: number): R[] {
+    const q = this.queues.get(acct);
+    if (!q) return [];
+    const rows = this.db.table<R>("sync_outbox").rows;
+    const live: number[] = [];
+    let i = q.head;
+    for (; i < q.ids.length && live.length < limit; i++) if (rows.has(q.ids[i]!)) live.push(q.ids[i]!);
+    const skipped = i - q.head - live.length;
+    if (skipped) {
+      const start = i - live.length;
+      for (let j = 0; j < live.length; j++) q.ids[start + j] = live[j]!;
+      q.head = start;
+      q.gone -= skipped;
+    }
+    return live.map((id) => rows.get(id)!);
   }
 
   private wait(k: Key, r: R): void {
@@ -176,10 +253,8 @@ export function withSync<T>(c: Ctx, result: T, wrote: (result: T) => boolean, sy
 }
 
 export function nextSyncOutbox(c: Ctx, acct: string, limit: number): SyncOutboxEntry[] {
-  return T(c, "sync_outbox")
-    .by("acct", acct)
-    .sort((a, b) => a.id - b.id)
-    .slice(0, limit)
+  return indexOf(c)
+    .next(acct, limit)
     .map((r) => ({ kind: r.kind, key: r.stable_key, hlc: r.hlc, version: r.version, payload: r.payload, createdAt: r.created_at }));
 }
 
@@ -251,14 +326,24 @@ export function pruneSyncWaiting(c: Ctx, acct: string, o: { now: number; maxAgeM
   return { dropped: gone.length, more: due > o.limit };
 }
 
+/** at most `limit` of a table's keys for an account, read off its index without the rest */
+function firstKeys(c: Ctx, table: string, acct: string, limit: number): Key[] {
+  const keys: Key[] = [];
+  for (const k of T(c, table).keysBy("acct", acct)) {
+    if (keys.length === limit) break;
+    keys.push(k);
+  }
+  return keys;
+}
+
 export function clearSyncAccount(c: Ctx, acct: string, limit: number): { more: boolean } {
   const state = T(c, "sync_state");
   for (const r of state.by("acct", acct)) state.deleteRow(r);
-  const outbox = T(c, "sync_outbox");
-  const queued = outbox.by("acct", acct).slice(0, limit);
-  for (const r of queued) outbox.deleteRow(r);
+  // a slice's keys, then their deletes (never the account's rows gathered first)
+  const queued = firstKeys(c, "sync_outbox", acct, limit);
+  for (const k of queued) T(c, "sync_outbox").delete(k);
+  const records = firstKeys(c, "sync_local", acct, limit);
   const mirror = T(c, "sync_local");
-  const records = mirror.by("acct", acct).slice(0, limit);
-  for (const r of records) mirror.deleteRow(r);
+  for (const k of records) mirror.deleteRow(mirror.rows.get(k)!);
   return { more: queued.length === limit || records.length === limit };
 }
