@@ -2,6 +2,8 @@ import { addressKey, PERSON_RULES_MAX, type PersonRule } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
+import { NO_SYNC, type SyncChanges } from "./sync/changes";
+import { PERSON, type PersonValue } from "./sync/kinds/choices-values";
 
 /**
  * Plan 278 ("Counts as a person", from a sender's menu): your word on who is a person, which outranks every guess but
@@ -18,27 +20,47 @@ export interface PersonRulesHost {
   threadsChanged(threadIds: readonly number[]): void;
   /** the rules moved: every window's menus and Settings */
   listChanged(rules: readonly PersonRule[]): void;
+  /** plan 348: each sender's rule is a synced record (`person`) */
+  sync?: SyncChanges;
 }
 
+const ruleValue = (r: { email: string; name: string; person: boolean; at: number } | null, at: number): PersonValue =>
+  r ? { rule: r.person ? "person" : "notPerson", email: r.email.trim(), name: r.name.trim(), at: r.at } : { rule: "none", at };
+
 export class PersonRules {
-  constructor(private readonly host: PersonRulesHost) {}
+  private readonly sync: SyncChanges;
+
+  constructor(private readonly host: PersonRulesHost) {
+    this.sync = host.sync ?? NO_SYNC;
+  }
 
   list(): Promise<PersonRule[]> {
     return this.host.store.facts.rules.list();
   }
 
-  /** A person, or not, from now on. `prior`: the rule this replaced (the Undo's); `set` null: the sender had that rule already. */
-  async set(p: { email: string; name: string; person: boolean }): Promise<{ set: PersonRule | null; prior: PersonRule | null }> {
-    if (!addressKey(p.email).includes("@")) throw new RpcError("BAD_REQUEST", L("errors.personRules.invalid"));
-    const r = await this.host.store.facts.rules.set({ id: this.host.uuid(), email: p.email, name: p.name, person: p.person, at: this.host.now() });
+  /**
+   * A person, or not, from now on. `prior`: the rule this replaced (the Undo's); `set` null: the sender had that rule already.
+   * `remote` (plan 348): another device's rule, set when it was there; nothing's pushed.
+   */
+  async set(p: { email: string; name: string; person: boolean }, o: { remote?: { at: number } } = {}): Promise<{ set: PersonRule | null; prior: PersonRule | null }> {
+    const key = addressKey(p.email);
+    if (!key.includes("@")) throw new RpcError("BAD_REQUEST", L("errors.personRules.invalid"));
+    const now = this.host.now();
+    const rule = { id: this.host.uuid(), email: p.email, name: p.name, person: p.person, at: o.remote ? Math.min(o.remote.at, now) : now };
+    const sync = o.remote ? null : await this.sync.change(PERSON, key, ruleValue(rule, now));
+    const r = await this.host.store.facts.rules.set(rule, sync);
     if (r === "full") throw new RpcError("BAD_REQUEST", L("errors.personRules.full", { count: PERSON_RULES_MAX }));
+    if (r.set && sync) this.sync.changed();
     if (r.set) await this.told(r.threadIds);
     return { set: r.set, prior: r.prior };
   }
 
-  /** Back to the usual guesses. `id`: only that entry. */
-  async remove(p: { email: string; id?: string }): Promise<{ removed: PersonRule | null }> {
-    const r = await this.host.store.facts.rules.remove(addressKey(p.email), p.id);
+  /** Back to the usual guesses. `id`: only that entry. `remote` (plan 348): another device's, nothing pushed. */
+  async remove(p: { email: string; id?: string }, o: { remote?: boolean } = {}): Promise<{ removed: PersonRule | null }> {
+    const key = addressKey(p.email);
+    const sync = o.remote || !key.includes("@") ? null : await this.sync.change(PERSON, key, ruleValue(null, this.host.now()));
+    const r = await this.host.store.facts.rules.remove(key, p.id, sync);
+    if (r.removed && sync) this.sync.changed();
     if (r.removed) await this.told(r.threadIds);
     return { removed: r.removed };
   }
@@ -48,7 +70,9 @@ export class PersonRules {
     const key = addressKey(p.email);
     const to = p.to && { ...p.to, key, email: p.to.email.trim(), at: Math.min(p.to.at, this.host.now()) };
     if (to && addressKey(to.email) !== key) throw new RpcError("BAD_REQUEST", L("errors.personRules.invalid"));
-    const r = await this.host.store.facts.rules.restore(key, p.expect, to);
+    const sync = key.includes("@") ? await this.sync.change(PERSON, key, ruleValue(to, this.host.now())) : null;
+    const r = await this.host.store.facts.rules.restore(key, p.expect, to, sync);
+    if (r.restored && sync) this.sync.changed();
     if (r.restored) await this.told(r.threadIds);
     return { restored: r.restored };
   }

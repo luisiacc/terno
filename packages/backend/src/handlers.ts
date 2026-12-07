@@ -8,6 +8,8 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, m
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
 import { BackendCore as Backend } from "./core";
 import { DEMO_CORPUS_REVISION_KEY } from "./demo";
+import { dismissOffer } from "./offer-dismissals";
+import { engineChanges } from "./sync/changes";
 import { forgetSignInVersion, signInVersion, admitBrowserGoogle, beginSignIn, endSignIn, oauthAdmission, changeOwnerTo, gmailClaim, googleFlowActive, imapClaim, loginFailed, microsoftClaim, microsoftFlowActive, reconnectAccount, validateGoogleConnection, validateMicrosoftConnection } from "./identity";
 import { accountLabel } from "./account-label";
 import { agentNeeds } from "./agent-needs";
@@ -1293,7 +1295,7 @@ export function createHandlers(b: Backend): Handlers {
       return filter;
     },
     "learning.dismiss": async ({ key }) => {
-      await store.learning.dismiss(key, b.now());
+      await dismissOffer({ store, sync: engineChanges(() => b.devices.records()) }, key, b.now());
       b.learningChanged();
       return { ok: true as const };
     },

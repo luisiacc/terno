@@ -2,6 +2,8 @@ import { anyMuted, automatedSender, calendarService, DATED_MUTE_PAIRS_MAX, DATED
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
+import { NO_SYNC, type SyncChanges } from "./sync/changes";
+import { muteRecord, unmuteRecord } from "./sync/kinds/choices-values";
 
 /**
  * Plan 210 (iteration 4, the owner's "Mute this kind/sender"; the Codex review's revision 2): what the reader said not to
@@ -41,10 +43,16 @@ export interface DatedMutesHost {
   changed(muted: DatedMuted): void;
   /** plan 240: a sender mute ended a Show: their threads' facts were recomputed, and the list moved */
   shownStopped?(): void;
+  /** plan 348: mutes and unmutes are synced records (`senderVis`, `mute`, `mutePair`) */
+  sync?: SyncChanges;
 }
 
 export class DatedMutes {
-  constructor(private readonly host: DatedMutesHost) {}
+  private readonly sync: SyncChanges;
+
+  constructor(private readonly host: DatedMutesHost) {
+    this.sync = host.sync ?? NO_SYNC;
+  }
 
   async list(): Promise<DatedMute[]> {
     return this.host.store.dated.mutes.list();
@@ -89,14 +97,15 @@ export class DatedMutes {
   /**
    * At the bound, refused in plain words (nothing is dropped for it). Null: it was muted already. A new sender or pair
    * (not an Unmute's Undo, which puts back what was: `at`) is refused for someone the user has written to since it was
-   * offered: their mail is never hidden by an offer they've outgrown.
+   * offered: their mail is never hidden by an offer they've outgrown. `remote` (plan 348): another device's mute, applied
+   * here: that check guards a person's own click, and a device with more sent mail would refuse it forever; nothing's pushed.
    */
-  async mute(m: { on: DatedMuteOn; key: string; name?: string; at?: number }): Promise<DatedMute | null> {
+  async mute(m: { on: DatedMuteOn; key: string; name?: string; at?: number }, o: { remote?: boolean } = {}): Promise<DatedMute | null> {
     const key = muteKey(m.on, m.key);
     if (key === null) throw new RpcError("BAD_REQUEST", L("errors.dated.muteInvalid"));
     const { store } = this.host;
     const sender = m.on === "sender" ? key : m.on === "pair" ? pairOf(key)!.sender : null;
-    if (sender !== null && m.at === undefined && (await store.dated.written([sender])).has(sender)) {
+    if (sender !== null && m.at === undefined && !o.remote && (await store.dated.written([sender])).has(sender)) {
       throw new RpcError("BAD_REQUEST", L("errors.dated.muteWritten", { sender: m.name?.trim() || sender }));
     }
     // plan 240: one sender is never both hidden and always shown: their mute ends the Show, in the store's same command (an
@@ -105,9 +114,11 @@ export class DatedMutes {
     const now = this.host.now();
     // an Undo of an Unmute puts it back where it was in the list
     const mute: DatedMute = { on: m.on, key, name: m.on === "kind" ? "" : (m.name ?? ""), at: m.at !== undefined && m.at <= now ? m.at : now };
-    const added = await store.dated.mutes.add(mute);
+    const sync = o.remote ? null : await this.sync.change(...muteRecord(mute));
+    const added = await store.dated.mutes.add(mute, sync);
     if (added === "full") throw new RpcError("BAD_REQUEST", m.on === "pair" ? L("errors.dated.mutePairsFull", { count: DATED_MUTE_PAIRS_MAX }) : L("errors.dated.mutesFull", { count: DATED_MUTES_MAX }));
     if (added === "already") return null;
+    if (sync) this.sync.changed();
     if (wasShown) this.host.shownStopped?.();
     this.host.changed(await this.muted());
     return mute;
@@ -116,21 +127,40 @@ export class DatedMutes {
   /**
    * Before a sender's mute ends (an Unmute, or plan 240's Show, Codex code review): from now on, so what came meanwhile,
    * queued or not, stays unread. Written first, so the reader never sees the sender unmuted without it; a mute that then
-   * doesn't end keeps the sender silent anyway.
+   * doesn't end keeps the sender silent anyway. When it was (null: the sender wasn't muted).
    */
-  async unmutedFrom(sender: string): Promise<void> {
-    if (!(await this.muted()).senders.has(sender)) return;
+  async unmutedFrom(sender: string): Promise<number | null> {
+    if (!(await this.muted()).senders.has(sender)) return null;
     const at = this.host.now();
-    await this.host.store.settings.update<[string, number][], void>(UNMUTED_KEY, [], (was) => ({ value: [...was.filter(([k]) => k !== sender), [sender, at] as [string, number]].slice(-UNMUTED_MAX), result: undefined }));
+    await this.noteUnmuted(sender, at);
+    return at;
   }
 
-  /** What's muted shows again, as it is; mail from then on is read again (what came meanwhile stays unread). */
-  async unmute(on: DatedMuteOn, key: string): Promise<DatedMute | null> {
+  /** Plan 348: when another device unmuted this sender (the later of it and what's kept here). */
+  async noteUnmuted(sender: string, at: number): Promise<void> {
+    await this.host.store.settings.update<[string, number][], void>(UNMUTED_KEY, [], (was) => {
+      if (was.some(([k, t]) => k === sender && t >= at)) return { value: was, result: undefined };
+      return { value: [...was.filter(([k]) => k !== sender), [sender, at] as [string, number]].slice(-UNMUTED_MAX), result: undefined };
+    });
+  }
+
+  /** each sender's last unmute kept here (plan 348's `senderVis` reads it) */
+  async unmutedAt(): Promise<Map<string, number>> {
+    return new Map(await this.host.store.settings.get<[string, number][]>(UNMUTED_KEY, []));
+  }
+
+  /**
+   * What's muted shows again, as it is; mail from then on is read again (what came meanwhile stays unread). `remote` (plan
+   * 348): another device's unmute, whose time was applied with it; nothing's pushed.
+   */
+  async unmute(on: DatedMuteOn, key: string, o: { remote?: boolean } = {}): Promise<DatedMute | null> {
     const { store } = this.host;
-    const sender = on === "sender" ? muteKey(on, key) : null;
-    if (sender !== null) await this.unmutedFrom(sender);
-    const removed = await store.dated.mutes.remove(on, key);
+    const k = muteKey(on, key);
+    const unmutedAt = on === "sender" && k !== null && !o.remote ? await this.unmutedFrom(k) : null;
+    const sync = o.remote || k === null ? null : await this.sync.change(...unmuteRecord(on, k, this.host.now(), unmutedAt));
+    const removed = await store.dated.mutes.remove(on, key, sync);
     if (!removed) return null;
+    if (sync) this.sync.changed();
     this.host.changed(await this.muted());
     return removed;
   }

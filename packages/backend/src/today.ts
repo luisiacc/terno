@@ -14,9 +14,6 @@ import {
   findCode,
   HANDOFF_ITEMS_MAX,
   languageName,
-  NOT_NEWSLETTER_NAME_MAX,
-  NOT_NEWSLETTERS_MAX,
-  NOT_NEWSLETTERS_OVER,
   todayKey,
   nextPrepareAt,
   prepareTimeToday,
@@ -63,6 +60,8 @@ import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, 
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
+import { NotNewsletters } from "./not-newsletters";
+import { engineChanges } from "./sync/changes";
 import { readerZone } from "./promise-time";
 import { progressReporter } from "./scope";
 import { aiAllowed, readSettings } from "./settings";
@@ -93,8 +92,6 @@ const MAX_DELAY = 24 * 3_600_000;
 const AUTOMATED_FRESH_MS = 30_000;
 const TRIES = 3;
 const SUMMARY_LINE_CHARS = 160;
-/** plan 166: the senders the user said aren't newsletters, in the store's own small values (both stores), never AppSettings */
-const NOT_NEWSLETTERS_KEY = "today:notNewsletters";
 /** plan 204: waiting rows past these show their snippet, so a long list reads no more summaries than a screen needs */
 const SUMMARY_LINES_MAX = 100;
 /** plan 210 (iteration 2): the acts on items kept for Undo */
@@ -106,9 +103,6 @@ function patchesFor(action: "done" | "dismiss" | "later", now: number, until: nu
   const state = action === "done" ? "done" : "dismissed";
   return { dated: { state, closedReason: "user", closedAt: now }, promise: { state, inboxState: "none", closedReason: "user", closedAt: now } };
 }
-
-/** An entry stored before entries had an id (Codex review, round 2) is named by its address: one entry a sender. */
-const entries = (list: readonly NotNewsletter[]): NotNewsletter[] => list.map((e) => (e.id ? e : { ...e, id: `key:${addressKey(e.email)}` }));
 
 export interface TodayOps {
   archive(ids: number[], narrow: (chunk: number[]) => Promise<number[]>, progress: (done: number) => void): Promise<{ undoId: number | null }>;
@@ -176,7 +170,12 @@ export class TodayService {
   private datedGeneration = 0;
   private clockSeq = 0;
 
-  constructor(private readonly b: Backend) {}
+  /** plan 166: the senders that aren't newsletters (plan 348: synced) */
+  readonly notNewsletterList: NotNewsletters;
+
+  constructor(private readonly b: Backend) {
+    this.notNewsletterList = new NotNewsletters({ store: b.store, now: () => b.now(), changed: () => this.exclusionsChanged(), sync: engineChanges(() => b.devices.records()) });
+  }
 
   bind(ops: TodayOps): void {
     this.ops = ops;
@@ -535,13 +534,9 @@ export class TodayService {
 
   // ─── not a newsletter (plan 166) ─────────────────────────────────────────
 
-  private async readNotNewsletters(): Promise<NotNewsletter[]> {
-    return entries(await this.b.store.settings.get<NotNewsletter[]>(NOT_NEWSLETTERS_KEY, []));
-  }
-
   /** Plan 240: a sender always shown is out of the digest and Automated mail too: their conversations are in Needs you. */
   private async excludedKeys(): Promise<Set<string>> {
-    const [not, shown] = await Promise.all([this.readNotNewsletters(), this.b.store.today.shown.list()]);
+    const [not, shown] = await Promise.all([this.notNewsletterList.read(), this.b.store.today.shown.list()]);
     return new Set([...not.map((e) => addressKey(e.email)), ...shown.map((s) => s.key)]);
   }
 
@@ -552,80 +547,23 @@ export class TodayService {
   }
 
   /** Newest first. */
-  async notNewsletters(): Promise<NotNewsletter[]> {
-    return [...(await this.readNotNewsletters())].sort((a, b) => b.at - a.at);
+  notNewsletters(): Promise<NotNewsletter[]> {
+    return this.notNewsletterList.list();
   }
 
-  /**
-   * Senders out of every digest and Automated mail (plan 235: several at once, from the page's ticks). One unit, so two at
-   * once can't lose one; one already listed adds nothing; at the cap the oldest go, and are said.
-   */
-  async notNewsletter(p: { senders: readonly { email: string; name: string }[] }): Promise<{ added: NotNewsletter[]; evicted: NotNewsletter[] }> {
-    const now = this.b.now();
-    const r = await this.b.store.settings.update<NotNewsletter[], { added: NotNewsletter[]; evicted: NotNewsletter[] }>(NOT_NEWSLETTERS_KEY, [], (stored) => {
-      const value = entries(stored);
-      const listed = new Set(value.map((e) => addressKey(e.email)));
-      const added: NotNewsletter[] = [];
-      for (const s of p.senders) {
-        const key = addressKey(s.email);
-        if (listed.has(key)) continue;
-        listed.add(key);
-        // after every other (Codex review, round 2): the list's order holds within a millisecond and through a clock set back,
-        // so the cap never drops one just said
-        const at = Math.max(now, ...value.map((e) => e.at + 1));
-        const entry: NotNewsletter = { id: globalThis.crypto.randomUUID(), email: s.email.trim(), name: s.name.trim().slice(0, NOT_NEWSLETTER_NAME_MAX), at };
-        value.push(entry);
-        added.push(entry);
-      }
-      const evicted: NotNewsletter[] = [];
-      // the oldest first (Undos putting entries back may have left it up to NOT_NEWSLETTERS_OVER over)
-      while (value.length > NOT_NEWSLETTERS_MAX) {
-        const oldest = value.reduce((a, e) => (e.at < a.at ? e : a));
-        evicted.push(oldest);
-        value.splice(value.indexOf(oldest), 1);
-      }
-      return { value, result: { added, evicted } };
-    });
-    if (r.added.length) this.exclusionsChanged();
-    return r;
+  /** Senders out of every digest and Automated mail (`NotNewsletters.add`). */
+  notNewsletter(p: { senders: readonly { email: string; name: string }[] }): Promise<{ added: NotNewsletter[]; evicted: NotNewsletter[] }> {
+    return this.notNewsletterList.add(p);
   }
 
   /** A sender back in. With `id`, only that entry. */
-  async newsletterAgain(p: { email: string; id?: string }): Promise<{ removed: NotNewsletter | null }> {
-    const key = addressKey(p.email);
-    const r = await this.b.store.settings.update<NotNewsletter[], NotNewsletter | null>(NOT_NEWSLETTERS_KEY, [], (stored) => {
-      const list = entries(stored);
-      const found = list.find((e) => addressKey(e.email) === key && (p.id === undefined || e.id === p.id)) ?? null;
-      return { value: found ? list.filter((e) => e !== found) : list, result: found };
-    });
-    if (r) this.exclusionsChanged();
-    return { removed: r };
+  newsletterAgain(p: { email: string; id?: string }): Promise<{ removed: NotNewsletter | null }> {
+    return this.notNewsletterList.again(p);
   }
 
-  /**
-   * An Undo, whole in one unit: off what it added (only that entry, an old Undo can't take off one said again since), and
-   * back what it took off or the cap dropped, as they were. A sender listed again meanwhile isn't listed twice.
-   */
-  async notNewslettersUndo(p: { remove?: readonly { email: string; id: string }[]; restore: readonly NotNewsletter[] }): Promise<{ restored: number }> {
-    const r = await this.b.store.settings.update<NotNewsletter[], { changed: boolean; restored: number }>(NOT_NEWSLETTERS_KEY, [], (stored) => {
-      const list = entries(stored);
-      const off = new Set((p.remove ?? []).map((e) => e.id));
-      let value = list.filter((e) => !off.has(e.id));
-      let changed = value.length !== list.length;
-      let restored = 0;
-      for (const e of p.restore) {
-        if (value.some((x) => addressKey(x.email) === addressKey(e.email))) continue;
-        // bounded (Codex review, round 2): Undos racing other windows can't grow it past the cap by more than this, so what
-        // the next addition drops always fits its own Undo
-        if (value.length >= NOT_NEWSLETTERS_MAX + NOT_NEWSLETTERS_OVER) break;
-        value = [...value, { ...e, name: e.name.slice(0, NOT_NEWSLETTER_NAME_MAX) }];
-        restored++;
-        changed = true;
-      }
-      return { value, result: { changed, restored } };
-    });
-    if (r.changed) this.exclusionsChanged();
-    return { restored: r.restored };
+  /** An Undo, whole in one unit (`NotNewsletters.undo`). */
+  notNewslettersUndo(p: { remove?: readonly { email: string; id: string }[]; restore: readonly NotNewsletter[] }): Promise<{ restored: number }> {
+    return this.notNewsletterList.undo(p);
   }
 
   /** What's shown reads the list again: the page, Today's header and Settings follow the event. */

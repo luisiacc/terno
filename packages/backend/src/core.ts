@@ -70,6 +70,8 @@ import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
+import { engineChanges } from "./sync/changes";
+import { choicesKinds } from "./sync/kinds/choices";
 import { Originals, type OriginalRead } from "./originals";
 
 class FlagConnectionError extends ProviderError {
@@ -584,6 +586,7 @@ export class BackendCore {
         this.today.changed();
       },
       shownStopped: () => void this.shownChanged(),
+      sync: engineChanges(() => this.devices.records()),
     });
     this.shown = new ShownSenders({
       store: this.store,
@@ -597,6 +600,7 @@ export class BackendCore {
         // What matters reads its rows again (the dated rows' trust, the digest's senders), the digest's exclusions too
         this.today.shownChanged();
       },
+      sync: engineChanges(() => this.devices.records()),
     });
     this.personRules = new PersonRules({
       store: this.store,
@@ -609,7 +613,9 @@ export class BackendCore {
         this.people.rulesChanged();
         this.server.emit("personRules", { rules: [...rules] }, { origins: ["renderer", "dev"] });
       },
+      sync: engineChanges(() => this.devices.records()),
     });
+    for (const k of choicesKinds({ store: this.store, mutes: this.mutes, shown: this.shown, personRules: this.personRules, notNewsletters: this.today.notNewsletterList })) this.syncKinds.register(k);
     this.facts = new FactsBackfill(this);
     this.reminders = new Reminders({
       store: this.store,
