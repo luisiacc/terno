@@ -18,7 +18,8 @@
 //   stagger5/10/20  lookupPut, with live mail due later by the device's rank among the account's holders
 //   simple    Fable's middle way: claim when the call goes, one fixed 2-minute lease, no renewals, no stepping aside
 //   draft9    final without stepping aside (plan draft 9)
-//   fixedLease  draft9 with one fixed 110 s lease and no renewals: the plan from draft 10 on
+//   fixedLease  draft9 with one fixed 110 s lease and no renewals (drafts 10-11)
+//   noInventory  fixedLease with no inventory: every account claims and puts (the plan from draft 12 on)
 //   noSolo    draft9 without the put-only publish for accounts no other device holds (tried, rejected)
 //   --poll    every device sees mail by its own 40 s poll (Gmail), not by push
 // Deterministic: a seed replays exactly, and the model's latency, failures and answers come from per-(device, mail,
@@ -58,6 +59,8 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   simple: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true, claimAfterLimiter: true, fixedLeaseMs: 2 * MIN },
   // Gemini's second pass: one fixed lease of 110 s taken at the claim (no renewals, no claim after the limiter)
   fixedLease: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true, fixedLeaseMs: 110 * SEC },
+  // Gemini's fourth pass: no inventory at all: every account goes through claim and put, whoever else holds it
+  noInventory: { ...WAIT, ...RETRY, ...ORDER, accountGate: "none", syncedIdentity: true, claimAttemptIds: true, fixedLeaseMs: 110 * SEC },
   // draft 9: final without stepping aside (Fable, Gemini): every ordinary world unchanged; the firehose's median
   // 1 min → 71 min, still far under unshared (4 h)
   draft9: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true },
@@ -71,7 +74,7 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   accounts: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
 };
 /** what a plain run compares; the others ran once, are recorded in the plan, and stay runnable with --variant */
-const DEFAULT = ["draft3", "order", "final", "lookupPut", "draft9", "fixedLease"];
+const DEFAULT = ["draft3", "order", "final", "lookupPut", "draft9", "noInventory"];
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {

@@ -1,6 +1,6 @@
 # Plan 348: your settings and choices on every device
 
-- **Status:** proposed, draft 3 (after Fable 5.2's and Gemini 4 Neon's second- and third-pass reviews; the last section lists what changed). Nothing is built. **Pro only.** Built on plan 320's substrate (the object, pairing, keys and the records layer of plan 320 §5), first of its clients: before plan 321 and before plan 320's call cache. Supersedes plan 50's settings sync.
+- **Status:** proposed, draft 4 (after Fable 5.2's and Gemini 4 Neon's second- to fourth-pass reviews; the last section lists what changed). Nothing is built. **Pro only.** Built on plan 320's substrate (the object, pairing, keys and the records layer of plan 320 §5), first of its clients: before plan 321 and before plan 320's call cache. Supersedes plan 50's settings sync.
 
 ## The request
 
@@ -46,7 +46,7 @@ Categories, filters and archive rules are plan 321. Done, Dismiss and Later on A
 | `notNewsletter` | sender key | on or off | |
 | `offerDismissed` | the offer's key | dismissed | |
 | `words` | — | the text, its compiled rules and its revision | |
-| `favFolders` | account address and provider kind | that account's favourite folders, by folder key | per account (Gemini: folder keys are the provider's, `Label_42` on Gmail, `Archive/2026` on IMAP, and one list let a Mac without an account wipe its favourites on edit, `packages/backend/src/settings.ts:420`) |
+| `favFolders` | account address and provider kind | that account's favourite folders and views (`{ folder, view }`, `packages/backend/src/settings.ts:410`), by folder key | per account (Gemini: folder keys are the provider's, `Label_42` on Gmail, `Archive/2026` on IMAP, and one list let a Mac without an account wipe its favourites on edit, `packages/backend/src/settings.ts:420`) |
 | `writingPrefs` | — | the writing preferences that aren't per account (those are `acct` fields: the stored object keys them by local account id, `packages/core/src/writing/contract.ts:33-37`) | |
 | `snippet` | its UUID | the snippet, or deleted | |
 | `needsYou` | account token, message key | done, later until a time, removed (plan 216), or cleared | |
@@ -56,6 +56,7 @@ Categories, filters and archive rules are plan 321. Done, Dismiss and Later on A
 - **Message and thread records** (`needsYou`, `pin`, `reminder`) carry the account's `holds` token in clear and use the substrate's thread and message identity (plan 320 §5.2a); a device that doesn't hold the account never pulls them.
 - **A switch's `enabledAt` travels with it** and is applied as it is (Fable: the settings command stamps `enabledAt` with its own `now` when a patch turns summaries, follow-ups or dated reads on, `packages/backend/src/settings.ts:713, 720, 726`; a device pulling the switch days later would never read the mail in between, and the devices would disagree). The remote mode writes the value whole.
 - **Spaces name accounts portably** (they hold local account ids, `packages/core/src/spaces.ts:56`): by address. A device keeps a local shadow of the addresses it doesn't hold, so editing a space here never drops an account another device has in it (`editSpaces` strips ids it doesn't know, `packages/backend/src/handlers.ts:1685`); a space naming an account this device doesn't hold shows the ones it has.
+- **Removing a mail account from one device changes nothing elsewhere:** its clean-ups (favourite folders, Spaces) run locally only, as plan 321 §6 says, and Spaces keep the address in their local shadow.
 - **Remote mutes skip the "you've written to them" check** (`DatedMutes.mute` refuses a sender you've written to, `packages/backend/src/dated-mutes.ts:98`): that check guards a person's own click; a mute made on another device is already the person's choice, and a device with more sent mail would otherwise refuse it forever (Gemini).
 - **Within a pulled page, clears and deletions apply before additions,** so a full local list (200 mutes, 100 pins) never refuses a swap that came in one page.
 - **Applying in order:** within a pull, custom themes apply before the theme choices that name them; a choice naming a theme that hasn't arrived is kept and falls back on read, as a deleted theme in use does today (the settings command would refuse it, `packages/backend/src/settings.ts:754-758`).
@@ -73,7 +74,7 @@ Categories, filters and archive rules are plan 321. Done, Dismiss and Later on A
 ### 3. Applying, and the first join
 
 - **Through the same commands the UI uses** (settings update with its validation, account update, mute, show, person rule, snippet save, pin, reminder), in plan 320 §5.3's remote mode. A value that fails today's validation is ignored and logged by kind only; a setting name this version doesn't know is kept and passed on untouched, so an older device never erases a newer device's setting.
-- **The first join** follows plan 320 §5.4: the device waits for the account to be seeded, pulls everything, then for each value **the account's wins** if it has one, and the device's explicit value is pushed if it doesn't (defaults never are). Per-sender choices and snippets are unions; a conflict on one sender takes the newest by when it was set (each local row's `created_at` seeds its clock). Once, after the first pull, the device says: "This Mac now uses the settings from your other devices." with **Use this Mac's settings instead** (30 days), which restores its snapshot and pushes it.
+- **The first join** follows plan 320 §5.4: the device waits for the account to be seeded, pulls everything, then for each value **the account's wins** if it has one, and the device's value is pushed if it doesn't, only where it differs from the default (plan 320 §5.4: the stored settings row isn't partial, so "explicit" means "not the default"). Per-sender choices and snippets are unions; a conflict on one sender takes the newest by when it was set (each local row's `created_at` seeds its clock). Once, after the first pull, the device says: "This Mac now uses the settings from your other devices." with **Use this Mac's settings instead** (30 days), which restores its snapshot and pushes it.
 - **A theme or language changing under the person** happens only when they change it on another device; the window applies it at once, like a change made here.
 
 ### 4. When it runs
@@ -82,7 +83,7 @@ As plan 321: under Pro, paired, with "Sync settings, categories and filters" on.
 
 ### 5. Bounds
 
-The app's own limits, so a synced set always fits locally (Gemini): ≤ 200 mutes and ≤ 200 sender-and-kind mutes (`DATED_MUTES_MAX`, `DATED_MUTE_PAIRS_MAX`), ≤ 500 always-shown senders and ≤ 500 person rules (`SHOWN_SENDERS_MAX`, `PERSON_RULES_MAX`), ≤ 200 snippets in ≤ 1 MB (`SNIPPETS_MAX`, `SNIPPETS_BYTES_MAX`), ≤ 100 pins (`PINS_MAX`), ≤ 1,000 reminders (`REMINDERS_MAX`), each record ≤ 64 KB (a snippet reaches 54 KB). Per account: ≤ 300 setting records; `needsYou` 120 days after its last write; an unpinned pin or cleared reminder 120 days. **When a first-join union would pass a limit** (a count or the snippets' bytes), the newest choices are kept, and the note says how many older ones weren't ("200 mutes is the most Terno keeps; the 12 oldest from this Mac weren't added.").
+The app's own limits, so a synced set always fits locally (Gemini): ≤ 200 mutes and ≤ 200 sender-and-kind mutes (`DATED_MUTES_MAX`, `DATED_MUTE_PAIRS_MAX`), ≤ 500 always-shown senders and ≤ 500 person rules (`SHOWN_SENDERS_MAX`, `PERSON_RULES_MAX`), ≤ 200 snippets in ≤ 1 MB (`SNIPPETS_MAX`, `SNIPPETS_BYTES_MAX`), ≤ 100 pins (`PINS_MAX`), ≤ 50 favourite folders across all accounts (`FAVORITES_MAX`, `packages/backend/src/settings.ts:422`), ≤ 1,000 reminders (`REMINDERS_MAX`), each record ≤ 64 KB (a snippet reaches 54 KB). Per account: ≤ 300 setting records; `needsYou` 120 days after its last write; an unpinned pin or cleared reminder 120 days. **When a first-join union would pass a limit** (a count or the snippets' bytes), the newest choices are kept, and the note says how many older ones weren't ("200 mutes is the most Terno keeps; the 12 oldest from this Mac weren't added.").
 
 ### 6. Copy (en and es together)
 
@@ -140,3 +141,9 @@ Gemini 4 Neon's third pass:
 13. **Remote mutes were refused** on a device with more sent mail: the remote mode skips that click-time check.
 14. **The real limits** (100 pins, 1,000 reminders, 200 sender-and-kind mutes, 1 MB of snippets), and clears before additions within a page.
 15. **Favourite folders per account** (folder keys are the provider's), and Spaces by address with a local shadow of accounts this device doesn't hold.
+
+Gemini 4 Neon's fourth pass:
+
+16. **"Explicit" values** are those that differ from the defaults (the stored settings row isn't partial).
+17. **Favourite folders** carry their views and share the app's 50 across accounts.
+18. **Removing an account** on one device pushes none of its clean-ups.

@@ -21,6 +21,8 @@
 //            home must have stopped (its last contact plus the hour); mail between the old home's watermark and then is
 //            put to the person ("may not have been forwarded"), never sent automatically. A device learns it isn't the
 //            home only by reaching Terno (draft 10's simulation let it know instantly)
+//   draft12  draft11 without fwd.done (Fable's fourth pass): take-over splits at the old home's last contact; mail
+//            from before it (less 10 minutes) was the home's, the next hour and 10 minutes is put to the person
 //   draft10  draft9, and a home that's been away a day is reported on the other devices; the person takes over there
 //            (within 8 hours here), and the new home forwards what arrived after the old one's watermark (the arrival
 //            time of the last mail it forwarded, pushed with each send). Mail older than plan 116's 3 days is never sent.
@@ -29,7 +31,7 @@
 // before Sent shows it, people pressing Cancel, and a category and a filter forwarding the same mail to one address.
 import { DAY, HOUR, MIN, Rng, SEC, Sim, type Window, within } from "./core.ts";
 
-type Strategy = "today" | "draft7" | "plan321" | "draft9" | "draft10" | "draft11";
+type Strategy = "today" | "draft7" | "plan321" | "draft9" | "draft10" | "draft11" | "draft12";
 interface Dev {
   name: string;
   sleeps: Window[];
@@ -74,6 +76,8 @@ function run(w: World, strategy: Strategy, seed: number) {
   const sim = new Sim(seed);
   const rng = new Rng(seed * 13 + 5);
   const up = (d: Dev) => !within(d.sleeps, sim.now) && !d.crashes.some((c) => sim.now >= c && sim.now < c + MIN);
+  /** draft12 is draft11 without the per-message fwd.done records (Fable's fourth pass) */
+  const d11 = strategy === "draft11" || strategy === "draft12";
   const syncing = (d: Dev) => d.leavesSyncAt === undefined || sim.now < d.leavesSyncAt;
   const reach = (d: Dev) => up(d) && syncing(d) && !within(w.outages, sim.now) && !within(d.cut, sim.now);
   type Rec = { state: "held" | "sending" | "done" | "cancelled" | "unknown"; holder: string; until: number; at?: number };
@@ -109,7 +113,7 @@ function run(w: World, strategy: Strategy, seed: number) {
   /** draft11: forwards a home held because it couldn't confirm it's still the home */
   const held = new Map<string, number>();
   const resume = (d: Dev) => {
-    if (strategy !== "draft11" || !reach(d)) return;
+    if (!d11 || !reach(d)) return;
     refresh(d);
     for (const [k, at] of [...held]) {
       if (!k.startsWith(`${d.name}|`)) continue;
@@ -159,7 +163,7 @@ function run(w: World, strategy: Strategy, seed: number) {
   };
   const isHome = (d: Dev) => {
     if (strategy === "draft10") return !!believes.get(d.name);
-    if (strategy === "draft11") return !!believes.get(d.name) && syncing(d) && sim.now - confirmedAt.get(d.name)! <= HOUR;
+    if (d11) return !!believes.get(d.name) && syncing(d) && sim.now - confirmedAt.get(d.name)! <= HOUR;
     return d.home;
   };
   const record = (d: Dev, key: string, state: Rec["state"]) => {
@@ -181,7 +185,7 @@ function run(w: World, strategy: Strategy, seed: number) {
   const mailboxAction = async (d: Dev, msg: string, arrivedAt: number): Promise<void> => {
     const key = `arch:${msg}`;
     if (strategy === "today") return archive(msg, arrivedAt);
-    if (strategy === "draft9" || strategy === "draft10" || strategy === "draft11") {
+    if (strategy === "draft9" || strategy === "draft10" || d11) {
       if (known(d, key)) return;
       archive(msg, arrivedAt);
       return record(d, key, "done");
@@ -220,11 +224,11 @@ function run(w: World, strategy: Strategy, seed: number) {
   const forward = async (d: Dev, msg: string, arrivedAt: number, trigger: string): Promise<void> => {
     const key = trigKey(msg, trigger);
     const sendKey = `${msg}|${strategy === "plan321" ? "*" : trigger}`;
-    if (strategy === "draft9" || strategy === "draft10" || strategy === "draft11") {
+    if (strategy === "draft9" || strategy === "draft10" || d11) {
       if (strategy !== "draft9") refresh(d); // the pull before ingest (1 s budget: it may fail)
       if (!isHome(d)) {
         // draft11: a home that can't confirm holds the forward in its queue until it reaches Terno again
-        if (strategy === "draft11" && believes.get(d.name) && syncing(d)) held.set(`${d.name}|${msg}`, arrivedAt);
+        if (d11 && believes.get(d.name) && syncing(d)) held.set(`${d.name}|${msg}`, arrivedAt);
         return;
       }
       if (sim.now - arrivedAt > 3 * DAY) return; // plan 116: never mail older than 3 days
@@ -236,7 +240,7 @@ function run(w: World, strategy: Strategy, seed: number) {
       if (!up(d)) return; // crashed or slept in the 10 s: the durable queue resumes it on wake
       if (homeQueue.get(q) !== "waiting") return;
       if (strategy !== "draft9" && !isHome(d)) {
-        if (strategy === "draft11" && believes.get(d.name) && syncing(d)) {
+        if (d11 && believes.get(d.name) && syncing(d)) {
           homeQueue.delete(q);
           held.set(`${d.name}|${msg}`, arrivedAt);
         }
@@ -251,7 +255,7 @@ function run(w: World, strategy: Strategy, seed: number) {
       markDone(d, msg);
       acceptSend(k); // a crash after the provider took it: the op is durable and never resent (plan 116)
       delays.push(sim.now - arrivedAt);
-      if (strategy === "draft10" || strategy === "draft11") {
+      if (strategy === "draft10" || d11) {
         if (reach(d)) watermark = Math.max(watermark, arrivedAt);
         else pendingMark.set(d.name, Math.max(pendingMark.get(d.name) ?? -Infinity, arrivedAt));
       }
@@ -329,7 +333,7 @@ function run(w: World, strategy: Strategy, seed: number) {
     // draft9: a sync pass pulls records first when its last pull is over 5 minutes old (one request, a seq check)
     // (draft 10 on: when mail arrives and the last pull is over 30 s old; a simulation bug ran draft 10 through draft 1's check)
     if (strategy === "draft9" && sim.now - (lastPull.get(d.name) ?? -Infinity) > 5 * MIN) pull(d);
-    if ((strategy === "draft10" || strategy === "draft11") && sim.now - (lastPull.get(d.name) ?? -Infinity) > 30 * SEC) pull(d);
+    if ((strategy === "draft10" || d11) && sim.now - (lastPull.get(d.name) ?? -Infinity) > 30 * SEC) pull(d);
     void mailboxAction(d, msg, arrivedAt);
     if (sim.now - arrivedAt > 3 * DAY) return;
     void forward(d, msg, arrivedAt, "category");
@@ -371,7 +375,7 @@ function run(w: World, strategy: Strategy, seed: number) {
       watermark = Math.max(watermark, pendingMark.get(d.name)!);
       pendingMark.delete(d.name);
     }
-    if (strategy === "draft9" || strategy === "draft10" || strategy === "draft11") {
+    if (strategy === "draft9" || strategy === "draft10" || d11) {
       pull(d); // a catch-up pulls before it ingests (and learns whether it's still the home)
       if (strategy !== "draft9") refresh(d);
       if (isHome(d)) for (const [q, st] of [...homeQueue]) if (st === "waiting" && q.startsWith(`${d.name}|`)) {
@@ -408,12 +412,12 @@ function run(w: World, strategy: Strategy, seed: number) {
   for (const o of w.outages) sim.at(o.to + 1, () => w.devices.forEach((d) => (flush(d), resume(d))));
   // draft10/11: another device reports a home away for a day (or released), and the person takes over within 8 hours
   let takeoverAt: number | null = null;
-  if (strategy === "draft10" || strategy === "draft11") {
+  if (strategy === "draft10" || d11) {
     for (const d of w.devices) {
       if (d.leavesSyncAt === undefined) continue;
       sim.at(d.leavesSyncAt - 1, () => {
         // draft11: leaving sync releases the home (pushed if it can be) and stops its synced forwards there
-        if (strategy === "draft11" && homeOf === d.name && reach(d)) {
+        if (d11 && homeOf === d.name && reach(d)) {
           homeOf = null;
           believes.set(d.name, false);
         }
@@ -422,7 +426,7 @@ function run(w: World, strategy: Strategy, seed: number) {
     for (let t = 0; t < (w.days + 1) * DAY; t += 5 * MIN) {
       sim.at(t, () => {
         // draft11: a running home renews twice a day even with no mail (draft10: only its pulls count)
-        if (strategy === "draft11" && t % (12 * HOUR) === 0) for (const d of w.devices) if (homeOf === d.name && up(d)) refresh(d);
+        if (d11 && t % (12 * HOUR) === 0) for (const d of w.devices) if (homeOf === d.name && up(d)) refresh(d);
         const away = homeOf === null || sim.now - homeSeen >= DAY;
         if (takeoverAt !== null || !away) return;
         const other = w.devices.find((x) => x.name !== homeOf && reach(x));
@@ -443,7 +447,9 @@ function run(w: World, strategy: Strategy, seed: number) {
               if (e.at > watermark) void forward(other, e.id, e.at, "category");
               continue;
             }
-            if (serverDone.has(e.id)) continue;
+            if (strategy === "draft11" && serverDone.has(e.id)) continue;
+            // draft12: mail from before the old home's last contact (less 10 minutes) was the home's
+            if (strategy === "draft12" && e.at < oldSeen - 10 * MIN) continue;
             if (e.at >= oldSeen - 10 * MIN && e.at <= oldSeen + HOUR) asked.add(e.id);
             else void forward(other, e.id, e.at, "category");
           }
@@ -518,7 +524,7 @@ console.log(`Plan 321, once per account: forwards and archives, ${seeds} seeds a
 let problems = 0;
 for (const w of WORLDS) {
   console.log(`\n${w.name}: ${w.about}`);
-  for (const strategy of ["today", "plan321", "draft10", "draft11"] as const) {
+  for (const strategy of ["today", "draft10", "draft11", "draft12"] as const) {
     const t = { asked: 0, e: 0, dup: 0, missed: 0, cs: 0, re: 0, restored: 0, skipped: 0, late: 0, p50: [] as number[], p95: [] as number[] };
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(w, strategy, seed * 101);
@@ -535,10 +541,10 @@ for (const w of WORLDS) {
       t.p95.push(r.p95);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (strategy === "draft11" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
+    if (strategy === "draft12" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
     console.log(
       `  ${strategy.padEnd(8)} forwards ${t.e}  sent twice ${t.dup}  never sent ${t.missed}  cancelled but sent ${t.cs}  delay p50 ${fmt(avg(t.p50))} p95 ${fmt(avg(t.p95))}  restores undone ${t.re} of ${t.restored}  archives never run ${t.skipped}  archived late ${t.late}${t.asked ? `  put to the person ${t.asked}` : ""}`,
     );
   }
 }
-console.log(problems ? `\n${problems} world(s) where draft 11's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 11's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
+console.log(problems ? `\n${problems} world(s) where draft 12's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 12's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");
