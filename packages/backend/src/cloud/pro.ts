@@ -1,4 +1,4 @@
-import { aiCredentialResponse, changeResponse, checkoutResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, changeResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
@@ -200,6 +200,8 @@ export class ProService implements ProAccess {
       account: record.email,
       signInAgain: !!record.email && (!record.signedIn || !this.linked(record)),
       aiConsent: record.aiConsent,
+      // plan 344: Pro started from a purchase here, and its welcome not yet seen
+      ...(pro && record.welcomeAt ? { welcome: record.welcomeAt } : {}),
     };
     const offer = this.offer(record);
     if (!pro) return { plan: { tier: "free" }, offer, purchase };
@@ -319,18 +321,92 @@ export class ProService implements ProAccess {
   private async redeemOnWake(): Promise<void> {
     if (!(await this.load()).claims.some((c) => c.state === "paid")) return;
     await this.serial(async () => {
-      const record = await this.load();
-      if (!this.refreshable(record) || !record.claims.some((c) => c.state === "paid")) return;
-      const session = await this.secret(SECRET.session);
-      if (!session) return;
       try {
-        await this.redeemClaims(record, session, false);
+        await this.activatePaid();
       } catch (error) {
         // unreachable or refused: the purchase stays for the next wake-up
         this.host.log("warn", "Pro's purchase wasn't redeemed on wake-up", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
       }
     });
     await this.publish();
+  }
+
+  /**
+   * Plan 344: a paid purchase becomes Pro on this Mac, in the purchase's turn (Codex critique #8: every way in, the
+   * status, a wake-up, an owner connected, goes through here): moved to the signed-in owner's account (no code, as
+   * before), else started with no code on an account the purchase makes. With no owner yet, it waits for one.
+   */
+  private async activatePaid(): Promise<void> {
+    let record = await this.verify();
+    if (!record.claims.some((c) => c.state === "paid")) return;
+    const session = this.refreshable(record) ? await this.secret(SECRET.session) : null;
+    if (session) {
+      try {
+        await this.redeemClaims(record, session, false);
+        return;
+      } catch (error) {
+        // the session was ended elsewhere (a code proved its address on another Mac): this purchase starts on its own
+        if (!(error instanceof CloudRequestError && error.code === "unauthorized")) throw error;
+        await this.signedOut(record);
+        record = await this.load();
+      }
+    }
+    await this.startClaims(record);
+  }
+
+  /**
+   * Plan 344: `/v1/claims/start` for the first paid purchase the server will start: a session for the account it makes,
+   * kept as a sign-in's is, under the owner's address as it was when asked (an owner changed meanwhile isn't linked, as
+   * with any account). Terno AI is on with it (unless the user turned it off), and its welcome is due. Refusals are
+   * handled as a redemption's: still being paid or no Pro just now stays; one the server no longer has goes.
+   */
+  private async startClaims(record: CloudRecord): Promise<void> {
+    const owner = await this.host.store.owner.get();
+    const install = record.installId ? await this.secret(SECRET.install) : null;
+    if (!owner || !record.installId || !install) return;
+    const auth: CloudAuth = { install: { id: record.installId, secret: install } };
+    for (const claim of record.claims.filter((c) => c.state === "paid")) {
+      const proof = await this.secret(claimSecret(claim.id));
+      if (!proof) continue;
+      let started: ClaimStartResponse;
+      try {
+        started = await this.need().post("/v1/claims/start", { claimId: claim.id, claimSecret: proof, email: owner.email }, claimStartResponse, auth);
+      } catch (error) {
+        if (!(error instanceof CloudRequestError)) throw error;
+        if (error.code === "claim_not_paid" || error.code === "not_pro") continue;
+        if (error.code === "not_found" || error.code === "claim_used") {
+          record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
+          await this.save(record);
+          await this.host.secrets.delete(claimSecret(claim.id), "other");
+          continue;
+        }
+        throw error;
+      }
+      const now = this.host.now();
+      const check = started.token ? await verifyEntitlement(started.token, this.keys, now) : null;
+      const entitlement = check?.ok && check.payload.accountId === started.accountId ? started.token : null;
+      // the session before the record that uses it: a crash between leaves the purchase, whose start is retried
+      await this.host.secrets.put(SECRET.session, started.session, "other");
+      this.sessionEnded();
+      const same = record.accountId === started.accountId;
+      record = {
+        ...record,
+        accountId: started.accountId,
+        email: owner.email,
+        signedIn: true,
+        entitlement,
+        refreshedAt: now,
+        stale: false,
+        claims: record.claims.filter((c) => c.id !== claim.id),
+        aiConsent: record.aiConsent || !record.aiOff,
+        ...(entitlement ? { welcomeAt: now } : {}),
+        ...(same ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }),
+      };
+      await this.save(record);
+      await this.host.secrets.delete(claimSecret(claim.id), "other");
+      this.changed();
+      return;
+    }
   }
 
   /** a linked, signed-in account: the only one whose Pro is ever asked for */
@@ -357,6 +433,8 @@ export class ProService implements ProAccess {
       this.changed();
     });
     await this.publish();
+    // plan 344: a purchase paid before there was an owner (or for the one before) starts for this one
+    await this.redeemOnWake();
   }
 
   // ───────────────────────────── the purchase ─────────────────────────────
@@ -620,6 +698,7 @@ export class ProService implements ProAccess {
       if (!record.claims.length) return;
       try {
         await this.reconcile(record);
+        await this.activatePaid();
       } catch (error) {
         throw cloudRpcError(error);
       }
@@ -646,7 +725,10 @@ export class ProService implements ProAccess {
         continue;
       }
       const status = await this.need().post("/v1/claims/status", { claimId: claim.id, claimSecret: proof }, claimStatusResponse, auth);
-      if (status.state === "paid" || (status.state === "pending" && this.host.now() - claim.createdAt <= CLAIM_KEPT_MS)) kept.push({ ...claim, state: status.state });
+      // plan 344 (Codex critique #7): one the server moved to an account while this Mac holds no session for it is a
+      // start whose answer was lost: kept as paid, so its start is asked again (and answered with a session)
+      if (status.state === "redeemed" && !record.signedIn) kept.push({ ...claim, state: "paid" });
+      else if (status.state === "paid" || (status.state === "pending" && this.host.now() - claim.createdAt <= CLAIM_KEPT_MS)) kept.push({ ...claim, state: status.state });
       else gone.push(claim);
     }
     const next = { ...record, claims: kept };
@@ -723,6 +805,9 @@ export class ProService implements ProAccess {
         let entitled = false;
         if (now && normal(now.email) === normal(signed.email)) ({ record, unpaid, entitled } = await this.redeemClaims(record, signed.session, true));
         if (!entitled) await this.fetchEntitlement(record, signed.session);
+        // plan 344: Pro restored here has Terno AI on with it, unless the user turned it off
+        const after = await this.load();
+        if (after.entitlement && !after.aiConsent && !after.aiOff) await this.save({ ...after, aiConsent: true });
       } catch (error) {
         throw cloudRpcError(error);
       }
@@ -771,7 +856,8 @@ export class ProService implements ProAccess {
       }
       const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
       const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
-      record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id), ...(entitlement ? { entitlement, refreshedAt: this.host.now(), stale: false } : {}) };
+      // plan 344: a purchase made Pro here: Terno AI on with it (unless turned off), and its welcome due
+      record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id), ...(entitlement ? { entitlement, refreshedAt: this.host.now(), stale: false, aiConsent: record.aiConsent || !record.aiOff, welcomeAt: this.host.now() } : {}) };
       await this.save(record);
       await this.host.secrets.delete(claimSecret(claim.id), "other");
       return { record, unpaid: false, entitled: entitlement !== null };
@@ -856,8 +942,18 @@ export class ProService implements ProAccess {
     await this.serial(async () => {
       const record = await this.verify();
       if (consent && !this.pro(record)) throw new RpcError("BAD_REQUEST", L("errors.cloud.notPro"));
-      await this.save({ ...record, aiConsent: consent });
+      await this.save({ ...record, aiConsent: consent, aiOff: !consent });
     });
+    return this.publish();
+  }
+
+  /** Plan 344: the welcome for the purchase that started Pro at `at` was seen (a newer one's stays). */
+  async welcomeSeen(at: number): Promise<PlanState> {
+    if (this.client)
+      await this.serial(async () => {
+        const record = await this.load();
+        if (record.welcomeAt && record.welcomeAt === at) await this.save({ ...record, welcomeAt: 0 });
+      });
     return this.publish();
   }
 

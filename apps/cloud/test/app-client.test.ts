@@ -12,7 +12,8 @@ let h: Harness;
 beforeAll(async () => (h = await startWorker()));
 afterAll(() => h.dispose());
 
-function app(email: string) {
+function app(email: string | null, o: { fetch?: typeof globalThis.fetch } = {}) {
+  const who = { email };
   const settings = new Map<string, unknown>();
   const secrets = new Map<string, Uint8Array>();
   const store = {
@@ -26,7 +27,7 @@ function app(email: string) {
       put: async (name: string, blob: Uint8Array) => void secrets.set(name, blob),
       delete: async (name: string) => void secrets.delete(name),
     },
-    owner: { get: async () => ({ email }) },
+    owner: { get: async () => (who.email ? { email: who.email } : null) },
   };
   const cipher = { encrypt: async (s: string) => new TextEncoder().encode(s), decrypt: async (b: Uint8Array) => new TextDecoder().decode(b) };
   const opened: string[] = [];
@@ -34,7 +35,7 @@ function app(email: string) {
     store: store as never,
     secrets: new SecretAccess(cipher, store as never),
     // the Worker's real address, as the backend's policy fetch would reach it
-    fetch: (input, init) => globalThis.fetch(input, init),
+    fetch: (input, init) => (o.fetch ?? globalThis.fetch)(input, init),
     now: () => Date.now(),
     cloudUrl: h.origin,
     entitlementKeys: [h.publicKey],
@@ -42,25 +43,83 @@ function app(email: string) {
     emit: () => {},
     log: () => {},
   });
-  return { pro, opened };
+  return { pro, opened, who };
 }
+/** Creem completes the app's last checkout */
+const pay = (opened: string[]) => h.creem.pay(opened.at(-1)!.split("/").pop()!);
 
-describe("plan 298: the app's client against the Worker", () => {
-  it("install → checkout → paid → status → code → redeem → a verified entitlement: Pro", async () => {
+describe("plan 298, plan 344: the app's client against the Worker", () => {
+  it("install → checkout → paid → status → Pro with no code: Terno AI on, its welcome due once, the relay's credential", async () => {
     const { pro, opened } = app("ana@example.com");
     await pro.checkout();
     expect(opened).toHaveLength(1);
     expect((await pro.claimStatus()).purchase?.claim).toBe("pending");
-    // Creem completes the checkout; the Worker reconciles it when asked
-    h.creem.pay(opened[0]!.split("/").pop()!);
-    await expect.poll(async () => (await pro.claimStatus()).purchase?.claim, { timeout: 15_000, interval: 1000 }).toBe("paid");
-    expect(await pro.sendCode()).toEqual({ email: "ana@example.com" });
-    const state = await pro.verifyCode(await lastCode(h, "ana@example.com"));
+    // Creem completes the checkout; the Worker reconciles it when asked, and the app starts Pro in the same turn
+    pay(opened);
+    await expect.poll(async () => (await pro.claimStatus()).plan.tier, { timeout: 15_000, interval: 1000 }).toBe("pro");
+    const state = await pro.state();
     expect(state.plan).toMatchObject({ tier: "pro", renews: true });
-    expect(state.purchase).toMatchObject({ claim: "none", account: "ana@example.com", signInAgain: false });
+    expect(state.purchase).toMatchObject({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: true, welcome: expect.any(Number) });
     expect(pro.isPro()).toBe(true);
-    // Terno AI after the yes, with the relay's own credential
-    await pro.consentAi(true);
     expect((await pro.aiCredential()).token.length).toBeGreaterThan(31);
+    // the welcome is acknowledged by what it showed, never by another
+    const at = state.purchase!.welcome!;
+    expect((await pro.welcomeSeen(at - 1)).purchase?.welcome).toBe(at);
+    expect((await pro.welcomeSeen(at)).purchase?.welcome).toBeUndefined();
+  });
+
+  it("a purchase paid before there's an email account waits, and starts when one is connected", async () => {
+    const { pro, opened, who } = app(null);
+    await pro.checkout();
+    pay(opened);
+    await expect.poll(async () => (await pro.claimStatus()).purchase?.claim, { timeout: 15_000, interval: 1000 }).toBe("paid");
+    expect(pro.isPro()).toBe(false);
+    who.email = "later@example.com";
+    await pro.ownerChanged();
+    expect((await pro.state()).plan.tier).toBe("pro");
+  });
+
+  it("Codex critique #7: a start whose answer was lost is asked again, and gets the same account", async () => {
+    let drop = 1;
+    const lossy: typeof globalThis.fetch = async (input, init) => {
+      const res = await globalThis.fetch(input, init);
+      if (String(input).endsWith("/v1/claims/start") && drop-- > 0) throw new TypeError("the connection dropped");
+      return res;
+    };
+    const { pro, opened } = app("lossy@example.com", { fetch: lossy });
+    await pro.checkout();
+    pay(opened);
+    await expect.poll(async () => (await pro.claimStatus().catch(() => pro.state())).plan.tier, { timeout: 20_000, interval: 1000 }).toBe("pro");
+    expect(drop).toBeLessThan(0);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE claimed_email = 'lossy@example.com'").first("n")).toBe(1);
+  });
+
+  it("restored on another Mac with a code: Pro there, and the first Mac is asked for a code too", async () => {
+    const first = app("both@example.com");
+    await first.pro.checkout();
+    pay(first.opened);
+    await expect.poll(async () => (await first.pro.claimStatus()).plan.tier, { timeout: 15_000, interval: 1000 }).toBe("pro");
+    const second = app("both@example.com");
+    expect(await second.pro.sendCode()).toEqual({ email: "both@example.com" });
+    const restored = await second.pro.verifyCode(await lastCode(h, "both@example.com"));
+    expect(restored.plan.tier).toBe("pro");
+    // Terno AI on with Pro restored; no welcome (nothing was bought here)
+    expect(restored.purchase).toMatchObject({ aiConsent: true });
+    expect(restored.purchase?.welcome).toBeUndefined();
+    const after = await first.pro.refresh();
+    expect(after.purchase?.signInAgain).toBe(true);
+  });
+
+  it("Terno AI turned off stays off when Pro is restored", async () => {
+    const first = app("off@example.com");
+    await first.pro.checkout();
+    pay(first.opened);
+    await expect.poll(async () => (await first.pro.claimStatus()).plan.tier, { timeout: 15_000, interval: 1000 }).toBe("pro");
+    expect((await first.pro.consentAi(false)).purchase?.aiConsent).toBe(false);
+    // the first Mac proves its address itself (a code): its own choice holds
+    await first.pro.sendCode();
+    const again = await first.pro.verifyCode(await lastCode(h, "off@example.com"));
+    expect(again.plan.tier).toBe("pro");
+    expect(again.purchase?.aiConsent).toBe(false);
   });
 });

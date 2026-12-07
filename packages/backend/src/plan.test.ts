@@ -241,7 +241,7 @@ describe("plan 298: checkout", () => {
 });
 
 describe("plan 298: from paid to Pro", () => {
-  it("resumes after a restart between every step: paid, account, code, Pro", async () => {
+  it("resumes after a restart between every step: paid, account, Pro (plan 344: no code), Terno AI on, its welcome due", async () => {
     const fake = await cloud();
     const dir = profile();
     let run = setup({ cloud: fake, dir });
@@ -254,34 +254,37 @@ describe("plan 298: from paid to Pro", () => {
     expect((await run.client.call("app.bootstrap", {})).plan?.purchase?.claim).toBe("pending");
     fake.pay();
     await run.client.call("sync.focus", { focused: true });
+    // no email account yet: paid, waiting for one
     await expect.poll(() => run.events.at(-1)?.purchase?.claim).toBe("paid");
-    // paid: not offered again, the purchase is confirmed instead
+    // paid: not offered again
     expect(await errorOf(run.client.call("plan.checkout", {}))).not.toBeNull();
-    await run.client.call("accounts.addImap", imap("Ana@Example.com"));
-    expect(await run.client.call("plan.sendCode", {})).toEqual({ email: "ana@example.com" });
     await run.stop();
 
+    // restarted, then an account connected: Pro starts on its own, with no code
     run = setup({ cloud: fake, dir });
     await run.backend.start();
-    const state = await run.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
-    expect(state.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month" });
-    expect(state.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: false });
-    expect(run.events.at(-1)?.plan.tier).toBe("pro");
+    await run.client.call("accounts.addImap", imap("Ana@Example.com"));
+    await expect.poll(() => run.events.at(-1)?.plan.tier).toBe("pro");
+    const state = await run.client.call("app.bootstrap", {});
+    expect(state.plan?.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month" });
+    expect(state.plan?.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: true, welcome: NOW });
     expect(run.backend.pro.isPro()).toBe(true);
-    // review 2026-11-28 (Astra #7): the redemption's own entitlement is kept; it isn't asked for a second time
-    const tail = paths(fake).slice(paths(fake).lastIndexOf("/v1/auth/code/verify"));
-    expect(tail.slice(0, 2)).toEqual(["/v1/auth/code/verify", "/v1/claims/redeem"]);
-    expect(tail).not.toContain("/v1/entitlement");
+    expect(paths(fake)).not.toContain("/v1/auth/code");
+    // the start's own entitlement is kept; it isn't asked for a second time
+    expect(paths(fake).slice(paths(fake).lastIndexOf("/v1/claims/start"))).not.toContain("/v1/entitlement");
     await run.stop();
 
-    // Pro after a restart, verified offline: nothing asked (the period isn't ending)
+    // Pro after a restart, verified offline: nothing asked (the period isn't ending); the welcome still due
     const before = fake.calls.length;
     run = setup({ cloud: fake, dir });
     await run.backend.start();
-    expect((await run.client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    const boot = await run.client.call("app.bootstrap", {});
+    expect(boot.plan?.plan.tier).toBe("pro");
+    expect(boot.plan?.purchase?.welcome).toBe(NOW);
     await run.client.call("sync.focus", { focused: true });
     await settle();
     expect(fake.calls.length).toBe(before);
+    expect((await run.client.call("plan.welcomeSeen", { at: NOW })).purchase?.welcome).toBeUndefined();
   });
 
   it("says what went wrong with a code, in plain words", async () => {
@@ -321,9 +324,10 @@ async function proRun(fake: FakeCloud, o: { dir?: string } = {}) {
   await run.backend.start();
   await run.client.call("plan.checkout", {});
   fake.pay();
+  // plan 344: an account connected, and the paid purchase starts Pro with no code
   const ana = await run.client.call("accounts.addImap", imap("ana@example.com"));
-  await run.client.call("plan.sendCode", {});
-  await run.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+  await run.client.call("plan.claimStatus", {});
+  if (!run.backend.pro.isPro()) throw new Error("Pro didn't start");
   return { ...run, ana };
 }
 
@@ -376,7 +380,7 @@ describe("plan 298: Pro, kept honest", () => {
     expect(fake.calls.length).toBe(before);
   });
 
-  it("opens the portal and asks again afterwards; Terno AI waits for the user's yes and its credential is reused", async () => {
+  it("opens the portal and asks again afterwards; Terno AI turned off waits for the user's yes, and its credential is reused", async () => {
     const fake = await cloud();
     const { client, backend, opened } = await proRun(fake);
     await client.call("plan.portal", {});
@@ -386,6 +390,8 @@ describe("plan 298: Pro, kept honest", () => {
     await client.call("sync.focus", { focused: true });
     await expect.poll(asked).toBe(first + 1);
 
+    // plan 344: on with Pro; turned off, nothing goes to the relay until the yes
+    expect((await client.call("plan.consentAi", { consent: false })).purchase?.aiConsent).toBe(false);
     await expect(backend.pro.aiCredential()).rejects.toMatchObject({ reason: "noConsent" });
     let changes = 0;
     backend.pro.onChange(() => changes++);
@@ -469,11 +475,10 @@ describe("plan 298: Codex Astra's review", () => {
     // the old checkout is paid after all
     fake.pay(old!.id);
     expect((await client.call("plan.claimStatus", {})).purchase?.claim).toBe("paid");
+    // plan 344: an account connected, the paid one starts Pro with no code
     await client.call("accounts.addImap", imap("ana@example.com"));
-    await client.call("plan.sendCode", {});
-    const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
-    expect(state.plan.tier).toBe("pro");
-    const redeemed = fake.calls.filter((c) => c.path === "/v1/claims/redeem").map((c) => c.body.claimId);
+    expect((await client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    const redeemed = fake.calls.filter((c) => c.path === "/v1/claims/start").map((c) => c.body.claimId);
     expect(redeemed).toEqual([old!.id]);
     // the unpaid newer one is still kept; the redeemed one and its proof are gone
     expect((await claimsOf(backend)).map((c) => c.id)).toEqual([both[1]!.id]);
@@ -513,28 +518,27 @@ describe("plan 298: Codex Astra's review", () => {
     expect((await backend.pro.aiCredential()).token).toBeTruthy();
   });
 
-  it("#10: an owner change waits for a purchase being confirmed: it's redeemed to whoever is the owner then", async () => {
+  it("#10: an owner change waits for a purchase being started (plan 344): it starts for the owner then, and the new one is asked to confirm", async () => {
     const fake = await cloud();
     const { client, backend } = setup({ cloud: fake });
     await client.call("plan.checkout", {});
     fake.pay();
-    await client.call("accounts.addImap", imap("ana@example.com"));
-    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
-    await client.call("plan.sendCode", {});
+    // paid, and no email account yet to start it for
+    expect((await client.call("plan.claimStatus", {})).purchase?.claim).toBe("paid");
     const owners: string[] = [];
-    fake.onRequest = async (path) => void (path === "/v1/claims/redeem" && owners.push((await backend.store.owner.get())!.email));
-    // the purchase's turn is taken (a status check out), then the code, then an owner change
-    const release = fake.hold("/v1/claims/status");
-    const status = client.call("plan.claimStatus", {});
-    await expect.poll(() => paths(fake).at(-1)).toBe("/v1/claims/status");
-    const verified = client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    fake.onRequest = async (path) => void (path === "/v1/claims/start" && owners.push((await backend.store.owner.get())!.email));
+    // the purchase's start is out when the owner changes
+    const release = fake.hold("/v1/claims/start");
+    const ana = client.call("accounts.addImap", imap("ana@example.com"));
+    await expect.poll(() => paths(fake).at(-1)).toBe("/v1/claims/start");
+    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
     const changed = client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
     await settle();
     release();
-    // the code's answer is the plan as it now is: the new owner is asked to confirm it's them
-    const [, state] = await Promise.all([status, verified, changed]);
-    expect(state.purchase?.signInAgain).toBe(true);
+    await Promise.all([ana, changed]);
     expect(owners).toEqual(["ana@example.com"]);
+    const state = (await client.call("app.bootstrap", {})).plan;
+    expect(state?.purchase).toMatchObject({ account: "ana@example.com", signInAgain: true });
     expect((await backend.store.owner.get())?.email).toBe("work@acme.studio");
   });
 

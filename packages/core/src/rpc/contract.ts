@@ -881,6 +881,8 @@ export const contract = {
   "plan.refresh": m<PlanState>()(empty),
   /** plan 298 rev. 7: Use Terno AI: the user's yes (or no) to Pro's AI going through Terno's relay */
   "plan.consentAi": m<PlanState>()(z.object({ consent: z.boolean() }).strict()),
+  /** plan 344: the welcome to Pro was seen (the `welcome` it showed) */
+  "plan.welcomeSeen": m<PlanState>()(z.object({ at: z.number().int().nonnegative() }).strict()),
   /** plan 116: the windows' language (what a forward is written in while the setting follows the system) */
   "app.locale": m<{ ok: true }>()(z.object({ locale: z.enum(LOCALE_IDS) }).strict()),
   "app.export": m<MailboxExport>()(empty),

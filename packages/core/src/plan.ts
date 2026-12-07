@@ -54,7 +54,7 @@ export const BUILT_IN_PRO: OfferTier = { id: PRO_TIER_ID, rank: 10, name: null, 
 
 /**
  * Plan 298: a purchase on this install, as far as the app knows: none, a checkout opened and not yet paid, or paid and
- * waiting for the user to confirm who they are (a code to the owner's address) before it becomes Pro.
+ * not yet Pro on this Mac (plan 344: being started, or waiting for an email account to be connected).
  */
 export type ClaimState = "none" | "pending" | "paid";
 
@@ -67,6 +67,11 @@ export interface Purchase {
   signInAgain: boolean;
   /** rev. 7: the user said yes to Terno AI; nothing goes to the relay before it */
   aiConsent: boolean;
+  /**
+   * Plan 344: Pro just started from a purchase on this Mac and its welcome hasn't been seen: when it started, which is
+   * also what `plan.welcomeSeen` acknowledges (a newer purchase's welcome is never cleared by an older one's)
+   */
+  welcome?: number;
 }
 
 export const NO_PURCHASE: Purchase = { claim: "none", account: null, signInAgain: false, aiConsent: false };

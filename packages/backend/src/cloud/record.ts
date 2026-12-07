@@ -27,8 +27,12 @@ export interface CloudRecord {
   /** when the entitlement was last asked for, and whether it should be asked again at the next wake-up (a checkout or the portal) */
   refreshedAt: number;
   stale: boolean;
-  /** rev. 7: the user's yes to Terno AI */
+  /** rev. 7: the user's yes to Terno AI; plan 344: given by a purchase as Pro starts, unless they turned it off (`aiOff`) */
   aiConsent: boolean;
+  /** plan 344: the user turned Terno AI off themselves: a later purchase or restore doesn't turn it back on */
+  aiOff: boolean;
+  /** plan 344: when Pro started from a purchase on this Mac, until its welcome is seen (0: none to show) */
+  welcomeAt: number;
   /** plan 308: Terno's plans as last read, in the language asked, and when (none: the built-in Pro) */
   catalog: { lang: string; at: number; data: PlansResponse } | null;
   /**
@@ -63,7 +67,7 @@ export const SECRET = { install: "cloud:install", session: "cloud:session" } as 
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -103,6 +107,8 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     refreshedAt: num(r.refreshedAt),
     stale: r.stale === true,
     aiConsent: r.aiConsent === true,
+    aiOff: r.aiOff === true,
+    welcomeAt: num(r.welcomeAt),
     catalog: readCatalog(r.catalog),
     hintAt: num(r.hintAt),
     hintQuietUntil: num(r.hintQuietUntil),

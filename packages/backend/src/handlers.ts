@@ -575,6 +575,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "plan.refresh": () => b.pro.refresh(),
     "plan.consentAi": ({ consent }) => b.pro.consentAi(consent),
+    "plan.welcomeSeen": ({ at }) => b.pro.welcomeSeen(at),
 
     "app.export": () => exportMailbox(b),
 

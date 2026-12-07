@@ -62,6 +62,8 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
   const codes = new Map<string, string>();
   const sessions = new Map<string, { account: string; email: string }>();
   const accounts = new Map<string, string>();
+  /** plan 344: the account each claim's start moved it to */
+  const started = new Map<string, string>();
   const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number; tier?: string; interval?: "month" | "year" }>();
   let lastClaim: string | null = null;
   const holds = new Map<string, Promise<void>>();
@@ -156,6 +158,28 @@ export async function startFakeCloud(o: { now?: () => number; checkoutUrl?: stri
         if (!subs.has(signedIn.account)) subs.set(signedIn.account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval });
         // as the real Worker answers: the account's entitlement, so Pro can start without another call
         return [200, { token: await mint(signedIn.account) }];
+      }
+      // plan 344: Pro starts on the install that paid, with no code. The fake keeps one account per address, so a start
+      // for an address is that address's account (the real Worker makes a new one, which a code to it later adopts):
+      // tests set the account's subscription by its address either way
+      case "/v1/claims/start": {
+        if (!installId) return fail(401, "unauthorized");
+        const claimId = String(body.claimId);
+        const claim = claims.get(claimId);
+        if (!claim || claim.secret !== body.claimSecret || claim.install !== installId) return fail(404, "not_found");
+        if (claim.state === "pending") return fail(409, "claim_not_paid");
+        if (claim.state === "redeemed" && started.get(claimId) !== claim.account) return fail(409, "claim_used");
+        const email = typeof body.email === "string" ? body.email.toLowerCase() : "";
+        if (claim.state === "paid") {
+          const account = email ? accountOf(email) : id();
+          started.set(claimId, account);
+          claim.state = "redeemed";
+          claim.account = account;
+          if (!subs.has(account)) subs.set(account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval });
+        }
+        const token = secret();
+        sessions.set(token, { account: claim.account!, email });
+        return [200, { session: token, accountId: claim.account, token: await mint(claim.account!) }];
       }
       case "/v1/auth/code": {
         if (!installId) return fail(401, "unauthorized");
