@@ -1,3 +1,4 @@
+import type { SyncChange } from "./sync-records";
 import { addressKey, ANSWERED_KINDS, tabOfCode, type SettledHow, type DatedKind, type DatedMute, type DatedMuteOn, type DatedRow, type DatedState, type DatedWall, type PartOfDay } from "@terno/core";
 
 /**
@@ -302,10 +303,13 @@ export interface DatedStore {
   mutes: {
     /** newest first, every target together: at most `DATED_MUTES_MAX` senders and kinds and `DATED_MUTE_PAIRS_MAX` pairs */
     list(): Promise<DatedMute[]>;
-    /** plan 240: a sender's own mute ends their Show (and recomputes their facts) in the same command */
-    add(m: DatedMute): Promise<DatedMuteAdded>;
-    /** the mute removed, or null if there was none */
-    remove(on: DatedMuteOn, key: string): Promise<DatedMute | null>;
+    /**
+     * plan 240: a sender's own mute ends their Show (and recomputes their facts) in the same command. `sync` (plan 348): the
+     * records layer's write for it, in the same transaction, when it was added
+     */
+    add(m: DatedMute, sync?: SyncChange | null): Promise<DatedMuteAdded>;
+    /** the mute removed, or null if there was none (`sync` written only then) */
+    remove(on: DatedMuteOn, key: string, sync?: SyncChange | null): Promise<DatedMute | null>;
   };
   marks: {
     /**

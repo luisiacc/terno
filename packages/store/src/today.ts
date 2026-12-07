@@ -1,5 +1,6 @@
 import { addressKey, CALENDAR_ANSWER_PREFIXES, SUMMARY_WHO_ACTS_SINCE, type DatedMute, type DatedRow, type DigestItem, type DigestState, type FollowupRow, type ItemRef, type ShownSender } from "@terno/core";
 import type { DatedSnapshot } from "./dated";
+import type { SyncChange } from "./sync-records";
 import type { FollowupSnapshot } from "./followups";
 import type { ScheduleChanges, ScheduleSnapshots } from "./schedule";
 import type { WaitingActsStore } from "./waiting-acts";
@@ -141,12 +142,13 @@ export interface TodayStore {
    */
   shown: {
     list(): Promise<ShownSender[]>;
-    add(s: Omit<ShownSender, "key">): Promise<ShownAdded>;
+    /** `sync` (plan 348): the records layer's write for it, in the same transaction, when it was added */
+    add(s: Omit<ShownSender, "key">, sync?: SyncChange | null): Promise<ShownAdded>;
     /**
      * `id`: only that entry (an Undo of its Show); `mute`: the sender mute that Show ended, put back in the same command
-     * (an exact Undo, past the mutes' bound if it must: Codex code review)
+     * (an exact Undo, past the mutes' bound if it must: Codex code review). `sync` written only when it was removed
      */
-    remove(key: string, id?: string, mute?: { name: string; at: number }): Promise<ShownRemoved>;
+    remove(key: string, id?: string, mute?: { name: string; at: number }, sync?: SyncChange | null): Promise<ShownRemoved>;
   };
   /** What needs you (`needsYou`), newest first, among the newest `NEEDS_WALK` waiting: plan 17's "a person" holds any plain address, and on real mail most of it was a bank's and a service's notices. `after` is the last id of the page before */
   /** `accounts` (plan 326): a space's conversations, its walk bounded within them */

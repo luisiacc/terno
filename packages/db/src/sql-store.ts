@@ -1,6 +1,6 @@
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
-import { publishBody, storedReply } from "@terno/store";
+import { publishBody, storedReply, type SyncChange } from "@terno/store";
 import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
@@ -114,7 +114,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
-import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
 import { startCheckpointWorker, type CheckpointWorker } from "./checkpoint";
@@ -1190,8 +1190,8 @@ export class SqlMailStore implements MailStore {
     // plan 240
     shown: {
       list: async () => listShown(this.db),
-      add: async (s) => addShown(this.db, s),
-      remove: async (key, id, mute) => removeShown(this.db, key, id, mute),
+      add: async (s, sync) => withSync(this.db, () => addShown(this.db, s), (r) => r !== "full" && r.added !== null, sync),
+      remove: async (key, id, mute, sync) => withSync(this.db, () => removeShown(this.db, key, id, mute), (r) => r.removed !== null, sync),
     },
     waitingPage: async (o) => waitingPage(this.db, o),
     waitingAmong: async (ids, now) => waitingAmong(this.db, ids, now),
@@ -1299,8 +1299,8 @@ export class SqlMailStore implements MailStore {
   readonly dated: MailStore["dated"] = {
     mutes: {
       list: async () => datedMutes(this.db),
-      add: async (m) => addDatedMute(this.db, m),
-      remove: async (on, key) => removeDatedMute(this.db, on, key),
+      add: async (m, sync) => withSync(this.db, () => addDatedMute(this.db, m), (r) => r === "added", sync),
+      remove: async (on, key, sync) => withSync(this.db, () => removeDatedMute(this.db, on, key), (r) => r !== null, sync),
     },
     marks: {
       page: async (after, limit) => datedMarkPage(this.db, after, limit),
@@ -1340,7 +1340,7 @@ export class SqlMailStore implements MailStore {
   readonly whatMatters: MailStore["whatMatters"] = {
     preferences: {
       get: async () => getPreferences(this.db),
-      save: async (next, expect) => savePreferences(this.db, next, expect),
+      save: async (next, expect, sync) => withSync(this.db, () => savePreferences(this.db, next, expect), (r) => r !== null, sync),
       draft: {
         get: async () => getDraft(this.db),
         put: async (draft) => putDraft(this.db, draft),
@@ -1814,7 +1814,7 @@ export class SqlMailStore implements MailStore {
         const claimed = a.ownerClaim ? claimOwner(this.db, { ...a.ownerClaim, email: account.email, accountId: account.id }, a.now) : false;
         return { account, claimed };
       }),
-    update: async (id, patch) => updateAccount(this.db, id, patch),
+    update: async (id, patch, sync) => withSync(this.db, () => updateAccount(this.db, id, patch), (a) => a !== null, sync),
     reorder: async (ids) => reorderAccounts(this.db, ids),
     remove: async (id) => {
       for (const row of sqlRecipientReceipts(this.db).all().filter((r) => r.accountId === id)) while (await this.recipientReceipts.retireSlice(row.opId, true)) await this.yieldTo();
@@ -1924,10 +1924,11 @@ export class SqlMailStore implements MailStore {
   readonly settings: MailStore["settings"] = {
     get: async <T>(key: string, fallback: T) => getSetting(this.db, key, fallback),
     set: async (key, value) => setSetting(this.db, key, value),
-    update: async <T, R>(key: string, fallback: T, fn: (current: T) => { value: T; result: R }) =>
+    update: async <T, R>(key: string, fallback: T, fn: (current: T) => { value: T; result: R }, sync?: SyncChange | null) =>
       this.db.tx(() => {
         const { value, result } = fn(getSetting(this.db, key, fallback));
         setSetting(this.db, key, value);
+        if (sync) writeSyncChange(this.db, sync);
         return result;
       }),
   };
@@ -1968,7 +1969,8 @@ export class SqlMailStore implements MailStore {
   readonly learning: MailStore["learning"] = {
     actionsSince: async (since) => loadUserActions(this.db, since),
     excludedKeys: async () => new Set([...dismissedKeys(this.db), ...learnedFilterKeys(this.db)]),
-    dismiss: async (key, now) => dismissSuggestion(this.db, key, now),
+    dismissed: async () => this.db.all<{ key: string; at: number }>("SELECT key, at FROM dismissed_suggestions"),
+    dismiss: async (key, now, sync) => withSync(this.db, () => dismissSuggestion(this.db, key, now), () => true, sync),
   };
 
   providerStore(accountId: number): ProviderStore {
@@ -1989,9 +1991,9 @@ export class SqlMailStore implements MailStore {
     // plan 278
     rules: {
       list: async () => listRules(this.db),
-      set: async (r) => setRule(this.db, r),
-      remove: async (key, id) => removeRule(this.db, key, id),
-      restore: async (key, expect, to) => restoreRule(this.db, key, expect, to),
+      set: async (r, sync) => withSync(this.db, () => setRule(this.db, r), (x) => x !== "full" && x.set !== null, sync),
+      remove: async (key, id, sync) => withSync(this.db, () => removeRule(this.db, key, id), (x) => x.removed !== null, sync),
+      restore: async (key, expect, to, sync) => withSync(this.db, () => restoreRule(this.db, key, expect, to), (x) => x.restored, sync),
     },
   };
 

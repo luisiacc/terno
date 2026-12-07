@@ -118,6 +118,19 @@ export function writeSyncChange(db: Db, change: SyncChange): { applied: boolean[
   });
 }
 
+/**
+ * Plan 348: a store command and the records layer's write for it in one transaction; the write only when `wrote` says the
+ * command changed something (a mute already there, or a full list, pushes nothing).
+ */
+export function withSync<T>(db: Db, run: () => T, wrote: (result: T) => boolean, sync: SyncChange | null | undefined): T {
+  if (!sync) return run();
+  return db.tx(() => {
+    const result = run();
+    if (wrote(result)) writeSyncChange(db, sync);
+    return result;
+  });
+}
+
 export function nextSyncOutbox(db: Db, acct: string, limit: number): SyncOutboxEntry[] {
   return db
     .all<{ kind: string; stable_key: string; hlc: string; version: number; payload: string; created_at: number }>("SELECT kind, stable_key, hlc, version, payload, created_at FROM sync_outbox INDEXED BY sync_outbox_order WHERE acct = ? ORDER BY id LIMIT ?", acct, limit)

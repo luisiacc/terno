@@ -1,6 +1,7 @@
 import type { FolderMoved, MoveToFolderResult } from "./folder-move";
 import type { ProviderCooldownStore, OpAdmission } from "./provider-cooldown";
 import type { AutocompleteSource } from "./autocomplete-source";
+import type { SyncChange } from "./sync-records";
 import type {
   CategoryPatch,
   AccountPatch,
@@ -1003,8 +1004,11 @@ export interface MailStore {
       ownerClaim?: Omit<OwnerClaim, "accountId" | "email">;
       now: number;
     }): Promise<{ account: Account; claimed: boolean }>;
-    /** name and color in their columns; sender name, signature and sync window in the provider config, in one unit */
-    update(id: number, patch: AccountPatch): Promise<Account | null>;
+    /**
+     * name and color in their columns; sender name, signature and sync window in the provider config, in one unit. `sync`
+     * (plan 348): the records layer's write for it, in the same unit, when the account is there
+     */
+    update(id: number, patch: AccountPatch, sync?: SyncChange | null): Promise<Account | null>;
     /** plan 169: positions in the given order, in one unit; accounts it leaves out keep their order after those */
     reorder(ids: readonly number[]): Promise<Account[]>;
     /** the account, its mail and its secrets; the owner row survives with account_id cleared */
@@ -1066,8 +1070,11 @@ export interface MailStore {
   settings: {
     get<T>(key: string, fallback: T): Promise<T>;
     set(key: string, value: unknown): Promise<void>;
-    /** read-modify-write in one unit; `fn` is pure and may throw to abort */
-    update<T, R>(key: string, fallback: T, fn: (current: T) => { value: T; result: R }): Promise<R>;
+    /**
+     * read-modify-write in one unit; `fn` is pure and may throw to abort. `sync` (plan 348): the records layer's write for
+     * it, in the same unit (not written when `fn` throws)
+     */
+    update<T, R>(key: string, fallback: T, fn: (current: T) => { value: T; result: R }, sync?: SyncChange | null): Promise<R>;
   };
 
   secrets: {
@@ -1089,7 +1096,10 @@ export interface MailStore {
     actionsSince(since: number): Promise<{ action: UserActionKind; fromEmail: string; fromDomain: string; listId: string | null; at: number }[]>;
     /** dismissed proposals and keys that already have a learned filter */
     excludedKeys(): Promise<Set<string>>;
-    dismiss(key: string, now: number): Promise<void>;
+    /** plan 348: the dismissed proposals, each with when (what a first join of `offerDismissed` reads) */
+    dismissed(): Promise<{ key: string; at: number }[]>;
+    /** `sync` (plan 348): the records layer's write for it, in the same transaction */
+    dismiss(key: string, now: number, sync?: SyncChange | null): Promise<void>;
   };
 
   /**
@@ -1107,14 +1117,15 @@ export interface MailStore {
      */
     rules: {
       list(): Promise<PersonRule[]>;
-      set(r: Omit<PersonRule, "key">): Promise<PersonRuleSet>;
+      /** `sync` (plan 348): the records layer's write for it, in the same transaction, when the rule changed */
+      set(r: Omit<PersonRule, "key">, sync?: SyncChange | null): Promise<PersonRuleSet>;
       /** `id`: only that entry */
-      remove(key: string, id?: string): Promise<PersonRuleChange & { removed: PersonRule | null }>;
+      remove(key: string, id?: string, sync?: SyncChange | null): Promise<PersonRuleChange & { removed: PersonRule | null }>;
       /**
        * An exact Undo: the sender's rule becomes `to` (none when null) only while it's still `expect` (an entry's id, or none),
        * so a later change from another window stays. Past the cap if it must
        */
-      restore(key: string, expect: string | null, to: PersonRule | null): Promise<PersonRuleChange & { restored: boolean }>;
+      restore(key: string, expect: string | null, to: PersonRule | null, sync?: SyncChange | null): Promise<PersonRuleChange & { restored: boolean }>;
     };
   };
 

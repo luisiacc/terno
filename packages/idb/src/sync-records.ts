@@ -167,6 +167,12 @@ export function writeSyncChange(c: Ctx, change: SyncChange): { applied: boolean[
   return { applied, queued };
 }
 
+/** Plan 348: a store command's result, and the records layer's write for it in the same unit when `wrote` says it changed something. */
+export function withSync<T>(c: Ctx, result: T, wrote: (result: T) => boolean, sync: SyncChange | null | undefined): T {
+  if (sync && wrote(result)) writeSyncChange(c, sync);
+  return result;
+}
+
 export function nextSyncOutbox(c: Ctx, acct: string, limit: number): SyncOutboxEntry[] {
   return T(c, "sync_outbox")
     .by("acct", acct)

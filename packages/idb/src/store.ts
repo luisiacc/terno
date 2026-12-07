@@ -1,5 +1,5 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
-import { ruleCanPlace, ruleNote } from "@terno/store";
+import { ruleCanPlace, ruleNote, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentRefs, readPassages, readThreadContext, type SentRef } from "@terno/store";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, fromOf, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
@@ -207,7 +207,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
-import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -2078,8 +2078,8 @@ export class IdbMailStore implements MailStore {
     // plan 240: the facts it recomputes read messages, so the commands wait for them as any command does
     shown: {
       list: () => this.early(() => listShown(this.c)),
-      add: (s) => this.command(() => addShown(this.c, s)),
-      remove: (key, id, mute) => this.command(() => removeShown(this.c, key, id, mute)),
+      add: (s, sync) => this.command(() => withSync(this.c, addShown(this.c, s), (r) => r !== "full" && r.added !== null, sync)),
+      remove: (key, id, mute, sync) => this.command(() => withSync(this.c, removeShown(this.c, key, id, mute), (r) => r.removed !== null, sync)),
     },
     waitingPage: (o) => this.needs(o.now, (walk) => waitingPage(this.c, o, walk), o.accounts),
     waitingAmong: (ids, now) => this.needs(now, (walk) => waitingAmong(this.c, ids, walk)),
@@ -2197,8 +2197,8 @@ export class IdbMailStore implements MailStore {
     // plan 210 (iteration 4): a small early table, as the items
     mutes: {
       list: () => this.early(() => datedMutes(this.c)),
-      add: (m) => this.command(() => addDatedMute(this.c, m)),
-      remove: (on, key) => this.command(() => removeDatedMute(this.c, on, key)),
+      add: (m, sync) => this.command(() => withSync(this.c, addDatedMute(this.c, m), (r) => r === "added", sync)),
+      remove: (on, key, sync) => this.command(() => withSync(this.c, removeDatedMute(this.c, on, key), (r) => r !== null, sync)),
     },
     marks: {
       page: (after, limit) => this.read(() => datedMarkPage(this.c, after, limit)),
@@ -2241,7 +2241,7 @@ export class IdbMailStore implements MailStore {
   readonly whatMatters: MailStore["whatMatters"] = {
     preferences: {
       get: () => this.early(() => getPreferences(this.c)),
-      save: (next, expect) => this.command(() => savePreferences(this.c, next, expect), { early: true }),
+      save: (next, expect, sync) => this.command(() => withSync(this.c, savePreferences(this.c, next, expect), (r) => r !== null, sync), { early: true }),
       draft: {
         get: () => this.early(() => getDraft(this.c)),
         put: (draft) => this.command(() => putDraft(this.c, draft), { early: true }),
@@ -2704,7 +2704,7 @@ export class IdbMailStore implements MailStore {
         const claimed = a.ownerClaim ? claimOwner(this.c, { ...a.ownerClaim, email: account.email, accountId: account.id }, a.now) : false;
         return { account, claimed };
       }),
-    update: (id, patch) => this.command(() => updateAccount(this.c, id, patch)),
+    update: (id, patch, sync) => this.command(() => withSync(this.c, updateAccount(this.c, id, patch), (a) => a !== null, sync)),
     reorder: (ids) => this.command(() => reorderAccounts(this.c, ids)),
     remove: async (id) => {
       for (const row of await this.early(() => idbRecipientReceipts(this.db).all().filter((r) => r.accountId === id))) while (await this.recipientReceipts.retireSlice(row.opId, true)) await this.o.platform.yield();
@@ -2859,10 +2859,11 @@ export class IdbMailStore implements MailStore {
   readonly settings: MailStore["settings"] = {
     get: <V,>(key: string, fallback: V) => this.early(() => getSetting(this.c, key, fallback)),
     set: (key, value) => this.command(() => setSetting(this.c, key, value)),
-    update: <V, Res>(key: string, fallback: V, fn: (current: V) => { value: V; result: Res }) =>
+    update: <V, Res>(key: string, fallback: V, fn: (current: V) => { value: V; result: Res }, sync?: SyncChange | null) =>
       this.command(() => {
         const { value, result } = fn(getSetting(this.c, key, fallback));
         setSetting(this.c, key, value);
+        if (sync) writeSyncChange(this.c, sync);
         return result;
       }),
   };
@@ -2925,7 +2926,8 @@ export class IdbMailStore implements MailStore {
     actionsSince: (since) => this.read(() => loadUserActions(this.c, since)),
     excludedKeys: () =>
       this.read(() => new Set([...[...T(this.c, "dismissed_suggestions").all()].map((r) => r.key as string), ...[...T(this.c, "filters").all()].map((f) => f.learned_key as string | null).filter((k): k is string => !!k)])),
-    dismiss: (key, now) => this.command(() => void T(this.c, "dismissed_suggestions").put({ key, at: now })),
+    dismissed: () => this.read(() => [...T(this.c, "dismissed_suggestions").all()].map((r) => ({ key: r.key as string, at: r.at as number }))),
+    dismiss: (key, now, sync) => this.command(() => void withSync(this.c, T(this.c, "dismissed_suggestions").put({ key, at: now }), () => true, sync)),
   };
 
   providerStore(accountId: number): ProviderStore {
@@ -3002,9 +3004,9 @@ export class IdbMailStore implements MailStore {
     // plan 278: the facts it recomputes read messages, so the changes wait for them as any command does
     rules: {
       list: () => this.early(() => listRules(this.c)),
-      set: (r) => this.command(() => setRule(this.c, r)),
-      remove: (key, id) => this.command(() => removeRule(this.c, key, id)),
-      restore: (key, expect, to) => this.command(() => restoreRule(this.c, key, expect, to)),
+      set: (r, sync) => this.command(() => withSync(this.c, setRule(this.c, r), (x) => x !== "full" && x.set !== null, sync)),
+      remove: (key, id, sync) => this.command(() => withSync(this.c, removeRule(this.c, key, id), (x) => x.removed !== null, sync)),
+      restore: (key, expect, to, sync) => this.command(() => withSync(this.c, restoreRule(this.c, key, expect, to), (x) => x.restored, sync)),
     },
   };
 
