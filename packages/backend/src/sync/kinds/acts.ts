@@ -391,6 +391,8 @@ export class AiActsSync {
       family: null,
       thread: 2,
       ttlMs: ACT_TTL_MS,
+      // the item's state, whole: nothing of an older act stays in a newer one
+      whole: true,
       applyRemote: (change, ctx) => this.apply(change, ctx.acct),
     };
   }
