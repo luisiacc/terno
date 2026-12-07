@@ -1,15 +1,20 @@
-import { monitorEventLoopDelay } from "node:perf_hooks";
 import { afterEach, expect, it } from "vitest";
+import { watchLoop } from "../../../db/src/test/timing";
 import { BULK_SLICE } from "../slicer";
 import { FakeShare } from "./testing/fake-share";
 import { ACCOUNT, cleanup, engineOn, memoryKind, shareKeys } from "./testing/fixtures";
 
 afterEach(cleanup);
 
+const MULT = Number(process.env.PERF_BUDGET_MULTIPLIER ?? "1");
+/** a slice's budget, with room for the timer's grain */
+const BUDGET_MS = BULK_SLICE.targetMs * 2 * MULT;
+
 /**
  * Plan 320 §5.2a, §11: a pulled page of 1,000 records (the most a pull answers) is opened, checked and applied in slices
  * the slicer sizes, and its page written in one transaction, without holding the backend's event loop much past a
- * slice's budget at any moment.
+ * slice's budget at any moment. Timed with `watchLoop` (busy time between 1 ms ticks): `monitorEventLoopDelay` didn't
+ * register a 200 ms block (plan 348's code review, X1).
  */
 it("applies a page of 1,000 records without blocking the event loop past a slice's budget", async () => {
   const share = new FakeShare();
@@ -22,18 +27,18 @@ it("applies a page of 1,000 records without blocking the event loop past a slice
   await A.engine.push();
   expect(share.records.size).toBe(1_000);
 
-  const worst: number[] = [];
+  const stalls: number[] = [];
   for (let run = 0; run < 3; run++) {
     const pin = memoryKind("pin", null);
     const B = await engineOn(share, { install: `inst_bbbbbbb${run}`, keys, kinds: [pin.adapter] });
     await B.engine.load();
-    const delay = monitorEventLoopDelay({ resolution: 1 });
-    delay.enable();
+    const loop = watchLoop(BUDGET_MS);
     await B.engine.pull();
-    delay.disable();
+    const report = loop.stop();
     expect(pin.table.size).toBe(1_000);
-    worst.push(delay.max / 1e6);
+    stalls.push(report.stall);
   }
-  // the best of three runs (a busy machine's one stall isn't the engine's); a slice's budget, with room for the timer's grain
-  expect(Math.min(...worst)).toBeLessThan(BULK_SLICE.targetMs * 2);
+  process.stderr.write(`[sync] a pulled page of 1,000 records applied: longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
+  // the best of three runs (a busy machine's one stall isn't the engine's)
+  expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
 });
