@@ -131,13 +131,36 @@ export const CLOUD_ERRORS = [
   "offer_changed",
   /** plan 308: the plan can't be changed now: another change under way, a purchase waiting to be confirmed, or Creem said no */
   "change_refused",
+  /** plan 320: an account's share limit (claims, puts, waiters, failed pairings) is reached; the device runs unshared until `until` */
+  "share_busy",
+  /** plan 320 §3.3: the account's share object was deleted (Pro ended long ago): nothing to pull or push */
+  "share_gone",
+  /** plan 320: this install isn't a device of the account's current epoch (removed, or another device started over) */
+  "not_member",
+  /** plan 320 §3.4: this needs a sign-in code verified for this session in the last 10 minutes */
+  "step_up_required",
+  /** plan 320 §4.2: a signed share request whose signature doesn't verify under the epoch's key */
+  "bad_signature",
+  /** plan 320 §2.1: an answer put under a lease that lapsed or was taken, or a generation from before a Clear AI data */
+  "stale",
+  /** plan 320 §5.2: a record's clock is more than 5 minutes past the server's `time`: restamp at it and push again */
+  "clock",
+  /** plan 320 §5.4: the family was already seeded by another device: nothing was written; pull and merge */
+  "already_seeded",
+  /** plan 320 §4.3: the account was set up with another key: pair with a device that has it */
+  "already_initialized",
+  /** plan 320 §4.3: the pairing ended, expired or isn't this install's */
+  "pairing_gone",
+  /** plan 321 §5: the forward home is still confirming: it can be taken over at `until` */
+  "home_active",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**
- * `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries` and `ai_busy`, when
- * to try again.
+ * `until`: for `ai_guard`, when Terno AI resumes (the billing period's end); for `too_many_tries`, `ai_busy` and
+ * `share_busy`, when to try again; for `home_active`, when the home can be taken over. `time`: the server's clock, on
+ * plan 320's `clock`.
  */
-export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional() });
+export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional(), time: z.number().int().optional() });
 
 /** Plan 298 §3: the AI relay, one path per upstream, under which the SDK's own path follows. */
 export const RELAY_PATHS = { anthropic: "/v1/ai/anthropic", openai: "/v1/ai/openai/v1", jev: "/v1/ai/jev" } as const;
@@ -210,6 +233,27 @@ export const CLOUD_ROUTES = {
   "POST /v1/ai/credential": "session",
   "GET /v1/plans": "none",
   "POST /v1/subscription/change": "session",
+  // plan 320 §3.4: the substrate's auth routes and every share route (`share.ts`), each also checked for membership,
+  // Pro, step-up and a signature as its route says
+  "POST /v1/auth/step-up/verify": "session",
+  "POST /v1/auth/signout-others": "session",
+  "POST /v1/share/calls/lookup": "session",
+  "POST /v1/share/calls/claim": "session",
+  "POST /v1/share/calls/wait": "session",
+  "POST /v1/share/calls/put": "session",
+  "POST /v1/share/calls/release": "session",
+  "POST /v1/share/clear": "session",
+  "POST /v1/share/records/pull": "session",
+  "POST /v1/share/records/push": "session",
+  "POST /v1/share/homes/set": "session",
+  "POST /v1/share/devices/list": "session",
+  "POST /v1/share/devices/remove": "session",
+  "POST /v1/share/start-over": "session",
+  "POST /v1/share/pair/open": "session",
+  "POST /v1/share/pair/join": "session",
+  "POST /v1/share/pair/msg": "session",
+  "POST /v1/share/pair/wait": "session",
+  "POST /v1/share/pair/commit": "session",
 } as const;
 
 /**

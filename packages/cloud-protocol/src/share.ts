@@ -1,0 +1,381 @@
+import { z } from "zod";
+import { fromBase64Url } from "./base64url";
+
+/**
+ * Plan 320 §2–5: what devices and the account's share object say to each other (`/v1/share/*`), and the auth routes the
+ * substrate adds. Requests are strict (the Worker refuses a field it doesn't know); responses strip what they don't
+ * know, so the server can add a field without breaking an older app. Binary fields travel base64url without padding.
+ */
+
+// ---- constants (plan 320 §2.1, §3.3, §4.3, §5.2) ----
+
+/** a claim holds its key this long: the task's 100 s deadline and 10 s more, never renewed */
+export const LEASE_MS = 110_000;
+/** a held `calls/wait` or `pair/wait` answers within this (inside CloudClient's 15 s timeout) */
+export const WAIT_MS = 10_000;
+/** a background task waits on another device's lease at most this long, in total */
+export const SHARE_CAP_MS = 120_000;
+/** a sealed record or a sealed answer, at most (bytes of ciphertext, before base64url) */
+export const RECORD_MAX_BYTES = 128 * 1024;
+export const ANSWER_MAX_BYTES = 128 * 1024;
+/** a request body: an ordinary push, and a `seedFamily` push carrying a family's whole set */
+export const PUSH_MAX_BYTES = 2 * 1024 * 1024;
+export const SEED_PUSH_MAX_BYTES = 8 * 1024 * 1024;
+/** any other share request's body */
+export const SHARE_BODY_MAX_BYTES = 256 * 1024;
+export const PUSH_MAX_RECORDS = 500;
+export const SEED_PUSH_MAX_RECORDS = 10_000;
+/** the object refuses a record whose clock is further than this past its own time (`409 clock`) */
+export const CLOCK_SKEW_MAX_MS = 5 * 60_000;
+/** an open pairing lives this long, one try per code */
+export const PAIR_TTL_MS = 5 * 60_000;
+/** a sign-in code verified for this session counts as step-up this long */
+export const STEP_UP_MS = 10 * 60_000;
+/** a pull answers at most this many records, and stops adding them past this many bytes of ciphertext */
+export const PULL_PAGE_RECORDS = 1_000;
+export const PULL_PAGE_BYTES = 4 * 1024 * 1024;
+/** what one pull may name: the device's `holds` tokens (and "" for records of no account), address tokens, kinds */
+export const PULL_MAX_HOLDS = 64;
+export const PULL_MAX_ADDRS = 64;
+export const PULL_MAX_KINDS = 64;
+/** devices listed at most (there's no cap on members; this only bounds a response) */
+export const DEVICES_MAX = 1_000;
+
+/** §3.3: the account's bounds, enforced by the object */
+export const SHARE_BOUNDS = {
+  records: 250_000,
+  recordBytes: 100 * 1024 * 1024,
+  answerBytes: 64 * 1024 * 1024,
+  putsPerDay: 20_000,
+  callsPerHour: 5_000,
+  waiters: 200,
+  failedPairingsPerDay: 10,
+  /** the device's own guard: lookups, claims and puts a day, past which it runs unshared until midnight */
+  deviceCallsPerDay: 50_000,
+  /** expired rows are swept in pages of this many */
+  sweepPage: 1_000,
+} as const;
+
+const DAY = 24 * 60 * 60_000;
+/** §3.3: expiry */
+export const ANSWER_TTL_MS = 35 * DAY;
+export const DONE_TTL_MS = 35 * DAY;
+export const ACT_TTL_MS = 120 * DAY;
+/** records are kept this long after the account last used them under Pro */
+export const PRO_RETENTION_MS = 180 * DAY;
+/** plan 321 §5: a home that hasn't confirmed for this long may be taken over; a replaced home's sends end an hour after its last confirmation */
+export const HOME_STALE_MS = DAY;
+export const HOME_HOLD_MS = 60 * 60_000;
+
+// ---- framing and signatures (plan 320 §1.2, §4.2) ----
+
+const utf8 = new TextEncoder();
+
+/**
+ * Length-prefixed concatenation: each part is a 4-byte big-endian length, then its bytes. Strings are UTF-8 as given (no
+ * Unicode normalization); numbers are non-negative safe integers, framed as their decimal string ("12"), so a number and
+ * its decimal string frame alike: a field is always one or the other.
+ */
+export function frame(...parts: (string | Uint8Array | number)[]): Uint8Array {
+  const encoded = parts.map((p) => {
+    if (p instanceof Uint8Array) return p;
+    if (typeof p === "number") {
+      if (!Number.isSafeInteger(p) || p < 0) throw new RangeError("frame: a number must be a non-negative safe integer");
+      return utf8.encode(String(p));
+    }
+    return utf8.encode(p);
+  });
+  const out = new Uint8Array(encoded.reduce((n, b) => n + 4 + b.length, 0));
+  const view = new DataView(out.buffer);
+  let at = 0;
+  for (const b of encoded) {
+    view.setUint32(at, b.length);
+    out.set(b, at + 4);
+    at += 4 + b.length;
+  }
+  return out;
+}
+
+/** the share routes, by their path under `/v1/share/` (also the `<route>` a signature names) */
+export const SHARE_ROUTES = [
+  "calls/lookup", "calls/claim", "calls/wait", "calls/put", "calls/release", "clear",
+  "records/pull", "records/push", "homes/set", "devices/list", "devices/remove", "start-over",
+  "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit",
+] as const;
+export type ShareRoute = (typeof SHARE_ROUTES)[number];
+export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
+
+/** §4.2: every write that could destroy something carries a signature under the epoch's key */
+export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit"] as const satisfies readonly ShareRoute[];
+export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
+/** the header carrying it: base64url Ed25519 over `signedMessage` of the exact request body bytes */
+export const SHARE_SIG_HEADER = "x-terno-sig";
+
+/** what a signature covers: the route, epoch and install bound in, so it can't be replayed on another (§4.2) */
+export function signedMessage(route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Uint8Array {
+  return frame(`terno/sig/${route}/v1`, epoch, installId, body);
+}
+
+/** WebCrypto wants bytes on an ArrayBuffer of their own */
+const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(u);
+
+/**
+ * The object's check (workerd, WebCrypto's Ed25519): `sig` is the header's value, `verifyKey` the epoch's raw public key.
+ * False on anything malformed.
+ */
+export async function verifySharedSignature(verifyKey: Uint8Array, sig: string | null, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<boolean> {
+  const sigBytes = sig === null ? null : fromBase64Url(sig);
+  if (!sigBytes || sigBytes.length !== 64 || verifyKey.length !== 32) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", own(verifyKey), { name: "Ed25519" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, own(sigBytes), own(signedMessage(route, epoch, installId, body)));
+  } catch {
+    return false;
+  }
+}
+
+// ---- the hybrid clock's wire form (§5.2) ----
+
+/**
+ * A hybrid logical clock as one string that sorts as the clock does: wall time (ms, 15 digits), a counter (6 digits),
+ * the install id that wrote it. Compared as plain strings by the object and by devices.
+ */
+export const HLC_RE = /^(\d{15}):(\d{6}):([A-Za-z0-9_-]{8,64})$/;
+export const HLC_COUNTER_MAX = 999_999;
+export type HlcParts = { wall: number; counter: number; installId: string };
+
+export function formatHlc({ wall, counter, installId }: HlcParts): string {
+  return `${String(wall).padStart(15, "0")}:${String(counter).padStart(6, "0")}:${installId}`;
+}
+
+export function parseHlc(hlc: string): HlcParts | null {
+  const m = HLC_RE.exec(hlc);
+  return m ? { wall: Number(m[1]), counter: Number(m[2]), installId: m[3]! } : null;
+}
+
+export const compareHlc = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** the object's rule: a clock more than CLOCK_SKEW_MAX_MS past its time is refused, and the device restamps it */
+export const hlcTooFar = (hlc: string, serverTime: number): boolean => (parseHlc(hlc)?.wall ?? Infinity) > serverTime + CLOCK_SKEW_MAX_MS;
+
+// ---- field shapes ----
+
+const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).regex(/^[A-Za-z0-9_-]*$/);
+/** 32 bytes (an HMAC, a key, a token, an Ed25519 public key), base64url */
+const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const id = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
+const ms = z.number().int().nonnegative();
+const epoch = z.number().int().min(1);
+/** a record kind: a descriptive value the object reads as unknown when it doesn't know it (plan 267); never contains "/" */
+export const recordKindSchema = z.string().regex(/^[a-z][A-Za-z0-9._-]{0,31}$/);
+/** a seeded family (plan 320 §5.4) */
+export const seedFamilySchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
+/** a `holds` token, or "" for records of no account */
+export const holdsSchema = z.union([b32, z.literal("")]);
+export const hlcSchema = z.string().max(87).regex(HLC_RE);
+
+/** §2.1: every share response carries the object's time (the clock's offset), the cache generation, the records `seq` and the epoch */
+export const shareMeta = z.object({ time: ms, gen: z.number().int().nonnegative(), seq: z.number().int().nonnegative(), epoch: z.number().int().nonnegative() });
+export type ShareMeta = z.infer<typeof shareMeta>;
+
+// ---- the call cache (§2.1) ----
+
+export const callsLookupRequest = z.strictObject({ key: b32 });
+const hit = z.object({ state: z.literal("hit"), ct: b64(ANSWER_MAX_BYTES) });
+const held = z.object({ state: z.literal("held"), until: ms });
+export const callsLookupResponse = shareMeta.and(z.discriminatedUnion("state", [hit, z.object({ state: z.literal("miss") }), held]));
+export type CallsLookupResponse = z.infer<typeof callsLookupResponse>;
+
+/** `attempt`: random per local task attempt, so a resend whose answer was lost gets its own grant back */
+export const callsClaimRequest = z.strictObject({ key: b32, attempt: id });
+/** a grant's generation is the response's `gen`, which `calls/put` names */
+export const callsClaimResponse = shareMeta.and(z.discriminatedUnion("state", [hit, z.object({ state: z.literal("granted"), lease: id }), held]));
+export type CallsClaimResponse = z.infer<typeof callsClaimResponse>;
+
+export const callsWaitRequest = z.strictObject({ key: b32 });
+export const callsWaitResponse = shareMeta.and(z.discriminatedUnion("state", [hit, held, z.object({ state: z.literal("free") })]));
+export type CallsWaitResponse = z.infer<typeof callsWaitResponse>;
+
+/** signed; write-once, stored only for the current unexpired lease and the current generation (else `409 stale`) */
+export const callsPutRequest = z.strictObject({ epoch, key: b32, lease: id, gen: z.number().int().nonnegative(), ct: b64(ANSWER_MAX_BYTES) });
+export const callsReleaseRequest = z.strictObject({ key: b32, lease: id });
+/** signed: Clear AI data, against the generation the device saw; answered with the new one */
+export const shareClearRequest = z.strictObject({ epoch, gen: z.number().int().nonnegative() });
+// put, release and clear answer with `shareMeta` alone
+
+// ---- records (§5) ----
+
+/** `thread`: 0 not a thread record, 1 a machine's decision, 2 the person's (eviction order) */
+const recordShape = {
+  id: b32,
+  kind: recordKindSchema,
+  holds: holdsSchema,
+  hlc: hlcSchema,
+  ct: b64(RECORD_MAX_BYTES),
+  expires: ms.optional(),
+  thread: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+};
+export const wireRecord = z.strictObject(recordShape);
+export type WireRecord = z.infer<typeof wireRecord>;
+
+const cursorShape = { holds: holdsSchema, after: z.number().int().nonnegative() };
+export const pullCursor = z.strictObject(cursorShape);
+export type PullCursor = z.infer<typeof pullCursor>;
+
+/**
+ * Pulls the records of the kinds named, after each `holds` cursor, and the homes of the address tokens named. Teaching a
+ * build a kind is an ordinary pull naming only that kind with cursors from 0, kept apart by the device (§5.1).
+ */
+export const recordsPullRequest = z.strictObject({
+  kinds: z.array(recordKindSchema).min(1).max(PULL_MAX_KINDS),
+  cursors: z.array(pullCursor).min(1).max(PULL_MAX_HOLDS),
+  addrs: z.array(b32).max(PULL_MAX_ADDRS).optional(),
+});
+
+/** plan 321 §5: a mail account's forward home, by its address token */
+export const homeView = z.object({
+  token: b32,
+  installId: id.nullable(),
+  released: z.boolean(),
+  homeSeenAt: ms.nullable(),
+  sentThrough: ms.nullable(),
+});
+export type HomeView = z.infer<typeof homeView>;
+
+/**
+ * A page: the records, every named cursor moved (one with nothing left goes to the object's `seq`), whether any
+ * `holds` has more, and the homes asked for.
+ */
+export const recordsPullResponse = shareMeta.and(
+  z.object({
+    records: z.array(z.object(recordShape)).max(PULL_PAGE_RECORDS),
+    cursors: z.array(z.object(cursorShape)).max(PULL_MAX_HOLDS),
+    more: z.boolean(),
+    homes: z.array(homeView).max(PULL_MAX_ADDRS),
+  }),
+);
+export type RecordsPullResponse = z.infer<typeof recordsPullResponse>;
+
+/**
+ * Signed. Newest clock wins per id; one older than the stored record is dropped quietly (it arrives in a pull). A clock
+ * past the object's time + CLOCK_SKEW_MAX_MS refuses the whole push (`409 clock` with `time`). With `seedFamily`, the
+ * records and the family's seeded mark are written in one transaction, or nothing (`409 already_seeded`).
+ */
+export const recordsPushRequest = z
+  .strictObject({ epoch, records: z.array(wireRecord).min(1).max(SEED_PUSH_MAX_RECORDS), seedFamily: seedFamilySchema.optional() })
+  .refine((p) => p.seedFamily !== undefined || p.records.length <= PUSH_MAX_RECORDS, { message: "too many records", path: ["records"] });
+// …answered with `shareMeta` alone
+
+// ---- homes (plan 321 §5) ----
+
+/**
+ * Signed. `confirm`: the home reports, after a settled sync pass, the receive time up to which it has sent or cancelled
+ * everything. `move`: the home hands itself to another member (its own release: the new home sends at once). `take`:
+ * the caller becomes the home, replacing `replaces` (null: there's none), accepted only if that home hasn't confirmed
+ * for HOME_STALE_MS, released it or was removed (else `409 home_active` with `until`). `release`: the home lets go
+ * (needs no Pro).
+ */
+export const homesSetRequest = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("confirm"), epoch, token: b32, sentThrough: ms }),
+  z.strictObject({ op: z.literal("move"), epoch, token: b32, to: id }),
+  z.strictObject({ op: z.literal("take"), epoch, token: b32, replaces: id.nullable() }),
+  z.strictObject({ op: z.literal("release"), epoch, token: b32 }),
+]);
+export type HomesSetRequest = z.infer<typeof homesSetRequest>;
+/**
+ * The home now; the one it replaced (its last confirmation and sent-through time, to split the mail by); and when the
+ * new home may send: at once after the old home's own release, else its last confirmation plus HOME_HOLD_MS.
+ */
+export const homesSetResponse = shareMeta.and(
+  z.object({
+    home: homeView,
+    previous: z.object({ installId: id, homeSeenAt: ms.nullable(), sentThrough: ms.nullable() }).nullable(),
+    activeAfter: ms,
+  }),
+);
+export type HomesSetResponse = z.infer<typeof homesSetResponse>;
+
+// ---- devices and epochs (§4.4) ----
+
+export const devicesListRequest = z.strictObject({});
+/** a non-member with step-up sees only when each was added and last seen (no install ids) */
+export const devicesListResponse = shareMeta.and(
+  z.object({
+    member: z.boolean(),
+    initialized: z.boolean(),
+    devices: z.array(z.object({ installId: id.optional(), addedAt: ms, seenAt: ms.nullable() })).max(DEVICES_MAX),
+  }),
+);
+export type DevicesListResponse = z.infer<typeof devicesListResponse>;
+
+/** an epoch change re-keys `homes`: each old address token the starter can map, to its new one; the rest are deleted */
+const homesRekey = z.array(z.strictObject({ from: b32, to: b32 })).max(PULL_MAX_ADDRS * 4);
+/**
+ * Starting an epoch: the epoch it starts (the current + 1, so the device stores its key under that name before the
+ * call) and its verify key; idempotent on the verify key. Records and seeded marks go with the old epoch; the starter
+ * seeds again with `records/push`.
+ */
+const newEpoch = z.strictObject({ epoch, verifyKey: b32, homes: homesRekey.optional() });
+/** member with step-up; `lostOrStolen` also starts a new epoch with the remover alone */
+export const devicesRemoveRequest = z.strictObject({ installId: id, lostOrStolen: newEpoch.optional() });
+/** member or non-member with step-up: a new epoch with this device alone */
+export const startOverRequest = newEpoch;
+
+// ---- pairing (§4.3) ----
+
+export const PAIR_NONCE_BYTES = 16;
+const nonce = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+/** the CPace messages in order, and who sends each: N (the joiner) is CPace's initiator */
+export const PAIR_STEPS = ["ya", "yb", "confirmO", "confirmN"] as const;
+export type PairStep = (typeof PAIR_STEPS)[number];
+export const PAIR_STEP_SENDER: Readonly<Record<PairStep, "opener" | "joiner">> = { ya: "joiner", yb: "opener", confirmO: "opener", confirmN: "joiner" };
+
+/**
+ * Signed. A member opens a pairing; the first time (`bootstrap`, with step-up) the same call sets the account up at
+ * epoch 1 with `verifyKey` and this device its only member, signed by that key (a repeat with the same key succeeds;
+ * another is `409 already_initialized`). Never the code.
+ */
+export const pairOpenRequest = z.union([
+  z.strictObject({ epoch, pairingId: id, nO: nonce }),
+  z.strictObject({ bootstrap: z.literal(true), verifyKey: b32, pairingId: id, nO: nonce }),
+]);
+export const pairOpenResponse = shareMeta.and(z.object({ until: ms }));
+
+/** any signed-in install of the account joins the one open pairing, which binds it to that install */
+export const pairJoinRequest = z.strictObject({ nN: nonce });
+export const pairJoinResponse = shareMeta.and(z.object({ pairingId: id, nO: nonce, installO: id, until: ms }));
+export type PairJoinResponse = z.infer<typeof pairJoinResponse>;
+
+/** a CPace message, accepted only as the next step from its sender (anything else ends the pairing) */
+const msgShape = { step: z.enum(PAIR_STEPS), data: b64(64) };
+export const pairMsgRequest = z.strictObject({ pairingId: id, ...msgShape });
+export type PairMsg = { step: PairStep; data: string };
+
+/** holds up to WAIT_MS for anything past the first `after` messages */
+export const pairWaitRequest = z.strictObject({ pairingId: id, after: z.number().int().min(0).max(PAIR_STEPS.length) });
+export const pairWaitResponse = shareMeta.and(
+  z.object({
+    state: z.enum(["open", "joined", "committed", "ended"]),
+    /** once joined, for the opener */
+    installN: id.optional(),
+    nN: nonce.optional(),
+    msgs: z.array(z.object(msgShape)).max(PAIR_STEPS.length),
+    /** once committed, for the joiner */
+    commit: z.object({ epoch, sealed: b64(128) }).optional(),
+    until: ms,
+  }),
+);
+export type PairWaitResponse = z.infer<typeof pairWaitResponse>;
+
+/** signed, by the opener, only after N's confirmation checked out: adds N to the epoch's devices (an upsert) */
+export const pairCommitRequest = z.strictObject({ epoch, pairingId: id, installN: id, sealed: b64(128) });
+
+// ---- auth (§3.4) ----
+
+/** verifies a sign-in code for the calling session (step-up), without minting or rotating a session */
+export const stepUpVerifyRequest = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
+export const stepUpVerifyResponse = z.object({ until: ms });
+/** `unpair`: the object also removes this device (and releases its homes) */
+export const signOutRequest = z.strictObject({ unpair: z.boolean().optional() });
+/** step-up: ends every other session of the account */
+export const signOutOthersResponse = z.object({ ended: z.number().int().nonnegative() });
