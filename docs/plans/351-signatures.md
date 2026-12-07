@@ -193,3 +193,9 @@ Fixed:
 - **Smaller ones:** the format bar's Font, Size and Align menus keep acting on the signature; an editor opened again on a version another window saved no longer conflicts on the first key; `<img data-src>`, a `>` in a quoted value and numeric references read as a browser reads them; literal private IPs are never asked; the budget counts a picture's real size; "No signature" shows while a copy does; names (an address, an old signature's) are cut to 80; a list never stores what it can't read back; a staged picture taken out of a copy lets go of its file, and those pictures never count as something written.
 
 Left, noted: received mail's inline pictures (others' signature logos) still wait for "Show inline images" (the reader's rule since plan 220; the owner's call); a table-built signature becomes lines (the schema has no tables); after Undo send, From stays locked until the signature's picture files go (choosing another signature or none lets them go).
+
+## The owner, after the reviews
+
+> yes inline pictures from others should load on their own
+
+A message's own pictures (by cid: parts already here, nothing fetched) show on their own in the reader, others' mail included, so a signature's logo just shows. Spam's still wait for "Show inline images" (spam triggers nothing); remote images keep their own setting. E2E: `attachments.spec` (loads with no click, the remote pixel never asked, a spam copy waits). The reader's perf gates weren't run: the shared machine was at load 13; their fixtures have no cid pictures.

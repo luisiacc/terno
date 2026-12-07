@@ -102,10 +102,9 @@ test("offline CID consent and forwarding retain exact account-owned bytes; plan 
   await page.route("https://pixel.invalid/**", async (route) => { remote.push(route.request().url()); await route.abort(); });
   await selectThread(page, touched[0]!, 'subject:"Attachment fixture"');
   const image = page.getByTestId("message").locator("iframe").contentFrame().getByAltText("Local photo");
-  await expect(image).not.toHaveAttribute("src", /^data:/);
-  expect(remote).toEqual([]);
-  await page.getByTestId("inline-load").click();
+  // plan 351 (the owner): its own picture shows on its own, nothing asked; the remote pixel still never loads
   await expect(image).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(page.getByTestId("inline-load")).toHaveCount(0);
   expect(remote).toEqual([]);
   // plan 220: the picture is in the text, the PDF alone is a file; the message's ⋯ saves the picture, from the keyboard
   await expect(page.getByTestId("attachment")).toHaveText([/terms\.pdf/]);
@@ -129,6 +128,16 @@ test("offline CID consent and forwarding retain exact account-owned bytes; plan 
   await page.getByTestId("compose-send").click();
   await expect.poll(() => server.smtp.length).toBe(1);
   expect((await parseRaw(server.smtp[0]!.raw)).attachments.find((a) => a.filename === "photo.png")!.bytes).toEqual(new Uint8Array(bytes));
+
+  // plan 351: in Spam its pictures wait for the click (spam triggers nothing)
+  const spam = await server.backend.store.sync.ingest([{ ...incoming, providerMsgId: "inline-spam", rfcMessageId: "inline-spam@test.com", subject: "Spam picture fixture", inInbox: false, isSpam: true }], { applyFilters: false, now: Date.now(), classifier: null });
+  await selectThread(page, spam.touched[0]!, 'subject:"Spam picture fixture" in:spam');
+  const spamImage = page.getByTestId("message").last().locator("iframe").contentFrame().getByAltText("Local photo");
+  await expect(page.getByTestId("inline-load")).toBeVisible();
+  await expect(spamImage).not.toHaveAttribute("src", /^data:/);
+  await page.getByTestId("inline-load").click();
+  await expect(spamImage).toHaveAttribute("src", /^data:image\/png;base64,/);
+  expect(remote).toEqual([]);
 });
 
 

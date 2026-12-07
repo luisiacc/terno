@@ -202,9 +202,10 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // read from what the frame gets (parsed once per message, not per render)
   const remote = useMemo(() => hasRemoteContent(folded ? main : clean, WEB), [clean, main, folded]);
   const blocked = !allowRemote && remote;
-  // plan 351 (Gemini review): the user's own mail (sent, or held for Undo) shows its pictures at once: a signature's logo
-  // isn't something to be asked about; others' wait for the click, as before
-  const [cidAllowed, setCidAllowed] = useState(inlineImages);
+  // plan 351 (the owner): a message's own pictures (by cid: its parts, here already, nothing fetched) show on their own,
+  // a signature's logo included; spam's wait for the click (spam triggers nothing), the user's own mail never does
+  const [clicked, setCidAllowed] = useState(false);
+  const cidAllowed = inlineImages || !spam || clicked;
   const [cidResult, setCidResult] = useState<{ key: string; html: string } | null>(null);
   const cidKey = `${accountId}\0${html}\0${attachments.map((a) => `${a.assetId}:${a.contentId}`).join("|")}`;
   // plan 220: also by the reading that lists its pictures, so one left out of the files is always offered here
