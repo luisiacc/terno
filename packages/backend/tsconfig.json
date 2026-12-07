@@ -42,6 +42,8 @@
     "src/writing.perf.test.ts",
     "src/replies.perf.test.ts",
     "src/today.perf.test.ts",
-    "src/incoming-persistence-reset.int.test.ts"
+    "src/incoming-persistence-reset.int.test.ts",
+    "src/test/stage0.ts",
+    "src/shared-requests.test.ts"
   ]
 }
