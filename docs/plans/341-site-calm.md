@@ -258,7 +258,7 @@ Left: an earlier capture kept by a later run isn't checked against the mailbox i
 - **Under the hero's buttons**, in place of "Free · Every feature · No card": "The email app is free. “What matters” and the AI behind it come with Terno Pro, US$15 a month." with See pricing, then the Windows waitlist on its own line.
 - **“What matters”' section**, its AI line: "“What matters”, the promises in it, follow-ups and People run on AI, with Terno Pro." (was "… run on AI: Terno Pro, or free with your own key or a model on your computer.")
 - **The group with Follow-ups and People**, a quiet line under its title: "Follow-ups and People run on AI, with Terno Pro."
-- **Pricing's title**: "A free email app. Its AI is Terno Pro." (was "Free. Every feature. No card."), and its body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month."
+- **Pricing's title**: "A free email app. Its AI is Terno Pro." (was "Free. Every feature. No card."; the tenth round makes it "Free to use. Unlock AI with Terno Pro."), and its body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month."
 - **Free's card**: "The email app, on your computer, with no account and no sign-up." (was "The whole email app …"), "the email app, without AI" (was "everything but Terno AI"), "Keyboard shortcuts for your everyday mail" (was "… for everything": a shortcut to an AI view needs AI), and no "AI with your own key or a local model" point.
 - **Pro's card**: "Everything in Free, plus the AI that makes Terno calm: no keys to set up and no usage bills."
 - **Own keys, one quiet line under both plans**: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model."
@@ -385,3 +385,9 @@ Ten points; nine taken:
 - **The browser tests** start where readers do: the lazy-load test expects the Inbox's light picture first, and the no-JS waitlist follows the hero's link from `/es/`.
 
 Left: “What matters”' phone crop still cuts its longest lines at the right (as it did before this round); it shows the list's shape and the Earlier pill, and a tap opens it whole.
+
+## The owner's tenth round (2026-12-07): pricing's title
+
+> "A free email app. Its AI is Terno Pro." needs to be better; "Unlock AI with Terno Pro."
+
+Pricing's title is now "Free to use. Unlock AI with Terno Pro." (es: "Úsala gratis. Desbloquea la IA con Terno Pro.", the app being what you use: "Gratis para usar" read as a calque). The same split in the owner's words: the app is free, the AI is Pro's. The body under it still opens on what's free and then says why Pro costs money, so it follows the new title as it did the old. Letter and Lumen show it (Midnight's preview has its own pricing title); no meta or link-preview text repeats it, and nothing else on the page said "Its AI is Terno Pro". `render.test.ts` holds both titles.
