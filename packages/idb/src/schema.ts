@@ -139,7 +139,8 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   // plan 94: a draft's scheduled send (a handful; the backend reads them at startup)
   { name: "scheduled_sends", early: true, key: ["draft_id"] },
   // plan 116: new mail that may be forwarded, the forwards (the backend reads them at startup) and who got what
-  { name: "forward_eligible", key: ["message_id"], indexes: fk("message_id") },
+  // ordered (plan 321's final review, A15): a take-over's backlog pages by message id and a move reads the newest mark
+  { name: "forward_eligible", key: ["message_id"], indexes: fk("message_id"), ordered: true },
   { name: "forwards", early: true, key: ["id"], autoId: true, indexes: { ...fk("message_id"), ...fk("account_id"), state: ["state"], rule: ["rule_kind", "rule_id"], message_rule: ["message_id", "rule_kind", "rule_id"] } },
   { name: "forward_recipients", key: ["message_id", "address"], indexes: { ...fk("message_id"), ...fk("forward_id") } },
   // plan 131 revision 5: new mail the AI features want; plan 132: a thread's summary and the queue

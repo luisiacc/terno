@@ -22,6 +22,11 @@ export interface TableSpec {
   lazy?: boolean;
   /** columns whose highest value is kept (sequence numbers) */
   track?: readonly string[];
+  /**
+   * an integer primary key kept in order, so a walk from a key goes in key order without visiting the rest (where SQL
+   * seeks the primary key: a page after a cursor, the highest key now)
+   */
+  ordered?: boolean;
 }
 
 export interface ForeignKey {
@@ -32,6 +37,17 @@ export interface ForeignKey {
 }
 
 const keyOf = (values: readonly unknown[]): Key => (values.length === 1 ? (values[0] as Key) : JSON.stringify(values));
+
+/** the first index of a sorted array whose value is past `v` */
+function upperBound(order: readonly number[], v: number): number {
+  let lo = 0, hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (order[mid]! <= v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 interface UndoEntry {
   table: Table;
@@ -52,6 +68,12 @@ export class Table<R extends Row = Row> {
   private highest = 0;
   /** the highest value seen per tracked column (spec.track) */
   private readonly peaks = new Map<string, number>();
+  /**
+   * ordered tables: the keys ascending; a deleted key stays until a compaction (a walk skips it, `stale` counts them),
+   * so a delete costs nothing and a key added past the last (the usual case: new ids) is a push
+   */
+  private order: number[] | null = null;
+  private stale = 0;
 
   constructor(
     readonly spec: TableSpec,
@@ -61,6 +83,7 @@ export class Table<R extends Row = Row> {
       const { columns: cols, where } = "columns" in definition ? definition : { columns: definition, where: undefined };
       this.indexes.set(name, { cols, where, map: new Map() });
     }
+    if (spec.ordered) this.order = [];
   }
 
   keyOfRow(row: Row): Key {
@@ -119,6 +142,24 @@ export class Table<R extends Row = Row> {
 
   get size(): number {
     return this.rows.size;
+  }
+
+  /** ordered tables: the keys after `after`, ascending (live: rows added later past the walk come too) */
+  *keysAfter(after: number): IterableIterator<number> {
+    const order = this.order;
+    if (!order) throw new Error(`${this.spec.name} isn't ordered`);
+    for (let i = upperBound(order, after); i < order.length; i++) {
+      const k = order[i]!;
+      if (this.rows.has(k)) yield k;
+    }
+  }
+
+  /** ordered tables: the highest key held now (0: none) */
+  lastKey(): number {
+    const order = this.order;
+    if (!order) throw new Error(`${this.spec.name} isn't ordered`);
+    for (let i = order.length - 1; i >= 0; i--) if (this.rows.has(order[i]!)) return order[i]!;
+    return 0;
   }
 
   /** the highest integer key this table ever held (never lower after deletes) */
@@ -214,6 +255,7 @@ export class Table<R extends Row = Row> {
   /** raw: rows and indexes only (loading, undo) */
   set(k: Key, row: R | undefined, prev: R | undefined = this.rows.get(k)): void {
     if (prev) this.unindex(k, prev);
+    const held = this.order !== null && this.rows.has(k);
     if (row) {
       this.rows.set(k, row);
       this.index(k, row);
@@ -225,7 +267,31 @@ export class Table<R extends Row = Row> {
       this.absent.delete(k);
       if (this.spec.autoId) this.nextId = Math.max(this.nextId, Number(k) + 1);
     } else this.rows.delete(k);
+    if (this.order && typeof k === "number" && !!row !== held) {
+      if (row) this.place(k);
+      else this.dropped();
+    }
     this.db.onRowChange(this.spec.name, row, prev);
+  }
+
+  /** ordered tables: a key comes (a push past the last; else where it goes, unless it was left there when deleted) */
+  private place(k: number): void {
+    const order = this.order!;
+    if (!order.length || k > order[order.length - 1]!) {
+      order.push(k);
+      return;
+    }
+    const i = upperBound(order, k - 1);
+    if (order[i] === k) this.stale--;
+    else order.splice(i, 0, k);
+  }
+
+  /** ordered tables: a key went (left in place; the order is rebuilt once most of it is gone) */
+  private dropped(): void {
+    const order = this.order!;
+    if (++this.stale < 64 || this.stale * 2 < order.length) return;
+    this.order = order.filter((k) => this.rows.has(k));
+    this.stale = 0;
   }
 
   /** lazy tables: drops rows from memory (they stay in IndexedDB) */

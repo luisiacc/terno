@@ -201,49 +201,21 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   return made;
 }
 
-/** Plan 321 §5, a take-over's backlog (see the store's `backlog`): by receive time, past plan 116's live-only gates. */
 /**
- * The `limit` marks with the smallest message ids after `after`, in order: one pass over the keys keeping a bounded
- * max-heap (A15: a page never sorts every mark, and the rows it reads are its own); `more`: marks past the page remain.
+ * The `limit` marks with the smallest message ids after `after`, in order, read from the table's key order (the final
+ * review's A15: a page visits its own marks and one more, never every mark); `more`: marks past the page remain.
  */
 function markPage(c: Ctx, after: number, limit: number): { page: R[]; more: boolean } {
   const table = T(c, "forward_eligible");
-  const heap: number[] = [];
-  let more = false;
-  const up = (i: number) => {
-    while (i > 0) {
-      const parent = (i - 1) >> 1;
-      if (heap[parent]! >= heap[i]!) return;
-      [heap[parent], heap[i]] = [heap[i]!, heap[parent]!];
-      i = parent;
-    }
-  };
-  const down = (i: number) => {
-    for (;;) {
-      const l = 2 * i + 1, r = l + 1;
-      let top = i;
-      if (l < heap.length && heap[l]! > heap[top]!) top = l;
-      if (r < heap.length && heap[r]! > heap[top]!) top = r;
-      if (top === i) return;
-      [heap[top], heap[i]] = [heap[i]!, heap[top]!];
-      i = top;
-    }
-  };
-  for (const e of table.all()) {
-    const id = e.message_id as number;
-    if (id <= after) continue;
-    if (heap.length < limit) {
-      heap.push(id);
-      up(heap.length - 1);
-    } else if (id < heap[0]!) {
-      more = true;
-      heap[0] = id;
-      down(0);
-    } else more = true;
+  const page: R[] = [];
+  for (const id of table.keysAfter(after)) {
+    if (page.length === limit) return { page, more: true };
+    page.push(table.get(id)!);
   }
-  return { page: heap.sort((a, b) => a - b).map((id) => table.get(id)!), more };
+  return { page, more: false };
 }
 
+/** Plan 321 §5, a take-over's backlog (see the store's `backlog`): by receive time, past plan 116's live-only gates. */
 export function forwardBacklog(c: Ctx, p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean; after?: number; limit?: number }): ForwardBacklog {
   const out: ForwardBacklog = { messages: 0, first: null, last: null, made: [], next: null };
   const rules = liveRules(c);
@@ -294,17 +266,19 @@ export function markedThrough(c: Ctx, accountId: number): number | null {
   return at;
 }
 
-/** Plan 321 §5: the newest mark's message id (0: none), a planned move's boundary */
+/** Plan 321 §5: the newest mark's message id (0: none), a planned move's boundary (the key order's last: A15) */
 export function lastMark(c: Ctx): number {
-  let id = 0;
-  for (const e of T(c, "forward_eligible").all()) if ((e.message_id as number) > id) id = e.message_id as number;
-  return id;
+  return T(c, "forward_eligible").lastKey();
 }
 
 export function eligiblePage(c: Ctx, now: number, after: number, limit: number): number[] {
+  const table = T(c, "forward_eligible");
   const out: number[] = [];
-  for (const r of T(c, "forward_eligible").all()) if (r.message_id > after && r.arrived_at >= now - FORWARD_ELIGIBLE_MS) out.push(r.message_id);
-  return out.sort((a, b) => a - b).slice(0, limit);
+  for (const id of table.keysAfter(after)) {
+    if (out.length === limit) break;
+    if (table.get(id)!.arrived_at >= now - FORWARD_ELIGIBLE_MS) out.push(id);
+  }
+  return out;
 }
 
 export function getForward(c: Ctx, id: number): ForwardRow | null {
@@ -545,6 +519,19 @@ export function unfinishedSince(c: Ctx, accountId: number, bodies: boolean, unpl
     const open = (unplannedAfter !== undefined && (e.message_id as number) > unplannedAfter) || (bodies && m.body_state === "none") || forwards.by("fk_message_id", e.message_id).some((f) =>
       f.state === "waiting" || f.state === "held" || f.state === "sending" || (f.state === "queued" && (JSON.parse(f.op_ids_json) as (string | null)[]).some((id) => id !== null && OPS_UNSETTLED.has(ops.get(id)?.state as string))));
     if (open) at = time;
+  }
+  return at;
+}
+
+/** Plan 321's final review (A2): the latest receive time of the account's marks with a forward that went or was decided */
+export function settledThrough(c: Ctx, accountId: number): number | null {
+  const marks = T(c, "forward_eligible");
+  const ops = T(c, "ops");
+  let at: number | null = null;
+  for (const f of T(c, "forwards").by("fk_account_id", accountId)) {
+    const went = f.state === "cancelled" || f.state === "failed" || ((f.state === "sending" || f.state === "queued") && (JSON.parse(f.op_ids_json) as (string | null)[]).some((id) => id !== null && !OPS_UNSETTLED.has(ops.get(id)?.state as string)));
+    const e = went ? marks.get(f.message_id) : undefined;
+    if (e && (at === null || receivedOf(e) > at)) at = receivedOf(e);
   }
   return at;
 }

@@ -112,7 +112,7 @@ import { ruleCanPlace, ruleNote } from "@terno/store";
 import { keptThreads, resolveSimilarPage, similarOffers, similarScopesOf } from "./similar";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, generationForDraft, generationForMessage, generationPairs, judgeProfile, listProfiles, readProfiles, resetProfile, restoreProfiles, sentTo as writingSentTo, threadRecipients, threadsWith as writingThreadsWith, transferGeneration } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
-import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, unfinishedSince } from "./forwards";
+import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
@@ -1567,6 +1567,7 @@ export class SqlMailStore implements MailStore {
     plan: async (p) => planForwards(this.db, p),
     backlog: async (p) => forwardBacklog(this.db, p),
     markedThrough: async (accountId) => markedThrough(this.db, accountId),
+    settledThrough: async (accountId) => settledThrough(this.db, accountId),
     lastMark: async () => lastMark(this.db),
     eligiblePage: async (now, after, limit) => eligiblePage(this.db, now, after, limit),
     list: async (_now, limit) => listForwards(this.db, limit),

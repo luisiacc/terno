@@ -600,6 +600,24 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         expect(await store.forwards.unfinishedSince(gmail, { bodies: false, unplannedAfter: boundary })).toBe(NOW - 3000);
       });
 
+      it("a move's hand-over point is whole only up to the latest forward that went or was decided (the final review's A2)", async () => {
+        const { store, gmail, imap, arrive, queued } = await homed();
+        expect(await store.forwards.settledThrough(gmail)).toBeNull();
+        // queued, its send not settled: nothing went yet
+        const f = await queued(gmail, NOW - 5000);
+        expect(await store.forwards.settledThrough(gmail)).toBeNull();
+        await store.ops.claimReady(NOW + FORWARD_DELAY_MS, 10);
+        await store.ops.complete(f.opId, { providerMsgId: "g1" }, NOW + FORWARD_DELAY_MS);
+        expect(await store.forwards.settledThrough(gmail)).toBe(NOW - 5000);
+        // one waiting its 10 s doesn't count; cancelled by the person, it does (the new home must not send it either)
+        const w = await arrive(gmail, NOW - 1000);
+        const [row] = await store.forwards.plan({ messageIds: [w.id], agentFiles: false, now: NOW });
+        expect(await store.forwards.settledThrough(gmail)).toBe(NOW - 5000);
+        await store.forwards.cancel([row!.id], NOW);
+        expect(await store.forwards.settledThrough(gmail)).toBe(NOW - 1000);
+        expect(await store.forwards.settledThrough(imap)).toBeNull();
+      });
+
       it("a filter saved with its forward paused (an import's) forwards nothing, and its forward turns on as any other", async () => {
         const { store, gmail, arrive } = await homed();
         const rule = { match: "all" as const, conditions: [{ field: "subject" as const, op: "contains" as const, value: "Subject" }], actions: [{ type: "forward" as const, to: [LUIS] }] };

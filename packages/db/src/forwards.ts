@@ -269,6 +269,16 @@ export function markedThrough(db: Db, accountId: number): number | null {
   return db.get<{ at: number | null }>("SELECT MAX(coalesce(e.received_at, e.arrived_at)) AS at FROM forward_eligible e JOIN messages m ON m.id = e.message_id WHERE m.account_id = ?", accountId)?.at ?? null;
 }
 
+/** Plan 321's final review (A2): the latest receive time of the account's marks with a forward that went or was decided */
+export function settledThrough(db: Db, accountId: number): number | null {
+  return db.get<{ at: number | null }>(
+    `SELECT MAX(coalesce(e.received_at, e.arrived_at)) AS at FROM forwards f JOIN forward_eligible e ON e.message_id = f.message_id
+     WHERE f.account_id = ? AND (f.state IN ('cancelled', 'failed') OR (f.state IN ('sending', 'queued') AND EXISTS (
+       SELECT 1 FROM json_each(f.op_ids_json) j WHERE j.value IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ops o WHERE o.id = j.value AND o.state IN ('queued', 'running')))))`,
+    accountId,
+  )?.at ?? null;
+}
+
 /** Plan 321 §5: the newest mark's message id (0: none), a planned move's boundary */
 export function lastMark(db: Db): number {
   return db.get<{ id: number | null }>("SELECT MAX(message_id) AS id FROM forward_eligible")?.id ?? 0;

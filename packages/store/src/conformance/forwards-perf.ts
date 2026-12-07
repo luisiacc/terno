@@ -70,7 +70,13 @@ export async function measureForwardBacklog(store: MailStore, o: { now: number; 
     const filed = r.touched.filter((_, i) => i % 2 === 0);
     await store.categories.add({ categoryId: cat.id, threadIds: filed, addedBy: "user", now: o.now });
   }
-  expect(await store.forwards.lastMark()).toBeGreaterThan(0);
+  // the newest mark (a move's boundary, the question's cache key): a seek, never a walk over the marks
+  const lastMarks: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    const start = (o.cpu ?? (() => performance.now()))();
+    expect(await store.forwards.lastMark()).toBeGreaterThan(0);
+    lastMarks.push((o.cpu ?? (() => performance.now()))() - start);
+  }
   const run = async (plan: boolean) => {
     const pages: number[] = [];
     let messages = 0;
@@ -89,11 +95,16 @@ export async function measureForwardBacklog(store: MailStore, o: { now: number; 
   const planned = await run(true);
   const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.ceil(xs.length * 0.95) - 1]!;
   const max = (xs: number[]) => Math.max(...xs);
-  o.log(`backlog at ${MARKS} marks: ${count.pages.length} pages; count p95 ${p95(count.pages).toFixed(2)} ms, max ${max(count.pages).toFixed(2)} ms; plan p95 ${p95(planned.pages).toFixed(2)} ms, max ${max(planned.pages).toFixed(2)} ms (${planned.messages} planned)`);
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  o.log(`backlog at ${MARKS} marks: ${count.pages.length} pages; count p95 ${p95(count.pages).toFixed(2)} ms, max ${max(count.pages).toFixed(2)} ms, whole ${sum(count.pages).toFixed(1)} ms; plan p95 ${p95(planned.pages).toFixed(2)} ms, max ${max(planned.pages).toFixed(2)} ms, whole ${sum(planned.pages).toFixed(1)} ms (${planned.messages} planned); lastMark p95 ${p95(lastMarks).toFixed(3)} ms`);
   expect(count.messages).toBeGreaterThan(5_000);
   expect(planned.messages).toBe(count.messages);
   expect(p95(count.pages)).toBeLessThanOrEqual(o.sliceMs * o.budget);
   expect(p95(planned.pages)).toBeLessThanOrEqual(o.sliceMs * o.budget);
   // one page never runs past two slices, whatever collected meanwhile
   expect(max([...count.pages, ...planned.pages])).toBeLessThanOrEqual(2 * o.sliceMs * o.budget);
+  // the final review's A15: a page reads its own marks, never every mark (the whole count was ~4× this when each page
+  // walked all 50k), and the newest mark is a seek (it was ~5 ms)
+  expect(sum(count.pages)).toBeLessThanOrEqual(6 * o.sliceMs * o.budget);
+  expect(p95(lastMarks)).toBeLessThanOrEqual(1 * o.budget);
 }

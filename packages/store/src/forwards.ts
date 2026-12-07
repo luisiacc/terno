@@ -246,6 +246,12 @@ export interface ForwardsStore {
   backlog(p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean; after?: number; limit?: number }): Promise<ForwardBacklog>;
   /** Plan 321 §5, a planned move: the latest receive time of the account's marks (null: none), its home's hand-over point */
   markedThrough(accountId: number): Promise<number | null>;
+  /**
+   * Plan 321's final review (A2), a planned move: the latest receive time of the account's marks with a forward that went
+   * or was decided here (cancelled, failed, or a send of it settled; null: none). A hand-over point before it isn't whole:
+   * the new home would forward that message again.
+   */
+  settledThrough(accountId: number): Promise<number | null>;
   /** Plan 321 §5, a planned move's boundary: the newest mark's message id (0: none); marks made later have larger ids */
   lastMark(): Promise<number>;
   /** eligible messages after `after` (by id), for the sweep at start */
