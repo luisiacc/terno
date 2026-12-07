@@ -312,3 +312,27 @@ Nine points; eight taken, each with a test where a test can hold it:
 - **The alt text** names the conversation and the card's status in both languages ("vencía ayer"; "posponerla o cambiar la fecha" for Later and Change…).
 
 Left: the hero's `loading="lazy"` with `fetchpriority="high"` is deliberate (an earlier Codex review, 2.3: a hidden lazy image is never fetched, so only the shown mode downloads).
+
+## The owner's eighth round (2026-12-06): clean edges on the framed pictures
+
+> In the promise picture … the bottom edge shows a faint, cut-off hairline below the card: the start of the next message's divider. Crop it cleaner so the picture ends just below the card with even padding. The space below the card should match the space above the subject line, and no partial line or element should show at any edge.
+
+Fixed in the framing, so a rerun frames the same way:
+
+- **The promise and Follow-ups' card** (`cardHead`, both share it): the frame ended 18 px under the card, and the next message's divider sits 16 px under it, so its top 2 px showed. The margin under the card is now the margin above the first line, measured (here the account line sits at the reader's top, which the frame never crosses: about 4.5 px each), and `safeCardHead` refuses a frame where anything else begins under the card inside it. Both retaken from the showcase mailbox on real models (`shots:ai --only=ai-followups,ai-promise`).
+- **The archive offer** (`archive-detail`): its 16 px around the snack ran 4 px past its pane's bottom onto the window's background (Atelier's panes float on it), a band along the bottom. `around` takes `within`, the surface the element sits on (`surfaceUnder`: the first painted box under it), holds the frame on it and gives every side the tightest side's room (12 px).
+- **Search** (`search-detail`): its frame began at the window's top, 4 px above the list pane, a band of the window's background along the top. It begins at the pane's top now.
+- Each retaken in light and dark, 1× and 2× from the same capture; the site shows them as before (the promise at 112 % of the column on a phone).
+- A promise-only run had failed on the digest's step after both captures, before anything was encoded: the digest's steps now run only when `--only` keeps What matters' or the digest's picture, and Follow-ups was encoded from that run's capture. The same run's promise came out as "You said you'd call Daniel tomorrow" beside "Was due yesterday": the promise now has a bar, no relative day ("today", "tonight", "tomorrow", "yesterday") in its own words; below it an earlier picture stays, or none is taken. That capture was set aside and the promise retaken.
+
+### What the Codex review of the framing changed
+
+Six points; five taken (the first was the promise still being retaken):
+
+- The band under a card counts what paints there (a background, a border, an image, its own text), wherever its box starts: an element begun above may paint into it, and a bare wrapper there no longer refuses a clean frame.
+- `surfaceUnder` looks under the element's middle and takes only a painted box that holds all of it (never a child or a smaller overlay); with none, the frame is refused rather than falling back to the window.
+- A frame held `within` a surface is rounded inward, so it never takes a sliver past the edge.
+- The promise's bar reads every part of its line but the card's own day ("Was due yesterday · …"), not only the last.
+- A promise-only run no longer waits for the digest's row in What matters' step.
+
+The archive offer and search were retaken after these, with the code as landed.
