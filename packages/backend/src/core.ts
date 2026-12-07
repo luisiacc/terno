@@ -615,7 +615,7 @@ export class BackendCore {
       },
       sync: engineChanges(() => this.devices.records()),
     });
-    for (const k of choicesKinds({ store: this.store, mutes: this.mutes, shown: this.shown, personRules: this.personRules, notNewsletters: this.today.notNewsletterList })) this.syncKinds.register(k);
+    for (const k of choicesKinds({ store: this.store, mutes: this.mutes, shown: this.shown, personRules: this.personRules, notNewsletters: this.today.notNewsletterList, offersChanged: () => this.learningChanged() })) this.syncKinds.register(k);
     this.facts = new FactsBackfill(this);
     this.reminders = new Reminders({
       store: this.store,

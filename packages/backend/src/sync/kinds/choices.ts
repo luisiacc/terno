@@ -45,6 +45,8 @@ export interface ChoicesDeps {
   readonly shown: ShownSenders;
   readonly personRules: PersonRules;
   readonly notNewsletters: NotNewsletters;
+  /** a filter offer was dismissed from another device: the offers are read again */
+  offersChanged?(): void;
 }
 
 const KINDS = [SENDER_VIS, MUTE, MUTE_PAIR, PERSON, NOT_NEWSLETTER, OFFER_DISMISSED] as const;
@@ -160,6 +162,7 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
         const v = readDismissed(value);
         if (!v || key.length > OFFER_KEY_MAX) throw bad();
         await dismissOffer({ store: d.store }, key, v.at, { remote: true });
+        d.offersChanged?.();
         return;
       }
     }
