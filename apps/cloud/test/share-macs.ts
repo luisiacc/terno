@@ -3,7 +3,7 @@
  * install and session, and the app's own Devices, records engine, transport and CloudClient; only Pro is played by the
  * test (its session, its Pro, its code sends), as `ProService` would.
  */
-import { CloudClient, memoryKind, openIdbStore, openStore, testMac, type ShareAccess } from "@terno/backend/sync-testing";
+import { choicesOn, CloudClient, memoryKind, openIdbStore, openStore, testMac, type ShareAccess } from "@terno/backend/sync-testing";
 import { install, lastCode, proAccount, signIn, type Harness, type Install } from "./harness";
 
 /** the Worker's address as the harness dispatches to it */
@@ -14,9 +14,10 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 
 /**
  * A Mac signed in to `email`'s Terno account (`first`: the account is bought here, so it has Pro), with a test record
- * kind ("note", family "notes", whose default `density` is never pushed) and the values given.
+ * kind ("note", family "notes", whose default `density` is never pushed) and the values given, and plan 348's per-sender
+ * kinds on the app's own commands when asked (`choices`).
  */
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown> }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -38,10 +39,13 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const clock = { skew: 0 };
   const state = { pro: true };
   const access = async (): Promise<ShareAccess | null> => (session ? { client, accountId, email: o.email, installId: ins.id, session, pro: state.pro } : null);
+  const store = o.store === "idb" ? await openIdbStore() : openStore();
+  let records: () => ReturnType<typeof mac.devices.records> = () => null;
+  const choices = choicesOn(store, () => records(), () => Date.now() + clock.skew);
   const mac = testMac({
-    store: o.store === "idb" ? await openIdbStore() : openStore(),
+    store,
     name: o.name,
-    kinds: [notes.adapter],
+    kinds: [notes.adapter, ...(o.choices ? choices.kinds : [])],
     now: () => Date.now() + clock.skew,
     access,
     sendCode: async (email) => {
@@ -54,12 +58,14 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
       if (session === refused) session = null;
     },
   });
+  records = () => mac.devices.records();
   await mac.devices.start();
   return {
     ...mac,
     ins,
     accountId,
     notes,
+    choices,
     clock,
     state,
     get id() {

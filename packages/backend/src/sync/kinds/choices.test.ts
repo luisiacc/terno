@@ -2,16 +2,14 @@ import { DATED_MUTES_MAX } from "@terno/core";
 import type { SqlMailStore } from "@terno/db";
 import { msg, withAccounts } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DatedMutes, silenceOf } from "../../dated-mutes";
-import { NotNewsletters } from "../../not-newsletters";
+import { silenceOf } from "../../dated-mutes";
 import { dismissOffer } from "../../offer-dismissals";
-import { PersonRules } from "../../person-rules";
-import { ShownSenders } from "../../shown-senders";
 import { engineChanges } from "../changes";
 import type { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
+import { choicesOn } from "../testing/choices";
 import { ACCOUNT, cleanup, engineOn, openStore, shareKeys } from "../testing/fixtures";
-import { choicesKinds, SETTINGS_FAMILY } from "./choices";
+import { SETTINGS_FAMILY } from "./choices";
 import { MUTE, SENDER_VIS } from "./choices-values";
 
 afterEach(cleanup);
@@ -24,11 +22,7 @@ const now = () => clock;
 function mac(store: SqlMailStore = openStore()) {
   let engine: RecordsEngine | null = null;
   const sync = engineChanges(() => engine);
-  const mutes = new DatedMutes({ store, now, changed: () => {}, sync });
-  const shown = new ShownSenders({ store, now, uuid: () => crypto.randomUUID(), unmuting: (k) => mutes.unmutedFrom(k), threadsChanged: () => {}, listChanged: () => {}, sync });
-  const personRules = new PersonRules({ store, now, uuid: () => crypto.randomUUID(), threadsChanged: () => {}, listChanged: () => {}, sync });
-  const notNewsletters = new NotNewsletters({ store, now, changed: () => {}, sync });
-  const kinds = choicesKinds({ store, mutes, shown, personRules, notNewsletters });
+  const { mutes, shown, personRules, notNewsletters, kinds } = choicesOn(store, () => engine, now);
   return {
     store,
     mutes,
