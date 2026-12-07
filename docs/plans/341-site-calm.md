@@ -276,3 +276,23 @@ A release build has no Dev mode (`devAi` is null), so the AI gate (`aiAllowed` i
 ### What the Codex review of the copy changed
 
 Eight points against the app's behaviour; six taken: the description says the mailbox stays on the computer (with AI on, a feature sends what it needs); Midnight's hero note no longer puts "Free" under its AI pitch; the own-key line no longer promises "the same features" and says only a cloud provider bills; Midnight's own-key note says the same; "agents are free" became "the connector for your AI agents" (the agents are other apps); "Keyboard shortcuts for everything" became "for your everyday mail". Left: the Terms' Pro pause wording (accurate about the pause, not about this change) and Midnight's digest and summary lines (a preview's, unchanged here).
+
+## The owner's seventh round (2026-12-06): no blank bands, the app in the hero
+
+> shouldn't there be images here? showcasing the app and that feature.
+
+Three blank bands on the live page (the owner's screenshots): under the hero, under "What you promised, kept in view.", and under "It keeps track, so you don't have to." with its note. No picture was broken: nothing was ever meant to be there. Each band was Letter's spacing with no picture beside it: a section's 176 px (`mt-44`) under the hero's waitlist line and under the promises' words (that reason had no picture: “What matters”' picture sat above it, after the section's own words), and a reason's 80 px under the group's one-line Pro note.
+
+### What each spot shows now
+
+- **The hero**: the app's window on “What matters” (`CALM_HERO`, the calm list from the showcase mailbox on real models, Atelier with its own light palette), under the words and the line that says it's Terno Pro's, wider than the column (Letter's `letter-wide`, Lumen's large window). It's the page's first picture and loads first (`fetchpriority=high`). “What matters”' section keeps its words (the pain, the answer, the Pro note) and no longer repeats the picture.
+- **"What you promised, kept in view."**: a new real capture, `ai-promise`: the conversation where Sam told Daniel at Brooks Press "I'll call you tomorrow to go over the details" (showcase mailbox), opened from its line in What matters ("You said you'd call Daniel to go over the details. Was due yesterday"), with What matters' card under its subject: "Was due yesterday · You said you'd call Daniel to go over the details" with Done, Later, Change…, Hand to… and Remove (the reader's head, framed as Follow-ups' picture is: plan 342's `cardHead`, now shared as `HeadCard`). In the section that says “What matters”, the promises in it, follow-ups and People are Terno Pro's.
+- **"It keeps track, so you don't have to."**: its picture was always Follow-ups' card under "No answer? It comes back."; the first reason under a section's title and note now sits closer (`lead`: 48–56 px in Letter, 56–64 px in Lumen, from 64–80 and 80–112), so the note leads straight into it.
+
+### The capture
+
+`shots:ai` takes `ai-promise` after Follow-ups. The follow-ups reader reads a reply only once What matters' reader has read the conversation before it (plan 210), and on the showcase mailbox that reader works through some 300 messages first, about 20 minutes on real models: the step waits up to 30 minutes for the promise (`PROMISE_MS`), then opens it from its line in What matters, under Earlier, or from Sent, and frames it only when the head holds just the subject and a promise card with no address painted. `--only` now encodes only the pictures named, so a kept capture of another never overwrites a newer published one.
+
+### Tests
+
+`render.test.ts`: the hero's picture, light and dark, with its alt, after the Pro line and before the pain, once on the page and first to load; the promises' reason has its own picture with nothing between; the disclosure reads h2 → Pro note → promises → their picture. `site.spec.ts`: on `/`, `/es/` and Lumen's preview, at 1440 px and 390 px, every picture slot scrolled to shows one image that loaded (`complete`, `naturalWidth > 0`) at a real size, no picture request fails, and the first picture is the hero's.
