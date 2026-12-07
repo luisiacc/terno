@@ -129,11 +129,11 @@
   },
   "ai-ask-dark": {
     "width": 680,
-    "height": 441
+    "height": 440
   },
   "ai-ask-light": {
     "width": 680,
-    "height": 441
+    "height": 440
   },
   "ai-digest-dark": {
     "width": 636,
@@ -169,11 +169,11 @@
   },
   "ai-reply-dark": {
     "width": 628,
-    "height": 647
+    "height": 695
   },
   "ai-reply-light": {
     "width": 628,
-    "height": 647
+    "height": 695
   },
   "ai-rule-dark": {
     "width": 1080,
@@ -272,12 +272,12 @@
     "height": 800
   },
   "ai-what-matters-light": {
-    "width": 960,
-    "height": 740
+    "width": 1280,
+    "height": 800
   },
   "ai-what-matters-dark": {
-    "width": 960,
-    "height": 740
+    "width": 1280,
+    "height": 800
   },
   "inbox-relief-dark": {
     "width": 1280,
@@ -321,11 +321,11 @@
   },
   "agents-detail-dark": {
     "width": 592,
-    "height": 176
+    "height": 385
   },
   "agents-detail-light": {
     "width": 592,
-    "height": 176
+    "height": 385
   },
   "storage-detail-dark": {
     "width": 616,
@@ -334,5 +334,13 @@
   "storage-detail-light": {
     "width": 616,
     "height": 72
+  },
+  "ai-account-dark": {
+    "width": 572,
+    "height": 208
+  },
+  "ai-account-light": {
+    "width": 572,
+    "height": 208
   }
 }
