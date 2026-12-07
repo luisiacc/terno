@@ -318,5 +318,21 @@
   "ai-promise-light": {
     "width": 556,
     "height": 152
+  },
+  "agents-detail-dark": {
+    "width": 592,
+    "height": 176
+  },
+  "agents-detail-light": {
+    "width": 592,
+    "height": 176
+  },
+  "storage-detail-dark": {
+    "width": 616,
+    "height": 72
+  },
+  "storage-detail-light": {
+    "width": 616,
+    "height": 72
   }
 }
