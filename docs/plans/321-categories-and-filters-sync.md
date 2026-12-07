@@ -167,6 +167,23 @@ After plan 320's substrate and plan 348: the thread and message identity of plan
 
 Review's pending suggestions (per device by design); provider labels or folders as categories; a phone app; merging same-named categories after first join (the person deletes one).
 
+## Build notes (2026-12-07, §1–§4, §5's records side and mailbox actions, §6, §7)
+
+Where the build differs from the text above, and why:
+
+- **Identity (§1):** SQL v90 adds `categories.sync_id` and `filters.sync_id` (unique where set) and `filter_live`; IndexedDB 47 adds `filter_live` (its `sync` indexes are in-memory). New rows get a UUID at creation; earlier ones from `categories.fillSyncIds` in slices at start (and at once wherever a record needs a name). v90 measured 2 ms at 57,000 threads.
+- **One recorder (§3):** every category, filter, forward and kept-sender write goes through `CategoriesSync.recorded` (handlers, Similar filters, imports, the AI's actions), which works out the records and passes them into the store command's own unit. A person's filings go through `FilingsSync` (add, remove, reject, and each slice of a move or an undo, whose result the stores preview with `categories.slicePreview` just before it). While no engine runs, Devices notes the account-wide edits; thread records go up with the first upload instead.
+- **`reject`** is one record per thread holding the categories rejected there (thread records are keyed by the thread's identity), so two offline rejections of different categories on one thread keep the newer set.
+- **`decision`** records are written after the filing's own unit (ingest, a body, the AI's filing), never inside ingest; one lost in a crash is decided again where the mail is. A person's record applied earlier in the same page also beats a decision in it.
+- **An undo** arrives as the set it restored and replaces the person's filings there; what it restores is filed as the machine's (it trains nothing), and what it takes away drops the add's example.
+- **Filters not active here** (an account or a folder this Mac lacks, a category not here yet, every action's category deleted) aren't kept in the local filters table: they stay in the mirror, `filters.inactive` lists them with the reason, and they're applied when they resolve (after a pull of categories or filters, and when an account is added; a folder that appears later is picked up at the next such moment).
+- **"A merged category's forward arrives off"** is carried by `fwd.allowed`: an approval names the rule, the account's address and a hash of the recipients (and a filter's conditions), and covers the accounts the approving device holds. A rule is planned for an account's mail only where a device holding that account approved it as it is now (`forwards.plan`'s `skipRules`), so a forward the other side turned on stays off for the accounts it didn't hold until "Turn it on here" (`forwards.approve`).
+- **Live-only mailbox actions (§5):** a match on mail that isn't live is filed into its categories and left unclaimed, so `filters.apply` later still acts on it. A body arriving later acts only for mail that came in live (`filter_live`, three days at most). A message's done key is its account key, its stable key (IMAP's Message-ID even when another message shares it: a skip, never a second action) and the filter's `sync_id`.
+- **Forward pauses** made by the cap's Stop, and an import's forward that comes in off, travel with the filter's next save.
+- **A remote person's filing** plans forwards as "filed by hand" only when the act was on one conversation (`one` in the record), as a local one does.
+- **Bounds (§7):** past 500 categories or 1,000 filters, another device's record isn't applied (it waits in the mirror); a forward list over 64 KB travels as `{ local: true }` (each device keeps its own) and `forwards.syncState` says `tooLarge` for the dialog.
+- **For the take-over and the dialog** (the next builder's): `forwards.syncState` (each account's home, each rule's unapproved accounts, the device that turned it on, `tooLarge`), `forwards.approve`, `filters.inactive`; copy in en and es.
+
 ## Revisions after the second-opinion round (draft 1 → draft 2)
 
 Fable 5.2 and Gemini 4 Neon, read-only, each without the other's:

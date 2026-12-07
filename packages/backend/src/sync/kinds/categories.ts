@@ -856,12 +856,15 @@ export class CategoriesSync {
 
   adapters(): KindAdapter[] {
     const family = CATEGORIES_FAMILY;
+    // after a pull applied categories or filters: what resolves now applies, what doesn't any more is taken off (once a page)
+    const settle = async () => this.reresolveFilters();
     const cat: KindAdapter = {
       kind: CAT_KIND,
       family,
       // categories before what names them (filters, kept senders, the order)
       order: 0,
       applyRemote: async (c) => this.applyCat(c),
+      settle,
       localValues: async (after) => {
         if (after !== null) return [];
         await this.ensureNames();
@@ -886,6 +889,7 @@ export class CategoriesSync {
       family,
       order: 2,
       applyRemote: async (c) => this.applyFilter(c),
+      settle,
       localValues: async (after) => {
         if (after !== null) return [];
         await this.ensureNames();
