@@ -4,7 +4,7 @@ export type CallbackKey = "backend.oauth.invalid" | "backend.oauth.denied" | "ba
   | "backend.oauth.microsoftInvalid" | "backend.oauth.microsoftDenied" | "errors.microsoft.adminConsent" | "errors.microsoft.consentRequired";
 
 // brand/terno-icon.svg: the app icon the user knows from the Dock
-const ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2F5BFF"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#FFFFFF"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#FFFFFF"/></svg>`;
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#3A86FF"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#FFFFFF"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#FFFFFF"/></svg>`;
 
 // Terno Light / Terno Dark (packages/ui/src/themes/registry.ts). The page is
 // served by the backend to the user's browser, so it can't load the app's CSS.
@@ -15,7 +15,7 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px}
 main{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:340px;margin-bottom:8vh;animation:in 100ms ease-out both}
 .mark{position:relative;width:72px;height:72px;margin-bottom:24px}
-.mark svg{display:block;border-radius:17px;box-shadow:0 1px 2px rgb(0 0 0/.08),0 10px 28px -10px rgb(47 91 255/.55)}
+.mark svg{display:block;border-radius:17px;box-shadow:0 1px 2px rgb(0 0 0/.08),0 10px 28px -10px rgb(58 134 255/.55)}
 .badge{position:absolute;right:-7px;bottom:-7px;width:28px;height:28px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--bg)}
 .badge::before,.badge::after{content:"";position:absolute}
 [data-ok] .badge::before{left:10px;top:6px;width:7px;height:12px;border:solid var(--glyph);border-width:0 2.5px 2.5px 0;border-radius:0 0 1px 0;transform:rotate(45deg)}
