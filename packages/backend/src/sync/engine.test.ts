@@ -394,6 +394,36 @@ describe("plan 320's substrate review: the records engine", () => {
     expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "set", "k02"))!.value)).toBe("mine too");
   });
 
+  it("plan 348's review A7: the person's edit of the very record being applied is recorded, kept over it, and pushed", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 2);
+    const b = memoryKind("set", null);
+    const apply = b.adapter.applyRemote;
+    let B!: Awaited<ReturnType<typeof engineOn>>;
+    let recorded: unknown = undefined;
+    b.adapter.applyRemote = async (c, ctx) => {
+      await apply(c, ctx);
+      if (c.key !== "k00") return;
+      // the person saves the same record while its pulled value is being applied (another window, the same key)
+      const change = await B.engine.change("set", "k00", { value: "mine" });
+      recorded = change;
+      await B.store.syncRecords.writeLocal(change!);
+      b.table.set("k00", "mine");
+    };
+    B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    await B.engine.pull();
+    expect(recorded).not.toBeNull();
+    expect(b.table.get("k00")).toBe("mine");
+    expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "set", "k00"))!.value)).toBe("mine");
+    await B.engine.push();
+    expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    const c = memoryKind("set", null);
+    const C = await engineOn(share, { install: "inst_dddddddd", keys, kinds: [c.adapter] });
+    await C.engine.pull();
+    expect(c.table.get("k00")).toBe("mine");
+  });
+
   it("A7: a first join cut short resumes without taking the account's values as this Mac's own", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();

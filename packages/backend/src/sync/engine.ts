@@ -195,8 +195,6 @@ export class RecordsEngine {
   private pushAgain = false;
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryMs = PUSH_RETRY_MS;
-  /** the records being applied now: a change asked for one of them is none (remote mode) */
-  private readonly applying = new Set<string>();
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
   private seen: Map<string, string> | null = null;
   private lastHomes: HomeView[] = [];
@@ -317,7 +315,7 @@ export class RecordsEngine {
 
   /**
    * The records-layer write for a local change, to go in the store command's own transaction (`writeSyncChange`), then
-   * `changed()`. Null while a record is being applied from another device (remote mode) or once stopped. An edit is
+   * `changed()`. Null once stopped (another device's apply asks for none: its commands run in remote mode). An edit is
    * written onto the mirror's raw value, so a field a newer release added survives (§5.1).
    */
   async change(kind: string, key: string, next: { value: unknown } | { deleted: true }, o: { holds?: MailAccountRef | ""; anchors?: string[] | null } = {}): Promise<SyncChange | null> {
@@ -326,7 +324,9 @@ export class RecordsEngine {
 
   /** `change`, the mail account named by its `accountKey` (undefined: the mirror's) */
   private async changeOf(kind: string, key: string, next: { value: unknown } | { deleted: true }, holds: string | undefined, anchorsAsked?: string[] | null): Promise<SyncChange | null> {
-    if (this.halted || this.applying.has(recKey(kind, key))) return null;
+    // a pulled record's own apply asks for nothing (its commands run in remote mode); a change asked meanwhile is the
+    // person's, recorded whatever is being applied (plan 348's code review, A7)
+    if (this.halted) return null;
     const adapter = this.host.registry.get(kind);
     if (!adapter) throw new Error(`${kind} isn't a registered record kind`);
     await this.load();
@@ -383,14 +383,11 @@ export class RecordsEngine {
 
   /**
    * The engine's own write of local records (a first join's, a restore's, an upload's): the mirror and the outbox in one
-   * transaction, and a queued push whose mirror write lost (a newer record arrived meanwhile) taken back out, so an older
-   * value never goes up over the newer one (A9).
+   * transaction. A push whose mirror write lost (a newer record arrived meanwhile) isn't queued by the store, so an older
+   * value never goes up over the newer one, and a newer unsent edit's push is never taken out (A9; the code review's G1).
    */
-  private async commit(change: SyncChange): Promise<void> {
-    const { applied, queued } = await this.host.store.writeLocal(change);
-    const lost = new Set((change.mirror ?? []).filter((_, i) => applied[i] === false).map((m) => recKey(m.kind, m.key)));
-    const stale = lost.size ? queued.filter((q) => lost.has(recKey(q.kind, q.key))) : [];
-    if (stale.length) await this.host.store.outbox.ack(this.host.acct, stale);
+  private async commit(change: SyncChange): Promise<{ applied: boolean[] }> {
+    return this.host.store.writeLocal(change);
   }
 
   // ───────────────────────────── pull ─────────────────────────────
@@ -626,8 +623,6 @@ export class RecordsEngine {
    * can't apply it: kept in the mirror as it came, logged by kind). A storage failure throws: the caller stops (A3).
    */
   private async applyOne(adapter: KindAdapter, change: RemoteChange): Promise<ApplyResult | null> {
-    const k = recKey(change.kind, change.key);
-    this.applying.add(k);
     try {
       const result = (await adapter.applyRemote(change, { remote: true, acct: this.host.acct, now: this.host.now() })) ?? {};
       if (result.ignored === undefined) return result;
@@ -637,8 +632,6 @@ export class RecordsEngine {
       if (!invalidValue(error)) throw error;
       this.host.log("warn", `records sync: a ${change.kind} record couldn't be applied`, error instanceof Error ? error.name : error);
       return null;
-    } finally {
-      this.applying.delete(k);
     }
   }
 

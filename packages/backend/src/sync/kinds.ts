@@ -48,7 +48,7 @@ export interface RemoteChange {
 }
 
 export interface ApplyContext {
-  /** applying never pushes back: a store command run here is in remote mode, and a change the engine is asked for meanwhile is none */
+  /** applying never pushes back: a store command run here is in remote mode (it asks the engine for no change) */
   readonly remote: true;
   /** the Terno account */
   readonly acct: string;
