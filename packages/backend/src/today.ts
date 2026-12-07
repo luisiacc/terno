@@ -61,6 +61,7 @@ import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemChanges, type ItemSnapshots, type ScheduleSnapshots, type WaitingSnapshot } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
 import { readerZone } from "./promise-time";
 import { progressReporter } from "./scope";
@@ -393,8 +394,8 @@ export class TodayService {
     const generation = digest.clearGeneration();
     const previous = await digest.latest(day);
     const { items, watermark } = await this.candidates(previous?.watermark.id ? previous.watermark : null, (a) => this.b.gate.reads(a));
-    // a day with nothing writes nothing and sends nothing
-    if (items.length) await digest.begin(day, watermark, items, generation);
+    // a day with nothing writes nothing and sends nothing; plan 320 (§7): its batches in an order every device shares
+    if (items.length) await digest.begin(day, watermark, items.sort(digestOrder), generation);
     await digest.prune(dayBefore(day, DIGEST_KEEP_DAYS));
   }
 

@@ -5,6 +5,7 @@ import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { AWAITING_ITEM, FOLLOWUPS_ACTIVE_MAX, HELD_REQUEST_CLOSED, OWED_RETIRE_MS, OWED_SCAN_DAYS, type FollowupFinish, type FollowupSnapshot, type FollowupSource, type FollowupWrite, type MailStore, type OwedMark, type OwedSource, type OwedWrite, type SentMark } from "@terno/store";
 import { AccountChecks, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY } from "./account-checks";
+import { arrivedNewestFirst, madeNewestFirst } from "./content-order";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { ReaderRetry } from "./ai-retry";
 import { UI_LOCALE_KEY } from "./forwarding";
@@ -817,12 +818,12 @@ export class FollowupWorker {
       const language = await this.readerLanguage(settings);
       const { own, answering } = await this.texts(src);
       if (!own) return await drop();
-      const open = (await store.followups.ofThread(src.threadId)).filter((r) => r.kind === "promise" && r.sentAt < src.date).sort((a, b) => b.sentAt - a.sentAt).slice(0, FOLLOWUP_OPEN_MAX);
+      const open = (await store.followups.ofThread(src.threadId)).filter((r) => r.kind === "promise" && r.sentAt < src.date).sort(madeNewestFirst).slice(0, FOLLOWUP_OPEN_MAX);
       const openLabels = new Map(open.map((r, i) => [`p${i + 1}`, r]));
       // plan 210 (iteration 3): what the conversation asked of you before this, open (a promise may already answer one); round
       // 16: a bill from someone it writes to too (`replyAnswers`)
       const writesTo = replyRecipients(src);
-      const requested = settings.dated?.enabled ? (await store.dated.ofThread(src.threadId)).filter((r) => replyAnswers(r, writesTo) && r.arrivedAt < src.date).sort((a, b) => b.arrivedAt - a.arrivedAt).slice(0, FOLLOWUP_REQUESTS_MAX) : [];
+      const requested = settings.dated?.enabled ? (await store.dated.ofThread(src.threadId)).filter((r) => replyAnswers(r, writesTo) && r.arrivedAt < src.date).sort(arrivedNewestFirst).slice(0, FOLLOWUP_REQUESTS_MAX) : [];
       const requestLabels = new Map(requested.map((r, i) => [`q${i + 1}`, r]));
       const recipients = [...src.to, ...src.cc].slice(0, 20).map((r, i) => ({ label: `r${i + 1}`, name: r.name || r.email.split("@")[0]!, email: r.email }));
       // plan 280 (§3): this conversation's open promises of theirs, which your message may say arrived

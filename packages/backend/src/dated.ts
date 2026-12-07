@@ -16,6 +16,7 @@ import { untrustedSenders, withoutUntrusted } from "./suspicious-sender";
 import { sameEvent } from "./today-links";
 import type { AccountGate } from "./account-gate";
 import { AccountChecks, DATED_CHECKED_KEY } from "./account-checks";
+import { byDueThenMade } from "./content-order";
 
 /**
  * Plan 204 §3: the dated reader. Reads live mail the user got (and, with a yes, the last 14 days), oldest first, and keeps
@@ -1451,7 +1452,7 @@ export class DatedWorker {
       const labels = new Map(open.map((r, i) => [`o${i + 1}`, r]));
       // the second panel round: your open promises on this thread, offered only to a message from the person you made them
       // to (they may move the day; nobody else may), to be moved, never settled (Codex review)
-      const promised = (await store.followups.ofThread(src.threadId)).filter((p) => p.kind === "promise" && (p.state === "open" || p.state === "due") && p.personEmail && addressKey(p.personEmail) === src.senderKey && p.sentAt < src.date).slice(0, DATED_OPEN_SHOWN);
+      const promised = (await store.followups.ofThread(src.threadId)).filter((p) => p.kind === "promise" && (p.state === "open" || p.state === "due") && p.personEmail && addressKey(p.personEmail) === src.senderKey && p.sentAt < src.date).sort(byDueThenMade).slice(0, DATED_OPEN_SHOWN);
       const promises = new Map(promised.map((p, i) => [`p${i + 1}`, p]));
       const budget = datedBudget(ai.contextTokens);
       // names only: who the reader is and how it reached them, so a task for someone else stays theirs (the eval)
