@@ -99,10 +99,14 @@ export class Pins {
     return this.unpin(threadIds);
   }
 
-  /** unpins these, their records with them (only the ones pinned, as of the last look) */
+  /** unpins these, their records with them (the ones pinned now: at most PINS_MAX, read only while syncing could record them) */
   private async unpin(threadIds: readonly number[], exact?: readonly Pin[]): Promise<Pin[]> {
-    const pinned = exact ? exact.map((p) => p.threadId) : threadIds.filter((id) => this.ids.has(id));
-    const sync = pinned.length ? ((await this.host.sync?.unpinned(pinned)) ?? null) : null;
+    let sync: SyncChange | null = null;
+    if (this.host.sync) {
+      const now = new Set((await this.host.store.pins.list()).map((p) => p.threadId));
+      const pinned = exact ? exact.map((p) => p.threadId) : threadIds.filter((id) => now.has(id));
+      if (pinned.length) sync = await this.host.sync.unpinned(pinned);
+    }
     const removed = exact ? await this.host.store.pins.deleteExact(exact, sync) : await this.host.store.pins.delete(threadIds, sync);
     if (removed.length) {
       this.host.sync?.written(sync);

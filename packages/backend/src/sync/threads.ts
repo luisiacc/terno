@@ -162,8 +162,9 @@ export class SyncThreads {
   }
 
   private accounts(): Promise<Account[]> {
-    const now = this.host.now();
-    if (!this.accountsRead || now - this.accountsRead.at > ACCOUNTS_FRESH_MS || now < this.accountsRead.at) this.accountsRead = { at: now, list: this.host.store.accounts.list() };
+    // (the process's own clock: a cache's age, not a record's time)
+    const now = performance.now();
+    if (!this.accountsRead || now - this.accountsRead.at > ACCOUNTS_FRESH_MS) this.accountsRead = { at: now, list: this.host.store.accounts.list() };
     return this.accountsRead.list;
   }
 
@@ -377,14 +378,14 @@ export class SyncThreads {
     if (this.recent.size >= RECENT_MAX) this.recent.clear();
     const k = `${kind}\u0000${threadId}`;
     const had = this.fresh(k);
-    if (!had || change.hlc > had.hlc) this.recent.set(k, { hlc: change.hlc, value: change.value, at: this.host.now() });
+    if (!had || change.hlc > had.hlc) this.recent.set(k, { hlc: change.hlc, value: change.value, at: performance.now() });
   }
 
   /** a record applied within the last minute (a page's slices are seconds apart; the mirror holds it after) */
   private fresh(k: string): { hlc: string; value: string } | null {
     const r = this.recent.get(k);
     if (!r) return null;
-    if (Math.abs(this.host.now() - r.at) <= RECENT_MS) return r;
+    if (performance.now() - r.at <= RECENT_MS) return r;
     this.recent.delete(k);
     return null;
   }
