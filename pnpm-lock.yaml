@@ -263,6 +263,9 @@ importers:
       '@terno/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@terno/backend':
+        specifier: workspace:*
+        version: link:../../packages/backend
       '@terno/sync':
         specifier: workspace:*
         version: link:../../packages/sync

@@ -28,6 +28,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261001.0",
     "@terno/ai": "workspace:*",
+    "@terno/backend": "workspace:*",
     "@terno/sync": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "catalog:",

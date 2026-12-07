@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DevicesState } from "@terno/core";
 import { openDatabase, SqlMailStore } from "@terno/db";
+import { IdbMailStore } from "@terno/idb";
+import type { MailStore } from "@terno/store";
 import { deriveShareKeys, newRoot, type ShareKeys } from "@terno/sync";
+import { IDBFactory } from "fake-indexeddb";
 import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
-import { plaintextCipher } from "../../core";
+import type { SecretCipher } from "../../core";
 import { SecretAccess } from "../../secret-access";
 import { DevicesService, type DevicesPro } from "../devices";
 import { RecordsEngine } from "../engine";
@@ -14,7 +17,10 @@ import { KindRegistry, deviceAdapter, type KindAdapter, type LocalValue, type Ma
 import { ShareTransport, TimeSync } from "../transport";
 import type { FakeShare } from "./fake-share";
 
-/** Plan 320's sync tests: a Mac (its own SQLite store and secrets) against a `FakeShare`. */
+/**
+ * Plan 320's sync tests: a Mac (its own store and secrets) against a `FakeShare`, or (`testMac`) against any share
+ * server, the real Worker in apps/cloud's tests included.
+ */
 
 export const ACCOUNT = "acct_12345678";
 export const EMAIL = "ana@example.com";
@@ -36,6 +42,19 @@ export function openStore(): SqlMailStore {
   closers.push(() => db.close());
   return new SqlMailStore(db);
 }
+
+/** the web's store: IndexedDB (fake-indexeddb, a factory of its own) */
+export async function openIdbStore(): Promise<IdbMailStore> {
+  const store = await IdbMailStore.open({ name: `terno-sync-${crypto.randomUUID()}`, factory: new IDBFactory(), instantSearch: false, platform: { uuid: () => crypto.randomUUID(), yield: () => new Promise<void>((r) => setImmediate(r)) } });
+  closers.push(() => void store.close());
+  return store;
+}
+
+/** no keychain in tests: the secret as text (as Dev's own plaintext cipher, without loading the backend's core) */
+export const testCipher: SecretCipher = {
+  encrypt: async (plain) => new TextEncoder().encode(`plain:${plain}`),
+  decrypt: async (blob) => new TextDecoder().decode(blob).replace(/^plain:/, ""),
+};
 
 /**
  * A kind backed by a plain map standing for the app's own table: what's applied lands there (in the order it came),
@@ -107,44 +126,59 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
   return { engine, store, time, stopped, registry };
 }
 
-/** A Mac with Devices: its own store and secrets, signed in to the one Terno account. */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean }) {
-  const store = openStore();
-  const secrets = new SecretAccess(plaintextCipher, store);
-  const acc = access(share, o.install, { pro: o.pro });
-  let signedIn = true;
+export interface TestMacHost {
+  store: MailStore;
+  name: string;
+  /** the Terno account as signed in here now (null: signed out) */
+  access(): Promise<ShareAccess | null>;
+  /** Pro's own send of a sign-in code to the account's address */
+  sendCode?(email?: string): Promise<{ email: string }>;
+  /** a share route refused the session: Pro marks it signed out */
+  sessionRefused?(session: string): Promise<void>;
+  kinds?: KindAdapter[];
+  held?: MailAccountRef[];
+  now?: () => number;
+}
+
+/** A Mac with Devices on its own store and secrets, talking to whatever server its access names. */
+export function testMac(o: TestMacHost) {
+  const secrets = new SecretAccess(testCipher, o.store);
   const pro: DevicesPro = {
     available: true,
-    shareAccess: async () => (signedIn ? acc : null),
-    sendCode: async (email) => ({ email: email ?? EMAIL }),
+    shareAccess: () => o.access(),
+    sendCode: o.sendCode ?? (async (email) => ({ email: email ?? EMAIL })),
     codeUsed: () => {},
-    shareSessionRefused: async () => {},
+    shareSessionRefused: o.sessionRefused ?? (async () => {}),
   };
   const registry = new KindRegistry().register(deviceAdapter);
   for (const k of o.kinds ?? []) registry.register(k);
   const states: DevicesState[] = [];
   const devices = new DevicesService({
-    store,
+    store: o.store,
     secrets,
     pro,
     registry,
     heldAccounts: async () => o.held ?? [],
     deviceName: () => o.name,
     emit: (s) => void states.push(s),
-    now: () => share.now(),
+    now: o.now ?? Date.now,
     yieldTurn,
     log: () => {},
   });
   closers.push(() => devices.stop());
+  return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
+}
+
+/** A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. */
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean }) {
+  const acc = access(share, o.install, { pro: o.pro });
+  let signedIn = true;
+  const mac = testMac({ store: openStore(), name: o.name, kinds: o.kinds, held: o.held, now: () => share.now(), access: async () => (signedIn ? acc : null) });
   return {
-    devices,
-    store,
-    secrets,
-    states,
+    ...mac,
     access: acc,
     signOut: () => {
       signedIn = false;
     },
-    last: () => states.at(-1)!,
   };
 }
