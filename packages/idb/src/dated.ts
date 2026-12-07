@@ -1,6 +1,6 @@
 import { addressKey, ANSWERED_KINDS, DATED_ACTIVE_MAX, DATED_CLOSED_KEEP_MS, parseHandedTo, readPartOfDay, DATED_MUTE_NAME_MAX, DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, muteKey, pairKey, pairOf, senderIsPerson, THREAD_SCOPED_KINDS, waitingCutoff, type DatedMute, type DatedMuteOn, readWall, type DatedRow } from "@terno/core";
 import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
-import { received, receivedOwn } from "./ai-summaries";
+import { keyOrder, messageKey, newestFirst, received, receivedOwn } from "./ai-summaries";
 import { remarkReplies } from "./followups";
 import { requeueSender } from "./facts";
 import { T, type Ctx, type R } from "./mail";
@@ -132,7 +132,7 @@ export function datedScanCandidates(c: Ctx, since: number, limit: number, accoun
     if (t.in_trash || t.in_spam || t.last_date < since) continue;
     for (const m of messages.by("fk_thread_id", t.id)) if (m.date >= since && received(m, own) && items.count("message", m.id) === 0) out.push(m);
   }
-  return out.sort((a, b) => b.date - a.date || b.id - a.id).slice(0, limit).map((m) => m.id);
+  return out.sort(newestFirst).slice(0, limit).map((m) => m.id);
 }
 
 export function datedSource(c: Ctx, messageId: number): DatedSource | null {
@@ -173,7 +173,12 @@ export function openDatedFor(c: Ctx, o: { threadId: number; senderKey: string; b
   const excluded = o.excludeAccounts?.length ? new Set(o.excludeAccounts) : null;
   const threads = T(c, "threads");
   const allowed = (threadId: number) => !excluded || !excluded.has(threads.get(threadId)?.account_id as number);
-  return [...found.values()].filter((r) => r.arrived_at < o.before && !inSpam(r.thread_id) && allowed(r.thread_id)).sort((a, b) => b.arrived_at - a.arrived_at || b.id - a.id).slice(0, o.limit).map(toRow);
+  // plan 320 (§7): as SQL's, ties by the message's key, then the item
+  const keyOf = (r: R) => {
+    const m = messages.get(r.message_id);
+    return m ? messageKey(m) : "";
+  };
+  return [...found.values()].filter((r) => r.arrived_at < o.before && !inSpam(r.thread_id) && allowed(r.thread_id)).sort((a, b) => b.arrived_at - a.arrived_at || keyOrder(keyOf(b), keyOf(a)) || b.item - a.item || b.id - a.id).slice(0, o.limit).map(toRow);
 }
 
 // ─── plan 210 (iteration 4, revision 2): what the reader muted, as SQL's ───

@@ -1,6 +1,6 @@
 import { addressKey, type FollowupRow } from "@terno/core";
 import { followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
-import { RECEIVED_SQL } from "./ai-summaries";
+import { messageKeySql, RECEIVED_SQL } from "./ai-summaries";
 import { datedSource } from "./dated";
 import { admitFollowup, followupRow, TRUSTED_SENT, type FollowupRaw } from "./followups";
 import type { Db } from "./sqlite";
@@ -47,7 +47,7 @@ export function requeueOwed(db: Db, personEmail: string, accountId: number, sinc
     const ids = db
       .all<{ id: number; from_email: string }>(
         `SELECT m.id, m.from_email FROM threads t INDEXED BY threads_acct_all JOIN messages m INDEXED BY messages_thread ON m.thread_id = t.id AND m.date >= ?
-         WHERE t.account_id = ? AND t.in_trash = 0 AND t.in_spam = 0 AND t.last_date >= ? AND ${RECEIVED_SQL} ORDER BY m.date DESC, m.id DESC`,
+         WHERE t.account_id = ? AND t.in_trash = 0 AND t.in_spam = 0 AND t.last_date >= ? AND ${RECEIVED_SQL} ORDER BY m.date DESC, ${messageKeySql("m")} DESC, m.id DESC`,
         since, accountId, since,
       )
       .filter((m) => addressKey(m.from_email) === key)
@@ -67,7 +67,7 @@ export function owedScanCandidates(db: Db, since: number, limit: number, account
   return db.all<{ id: number }>(
     `SELECT m.id FROM threads t INDEXED BY threads_acct_all JOIN messages m INDEXED BY messages_thread ON m.thread_id = t.id AND m.date >= ?
      WHERE t.account_id = ? AND t.in_trash = 0 AND t.in_spam = 0 AND t.last_date >= ? AND ${RECEIVED_SQL}
-     ORDER BY m.date DESC, m.id DESC LIMIT ?`,
+     ORDER BY m.date DESC, ${messageKeySql("m")} DESC, m.id DESC LIMIT ?`,
     since,
     accountId,
     since,
@@ -103,7 +103,7 @@ export function openOwedFor(db: Db, o: { threadId: number; accountId: number; se
        WHERE f.id IN (SELECT id FROM followups INDEXED BY followups_thread WHERE thread_id = ? AND state IN ('open','due') UNION SELECT id FROM followups INDEXED BY followups_owed WHERE person_key = ? AND kind = 'theirs' AND state IN ('open','due'))
          AND f.kind = 'theirs' AND f.sent_at < ? AND t.account_id = ? AND t.in_trash = 0 AND t.in_spam = 0
          AND NOT EXISTS (SELECT 1 FROM messages x INDEXED BY messages_thread WHERE x.thread_id = f.thread_id AND x.is_spam = 1)
-       ORDER BY f.sent_at DESC, f.id DESC LIMIT ?`,
+       ORDER BY f.sent_at DESC, coalesce(f.rfc_message_id, '') DESC, f.item DESC, f.id DESC LIMIT ?`,
       o.threadId, o.senderKey, o.before, o.accountId, o.limit,
     )
     .map(followupRow);

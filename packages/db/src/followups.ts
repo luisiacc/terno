@@ -1,5 +1,6 @@
 import { addressKey, ANSWERED_KINDS, COMES_DUE_SQL, FOLLOWUP_KINDS, isFollowupKind, onTopEligible, parseHandedTo, readPartOfDay, refKey, replyAnswers, replyClosedReason, replyRecipients, type FollowupRow } from "@terno/core";
 import { FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
+import { messageKeySql } from "./ai-summaries";
 import { ownAddresses } from "./facts";
 import { scheduleFields } from "./schedule";
 import type { Db } from "./sqlite";
@@ -137,7 +138,7 @@ export function pruneSentMarks(db: Db, now: number): number {
 export function followupScanCandidates(db: Db, since: number, limit: number, accountId: number): number[] {
   return db.all<{ id: number }>(
     `SELECT m.id FROM messages m INDEXED BY messages_sent_date WHERE m.account_id = ? AND m.is_sent = 1 AND m.is_draft = 0 AND m.is_spam = 0 AND m.is_trash = 0 AND m.date >= ? AND m.list_id IS NULL AND m.is_bulk = 0 AND coalesce(m.provider_msg_id, 'local:') NOT LIKE 'local:%'
-       AND m.id NOT IN (SELECT message_id FROM followups) ORDER BY m.date DESC, m.id DESC LIMIT ?`,
+       AND m.id NOT IN (SELECT message_id FROM followups) ORDER BY m.date DESC, ${messageKeySql("m")} DESC, m.id DESC LIMIT ?`,
     accountId,
     since,
     limit,
@@ -145,8 +146,8 @@ export function followupScanCandidates(db: Db, since: number, limit: number, acc
 }
 
 export function followupSource(db: Db, messageId: number): FollowupSource | null {
-  const m = db.get<{ id: number; thread_id: number; account_id: number; subject: string; rfc_message_id: string | null; in_reply_to: string | null; date: number; is_bulk: number; list_id: string | null; is_draft: number; is_spam: number; is_trash: number; to_json: string; cc_json: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>(
-    "SELECT id, thread_id, account_id, subject, rfc_message_id, in_reply_to, date, is_bulk, list_id, is_draft, is_spam, is_trash, to_json, cc_json, body_state, attachments_captured FROM messages WHERE id = ?",
+  const m = db.get<{ id: number; thread_id: number; account_id: number; subject: string; rfc_message_id: string | null; key: string; in_reply_to: string | null; date: number; is_bulk: number; list_id: string | null; is_draft: number; is_spam: number; is_trash: number; to_json: string; cc_json: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>(
+    `SELECT id, thread_id, account_id, subject, rfc_message_id, ${messageKeySql("messages")} AS key, in_reply_to, date, is_bulk, list_id, is_draft, is_spam, is_trash, to_json, cc_json, body_state, attachments_captured FROM messages WHERE id = ?`,
     messageId,
   );
   if (!m) return null;
@@ -155,8 +156,9 @@ export function followupSource(db: Db, messageId: number): FollowupSource | null
   const target = m.in_reply_to ? db.get<{ id: number; from_email: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>("SELECT id, from_email, body_state, attachments_captured FROM messages WHERE account_id = ? AND rfc_message_id = ? AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 AND id != ? LIMIT 1", m.account_id, m.in_reply_to, m.id) : undefined;
   // it names one we can't use (gone, or your own): nothing, rather than a message it isn't answering
   const before = m.in_reply_to ? (target && !own.has(addressKey(target.from_email)) ? target : undefined) : db.all<{ id: number; from_email: string; body_state: FollowupSource["bodyState"]; attachments_captured: number }>(
-    "SELECT id, from_email, body_state, attachments_captured FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND (date < ? OR (date = ? AND id < ?)) AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 AND is_sent = 0 ORDER BY date DESC, id DESC LIMIT 20",
-    m.thread_id, m.date, m.date, m.id,
+    // plan 320 (§7): "before" it among mail of the same moment is by its key, as on every device
+    `SELECT id, from_email, body_state, attachments_captured FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND (date < ? OR (date = ? AND (${messageKeySql("messages")} < ? OR (${messageKeySql("messages")} = ? AND id < ?)))) AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 AND is_sent = 0 ORDER BY date DESC, ${messageKeySql("messages")} DESC, id DESC LIMIT 20`,
+    m.thread_id, m.date, m.date, m.key, m.key, m.id,
   ).find((r) => !own.has(addressKey(r.from_email)));
   const people = (json: string) => {
     const list = recipientList(json);

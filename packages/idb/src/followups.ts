@@ -1,5 +1,6 @@
 import { addressKey, ANSWERED_KINDS, comesDue, isFollowupKind, onTopEligible, parseHandedTo, readPartOfDay, refKey, replyAnswers, replyClosedReason, replyRecipients, type FollowupRow } from "@terno/core";
 import { FOLLOWUP_CLOSED_KEEP_MS, FOLLOWUP_WORTH_KEPT, FOLLOWUPS_ACTIVE_MAX, followupWorth, recipientList, SCAN_MARK_MS, SENT_MARK_MS, type ClosedAt, type FollowupFinish, type FollowupFinishOutcome, type FollowupSnapshot, type FollowupSource, type SentMark } from "@terno/store";
+import { newestFirst } from "./ai-summaries";
 import { T, type Ctx, type R } from "./mail";
 import { scheduleFields } from "./schedule";
 
@@ -144,7 +145,7 @@ export function followupScanCandidates(c: Ctx, since: number, limit: number, acc
     if (m.is_spam || m.is_trash || m.date < since || m.list_id != null || m.is_bulk || unconfirmed(m)) continue;
     if (!trackedIn(m.thread_id).has(m.id)) out.push(m);
   }
-  return out.sort((a, b) => b.date - a.date || b.id - a.id).slice(0, limit).map((m) => m.id);
+  return out.sort(newestFirst).slice(0, limit).map((m) => m.id);
 }
 
 export function followupSource(c: Ctx, messageId: number): FollowupSource | null {
@@ -156,8 +157,9 @@ export function followupSource(c: Ctx, messageId: number): FollowupSource | null
   const target = m.in_reply_to ? messages.by("rfc", m.account_id, m.in_reply_to).find((x) => x.id !== m.id && !x.is_draft && !x.is_spam && !x.is_trash) : undefined;
   // it names one we can't use (gone, or your own): nothing, rather than a message it isn't answering
   const before = m.in_reply_to ? (target && !mine.has(addressKey(String(target.from_email))) ? target : undefined) : messages.by("fk_thread_id", m.thread_id)
-    .filter((x) => (x.date < m.date || (x.date === m.date && x.id < m.id)) && !x.is_draft && !x.is_spam && !x.is_trash && !x.is_sent && !mine.has(addressKey(String(x.from_email))))
-    .sort((a, b) => b.date - a.date || b.id - a.id)[0];
+    // plan 320 (§7): "before" it among mail of the same moment is by its key, as SQL's
+    .filter((x) => newestFirst(m, x) < 0 && !x.is_draft && !x.is_spam && !x.is_trash && !x.is_sent && !mine.has(addressKey(String(x.from_email))))
+    .sort(newestFirst)[0];
   const people = (json: string) => {
     const list = recipientList(json);
     return list.addresses.map((email) => ({ name: list.names[email] ?? "", email }));

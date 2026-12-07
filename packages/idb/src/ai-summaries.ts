@@ -43,6 +43,15 @@ export function receivedOwn(c: Ctx): Set<string> {
  */
 export const received = (m: R, own: ReadonlySet<string>): boolean => !m.is_sent && !m.is_draft && !m.is_spam && !m.is_trash && !own.has(String(m.from_email).toLowerCase());
 
+/**
+ * Plan 320 (§7): SQLite's `messageKeySql`, a message's key on every device (its Message-ID, else its provider's id): ties
+ * are broken by it, never by a local id. Message-IDs and provider ids are ASCII, so `<` orders them as SQLite's BINARY does.
+ */
+export const messageKey = (m: R): string => String(m.rfc_message_id ?? m.provider_msg_id ?? "");
+export const keyOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** SQLite's `ORDER BY date DESC, key DESC, id DESC` */
+export const newestFirst = (a: R, b: R): number => b.date - a.date || keyOrder(messageKey(b), messageKey(a)) || b.id - a.id;
+
 /** Ingest's part (in its command): live mail it inserted, marked; a summary queued for its thread, when they want one. */
 export function markNewMail(c: Ctx, messageIds: readonly number[], now: number, wants: NewMailWants): void {
   if (!messageIds.length || (!wants.summary && !wants.category)) return;
@@ -132,7 +141,7 @@ export function summarySources(c: Ctx, threadId: number): SummarySources | null 
   const own = new Set(accounts.map((a) => String(a.email).toLowerCase()));
   // plan 279 (Astra review 10): an address plan 17 learned is theirs (a send-as alias) is theirs here too
   const known = receivedOwn(c);
-  const rows = T(c, "messages").by("fk_thread_id", threadId).sort((a, b) => a.date - b.date || a.id - b.id);
+  const rows = T(c, "messages").by("fk_thread_id", threadId).sort((a, b) => a.date - b.date || keyOrder(messageKey(a), messageKey(b)) || a.id - b.id);
   const messages = rows.filter((r) => !r.is_draft);
   // plan 269: asked only of a marked arrival from a role address (plan 17's level 1), once per sender
   const writtenTo = new Map<string, boolean>();

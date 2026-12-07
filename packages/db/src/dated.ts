@@ -1,6 +1,6 @@
 import { addressKey, ANSWERED_KINDS, DATED_ACTIVE_MAX, DATED_CLOSED_KEEP_MS, parseHandedTo, readPartOfDay, DATED_MUTE_NAME_MAX, DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, muteKey, pairOf, senderIsPerson, THREAD_SCOPED_KINDS, waitingCutoff, type DatedMute, type DatedMuteOn, type DatedRow } from "@terno/core";
 import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
-import { OWN_SENDER_SQL, RECEIVED_SQL } from "./ai-summaries";
+import { messageKeySql, OWN_SENDER_SQL, RECEIVED_SQL } from "./ai-summaries";
 import { ownAddresses, requeueSender } from "./facts";
 import { remarkReplies } from "./followups";
 import { proposedMove, scheduleFields, wallJson, wallOf } from "./schedule";
@@ -115,7 +115,7 @@ export function datedScanCandidates(db: Db, since: number, limit: number, accoun
   return db.all<{ id: number }>(
     `SELECT m.id FROM threads t INDEXED BY threads_acct_all JOIN messages m INDEXED BY messages_thread ON m.thread_id = t.id AND m.date >= ?
      WHERE t.account_id = ? AND t.in_trash = 0 AND t.in_spam = 0 AND t.last_date >= ? AND ${RECEIVED_SQL} AND NOT EXISTS (SELECT 1 FROM dated_items i WHERE i.message_id = m.id)
-     ORDER BY m.date DESC, m.id DESC LIMIT ?`,
+     ORDER BY m.date DESC, ${messageKeySql("m")} DESC, m.id DESC LIMIT ?`,
     since,
     accountId,
     since,
@@ -154,7 +154,7 @@ export function openDatedFor(db: Db, o: { threadId: number; senderKey: string; b
     `SELECT * FROM dated_items WHERE id IN (SELECT id FROM dated_items INDEXED BY dated_thread WHERE thread_id = ? AND state = 'open' UNION SELECT id FROM dated_items INDEXED BY dated_sender WHERE sender_key = ? AND state = 'open' AND ${SENDER_REACHES_SQL})
        AND arrived_at < ?
        AND NOT EXISTS (SELECT 1 FROM messages x INDEXED BY messages_thread WHERE x.thread_id = dated_items.thread_id AND x.is_spam = 1)${excluded ? "\n       AND (SELECT t.account_id FROM threads t WHERE t.id = dated_items.thread_id) NOT IN (SELECT value FROM json_each(?))" : ""}
-     ORDER BY arrived_at DESC, id DESC LIMIT ?`,
+     ORDER BY arrived_at DESC, coalesce((SELECT ${messageKeySql("k")} FROM messages k WHERE k.id = dated_items.message_id), '') DESC, item DESC, id DESC LIMIT ?`,
     o.threadId, o.senderKey, o.before, ...(excluded ? [excluded] : []), o.limit,
   ).map(toRow);
 }

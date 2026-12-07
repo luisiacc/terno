@@ -53,6 +53,13 @@ export const OWN_SENDER_SQL = `(${FROM_ACCOUNT} OR ${FROM_OWN})`;
  * Mail the user received, as the AI features on new mail read it: not sent, a draft, spam or trash, and not from the
  * user. One rule for `ai_new_mail` and plan 204's `ai_dated_mail`, so the two can't drift; the window is each caller's.
  */
+/**
+ * Plan 320 (§7): a message's key on every device, its Message-ID, else its provider's id. What two devices order or cut
+ * the same way breaks ties by it, never by a local id (each install numbers its rows itself). The idb mirror is
+ * `messageKey` (Message-IDs and provider ids are ASCII, so both stores compare them alike).
+ */
+export const messageKeySql = (m: string): string => `coalesce(${m}.rfc_message_id, ${m}.provider_msg_id, '')`;
+
 export const RECEIVED_SQL = `m.is_sent = 0 AND m.is_draft = 0 AND m.is_spam = 0 AND m.is_trash = 0 AND NOT ${FROM_ACCOUNT} AND NOT ${FROM_OWN}`;
 
 /** Ingest's part (in its transaction): live mail it inserted, marked; a summary queued for its thread, when they want one. */
@@ -150,7 +157,7 @@ export function summarySources(db: Db, threadId: number): SummarySources | null 
             (SELECT n.arrived_at FROM ai_new_mail n WHERE n.message_id = m.id AND n.wants_summary = 1) AS marked_at,
             -- plan 279 (Astra review 10): an address plan 17 learned is theirs (a send-as alias) is theirs here too
             ${OWN_SENDER_SQL} AS own_sender
-     FROM messages m LEFT JOIN body_heads h ON h.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date, m.id`,
+     FROM messages m LEFT JOIN body_heads h ON h.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date, ${messageKeySql("m")}, m.id`,
     threadId,
   );
   const accounts = db.all<{ id: number; email: string }>("SELECT id, lower(email) AS email FROM accounts");

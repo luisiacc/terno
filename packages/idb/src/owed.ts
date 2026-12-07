@@ -1,6 +1,6 @@
 import { addressKey, type FollowupRow } from "@terno/core";
 import { followupWorth, OWED_MARK_MS, owedSourceOf, type OwedSourceKind, OWED_REQUEUE_MAX, OWED_SCAN_MARK_MS, type FollowupFinishOutcome, type OwedFinish, type OwedMark, type OwedSource } from "@terno/store";
-import { received, receivedOwn } from "./ai-summaries";
+import { keyOrder, newestFirst, received, receivedOwn } from "./ai-summaries";
 import { datedSource } from "./dated";
 import { admitFollowup, followupRow, trustedSend } from "./followups";
 import { T, type Ctx, type R } from "./mail";
@@ -49,7 +49,7 @@ export function requeueOwed(c: Ctx, personEmail: string, accountId: number, sinc
     if (t.in_trash || t.in_spam || t.last_date < since) continue;
     for (const m of messages.by("fk_thread_id", t.id)) if (m.date >= since && received(m, own) && addressKey(String(m.from_email ?? "")) === key) found.push(m);
   }
-  const ids = found.sort((a, b) => b.date - a.date || b.id - a.id).slice(0, OWED_REQUEUE_MAX).map((m) => m.id as number);
+  const ids = found.sort(newestFirst).slice(0, OWED_REQUEUE_MAX).map((m) => m.id as number);
   return mark(c, ids, now, since, "requeue");
 }
 
@@ -79,7 +79,7 @@ export function owedScanCandidates(c: Ctx, since: number, limit: number, account
     if (t.in_trash || t.in_spam || t.last_date < since) continue;
     for (const m of messages.by("fk_thread_id", t.id)) if (m.date >= since && received(m, own)) out.push(m);
   }
-  return out.sort((a, b) => b.date - a.date || b.id - a.id).slice(0, limit).map((m) => m.id);
+  return out.sort(newestFirst).slice(0, limit).map((m) => m.id);
 }
 
 export function owedSource(c: Ctx, messageId: number): OwedSource | null {
@@ -124,7 +124,7 @@ export function openOwedFor(c: Ctx, o: { threadId: number; accountId: number; se
       const t = threads.get(r.thread_id);
       return r.sent_at < o.before && t && t.account_id === o.accountId && !t.in_trash && !t.in_spam && !messages.by("fk_thread_id", r.thread_id).some((x) => !!x.is_spam);
     })
-    .sort((a, b) => b.sent_at - a.sent_at || b.id - a.id)
+    .sort((a, b) => b.sent_at - a.sent_at || keyOrder(String(b.rfc_message_id ?? ""), String(a.rfc_message_id ?? "")) || b.item - a.item || b.id - a.id)
     .slice(0, o.limit)
     .map(followupRow);
 }
