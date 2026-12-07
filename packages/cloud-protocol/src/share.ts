@@ -269,7 +269,9 @@ export type RecordsPullResponse = z.infer<typeof recordsPullResponse>;
 export const recordsPushRequest = z
   .strictObject({ epoch, records: z.array(wireRecord).min(1).max(SEED_PUSH_MAX_RECORDS), seedFamily: seedFamilySchema.optional() })
   .refine((p) => p.seedFamily !== undefined || p.records.length <= PUSH_MAX_RECORDS, { message: "records_max", path: ["records"] });
-export const recordsPushResponse = shareMeta;
+/** `written`: how many of the records moved `seq` on (an older clock's is dropped); absent from an older server */
+export const recordsPushResponse = shareMeta.and(z.object({ written: z.number().int().nonnegative().optional() }));
+export type RecordsPushResponse = z.infer<typeof recordsPushResponse>;
 
 // ---- homes (plan 321 §5) ----
 

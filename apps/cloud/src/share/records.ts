@@ -75,6 +75,8 @@ export function pull(core: Core, call: ShareCall): ShareReply {
  * object's time + CLOCK_SKEW_MAX_MS refuses the whole push (`409 clock` with `time`). With `seedFamily`, the records
  * and the family's mark in one transaction, or nothing (`409 already_seeded`). Past the account's totals, thread
  * records go to make room: machine decisions first, then the person's oldest; a write is never refused for them.
+ * Answers with how many records were `written` (each moved `seq` on), so a device knows its push didn't account for
+ * every new `seq`: a dropped record's winner is one to pull.
  */
 export function push(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch: number; records: WireRecord[]; seedFamily?: string };
@@ -83,6 +85,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
   const now = core.now();
   if (body.records.some((r) => hlcTooFar(r.hlc, now))) throw new Refusal("clock", 409, undefined, now);
   let expiring = false;
+  let written = 0;
   core.storage.transactionSync(() => {
     if (body.seedFamily !== undefined && core.meta.get(`seeded:${body.seedFamily}`) !== null) throw new Refusal("already_seeded", 409);
     let count = core.meta.num("records");
@@ -96,6 +99,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
       // the schema bounds the text; this, the bytes exactly
       if (ct.byteLength > RECORD_MAX_BYTES) throw new Refusal("too_large", 413);
       seq++;
+      written++;
       const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
       if (old) {
         core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);
@@ -114,7 +118,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
     if (body.seedFamily !== undefined) core.meta.set(`seeded:${body.seedFamily}`, now);
   });
   if (expiring) core.armAlarm();
-  return ok(core);
+  return ok(core, { written });
 }
 
 const over = (count: number, bytes: number) => count > SHARE_BOUNDS.records || bytes > SHARE_BOUNDS.recordBytes;

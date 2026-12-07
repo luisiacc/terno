@@ -19,14 +19,16 @@ describe("plan 320: records", () => {
     const id = rand();
     const now = Date.now();
     const first = record({ id, wall: now, ct: rand(40) });
-    expect((await O.share("records/push", { epoch: 1, records: [first] }, { keys })).body.seq).toBe(1);
+    expect((await O.share("records/push", { epoch: 1, records: [first] }, { keys })).body).toMatchObject({ seq: 1, written: 1 });
+    // `written` says the older one moved no seq on (the review's G8): its winner is one to pull
     const older = record({ id, wall: now - 1000, ct: rand(40) });
-    expect((await N.share("records/push", { epoch: 1, records: [older] }, { keys, installId: N.id })).body.seq).toBe(1);
+    expect((await N.share("records/push", { epoch: 1, records: [older] }, { keys, installId: N.id })).body).toMatchObject({ seq: 1, written: 0 });
     const newer = record({ id, wall: now + 1000, ct: rand(40) });
-    expect((await N.share("records/push", { epoch: 1, records: [newer] }, { keys })).body.seq).toBe(2);
+    const another = record({ wall: now, ct: rand(40) });
+    expect((await N.share("records/push", { epoch: 1, records: [older, newer, another] }, { keys })).body).toMatchObject({ seq: 3, written: 2 });
     const page = await O.share("records/pull", pullAll);
-    expect(page.body.records).toEqual([{ id, kind: "setting", holds: "", hlc: newer.hlc, ct: newer.ct }]);
-    expect(page.body.cursors).toEqual([{ holds: "", after: 2 }]);
+    expect(page.body.records).toEqual([{ id, kind: "setting", holds: "", hlc: newer.hlc, ct: newer.ct }, { id: another.id, kind: "setting", holds: "", hlc: another.hlc, ct: another.ct }]);
+    expect(page.body.cursors).toEqual([{ holds: "", after: 3 }]);
     expect(page.body.more).toBe(false);
   });
 
