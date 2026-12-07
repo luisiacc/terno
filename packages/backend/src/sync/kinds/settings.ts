@@ -361,8 +361,10 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
       const named = new Set<string>();
       const members: { key: string; at: number; bytes: number; t: CustomTheme }[] = [];
       for await (const r of ctx.records(THEME_KIND)) {
-        named.add(r.key);
         const t = r.deleted ? undefined : readTheme(r.value, r.key);
+        // one this build can't read (a newer build's token) names nothing here: this Mac's copy stays as it is
+        if (!r.deleted && !t) continue;
+        named.add(r.key);
         if (t) members.push({ key: t.id, at: timeOf(null, r.hlc), bytes: themeBytes(t), t });
       }
       for (const t of here.values()) if (!named.has(t.id)) members.push({ key: t.id, at: Number.MAX_SAFE_INTEGER, bytes: themeBytes(t), t });
@@ -430,8 +432,10 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
       const lists: { key: string; at: number; items: Pick<FavoriteFolder, "folder" | "view">[] }[] = [];
       const named = new Set<string>();
       for await (const r of ctx.records(FAV_KIND)) {
+        const items = r.deleted ? [] : readFavItems(parseJson(r.value));
+        // one this build can't read names nothing here: this Mac's list for the account stays as it is
+        if (!items) continue;
         named.add(r.key);
-        const items = r.deleted ? [] : (readFavItems(parseJson(r.value)) ?? []);
         if (items.length) lists.push({ key: r.key, at: timeOf(null, r.hlc), items });
       }
       for (const v of await favLocal()) if (!named.has(v.key)) lists.push({ key: v.key, at: Number.MAX_SAFE_INTEGER, items: readFavItems(parseJson(v.value)) ?? [] });

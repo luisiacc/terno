@@ -413,6 +413,17 @@ describe("plan 348's code review: the settings kinds", () => {
     expect((await listSnippets(B.store)).map((s) => s.id)).toContain("s_a0000000000");
   });
 
+  it("A5: a theme a newer build changed in a way this one can't read leaves this Mac's copy as it was (the settle never takes it off)", async () => {
+    const { A, B } = await pair();
+    await A.client.call("settings.update", { customThemes: [theme("ocean")] });
+    await A.flush();
+    await B.engine.pull();
+    await A.engine.writeLocal("theme", "ocean", { value: { ...theme("ocean"), tokens: { primary: "#0055aa", "a-newer-token": "#000000" } } });
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).customThemes).toEqual([theme("ocean")]);
+  });
+
   it("A6: a joiner with 20 custom themes still joins: the account's are kept, its own fit beside them, the rest are said", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();

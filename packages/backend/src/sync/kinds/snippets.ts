@@ -46,9 +46,11 @@ export function snippetKind(host: SnippetKindHost): KindAdapter {
     const named = new Set<string>();
     const members: { key: string; at: number; bytes: number; s: Snippet }[] = [];
     for await (const r of ctx.records(SNIPPET_KIND)) {
-      named.add(r.key);
       const s = r.deleted ? undefined : read(r.value);
-      if (s && s.id === r.key) members.push({ key: s.id, at: timeOf(s, r.hlc), bytes: bytesOf(s), s });
+      // one this build can't read names nothing here: this Mac's own of it stays as it is
+      if (!r.deleted && s?.id !== r.key) continue;
+      named.add(r.key);
+      if (s) members.push({ key: s.id, at: timeOf(s, r.hlc), bytes: bytesOf(s), s });
     }
     for (const s of here.values()) if (!named.has(s.id)) members.push({ key: s.id, at: s.updatedAt, bytes: bytesOf(s), s });
     const { kept } = retain(members, SNIPPETS_MAX, BUDGET);

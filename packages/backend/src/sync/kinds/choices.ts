@@ -104,6 +104,16 @@ function isClear(kind: ChoiceKind, v: unknown): boolean {
   return o.on === false;
 }
 
+/** each kind's reading of another device's value (null: one this build can't apply) */
+const READ: Record<ChoiceKind, (value: string) => unknown> = {
+  [SENDER_VIS]: readSenderVis,
+  [MUTE]: readOn,
+  [MUTE_PAIR]: readOn,
+  [PERSON]: readPerson,
+  [NOT_NEWSLETTER]: readOn,
+  [OFFER_DISMISSED]: readDismissed,
+};
+
 /** the clear a value is dropped with at a first join (this Mac's own, never added to the account) */
 const CLEARS: Record<ChoiceKind, unknown> = {
   [SENDER_VIS]: { vis: "none", at: 0 } satisfies SenderVisValue,
@@ -244,6 +254,8 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
     const members = new Map<Limit, Held[]>(Object.keys(LIMITS).map((l) => [l as Limit, []]));
     for (const kind of KINDS) {
       for await (const r of ctx.records(kind)) {
+        // a value this build can't read names nothing here: this Mac's own of it stays as it is
+        if (!r.deleted && READ[kind](r.value) === null) continue;
         const h = { kind, key: r.key, value: r.deleted ? "null" : r.value, at: setAt(r.value, r.hlc) };
         records.set(memberKey(kind, r.key), h);
         const limit = r.deleted ? null : limitOf(kind, r.value);
