@@ -151,17 +151,21 @@ export function release(core: Core, call: ShareCall): ShareReply {
   return ok(core);
 }
 
-/** Signed. Clear AI data: the answers go and the generation advances in one transaction, against the one the device saw. */
+/**
+ * Signed. Clear AI data: every call goes (the answers and the leases held, whose puts the new generation refuses anyway)
+ * and the generation advances in one transaction, against the one the device saw; whoever waits hears `free`.
+ */
 export function clear(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch: number; gen: number };
   requireMember(core, call.installId);
   requireEpoch(core, body.epoch);
   if (body.gen !== core.meta.num("gen")) throw stale();
   core.storage.transactionSync(() => {
-    core.sql.exec("DELETE FROM calls WHERE state = 1");
+    core.sql.exec("DELETE FROM calls");
     core.meta.set("answer_bytes", 0);
     core.meta.set("gen", body.gen + 1);
   });
+  core.answers.wakeAll(null);
   return ok(core);
 }
 

@@ -81,7 +81,7 @@ describe("plan 320: the call cache", () => {
     expect((await N.share("calls/put", { epoch: 1, key, lease: taken.body.lease, gen: 0, ct: rand(10) }, { keys })).status).toBe(200);
   });
 
-  it("Clear AI data: signed, against the generation seen; answers go and a put from before it is stale", async () => {
+  it("Clear AI data: signed, against the generation seen; answers and held leases go, waiters hear free, a put from before it is stale", async () => {
     const { O, N, keys } = await shared(h, "clear");
     const stored = rand();
     const g1 = (await O.share("calls/claim", { key: stored, attempt: "attempt_one" })).body.lease;
@@ -90,10 +90,20 @@ describe("plan 320: the call cache", () => {
     const g2 = (await N.share("calls/claim", { key: pending, attempt: "attempt_two" })).body.lease;
     expect(await O.share("clear", { epoch: 1, gen: 0 })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
     expect(await O.share("clear", { epoch: 1, gen: 5 }, { keys })).toMatchObject({ status: 409, body: { error: "stale" } });
+    // someone waits on the held lease: Clear wakes it at once (the review's G15)
+    const started = Date.now();
+    const waiting = O.share("calls/wait", { key: pending });
+    await new Promise((r) => setTimeout(r, 100));
     const cleared = await O.share("clear", { epoch: 1, gen: 0 }, { keys });
     expect(cleared).toMatchObject({ status: 200, body: { gen: 1 } });
+    expect((await waiting).body.state).toBe("free");
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect((await alarmOf(h, O.accountId)).waiting).toBe(0);
     expect((await N.share("calls/lookup", { key: stored })).body.state).toBe("miss");
+    expect(await objectSql(h, O.accountId, "SELECT key FROM calls")).toEqual([]);
     expect(await N.share("calls/put", { epoch: 1, key: pending, lease: g2, gen: 0, ct: rand(10) }, { keys })).toMatchObject({ status: 409, body: { error: "stale" } });
+    // the lease went with it: another device claims the key at once
+    expect((await O.share("calls/claim", { key: pending, attempt: "attempt_three" })).body.state).toBe("granted");
     expect((await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'answer_bytes'"))[0]!.v).toBe("0");
   });
 
