@@ -13,6 +13,7 @@ export { ASK_ANSWER_MAX_TOKENS, ASK_ANSWER_RULES, ASK_MESSAGE_OVERHEAD_CHARS, AS
 export { fitTheirMail, readTheirMailTask, theirMailPrompt, theirsBudget, THEIRS_ANSWERING_CHARS, THEIRS_OWED_MAX, THEIRS_PROMPT_VERSION, THEIRS_TEXT_CHARS, type TheirMailInput, type TheirMailResult } from "./their-promises";
 export * from "./json";
 export * from "./ladder";
+export { canonicalRequest, requestDigest } from "./canonical";
 export * from "./tasks";
 export * from "./anthropic";
 export * from "./fake";

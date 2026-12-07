@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseModelJson } from "./json";
 import { L } from "@terno/i18n";
-import { AiError, type ChatMsg, type Effort, type ModelTransport, type OutputMode, type PromptBlock, type PromptText, type RequestPriority } from "./types";
+import { AiError, type ChatMsg, type CompletionRequest, type Effort, type ModelTransport, type OutputMode, type PromptBlock, type PromptText, type RequestPriority } from "./types";
 
 export type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -76,25 +76,43 @@ function check<W, T>(task: StructuredTask<W, T>, text: string, last: boolean): V
  * A downgrade is not a repair. Malformed JSON, wrong shapes and domain errors
  * all go to the repair loop, with the error fed back to the model.
  */
+/** What a ladder step sends but the signal and the priority (which providers never see as content). */
+export type LadderRequest = Omit<CompletionRequest, "signal" | "priority">;
+
+function requestFor<W>(task: StructuredTask<W, unknown>, output: OutputMode, messages: ChatMsg[]): LadderRequest {
+  return {
+    system: systemFor(task, output),
+    messages,
+    output,
+    schema: { name: task.schema.name, zod: task.schema.zod },
+    maxTokens: task.maxTokens,
+    ...(task.effort ? { effort: task.effort } : {}),
+    ...(task.reasoningEffort ? { reasoningEffort: task.reasoningEffort } : {}),
+    ...(task.verbosity ? { verbosity: task.verbosity } : {}),
+  };
+}
+
+/**
+ * Plan 320: exactly what `runStructured` sends first in this output mode (pure). Two devices whose first requests are
+ * byte-identical (`canonicalRequest`) asked the model the same question; the call cache keys on it.
+ */
+export function firstRequest<W>(task: StructuredTask<W, unknown>, output: OutputMode): LadderRequest {
+  return requestFor(task, output, [{ role: "user", content: task.promptHead === undefined ? task.prompt : [{ text: task.promptHead, cache: true }, { text: task.prompt }] }]);
+}
+
 export async function runStructured<W, T>(transport: ModelTransport, task: StructuredTask<W, T>, options: LadderOptions): Promise<T> {
   let output = options.output;
   let repairsLeft = REPAIRS[output];
-  const messages: ChatMsg[] = [{ role: "user", content: task.promptHead === undefined ? task.prompt : [{ text: task.promptHead, cache: true }, { text: task.prompt }] }];
+  const first = firstRequest(task, output);
+  const messages: ChatMsg[] = [...first.messages];
   for (;;) {
     options.signal.throwIfAborted();
     let completion;
     try {
       completion = await transport.complete({
-        system: systemFor(task, output),
-        messages,
-        output,
-        schema: { name: task.schema.name, zod: task.schema.zod },
-        maxTokens: task.maxTokens,
+        ...(output === first.output ? { ...first, messages } : requestFor(task, output, messages)),
         signal: options.signal,
         ...(options.priority ? { priority: options.priority } : {}),
-        ...(task.effort ? { effort: task.effort } : {}),
-        ...(task.reasoningEffort ? { reasoningEffort: task.reasoningEffort } : {}),
-        ...(task.verbosity ? { verbosity: task.verbosity } : {}),
       });
     } catch (error) {
       const weaker = WEAKER[output];
