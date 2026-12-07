@@ -1,6 +1,6 @@
 # Plan 50: Terno Cloud (hosting, licenses, encrypted sync)
 
-- **Status:** proposed, revised after the Codex plan review (§11, which overrides earlier sections where they differ). Nothing is built yet. **§3.5's encrypted sync of categories and filters is superseded by plan 320 Part 3 (§5b)**, on plan 320's substrate (the account's Durable Object, CPace pairing, no recovery code); settings beyond categorization's two stay here.
+- **Status:** proposed, revised after the Codex plan review (§11, which overrides earlier sections where they differ). Nothing is built yet. **§3.5's encrypted sync is superseded by plans 321 (categories and filters) and 348 (settings and per-sender choices)**, on plan 320's substrate (the account's Durable Object, CPace pairing, no recovery code).
 - **Builds on:** `3c4f9d23` (main).
 - **Request (verbatim):** "for the server that we'll have eventually so users can sync some stuff like their filters and things and for storing either licenses or the state of subscriptions, plus also the web server wich can be like mail.terno.app, what platform you think we should use, railway? fly.io? cloudflare?" Then: "yes do that please" (write it up as a plan and run it through the Codex critique).
 

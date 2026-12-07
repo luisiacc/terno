@@ -13,7 +13,12 @@
 //   deferIfBusy proposed, and a held task steps aside while other conversations' mail is due
 //   draft5    = deferIfBusy: plan 320 draft 5
 //   gate, gateSolo, identity, accounts: mail accounts on different devices, on top of draft5
-//   final     draft 6: draft5 + the account gate with put-only for the rest + the synced identity
+//   final     draft 8: draft5 + the account gate with put-only for the rest + the synced identity + claim attempt ids
+//   lookupPut draft 9's test of Gemini's proposal: look up, call on a miss, put write-once; no claim, no wait
+//   stagger5/10/20  lookupPut, with live mail due later by the device's rank among the account's holders
+//   simple    Fable's middle way: claim when the call goes, one fixed 2-minute lease, no renewals, no stepping aside
+//   draft9    final without stepping aside: the plan's draft 9
+//   --poll    every device sees mail by its own 40 s poll (Gmail), not by push
 // Deterministic: a seed replays exactly, and the model's latency, failures and answers come from per-(device, mail,
 // attempt, call) streams, so sharing on and off draw the same model behaviour.
 import { MIN, SEC } from "./core.ts";
@@ -41,6 +46,17 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   draft5: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy" },
   draft7: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
   final: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true },
+  // draft 9 (the second-opinion round): no claim, no wait; look up, call on a miss, put write-once
+  lookupPut: { ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, putRetries: 2, protocol: "lookupPut" },
+  stagger5: { ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, putRetries: 2, protocol: "lookupPut", staggerMs: 5 * SEC },
+  stagger10: { ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, putRetries: 2, protocol: "lookupPut", staggerMs: 10 * SEC },
+  stagger20: { ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, putRetries: 2, protocol: "lookupPut", staggerMs: 20 * SEC },
+  // draft 9: Fable's middle way: claim when the call goes, one fixed 2-minute lease (no renewals), wait while it lives,
+  // no stepping aside
+  simple: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true, claimAfterLimiter: true, fixedLeaseMs: 2 * MIN },
+  // draft 9: final without stepping aside (Fable, Gemini): every ordinary world unchanged; the firehose's median
+  // 1 min → 71 min, still far under unshared (4 h)
+  draft9: { ...WAIT, ...RETRY, ...ORDER, accountGate: "overlapSolo", syncedIdentity: true, claimAttemptIds: true },
   // mail accounts on different devices (§4.6), each on top of final
   gate: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlap" },
   gateSolo: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo" },
@@ -48,7 +64,7 @@ export const VARIANTS: Record<string, Partial<WorldKnobs>> = {
   accounts: { ...WAIT, ...RETRY, ...ORDER, onHeld: "deferIfBusy", accountGate: "overlapSolo", syncedIdentity: true },
 };
 /** what a plain run compares; the others ran once, are recorded in the plan, and stay runnable with --variant */
-const DEFAULT = ["draft3", "wait", "retry", "order", "draft5", "final"];
+const DEFAULT = ["draft3", "order", "final", "lookupPut", "stagger10", "draft9"];
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -57,7 +73,10 @@ const opt = (name: string) => {
 };
 const seeds = Number(opt("--seeds") ?? 3);
 const only = opt("--variant")?.split(",");
+/** --poll: every device sees mail by its own 40 s poll (Gmail), not by push */
+const poll = args.includes("--poll") ? 40 * SEC : 0;
 const names = args.filter((a, i) => !a.startsWith("--") && !["--seeds", "--variant"].includes(args[i - 1] ?? ""));
+if (poll) for (const k of Object.keys(VARIANTS)) VARIANTS[k] = { ...VARIANTS[k], pollMs: poll };
 const worlds = names.length ? WORLDS.filter((w) => names.includes(w.name)) : WORLDS;
 const variants = Object.entries(VARIANTS).filter(([k]) => (only ?? DEFAULT).includes(k));
 

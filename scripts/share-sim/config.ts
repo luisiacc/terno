@@ -9,12 +9,17 @@
 //            cancelled | unknown, never taken over once sending; no automatic send while Terno is unreachable (the
 //            home device offers Send now after 15 min, which this world presses after an hour); a done-record check
 //            before every mailbox action, deferred (not skipped) while Terno is unreachable
+//   draft9   the second-opinion round (Fable, Gemini): a forward is sent only by its home device, with plan 116's local
+//            once-rule (one per message and address), its notice and Cancel there; no once-records, no Send now. Mailbox
+//            actions run at ingest against the done-records this device has already pulled (a catch-up pulls first; a
+//            sync pass pulls when the last pull is over 5 minutes old) and write their own done-record (outbox when
+//            unreachable); unreachable, they run anyway
 // Worlds have reachability per device (a laptop on a captive network reaches the mail server but not Terno), restores
 // from 30 s after arrival, a device whose mail lands minutes late, crashes after the provider accepted a send but
 // before Sent shows it, people pressing Cancel, and a category and a filter forwarding the same mail to one address.
 import { DAY, HOUR, MIN, Rng, SEC, Sim, type Window, within } from "./core.ts";
 
-type Strategy = "today" | "draft7" | "plan321";
+type Strategy = "today" | "draft7" | "plan321" | "draft9";
 interface Dev {
   name: string;
   sleeps: Window[];
@@ -58,7 +63,7 @@ function run(w: World, strategy: Strategy, seed: number) {
   const rng = new Rng(seed * 13 + 5);
   const up = (d: Dev) => !within(d.sleeps, sim.now) && !d.crashes.some((c) => sim.now >= c && sim.now < c + MIN);
   const reach = (d: Dev) => up(d) && !within(w.outages, sim.now) && !within(d.cut, sim.now);
-  type Rec = { state: "held" | "sending" | "done" | "cancelled" | "unknown"; holder: string; until: number };
+  type Rec = { state: "held" | "sending" | "done" | "cancelled" | "unknown"; holder: string; until: number; at?: number };
   const once = new Map<string, Rec>();
   const accepted = new Map<string, number[]>(); // msg|trigger → times the provider accepted a send
   const sentVisible = (key: string) => (accepted.get(key) ?? []).some((t) => sim.now - t >= SENT_LAG);
@@ -88,8 +93,16 @@ function run(w: World, strategy: Strategy, seed: number) {
       reArchived++;
     }
   };
+  const lastPull = new Map<string, number>();
+  const pull = (d: Dev) => reach(d) && lastPull.set(d.name, sim.now);
+  /** draft9: a done-record this device has pulled */
+  const known = (d: Dev, key: string) => {
+    const r = once.get(key);
+    return !!r && (r.holder === d.name || (r.at ?? 0) <= (lastPull.get(d.name) ?? -1));
+  };
+  const homeQueue = new Map<string, "waiting" | "sent" | "cancelled">();
   const record = (d: Dev, key: string, state: Rec["state"]) => {
-    if (reach(d)) once.set(key, { state, holder: d.name, until: Infinity });
+    if (reach(d)) once.set(key, { state, holder: d.name, until: Infinity, at: sim.now });
     else (outbox.get(d.name) ?? outbox.set(d.name, []).get(d.name)!).push(`${key}|${state}`);
   };
   const flush = (d: Dev) => {
@@ -98,7 +111,7 @@ function run(w: World, strategy: Strategy, seed: number) {
       const i = e.lastIndexOf("|");
       const key = e.slice(0, i);
       const cur = once.get(key);
-      if (!cur || cur.state === "held") once.set(key, { state: e.slice(i + 1) as Rec["state"], holder: d.name, until: Infinity });
+      if (!cur || cur.state === "held") once.set(key, { state: e.slice(i + 1) as Rec["state"], holder: d.name, until: Infinity, at: sim.now });
     }
     outbox.set(d.name, []);
   };
@@ -107,6 +120,11 @@ function run(w: World, strategy: Strategy, seed: number) {
   const mailboxAction = async (d: Dev, msg: string, arrivedAt: number): Promise<void> => {
     const key = `arch:${msg}`;
     if (strategy === "today") return archive(msg, arrivedAt);
+    if (strategy === "draft9") {
+      if (known(d, key)) return;
+      archive(msg, arrivedAt);
+      return record(d, key, "done");
+    }
     if (strategy === "draft7") {
       const catchUp = sim.now - arrivedAt > CATCH_UP;
       if (!catchUp) {
@@ -141,6 +159,23 @@ function run(w: World, strategy: Strategy, seed: number) {
   const forward = async (d: Dev, msg: string, arrivedAt: number, trigger: string): Promise<void> => {
     const key = trigKey(msg, trigger);
     const sendKey = `${msg}|${strategy === "plan321" ? "*" : trigger}`;
+    if (strategy === "draft9") {
+      if (!d.home) return;
+      const k = `${msg}|*`;
+      if (homeQueue.get(k) && homeQueue.get(k) !== "waiting") return; // plan 116: one per message and address
+      homeQueue.set(k, "waiting");
+      await sim.sleep(NOTICE);
+      if (!up(d)) return; // crashed or slept in the 10 s: the durable queue resumes it on wake
+      if (homeQueue.get(k) !== "waiting") return;
+      if (rng.chance(w.cancelRate)) {
+        homeQueue.set(k, "cancelled");
+        return void cancelled.add(k);
+      }
+      homeQueue.set(k, "sent");
+      acceptSend(k); // a crash after the provider took it: the op is durable and never resent (plan 116)
+      delays.push(sim.now - arrivedAt);
+      return;
+    }
     if (strategy === "today") {
       await sim.sleep(NOTICE);
       if (!up(d)) return;
@@ -210,6 +245,8 @@ function run(w: World, strategy: Strategy, seed: number) {
     if (seen.has(d.name)) return;
     seen.add(d.name);
     ingested.set(msg, seen);
+    // draft9: a sync pass pulls records first when its last pull is over 5 minutes old (one request, a seq check)
+    if (strategy === "draft9" && sim.now - (lastPull.get(d.name) ?? -Infinity) > 5 * MIN) pull(d);
     void mailboxAction(d, msg, arrivedAt);
     if (sim.now - arrivedAt > 3 * DAY) return;
     void forward(d, msg, arrivedAt, "category");
@@ -244,7 +281,17 @@ function run(w: World, strategy: Strategy, seed: number) {
     }
   }
   const wake = (d: Dev) => {
+    if (!up(d)) return; // a window that ends inside a longer sleep wakes nothing
     flush(d);
+    if (strategy === "draft9") {
+      pull(d); // a catch-up pulls before it ingests
+      if (d.home) for (const [k, st] of [...homeQueue]) if (st === "waiting") {
+        const id = k.slice(0, k.indexOf("|"));
+        const e = eligible.find((x) => x.id === id);
+        homeQueue.delete(k);
+        if (e && sim.now - e.at <= 3 * DAY) void forward(d, id, e.at, "category");
+      }
+    }
     // plan 321: a restarted or woken device resumes the forwards it holds (plan 116's queue survives a restart)
     if (strategy === "plan321") {
       for (const e of eligible) {
@@ -331,7 +378,7 @@ console.log(`Plan 321, once per account: forwards and archives, ${seeds} seeds a
 let problems = 0;
 for (const w of WORLDS) {
   console.log(`\n${w.name}: ${w.about}`);
-  for (const strategy of ["today", "draft7", "plan321"] as const) {
+  for (const strategy of ["today", "plan321", "draft9"] as const) {
     const t = { e: 0, dup: 0, missed: 0, cs: 0, re: 0, restored: 0, skipped: 0, late: 0, p50: [] as number[], p95: [] as number[] };
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(w, strategy, seed * 101);
@@ -347,10 +394,10 @@ for (const w of WORLDS) {
       t.p95.push(r.p95);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (strategy === "plan321" && (t.dup || t.missed || t.cs || t.re || t.skipped)) problems++;
+    if (strategy === "draft9" && (t.dup || t.missed || t.cs || t.skipped)) problems++;
     console.log(
       `  ${strategy.padEnd(8)} forwards ${t.e}  sent twice ${t.dup}  never sent ${t.missed}  cancelled but sent ${t.cs}  delay p50 ${fmt(avg(t.p50))} p95 ${fmt(avg(t.p95))}  restores undone ${t.re} of ${t.restored}  archives never run ${t.skipped}  archived late ${t.late}`,
     );
   }
 }
-console.log(problems ? `\n${problems} world(s) where plan 321's rules still sent twice, lost or undid something` : "\nplan 321's rules: nothing sent twice, nothing lost, no cancel ignored, no restore undone, every archive ran");
+console.log(problems ? `\n${problems} world(s) where draft 9's rules sent twice, lost a forward, ignored a cancel or never ran an archive` : "\ndraft 9's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)");

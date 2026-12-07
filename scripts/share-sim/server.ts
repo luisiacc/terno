@@ -2,6 +2,11 @@
 import { DAY, HOUR, Latch, SEC, type Sim, type Window, within } from "./core.ts";
 
 export const LEASE_MS = 30 * SEC;
+/** draft 9: a world may use one fixed lease (claimed when the call goes, never renewed) */
+export let leaseMs = LEASE_MS;
+export const setLease = (ms: number) => {
+  leaseMs = ms;
+};
 export const WAIT_MS = 10 * SEC;
 export const MAX_WAITERS = 200;
 export const PUTS_PER_DAY = 20_000;
@@ -143,7 +148,7 @@ export class AccountShare {
     if (row?.state === "held" && row.until! > this.sim.now) return { kind: "held", until: row.until! };
     // none, or a lapsed lease: take it (no timer frees held rows, §2.1)
     const lease = `L${++this.leaseSeq}`;
-    this.rows.set(key, { state: "held", lease, holder: install, until: this.sim.now + LEASE_MS, at: this.sim.now, epoch: this.epoch, claimGen: this.gen, claimAt: this.sim.now, ...(attempt ? { attempt } : {}) });
+    this.rows.set(key, { state: "held", lease, holder: install, until: this.sim.now + leaseMs, at: this.sim.now, epoch: this.epoch, claimGen: this.gen, claimAt: this.sim.now, ...(attempt ? { attempt } : {}) });
     this.stats.rowsWritten++;
     // any row arms the sweep, so an account that only ever claims is emptied too (audit, finding 7)
     if (this.alarmAt === null) this.armAlarm(this.sim.now + DAY);

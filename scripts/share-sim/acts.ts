@@ -23,6 +23,10 @@ interface Act {
   raw: number;
   /** stamped while the device didn't know its offset (never contacted, or its clock jumped since) */
   provisional: boolean;
+  /** the monotonic clock when it was made, in this process (lost on a restart) */
+  mono: number | null;
+  /** times the object refused it */
+  refusals: number;
 }
 
 interface Variant {
@@ -39,6 +43,9 @@ interface Variant {
   jumpDetect: boolean;
   clamp: boolean;
   rollback: boolean;
+  /** draft 9 (Gemini): restamp a provisional act from the monotonic clock (the server's time now, less the monotonic
+   *  time since the act); after a restart, when that's lost, at the server's time now */
+  monoRestamp: boolean;
 }
 interface DeviceSpec {
   name: string;
@@ -47,6 +54,8 @@ interface DeviceSpec {
   jumps?: { at: number; skew: number }[];
   offline: { from: number; to: number }[];
   joinAt: number;
+  /** the app restarts at these times (the monotonic clock's anchor is lost) */
+  restarts?: number[];
 }
 
 function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days: number, actsPerDay: number) {
@@ -56,7 +65,9 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
   const history = new Map<number, Act[]>();
   const last = new Map<number, Act>();
   let actId = 0;
-  const devs = specs.map((spec) => ({ spec, clock: { l: 0, c: 0 }, items: new Map<number, Act>(), outbox: [] as Act[], offset: null as number | null }));
+  /** acts the object refused 30 times: draft 8's restamp from the raw clock loops when the clock was corrected offline */
+  let dropped = 0;
+  const devs = specs.map((spec) => ({ spec, clock: { l: 0, c: 0 }, items: new Map<number, Act>(), outbox: [] as Act[], offset: null as number | null, bootAt: 0 }));
   type D = (typeof devs)[number];
   const skew = (d: D) => {
     let s = d.spec.skewMs;
@@ -80,22 +91,30 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
   const learn = (d: D) => {
     d.offset = skew(d) + (rng.next() - 0.5) * 600;
   };
+  /** the corrected wall time of a provisional act: the raw clock less the offset (draft 8), or from the monotonic
+   *  clock (draft 9: the server's time now less the time since the act; at the server's time after a restart) */
+  const stampOf = (d: D, a: Act) => {
+    if (!v.monoRestamp) return a.raw - d.offset!;
+    const serverNow = raw(d) - d.offset!;
+    return a.mono !== null && a.mono >= d.bootAt ? serverNow - (sim.now - a.mono) : serverNow;
+  };
   /** restamp provisional acts with the offset now known; with restampLocal, the device's own copy and clock too */
   const restamp = (d: D) => {
     if (!v.restampOutgoing || d.offset === null) return;
     for (const a of d.outbox) {
       if (!a.provisional) continue;
-      a.hlc = { ...a.hlc, l: a.raw - d.offset };
+      a.hlc = { ...a.hlc, l: stampOf(d, a) };
       a.provisional = false;
     }
     if (v.restampLocal) {
-      for (const [item, a] of d.items) if (a.provisional || d.outbox.some((o) => o.id === a.id)) d.items.set(item, d.outbox.find((o) => o.id === a.id) ?? { ...a, hlc: { ...a.hlc, l: a.raw - d.offset }, provisional: false });
+      for (const [item, a] of d.items) if (a.provisional || d.outbox.some((o) => o.id === a.id)) d.items.set(item, d.outbox.find((o) => o.id === a.id) ?? { ...a, hlc: { ...a.hlc, l: stampOf(d, a) }, provisional: false });
       let top = wall(d);
       for (const a of d.items.values()) top = Math.max(top, a.hlc.l);
       d.clock = { l: top, c: 0 };
     }
   };
   for (const d of devs) {
+    for (const t of d.spec.restarts ?? []) sim.at(t, () => (d.bootAt = sim.now));
     for (const j of d.spec.jumps ?? []) {
       sim.at(j.at, () => {
         if (v.jumpDetect) d.offset = null; // the wall clock moved against the monotonic one: the offset is unknown again
@@ -121,7 +140,8 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
       for (const a0 of batch) {
         let a = a0;
         if (v.refuseFuture && a.hlc.l > sim.now + 5 * MIN) {
-          refused.push(a);
+          if (++a.refusals < 30) refused.push(a); // past 30, the simulation calls it stuck
+          else dropped++;
           continue;
         }
         if (v.clamp && a.hlc.l > sim.now + 5 * MIN) a = { ...a, hlc: { ...a.hlc, l: sim.now + 5 * MIN } };
@@ -175,7 +195,7 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
       sim.after(rng.int(4 * SEC), () => {
         const item = rng.int(items);
         const provisional = v.offset && d.offset === null;
-        const act: Act = { id: ++actId, item, state: rng.pick(["done", "later", "open"] as const), hlc: tick(d), realAt: sim.now, raw: raw(d), provisional };
+        const act: Act = { id: ++actId, item, state: rng.pick(["done", "later", "open"] as const), hlc: tick(d), realAt: sim.now, raw: raw(d), provisional, mono: sim.now, refusals: 0 };
         d.items.set(item, act);
         d.outbox.push(act);
         const prev = last.get(item);
@@ -195,11 +215,12 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
     }
     let wrong = 0;
     let disagree = 0;
+    const stuck = devs.reduce((n, d) => n + d.outbox.length, 0) + dropped;
     for (const [item, a] of last) {
       if (server.get(item)?.id !== a.id) wrong++;
       if (new Set(devs.map((d) => d.items.get(item)?.id)).size > 1) disagree++;
     }
-    return { wrong, disagree, n: last.size };
+    return { wrong, disagree, n: last.size, stuck };
   });
 }
 
@@ -229,6 +250,24 @@ const WORLDS: { name: string; about: string; devices: DeviceSpec[] }[] = [
       { name: "phone", skewMs: 0, jumps: [{ at: 8 * DAY, skew: -DAY }], offline: [{ from: 8 * DAY, to: 9 * DAY + 12 * HOUR }], joinAt: 0 },
     ],
   },
+  {
+    name: "ntp-fix",
+    about: "the desktop's clock jumps a day ahead while offline, it acts, and macOS corrects the clock before Terno reconnects (Gemini)",
+    devices: [
+      { name: "desktop", skewMs: 0, jumps: [{ at: 6 * DAY, skew: DAY }, { at: 6 * DAY + 19 * HOUR, skew: 0 }], offline: [...offlineDays(4), { from: 6 * DAY, to: 6 * DAY + 20 * HOUR }], joinAt: 0 },
+      { name: "laptop", skewMs: 0, offline: offlineDays(2, 3), joinAt: 0 },
+      { name: "phone", skewMs: 0, offline: offlineDays(4, 7), joinAt: 0 },
+    ],
+  },
+  {
+    name: "ntp-fix-restart",
+    about: "the same, and the app restarts before it reconnects (the monotonic anchor is lost)",
+    devices: [
+      { name: "desktop", skewMs: 0, jumps: [{ at: 6 * DAY, skew: DAY }, { at: 6 * DAY + 19 * HOUR, skew: 0 }], offline: [...offlineDays(4), { from: 6 * DAY, to: 6 * DAY + 20 * HOUR }], joinAt: 0, restarts: [6 * DAY + 19 * HOUR + 30 * MIN] },
+      { name: "laptop", skewMs: 0, offline: offlineDays(2, 3), joinAt: 0 },
+      { name: "phone", skewMs: 0, offline: offlineDays(4, 7), joinAt: 0 },
+    ],
+  },
 ];
 const V = (name: string, f: Partial<Variant>): Variant => ({ name, offset: false, restampOutgoing: false, restampLocal: false, refuseFuture: false, jumpDetect: false, clamp: false, rollback: false, ...f });
 const VARIANTS: Variant[] = [
@@ -238,23 +277,28 @@ const VARIANTS: Variant[] = [
   V("+ local copy and clock restamped", { offset: true, restampOutgoing: true, restampLocal: true }),
   V("+ future refused + jumps noticed", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true }),
   V("the same + rollback server", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, rollback: true }),
+  V("draft 9: + monotonic restamp", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, monoRestamp: true }),
+  V("draft 9 + rollback server", { offset: true, restampOutgoing: true, restampLocal: true, refuseFuture: true, jumpDetect: true, monoRestamp: true, rollback: true }),
 ];
 
 const args = process.argv.slice(2);
 const seeds = Number(args[args.indexOf("--seeds") + 1] || 20);
+const only = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--seeds");
 console.log(`acts (Part 2): 60 acts a day for 10 days on 30 items, ${seeds} seeds; judged by the winning act's id`);
-for (const w of WORLDS) {
+for (const w of WORLDS.filter((x) => !only.length || only.includes(x.name))) {
   console.log(`\n${w.name}: ${w.about}`);
   for (const v of VARIANTS) {
     let wrong = 0;
     let dis = 0;
     let n = 0;
+    let stuck = 0;
     for (let seed = 1; seed <= seeds; seed++) {
       const r = await run(seed * 31, v, w.devices.map((d) => ({ ...d, offline: [...d.offline] })), 30, 10, 60);
       wrong += r.wrong;
       dis += r.disagree;
       n += r.n;
+      stuck += r.stuck;
     }
-    console.log(`  ${v.name.padEnd(38)} final act isn't the person's last ${((100 * wrong) / n).toFixed(1)}%   devices disagree ${((100 * dis) / n).toFixed(1)}%`);
+    console.log(`  ${v.name.padEnd(38)} final act isn't the person's last ${((100 * wrong) / n).toFixed(1)}%   devices disagree ${((100 * dis) / n).toFixed(1)}%   acts stuck ${stuck}`);
   }
 }

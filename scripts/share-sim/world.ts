@@ -2,7 +2,7 @@
 // once without (same seed), then reports what sharing saved, what it cost, and every invariant it broke.
 import { DAY, HOUR, MIN, SEC, Sim, type Window, h } from "./core.ts";
 import { Device, type DeviceConfig, Ledger, type Mail, type ModelConfig, type WorldKnobs } from "./device.ts";
-import { AccountShare, type EvilConfig, Net, type NetConfig } from "./server.ts";
+import { AccountShare, type EvilConfig, LEASE_MS, Net, type NetConfig, setLease } from "./server.ts";
 
 export interface MailConfig {
   days: number;
@@ -100,6 +100,7 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
   const net = new Net(sim, { ...DEFAULT_NET, ...cfg.net }, server);
   const model = { ...DEFAULT_MODEL, ...cfg.model };
   const knobs = { ...DEFAULT_KNOBS, ...variant, ...cfg.knobs };
+  setLease(knobs.fixedLeaseMs ?? LEASE_MS);
   const ledger = new Ledger();
   const mail = buildMail(cfg.mail, sim);
   const devices = cfg.devices.map((d) => new Device(d, sim, net, server, model, knobs, ledger));
@@ -118,10 +119,17 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
 
   // mail delivery: live when online, else when the device comes back
   const pending = new Map<string, Mail[]>(devices.map((d) => [d.name, []]));
+  const phases = new Map(devices.map((d) => [d.name, sim.stream("phase", d.name).int(knobs.pollMs ?? 1)]));
   for (const m of mail) {
     for (const d of devices) {
       const late = knobs.reorderMs && sim.rng.chance(0.2) ? sim.rng.int(knobs.reorderMs) : 0;
-      const delay = Math.max(200, sim.rng.lognormal(3 * SEC, 0.8)) + late;
+      let delay = Math.max(200, sim.rng.lognormal(3 * SEC, 0.8)) + late;
+      if (knobs.pollMs) {
+        // each device's own poll, at its own phase: the mail is seen at its next tick, then fetched
+        const phase = phases.get(d.name)!;
+        const tick = phase + Math.ceil((m.at - phase) / knobs.pollMs) * knobs.pollMs;
+        delay = tick - m.at + Math.max(200, sim.rng.lognormal(1500, 0.6)) + late;
+      }
       sim.at(m.at + delay, () => {
         if (sim.now < d.cfg.joinAt) return; // its account check will find it
         if (!d.has(m.account)) return; // not on this device (an account added later gets its history then)
@@ -143,6 +151,7 @@ export async function runWorld(cfg: WorldConfig, seed: number, sharing: boolean,
 
   // the account inventory and the synced identity (§4.6)
   for (const d of devices) {
+    d.holders = (account) => devices.filter((o) => !o.removed && o.sharing() && o.has(account)).map((o) => o.name);
     d.peersHave = (account) => devices.some((o) => o !== d && !o.removed && o.sharing() && o.has(account));
     d.allAccounts = () => [...new Set((cfg.mail.accounts ?? ["A"]).filter((a) => devices.some((o) => o.has(a))))];
   }

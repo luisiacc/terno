@@ -103,6 +103,16 @@ export interface WorldKnobs {
   canonicalOrder?: boolean | "thread";
   /** wait this long after a thread's last arrival before summarizing it */
   summarySettleMs?: number;
+  /** draft 9: "claim" is draft 8's look up, claim, wait; "lookupPut" looks up and, on a miss, calls and puts write-once
+   *  (no lease, no wait) */
+  protocol?: "claim" | "lookupPut";
+  /** draft 9, with lookupPut: live mail on an account other devices hold is due later by its rank among them, a
+   *  deterministic order per (mail, job), so the first device's answer is usually stored before the next looks */
+  staggerMs?: number;
+  /** draft 9: one fixed lease of this length, taken when the limiter lets the call go, never renewed */
+  fixedLeaseMs?: number;
+  /** delivery by each device's own poll of this period (Gmail's 40 s), not by push */
+  pollMs?: number;
 }
 
 export interface TaskRecord {
@@ -217,6 +227,8 @@ export class Device {
   }
   /** set by the world: does another member device hold this account now (the account inventory, §4.6) */
   peersHave: (account: string) => boolean = () => true;
+  /** set by the world: the member devices holding this account now, this one included (the inventory) */
+  holders: (account: string) => string[] = () => [this.name];
   /** set by the world: every account across the person's devices (the synced identity, §4.6) */
   allAccounts: () => readonly string[] = () => [];
 
@@ -247,8 +259,15 @@ export class Device {
     for (const m of [...summaryWindow].sort((a, b) => a.at - b.at)) this.enqueue("summary", m, true);
   }
 
+  /** draft 9's stagger: this device's rank among the holders, by a hash of (mail, job, device), times the step */
+  private stagger(job: Job, mail: Mail, backfill: boolean): number {
+    if (this.knobs.protocol !== "lookupPut" || !this.knobs.staggerMs || backfill || !this.sharing()) return 0;
+    const rank = this.holders(mail.account).sort((a, b) => (h(mail.id, job, a) < h(mail.id, job, b) ? -1 : 1)).indexOf(this.name);
+    return Math.max(0, rank) * this.knobs.staggerMs;
+  }
+
   enqueue(job: Job, mail: Mail, backfill = false): void {
-    const settle = job === "summary" ? (this.knobs.summarySettleMs ?? 0) : 0;
+    const settle = (job === "summary" ? (this.knobs.summarySettleMs ?? 0) : 0) + this.stagger(job, mail, backfill);
     if (job === "summary") {
       // one pending summary per thread (ai_summaries holds one row per thread); a newer mail moves it
       const q = this.queues.summary;
@@ -268,6 +287,10 @@ export class Device {
       this.sim.after(pr.int(90 * SEC), () => {
         mark.promotedAt = this.sim.now;
         mark.promote.resolve("promoted");
+        if (mark.due > this.sim.now) {
+          mark.due = this.sim.now; // a person is waiting: no stagger
+          this.kick();
+        }
       });
     }
     this.queues[job].push(mark);
@@ -416,10 +439,32 @@ export class Device {
     // the account gate (§4.6): share in full only an account another device also holds
     const gate = this.knobs.accountGate ?? "none";
     const peer = gate === "none" || this.peersHave(mail.account);
-    const solo = this.sharing() && !peer && gate === "overlapSolo";
-    if (this.sharing() && peer) {
+    const solo = this.sharing() && !peer && gate === "overlapSolo" && this.knobs.protocol !== "lookupPut";
+    let soloGen: number | null = null;
+    if (this.sharing() && this.knobs.protocol === "lookupPut") {
+      // draft 9: look up; a miss calls the model and puts write-once. Nothing is held, nobody waits.
+      const key = h("call", this.epochKey!.id, req);
+      // an account no other device holds: no lookup, only the put (a device that adds it later finds the answers)
+      const look = !peer ? ("solo" as const) : (await race(this.sim, this.net.call(() => this.online(), () => this.server.lookup(this.name, key), LOOKUP_MS), LOOKUP_MS, "timeout" as const)) as LookupRes | "timeout" | "error";
+      rec.shareMs = this.sim.now - t0;
+      if (this.lifetime !== life) return "retry";
+      if (typeof look === "object" || look === "solo") soloGen = this.server.gen; // every response carries the cache generation
+      if (typeof look === "object" && look.kind === "hit") {
+        const opened = this.openSealed(look.ct, key);
+        if (opened) {
+          if (opened.req !== req) this.ledger.violations.push(`S1 ${this.name} used an answer made for another request`);
+          if (this.sim.stream("mayApply", this.name, req).chance(this.cfg.mayApplyFail ?? 0)) rec.result = "skipped";
+          else {
+            this.apply(job, mail, opened.text);
+            rec.result = "hit";
+          }
+          return this.finish(rec, t0);
+        }
+      }
+    } else if (this.sharing() && peer) {
       const key = h("call", this.epochKey!.id, req); // HMAC(K_index, request)
       let got: Awaited<ReturnType<Device["obtain"]>>;
+      let shareFrom = t0;
       if (this.knobs.claimAfterLimiter && mark.promotedAt === undefined) {
         // a lookup first: a hit takes no limiter slot
         const look = await race(this.sim, this.net.call(() => this.online(), () => this.server.lookup(this.name, key), LOOKUP_MS), LOOKUP_MS, "timeout" as const);
@@ -427,10 +472,11 @@ export class Device {
         else {
           await this.limiter(false);
           this.slotTaken = true;
+          shareFrom = this.sim.now; // the limiter's queue isn't sharing: the cap runs from the claim
           got = await this.obtain(key, mark, rec);
         }
       } else got = await this.obtain(key, mark, rec);
-      rec.shareMs = this.sim.now - t0;
+      rec.shareMs = this.sim.now - shareFrom;
       const cap = this.knobs.waitWhileAliveMs ?? SHARE_BUDGET_MS;
       if (rec.shareMs > cap + 100) this.ledger.violations.push(`S7 sharing took ${rec.shareMs} ms on ${this.name}`);
       if (this.lifetime !== life) return "retry";
@@ -464,7 +510,7 @@ export class Device {
 
     // runStructured under its own 100 s deadline, which starts now (§1.3)
     let stopRenew = false;
-    if (granted) {
+    if (granted && !this.knobs.fixedLeaseMs) {
       const g = granted;
       const renew = () => {
         if (stopRenew || this.lifetime !== life) return;
@@ -484,6 +530,18 @@ export class Device {
       return "retry";
     }
     this.apply(job, mail, ran.text);
+    if (soloGen !== null && !ran.downgraded && this.sharing()) {
+      const key = h("call", this.epochKey!.id, req);
+      const ct: Sealed = { aad: { key, epoch: this.epochKey!.epoch, kind: "call" }, keyId: this.epochKey!.id, plain: { req, text: ran.text, accepted: true, claimGen: soloGen, claimAt: t0, by: this.name }, size: 1024 + this.sim.stream("size", req).int(3) * 512 };
+      const gen = soloGen;
+      void (async () => {
+        for (let i = 0; i < 1 + (this.knobs.putRetries ?? 0) && this.lifetime === life; i++) {
+          const r = await this.net.call<PutRes>(() => this.online(), () => this.server.putSolo(this.name, key, gen, ct), REQUEST_MS);
+          if (typeof r === "object") return;
+          await this.sim.sleep(2 * SEC);
+        }
+      })();
+    }
     if (solo && !ran.downgraded) {
       // put-only, so a device that adds this account later finds the last 35 days (§4.6)
       const key = h("call", this.epochKey!.id, req);
