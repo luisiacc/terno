@@ -206,7 +206,7 @@ export interface AiTasks {
   /** plan 249: what a show rule asked for in one admitted message */
   readWanted(input: import("./preferences").WantedInput, signal?: AbortSignal): Promise<import("./preferences").WantedResult>;
   /** plan 145: which of these are newsletters, with a line on each */
-  digestNewsletters(input: DigestInput, signal?: AbortSignal): Promise<DigestOutputItem[]>;
+  digestNewsletters(input: DigestInput, signal?: AbortSignal, priority?: RequestPriority): Promise<DigestOutputItem[]>;
   /** plan 144: does this mail want an answer? Plan 339: and the ways it could be answered */
   needsReply(input: NeedsReplyInput, signal?: AbortSignal): Promise<NeedsReplyResult>;
   /** plan 143: a sentence into a rule and an action; null: it can't be done from a sentence. Sees no mail. */

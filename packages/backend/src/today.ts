@@ -1,4 +1,4 @@
-import { AiError, DIGEST_PROMPT_VERSION, digestBudget, type AiTasks, type DigestOutputItem } from "@terno/ai";
+import { AiError, DIGEST_PROMPT_VERSION, digestBudget, newPriority, type AiTasks, type DigestOutputItem, type RequestPriority } from "@terno/ai";
 import {
   accountScope,
   inAccountScope,
@@ -130,6 +130,8 @@ export class TodayService {
   private armedAt: number | null = null;
   private stopped = false;
   private draining: Promise<void> | null = null;
+  /** the running drain's: promoted when a person asks meanwhile */
+  private drainPriority: (RequestPriority & { promote(): void }) | null = null;
   private controller = new AbortController();
   private automated: { at: number; candidates: Candidates } | null = null;
   private refreshing: Promise<void> | null = null;
@@ -396,17 +398,30 @@ export class TodayService {
 
   // ─── the worker ──────────────────────────────────────────────────────────
 
-  /** One at a time, and anything a quit left pending goes on from what's checkpointed (revision 6). */
+  /**
+   * One at a time, and anything a quit left pending goes on from what's checkpointed (revision 6). A person asking while a
+   * background drain runs (plan 320, the final review's A13): it goes as theirs, its request out of any wait on the call
+   * cache (plan 300's promotion) and the rest asked in the foreground, unshared; then once more for what it hadn't listed.
+   */
   drain(o: { foreground?: boolean } = {}): Promise<void> {
-    if (this.draining) return this.draining;
+    if (this.draining) {
+      if (!o.foreground) return this.draining;
+      this.drainPriority?.promote();
+      const again = () => this.drain(o);
+      return this.draining.then(again, again);
+    }
     if (this.paused && !o.foreground) return Promise.resolve();
+    const priority = newPriority();
+    if (o.foreground) priority.promote();
+    this.drainPriority = priority;
     this.draining = (async () => {
       try {
         for (const day of await this.b.store.today.digest.pendingDays()) {
-          if (!(await this.run(day, o))) break;
+          if (!(await this.run(day, priority))) break;
         }
       } finally {
         this.draining = null;
+        this.drainPriority = null;
       }
     })();
     return this.draining;
@@ -416,8 +431,8 @@ export class TodayService {
     this.b.server.emit("todayDigest", { day }, { origins: ["renderer", "dev"] });
   }
 
-  /** False: stop for now (a limit, a pause, the digest off). */
-  private async run(day: string, o: { foreground?: boolean }): Promise<boolean> {
+  /** False: stop for now (a limit, a pause, the digest off). Promoted: a person waits on it (each batch reads it anew). */
+  private async run(day: string, priority: RequestPriority): Promise<boolean> {
     const { store } = this.b;
     const { digest } = store.today;
     const generation = digest.clearGeneration();
@@ -432,7 +447,7 @@ export class TodayService {
         const s = await this.setting();
         if (!s.available || !s.digest) return false;
         // read anew each time: Settings may have moved since the last batch
-        ai = await this.b.aiService.forTask("digest", { foreground: o.foreground === true, share: o.foreground !== true });
+        ai = await this.b.aiService.forTask("digest", { foreground: priority.promoted, share: !priority.promoted });
         // what's been deleted, moved to Spam, or changed since it was listed goes no further, and isn't kept (revision 2)
         row = (await digest.get(day)) ?? row;
         // plan 166: and a sender said not to be a newsletter, before a token goes on it; what's kept carries its sender
@@ -450,7 +465,7 @@ export class TodayService {
         this.leaving = { items: batch, stop: batchStop };
         let out: DigestOutputItem[];
         try {
-          out = await ai.digestNewsletters({ language, textChars, items: labelled.map(({ item, label, text }) => ({ label, from: item.from, subject: item.subject, text })) }, AbortSignal.any([signal, batchStop.signal]));
+          out = await ai.digestNewsletters({ language, textChars, items: labelled.map(({ item, label, text }) => ({ label, from: item.from, subject: item.subject, text })) }, AbortSignal.any([signal, batchStop.signal]), priority);
         } catch (error) {
           // it isn't a failure: those go, and the rest are asked about without them
           if (batchStop.signal.aborted && !signal.aborted) continue;

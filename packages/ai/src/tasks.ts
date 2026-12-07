@@ -162,8 +162,8 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
       return runFill(transport, input, fillOptions);
     },
 
-    digestNewsletters(input, signal) {
-      return run(digestTask(input), signal);
+    digestNewsletters(input, signal, priority) {
+      return run(digestTask(input), signal, priority);
     },
 
     needsReply(input, signal) {

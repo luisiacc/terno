@@ -312,6 +312,37 @@ describe("the digest", () => {
     expect((await t.backend.store.today.digest.get(todayKey(t.clock.now)))!.items.map((i) => i.from)).toEqual(["Two"]);
   });
 
+  it("a person's retry while a background batch waits on the call cache: that request goes as theirs at once, the rest in the foreground, unshared (plan 320's A13)", async () => {
+    const t = await setup();
+    await t.letter("One");
+    await t.letter("Two");
+    const real = t.backend.aiService.forTask.bind(t.backend.aiService);
+    const asked: { foreground: boolean; share: boolean }[] = [];
+    const promoted: boolean[] = [];
+    vi.spyOn(t.backend.aiService, "forTask").mockImplementation(async (job, o) => {
+      const ai = await real(job, o);
+      if (job !== "digest") return ai;
+      asked.push({ foreground: o.foreground, share: o.share === true });
+      // one at a time; the call cache's wait stands as one that ends only when its request is promoted
+      return {
+        ...ai,
+        contextTokens: 1,
+        digestNewsletters: async (input, signal, priority) => {
+          if (priority && !priority.promoted) await new Promise<void>((resolve) => priority.onPromote(resolve));
+          promoted.push(priority?.promoted === true);
+          return ai.digestNewsletters(input, signal, priority);
+        },
+      };
+    });
+    await on(t);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await t.backend.today.retry();
+    expect((await t.backend.store.today.digest.get(day()))?.state).toBe("ready");
+    expect(promoted).toEqual([true, true]);
+    // read anew each batch (and once more when none is left): the person's from the retry on
+    expect(asked).toEqual([{ foreground: false, share: true }, { foreground: true, share: false }, { foreground: true, share: false }]);
+  });
+
   it("turning it off mid-run writes nothing; Clear AI data empties it", async () => {
     const t = await setup();
     await t.letter("One");
