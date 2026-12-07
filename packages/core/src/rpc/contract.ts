@@ -832,6 +832,8 @@ function m<R>() {
 }
 
 const empty = z.object({}).strict();
+/** plan 320: a Terno account's address, typed by the person */
+const proAddress = z.string().trim().max(320).refine(isValidEmail, "Invalid email address");
 /** plan 287: People's filter (an empty `accounts` is every account) */
 const peopleFilter = z
   .object({
@@ -886,10 +888,15 @@ export const contract = {
   "plan.dismissHint": m<PlanState>()(empty),
   /** plan 298: asks Terno's server how this install's purchase stands (a checkout opened: paid yet?) */
   "plan.claimStatus": m<PlanState>()(empty),
-  /** plan 298: a 6-digit code to the owner's address, to confirm it's them (a paid purchase, or a restore) */
-  "plan.sendCode": m<{ email: string }>()(empty),
-  /** plan 298: the code: signs in as the owner, moves a paid purchase to that Terno account, and fetches Pro */
-  "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 60_000 }),
+  /**
+   * plan 298: a 6-digit code to the Terno account's address, to confirm it's them (a paid purchase, or a restore). Plan
+   * 320 §3.4: the owner's address unless another is given (a Terno account whose mailbox isn't on this Mac)
+   */
+  "plan.sendCode": m<{ email: string }>()(z.object({ email: proAddress.optional() }).strict()),
+  /** plan 298: the code: signs in to that Terno account (the address it was sent to), moves a paid purchase to it, and fetches Pro */
+  "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/), email: proAddress.optional() }).strict(), { timeoutMs: 60_000 }),
+  /** plan 320 §3.5: Sign out of Terno: this Mac leaves the Terno account (and unpairs); its mail and purchases stay */
+  "plan.signOut": m<PlanState>()(empty, { timeoutMs: 30_000 }),
   /** plan 304: watch the owner's mailbox for the code just sent; it arrives as the `proCode` event, to this window only */
   "plan.watchCode": m<{ watching: boolean }>()(empty),
   /** plan 304: this window's code field went away: its watch ends */

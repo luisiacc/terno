@@ -450,6 +450,8 @@ export class BackendCore {
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
       // plan 304: the code was confirmed, or the owner changed: nothing watches for it any more
       codeEnded: () => this.codeWatch.end(),
+      // plan 320: the code's watch follows the Terno account's mailbox, whichever connected account holds its address
+      mailboxOf: (email) => this.mailboxOf(email),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
@@ -670,8 +672,10 @@ export class BackendCore {
     });
     this.codeWatch = new CodeWatch({
       lookup: async (p) => {
-        // review #3: a mailbox that isn't the owner's any more (an owner change under way) gives nothing; its watch ends
-        if ((await this.store.owner.get())?.accountId !== p.accountId) {
+        // review #3, plan 320: a mailbox that no longer holds the code's address (removed, replaced) gives nothing; its
+        // watch ends. It follows the Terno account's mailbox, not the owner's
+        const code = this.pro.codeChallenge();
+        if (!code || code.accountId !== p.accountId || (await this.mailboxOf(code.email)) !== p.accountId) {
           this.codeWatch.end();
           return null;
         }
@@ -1147,14 +1151,20 @@ export class BackendCore {
   }
 
   /**
-   * Plan 304: this window's code field watches the owner's mailbox for the code just sent; the code comes as `proCode`
-   * to this window only. Nothing to watch for (no code mailed, expired, the window gone): `watching: false`, the field
-   * is typed as before.
+   * Plan 304: this window's code field watches the mailbox the code was just sent to (plan 320: the Terno account's,
+   * when it's connected here; the owner's or not); the code comes as `proCode` to this window only. Nothing to watch for
+   * (no code mailed, its mailbox not here, expired, the window gone): `watching: false`, the field is typed as before.
    */
   watchCode(ctx: CallContext): { watching: boolean } {
     const c = this.pro.codeChallenge();
     if (!c || !this.server.connected(ctx)) return { watching: false };
     return { watching: this.codeWatch.start({ clientId: ctx.clientId, accountId: c.accountId, fromEmail: c.fromEmail, sentAt: c.sentAt, until: c.until }) };
+  }
+
+  /** Plan 320: the connected mailbox holding this address (Terno's code to it is watched for there), or null. */
+  private async mailboxOf(email: string): Promise<number | null> {
+    const address = email.trim().toLowerCase();
+    return (await this.store.accounts.list()).find((a) => a.email.trim().toLowerCase() === address)?.id ?? null;
   }
 
   /** Plan 304: this window's code field went away (never another window's watch). */

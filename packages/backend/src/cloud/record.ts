@@ -17,9 +17,14 @@ export interface CloudRecord {
    * one goes only when the server says it's redeemed or void, or it's past `CLAIM_KEPT_MS`.
    */
   claims: Claim[];
-  /** the Terno account signed in on this install, and its address (the owner's, when it was linked) */
+  /** the Terno account signed in on this install, and its address (plan 320 §3.4: not necessarily the owner's) */
   accountId: string | null;
   email: string | null;
+  /**
+   * Plan 320 §3.4: this Mac's owner address when that account was signed in. The Mac leaves the account when its owner
+   * changes from it (a Mac handed to someone else keeps neither the first person's Pro nor their key).
+   */
+  owner: string | null;
   /** a session is stored for it (dropped when the server refuses it or the owner changes) */
   signedIn: boolean;
   /** the signed entitlement, verified on every use (plan 85 revision 6) */
@@ -77,7 +82,7 @@ export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -112,6 +117,8 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     claims,
     accountId: str(r.accountId),
     email: str(r.email),
+    // one kept before plan 320 was signed in as the owner (a linked account's address was the owner's)
+    owner: str(r.owner) ?? str(r.email),
     signedIn: r.signedIn === true,
     entitlement: str(r.entitlement),
     refreshedAt: num(r.refreshedAt),

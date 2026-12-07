@@ -10,7 +10,7 @@ import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { CloudRequestError } from "./cloud/client";
-import { cloudRpcError } from "./cloud/pro";
+import { cloudRpcError, type ProHost } from "./cloud/pro";
 import { claimSecret, RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
@@ -114,7 +114,7 @@ describe("plan 297: the offer", () => {
     await backend.start();
     expect((await client.call("app.bootstrap", {})).plan).toEqual({ plan: { tier: "free" }, offer: { available: false, tiers: [], revision: null } });
     await client.call("accounts.addImap", imap("ana@example.com"));
-    for (const method of ["plan.checkout", "plan.sendCode", "plan.portal"] as const) expect(await errorOf(client.call(method, {}))).not.toBeNull();
+    for (const method of ["plan.checkout", "plan.sendCode", "plan.portal", "plan.signOut"] as const) expect(await errorOf(client.call(method, {}))).not.toBeNull();
     expect(await errorOf(client.call("plan.verifyCode", { code: "123456" }))).not.toBeNull();
     await client.call("plan.claimStatus", {});
     await client.call("plan.refresh", {});
@@ -317,6 +317,15 @@ describe("plan 298: from paid to Pro", () => {
   });
 });
 
+/** plan 320: what the sync engine's hooks hear (in order), and the Terno account signed in when they were attached */
+async function hooks(backend: Backend) {
+  const host = (backend.pro as unknown as { host: ProHost }).host;
+  const heard: string[] = [];
+  host.onSignedIn = (id) => void heard.push(`in:${id}`);
+  host.onSignedOut = (id) => void heard.push(`out:${id}`);
+  return { heard, account: (await backend.store.settings.get<{ accountId: string | null }>(RECORD_KEY, { accountId: null })).accountId };
+}
+
 const claimsOf = async (backend: Backend) => (await backend.store.settings.get<{ claims: { id: string; state: string }[] }>(RECORD_KEY, { claims: [] })).claims;
 
 /** Pro on a fresh profile, by a purchase confirmed with a code */
@@ -362,15 +371,21 @@ describe("plan 298: Pro, kept honest", () => {
     expect(asked()).toBe(first + 1);
   });
 
-  it("stops when the owner changes, and asks the new owner to sign in (rev. 5)", async () => {
+  it("rev. 5, plan 320 §3.4: an owner changed from the one signed in under: this Mac leaves the Terno account and unpairs", async () => {
     const fake = await cloud();
     const { client, backend, events } = await proRun(fake);
+    const left = await hooks(backend);
     const work = await client.call("accounts.addImap", imap("work@acme.studio"));
     await client.call("plan.consentAi", { consent: true });
     expect(backend.pro.managedConsent()).toBe(true);
     await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
-    await expect.poll(() => events.at(-1)?.purchase?.signInAgain).toBe(true);
+    // out of the account (Restore signs in again), not asked to sign in to the first person's
+    await expect.poll(() => events.at(-1)?.purchase?.account).toBeNull();
+    expect(events.at(-1)?.purchase?.signInAgain).toBe(false);
     expect(events.at(-1)?.plan.tier).toBe("free");
+    // review 2026-11-28 (Fable #12): the server's session ends too, and the device leaves the account's pairing
+    expect(fake.calls.find((c) => c.path === "/v1/auth/signout")?.body).toEqual({ unpair: true });
+    await expect.poll(() => left.heard).toEqual([`out:${left.account}`]);
     expect(backend.pro.isPro()).toBe(false);
     expect(await backend.store.secrets.has(SECRET.session)).toBe(false);
     await expect(backend.pro.aiCredential()).rejects.toBeInstanceOf(ProAccessError);
@@ -519,7 +534,7 @@ describe("plan 298: Codex Astra's review", () => {
     expect((await backend.pro.aiCredential()).token).toBeTruthy();
   });
 
-  it("#10: an owner change waits for a purchase being started (plan 344): it starts for the owner then, and the new one is asked to confirm", async () => {
+  it("#10: an owner change waits for a purchase being started (plan 344): it starts for the owner then, and this Mac leaves that account (plan 320)", async () => {
     const fake = await cloud();
     const { client, backend } = setup({ cloud: fake });
     await client.call("plan.checkout", {});
@@ -539,7 +554,8 @@ describe("plan 298: Codex Astra's review", () => {
     await Promise.all([ana, changed]);
     expect(owners).toEqual(["ana@example.com"]);
     const state = (await client.call("app.bootstrap", {})).plan;
-    expect(state?.purchase).toMatchObject({ account: "ana@example.com", signInAgain: true });
+    expect(state?.purchase).toMatchObject({ account: null, signInAgain: false });
+    expect(paths(fake)).toContain("/v1/auth/signout");
     expect((await backend.store.owner.get())?.email).toBe("work@acme.studio");
   });
 
@@ -644,13 +660,6 @@ describe("plan 298: the 2026-11-28 review (Fable and Codex Astra)", () => {
     expect(backend.pro.pausedUntil()).toBeNull();
   });
 
-  it("Fable #12: an owner change ends the old session on the server too", async () => {
-    const fake = await cloud();
-    const { client } = await proRun(fake);
-    const work = await client.call("accounts.addImap", imap("work@acme.studio"));
-    await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
-    await expect.poll(() => paths(fake).includes("/v1/auth/signout")).toBe(true);
-  });
 });
 
 describe("plan 304: Terno's code, filled in from the owner's own mailbox", () => {
@@ -712,7 +721,7 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
     expect(backend.codeWatch.watching).toBe(false);
   });
 
-  it("the window's field going away, the code being confirmed, or the owner changing ends the watch", async () => {
+  it("the window's field going away or the code being confirmed ends the watch; plan 320: an owner change doesn't (the code's mailbox is still here)", async () => {
     const fake = await cloud();
     const { client, backend } = setup({ cloud: fake });
     await backend.start();
@@ -726,15 +735,133 @@ describe("plan 304: Terno's code, filled in from the owner's own mailbox", () =>
     await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! }));
     expect(backend.codeWatch.watching).toBe(false);
     expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
-    // a new code, then a new owner: the old owner's code isn't watched for
+    // a new code, then a new owner: the code went to ana's mailbox, still here, and is still watched for there
     await client.call("plan.sendCode", {});
     await client.call("plan.watchCode", {});
     const work = await client.call("accounts.addImap", imap("work@acme.studio"));
     await client.call("identity.changeOwner", { accountId: work.id, password: "pw-work@acme.studio" });
-    await expect.poll(() => backend.codeWatch.watching).toBe(false);
+    await settle();
+    expect(backend.codeWatch.watching).toBe(true);
   });
 });
 
+
+describe("plan 320 §3.4: a Terno account whose mailbox isn't on this Mac", () => {
+  const recordOf = async (backend: Backend) => backend.store.settings.get<{ accountId: string | null; email: string | null; owner: string | null }>(RECORD_KEY, { accountId: null, email: null, owner: null });
+
+  it("signs in by its address (the code isn't watched for: its mailbox isn't here), keeps the owner's, and stays signed in while the owner is unchanged", async () => {
+    const fake = await cloud();
+    fake.subscription("ana@gmail.com", { status: "active", periodEnd: NOW + 20 * DAY });
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    const ana = await client.call("accounts.addImap", imap("ana@example.com"));
+    const heard = await hooks(backend);
+    expect(await client.call("plan.sendCode", { email: " Ana@Gmail.com " })).toEqual({ email: "Ana@Gmail.com" });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/auth/code", body: { email: "Ana@Gmail.com" } });
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
+    const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@gmail.com")!, email: "Ana@Gmail.com" });
+    expect(state.plan.tier).toBe("pro");
+    expect(state.purchase).toMatchObject({ account: "ana@gmail.com", signInAgain: false, aiConsent: true });
+    const record = await recordOf(backend);
+    expect(record).toMatchObject({ email: "ana@gmail.com", owner: "ana@example.com" });
+    await expect.poll(() => heard.heard).toEqual([`in:${record.accountId}`]);
+    // linked by the account signed in, not the owner: its Pro is asked for
+    const asked = paths(fake).filter((p) => p === "/v1/entitlement").length;
+    await client.call("plan.refresh", {});
+    expect(paths(fake).filter((p) => p === "/v1/entitlement").length).toBe(asked + 1);
+    // an owner event with the same address (the owner's mailbox removed: the owner row stays) keeps it
+    await client.call("accounts.remove", { id: ana.id });
+    await backend.emitOwner();
+    await settle();
+    expect(backend.pro.isPro()).toBe(true);
+    expect(paths(fake)).not.toContain("/v1/auth/signout");
+    expect(await backend.store.secrets.has(SECRET.session)).toBe(true);
+  });
+
+  it("the code's watch follows the connected mailbox that holds the account's address, not the owner's", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const leo = await client.call("accounts.addImap", imap("leo@work.example"));
+    await client.call("plan.sendCode", { email: "leo@work.example" });
+    const codes: (string | null)[] = [];
+    client.on("proCode", ({ code }) => codes.push(code));
+    expect(await client.call("plan.watchCode", {})).toEqual({ watching: true });
+    await backend.store.sync.ingest([msg({ accountId: leo.id, from: { name: "Terno", email: "signin@terno.app" }, subject: "Your Terno code", bodyText: `Your Terno code is ${fake.lastCode("leo@work.example")}.`, date: clock.now })], { applyFilters: false, now: clock.now, classifier: null });
+    backend.codeWatch.changed(leo.id);
+    await expect.poll(() => codes).toEqual([fake.lastCode("leo@work.example")]);
+  });
+
+  it("a purchase made here redeems to the account signed in here, whatever its address (no new account is made)", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", { email: "ana@gmail.com" });
+    // signed in, no Pro on it yet
+    expect((await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("ana@gmail.com")!, email: "ana@gmail.com" })))?.message).toBe("There’s no Pro subscription on ana@gmail.com.");
+    await client.call("plan.checkout", {});
+    fake.pay();
+    const state = await client.call("plan.claimStatus", {});
+    expect(state.plan.tier).toBe("pro");
+    expect(state.purchase).toMatchObject({ account: "ana@gmail.com", claim: "none" });
+    expect(paths(fake)).toContain("/v1/claims/redeem");
+    expect(paths(fake)).not.toContain("/v1/claims/start");
+  });
+
+  it("an owner change made while Terno wasn't running is followed at start: the Mac leaves the account", async () => {
+    const fake = await cloud();
+    const dir = profile();
+    const run = await proRun(fake, { dir });
+    await run.backend.store.settings.set(RECORD_KEY, { ...(await run.backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {})), owner: "someone@else.example" });
+    await run.stop();
+    const again = setup({ cloud: fake, dir });
+    await again.backend.start();
+    expect(again.backend.pro.isPro()).toBe(false);
+    expect((await recordOf(again.backend)).accountId).toBeNull();
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/auth/signout", body: { unpair: true } });
+  });
+});
+
+describe("plan 320 §3.5: Sign out, chosen", () => {
+  it("leaves the Terno account and unpairs: Pro, the session and the AI credential go, the purchases and the AI switch stay; a code signs in again", async () => {
+    const fake = await cloud();
+    const { client, backend, mcp } = await proRun(fake);
+    expect(await errorOf(mcp.call("plan.signOut", {}))).not.toBeNull();
+    await client.call("plan.consentAi", { consent: false });
+    const heard = await hooks(backend);
+    const out = await client.call("plan.signOut", {});
+    expect(out.plan.tier).toBe("free");
+    expect(out.purchase).toMatchObject({ account: null, signInAgain: false, aiConsent: false });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/auth/signout", body: { unpair: true } });
+    expect(await backend.store.secrets.has(SECRET.session)).toBe(false);
+    await expect(backend.pro.aiCredential()).rejects.toMatchObject({ reason: "notPro" });
+    await expect.poll(() => heard.heard).toEqual([`out:${heard.account}`]);
+    // nothing more is asked for the account left
+    const before = fake.calls.length;
+    await client.call("plan.refresh", {});
+    expect(fake.calls.length).toBe(before);
+    // signed in again: Pro back, Terno AI still as the user left it (off)
+    await client.call("plan.sendCode", {});
+    const back = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    expect(back.plan.tier).toBe("pro");
+    expect(back.purchase?.aiConsent).toBe(false);
+    await expect.poll(() => heard.heard).toEqual([`out:${heard.account}`, `in:${heard.account}`]);
+  });
+
+  it("signing in to another Terno account leaves the one held here first (its session ended and unpaired)", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    const heard = await hooks(backend);
+    await client.call("plan.sendCode", { email: "other@gmail.com" });
+    await errorOf(client.call("plan.verifyCode", { code: fake.lastCode("other@gmail.com")!, email: "other@gmail.com" }));
+    expect(fake.calls.find((c) => c.path === "/v1/auth/signout")?.body).toEqual({ unpair: true });
+    const now = (await backend.store.settings.get<{ accountId: string }>(RECORD_KEY, { accountId: "" })).accountId;
+    expect(now).not.toBe(heard.account);
+    await expect.poll(() => heard.heard).toEqual([`out:${heard.account}`, `in:${now}`]);
+  });
+});
 
 describe("plan 308: Terno's plans, from its server", () => {
   const PRO: CatalogTier = { id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } };

@@ -569,8 +569,10 @@ export function createHandlers(b: Backend): Handlers {
     "plan.dismissHint": () => b.pro.dismissHint(),
     // plan 298: the rest of the purchase, each from something the user did (or a window's wake-up for their purchase)
     "plan.claimStatus": () => b.pro.claimStatus(),
-    "plan.sendCode": () => b.pro.sendCode(),
-    "plan.verifyCode": ({ code }) => b.pro.verifyCode(code),
+    "plan.sendCode": ({ email }) => b.pro.sendCode(email),
+    "plan.verifyCode": ({ code, email }) => b.pro.verifyCode(code, email),
+    // plan 320 §3.5: the person's own sign-out (this Mac leaves the Terno account and unpairs)
+    "plan.signOut": () => b.pro.signOut(),
     "plan.watchCode": (_p, ctx) => b.watchCode(ctx),
     "plan.stopCodeWatch": (_p, ctx) => b.stopCodeWatch(ctx),
     "plan.portal": async () => {

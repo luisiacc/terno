@@ -66,8 +66,17 @@ export interface ProHost {
   opener(): ((url: string) => Promise<void>) | undefined;
   /** to every window of the user's (never an agent) */
   emit(state: PlanState): void;
-  /** plan 304: the pending code is done with (confirmed, or the owner changed): its watch ends */
+  /** plan 304: the pending code is done with (confirmed, replaced, its mailbox gone, or a sign-out): its watch ends */
   codeEnded?(): void;
+  /** plan 320: the connected mailbox holding this address, whose code is watched for (none: the code is typed) */
+  mailboxOf?(email: string): Promise<number | null>;
+  /**
+   * Plan 320 §3.5: this Mac signed in to a Terno account (a code, or a purchase starting one), and left one (a sign-out
+   * the person chose, its owner changed, another account signed in). For the sync engine: its keys and outbox are per
+   * Terno account. Heard in order, after the change is kept; a failure is logged, never Pro's.
+   */
+  onSignedIn?(accountId: string): void | Promise<void>;
+  onSignedOut?(accountId: string): void | Promise<void>;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -121,8 +130,13 @@ export class ProService implements ProAccess {
   private chain: Promise<unknown> = Promise.resolve();
   private credential: AiCredential | null = null;
   private credentialFetch: Promise<AiCredential> | null = null;
-  /** plan 304: the code sent and not yet confirmed (in memory: a restart sends a new one) */
+  /**
+   * Plan 304: the code sent and not yet confirmed (in memory: a restart sends a new one). Plan 320: `accountId` is the
+   * connected mailbox holding the code's address, whoever the owner is.
+   */
   private challenge: { id: number; accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null = null;
+  /** plan 320: the sign-in hooks, one after another */
+  private hooks: Promise<void> = Promise.resolve();
   private challengeSeq = 0;
   private paused: number | null = null;
   private readonly listeners = new Set<() => void>();
@@ -194,9 +208,17 @@ export class ProService implements ProAccess {
     return record;
   }
 
-  /** rev. 5: the signed-in Terno account is this install's owner, by address */
+  /**
+   * Plan 320 §3.4: a Terno account is held here, under the owner it was signed in under. Its address may be another
+   * mailbox's (one this Mac doesn't hold); an owner changed since isn't linked, even before `ownerChanged` follows.
+   */
   private linked(record: CloudRecord): boolean {
-    return !!record.accountId && !!record.email && !!this.ownerEmail && normal(record.email) === normal(this.ownerEmail);
+    return !!record.accountId && !!record.email && this.sameOwner(record);
+  }
+
+  /** the owner (as last read) is still the one the account was signed in under */
+  private sameOwner(record: CloudRecord): boolean {
+    return !!record.owner && !!this.ownerEmail && normal(record.owner) === normal(this.ownerEmail);
   }
 
   private pro(record: CloudRecord): EntitlementPayload | null {
@@ -305,7 +327,9 @@ export class ProService implements ProAccess {
   /** Start: the stored entitlement verified, and refreshed only if a linked account's is due (no request otherwise). */
   async start(): Promise<void> {
     if (!this.client) return;
-    await this.verify();
+    const record = await this.verify();
+    // plan 320: an owner changed while Terno wasn't running is followed now
+    if (record.accountId && !this.sameOwner(record)) await this.ownerChanged();
     this.focused();
   }
 
@@ -333,7 +357,8 @@ export class ProService implements ProAccess {
 
   /**
    * Review 2026-11-28 (Fable #4): a purchase paid while already signed in, or one a lost connection left unredeemed,
-   * moves to the account on the next wake-up, with no new code: only for the owner's own linked, signed-in account.
+   * moves to the account on the next wake-up, with no new code: only for the linked, signed-in account (plan 320: the
+   * one signed in under this owner, whatever its address).
    */
   private async redeemOnWake(): Promise<void> {
     if (!(await this.load()).claims.some((c) => c.state === "paid")) return;
@@ -350,12 +375,16 @@ export class ProService implements ProAccess {
 
   /**
    * Plan 344: a paid purchase becomes Pro on this Mac, in the purchase's turn (Codex critique #8: every way in, the
-   * status, a wake-up, an owner connected, goes through here): moved to the signed-in owner's account (no code, as
-   * before), else started with no code on an account the purchase makes. With no owner yet, it waits for one.
+   * status, a wake-up, an owner connected, goes through here): moved to the account signed in here (no code, as
+   * before; plan 320: whichever address it has, since the person at this Mac signed in to it under this owner), else
+   * started with no code on an account the purchase makes. With no owner yet, it waits for one.
    */
   private async activatePaid(): Promise<CloudRequestError | null> {
     let record = await this.verify();
     if (!record.claims.some((c) => c.state === "paid")) return null;
+    // plan 320: an owner change `ownerChanged` hasn't followed yet: the purchase never goes to the account held under the
+    // owner before; this Mac leaves it first, as it would, and the purchase starts for the owner now
+    if (record.accountId && !this.sameOwner(record)) record = await this.leave(record);
     const session = this.refreshable(record) ? await this.secret(this.names.session) : null;
     if (session) {
       try {
@@ -407,6 +436,8 @@ export class ProService implements ProAccess {
       const now = this.host.now();
       const check = started.token ? await verifyEntitlement(started.token, this.keys, now) : null;
       const entitlement = check?.ok && check.payload.accountId === started.accountId ? started.token : null;
+      // plan 320: an account held here before (its session ended elsewhere) is left for the one the purchase made
+      if (record.accountId && record.accountId !== started.accountId) record = await this.leave(record);
       // the session before the record that uses it: a crash between leaves the purchase, whose start is retried
       await this.host.secrets.put(this.names.session, started.session, "other");
       this.sessionEnded();
@@ -415,6 +446,7 @@ export class ProService implements ProAccess {
         ...record,
         accountId: started.accountId,
         email: owner.email,
+        owner: owner.email,
         signedIn: true,
         entitlement,
         refreshedAt: now,
@@ -427,6 +459,7 @@ export class ProService implements ProAccess {
       await this.save(record);
       await this.host.secrets.delete(this.claimName(claim.id), "other");
       this.changed();
+      this.tellSignedIn(started.accountId);
       return null;
     }
     return refused;
@@ -437,28 +470,73 @@ export class ProService implements ProAccess {
     return record.signedIn && this.linked(record);
   }
 
-  /** Rev. 5: the owner changed. A Terno account that isn't the new owner's stops being used until the owner signs in. */
+  /**
+   * Rev. 5, plan 320 §3.4: an owner event (run on every one). When the owner's address is no longer the one the Terno
+   * account was signed in under, this Mac leaves that account and unpairs (a Mac handed to someone else keeps neither
+   * the first person's Pro nor their key); the same owner keeps it, whether or not the account's mailbox is here.
+   */
   async ownerChanged(): Promise<void> {
-    // plan 304: a code sent to the old owner isn't watched for any more
-    this.endChallenge();
+    // plan 304: a code whose mailbox went (removed with the owner, replaced) isn't watched for any more
+    const c = this.challenge;
+    if (c && (await this.host.mailboxOf?.(c.email)) !== c.accountId) this.endChallenge();
     if (!this.client) return;
     await this.serial(async () => {
       const record = await this.verify();
-      if (!record.email || this.linked(record)) return;
-      this.sessionEnded();
-      if (record.signedIn) {
-        // review 2026-11-28 (Fable #12): the server's session ends too (best effort: deleted here either way)
-        const session = await this.secret(this.names.session);
-        if (session) await this.need().post("/v1/auth/signout", {}, anyBody, { session }).catch(() => {});
-        await this.host.secrets.delete(this.names.session, "other");
-      }
-      await this.save({ ...record, signedIn: false });
-      this.changed();
+      if (!record.accountId || this.sameOwner(record)) return;
+      await this.leave(record);
     });
     await this.publish();
     // plan 344: a purchase paid before there was an owner (or for the one before) starts for this one
     await this.redeemOnWake();
   }
+
+  /** Plan 320 §3.5: Sign out, chosen in My Account. This Mac leaves the Terno account and unpairs; its purchases stay. */
+  async signOut(): Promise<PlanState> {
+    this.need();
+    this.endChallenge();
+    await this.serial(async () => {
+      const record = await this.load();
+      if (record.accountId || record.email) await this.leave(record);
+    });
+    return this.publish();
+  }
+
+  /**
+   * Plan 320 §3.4, §3.5: this Mac leaves the Terno account held here. The server's session ends and the device is
+   * unpaired (best effort: forgotten here either way); the session, the AI credential, Pro and the account's own state
+   * go; the install, its purchases and the user's own Terno AI switch stay.
+   */
+  private async leave(record: CloudRecord): Promise<CloudRecord> {
+    const left = record.accountId;
+    this.sessionEnded();
+    // review 2026-11-28 (Fable #12): the server's session ends too
+    const session = await this.secret(this.names.session);
+    if (session) await this.need().post("/v1/auth/signout", { unpair: true }, anyBody, { session }).catch(() => {});
+    await this.host.secrets.delete(this.names.session, "other");
+    const next: CloudRecord = { ...record, accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, welcomeAt: 0, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 };
+    await this.save(next);
+    this.verified = null;
+    this.changed();
+    if (left) this.tellSignedOut(left);
+    return next;
+  }
+
+  private tellSignedIn(accountId: string): void {
+    this.hook("in", () => this.host.onSignedIn?.(accountId));
+  }
+
+  private tellSignedOut(accountId: string): void {
+    this.hook("out", () => this.host.onSignedOut?.(accountId));
+  }
+
+  /** the sign-in hooks run in the order they happened, off Pro's own turn */
+  private hook(kind: "in" | "out", run: () => void | Promise<void>): void {
+    this.hooks = this.hooks.then(run).then(
+      () => {},
+      (error: unknown) => this.host.log("warn", `a Pro sign-${kind} hook failed`, error instanceof Error ? error.name : error),
+    );
+  }
+
 
   // ───────────────────────────── the purchase ─────────────────────────────
 
@@ -768,32 +846,39 @@ export class ProService implements ProAccess {
     return next;
   }
 
-  /** A code to the owner's address: Pro is confirmed, or restored, by the person this install belongs to. */
-  async sendCode(): Promise<{ email: string }> {
+  /**
+   * A code to the Terno account's address: Pro is confirmed, or restored, by the person it belongs to. Plan 320 §3.4: the
+   * owner's address unless another is given (a Terno account whose mailbox this Mac doesn't hold); a Mac still needs an
+   * owner, whose address is kept with the sign-in.
+   */
+  async sendCode(email?: string): Promise<{ email: string }> {
     this.need();
     return this.serial(async () => {
-      // plan 304 (Codex critique #8): the owner read in the send's own turn, and the code bound to them
+      // plan 304 (Codex critique #8): the owner read in the send's own turn
       const owner = await this.host.store.owner.get();
       if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
+      const to = email?.trim() || owner.email;
       try {
         const { auth } = await this.install(await this.load());
-        const sent = await this.need().post("/v1/auth/code", { email: owner.email }, codeSentResponse, auth);
+        const sent = await this.need().post("/v1/auth/code", { email: to }, codeSentResponse, auth);
         // plan 304 (Codex review #2): the code before this one is retired by the server, so is its watch
         this.endChallenge();
-        // where the code will land and who it comes from, for its watch (none when it wasn't mailed). Review #1: when it
-        // was sent by the server's own clock (its expiry less the code's life), not this device's
-        if (sent.from && owner.accountId !== null) {
-          this.challenge = { id: ++this.challengeSeq, accountId: owner.accountId, email: owner.email, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
+        // where the code will land and who it comes from, for its watch (none when it wasn't mailed, or when the address
+        // isn't a mailbox on this Mac: plan 320, typed from wherever it's read). Review #1: when it was sent by the
+        // server's own clock (its expiry less the code's life), not this device's
+        const mailbox = sent.from ? await this.host.mailboxOf?.(to) : null;
+        if (sent.from && typeof mailbox === "number") {
+          this.challenge = { id: ++this.challengeSeq, accountId: mailbox, email: to, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
         }
-        return { email: owner.email };
+        return { email: to };
       } catch (error) {
         throw cloudRpcError(error);
       }
     });
   }
 
-  /** Plan 304: the code waiting to be confirmed, while it's good: the owner's mailbox and the sender it comes from. */
-  codeChallenge(): { id: number; accountId: number; fromEmail: string; sentAt: number; until: number } | null {
+  /** Plan 304: the code waiting to be confirmed, while it's good: the mailbox it lands in, its address and its sender. */
+  codeChallenge(): { id: number; accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null {
     const c = this.challenge;
     return c && c.until > this.host.now() ? c : null;
   }
@@ -805,10 +890,11 @@ export class ProService implements ProAccess {
   }
 
   /**
-   * The code: signed in as the owner, a paid purchase moved to their Terno account (single use, idempotent on the
-   * server), then the account's entitlement fetched and verified. Pro starts here.
+   * The code: signed in to the Terno account (plan 320: the owner's address unless another is given), a paid purchase
+   * moved to it (single use, idempotent on the server), then the account's entitlement fetched and verified. Pro starts
+   * here. The owner's address is kept with the sign-in; another account held here is left first.
    */
-  async verifyCode(code: string): Promise<PlanState> {
+  async verifyCode(code: string, address?: string): Promise<PlanState> {
     const client = this.need();
     let unpaid = false;
     let email = "";
@@ -817,24 +903,28 @@ export class ProService implements ProAccess {
         // the owner read here, in the purchase's turn: an owner change waits for it (review #10, `exclusive`)
         const owner = await this.host.store.owner.get();
         if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
-        email = owner.email;
+        email = address?.trim() || owner.email;
         let record = await this.load();
         const install = record.installId ? await this.secret(this.names.install) : null;
         if (!record.installId || !install) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
         const installAuth: CloudAuth = { install: { id: record.installId, secret: install } };
-        const signed = await client.post("/v1/auth/code/verify", { email: owner.email, code }, sessionResponse, installAuth);
+        const signed = await client.post("/v1/auth/code/verify", { email, code }, sessionResponse, installAuth);
         // plan 304 (Codex review #4): the server took the code: nothing watches for it any more, whatever follows
         this.endChallenge();
-        if (normal(signed.email) !== normal(owner.email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
+        if (normal(signed.email) !== normal(email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
+        // plan 320: another Terno account held here is left (its session ended, unpaired) before this one's is kept
+        if (record.accountId && record.accountId !== signed.accountId) record = await this.leave(record);
         await this.host.secrets.put(this.names.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }) };
+        record = { ...record, accountId: signed.accountId, email: signed.email, owner: owner.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }) };
         await this.save(record);
-        // still the owner who signed in, right before a purchase moves to their account
+        this.tellSignedIn(signed.accountId);
+        // plan 320: a purchase made on this Mac goes to the account the person here just proved, whatever its address,
+        // while the owner is still the one it was signed in under (an owner change meanwhile leaves it, so nothing moves)
         const now = await this.host.store.owner.get();
         let entitled = false;
-        if (now && normal(now.email) === normal(signed.email)) ({ record, unpaid, entitled } = await this.redeemClaims(record, signed.session, true));
+        if (now && normal(now.email) === normal(owner.email)) ({ record, unpaid, entitled } = await this.redeemClaims(record, signed.session, true));
         if (!entitled) await this.fetchEntitlement(record, signed.session);
         // plan 344: Pro restored here has Terno AI on with it, unless the user turned it off
         const after = await this.load();
