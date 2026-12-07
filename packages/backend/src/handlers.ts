@@ -1840,6 +1840,8 @@ export function createHandlers(b: Backend): Handlers {
       await b.words.clearAiData();
       await b.replies.clear();
       await b.today.clear();
+      // plan 320 §3.5: and the answers shared between this account's devices (in the background: offline, it's done here)
+      void b.callShare.clear().catch((error: unknown) => b.log("warn", "shared AI answers not cleared", error instanceof Error ? error.name : error));
       return { ok: true };
     },
     // plan 142: renderer only; none of these is in MCP_ALLOWED

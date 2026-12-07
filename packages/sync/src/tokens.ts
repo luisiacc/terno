@@ -30,7 +30,7 @@ export function callKey(kIndex: Uint8Array, route: string, canonicalFirstRequest
 }
 
 /** HMAC keys for `callKeyAsync`, by the K_index they were imported from (one import per epoch's keys) */
-const hmacKeys = new WeakMap<Uint8Array, Promise<CryptoKey>>();
+const hmacKeys = new WeakMap<Uint8Array, Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>>>>();
 
 /**
  * `callKey` through WebCrypto: the same bytes, off the event loop (a 20k-character prompt is ~40 KB to hash on every

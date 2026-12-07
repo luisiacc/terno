@@ -71,6 +71,7 @@ import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubs
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
+import { CallShareClient } from "./sync/calls";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
 import { PersonalSync } from "./sync/kinds/personal";
 import { ThreadChoicesSync } from "./sync/kinds/threads";
@@ -385,6 +386,8 @@ export class BackendCore {
    * added). Plans 348 and 321 register their record kinds in `syncKinds` and ask `devices.records()` for their changes.
    */
   readonly devices: DevicesService;
+  /** plan 320 §2: background AI answers asked once per Terno account (only on Terno AI, paired, the switch on) */
+  readonly callShare: CallShareClient;
   readonly syncKinds = new KindRegistry().register(deviceAdapter);
   /** plan 348: the person's settings and choices on every device (what its commands record, and its record kinds) */
   readonly personal = new PersonalSync(this);
@@ -524,6 +527,13 @@ export class BackendCore {
       yieldTurn: () => this.platform.yield(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    this.callShare = new CallShareClient({
+      access: (o) => this.devices.aiShare(o),
+      localGuard: (until) => this.devices.localGuard(until),
+      refused: (failure) => this.devices.callsRefused(failure),
+      now: () => this.now(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
     for (const kind of this.personal.adapters()) this.syncKinds.register(kind);
     // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own)
     this.pro.onChange(() => void this.devices.refresh().catch(() => {}));
@@ -540,7 +550,8 @@ export class BackendCore {
       // readSettings says `devAi` only on a local build
       runs: (s) => s.summaries.enabled && (!options.devAi || s.devAi || managedRuns(s.ai)) && aiCanRun("summary", s.ai),
       allowed: (accountId) => this.gate.ai(accountId),
-      forTask: (o) => this.aiService.forTask("summary", o),
+      // plan 320 §1.1: the worker's own runs share (a summary by hand never does)
+      forTask: (o) => this.aiService.forTask("summary", { foreground: o.foreground, share: !o.foreground }),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       ready: (threadId) => {
         this.server.emit("aiSummary", { threadId }, { origins: ["renderer", "dev"] });
@@ -563,7 +574,7 @@ export class BackendCore {
       store: this.store,
       now: () => this.now(),
       settings: () => readSettings(this.store),
-      forTask: () => this.aiService.forTask("followup", { foreground: false }),
+      forTask: () => this.aiService.forTask("followup", { foreground: false, share: true }),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       // plan 211: and the account's AI and What matters switches
       accountWanted: (accountId) => this.followupsWanted(accountId),
@@ -591,7 +602,7 @@ export class BackendCore {
       settings: () => readSettings(this.store),
       allowed: async (settings) => aiFeaturesAvailable(settings) && (await aiAllowed(this.store)),
       gate: this.gate,
-      forTask: () => this.aiService.forTask("dated", { foreground: false }),
+      forTask: () => this.aiService.forTask("dated", { foreground: false, share: true }),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       changed: () => this.today.changed(),
       promisesMoved: () => void this.followups.look().catch(() => {}),
@@ -2775,6 +2786,8 @@ export class BackendCore {
 
   accountRemoved(accountId: number): void {
     this.originals.dropAccount(accountId);
+    // plan 320 §4.6: what it had in flight on the call cache is released, so no other device waits on it
+    this.callShare.accountRemoved();
     // plan 211: its checks are forgotten: its id may come back as another account's
     void this.dated.accountRemoved(accountId);
     void this.followups.accountRemoved(accountId);

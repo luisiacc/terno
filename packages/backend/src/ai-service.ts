@@ -136,20 +136,23 @@ export class AiService {
   /** plan 298 (revision 7): that Pro ran here, being written down (once a run): read before anything goes on the user's own key */
   private remembering: Promise<void> | null = null;
 
+  /** the limiter's host: its last look before a request leaves is a shared hit's too (plan 320 §1.3) */
+  private readonly limiterHost: AiLimiterHost;
+
   constructor(
     private readonly b: Backend,
     private readonly factory: AiFactory,
     /** plan 298: Pro, as the AI sees it; null where nothing sells Pro (the web build, most tests) */
     private readonly pro: ProAccess | null = null,
   ) {
-    const host: AiLimiterHost = {
+    const host: AiLimiterHost = (this.limiterHost = {
       store: b.store,
       now: () => b.now(),
       monthlyLimitUsd: async () => (await readSettings(b.store)).ai.monthlyLimitUsd,
       // plan 249: the words' worker sends on the dated task too, each with its own sources (the Codex review's revision 7)
       // plan 280 (revision 4): the follow-ups reader's received mail has its own last look
       beforeAhead: (task) => (task === "digest" ? b.today.holdingUp() : task === "dated" ? Promise.all([b.dated.holdingUp(), b.words.worker.holdingUp()]).then(() => {}) : task === "followup" ? b.followups.holdingUp() : b.replies.holdingUp()),
-    };
+    });
     this.limiter = new AiLimiter(host);
     this.managedLimiter = new AiLimiter({ ...host, monthlyLimitUsd: async () => 0, bookKey: MANAGED_BOOK });
     this.outage = new OutageWatch(() => b.now());
@@ -365,7 +368,12 @@ export class AiService {
    * immutable for their configuration: a change in Settings gives the next
    * caller others, and aborts what's in flight (configChanged).
    */
-  async forTask(task: AiJob, o: { foreground?: boolean } = {}): Promise<AiTasks> {
+  /**
+   * `share` (plan 320 §1.1): this caller is an automatic worker whose structured tasks may be answered once per Terno
+   * account (the dated reader, promise reads, new-mail summaries, the digest, the words' matcher). It counts only on
+   * Terno AI, for background work, while "Share AI work between devices" is on; everything else never looks up.
+   */
+  async forTask(task: AiJob, o: { foreground?: boolean; share?: boolean } = {}): Promise<AiTasks> {
     // plan 298 (revision 8): under Pro, Terno AI runs every job, filters and categorizing included (decision 14)
     const managed = managedAiState(this.pro);
     if (managed.state !== "off") {
@@ -420,7 +428,7 @@ export class AiService {
    * credential, never a saved key or endpoint, and nothing before the user's yes or while the guard's pause lasts. What
    * it builds dies with the destination (`moved`), and saves nothing of the user's (no capabilities, no key origins).
    */
-  private managedTask(task: AiJob, o: { foreground?: boolean }, managed: ManagedAi): AiTasks {
+  private managedTask(task: AiJob, o: { foreground?: boolean; share?: boolean }, managed: ManagedAi): AiTasks {
     if (managed.state === "needsConsent") throw new AiError(L("errors.ai.managed.needsYes"), "not_configured");
     if (managed.state === "paused" && managed.pausedUntil !== null) throw new RelayPausedError(managed.pausedUntil);
     const pro = this.pro!;
@@ -429,7 +437,9 @@ export class AiService {
     const route = routeFor(task, { provider: "none", model: "", managed })!;
     const upstream = route.provider as RelayUpstream;
     const foreground = o.foreground ?? (task === "filter" || task === "writing");
-    const key = `managed|${origin}|${upstream}|${route.model}|${task}|${foreground}`;
+    // plan 320 §1.1: a person's request never shares; the switch and pairing are read when a call comes, not here
+    const share = o.share === true && !foreground;
+    const key = `managed|${origin}|${upstream}|${route.model}|${task}|${foreground}|${share}`;
     let ai = this.clients.get(key);
     if (ai) return ai;
     if (this.clients.size > 16) this.clients.clear();
@@ -461,9 +471,22 @@ export class AiService {
     ai = this.factory(config, {
       // plan 362: watched inside the limiter, so only what reached the relay counts toward an outage
       wrapTransport: (transport) => revocable(this.managedLimiter.wrap(this.outage.watch(transport, upstream), { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
+      // plan 320 §1.2: the route is Terno AI's, its upstream and model: the same request elsewhere is another answer
+      ...(share ? { share: this.b.callShare.hook(`terno-ai/${upstream}/${route.model}`, revoked, (signal) => this.mayApply(task, signal, revoked)) } : {}),
     });
     this.clients.set(key, ai);
     return ai;
+  }
+
+  /**
+   * Plan 320 §1.3: a shared answer's last look, as the limiter gives the request it stands for: the digest's, the dated
+   * reader's (and the words') and the follow-ups' own; a summary's is its worker's alone (`beforeAhead` would fall
+   * through to Reply ready's). Then whether the call or its client was stopped meanwhile. False cancels the task.
+   */
+  private async mayApply(task: AiJob, signal: AbortSignal | undefined, revoked: AbortSignal): Promise<boolean> {
+    const limited = limiterTask(task);
+    if (limited === "digest" || limited === "dated" || limited === "followup") await this.limiterHost.beforeAhead?.(limited);
+    return !signal?.aborted && !revoked.aborted;
   }
 
   /** Plan 298 (revision 8): under Pro the saved providers are kept as they are: nothing sets, tests or lists them. */

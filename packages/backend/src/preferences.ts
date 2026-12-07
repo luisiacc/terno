@@ -57,7 +57,8 @@ export interface WordsHost {
   allowed(settings: AppSettings): Promise<boolean>;
   /** plan 211: an account's mail is read only where both AI and What matters are on */
   readonly gate: Pick<AccountGate, "reads">;
-  forTask(o: { foreground: boolean }): Promise<AiTasks>;
+  /** `share` (plan 320 §1.1): the matcher's and the wanted reader's background requests, never compiling the words */
+  forTask(o: { foreground: boolean; share?: boolean }): Promise<AiTasks>;
   /** what What matters holds changed (items came, closed or moved): the list and the count read again */
   changed(): void;
   /** only what shows changed (verdicts): the list and the count project again, nothing re-read (the Astra review) */
@@ -769,7 +770,7 @@ export class PreferenceWorker {
       const stop = new AbortController();
       this.leaving = { revision: record.revision, reading: false, sources: built.targets.map((b) => b.source), stop };
       try {
-        const ai = await this.host.forTask({ foreground: false });
+        const ai = await this.host.forTask({ foreground: false, share: true });
         const signal = AbortSignal.any([generation.signal, stop.signal]);
         const judged = await judgeRows(ai, rules, built.targets.map((b) => ({ row: b.row, target: b.target })), signal);
         this.wait.answered();
@@ -891,7 +892,7 @@ export class PreferenceWorker {
     const stop = new AbortController();
     this.leaving = { revision: record.revision, reading: true, sources: [{ messageId: src.id, threadId: src.threadId, senderKey: src.senderKey }], stop };
     try {
-      const ai = await this.host.forTask({ foreground: false });
+      const ai = await this.host.forTask({ foreground: false, share: true });
       const signal = AbortSignal.any([generation.signal, stop.signal]);
       const readerName = pass.accounts.find((a) => a.id === src.accountId)?.displayName ?? "";
       const result = await ai.readWanted(

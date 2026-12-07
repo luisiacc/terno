@@ -437,7 +437,7 @@ export class TodayService {
         const s = await this.setting();
         if (!s.available || !s.digest) return false;
         // read anew each time: Settings may have moved since the last batch
-        ai = await this.b.aiService.forTask("digest", { foreground: o.foreground === true });
+        ai = await this.b.aiService.forTask("digest", { foreground: o.foreground === true, share: o.foreground !== true });
         // what's been deleted, moved to Spam, or changed since it was listed goes no further, and isn't kept (revision 2)
         row = (await digest.get(day)) ?? row;
         // plan 166: and a sender said not to be a newsletter, before a token goes on it; what's kept carries its sender

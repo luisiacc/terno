@@ -109,6 +109,8 @@ export class DevicesService {
   /** on the server's clock */
   private stepUpUntil: number | null = null;
   private aloneUntil: number | null = null;
+  /** the call cache's transport, for the access it was made under */
+  private callsTransport: ShareTransport | null = null;
   /**
    * The share object said this account isn't Pro while its entitlement here says it is: syncing waits (no engine, no
    * push) until Pro changes here, the account signs in again, or Devices opens (A10), rather than starting again at once.
@@ -159,6 +161,32 @@ export class DevicesService {
   /** "Share AI work between devices" is on and this Mac is paired (the call cache's gate) */
   sharesAiWork(): boolean {
     return this.status === "paired" && this.local.switches.shareAiWork;
+  }
+
+  /**
+   * Plan 320 §9: the call cache's way in: the transport as the account signed in now and the epoch's keys, while this
+   * Mac is paired under Pro with "Share AI work between devices" on (`clear`: Clear AI data's, a member's whatever the
+   * switch or Pro); null otherwise. No request of its own.
+   */
+  async aiShare(o: { clear?: boolean } = {}): Promise<{ transport: ShareTransport; keys: ShareKeys; epoch: number } | null> {
+    const access = this.access;
+    const epoch = this.local.epoch;
+    if (!access || epoch === null || this.local.stopped) return null;
+    if (o.clear ? this.status !== "paired" && this.status !== "lapsed" : !this.sharesAiWork() || !access.pro) return null;
+    const keys = await this.keyring.keys(access.accountId, epoch);
+    if (!keys || this.access !== access || this.local.epoch !== epoch) return null;
+    if (this.callsTransport?.access !== access) {
+      this.callsTransport = new ShareTransport(access, this.time, (meta) => {
+        this.checkEpoch(meta);
+        this.records()?.noteSeq(meta.seq);
+      }, () => this.host.now());
+    }
+    return { transport: this.callsTransport, keys, epoch };
+  }
+
+  /** the call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals */
+  callsRefused(failure: ShareFailure): void {
+    void this.refusedWith(failure).catch(() => {});
   }
 
   /** the call cache's local guard (§3.3): past the day's limit, unshared until `until` (null: sharing again); Devices says so */
@@ -403,6 +431,11 @@ export class DevicesService {
   private async engineStopped(engine: RecordsEngine, failure: ShareFailure): Promise<void> {
     if (engine !== this.engine) return;
     this.host.log("info", `records sync stopped (${failure.kind})`);
+    return this.refusedWith(failure);
+  }
+
+  /** a refusal about this Mac's standing, from the engine or the call cache */
+  private async refusedWith(failure: ShareFailure): Promise<void> {
     switch (failure.kind) {
       case "gone":
         return this.serial(() => this.stopWith("gone"));
@@ -419,7 +452,7 @@ export class DevicesService {
         return this.refresh();
       default:
         // A10: Pro ended on the server: syncing waits, Pro is asked for once, and only a change to it starts syncing again
-        this.engine = null;
+        this.stopEngine();
         this.notProHeard = true;
         await this.host.pro.refresh?.().catch(() => {});
         return this.refresh();
