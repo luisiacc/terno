@@ -437,8 +437,9 @@ export function leaveRows(targets: readonly number[]): LeftRows {
 }
 
 /**
- * Plan 87 (the owner, 2026-12-06): an act that ends what kept the open conversation on the Inbox's top (a follow-up's Done,
- * Dismiss or Later, a reminder set or cleared) takes it off the top as Archive takes a row: the cursor on the row below (the
+ * Plan 87 (the owner, 2026-12-06): an act that finishes with the open conversation on the Inbox's top (a follow-up's Done
+ * or Dismiss, its reminder cleared; never one that only puts it off, a Later or a new time) takes it off the top as Archive
+ * takes a row: the cursor on the row below (the
  * next reminder), the conversation to its place with the refresh. The rows it left, for the act's Undo to put the selection
  * back with; none when the open one stays where it is (the refresh still lets go of it).
  */

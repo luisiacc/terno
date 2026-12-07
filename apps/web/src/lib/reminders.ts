@@ -11,7 +11,7 @@ import { readerShown } from "~/lib/page";
 import { getApp, inPlainInbox, setApp, useApp } from "~/state/app";
 import { currentTargets } from "~/lib/select";
 import { leaveTop } from "~/lib/actions";
-import { inboxTop, reloadList, useList } from "~/state/list";
+import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
 
 /**
  * Plan 87: the reminders as the windows see them (the backend's snapshot:
@@ -75,9 +75,10 @@ export async function setReminder(threadIds: readonly number[], dueAt: number, k
     snack.error(t("remind.failed"), { description: errorText(error) });
     return false;
   }
-  const lifted = leaveTop(threadIds, { reminder: true });
-  const run = () => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined);
-  const undo = registerUndo(() => (lifted ? lifted.undo(run) : run()));
+  // a new time puts it off, it doesn't finish with it: the open one goes to its place, the cursor staying on it (the
+  // owner, 2026-12-06; clearing it moves on)
+  letGoOfTop(threadIds);
+  const undo = registerUndo(() => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined));
   const count = r.rows.length;
   const when = reminderWhen(dueAt);
   snack.success(t(kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count, when }), {

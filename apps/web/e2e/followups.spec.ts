@@ -180,7 +180,7 @@ test.describe("follow-ups (plan 142)", () => {
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
   });
 
-  test("a due wait opened, then dismissed: it leaves the Inbox's top at once and the next reminder opens, as Archive's does; Undo goes back to it", async ({ app: page, server }) => {
+  test("a due wait opened, then dismissed: it leaves the Inbox's top at once and the next reminder opens, as Archive's does; Undo goes back to it; Later stays", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
     await tracked(server, "Lunch plans", "awaiting", true);
     await tracked(server, "Dinner plans", "awaiting", true);
@@ -199,6 +199,12 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(rows(page).nth(0)).toHaveAttribute("data-thread-id", String(second));
     await page.locator("[data-testid=snack]").getByRole("button", { name: /undo/i }).click();
     await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(first));
+    // Later only puts the one below off: it leaves the top, the reader staying on it
+    await page.locator(`[data-testid=thread-row][data-thread-id="${second}"]`).click();
+    await page.getByTestId("followup-later").click();
+    await page.getByTestId("followup-later-menu").getByRole("menuitem").filter({ has: page.getByTestId("followup-later-when") }).first().click();
+    await expect(label).toHaveCount(0);
+    await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(second));
   });
 
   test.describe("plan 161: the line's anatomy", () => {

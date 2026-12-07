@@ -126,21 +126,18 @@ test.describe("remind me", () => {
       await expect(rowOf(page, id)).toHaveCount(0);
 
       // due again and opened, then put off from the reader's bell: that's the user's act, so it goes at once (archived:
-      // out of the Inbox), the cursor on to the row below as Archive's
+      // out of the Inbox); a new time only puts it off, so the reader keeps it (the owner, 2026-12-06)
       await server.backend.server.invoke("reminders.set", { threadIds: [id], dueAt: E2E_NOW, kind: "always" }, dev);
       await expect(rows(page).first()).toHaveAttribute("data-thread-id", String(id));
       await rows(page).first().dispatchEvent("mousedown");
       await rows(page).first().dispatchEvent("click");
       await expect(nav.locator("[data-slot=nav-count]")).toHaveCount(0);
       await expect(rows(page).first()).toHaveAttribute("data-thread-id", String(id));
-      const below = await rows(page).nth(1).getAttribute("data-thread-id");
       await page.getByTestId("action-remind").click();
       await page.getByTestId("remind-popover").getByTestId("remind-preset-tomorrow").click();
       await expect(rowOf(page, id)).toHaveCount(0);
       await expect(page.getByTestId("inbox-reminders-label")).toHaveCount(0);
-      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", below!);
-      // and it's set for tomorrow, not dropped
-      await expect.poll(async () => (await server.backend.server.invoke("reminders.list", {}, dev)).reminders.some((r) => r.threadId === id && !r.due)).toBe(true);
+      await expect(page.getByTestId("action-remind")).toHaveAttribute("data-set", "true");
     });
     await scenario("archiving a due one ends it; Undo brings it back on top", async () => {
       await fresh(page);

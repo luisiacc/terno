@@ -9,7 +9,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, navigate, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { inboxTop, reloadList, useList } from "~/state/list";
+import { inboxTop, letGoOfTop, reloadList, useList } from "~/state/list";
 import { dayDate, reminderDated } from "~/lib/when";
 
 /**
@@ -147,8 +147,9 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
-    // the Inbox's top: the open one goes to its place, the cursor on to the next (plan 87)
-    const lifted = leaveTop([row.threadId], { followupId: row.id });
+    // the Inbox's top (plan 87): the open one goes to its place; Done and Dismiss finish with it, so the cursor goes on to
+    // the next, while Later only puts it off and stays on it (the owner, 2026-12-06)
+    const lifted = action === "later" ? (letGoOfTop([row.threadId]), undefined) : leaveTop([row.threadId], { followupId: row.id });
     // plan 210 (iteration 2): What matters' rows it took out come back with its Undo, as the top's selection does
     const rows = left ?? lifted;
     const run = () => client.call("followups.undo", { undoId: undoId! }).then(() => undefined);

@@ -21,6 +21,7 @@ vi.mock("~/rpc/connection", () => ({
       if (method === "reminders.threads") return { items: params.dueOnly ? due : all };
       if (method === "threads.list") return params.cursor ? { items: [row(2), row(9)], nextCursor: null } : { items: page, nextCursor: { lastDate: 1, id: 1 } };
       if (method === "reminders.clear") return { cleared };
+      if (method === "reminders.set") return { rows: [], replaced: [] };
       return {};
     },
   },
@@ -31,7 +32,7 @@ vi.mock("~/lib/snack", () => ({ registerUndo: () => ({}), snack: Object.assign((
 
 const { getApp, markSelectionIntent, navigate, setApp } = await import("~/state/app");
 const { inboxTop, letGoOfTop, loadMore, reloadList, useList } = await import("~/state/list");
-const { applyReminders, clearReminder, noteOpen, OPEN_DWELL_MS } = await import("./reminders");
+const { applyReminders, clearReminder, noteOpen, OPEN_DWELL_MS, setReminder } = await import("./reminders");
 const { useReminders } = await import("~/state/reminders");
 
 function row(id: number, unread = false): ThreadSummary {
@@ -163,6 +164,18 @@ it("clearing the open one with the one below it checked moves the cursor past bo
   expect(getApp().selectedId).toBe(1);
   await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
   expect(getApp().selectedId).toBe(1);
+});
+
+it("a new time for the open one only puts it off: it goes to its place, the cursor staying on it (the owner, 2026-12-06)", async () => {
+  page = [row(1), row(2), row(7)];
+  due = [row(7), row(8)];
+  applyReminders(snapshot([7, 8]));
+  await vi.waitFor(() => expect(ids()).toEqual([7, 8, 1, 2]));
+  setApp({ selectedId: 7 });
+  due = [row(8)];
+  await setReminder([7], 9e12, "always");
+  await vi.waitFor(() => expect(ids()).toEqual([8, 1, 2, 7]));
+  expect(getApp().selectedId).toBe(7);
 });
 
 it("an act on a row the top doesn't hold moves nothing", async () => {
