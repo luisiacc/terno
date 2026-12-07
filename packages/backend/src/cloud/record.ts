@@ -72,6 +72,8 @@ export const SECRET = { install: "cloud:install", session: "cloud:session" } as 
 export const STAND_IN_RECORD_KEY = "cloud:stand-in";
 export const STAND_IN_SECRET = { install: "cloud:stand-in:install", session: "cloud:stand-in:session" } as const;
 export type SecretNames = typeof SECRET | typeof STAND_IN_SECRET;
+/** plan 345 (Codex code review #8): a stand-in purchase's proof, apart from the real ones */
+export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 

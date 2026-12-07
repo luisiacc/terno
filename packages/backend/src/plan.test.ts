@@ -968,7 +968,14 @@ describe("plan 345: Dev Stuff's simulated purchase", () => {
     await dev.backend.start();
     await dev.client.call("accounts.addImap", imap("dev@example.com"));
     await dev.client.call("plan.checkout", {});
+    // Codex code review #8: the stand-in's purchase proof is kept under its own name too
+    const [simulated] = (await dev.backend.store.settings.get<{ claims: { id: string }[] }>("cloud:stand-in", { claims: [] })).claims;
+    expect(await dev.backend.store.secrets.get(`cloud:claim:${simulated!.id}`)).toBeNull();
+    expect(await dev.backend.store.secrets.get(`cloud:stand-in:claim:${simulated!.id}`)).not.toBeNull();
     expect((await dev.client.call("dev.simulatePayment", {})).plan.tier).toBe("pro");
+    // Codex code review #6: the profile's own provider isn't marked as waiting for its word after Pro
+    await settle();
+    expect((await dev.backend.store.settings.get<{ ai?: { afterPro?: boolean } }>("app", {})).ai?.afterPro).toBeUndefined();
     expect(await dev.backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {})).toEqual(before);
     expect(await dev.backend.store.secrets.get(SECRET.install)).toEqual(install);
     expect(await dev.backend.store.secrets.get(SECRET.session)).toBeNull();

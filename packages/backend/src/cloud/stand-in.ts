@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
 import type { DevAiKeys } from "@terno/core";
 
@@ -134,7 +135,12 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
     },
     onRequest: null,
     down: false,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => {
+      // plan 345 (Codex code review #3): requests out to a provider end now, so quitting never waits on one
+      for (const abort of open) abort.abort();
+      server.closeAllConnections?.();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
   };
 
   /** the account's entitlement, as the Worker signs it, or null without Pro */
@@ -285,27 +291,54 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
       upstream === "anthropic"
         ? { "content-type": "application/json", "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, ...(typeof beta === "string" ? { "anthropic-beta": beta } : {}) }
         : { "content-type": "application/json", authorization: `Bearer ${key}` };
-    let answer: Response;
+    // Codex code review #3: the app hanging up (or the stand-in closing) cancels the provider's request too
+    const abort = new AbortController();
+    open.add(abort);
+    res.on("close", () => abort.abort());
     try {
-      answer = await (o.relay?.fetch ?? fetch)(UPSTREAM[upstream], { method: "POST", headers, body: new Uint8Array(body), redirect: "error" });
-    } catch {
-      return fail(502, "upstream");
+      let answer: Response;
+      try {
+        answer = await (o.relay?.fetch ?? fetch)(UPSTREAM[upstream], { method: "POST", headers, body: new Uint8Array(body), redirect: "error", signal: abort.signal });
+      } catch {
+        return fail(502, "upstream");
+      }
+      res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
+      if (!answer.body) return void res.end();
+      // a stream broken on either side ends this answer, never the process
+      await pipeline(Readable.fromWeb(answer.body as never), res).catch(() => res.destroy());
+    } finally {
+      open.delete(abort);
     }
-    res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
-    if (!answer.body) return void res.end();
-    Readable.fromWeb(answer.body as never).pipe(res);
   }
+
+  /** plan 345: the relay's requests out, cancelled when the stand-in closes */
+  const open = new Set<AbortController>();
+  /** Codex code review #2: what a request may carry (a relay request's prompt included) */
+  const MAX_BODY = 8 * 1024 * 1024;
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => chunks.push(c));
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        res.writeHead(413, { "content-type": "application/json" }).end(JSON.stringify({ error: "too_large" }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("error", () => {});
     req.on("end", () => {
+      if (size > MAX_BODY) return;
       const url = new URL(req.url ?? "/", "http://x");
       const path = url.pathname;
-      if (o.relay && path.startsWith("/v1/ai/") && path !== "/v1/ai/credential") return void relay(req, res, path, Buffer.concat(chunks));
+      if (o.relay && path.startsWith("/v1/ai/") && path !== "/v1/ai/credential") return void relay(req, res, path, Buffer.concat(chunks)).catch(() => res.destroy());
       let body: Record<string, unknown> = {};
       try {
-        body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+        // Codex code review #2: only an object is a body (null, a number or a list read as an empty one)
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
       } catch {
         // an unreadable body is an empty one here
       }
@@ -328,7 +361,12 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         .then(() => route(path, auth, body))
         .then(([status, answer]) => {
         res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
-      });
+      })
+        // Codex code review #2: a request that breaks a route is answered 500, never an unhandled rejection
+        .catch(() => {
+          if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "unavailable" }));
+          else res.destroy();
+        });
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -65,4 +65,44 @@ describe("plan 345: the stand-in's relay", () => {
     await credential();
     expect(standIn.calls).toEqual([]);
   });
+
+  it("Codex code review #2: a malformed or oversized request is answered, never taking the process down", async () => {
+    standIn = await startStandIn({ record: false });
+    const ins = (await (await post("/v1/installs", {})).json()) as { installId: string; installSecret: string };
+    const auth = { authorization: `Install ${ins.installId}:${ins.installSecret}` };
+    // a JSON null where a body should be: read as an empty one
+    const odd = await fetch(`${standIn.url}/v1/claims/start`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body: "null" });
+    expect(odd.status).toBe(404);
+    const big = await fetch(`${standIn.url}/v1/checkout`, { method: "POST", headers: auth, body: "x".repeat(9 * 1024 * 1024) }).then((r) => r.status, () => "reset");
+    expect([413, "reset"]).toContain(big);
+    // still answering
+    expect((await post("/v1/installs", {})).status).toBe(200);
+  });
+
+  it("Codex code review #3: a provider's stream broken midway ends that answer only, and closing cancels a request still out", async () => {
+    let cancelled = false;
+    standIn = await startStandIn({
+      record: false,
+      relay: {
+        keys: { anthropic: "k" },
+        fetch: async (url, init) => {
+          if (JSON.parse(new TextDecoder().decode(init!.body as Uint8Array)).hang) {
+            return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => ((cancelled = true), reject(new Error("aborted")))));
+          }
+          const body = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode("data: 1\n\n")), c.error(new Error("provider hung up"))) });
+          return new Response(body, { headers: { "content-type": "text/event-stream" } });
+        },
+      },
+    });
+    const token = await credential();
+    // the app sees its answer cut short (or the connection reset)
+    await post("/v1/ai/anthropic/v1/messages", {}, { "x-api-key": token }).then((r) => r.text()).catch(() => "cut");
+    expect((await post("/v1/installs", {})).status).toBe(200);
+    void post("/v1/ai/anthropic/v1/messages", { hang: true }, { "x-api-key": token }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 50));
+    const closing = standIn.close();
+    standIn = null;
+    await closing;
+    expect(cancelled).toBe(true);
+  });
 });

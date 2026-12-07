@@ -6,7 +6,7 @@ import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
 import { CloudClient, CloudRequestError, cloudOrigin, type CloudAuth } from "./client";
-import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, RECORD_KEY, saveRecord, SECRET, STAND_IN_RECORD_KEY, STAND_IN_SECRET, type Claim, type CloudRecord, type SecretNames } from "./record";
+import { CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, RECORD_KEY, saveRecord, SECRET, STAND_IN_RECORD_KEY, STAND_IN_SECRET, standInClaimSecret, type Claim, type CloudRecord, type SecretNames } from "./record";
 
 /** Plan 298 rev. 3: a pending checkout this young is opened again rather than a second one made. */
 export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
@@ -138,10 +138,12 @@ export class ProService implements ProAccess {
   /** plan 345: where the record and credentials are kept (a dev run's stand-in has its own) */
   private readonly recordKey: string;
   private readonly names: SecretNames;
+  private readonly claimName: (id: string) => string;
 
   constructor(private readonly host: ProHost) {
     this.recordKey = host.standIn ? STAND_IN_RECORD_KEY : RECORD_KEY;
     this.names = host.standIn ? STAND_IN_SECRET : SECRET;
+    this.claimName = host.standIn ? standInClaimSecret : claimSecret;
     this.origin = cloudOrigin(host.cloudUrl);
     this.keys = host.entitlementKeys ?? [];
     // no keys to verify with: nothing bought could ever become Pro, so nothing is sold
@@ -376,7 +378,7 @@ export class ProService implements ProAccess {
     let refused: CloudRequestError | null = null;
     const auth: CloudAuth = { install: { id: record.installId, secret: install } };
     for (const claim of record.claims.filter((c) => c.state === "paid")) {
-      const proof = await this.secret(claimSecret(claim.id));
+      const proof = await this.secret(this.claimName(claim.id));
       if (!proof) continue;
       let started: ClaimStartResponse;
       try {
@@ -390,7 +392,7 @@ export class ProService implements ProAccess {
         if (error.code === "not_found" || error.code === "claim_used") {
           record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
           await this.save(record);
-          await this.host.secrets.delete(claimSecret(claim.id), "other");
+          await this.host.secrets.delete(this.claimName(claim.id), "other");
           continue;
         }
         throw error;
@@ -416,7 +418,7 @@ export class ProService implements ProAccess {
         ...(same ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }),
       };
       await this.save(record);
-      await this.host.secrets.delete(claimSecret(claim.id), "other");
+      await this.host.secrets.delete(this.claimName(claim.id), "other");
       this.changed();
       return null;
     }
@@ -515,7 +517,7 @@ export class ProService implements ProAccess {
       const interval = asked ?? pending?.interval ?? "month";
       // plan 308: the plan chosen; none said (Open checkout again, an app from before plan 308): the pending one's, else Pro
       const tier = askedTier ?? (asked === undefined ? pending?.tier : undefined) ?? PRO_TIER_ID;
-      if (pending && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(claimSecret(pending.id)))) return pending.checkoutUrl;
+      if (pending && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(this.claimName(pending.id)))) return pending.checkoutUrl;
       try {
         // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
         // confirmed, never bought again, and a new one is added beside the rest, never in place of one
@@ -535,14 +537,14 @@ export class ProService implements ProAccess {
         if ((made.interval ?? "month") !== interval) throw new RpcError("UNAVAILABLE", L("errors.pro.yearlyUnavailable"));
         // plan 308: nor as another plan than the one chosen (a server from before plan 308 sells Pro whatever it's asked)
         if ((made.tier ?? PRO_TIER_ID) !== tier) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
-        await this.host.secrets.put(claimSecret(made.claimId), made.claimSecret, "other");
+        await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
         // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
         const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier }];
         // review 2026-11-28 (Astra #1): over the cap, the oldest unpaid checkouts go first; a paid one never does
         const over = Math.max(0, claims.length - CLAIMS_MAX);
         const dropped = claims.filter((c) => c.state === "pending" && c.id !== made.claimId).slice(0, over);
         await this.save({ ...record, claims: claims.filter((c) => !dropped.includes(c)), stale: true });
-        for (const c of dropped) await this.host.secrets.delete(claimSecret(c.id), "other");
+        for (const c of dropped) await this.host.secrets.delete(this.claimName(c.id), "other");
         return made.checkoutUrl;
       } catch (error) {
         if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);
@@ -740,7 +742,7 @@ export class ProService implements ProAccess {
     const auth: CloudAuth = { install: { id: record.installId, secret: install } };
     const kept: Claim[] = [], gone: Claim[] = [];
     for (const claim of record.claims) {
-      const proof = await this.secret(claimSecret(claim.id));
+      const proof = await this.secret(this.claimName(claim.id));
       if (!proof) {
         gone.push(claim);
         continue;
@@ -755,7 +757,7 @@ export class ProService implements ProAccess {
     }
     const next = { ...record, claims: kept };
     await this.save(next);
-    for (const c of gone) await this.host.secrets.delete(claimSecret(c.id), "other");
+    for (const c of gone) await this.host.secrets.delete(this.claimName(c.id), "other");
     return next;
   }
 
@@ -853,7 +855,7 @@ export class ProService implements ProAccess {
     const order = [...record.claims.filter((c) => c.state === "paid"), ...(pending ? record.claims.filter((c) => c.state === "pending") : [])];
     let unpaid = false;
     for (const claim of order) {
-      const proof = await this.secret(claimSecret(claim.id));
+      const proof = await this.secret(this.claimName(claim.id));
       if (!proof) continue;
       let token: string | null;
       try {
@@ -869,7 +871,7 @@ export class ProService implements ProAccess {
         if (error.code === "not_found" || error.code === "claim_used") {
           record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id) };
           await this.save(record);
-          await this.host.secrets.delete(claimSecret(claim.id), "other");
+          await this.host.secrets.delete(this.claimName(claim.id), "other");
           continue;
         }
         // not Pro just now (a renewal, a refund being sorted out): kept, and asked about again later
@@ -881,7 +883,7 @@ export class ProService implements ProAccess {
       // plan 344: a purchase made Pro here: Terno AI on with it (unless turned off), and its welcome due
       record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id), ...(entitlement ? { entitlement, refreshedAt: this.host.now(), stale: false, aiConsent: record.aiConsent || !record.aiOff, welcomeAt: this.host.now() } : {}) };
       await this.save(record);
-      await this.host.secrets.delete(claimSecret(claim.id), "other");
+      await this.host.secrets.delete(this.claimName(claim.id), "other");
       return { record, unpaid: false, entitled: entitlement !== null };
     }
     return { record, unpaid, entitled: false };

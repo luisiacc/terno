@@ -212,6 +212,14 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     if (!cloud && msg.proStandIn && !msg.demo) {
       standIn = await startStandIn({ record: false, checkoutUrl: "http://127.0.0.1/simulated-checkout", portalUrl: "http://127.0.0.1/simulated-portal", relay: { keys: devAiKeys(process.env) } });
       cloud = { cloudUrl: standIn.url, entitlementKeys: standIn.keys };
+      // Codex code review #7: a shutdown while it started: nothing more opens, and what did closes
+      if (signal.aborted) {
+        await standIn.close();
+        standIn = null;
+        await mailbox?.close();
+        mailbox = null;
+        return;
+      }
     }
     const local = standIn;
     backend = new Backend({

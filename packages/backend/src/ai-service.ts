@@ -166,6 +166,8 @@ export class AiService {
 
   /** Revision 7: Pro is on, so once it ends the user's own provider waits for their word (kept across restarts). */
   private rememberPro(): void {
+    // plan 345 (Codex code review #6): a dev run's simulated Pro leaves the profile's own provider as it was
+    if (this.b.options.devStandIn) return;
     this.remembering ??= rememberPro(this.b.store).catch((error: unknown) => {
       this.remembering = null;
       captureError(error, { code: "ai.unexpected", fields: { op: "persist" } });

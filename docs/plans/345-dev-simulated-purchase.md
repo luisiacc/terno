@@ -101,3 +101,22 @@ Not taken:
 
 - **#8:** the stand-in still ships in the backend bundle, inert. Every import is plain (no lazy loading), and a release never starts it (`proStandIn` is false in a packaged app).
 - **#4's `ai.afterPro` setting:** a simulated Pro still marks it on the dev profile. That only matters when Pro ends there.
+
+## What the Codex code review changed
+
+Fixed, each with a test that fails without it:
+
+- **#2 A bad request.** The stand-in answers a request that breaks a route with a 500 and reads a non-object body as empty. It refuses anything over 8 MB. An unhandled rejection would otherwise end the mail engine.
+- **#3 Broken streams.**
+  - A provider's stream broken midway ends that answer only.
+  - The app hanging up cancels the provider's request.
+  - Closing the stand-in cancels every request still out, so quitting never waits on one.
+- **#6 `ai.afterPro`.** A simulated Pro no longer marks the profile's own AI provider as waiting for the user's word.
+- **#8 Purchase proofs.** The stand-in's are kept under their own names too (`cloud:stand-in:claim:<id>`).
+- **#7 Quitting during startup.** A shutdown while the stand-in starts closes it, and nothing more opens. No test: the desktop backend's startup isn't unit-tested.
+
+Not taken:
+
+- **#1 Guessing a stand-in sign-in code** to reach the relay. It needs another process on the same Mac, which can read the `.env` keys anyway.
+- **#4 Paying the checkout Get Pro just made rather than the newest pending one.** They're the same one here.
+- **#5 Credentials outliving a sign-out on the stand-in.** They last at most an hour.
