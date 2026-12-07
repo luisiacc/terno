@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Plan 304: the code field watches for the mailbox's code, fills it in and confirms once, and leaves nothing behind.
 const watches: { onCode: (code: string) => void; onWatching: (w: boolean) => void; stopped: boolean }[] = [];
-const verifyCode = vi.fn(async (_code: string): Promise<string | null> => null);
+const verifyCode = vi.fn(async (_code: string, _email?: string): Promise<string | null> => null);
+const sendCode = vi.fn(async (email?: string): Promise<{ email: string } | { error: string }> => ({ email: email ?? "ana@example.com" }));
 const checkPurchase = vi.fn(async (): Promise<string | null> => null);
 vi.mock("~/lib/pro-account", () => ({
-  sendCode: async () => ({ email: "ana@example.com" }),
-  verifyCode: (code: string) => verifyCode(code),
+  sendCode: (email?: string) => sendCode(email),
+  verifyCode: (code: string, email?: string) => verifyCode(code, email),
   checkPurchase: () => checkPurchase(),
   watchCode: (onCode: (code: string) => void, onWatching: (w: boolean) => void) => {
     const w = { onCode, onWatching, stopped: false };
@@ -25,11 +26,11 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { ProConfirm, ProStarting } = await import("./pro-confirm");
 const { getApp, setApp } = await import("~/state/app");
 
-async function mounted() {
+async function mounted(other = false) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<ProConfirm reason="restore" email="ana@example.com" />));
+  await act(async () => root.render(<ProConfirm reason="restore" email="ana@example.com" other={other} />));
   const click = (id: string) => act(async () => (host.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click());
   return { host, root, click, field: () => host.querySelector<HTMLInputElement>('[data-testid="pro-confirm-code"]') };
 }
@@ -37,6 +38,7 @@ async function mounted() {
 beforeEach(() => {
   watches.length = 0;
   verifyCode.mockClear();
+  sendCode.mockClear();
 });
 
 describe("plan 304: the code field", () => {
@@ -49,7 +51,7 @@ describe("plan 304: the code field", () => {
     expect(host.querySelector('[data-testid="pro-confirm-hint"]')!.textContent).toContain("fills it in");
     await act(async () => watches[0]!.onCode("482913"));
     expect(field()!.value).toBe("482913");
-    expect(verifyCode.mock.calls).toEqual([["482913"]]);
+    expect(verifyCode.mock.calls).toEqual([["482913", "ana@example.com"]]);
     // a second answer for the same code isn't confirmed again
     await act(async () => watches[0]!.onCode("482913"));
     expect(verifyCode).toHaveBeenCalledTimes(1);
@@ -82,7 +84,7 @@ describe("plan 304: the code field", () => {
     await act(async () => watches[0]!.onCode("333444"));
     // the typed one was wrong
     await act(async () => finish("That code isn't right."));
-    expect(verifyCode.mock.calls).toEqual([["111222"], ["333444"]]);
+    expect(verifyCode.mock.calls).toEqual([["111222", "ana@example.com"], ["333444", "ana@example.com"]]);
     expect(field()!.value).toBe("333444");
     await act(async () => root.unmount());
   });
@@ -100,10 +102,56 @@ describe("plan 304: the code field", () => {
     });
     await click("pro-confirm-submit");
     await act(async () => watches[0]!.onCode("333444"));
-    expect(verifyCode.mock.calls).toEqual([["111222"]]);
+    expect(verifyCode.mock.calls).toEqual([["111222", "ana@example.com"]]);
     // the typed one was right: the mailbox's isn't tried after it
     await act(async () => finish(null));
-    expect(verifyCode.mock.calls).toEqual([["111222"]]);
+    expect(verifyCode.mock.calls).toEqual([["111222", "ana@example.com"]]);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("plan 320 §3.4: a Terno account by another address", () => {
+  const type = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("a restore offers another address: typed first, the code sent there and confirmed for it; the owner's is one click back", async () => {
+    const { host, root, click, field } = await mounted(true);
+    const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    expect(q("pro-confirm-hint")!.textContent).toContain("ana@example.com");
+    await click("pro-confirm-other");
+    const address = q("pro-confirm-address") as HTMLInputElement;
+    expect(address.getAttribute("aria-label")).toBe("Your Terno account’s email");
+    // nothing to send until it reads as an address
+    expect((q("pro-confirm-send") as HTMLButtonElement).disabled).toBe(true);
+    await type(address, "ana@gmail");
+    expect((q("pro-confirm-send") as HTMLButtonElement).disabled).toBe(true);
+    // back to the owner's, and out again
+    await click("pro-confirm-own");
+    expect(q("pro-confirm-address")).toBeNull();
+    await click("pro-confirm-other");
+    await type(q("pro-confirm-address") as HTMLInputElement, " ana@gmail.com ");
+    await click("pro-confirm-send");
+    expect(sendCode.mock.calls).toEqual([["ana@gmail.com"]]);
+    expect(q("pro-confirm-hint")!.textContent).toContain("Code sent to ana@gmail.com");
+    await act(async () => watches[0]!.onCode("482913"));
+    expect(field()!.value).toBe("482913");
+    expect(verifyCode.mock.calls).toEqual([["482913", "ana@gmail.com"]]);
+    await act(async () => root.unmount());
+  });
+
+  it("isn't offered where the address is known (Pro asking again)", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<ProConfirm reason="again" email="ana@gmail.com" />));
+    expect(host.querySelector('[data-testid="pro-confirm-other"]')).toBeNull();
+    expect(host.querySelector('[data-testid="pro-confirm-hint"]')!.textContent).toContain("ana@gmail.com");
+    await act(async () => (host.querySelector('[data-testid="pro-confirm-send"]') as HTMLButtonElement).click());
+    // sent to the account's address the hint names, never the backend's default (the owner's)
+    expect(sendCode.mock.calls).toEqual([["ana@gmail.com"]]);
     await act(async () => root.unmount());
   });
 });

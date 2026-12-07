@@ -1,3 +1,4 @@
+import { isValidEmail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
@@ -14,13 +15,19 @@ const TITLE = { restore: "pro.confirm.restore.title", again: "pro.confirm.again.
 const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.body" } as const;
 
 /**
- * Plan 298: the owner confirms it's them with a 6-digit code mailed to their address; the backend then moves the paid
- * purchase to their Terno account and Pro starts (or a restore brings it back). One field, pasted or typed; every
- * refusal said under it in the backend's plain words. Plan 304: while it's open, the code is looked for in the owner's
- * own mailbox (Spam too) and, found, filled in and confirmed once (the owner's choice); typing still works meanwhile.
+ * Plan 298: the person confirms it's them with a 6-digit code mailed to their Terno account's address; the backend then
+ * moves the paid purchase to that account and Pro starts (or a restore brings it back). One field, pasted or typed;
+ * every refusal said under it in the backend's plain words. Plan 304: while it's open, the code is looked for in that
+ * mailbox when it's on this Mac (Spam too) and, found, filled in and confirmed once; typing still works meanwhile.
+ * Plan 320 §3.4: with `other` (a restore), the person may give another address first: a Terno account whose mailbox
+ * isn't this Mac's owner's, its code read wherever that mail is.
  */
-export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: string }) {
+export function ProConfirm({ reason, email, other = false }: { reason: ConfirmReason; email: string; other?: boolean }) {
+  /** plan 320: the address typed instead of `email` (null: `email`) */
+  const [address, setAddress] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  /** where the code went, read synchronously by a confirmation (the mailbox's code comes outside a render) */
+  const sentRef = useRef<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,10 +47,12 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
     working.current = true;
     setBusy("send");
     setError(null);
-    const sent = await sendCode();
+    // the address the hint names, always said (plan 320: Pro asking again names the account's, not the owner's)
+    const sent = await sendCode(address === null ? email : address.trim());
     working.current = false;
     setBusy(null);
     if ("error" in sent) return setError(sent.error);
+    sentRef.current = sent.email;
     setSentTo(sent.email);
     setCode("");
     tried.current = new Set();
@@ -57,7 +66,7 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
     tried.current.add(digits);
     setBusy("verify");
     setError(null);
-    const why = await verifyCode(digits);
+    const why = await verifyCode(digits, sentRef.current ?? undefined);
     working.current = false;
     setBusy(null);
     // on success the plan's change takes this card away
@@ -88,13 +97,14 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
     }, setWatching);
   }, [sends]);
   const body = BODY[reason];
+  const typed = address !== null && isValidEmail(address.trim());
 
   return (
     <div className="py-3" data-testid="pro-confirm" data-reason={reason}>
       <p className="text-sm font-medium">{t(TITLE[reason])}</p>
       {body && <p className="mt-0.5 text-xs text-muted-foreground">{t(body)}</p>}
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground" data-testid="pro-confirm-hint">
-        {sentTo ? t("pro.confirm.sent", { email: sentTo }) : t("pro.confirm.to", { email })}
+        {sentTo ? t("pro.confirm.sent", { email: sentTo }) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
         {sentTo && watching ? ` ${t("pro.confirm.watching")}` : ""}
       </p>
       {sentTo ? (
@@ -125,10 +135,69 @@ export function ProConfirm({ reason, email }: { reason: ConfirmReason; email: st
             {t("pro.confirm.resend")}
           </Button>
         </form>
+      ) : address !== null ? (
+        // plan 320: the Terno account's address, then its code
+        <form
+          className="mt-2.5 flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed) void send();
+          }}
+        >
+          <Input
+            autoFocus
+            type="email"
+            autoComplete="email"
+            spellCheck={false}
+            aria-label={t("pro.confirm.address")}
+            aria-describedby={error ? `${hint} ${errorId}` : hint}
+            aria-invalid={error ? true : undefined}
+            placeholder={t("pro.confirm.address")}
+            className="h-7 w-56 bg-background dark:bg-input/30"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            data-testid="pro-confirm-address"
+          />
+          <Button type="submit" size="sm" disabled={!typed} loading={busy === "send"} data-testid="pro-confirm-send">
+            {t("pro.confirm.send")}
+          </Button>
+          {/* BoardUI's secondary link, in the ink: the card's surface isn't one the accent is checked on */}
+          <Button
+            type="button"
+            variant="link-secondary"
+            size="sm"
+            className="text-xs"
+            disabled={busy !== null}
+            onClick={() => {
+              setError(null);
+              setAddress(null);
+            }}
+            data-testid="pro-confirm-own"
+          >
+            {t("pro.confirm.useOwn", { email })}
+          </Button>
+        </form>
       ) : (
-        <Button size="sm" className="mt-2.5" loading={busy === "send"} onClick={() => void send()} data-testid="pro-confirm-send">
-          {t("pro.confirm.send")}
-        </Button>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <Button size="sm" loading={busy === "send"} onClick={() => void send()} data-testid="pro-confirm-send">
+            {t("pro.confirm.send")}
+          </Button>
+          {other && (
+            <Button
+              variant="link-secondary"
+              size="sm"
+              className="text-xs"
+              disabled={busy !== null}
+              onClick={() => {
+                setError(null);
+                setAddress("");
+              }}
+              data-testid="pro-confirm-other"
+            >
+              {t("pro.confirm.other")}
+            </Button>
+          )}
+        </div>
       )}
       {error && (
         <p id={errorId} role="alert" className="mt-2 text-xs text-destructive-ink" data-testid="pro-confirm-error">

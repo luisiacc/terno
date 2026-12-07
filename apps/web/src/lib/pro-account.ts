@@ -59,10 +59,10 @@ export function proLinkOpened(): void {
   void checkPurchase();
 }
 
-/** A code to the owner's address; the address it went to, or why not. */
-export async function sendCode(): Promise<{ email: string } | { error: string }> {
+/** A code to the Terno account's address (plan 320: the owner's unless another is given); where it went, or why not. */
+export async function sendCode(email?: string): Promise<{ email: string } | { error: string }> {
   try {
-    return await client.call("plan.sendCode", {});
+    return await client.call("plan.sendCode", email ? { email } : {});
   } catch (error) {
     return { error: said(error) };
   }
@@ -105,8 +105,14 @@ export function watchCode(onCode: (code: string) => void, onWatching: (watching:
   };
 }
 
-export function verifyCode(code: string): Promise<string | null> {
-  return run(() => client.call("plan.verifyCode", { code }), applyPlan);
+/** the code, for the address it was sent to (plan 320: the Terno account's, which may not be the owner's) */
+export function verifyCode(code: string, email?: string): Promise<string | null> {
+  return run(() => client.call("plan.verifyCode", { code, ...(email ? { email } : {}) }), applyPlan);
+}
+
+/** Plan 320 §3.5: Sign out of Terno. This Mac leaves the Terno account (and unpairs); its mail and purchases stay. */
+export function signOutOfTerno(): Promise<string | null> {
+  return run(() => client.call("plan.signOut", {}), applyPlan);
 }
 
 export function openPortal(): Promise<string | null> {

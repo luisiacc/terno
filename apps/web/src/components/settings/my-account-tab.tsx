@@ -4,7 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
 import { richT } from "~/lib/i18n";
-import { changePlan, checkPurchase, openPortal, readPlans } from "~/lib/pro-account";
+import { changePlan, checkPurchase, openPortal, readPlans, signOutOfTerno } from "~/lib/pro-account";
 import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
@@ -12,7 +12,7 @@ import { ProConfirm, ProPending, ProStarting } from "../pro-confirm";
 import { getProLabel, ProPlanChoice, ProTierChoice, tierName, useProChoice, YearlyPerMonth } from "../pro-plan-choice";
 import { TernoAiReady } from "../terno-ai-ready";
 import { OwnerCard } from "./owner-card";
-import { SettingsGroup } from "./parts";
+import { ConfirmDialog, SettingsGroup } from "./parts";
 
 const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
 
@@ -97,6 +97,33 @@ export function MyAccountTab() {
   );
 }
 
+/**
+ * Plan 320 §3.5: the Terno account this Mac is signed in to, and Sign out: the Mac leaves it (and stops using Pro) until a
+ * code signs in again; mail, purchases and settings stay. Asked first, Cancel the default.
+ */
+function TernoAccount({ email, onError }: { email: string; onError: (why: string | null) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const signOut = async () => {
+    setBusy(true);
+    onError(null);
+    onError(await signOutOfTerno());
+    setBusy(false);
+  };
+  return (
+    <div className="flex items-center gap-4 py-2.5" data-testid="plan-terno-account">
+      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="plan-account">
+        {t("pro.linked", { email })}
+      </p>
+      {/* in the ink (BoardUI's secondary link): quiet, and the card isn't a surface the accent is checked on */}
+      <Button variant="link-secondary" size="sm" className="text-xs" loading={busy} onClick={() => setConfirming(true)} data-testid="plan-sign-out">
+        {t("pro.signOut")}
+      </Button>
+      <ConfirmDialog open={confirming} onOpenChange={setConfirming} testId="plan-sign-out-confirm" title={t("pro.signOut.title")} description={t("pro.signOut.body")} confirm={t("pro.signOut")} onConfirm={signOut} />
+    </div>
+  );
+}
+
 function PlanGroup() {
   const state = useApp((s) => s.plan);
   const simulated = useApp((s) => Boolean(s.devAi && s.settings?.devAi));
@@ -139,8 +166,10 @@ function PlanGroup() {
     setError(await openPortal());
     setOpening(false);
   };
-  // the owner's address is who confirms: with none yet, connecting an account comes first
-  const confirm = (reason: "restore" | "again") => (owner ? <ProConfirm reason={reason} email={owner} /> : <p className="py-3 text-xs text-muted-foreground" data-testid="pro-confirm-no-owner">{t("pro.confirm.noOwner")}</p>);
+  // a code to the Terno account's address: the one signed in here (plan 320: its mailbox may be elsewhere), else the
+  // owner's, or another the person gives on a restore. With no owner yet, connecting an account comes first
+  const confirm = (reason: "restore" | "again") =>
+    owner ? <ProConfirm reason={reason} email={(reason === "again" && purchase?.account) || owner} other={reason === "restore"} /> : <p className="py-3 text-xs text-muted-foreground" data-testid="pro-confirm-no-owner">{t("pro.confirm.noOwner")}</p>;
   const canRestore = !!purchase && !pro && !simulated && !demo && claim !== "paid" && !purchase.signInAgain;
 
   return (
@@ -149,11 +178,6 @@ function PlanGroup() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">{title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
-          {pro && purchase?.account && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground" data-testid="plan-account">
-              {t("pro.linked", { email: purchase.account })}
-            </p>
-          )}
         </div>
         {pro && purchase?.account && !purchase.signInAgain && (
           <Button variant="outline" size="sm" loading={opening} onClick={() => void manage()} data-testid="plan-manage">
@@ -201,6 +225,7 @@ function PlanGroup() {
           </div>
         </div>
       )}
+      {purchase?.account && <TernoAccount email={purchase.account} onError={setError} />}
       {canRestore &&
         (restoring ? (
           confirm("restore")
