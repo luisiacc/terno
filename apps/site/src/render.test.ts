@@ -925,6 +925,9 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
         // never a Free point
         expect(pricing.querySelector("[data-testid=plan-free]")!.textContent, where).not.toContain(COPY[lang].pricing.ownKey);
       }
+    // the title, in the owner's words (plan 341, tenth round): the app is free, the AI is Pro's
+    expect(COPY.en.pricing.title).toBe("Free to use. Unlock AI with Terno Pro.");
+    expect(COPY.es.pricing.title).toBe("Úsala gratis. Desbloquea la IA con Terno Pro.");
     expect(COPY.en.pricing.body).toMatch(/every email it reads costs real money to run, so Pro is US\$15 a month/);
     expect(COPY.es.pricing.body).toMatch(/cada correo que lee cuesta dinero de verdad, así que Pro cuesta US\$15 al mes/);
     for (const lang of LANGS) {

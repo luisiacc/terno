@@ -210,7 +210,7 @@ export const es: SiteCopy = {
     ownKey: "Pro es IA sin claves que configurar. Sin Pro, puedes configurar tu propia clave de Claude u OpenAI, o un modelo compatible en tu ordenador; un proveedor en la nube cobra por el uso, y los resultados dependen del modelo.",
   },
   pricing: {
-    title: "Una app de correo gratis. Su IA es Terno Pro.",
+    title: "Úsala gratis. Desbloquea la IA con Terno Pro.",
     body: "Las cuentas, una sola bandeja para todas, la búsqueda, archivar, las plantillas, los diseños, los atajos y el conector para tus agentes de IA son gratis, sin cuenta y sin tarjeta. La IA que lee tu correo por ti, desde «Lo importante» hasta las respuestas redactadas, es Terno Pro: cada correo que lee cuesta dinero de verdad, así que Pro cuesta US$15 al mes.",
     ownKey: "¿Prefieres tu propia IA? Sin Pro, puedes configurar tu propia clave de Claude u OpenAI, o un modelo compatible en tu ordenador, en Ajustes → IA. Un proveedor en la nube te cobra por lo que lee, y los resultados dependen del modelo.",
     free: {

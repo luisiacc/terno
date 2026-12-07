@@ -242,7 +242,7 @@ export const en = {
    */
   pricing: {
     /** the owner (plan 341, honesty): free is the email app; the AI that makes it calm is Pro, and why it costs money */
-    title: "A free email app. Its AI is Terno Pro.",
+    title: "Free to use. Unlock AI with Terno Pro.",
     body: "Accounts, one inbox for all of them, search, archiving, snippets, designs, shortcuts and the connector for your AI agents are free, with no account and no card. The AI that reads your mail for you, from “What matters” to drafted replies, is Terno Pro: every email it reads costs real money to run, so Pro is US$15 a month.",
     /** the one quiet line for own keys (plan 341: a release build offers them to anyone without Pro, Settings → AI) */
     ownKey: "Rather use your own AI? Without Pro, you can set up your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for what it reads, and the results depend on the model.",
