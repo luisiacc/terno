@@ -188,7 +188,11 @@ export async function reconcileClaim(c: Ctx, claim: ClaimRow, o: { strict?: bool
 }
 
 /** Creem's statuses a subscription doesn't come back from: never asked about again (review 2026-11-28, Fable #3) */
-const FINAL = new Set(["canceled", "expired"]);
+export const FINAL: ReadonlySet<string> = new Set(["canceled", "expired"]);
+/** plan 349: the same, as a SQL list */
+export const ENDED_SQL = `(${[...FINAL].map((s) => `'${s}'`).join(", ")})`;
+/** plan 349: Creem's statuses that charge again: a subscription in one of them is still billing */
+export const BILLING_SQL = "('active', 'past_due')";
 /** a subscription Creem just failed on is asked again after this, not on every request (per isolate, best effort) */
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const failedUntil = new Map<string, number>();

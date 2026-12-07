@@ -2,7 +2,7 @@
  * Plan 301: what the admin pages show, read from D1 only. A page never asks Creem: "Read again from Creem" does.
  */
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
-import type { ClaimRow, SubscriptionRow } from "../billing";
+import { BILLING_SQL, type ClaimRow, type SubscriptionRow } from "../billing";
 import { choosePro, eligibility, factsOf, type Eligibility } from "../eligibility";
 import { budgetOf } from "../pro";
 import { monthOf } from "../relay/ledger";
@@ -209,4 +209,101 @@ export async function logPage(db: D1Database, before: number | null): Promise<(L
 
 export async function logEntry(db: D1Database, id: number): Promise<LogEntry | null> {
   return db.prepare("SELECT * FROM admin_actions WHERE id = ?").bind(id).first<LogEntry>();
+}
+
+/** Plan 349: a subscription the "Needs a look" lists show, with its account's label and its purchase's window */
+export interface LookSubscription extends SubscriptionRow {
+  label: string | null;
+  claim_id: string | null;
+  claim_status: string | null;
+  claim_expires: number | null;
+}
+
+/** Plan 349: a group billed more than once: by account, by Creem customer, or by one address across accounts */
+export interface Twice {
+  kind: "account" | "customer" | "address";
+  key: string;
+  /** an account's label (its address, or "Not proven: …") */
+  label: string | null;
+  n: number;
+}
+
+export interface NeedsLook {
+  /** Creem was still billing it when last read, but it gives no Pro (refunded, disputed or ended here) */
+  chargedNoPro: LookSubscription[];
+  /** still giving Pro as last read, held by nobody, with no purchase within its 30 days (the app won't start it) */
+  nobodyHas: LookSubscription[];
+  twice: Twice[];
+  /** an unproven account with Pro that no code can adopt: no address claimed, the address taken, or another first */
+  cantRestore: (AccountRow & { why: "none" | "taken" | "shadowed" })[];
+  /** when Creem's last event was processed (failed deliveries are in Creem's dashboard) */
+  lastEvent: number | null;
+}
+
+const LOOK_LIMIT = 50;
+/** the columns a listed subscription carries */
+const LOOK_SELECT = `s.*, ${ACCOUNT_LABEL_SQL} AS label, k.id AS claim_id, k.status AS claim_status, k.expires_at AS claim_expires
+  FROM subscriptions s LEFT JOIN accounts a ON a.id = s.account_id LEFT JOIN claims k ON k.id = s.claim_id`;
+/** an unproven account (over `x`) */
+const UNPROVEN = (x: string) => `${x}.started_by IS NOT NULL AND ${x}.adopted_at IS NULL`;
+/** what a code would prove for an account (over `x`): the claimed address of an unproven one, else its own */
+const ADDRESS = (x: string) => `CASE WHEN ${UNPROVEN(x)} THEN ${x}.claimed_email ELSE ${x}.email END`;
+/** a Creem subscription Creem still charges, as last read (over `x`) */
+const BILLS = (x: string) => `${x}.source = 'creem' AND ${x}.status IN ${BILLING_SQL}`;
+
+/** Plan 349: the overview's "Needs a look": what the stored state shows going wrong, each list bounded. */
+export async function needsLook(db: D1Database, now: number): Promise<NeedsLook> {
+  const [charged, nobody, twice, cant, last] = await db.batch([
+    db
+      .prepare(
+        `SELECT ${LOOK_SELECT}
+         WHERE ${BILLS("s")} AND (s.revoked IS NOT NULL OR s.suspended_at IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM subscriptions o WHERE o.account_id = s.account_id AND o.eligible_until > ?1)
+         ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
+      )
+      .bind(now),
+    db
+      .prepare(
+        `SELECT ${LOOK_SELECT}
+         WHERE s.source = 'creem' AND s.account_id IS NULL AND s.revoked IS NULL AND s.suspended_at IS NULL AND s.eligible_until > ?1
+           AND NOT COALESCE(k.status = 'paid' AND k.expires_at > ?1, 0)
+         ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
+      )
+      .bind(now),
+    db.prepare(
+      `SELECT * FROM (
+         SELECT 'account' AS kind, s.account_id AS key, (SELECT ${ACCOUNT_LABEL_SQL} FROM accounts a WHERE a.id = s.account_id) AS label, COUNT(DISTINCT s.id) AS n FROM subscriptions s
+           WHERE ${BILLS("s")} AND s.revoked IS NULL AND s.account_id IS NOT NULL GROUP BY s.account_id HAVING n > 1
+         UNION ALL
+         SELECT 'customer', s.customer_id, NULL, COUNT(DISTINCT s.id) FROM subscriptions s
+           WHERE ${BILLS("s")} AND s.revoked IS NULL AND s.customer_id IS NOT NULL GROUP BY s.customer_id HAVING COUNT(DISTINCT s.id) > 1
+         UNION ALL
+         SELECT 'address', ${ADDRESS("a")}, NULL, COUNT(DISTINCT s.id) FROM subscriptions s JOIN accounts a ON a.id = s.account_id
+           WHERE ${BILLS("s")} AND s.revoked IS NULL AND ${ADDRESS("a")} IS NOT NULL
+           GROUP BY ${ADDRESS("a")} HAVING COUNT(DISTINCT s.id) > 1 AND COUNT(DISTINCT a.id) > 1
+       ) LIMIT ${LOOK_LIMIT}`,
+    ),
+    db
+      .prepare(
+        `SELECT a.*, CASE WHEN a.claimed_email IS NULL THEN 'none' WHEN EXISTS (SELECT 1 FROM accounts p WHERE p.email = a.claimed_email) THEN 'taken' ELSE 'shadowed' END AS why
+         FROM accounts a
+         WHERE ${UNPROVEN("a")} AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = a.id AND s.eligible_until > ?1)
+           AND (a.claimed_email IS NULL
+             OR EXISTS (SELECT 1 FROM accounts p WHERE p.email = a.claimed_email)
+             -- a code adopts one with Pro first, then the oldest (codes.ts ADOPTION_ORDER): another with Pro, older, goes first
+             OR EXISTS (SELECT 1 FROM accounts o WHERE o.claimed_email = a.claimed_email AND ${UNPROVEN("o")} AND o.id != a.id
+                  AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = o.id AND s.eligible_until > ?1)
+                  AND (o.created_at < a.created_at OR (o.created_at = a.created_at AND o.id < a.id))))
+         ORDER BY a.created_at DESC LIMIT ${LOOK_LIMIT}`,
+      )
+      .bind(now),
+    db.prepare("SELECT MAX(received_at) AS at FROM webhook_events"),
+  ]);
+  return {
+    chargedNoPro: (charged?.results ?? []) as LookSubscription[],
+    nobodyHas: (nobody?.results ?? []) as LookSubscription[],
+    twice: (twice?.results ?? []) as Twice[],
+    cantRestore: (cant?.results ?? []) as NeedsLook["cantRestore"],
+    lastEvent: ((last?.results[0] as { at: number | null } | undefined)?.at ?? null),
+  };
 }

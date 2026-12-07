@@ -125,12 +125,13 @@ export async function claimStatus(c: Ctx): Promise<Response> {
  * condition is inside the statements: paid, not expired, its subscription still giving Pro and nobody else's. When any
  * fails, nothing changes; callers read the claim afterwards to see.
  */
-export function redeemStatements(db: D1Database, claimId: string, accountId: string, now: number): D1PreparedStatement[] {
+export function redeemStatements(db: D1Database, claimId: string, accountId: string, now: number, o: { anyAge?: boolean } = {}): D1PreparedStatement[] {
   return [
     db
       .prepare(
+        // plan 349: the admin gives one past its 30 days too (`anyAge`); the window guards the purchase's secret
         `UPDATE claims SET status = 'redeemed', account_id = ?1, redeemed_at = ?2
-         WHERE id = ?3 AND status = 'paid' AND expires_at > ?2
+         WHERE id = ?3 AND status = 'paid' AND ${o.anyAge ? "1" : "expires_at > ?2"}
            AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = claims.subscription_id AND s.eligible_until > ?2 AND (s.account_id IS NULL OR s.account_id = ?1))`,
       )
       .bind(accountId, now, claimId),

@@ -167,7 +167,7 @@ describe("plan 301: the actions", () => {
     expect(await entitlement(pro.session)).toMatchObject({ renews: false });
   });
 
-  it("Move works for a grant only: the new address's account is Pro and the old one isn't", async () => {
+  it("Move a grant: the new address's account is Pro and the old one isn't (plan 349: a paid one moves too, billing-repairs.test.ts)", async () => {
     const from = await freeAccount("move-from@example.com");
     await done({ action: "grant", account: from.accountId, until: isoDay(Date.now() + 30 * DAY), back: `account:${from.accountId}` });
     const grant = (await h.db.prepare("SELECT id FROM subscriptions WHERE account_id = ? AND source = 'grant'").bind(from.accountId).first<{ id: string }>())!.id;
@@ -179,14 +179,9 @@ describe("plan 301: the actions", () => {
     expect(await entitlement(later.session)).toMatchObject({ renews: false });
     expect((await logRows(from.accountId)).map((r) => r.action)).toEqual(["grant", "move_grant"]);
     expect((await logRows(target!.id)).map((r) => r.action)).toEqual(["move_grant"]);
-
-    const paid = await proAccount(h, "paid-stays@example.com");
-    const refused = await act({ action: "move_grant", subscription: paid.subscriptionId, email: "elsewhere@example.com", back: `account:${paid.accountId}` });
-    expect(refused.status).toBe(400);
-    expect(await h.db.prepare("SELECT account_id FROM subscriptions WHERE id = ?").bind(paid.subscriptionId).first("account_id")).toBe(paid.accountId);
   });
 
-  it("Give a paid purchase to an email: redeemed for that address as the app would, and never once it's expired", async () => {
+  it("Give a paid purchase to an email: redeemed for that address as the app would (plan 349: after its 30 days too, billing-repairs.test.ts)", async () => {
     const ins = await install(h);
     const purchase = await buy(h, ins);
     h.creem.pay(purchase.checkoutId);
@@ -201,18 +196,14 @@ describe("plan 301: the actions", () => {
     expect((await act({ action: "give_claim", claim: purchase.claimId, email: "gift@example.com", back: `claim:${purchase.claimId}` })).status).toBe(400);
     expect(await h.db.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'give_claim' AND subject = ?").bind(purchase.claimId).first("n")).toBe(1);
 
-    // its own paid, unowned, eligible subscription: only the 30 days are over (review #4)
+    // review #4: refused before an account is made for the address (plan 349: when Creem says it gives no Pro)
     const lateIns = await install(h);
     const late = await buy(h, lateIns);
-    h.creem.pay(late.checkoutId);
+    const lateSub = h.creem.pay(late.checkoutId);
     await h.post("/v1/claims/status", { claimId: late.claimId, claimSecret: late.claimSecret }, lateIns.auth);
-    const lateSub = await h.db.prepare("SELECT s.account_id, s.eligible_until FROM claims c JOIN subscriptions s ON s.id = c.subscription_id WHERE c.id = ?").bind(late.claimId).first<{ account_id: string | null; eligible_until: number }>();
-    expect(lateSub!.account_id).toBeNull();
-    expect(lateSub!.eligible_until).toBeGreaterThan(Date.now());
-    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1, late.claimId).run();
+    h.creem.update(lateSub.id, { status: "expired" });
     expect((await act({ action: "give_claim", claim: late.claimId, email: "late@example.com", back: `claim:${late.claimId}` })).status).toBe(400);
     expect(await h.db.prepare("SELECT status FROM claims WHERE id = ?").bind(late.claimId).first("status")).toBe("paid");
-    // and no account was made for the address
     expect(await h.db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = 'late@example.com'").first("n")).toBe(0);
   });
 

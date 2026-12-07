@@ -7,7 +7,7 @@ import type { ActionName } from "./actions";
 import { day, dollars, href, html, time, type Html, type PageContent } from "./html";
 
 const page = (title: string, body: Html): PageContent => ({ title, body });
-import { accountLabel, unproven, type AccountRow, type AccountView, type ClaimView, type LogEntry, type Overview } from "./read";
+import { accountLabel, unproven, type AccountRow, type AccountView, type ClaimView, type LogEntry, type LookSubscription, type NeedsLook, type Overview } from "./read";
 import { PLAN_ACTION_NAMES } from "./plans";
 
 /** a notice above a page: what an action did, or why it didn't */
@@ -17,11 +17,14 @@ const ACTION_NAMES: Record<ActionName, string> = {
   grant: "Gave Pro",
   end: "Ended Pro",
   undo_end: "Undid End Pro",
-  move_grant: "Moved given Pro",
+  move_grant: "Moved Pro",
   give_claim: "Gave a paid purchase",
   sign_out: "Signed out everywhere",
   lift: "Lifted the AI limit",
   resync: "Read again from Creem",
+  set_email: "Set the address",
+  restore: "Restored Pro after a refund or dispute",
+  check_claim: "Checked with Creem",
 };
 /** plan 308: the Plans page's */
 export const actionName = (a: string) => ACTION_NAMES[a as ActionName] ?? (PLAN_ACTION_NAMES as Record<string, string>)[a] ?? a;
@@ -46,7 +49,46 @@ function searchForm(q = ""): Html {
   return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, or Creem customer, subscription or checkout" autocomplete="off"><button type="submit">Search</button></form>`;
 }
 
-export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null): PageContent {
+/** Plan 349: a listed subscription: its id, who holds it (or nobody), its purchase, and when Creem was last read */
+function lookRow(s: LookSubscription, next: Html | string): Html {
+  const where = s.account_id ? accountLink(s.account_id, s.label ?? s.account_id) : s.claim_id ? html`nobody · ${claimLink(s.claim_id)}` : html`<span class="muted">nobody, no purchase here</span>`;
+  return html`<tr><td class="mono">${s.id}${s.customer_id ? html`<div class="muted">customer ${s.customer_id}</div>` : ""}</td><td>${where}</td><td>${s.status}${s.revoked ? html` · <span class="bad">${s.revoked}</span>` : ""}${s.suspended_at ? html` · <span class="bad">ended here</span>` : ""}</td><td>${time(s.synced_at)}</td><td class="muted">${next}</td></tr>`;
+}
+
+const LOOK_HEAD = html`<thead><tr><th>Subscription</th><th>Held by</th><th>As last read</th><th>Read from Creem</th><th>Next</th></tr></thead>`;
+const TWICE_LABEL = { account: "One account", customer: "One Creem customer", address: "One address, several accounts" } as const;
+const CANT_LABEL = { none: "nothing for a code to go to", taken: "its address has its own account", shadowed: "another purchase's account claims the address first" } as const;
+
+/** Plan 349: what the stored state shows going wrong, with the next step for each; nothing when all is well. */
+function needsLookSection(l: NeedsLook): Html {
+  const lists: Html[] = [];
+  if (l.chargedNoPro.length)
+    lists.push(html`<h3>Charged, no Pro</h3><p class="muted">Creem was still billing these when last read, but they give no Pro (refunded, disputed, or ended here). Read again from Creem; then cancel it in Creem, or restore Pro once a payment has gone through since.</p>
+      <table>${LOOK_HEAD}<tbody>${l.chargedNoPro.map((s) => lookRow(s, s.revoked ? "Read again; cancel in Creem or Restore" : "Cancel in Creem, or Undo End Pro"))}</tbody></table>`);
+  if (l.nobodyHas.length)
+    lists.push(html`<h3>Paid for, nobody has it</h3><p class="muted">These give Pro, but no account holds them and the app won't start them (no purchase within its 30 days). Find the payer in Creem by the customer id, then give it to their address.</p>
+      <table>${LOOK_HEAD}<tbody>${l.nobodyHas.map((s) => lookRow(s, s.claim_status === "paid" ? "Give the purchase to their address" : "Move Pro to their address"))}</tbody></table>`);
+  if (l.twice.length)
+    lists.push(html`<h3>Billed twice</h3><p class="muted">More than one subscription still billing for the same person. Refund and cancel the extra one in Creem. One address across accounts is a lead, not proof: check the payers in Creem.</p>
+      <table><thead><tr><th>What</th><th>Who</th><th>Subscriptions</th></tr></thead><tbody>${l.twice.map(
+        (t) => html`<tr><td>${TWICE_LABEL[t.kind]}</td><td>${t.kind === "account" ? accountLink(t.key, t.label ?? t.key) : html`<a class="mono" href="${href("/admin", { q: t.key })}">${t.key}</a>`}</td><td>${t.n}</td></tr>`,
+      )}</tbody></table>`);
+  if (l.cantRestore.length)
+    lists.push(html`<h3>Can't be restored</h3><p class="muted">Pro started on one Mac, but a code from another Mac can't reach this account. Set its address (a code to it then proves it), or move Pro to the address its owner uses.</p>
+      <table><thead><tr><th>Account</th><th>Why</th><th>Since</th></tr></thead><tbody>${l.cantRestore.map(
+        (a) => html`<tr><td>${accountLink(a.id, accountName(a))}</td><td>${CANT_LABEL[a.why]}</td><td>${day(a.created_at)}</td></tr>`,
+      )}</tbody></table>`);
+  return lists.length ? html`<h2>Needs a look</h2>${lists}` : html``;
+}
+
+export function overviewPage(o: Overview, now: number, q: string, found: { email: string; id: string; created_at: number }[] | null, look: NeedsLook): PageContent {
+  // plan 349: past their 30 days, the ones still giving Pro are under "Needs a look" (Paid for, nobody has it)
+  const within = o.unredeemed.filter((c) => c.expires_at > now);
+  const unredeemedTable = (rows: typeof o.unredeemed) =>
+    html`<table><thead><tr><th>Purchase</th><th>Paid</th><th>Redeemable until</th><th>In Creem</th></tr></thead><tbody>${rows.map(
+      (c) =>
+        html`<tr><td>${claimLink(c.id)}</td><td>${time(c.paid_at)}</td><td>${day(c.expires_at)}</td><td class="mono">${creemIds(c)}</td></tr>`,
+    )}</tbody></table>`;
   return page(
     "Overview",
     html`<h1>Overview</h1>
@@ -65,14 +107,11 @@ export function overviewPage(o: Overview, now: number, q: string, found: { email
         <div class="stat"><b>${o.waiting}</b><span class="muted">Paid, not redeemed</span></div>
         <div class="stat"><b>${dollars(o.spentThisMonth)}</b><span class="muted">AI spend this month</span></div>
       </div>
+      <p class="muted">Last Creem event processed: ${look.lastEvent ? time(look.lastEvent) : "none yet"}. Failed deliveries are in Creem's dashboard, under webhooks.</p>
+      ${needsLookSection(look)}
       <h2>Paid, not redeemed</h2>
-      <p class="muted">Someone paid but never confirmed their address in the app. Find the payment in Creem's dashboard by the payer's email, and match it here by its customer, subscription or checkout id (or paste any of them into Find). Open one to give it to an email.</p>
-      ${o.unredeemed.length === 0
-        ? html`<p class="muted">None.</p>`
-        : html`<table><thead><tr><th>Purchase</th><th>Paid</th><th>Redeemable until</th><th>In Creem</th></tr></thead><tbody>${o.unredeemed.map(
-            (c) =>
-              html`<tr><td>${claimLink(c.id)}</td><td>${time(c.paid_at)}</td><td class="${c.expires_at <= now ? "bad" : ""}">${day(c.expires_at)}${c.expires_at <= now ? " (expired)" : ""}</td><td class="mono">${creemIds(c)}</td></tr>`,
-          )}</tbody></table>`}
+      <p class="muted">Someone paid and Pro hasn't started yet (within 30 days the app starts it by itself once it's opened with an email account). Find the payment in Creem's dashboard by the payer's email, and match it here by its customer, subscription or checkout id (or paste any of them into Find). Open one to give it to an email.</p>
+      ${within.length === 0 ? html`<p class="muted">None.</p>` : unredeemedTable(within)}
       <h2>Recent accounts</h2>
       ${o.recent.length === 0
         ? html`<p class="muted">No accounts yet.</p>`
@@ -109,7 +148,8 @@ function subscriptionState(s: AccountView["subscriptions"][number], now: number)
 }
 
 /** where it came from, and for Creem's how it's billed (plan 307; a row from before plan 307 doesn't say) */
-const sourceLabel = (s: SubscriptionRow) => (s.source === "grant" ? "Given here" : s.interval === "year" ? "Creem · yearly" : s.interval === "month" ? "Creem · monthly" : "Creem");
+const sourceLabel = (s: SubscriptionRow) =>
+  (s.source === "grant" ? "Given here" : s.interval === "year" ? "Creem · yearly" : s.interval === "month" ? "Creem · monthly" : "Creem") + (s.tier && s.tier !== "pro" ? ` · ${s.tier}` : "");
 
 function logTable(rows: (LogEntry & { email?: string | null })[], withAccount: boolean): Html {
   if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
@@ -164,11 +204,19 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
                 })
               : "",
         )}
-        ${v.subscriptions
-          .filter((s) => s.source === "grant")
-          .map((s) =>
-            actionForm({ action: "move_grant", title: `Move ${s.id} to another email`, hint: "The account for that address is made if there's none.", back, target: { subscription: s.id }, button: "Move", fields: html`<label>Email<input type="email" name="email" required></label>` }),
-          )}
+        ${v.subscriptions.filter((s) => s.source === "creem" && s.revoked).map((s) => restoreForm(s.id, back))}
+        ${v.subscriptions.filter((s) => s.source === "grant" || !s.revoked).map((s) => moveForm(s, back))}
+        ${actionForm({
+          action: "set_email",
+          title: unproven(v.account) ? "Set the address" : "Change the address",
+          hint: unproven(v.account)
+            ? "The address a code proves this account by. Its owner then restores Pro on any Mac with a code to it. Refused when that address has its own account (move Pro there instead)."
+            : "Who signs in to this account changes: every session ends now, and its owner signs in again with a code to the new address. Check it's them first (reply from the old address, or Creem's receipt).",
+          back,
+          target,
+          button: unproven(v.account) ? "Set it" : "Change it",
+          fields: html`<label>Email<input type="email" name="email" required></label>`,
+        })}
       </div>
 
       <h2>AI this period</h2>
@@ -198,9 +246,38 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
   );
 }
 
+/** Plan 349: Pro (a grant, or a Creem subscription with its purchases and its customer's others here) to another address */
+function moveForm(s: SubscriptionRow, back: string): Html {
+  return actionForm({
+    action: "move_grant",
+    title: `Move ${s.id} to another email`,
+    hint:
+      s.source === "grant"
+        ? "The account for that address is made if there's none."
+        : "Its purchase, renewals, receipts and Manage subscription go with it, and so do this Creem customer's other subscriptions here. The account for that address is made if there's none; its AI limit starts fresh this period. Check it's the payer first (Creem's receipt).",
+    back,
+    target: { subscription: s.id },
+    button: "Move",
+    fields: html`<label>Email<input type="email" name="email" required></label>`,
+  });
+}
+
+/** Plan 349: a refund or dispute undone, on Creem's word that a payment went through since */
+function restoreForm(id: string, back: string): Html {
+  return actionForm({
+    action: "restore",
+    title: `Restore Pro on ${id} after a refund or dispute`,
+    hint: "Asks Creem first: only when it still gives Pro and its last payment is paid (a renewal went through since, or the dispute was won). A later refund or dispute ends it again. For goodwill within this period, give Pro until a date instead.",
+    back,
+    target: { subscription: id },
+    button: "Restore Pro",
+  });
+}
+
 export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
   const c = v.claim;
-  const redeemable = c.status === "paid" && c.expires_at > now;
+  const back = `claim:${c.id}`;
+  const sub = v.subscription;
   return page(
     `Purchase ${c.id}`,
     html`<p><a href="${href("/admin")}">← Overview</a></p>
@@ -208,7 +285,7 @@ export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
       <p class="mono muted">${c.id}</p>
       ${notice(n)}
       <table><tbody>
-        <tr><th>Status</th><td>${c.status}${c.status === "paid" && !redeemable ? html` <span class="bad">(its 30 days to redeem are over)</span>` : ""}</td></tr>
+        <tr><th>Status</th><td>${c.status}${c.status === "paid" && c.expires_at <= now ? html` <span class="bad">(its 30 days are over: the app won't start it, the admin can still give it)</span>` : ""}</td></tr>
         <tr><th>Started</th><td>${time(c.created_at)} on install <span class="mono">${c.install_id}</span></td></tr>
         <tr><th>Creem customer</th><td class="mono">${c.customer_id ?? "—"}</td></tr>
         <tr><th>Creem checkout</th><td class="mono">${c.checkout_id ?? "—"}</td></tr>
@@ -217,17 +294,24 @@ export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
         <tr><th>Creem subscription</th><td class="mono">${c.subscription_id ?? "—"}${v.subscription ? html` <span class="muted">(${v.subscription.status})</span>` : ""}</td></tr>
         <tr><th>Account</th><td>${v.account ? accountLink(v.account.id, accountName(v.account)) : "—"}</td></tr>
       </tbody></table>
-      ${redeemable
-        ? html`<h2>Actions</h2><div class="actions">${actionForm({
-            action: "give_claim",
-            title: "Give it to an email",
-            hint: "Redeems it for that address's account (made if there's none), as the app would after a code. Its owner signs in with that address to use Pro.",
-            back: `claim:${c.id}`,
-            target: { claim: c.id },
-            button: "Give it",
-            fields: html`<label>Email<input type="email" name="email" required></label>`,
-          })}</div>`
-        : ""}
+      <h2>Actions</h2>
+      <div class="actions">
+        ${c.checkout_id || c.subscription_id
+          ? actionForm({ action: "check_claim", title: "Check with Creem", hint: c.status === "pending" ? "Asks Creem whether its checkout was paid, for a payment the app never confirmed." : "Reads its subscription from Creem again now.", back, target: { claim: c.id }, button: "Check" })
+          : ""}
+        ${c.status === "paid"
+          ? actionForm({
+              action: "give_claim",
+              title: "Give it to an email",
+              hint: "Redeems it for that address's account (made if there's none), as the app would after a code, after its 30 days too. Creem is asked first: its subscription must still give Pro. Its owner signs in with that address to use Pro.",
+              back,
+              target: { claim: c.id },
+              button: "Give it",
+              fields: html`<label>Email<input type="email" name="email" required></label>`,
+            })
+          : ""}
+        ${sub && !sub.account_id && sub.source === "creem" ? (sub.revoked ? restoreForm(sub.id, back) : c.status !== "paid" ? moveForm(sub, back) : "") : ""}
+      </div>
       <h2>Log</h2>
       ${logTable(v.log, true)}`,
   );

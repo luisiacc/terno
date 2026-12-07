@@ -7,7 +7,7 @@ import { readCapped } from "../http";
 import { AdminError, inputOf, runAction } from "./actions";
 import { ADMIN_PAGES, href, page, PAGE_HEADERS, type AdminPage, type PageContent } from "./html";
 import { accountPage, actionName, claimPage, logListPage, messagePage, overviewPage, type Notice } from "./pages";
-import { accountView, claimView, LOG_PAGE, logEntry, logPage, overview, search } from "./read";
+import { accountView, claimView, LOG_PAGE, logEntry, logPage, needsLook, overview, search } from "./read";
 import { acceptLoginCode, adminEnabled, sameOrigin, sessionCookie, signedIn } from "./session";
 import { accountUsagePage, usagePage } from "./usage-pages";
 import { PLAN_ACTIONS, plansHref, plansPage, runPlanAction, type PlanAction } from "./plans";
@@ -52,7 +52,7 @@ export async function admin(c: Ctx): Promise<Response> {
       const q = p.get("q") ?? "";
       const found = q ? await search(c.env.DB, q) : null;
       if (found && "go" in found) return redirect(target(found.go));
-      return htmlResponse(c, overviewPage(await overview(c.env.DB, c.now), c.now, q, found ? found.accounts : null));
+      return htmlResponse(c, overviewPage(await overview(c.env.DB, c.now), c.now, q, found ? found.accounts : null, await needsLook(c.env.DB, c.now)));
     }
     case "GET /admin/account":
       return accountResponse(c, p.get("id") ?? "", await doneNotice(c));
@@ -132,6 +132,8 @@ async function action(c: Ctx): Promise<Response> {
     const done = await runAction(c, input.get("action"), input);
     const [kind, id = ""] = back.split(/:(.*)/s);
     if (kind === "claim") return redirect(href("/admin/claim", { id, done: done.logId }));
+    // plan 349: an action on a subscription nobody holds has no account to show: the log has it
+    if (done.accountId === null) return redirect(href("/admin/log"));
     return redirect(href("/admin/account", { id: done.accountId, done: done.logId }));
   } catch (error) {
     if (!(error instanceof AdminError)) throw error;

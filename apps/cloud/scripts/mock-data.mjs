@@ -196,6 +196,17 @@ export function mockSql(now) {
   const free = person("olivia.free@example.com", 4 * DAY);
   session(free);
 
+  // plan 349's "Needs a look": bought twice (two subscriptions billing one account), and Pro started on a Mac with no
+  // address claimed, so no code can restore it elsewhere (leo and ana above are charged with no Pro)
+  const omar = person("omar.haddad@example.com", 30 * DAY);
+  bought(omar, { status: "active", periodStart: now - 10 * DAY, periodEnd: now + 20 * DAY, eligibleUntil: now + 20 * DAY + GRACE });
+  bought(omar, { status: "active", periodStart: now - 9 * DAY, periodEnd: now + 21 * DAY, eligibleUntil: now + 21 * DAY + GRACE });
+  session(omar);
+  const unclaimed = person("placeholder@example.com", 6 * DAY);
+  out.push(`UPDATE accounts SET email = id || '@unproven.invalid', started_by = 'clm_started', claimed_email = NULL WHERE id = '${unclaimed.account}';`);
+  bought(unclaimed, { status: "active", periodStart: now - 6 * DAY, periodEnd: now + 24 * DAY, eligibleUntil: now + 24 * DAY + GRACE });
+  session(unclaimed);
+
   // purchases not linked to anyone: pending in the browser, paid and never confirmed (fresh and expired), void
   const stranger = id("ins");
   out.push(insert("installs", { id: stranger, secret_hash: hash(), created_at: now - 40 * DAY }));

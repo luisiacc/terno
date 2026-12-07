@@ -1,4 +1,4 @@
-import { CODE_TTL_MS, SESSION_TTL_MS, UNPROVEN_DOMAIN, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
+import { CODE_TTL_MS, SESSION_TTL_MS, codeRequest, codeVerifyRequest, type CodeSent, type SessionResponse } from "@terno/cloud-protocol";
 import { requireInstall, requireSession } from "./auth";
 import type { Ctx } from "./context";
 import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./crypto";
@@ -29,12 +29,22 @@ async function retryAt(c: Ctx, email: string, installId: string): Promise<number
   return until || c.now + HOUR;
 }
 
+/** plan 349: no code goes to, or is taken for, an address under `.invalid` (an unproven account's stand-in, RFC 2606) */
+export const isStandIn = (email: string) => email.endsWith(".invalid");
+
+/**
+ * Plan 349 (Gemini's review): which unproven account a code adopts among those that claimed its address: one still
+ * giving Pro before one whose purchase ended (an older cancelled purchase would otherwise strand the live one), then
+ * the oldest. Over `accounts`, with `?1` the time now.
+ */
+export const ADOPTION_ORDER = "EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = accounts.id AND s.eligible_until > ?1) DESC, created_at, id";
+
 /** `POST /v1/auth/code` (install): a 6-digit code to the address, 10 minutes; a new one replaces the install's earlier one. */
 export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email } = await readJson(c.req, codeRequest);
   // plan 344: an unproven account's stand-in address is no one's
-  if (!mayMailCode(c.env, email) || email.endsWith(`@${UNPROVEN_DOMAIN}`)) throw new Refusal("bad_request", 400);
+  if (!mayMailCode(c.env, email) || isStandIn(email)) throw new Refusal("bad_request", 400);
   const db = c.env.DB;
   const code = sixDigits();
   const id = randomId("chl");
@@ -97,6 +107,7 @@ export async function sendCode(c: Ctx): Promise<Response> {
 export async function verifyCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email, code } = await readJson(c.req, codeVerifyRequest);
+  if (isStandIn(email)) throw new Refusal("code_invalid", 400);
   const db = c.env.DB;
   const challenge = await db
     .prepare("SELECT id, code_hash, expires_at FROM email_challenges WHERE install_id = ? AND email = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
@@ -115,12 +126,12 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   const ours = "EXISTS (SELECT 1 FROM email_challenges WHERE id = ?2 AND used_by = ?3)";
   const [used, , , made] = await db.batch([
     db.prepare("UPDATE email_challenges SET used_at = ?1, used_by = ?3 WHERE id = ?2 AND used_at IS NULL").bind(c.now, challenge.id, mark),
-    // plan 344: an address no account has yet adopts the oldest account a purchase made for it (Pro restored on another
-    // Mac). Its other Macs stay signed in: Pro is on every device at once (the owner, 2026-12-06)
+    // plan 344: an address no account has yet adopts an account a purchase made for it (Pro restored on another Mac):
+    // plan 349, one still giving Pro first, then the oldest. Its other Macs stay signed in: Pro is on every device at once (the owner, 2026-12-06)
     db
       .prepare(
         `UPDATE accounts SET email = ?4, adopted_at = ?1
-         WHERE id = (SELECT id FROM accounts WHERE claimed_email = ?4 AND started_by IS NOT NULL AND adopted_at IS NULL ORDER BY created_at, id LIMIT 1)
+         WHERE id = (SELECT id FROM accounts WHERE claimed_email = ?4 AND started_by IS NOT NULL AND adopted_at IS NULL ORDER BY ${ADOPTION_ORDER} LIMIT 1)
            AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?4) AND ${ours}`,
       )
       .bind(c.now, challenge.id, mark, email),

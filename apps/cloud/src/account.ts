@@ -1,6 +1,6 @@
 import { AI_CREDENTIAL_TTL_MS, PRO_TIER, type AiCredential, type EntitlementResponse } from "@terno/cloud-protocol";
 import { requireSession } from "./auth";
-import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
+import { ENDED_SQL, reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
 import { catalogOf, tierById, tierWords, type Catalog } from "./catalog";
 import { PAID_RESYNC_MS, reserveCheck, stateOf } from "./claims";
@@ -26,8 +26,10 @@ export async function portal(c: Ctx): Promise<Response> {
     .bind(accountId)
     .first<{ customer_id: string }>();
   if (!row) throw new Refusal("not_found", 404);
-  // Creem's portal is the customer's, all of its subscriptions: only when every one we know of is this account's
-  const shared = await c.env.DB.prepare("SELECT 1 FROM subscriptions WHERE customer_id = ? AND (account_id IS NULL OR account_id != ?) LIMIT 1").bind(row.customer_id, accountId).first();
+  // Creem's portal is the customer's, all of its subscriptions: only when every one we know of is this account's. Plan 349
+  // (Gemini's review): one that has ended for good (cancelled, expired) doesn't count, so a duplicate purchase cancelled
+  // on another account no longer locks Manage subscription out for ever
+  const shared = await c.env.DB.prepare(`SELECT 1 FROM subscriptions WHERE customer_id = ? AND (account_id IS NULL OR account_id != ?) AND status NOT IN ${ENDED_SQL} LIMIT 1`).bind(row.customer_id, accountId).first();
   if (shared) throw new Refusal("portal_shared", 403);
   let url: string;
   try {
