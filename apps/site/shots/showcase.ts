@@ -150,7 +150,7 @@ const CURATED: Thread[] = [
     tag: "travel",
     starred: true,
     messages: [
-      { from: jonah, ago: 70 * MIN, body: "Flights are booked for everyone. We land Tuesday at 11:40, hotel is ten minutes from the studio. The full itinerary is in the shared folder, shout if anything looks off." },
+      { from: jonah, ago: 70 * MIN, body: "Flights are booked for everyone, and the hotel is ten minutes from the studio. The full itinerary is in the shared folder." },
     ],
   },
   {
@@ -172,7 +172,7 @@ const CURATED: Thread[] = [
     account: 0,
     subject: "Dinner Saturday?",
     tag: "personal",
-    messages: [{ from: marta, ago: 3 * HOUR, body: "We’re doing the little Thai place on Alder at 7. Bring the good bread if you can!" }],
+    messages: [{ from: marta, ago: 3 * HOUR, body: "Are you and Alex free for dinner on Saturday? We were thinking of the little Thai place on Alder." }],
   },
   {
     account: 0,
@@ -193,7 +193,7 @@ const CURATED: Thread[] = [
     account: 1,
     subject: "Check-in is open for your flight to Lisbon",
     tag: "travel",
-    messages: [{ from: { name: "Skylark Air", email: "trips@skylarkair.com" }, ago: 6 * HOUR, body: "SFO → LIS, Tuesday Nov 3, seat 14A. Check in now to get your boarding pass." }],
+    messages: [{ from: { name: "Skylark Air", email: "trips@skylarkair.com" }, ago: 6 * HOUR, body: "Check in now to choose your seat and get your boarding pass." }],
   },
   {
     account: 1,
@@ -227,10 +227,10 @@ const CURATED: Thread[] = [
   },
   {
     account: 1,
-    subject: "Invitation: Design review, Thu Oct 29 at 2 PM",
-    tag: "calendar",
+    subject: "Onboarding screens for the design review",
+    tag: "work",
     read: true,
-    messages: [{ from: nadia, ago: 23 * HOUR, body: "Design review for the onboarding flow. Bring your latest screens." }],
+    messages: [{ from: nadia, ago: 23 * HOUR, body: "Could you send me your latest onboarding screens before the design review on Thursday?" }],
   },
   {
     account: 0,
@@ -327,11 +327,12 @@ const AI_EXTRAS: Thread[] = [
       {
         from: elena,
         ago: 50 * MIN,
-        // the ask first (plan 341, the eleventh round): What matters' line for her said only that you agreed, which read as settled
-        body: "Hi Sam,\n\nCould you send the estimate by Monday? The store locator has to be live by December 10, for our holiday launch.\n\nOn the order, we talked it over this morning and we agree: the journal first, and the careers page can wait until spring.\n\nThanks,\nElena",
+        // the ask first (plan 341, the eleventh round): What matters' line for her said only that you agreed, which read as settled;
+        // no far deadline beside it (the thirteenth round: a row the lead doesn't count yet)
+        body: "Hi Sam,\n\nCould you send the estimate by Monday?\n\nOn the order, we talked it over this morning and we agree: the journal first, and the careers page can wait until spring.\n\nThanks,\nElena",
         html: html([
           "Hi Sam,",
-          "Could you send the estimate by Monday? The store locator has to be live by December 10, for our holiday launch.",
+          "Could you send the estimate by Monday?",
           "On the order, we talked it over this morning and we agree: the journal first, and the careers page can wait until spring.",
           "Thanks,<br>Elena",
         ]),

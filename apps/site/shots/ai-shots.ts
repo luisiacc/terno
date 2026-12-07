@@ -46,7 +46,7 @@ const PROMISE_MS = 30 * 60_000;
 
 /** What the pictures ask, in the user's words. */
 export const AI_INPUTS = {
-  draft: "say yes, I’ll bring the sourdough, and ask if my sister Alex can come too",
+  draft: "thank him, say I’ll add my comments in the doc by Thursday, and ask whether onboarding includes the new setup step",
   ask: "What did Isabella say about the payment?",
   action: "Archive shipping notices older than a month",
   rule: "Archive ride receipts from Hopper",
@@ -255,7 +255,8 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   await page.setViewportSize(VIEWPORT);
 
   // --- ⌘J: the reply opened for AI with a rough instruction, then the draft written in its place ---
-  await open("Dinner Saturday?");
+  // a work email (plan 341, the thirteenth round): Theo's Q4 roadmap draft, answered in a few words
+  await open("Q4 roadmap draft, comments by Friday");
   await blur();
   await page.keyboard.press("Meta+j");
   await page.locator("[data-testid=compose-body]:focus").waitFor();
@@ -522,6 +523,20 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await go("today");
     await page.setViewportSize(VIEWPORT);
     await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
+    // the digest's row only as today's digest ("3 newsletters · today's digest"); a row left "0 archived" by an earlier
+    // step turns the digest off, as it is by default (the thirteenth round)
+    const live = (t: string) => /\d+ newsletters? · today|\d+ automated messages?/.test(t.replace(/\s+/g, " "));
+    if ((await digestRow.count()) && !live(await digestRow.innerText())) {
+      await blur();
+      await page.keyboard.press("Meta+,");
+      await page.getByTestId("tab-whatMatters").click();
+      if ((await page.getByTestId("ai-digest-switch").getAttribute("aria-checked")) !== "false") await page.getByTestId("ai-digest-switch").click();
+      await page.waitForFunction(() => document.querySelector("[data-testid=ai-digest-switch]")?.getAttribute("aria-checked") === "false");
+      await page.keyboard.press("Escape");
+      await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
+      await go("today");
+      await page.getByTestId("wm-item").first().waitFor({ timeout: JOB_MS });
+    }
     await page.waitForTimeout(600);
     const items = page.locator("[data-testid=wm-item]:not([data-digest])");
     const lines = await items.count();
@@ -532,16 +547,39 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     // opened is your promise if there is one, else the first, so its card shows Done (the story: listed, opened, Done)
     const promise = texts.findIndex((t) => /^You said|^You promised/.test(t.trim()));
     const ask = (t: string) => /^(Answer|Tell|Send|Comment|Reply)|wrote back/.test(t.trim());
-    const mixed = texts.some(ask) && texts.some((t) => !ask(t));
-    const wmGood = lines >= 3 && mixed;
+    // kinds (the thirteenth round): someone waiting ("since …") beside a line with its day or time (a request due
+    // tomorrow, your promise, a bill), or beside today's digest
+    const waitingLine = (t: string) => /\nsince /.test(t);
+    const digestLive = (await digestRow.count()) > 0 && /\d+ newsletters? · today/.test((await digestRow.innerText()).replace(/\s+/g, " "));
+    const mixed = texts.some(waitingLine) && (texts.some((t) => !waitingLine(t)) || digestLive);
+    let wmGood = lines >= 3 && mixed;
     console.log(`  what matters: ${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "in view" : "not in view"}`);
     await say("what matters", page.getByTestId("wm-feed"));
-    const own = promise >= 0 ? promise : Math.max(0, texts.findIndex((t) => !/wrote back/.test(t)));
+    // the thirteenth round: each item once, and the rows what the lead counts (missed, to do today, waiting); the line
+    // opened, someone waiting on you (a request arrives, you open it, you mark it Done)
+    const firsts = texts.map((t) => t.trim().split("\n")[0]!.trim());
+    const once = new Set(firsts).size === firsts.length;
+    const lead = await page.getByTestId("today-line").innerText().catch(() => "");
+    const counted = (lead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+    console.log(`  what matters: lead "${lead}" counts ${counted} of ${lines} lines; ${once ? "each line once" : "a line twice"}`);
+    wmGood = wmGood && once && counted === lines;
+    const asked = texts.findIndex((t) => ask(t));
+    const own = asked >= 0 ? asked : promise >= 0 ? promise : 0;
     if (lines > 0) {
       await items.nth(own).getByTestId("wm-item-open").click();
       await page.getByTestId("reader-subject").waitFor();
       await page.locator("[data-testid=thread-dated]").first().waitFor({ timeout: 10_000 }).catch(() => {});
       await page.waitForTimeout(600);
+    }
+    // again once the line is open, as the picture is taken: a late promise may have joined the list
+    if (lines > 0) {
+      const now = await items.allInnerTexts();
+      const nowFirsts = now.map((t) => t.trim().split("\n")[0]!.trim());
+      const nowLead = await page.getByTestId("today-line").innerText().catch(() => "");
+      const nowCounted = (nowLead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+      const digestLeft = (await digestRow.count()) && !live(await digestRow.innerText());
+      console.log(`  what matters, as taken: "${nowLead}" counts ${nowCounted} of ${now.length} lines${digestLeft ? ", a stale digest row" : ""}`);
+      wmGood = wmGood && nowCounted === now.length && new Set(nowFirsts).size === nowFirsts.length && !digestLeft;
     }
     if (wmGood || (existsSync(join(raw, "ai-what-matters-light.png")) && existsSync(join(raw, "ai-what-matters-dark.png")))) await both("ai-what-matters", undefined, wmGood);
     else console.log(`  ai-what-matters: below the bar (${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "ready" : "not ready"}) and no earlier picture: nothing taken`);
@@ -601,6 +639,10 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     const ai = page.getByTestId("account-ai").first();
     if ((await ai.getAttribute("aria-checked")) !== "false") await ai.click();
     await page.waitForFunction(() => document.querySelector("[data-testid=account-ai]")?.getAttribute("aria-checked") === "false");
+    // and its “What matters” off too (the thirteenth round: an account kept from the AI shows nothing there either)
+    const feed = page.getByTestId("account-feed").first();
+    if ((await feed.getAttribute("aria-checked")) !== "false") await feed.click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=account-feed]")?.getAttribute("aria-checked") === "false");
     // the opened account's AI part sits below Settings' fold: scrolled to, whole, before it's framed
     await page.getByTestId("account-part-ai").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.waitForTimeout(400);
