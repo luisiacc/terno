@@ -500,6 +500,52 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         void bare;
       });
 
+      it("a take-over's backlog: by receive time, past plan 116's live-only gates, against the rule's since; counted, or planned once", async () => {
+        const { store, gmail, imap, cat } = await homed();
+        const H = 3_600_000;
+        await store.forwards.setSince({ kind: "category", id: cat.id }, NOW - 10 * H);
+        const mark = async (accountId: number, receivedAt: number) => {
+          const m = msg({ accountId, date: NOW - 60_000, receivedAt });
+          const r = await store.sync.ingest([m], { applyFilters: true, now: NOW, classifier: null, forwardEligible: true });
+          return { id: r.inserted[0]!, thread: await threadOf(store, m.providerMsgId!) };
+        };
+        const early = await mark(gmail, NOW - 5 * H);
+        const a = await mark(gmail, NOW - 3 * H);
+        const b = await mark(gmail, NOW - 2 * H);
+        await mark(gmail, NOW - 2 * H + 1);
+        const other = await mark(imap, NOW - 2 * H);
+        // filed by hand an hour after they arrived: plan 116's live-only gates refuse them
+        for (const m of [early, a, b, other]) await store.categories.add({ categoryId: cat.id, threadIds: [m.thread], addedBy: "user", now: NOW + H });
+        expect(await store.forwards.plan({ messageIds: [a.id, b.id], agentFiles: false, now: NOW + H })).toEqual([]);
+        const range = { accountId: gmail, from: NOW - 4 * H, to: NOW, now: NOW + H };
+        expect(await store.forwards.backlog({ ...range, plan: false })).toEqual({ messages: 2, first: NOW - 3 * H, last: NOW - 2 * H, made: [] });
+        // filed after a moment: only what a category took in after it
+        expect((await store.forwards.backlog({ ...range, from: 0, filedAfter: NOW + H, plan: false })).messages).toBe(0);
+        expect((await store.forwards.backlog({ ...range, from: 0, filedAfter: NOW, plan: false })).messages).toBe(3);
+        // an approval missing for the account: none
+        expect((await store.forwards.backlog({ ...range, skipRules: [{ kind: "category", id: cat.id, accountId: gmail }], plan: false })).messages).toBe(0);
+        // never before the rule's since, never older than three days
+        const late = { ...range, from: 0, filedAfter: NOW, plan: false as const };
+        await store.forwards.setSince({ kind: "category", id: cat.id }, NOW - 2.5 * H);
+        expect(await store.forwards.backlog(late)).toMatchObject({ messages: 1, first: NOW - 2 * H });
+        await store.forwards.setSince({ kind: "category", id: cat.id }, NOW - 10 * H);
+        expect(await store.forwards.backlog({ ...late, now: NOW - 4 * H + FORWARD_MAX_AGE_MS })).toMatchObject({ messages: 2, first: NOW - 3 * H });
+        const planned = await store.forwards.backlog({ ...range, plan: true });
+        expect(planned.made.map((r) => r.messageId)).toEqual([a.id, b.id]);
+        expect(planned.made[0]).toMatchObject({ state: "waiting", accountId: gmail, dueAt: NOW + H + FORWARD_DELAY_MS });
+        // once
+        expect((await store.forwards.backlog({ ...range, plan: true })).messages).toBe(0);
+      });
+
+      it("planning leaves an account's marks up to its floor; the latest mark is a move's hand-over point", async () => {
+        const { store, gmail, imap, arrive } = await homed();
+        const old = await arrive(gmail, NOW - 2000), late = await arrive(gmail, NOW - 500);
+        const made = await store.forwards.plan({ messageIds: [old.id, late.id], agentFiles: false, now: NOW, floors: [{ accountId: gmail, after: NOW - 1000 }] });
+        expect(made.map((r) => r.messageId)).toEqual([late.id]);
+        expect(await store.forwards.markedThrough(gmail)).toBe(NOW - 500);
+        expect(await store.forwards.markedThrough(imap)).toBeNull();
+      });
+
       it("an account with a synced forward keeps its marks three days, the others a day", async () => {
         const { store, gmail, imap, arrive } = await homed();
         const g = await arrive(gmail, NOW), i = await arrive(imap, NOW);

@@ -134,6 +134,20 @@ export function withoutSend(opIds: readonly (string | null)[], opId: string): { 
   return { opIds: next, cancelled: next.every((id) => id === null) };
 }
 
+/** plan 321 §5: an account's marks received up to `after` that this device doesn't plan (see `plan`) */
+export interface ForwardFloor {
+  accountId: number;
+  after: number;
+}
+
+/** what a take-over's backlog found (see `backlog`) */
+export interface ForwardBacklog {
+  messages: number;
+  first: number | null;
+  last: number | null;
+  made: ForwardRow[];
+}
+
 export type ForwardRowState = "waiting" | "held" | "sending" | "queued" | "cancelled" | "failed";
 
 export interface ForwardRow {
@@ -185,7 +199,18 @@ export interface ForwardsStore {
    * match them now, due in FORWARD_DELAY_MS. `filed`: threads the user filed
    * one at a time; `agentFiles`: an agent's filing counts (agents may send).
    */
-  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; /** plan 321 §5: accounts whose forwards this device may not plan now (another device is their home, or it's past its hour) */ skipAccounts?: readonly number[]; /** plan 321 §5: a rule a device holding the account hasn't approved for it (as it is now): not planned for that account's mail */ skipRules?: readonly (ForwardRuleRef & { accountId: number })[] }): Promise<ForwardRow[]>;
+  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; /** plan 321 §5: accounts whose forwards this device may not plan now (another device is their home, or it's past its hour) */ skipAccounts?: readonly number[]; /** plan 321 §5: a rule a device holding the account hasn't approved for it (as it is now): not planned for that account's mail */ skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; /** plan 321 §5: an account's marks received up to `after` (a mark's own time when none) aren't this device's to plan: the old home's, or put to the person, after a take-over or a move */ floors?: readonly ForwardFloor[] }): Promise<ForwardRow[]>;
+  /**
+   * Plan 321 §5, a take-over: forwards for the account's marked mail received in [from, to) (the mark's own time when the
+   * provider gave none), never more than FORWARD_MAX_AGE_MS ago, **past plan 116's live-only gates**: a category's rule
+   * where the thread is in it now (whoever filed it, whenever), a filter's where it matched the message (whenever), each
+   * against the rule's `since`. With `filedAfter` (this device's clock), only mail a forwarding category took in after
+   * then (another device's filing while the home was away). A message with a forward of that rule here already is left.
+   * `plan: false` only counts: how many messages, and their earliest and latest receive times.
+   */
+  backlog(p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean }): Promise<ForwardBacklog>;
+  /** Plan 321 §5, a planned move: the latest receive time of the account's marks (null: none), its home's hand-over point */
+  markedThrough(accountId: number): Promise<number | null>;
   /** eligible messages after `after` (by id), for the sweep at start */
   eligiblePage(now: number, after: number, limit: number): Promise<number[]>;
   /** waiting, held, sending and queued, and what settled lately (newest first, at most `limit`) */

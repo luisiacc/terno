@@ -205,7 +205,7 @@ import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, load
 import { UncertainWriteError } from "./uncertainty";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentIds, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
-import { forwardSendCancelled, leaveHome, unfinishedSince } from "./forwards";
+import { forwardBacklog, forwardSendCancelled, leaveHome, markedThrough, unfinishedSince } from "./forwards";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
@@ -2587,6 +2587,8 @@ export class IdbMailStore implements MailStore {
     active: () => this.early(() => forwardsActive(this.c)),
     setCategory: (categoryId, forward, now, sync) => this.command(() => withSync(this.c, setCategoryForward(this.c, categoryId, forward, now), (r) => r !== null, sync)),
     plan: (p) => this.command(() => planForwards(this.c, p)),
+    backlog: (p) => (p.plan ? this.command(() => forwardBacklog(this.c, p)) : this.read(() => forwardBacklog(this.c, p))),
+    markedThrough: (accountId) => this.read(() => markedThrough(this.c, accountId)),
     eligiblePage: (now, after, limit) => this.read(() => eligiblePage(this.c, now, after, limit)),
     list: (_now, limit) => this.early(() => listForwards(this.c, limit)),
     holds: (now) => this.early(() => forwardHolds(this.c, now)),

@@ -16,7 +16,7 @@ import {
   type FilterRule,
   type ForwardRuleRef,
 } from "@terno/core";
-import { forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardClaim, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
+import { forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardBacklog, type ForwardClaim, type ForwardFloor, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 116's forwards on IndexedDB, like SQL's (packages/db/src/forwards.ts). */
@@ -141,7 +141,22 @@ export function markEligible(c: Ctx, messageIds: readonly number[], now: number,
   }
 }
 
-export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[] }): ForwardRow[] {
+/** a forward made now for a mark and a rule, waiting its 10 s */
+function insertForward(c: Ctx, m: R, rule: Rule, now: number): ForwardRow {
+  const row: R = {
+    id: undefined, message_id: m.id, thread_id: m.thread_id, account_id: m.account_id, rule_kind: rule.ref.kind, rule_id: rule.ref.id, rev: rule.state.rev,
+    to_json: JSON.stringify(rule.to), state: "waiting", due_at: now + FORWARD_DELAY_MS, files_until: null, files_missing: 0, op_ids_json: "[]", reason: null,
+    created_at: now, claimed_at: null, at: now,
+  };
+  T(c, "forwards").insert(row);
+  return toRow(row);
+}
+
+const ruleKey = (r: ForwardRuleRef & { accountId: number }) => `${r.kind}:${r.id}:${r.accountId}`;
+/** a mark's server receive time, else its own */
+const receivedOf = (e: R): number => (e.received_at as number | null | undefined) ?? e.arrived_at;
+
+export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[]; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; floors?: readonly ForwardFloor[] }): ForwardRow[] {
   const rules = liveRules(c);
   if (!rules.length) return [];
   const floor = p.now - FORWARD_ELIGIBLE_MS;
@@ -151,15 +166,16 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   for (const t of p.threadIds ?? []) for (const k of messages.keysBy("fk_thread_id", t)) candidates.add(Number(k));
   const filed = new Set(p.filed ?? []);
   const skip = new Set(p.skipAccounts ?? []);
-  const unapproved = new Set((p.skipRules ?? []).map((r) => `${r.kind}:${r.id}:${r.accountId}`));
+  const unapproved = new Set((p.skipRules ?? []).map(ruleKey));
+  const floors = new Map((p.floors ?? []).map((f) => [f.accountId, f.after]));
   const forwards = T(c, "forwards");
   const made: ForwardRow[] = [];
   for (const messageId of [...candidates].sort((a, b) => a - b)) {
     const e = eligibleTable.get(messageId);
     const m = messages.get(messageId);
-    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id)) continue;
+    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id) || receivedOf(e) <= (floors.get(m.account_id) ?? -Infinity)) continue;
     for (const rule of rules) {
-      if (e.arrived_at < rule.state.since || unapproved.has(`${rule.ref.kind}:${rule.ref.id}:${m.account_id}`)) continue;
+      if (e.arrived_at < rule.state.since || unapproved.has(ruleKey({ ...rule.ref, accountId: m.account_id }))) continue;
       if (rule.ref.kind === "category") {
         const membership = T(c, "thread_categories").get(m.thread_id, rule.ref.id);
         if (!membership || !membershipForwards({ addedBy: membership.added_by as AddedBy, addedAt: membership.added_at ?? 0 }, e.arrived_at, { filed: filed.has(m.thread_id), agentFiles: p.agentFiles })) continue;
@@ -170,16 +186,59 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
       const existing = forwards.by("message_rule", messageId, rule.ref.kind, rule.ref.id)[0];
       if (existing && !(existing.state === "cancelled" && existing.reason === "forward.reason.left" && filed.has(m.thread_id))) continue;
       if (existing) forwards.deleteRow(existing);
-      const row: R = {
-        id: undefined, message_id: messageId, thread_id: m.thread_id, account_id: m.account_id, rule_kind: rule.ref.kind, rule_id: rule.ref.id, rev: rule.state.rev,
-        to_json: JSON.stringify(rule.to), state: "waiting", due_at: p.now + FORWARD_DELAY_MS, files_until: null, files_missing: 0, op_ids_json: "[]", reason: null,
-        created_at: p.now, claimed_at: null, at: p.now,
-      };
-      forwards.insert(row);
-      made.push(toRow(row));
+      made.push(insertForward(c, m, rule, p.now));
     }
   }
   return made;
+}
+
+/** Plan 321 §5, a take-over's backlog (see the store's `backlog`): by receive time, past plan 116's live-only gates. */
+export function forwardBacklog(c: Ctx, p: { accountId: number; from: number; to: number; filedAfter?: number; now: number; skipRules?: readonly (ForwardRuleRef & { accountId: number })[]; plan: boolean }): ForwardBacklog {
+  const out: ForwardBacklog = { messages: 0, first: null, last: null, made: [] };
+  const rules = liveRules(c);
+  if (!rules.length || p.to <= p.from) return out;
+  const messages = T(c, "messages");
+  const forwards = T(c, "forwards");
+  const unapproved = new Set((p.skipRules ?? []).map(ruleKey));
+  const from = Math.max(p.from, p.now - FORWARD_MAX_AGE_MS);
+  // the marks are bounded (three days of live mail of accounts with a synced forward)
+  const marks: { m: R; at: number }[] = [];
+  for (const e of T(c, "forward_eligible").all()) {
+    const at = receivedOf(e);
+    if (at < from || at >= p.to) continue;
+    const m = messages.get(e.message_id);
+    if (m && m.account_id === p.accountId && !m.is_trash && !m.is_spam) marks.push({ m, at });
+  }
+  marks.sort((a, b) => a.at - b.at || a.m.id - b.m.id);
+  for (const { m, at } of marks) {
+    let counted = false;
+    for (const rule of rules) {
+      if (at < rule.state.since || unapproved.has(ruleKey({ ...rule.ref, accountId: m.account_id }))) continue;
+      if (rule.ref.kind === "category") {
+        const membership = T(c, "thread_categories").get(m.thread_id, rule.ref.id);
+        if (!membership || (p.filedAfter !== undefined && (membership.added_at ?? 0) <= p.filedAfter)) continue;
+      } else if (p.filedAfter !== undefined || !T(c, "filter_applications").get(rule.ref.id, m.id)) continue;
+      if (forwards.by("message_rule", m.id, rule.ref.kind, rule.ref.id).length) continue;
+      counted = true;
+      if (p.plan) out.made.push(insertForward(c, m, rule, p.now));
+    }
+    if (!counted) continue;
+    out.messages++;
+    out.first ??= at;
+    out.last = at;
+  }
+  return out;
+}
+
+/** Plan 321 §5: the latest receive time of the account's marks (a planned move's hand-over point) */
+export function markedThrough(c: Ctx, accountId: number): number | null {
+  const messages = T(c, "messages");
+  let at: number | null = null;
+  for (const e of T(c, "forward_eligible").all()) {
+    const time = receivedOf(e);
+    if ((at === null || time > at) && messages.get(e.message_id)?.account_id === accountId) at = time;
+  }
+  return at;
 }
 
 export function eligiblePage(c: Ctx, now: number, after: number, limit: number): number[] {
