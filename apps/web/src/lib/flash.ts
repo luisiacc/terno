@@ -131,6 +131,8 @@ export function leaveCopy(row: HTMLElement): void {
   copy.style.transition = "none";
   copy.style.transform = painted.transform;
   copy.style.translate = painted.translate;
+  // (a row caught mid-reveal, plan 352: what its clip hid stays hidden)
+  copy.style.clipPath = painted.clipPath;
   row.parentElement.appendChild(copy);
   const fade = copy.animate([{ opacity: Number.isNaN(parseFloat(painted.opacity)) ? 1 : parseFloat(painted.opacity) }, { opacity: 0 }], { duration: Math.round(ms * 0.66), easing: "ease-out", fill: "forwards" });
   fade.onfinish = fade.oncancel = () => copy.remove();
@@ -182,4 +184,106 @@ export function arriveRows(ids: readonly number[]): void {
   const list = document.querySelector<HTMLElement>("[role=listbox]");
   if (!list) return;
   for (const row of list.querySelectorAll<HTMLElement>(rowSelector(ids))) arrive(row);
+}
+
+/**
+ * Plan 352: how long new mail takes to slide in. The owner's exception to the 100 ms cap (as setup's, plan 306): a row's
+ * slide can't be seen in 100 ms. It follows the setting (175 / 263 / 300 ms at 50 / 75 / 100), none when motion is off.
+ */
+export const SLIDE_IN_MAX = 300;
+export const slideInMs = (ms = motionNow()): number => (ms === 0 ? 0 : Math.min(SLIDE_IN_MAX, Math.round(ms * 3.5)));
+/** (one id for the slide's animations: a second arrival cancels the first's where it's painted) */
+export const SLIDE_IN = "slide-in";
+/** New rows are seen by this much of the slide (nothing appears from nothing) */
+const FADE_UNTIL = 0.6;
+
+/**
+ * Plan 352: one row's slide. It's laid out at `top` (`height` tall) and starts `from` px off it, as painted before the
+ * commit; it slides to 0. A row at or under `line` (where the new mail starts) is clipped above the line: the new rows come
+ * down as one block revealed from the line as the gap opens, never drawn over what stands above it (and a row caught
+ * mid-reveal by another arrival carries on from the same clip). A row that `fade`s goes from that opacity to 1 over the
+ * first 60 %. Keyframes sit where the clip starts and stops: with linear steps between them on the animation's one curve,
+ * the clip follows the line exactly. Null: nothing to move.
+ */
+export function slideFrames({ top, height, from, line, fade }: { top: number; height: number; from: number; line: number; fade?: number }): Keyframe[] | null {
+  if (Math.abs(from) < 0.5 && fade === undefined) return null;
+  // (rows above the line, Pinned and Reminders, are never clipped)
+  const clipped = top >= line - 0.5;
+  // how much of the row stands above the line at p (painted at top + from × (1 − p)), between none and all of it
+  const clip = (p: number) => Math.min(height, Math.max(0, line - top - from * (1 - p)));
+  const at = new Set([0, 1]);
+  if (clipped && from !== 0) {
+    // where it crosses none and all of the row
+    for (const edge of [0, height]) {
+      const p = 1 - (line - top - edge) / from;
+      if (p > 0 && p < 1) at.add(p);
+    }
+  }
+  if (fade !== undefined) at.add(FADE_UNTIL);
+  const offsets = [...at].sort((a, b) => a - b);
+  // every keyframe names the same properties: the clip on all of them when any clips
+  const clips = clipped && offsets.some((p) => clip(p) > 0);
+  return offsets.map((p): Keyframe => ({
+    offset: p,
+    translate: `0 ${round(from * (1 - p))}px`,
+    ...(clips ? { clipPath: `inset(${round(clip(p))}px 0 0 0)` } : {}),
+    ...(fade !== undefined ? { opacity: round(fade + (1 - fade) * Math.min(1, p / FADE_UNTIL)) } : {}),
+  }));
+}
+const round = (n: number) => Math.round(n * 100) / 100;
+/** a computed `translate`'s vertical part ("none", "0px -40px") */
+const translateY = (t: string) => (t === "none" ? 0 : parseFloat(t.split(" ")[1] ?? "0") || 0);
+
+const listRows = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>("[data-thread-id]")];
+/** where each row was painted, where it was laid out (without a slide still running), and how seen it was */
+let held: { list: HTMLElement; rows: Map<string, { top: number; layout: number; opacity: number }> } | null = null;
+
+/** Plan 352: before the commit that brings new mail: where every row on screen is (a slide still running, mid-way). */
+export function holdRows(): void {
+  const list = document.querySelector<HTMLElement>("[role=listbox]");
+  held = null;
+  if (!list || slideInMs() === 0) return;
+  const rows = new Map<string, { top: number; layout: number; opacity: number }>();
+  for (const row of listRows(list)) {
+    const top = row.getBoundingClientRect().top;
+    const sliding = row.getAnimations().some((a) => a.id === SLIDE_IN) ? getComputedStyle(row) : null;
+    const opacity = sliding ? parseFloat(sliding.opacity) : 1;
+    rows.set(row.dataset.threadId!, { top, layout: top - (sliding ? translateY(sliding.translate) : 0), opacity: Number.isNaN(opacity) ? 1 : opacity });
+  }
+  held = { list, rows };
+}
+
+/**
+ * Plan 352: after it: the new rows (`ids`) come down from the top of their place as the rows below slide down to make
+ * room: one curve, one duration, one start frame. Every row drawn before moves from where it was painted (a slide still
+ * running is cancelled there, its reveal and fade carried on: a second arrival continues the first). Only when the commit
+ * moved the rows below by the new rows' height and nothing else: a heading that came or went, a row that left or came
+ * back meanwhile, or a removal's slide still running, and the rows just take their places (a slide would invent where
+ * they were).
+ */
+export function slideIn(ids: readonly number[]): void {
+  const before = held;
+  held = null;
+  const ms = slideInMs();
+  const list = document.querySelector<HTMLElement>("[role=listbox]");
+  if (!list || !before || before.list !== list || ms === 0 || list.hasAttribute("data-reflow")) return;
+  const rows = listRows(list);
+  for (const row of rows) for (const a of row.getAnimations()) if (a.id === SLIDE_IN) a.cancel();
+  const fresh = new Set(ids.map(String));
+  const laid = rows.map((row) => ({ row, id: row.dataset.threadId!, top: row.getBoundingClientRect().top, height: row.offsetHeight }));
+  const news = laid.filter((r) => fresh.has(r.id));
+  if (!news.length) return;
+  const line = Math.min(...news.map((r) => r.top));
+  const shift = news.reduce((n, r) => n + r.height, 0);
+  const moved = laid.filter((r) => !fresh.has(r.id) && before.rows.has(r.id));
+  if (moved.some((r) => Math.abs(r.top - before.rows.get(r.id)!.layout - (r.top >= line ? shift : 0)) > 1)) return;
+  const easing = token("--motion-ease-drawer") || "ease-out";
+  for (const r of laid) {
+    const was = before.rows.get(r.id);
+    const fades = fresh.has(r.id);
+    // (a row the commit only mounted, at the range's far edge: off screen, and where it was is unknown)
+    if (!fades && !was) continue;
+    const frames = slideFrames({ top: r.top, height: r.height, from: fades ? -shift : was!.top - r.top, line, fade: fades ? 0 : was!.opacity < 1 ? was!.opacity : undefined });
+    if (frames) r.row.animate(frames, { id: SLIDE_IN, duration: ms, easing });
+  }
 }

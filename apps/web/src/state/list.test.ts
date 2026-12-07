@@ -276,7 +276,7 @@ it("plan 198: the list on screen going from rows to none is said once, by its ke
 it("plan 195 (Codex code review #2): a refresh while another mailbox is still on its way plays no arrival against the last one's rows", async () => {
   const { listArrival, listKey } = await import("~/state/list");
   const played: number[][] = [];
-  Object.assign(listArrival, { on: () => true, arm: () => {}, play: (ids: readonly number[]) => played.push([...ids]) });
+  Object.assign(listArrival, { on: () => true, arm: () => {}, play: (ids: readonly number[]) => played.push([...ids]), hold: () => {}, slide: (ids: readonly number[]) => played.push([...ids]) });
   try {
     // Archive on screen
     answer = async () => ({ items: rows(10, 3), nextCursor: null });
@@ -294,7 +294,7 @@ it("plan 195 (Codex code review #2): a refresh while another mailbox is still on
     release();
     expect(played).toEqual([]);
   } finally {
-    listArrival.on = listArrival.arm = listArrival.play = undefined;
+    listArrival.on = listArrival.arm = listArrival.play = listArrival.hold = listArrival.slide = undefined;
   }
 });
 

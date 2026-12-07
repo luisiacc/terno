@@ -461,7 +461,16 @@ export function currentScope(): ThreadScope | null {
  * Plan 195: how new mail arrives on screen (the rest slide down, the new rows rise into place), given by the list that
  * draws the rows while it's mounted: this module stays free of the DOM
  */
-export const listArrival: { on?: () => boolean; arm?: () => void; play?: (ids: readonly number[]) => void; /** plan 271: the window armed for nothing (the slide stops before it shows) */ stop?: () => void } = {};
+export const listArrival: {
+  on?: () => boolean;
+  arm?: () => void;
+  play?: (ids: readonly number[]) => void;
+  /** plan 271: the window armed for nothing (the slide stops before it shows) */
+  stop?: () => void;
+  /** plan 352: new mail slides in: where the rows are, before the commit (`hold`), and the slide from there after it */
+  hold?: () => void;
+  slide?: (ids: readonly number[]) => void;
+} = {};
 
 /**
  * Plan 271: the next answer that changes this list's rows, within a moment, moves them as an act's rows move: an Undo's
@@ -664,7 +673,8 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // drag, and only with motion on (the commit it flushes is for the animation)
     const shown = current.itemsKey === key && !current.loading && current.items.length > 0;
     const arrived = options.arrived?.length && sameView && shown && !restore && scope?.kind === "view" && !listAnchor.scrolled?.() && useDrag.getState().phase === "idle" && listArrival.on?.() ? arrivedOnTop(current.index, page.items, onTop, new Set(options.arrived)) : [];
-    if (arrived.length) listArrival.arm?.();
+    // plan 352: where the rows are now, to slide from (the slide moves every row the commit moves: no reflow window)
+    if (arrived.length) listArrival.hold?.();
     // plan 271: an answer owed motion (an Undo's): the rows it brings arrive and the rest slide, as they left (What matters'
     // feed moves its own rows as they're published; live mail in the same answer arrives with them). A change bigger than
     // a moment just appears
@@ -706,7 +716,7 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // (held by its scroll anchor, the list may have scrolled to keep its place: then nothing moved on screen, and a slide
     // would show a movement that never happened)
     const corrected = restore?.() === true;
-    if (arrived.length) listArrival.play?.(arrived);
+    if (arrived.length) listArrival.slide?.(arrived);
     if (moving && corrected) listArrival.stop?.();
     else if (moving?.length) listArrival.play?.(moving);
     if (arrives) listAnchor.scrollTo?.(place?.scroll ?? null);

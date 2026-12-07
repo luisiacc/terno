@@ -51,7 +51,7 @@ const sampled = (page: Page): Promise<Sample> =>
     return { max: Math.max(0, ...w.__anim.durations), finite: w.__anim.finite, loops: w.__anim.loops, names: w.__anim.names };
   });
 
-/** Plans 195–198: every arrival asked for, as it starts (one runs ≤ 100 ms: by the time a locator answers it may be over), and whether it fades */
+/** Plans 195–198 and 352: every arrival asked for, as it starts (one may be over by the time a locator answers), and whether it fades */
 async function recordArrivals(page: Page) {
   await page.evaluate(() => {
     const w = window as unknown as { __arrivals: { id: string | null; testid: string | null; thread: string | null; row: string | null; fades: boolean }[] };
@@ -62,7 +62,7 @@ async function recordArrivals(page: Page) {
     (w as unknown as { __arrivalsOn?: boolean }).__arrivalsOn = true;
     const original = Element.prototype.animate;
     Element.prototype.animate = function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
-      if (typeof options === "object" && options.id === "arrive") w.__arrivals.push({ id: options.id, testid: this.getAttribute("data-testid") ?? (this.hasAttribute("data-keep-scroll") ? "list" : this.getAttribute("data-slot")), thread: this.getAttribute("data-thread-id"), row: this.querySelector("[data-row-id]")?.getAttribute("data-row-id") ?? null, fades: Array.isArray(keyframes) && keyframes.some((k) => "opacity" in k) });
+      if (typeof options === "object" && (options.id === "arrive" || options.id === "slide-in")) w.__arrivals.push({ id: options.id, testid: this.getAttribute("data-testid") ?? (this.hasAttribute("data-keep-scroll") ? "list" : this.getAttribute("data-slot")), thread: this.getAttribute("data-thread-id"), row: this.querySelector("[data-row-id]")?.getAttribute("data-row-id") ?? null, fades: Array.isArray(keyframes) && keyframes.some((k) => "opacity" in k) });
       return original.call(this, keyframes, options);
     };
   });
@@ -279,45 +279,41 @@ test.describe("motion", () => {
   });
 
   test("plan 195: new mail at the top of the list arrives as the rows below slide down; scrolled, nothing moves", async ({ app: page, server }) => {
-    await scenario("at the top: the new row rises into place, the row it lands above slides down a row (seen mid-way)", async () => {
+    await scenario("plan 352: at the top, the new row comes down from the top of its place as the row it lands above slides down a row", async () => {
       await rows(page).first().waitFor();
       await recordArrivals(page);
-      // every row's place, every frame: a slide passes through places between where a row was and where it goes
-      await page.evaluate(() => {
-        const w = window as unknown as { __tops: Map<string, number[]>; __stopTops: boolean };
-        w.__tops = new Map();
-        w.__stopTops = false;
-        const tick = () => {
-          for (const row of document.querySelectorAll<HTMLElement>("[data-testid=thread-row][data-thread-id]")) {
-            const id = row.dataset.threadId!;
-            if (!w.__tops.has(id)) w.__tops.set(id, []);
-            w.__tops.get(id)!.push(Math.round(row.getBoundingClientRect().top * 10) / 10);
-          }
-          if (!w.__stopTops) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      });
+      // every row's place and clip, every frame, until it's settled: a slide passes through places between
+      await recordFrames(
+        page,
+        `() => [...document.querySelectorAll("[data-testid=thread-row][data-thread-id]")].map((r) => ({ id: r.dataset.threadId, top: Math.round(r.getBoundingClientRect().top * 10) / 10, clip: getComputedStyle(r).clipPath, opacity: Number(getComputedStyle(r).opacity) }))`,
+      );
       const id = await ingestConversation(server, { subject: "Llegó ahora", count: 1, unread: 1, now: E2E_NOW + 7_200_000 });
       // as a live sync says it: live mail came to it
       server.backend.notifyChanged([id], true, [id]);
       const arrived = page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`);
       await arrived.waitFor();
+      // (the slide is 263 ms at the default 75; then a few frames settled)
+      await expect.poll(() => page.evaluate(() => document.getAnimations().some((a) => a.id === "slide-in")), { timeout: 2000 }).toBe(false);
       await frames(page);
-      await frames(page);
+      type Row = { id: string; top: number; clip: string; opacity: number };
+      const seen = await framesSeen<Row[]>(page);
       // the row right under the new one (the Inbox's Pinned and Reminders stay above where mail arrives)
-      const below = await page.evaluate((id) => {
-        const all = [...document.querySelectorAll<HTMLElement>("[data-testid=thread-row][data-thread-id]")].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-        return all[all.findIndex((r) => r.dataset.threadId === String(id)) + 1]!.dataset.threadId!;
-      }, id);
-      const tops = await page.evaluate((below) => {
-        const w = window as unknown as { __tops: Map<string, number[]>; __stopTops: boolean };
-        w.__stopTops = true;
-        return w.__tops.get(below)!;
-      }, below);
-      expect(await arrivals(page)).toContainEqual(expect.objectContaining({ thread: String(id) }));
-      const [from, to] = [tops[0]!, tops.at(-1)!];
-      expect(to).toBeGreaterThan(from);
-      expect(tops.some((t) => t > from + 0.5 && t < to - 0.5), tops.join(",")).toBe(true);
+      const last = [...seen.at(-1)!].sort((a, b) => a.top - b.top);
+      const below = last[last.findIndex((r) => r.id === String(id)) + 1]!.id;
+      const track = (who: string) => seen.map((f) => f.find((r) => r.id === who)).filter((r): r is Row => r !== undefined);
+      expect(await arrivals(page)).toContainEqual(expect.objectContaining({ id: "slide-in", thread: String(id), fades: true }));
+      expect(await arrivals(page)).not.toContainEqual(expect.objectContaining({ id: "arrive", thread: String(id) }));
+      // the row below slid down a row, through places between
+      const under = track(below).map((r) => r.top);
+      expect(under.at(-1)!).toBeGreaterThan(under[0]!);
+      expect(slid(under), under.join(",")).toBe(true);
+      // the new row moved down into place (never up), revealed from the top of its place: part of it clipped on the way, none at the end
+      const mine = track(String(id));
+      const tops = mine.map((r) => r.top);
+      expect(slid(tops), tops.join(",")).toBe(true);
+      expect(tops.every((t, i) => i === 0 || t >= tops[i - 1]! - 0.5), tops.join(",")).toBe(true);
+      expect(mine.some((r) => /inset\((?!0px)[\d.]+px/.test(r.clip)), mine.map((r) => r.clip).join(" | ")).toBe(true);
+      expect(mine.at(-1)).toMatchObject({ clip: "none", opacity: 1 });
     });
     await scenario("at the top, a row that's only changed (an undo in another window, a first sync): nothing arrives (Codex code review #1)", async () => {
       await recordArrivals(page);

@@ -55,7 +55,7 @@ import { useAppearance } from "~/lib/appearance";
 import { previewLinesFor, rowHeight } from "@terno/ui/designs/rows";
 import { fitStrip } from "~/lib/fit-strip";
 import { listAnchor, listArrival, retryList } from "~/state/list";
-import { armReflow, arrive, arriveRows, motionNow, stopReflow } from "~/lib/flash";
+import { armReflow, arrive, arriveRows, holdRows, motionNow, slideIn, stopReflow } from "~/lib/flash";
 import { takeReviewArrival } from "~/lib/review";
 import { EmptyState } from "./empty-state";
 import { SelectionBar } from "./selection-bar";
@@ -1300,14 +1300,14 @@ export function ThreadList() {
       // through the virtualizer: a scrollToIndex of the last list's (j, then Esc) may still be settling, and this replaces it
       virtualizer.scrollToOffset(at && i !== undefined ? leadRef.current + (i + at.into) * measuredHeight.current : 0);
     };
-    // plan 195: new mail at the top arrives here (the store asks; this list draws the rows)
-    const arrival = { on: () => motionNow() > 0, arm: () => armReflow(), play: arriveRows, stop: () => stopReflow() };
+    // plan 195: new mail at the top arrives here (the store asks; this list draws the rows); plan 352: it slides in
+    const arrival = { on: () => motionNow() > 0, arm: () => armReflow(), play: arriveRows, stop: () => stopReflow(), hold: holdRows, slide: slideIn };
     Object.assign(listArrival, arrival);
     const off = registerDesignAnchor(capture);
     return () => {
       off();
       if (listAnchor.capture === capture) listAnchor.capture = listAnchor.firstVisible = listAnchor.scrolled = listAnchor.scrollAt = listAnchor.scrollTo = undefined;
-      if (listArrival.on === arrival.on) listArrival.on = listArrival.arm = listArrival.play = listArrival.stop = undefined;
+      if (listArrival.on === arrival.on) listArrival.on = listArrival.arm = listArrival.play = listArrival.stop = listArrival.hold = listArrival.slide = undefined;
     };
   }, [virtualizer]);
 
