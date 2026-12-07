@@ -166,6 +166,8 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
     h.setUpstream(() => Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 2 } }));
     expect((await transport.complete({ ...request, output: "json_schema", schema: { name: "answer", zod: z.object({ ok: z.boolean() }) } })).text).toBe("ok");
     expect(h.upstreamCalls.map((c) => c.headers["anthropic-version"])).toEqual(["2026-10-21", "2026-10-21"]);
+    // Codex: the schema reaches Anthropic, so a structured job is still constrained there
+    expect(JSON.parse(h.upstreamCalls[1]!.body).output_config).toMatchObject({ effort: "low", format: { type: "json_schema", schema: expect.objectContaining({ type: "object" }) } });
     // a request without the header is taken as the API's first version
     expect((await h.post(ANTHROPIC, anthropicBody(), undefined, { "x-api-key": account.credential })).status).toBe(200);
     expect(h.upstreamCalls[2]!.headers["anthropic-version"]).toBe("2023-06-01");
