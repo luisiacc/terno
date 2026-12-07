@@ -34,7 +34,7 @@ const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, emai
  * Plan 320 §3.4: with `other` (a restore), the person may give another address first: a Terno account whose mailbox
  * isn't this Mac's owner's, its code read wherever that mail is.
  */
-export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia }) {
+export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCancel }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia; /** plan 320: a step-up the person can leave (Cancel at the end of its buttons) */ onCancel?: () => void }) {
   /** plan 320: the address typed instead of `email` (null: `email`) */
   const [address, setAddress] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -146,6 +146,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { re
           <Button type="button" variant="link" size="sm" className="text-xs" disabled={busy !== null} onClick={() => void send()} data-testid="pro-confirm-resend">
             {t("pro.confirm.resend")}
           </Button>
+          {onCancel && <CancelLink onCancel={onCancel} />}
         </form>
       ) : address !== null ? (
         // plan 320: the Terno account's address, then its code
@@ -188,6 +189,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { re
           >
             {t("pro.confirm.useOwn", { email })}
           </Button>
+          {onCancel && <CancelLink onCancel={onCancel} />}
         </form>
       ) : (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -209,6 +211,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { re
               {t("pro.confirm.other")}
             </Button>
           )}
+          {onCancel && <CancelLink onCancel={onCancel} />}
         </div>
       )}
       {error && (
@@ -217,6 +220,14 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA }: { re
         </p>
       )}
     </div>
+  );
+}
+
+function CancelLink({ onCancel }: { onCancel: () => void }) {
+  return (
+    <Button type="button" variant="link-secondary" size="sm" className="text-xs" onClick={onCancel} data-testid="pro-confirm-cancel">
+      {t("common.cancel")}
+    </Button>
   );
 }
 

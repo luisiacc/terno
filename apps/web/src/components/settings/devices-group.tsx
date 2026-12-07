@@ -143,10 +143,7 @@ function Devices({ state }: { state: DevicesState }) {
   /** what the person is in the middle of, in place of the rows that lead to it */
   const action = stepUp ? (
     <div data-testid="devices-step-up">
-      <ProConfirm reason="stepUp" email={state.account ?? ""} via={via} />
-      <Button variant="link-secondary" size="sm" className="-mt-2 mb-1.5 text-xs" onClick={() => setStepUp(null)} data-testid="devices-step-up-cancel">
-        {t("common.cancel")}
-      </Button>
+      <ProConfirm reason="stepUp" email={state.account ?? ""} via={via} onCancel={() => setStepUp(null)} />
     </div>
   ) : joinOpen ? (
     <JoinPanel pairing={pairing?.role === "joiner" ? pairing : null} onClose={closeJoin} />
@@ -371,10 +368,11 @@ function OpenerPanel({ pairing, busy, onEnd, onAgain, onSignOutOthers }: { pairi
     // entering, adding, waiting (a minute at most for the new device's own record; Devices opening looks again)
     body = (
       <div className="flex min-h-11 items-center gap-4 py-2.5">
-        <p role="status" className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-          <Spinner className="size-3.5 text-muted-foreground" />
+        <p role="status" className="min-w-0 flex-1 text-sm">
           {t(phase === "entering" ? "devices.entering" : "devices.adding")}
         </p>
+        {/* at the end, so the line keeps its neighbours' content edge */}
+        <Spinner className="size-3.5 text-muted-foreground" />
         {phase === "entering" && (
           <Button variant="outline" size="sm" onClick={onEnd} data-testid="devices-pairing-cancel">
             {t("common.cancel")}
