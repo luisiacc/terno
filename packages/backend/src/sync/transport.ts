@@ -17,8 +17,11 @@ export type ShareFailure =
   | { kind: "clock"; time: number }
   | { kind: "alreadySeeded" }
   | { kind: "alreadyInitialized" }
-  /** this install isn't a device of the current epoch (removed, or another device started over) */
-  | { kind: "notMember" }
+  /**
+   * this install isn't a device of the current epoch: removed (`epoch` is still this Mac's), or another device started
+   * over or removed one as lost or stolen (a newer `epoch`); null from a server that doesn't say
+   */
+  | { kind: "notMember"; epoch: number | null }
   /** 429: a limit of the account's: try again at `until` */
   | { kind: "busy"; until: number | null }
   | { kind: "stepUp" }
@@ -121,7 +124,7 @@ export class ShareTransport {
       case "already_initialized":
         return { kind: "alreadyInitialized" };
       case "not_member":
-        return { kind: "notMember" };
+        return { kind: "notMember", epoch: error.epoch ?? null };
       case "share_busy":
       case "too_many_tries":
         return { kind: "busy", until: error.until ?? null };

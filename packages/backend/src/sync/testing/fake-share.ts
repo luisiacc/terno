@@ -7,6 +7,7 @@ import {
   PAIR_STEP_SENDER,
   PAIR_STEPS,
   PAIR_TTL_MS,
+  pairCancelRequest,
   pairCommitRequest,
   pairJoinRequest,
   pairMsgRequest,
@@ -75,6 +76,11 @@ export class FakeShare {
     return Response.json({ error, ...extra }, { status });
   }
 
+  /** with the account's epoch, as the object says it */
+  private notMember(): Response {
+    return this.err(403, "not_member", { epoch: this.epoch });
+  }
+
   private wake(): void {
     const w = this.waiters;
     this.waiters = [];
@@ -117,7 +123,7 @@ export class FakeShare {
     const stepUp = s.stepUpUntil > this.now();
     switch (route as ShareRoute) {
       case "records/pull": {
-        if (!member) return this.err(403, "not_member");
+        if (!member) return this.notMember();
         const p = recordsPullRequest.parse(body);
         const rows = [...this.records.values()].filter((r) => p.kinds.includes(r.kind)).sort((a, b) => a.seq - b.seq);
         const out: Rec[] = [];
@@ -136,10 +142,10 @@ export class FakeShare {
         return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [] });
       }
       case "records/push": {
-        if (!member) return this.err(403, "not_member");
+        if (!member) return this.notMember();
         if (!s.pro) return this.err(403, "not_pro");
         const p = recordsPushRequest.parse(body);
-        if (p.epoch !== this.epoch) return this.err(403, "not_member");
+        if (p.epoch !== this.epoch) return this.notMember();
         if (p.records.some((r) => hlcTooFar(r.hlc, this.now()))) return this.err(409, "clock", { time: this.now() });
         if (p.seedFamily && this.seeded.has(p.seedFamily)) return this.err(409, "already_seeded");
         for (const r of p.records) {
@@ -151,12 +157,12 @@ export class FakeShare {
         return this.ok();
       }
       case "devices/list": {
-        if (!member && !stepUp) return this.err(403, "not_member");
+        if (!member && !stepUp) return this.notMember();
         const devices = [...this.devices].map(([id, d]) => ({ ...(member ? { installId: id } : {}), addedAt: d.addedAt, seenAt: d.seenAt }));
         return this.ok({ member, initialized: this.verifyKey !== null, devices });
       }
       case "devices/remove": {
-        if (!member) return this.err(403, "not_member");
+        if (!member) return this.notMember();
         if (!stepUp) return this.err(403, "step_up_required");
         const p = devicesRemoveRequest.parse(body);
         this.devices.delete(p.installId);
@@ -181,7 +187,7 @@ export class FakeShare {
             this.epoch = 1;
             this.devices.set(s.installId, { addedAt: this.now(), seenAt: null });
           }
-        } else if (!member || p.epoch !== this.epoch) return this.err(403, "not_member");
+        } else if (!member || p.epoch !== this.epoch) return this.notMember();
         this.pairing = { id: p.pairingId, opener: s.installId, nO: p.nO, joiner: null, nN: null, msgs: [], state: "open", commit: null, until: this.now() + PAIR_TTL_MS };
         return this.ok({ until: this.pairing.until });
       }
@@ -237,6 +243,16 @@ export class FakeShare {
         pr.state = "committed";
         pr.commit = { epoch: p.epoch, sealed: p.sealed };
         this.wake();
+        return this.ok();
+      }
+      case "pair/cancel": {
+        const p = pairCancelRequest.parse(body);
+        const pr = this.pairing;
+        if (!pr || pr.id !== p.pairingId || (pr.opener !== s.installId && pr.joiner !== s.installId)) return this.err(404, "pairing_gone");
+        if (pr.state === "open" || pr.state === "joined") {
+          pr.state = "ended";
+          this.wake();
+        }
         return this.ok();
       }
       default:

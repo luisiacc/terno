@@ -1,5 +1,5 @@
 import { addressToken, holdsToken, ROOT_BYTES, type ShareKeys } from "@terno/sync";
-import { devicesListResponse, fromBase64Url, shareMeta, signOutOthersResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type ShareMeta } from "@terno/cloud-protocol";
+import { devicesListResponse, devicesRemoveResponse, fromBase64Url, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type ShareMeta } from "@terno/cloud-protocol";
 import { DEVICES_UNAVAILABLE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -87,6 +87,8 @@ export class DevicesService {
   private names = new Map<string, string>();
   private pairing: PairingView | null = null;
   private pairingAbort: AbortController | null = null;
+  /** ends this Mac's pairing on the server too (`pair/cancel`), once it has one there */
+  private pairingCancel: (() => Promise<void>) | null = null;
   private stepUpUntil: number | null = null;
   private aloneUntil: number | null = null;
   private emitted = "";
@@ -313,9 +315,7 @@ export class DevicesService {
         return this.serial(() => this.stopWith("gone"));
       case "notMember":
         return this.serial(async () => {
-          // removed, or another device started over: the list's epoch says which
-          await this.list().catch(() => {});
-          if (!this.local.stopped) await this.stopWith("removed");
+          if (this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(failure.epoch));
         });
       case "badSignature":
         return this.serial(() => this.stopWith("setUpElsewhere"));
@@ -327,6 +327,11 @@ export class DevicesService {
         this.engine = null;
         return this.refresh();
     }
+  }
+
+  /** §4.4: refused as not a member: removed (the account's epoch is still this Mac's), or set up again elsewhere (a newer one) */
+  private notMemberWhy(epoch: number | null): "removed" | "setUpElsewhere" {
+    return epoch !== null && this.local.epoch !== null && epoch > this.local.epoch ? "setUpElsewhere" : "removed";
   }
 
   private async stopWith(stopped: NonNullable<Local["stopped"]>): Promise<void> {
@@ -366,7 +371,7 @@ export class DevicesService {
     const t = await this.ownTransport();
     const res = await t.call("devices/list", {}, devicesListResponse);
     if (!res.ok) {
-      if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith("removed");
+      if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
       if (res.failure.kind === "gone") await this.stopWith("gone");
       return;
     }
@@ -463,6 +468,7 @@ export class DevicesService {
       }
       if (bootstrap) await this.saveLocal(acct, { ...this.local, epoch: 1, stopped: null });
       this.pairingAbort = abort;
+      this.pairingCancel = () => flow.cancel();
       this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null };
       void flow.run().then(
         (installN) => this.committed(abort, access, epoch, keys, installN),
@@ -504,7 +510,7 @@ export class DevicesService {
       if (this.local.pendingAdded?.installId !== installN) break;
       await new Promise((resolve) => setTimeout(resolve, ADDED_POLL_MS));
     }
-    if (this.pairingAbort === abort) this.pairingAbort = null;
+    this.pairingDone(abort);
   }
 
   private async writeOwnRecord(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
@@ -519,7 +525,7 @@ export class DevicesService {
   }
 
   private pairingFailed(abort: AbortController, error: unknown): void {
-    if (this.pairingAbort === abort) this.pairingAbort = null;
+    this.pairingDone(abort);
     if (abort.signal.aborted && !(error instanceof PairingFailed)) return;
     const failure: PairingFailure = error instanceof PairingFailed ? error.failure : "unreachable";
     if (!(error instanceof PairingFailed)) this.host.log("warn", "adding a device failed", error instanceof Error ? error.name : error);
@@ -533,16 +539,26 @@ export class DevicesService {
     this.publish();
   }
 
-  /** Cancel, on either side: this Mac's side ends and its code is spent. */
+  /** Cancel, on either side: this Mac's side ends and its code is spent; the server ends it too, so the other side hears it at once. */
   cancelPairing(): DevicesState {
+    const cancel = this.pairingCancel;
     this.cancelOwnPairing();
     this.pairing = null;
+    cancel?.().catch(() => {});
     return this.publish();
+  }
+
+  /** this pairing finished (added or failed): nothing of it is left to cancel */
+  private pairingDone(abort: AbortController): void {
+    if (this.pairingAbort !== abort) return;
+    this.pairingAbort = null;
+    this.pairingCancel = null;
   }
 
   private cancelOwnPairing(): void {
     this.pairingAbort?.abort();
     this.pairingAbort = null;
+    this.pairingCancel = null;
   }
 
   private async root(acct: string, epoch: number): Promise<Uint8Array> {
@@ -568,8 +584,13 @@ export class DevicesService {
     this.publish();
     let committed: { epoch: number; root: Uint8Array };
     try {
-      committed = await joinPairing(code, { transport: await this.ownTransport(), accountId: acct, now: () => this.host.now(), signal: abort.signal });
+      const bound = (cancel: () => Promise<void>) => {
+        if (this.pairingAbort === abort) this.pairingCancel = cancel;
+      };
+      committed = await joinPairing(code, { transport: await this.ownTransport(), accountId: acct, bound, now: () => this.host.now(), signal: abort.signal });
     } catch (error) {
+      // the person's Cancel (or another Add) isn't a failure: the answer is where this Mac stands now
+      if (abort.signal.aborted) return this.publish();
       this.pairingFailed(abort, error);
       throw pairingError(error);
     }
@@ -582,7 +603,7 @@ export class DevicesService {
     } finally {
       committed.root.fill(0);
     }
-    if (this.pairingAbort === abort) this.pairingAbort = null;
+    this.pairingDone(abort);
     this.pairing = { role: "joiner", phase: "added", code: null, until: null, added: this.host.deviceName(), failure: null };
     await this.list().catch(() => {});
     return this.publish();
@@ -646,13 +667,13 @@ export class DevicesService {
       if (installId === access.installId) throw new RpcError("BAD_REQUEST", L("errors.devices.notThisOne"));
       const t = await this.ownTransport();
       if (!lostOrStolen) {
-        const res = await t.call("devices/remove", { installId }, shareMeta);
+        const res = await t.call("devices/remove", { installId }, devicesRemoveResponse);
         if (!res.ok) throw shareError(res.failure);
         await this.list().catch(() => {});
         return this.publish();
       }
       const epoch = this.local.epoch;
-      await this.newEpoch(access, epoch, epoch + 1, (body) => t.call("devices/remove", { installId, lostOrStolen: body }, shareMeta));
+      await this.newEpoch(access, epoch, epoch + 1, (body) => t.call("devices/remove", { installId, lostOrStolen: body }, devicesRemoveResponse));
       return this.publish();
     });
   }
@@ -670,7 +691,7 @@ export class DevicesService {
       if (!listed.ok) throw shareError(listed.failure);
       this.listed = listed.value;
       const current = Math.max(listed.value.epoch, this.local.epoch ?? 0);
-      await this.newEpoch(access, this.local.epoch, current + 1, (body) => t.call("start-over", body, shareMeta));
+      await this.newEpoch(access, this.local.epoch, current + 1, (body) => t.call("start-over", body, startOverResponse));
       return this.publish();
     });
   }

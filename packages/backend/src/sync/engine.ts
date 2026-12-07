@@ -8,7 +8,7 @@ import {
   recordsPullResponse,
   SEED_PUSH_MAX_BYTES,
   SEED_PUSH_MAX_RECORDS,
-  shareMeta,
+  recordsPushResponse,
   toBase64Url,
   type HomeView,
   type RecordsPullResponse,
@@ -516,7 +516,7 @@ export class RecordsEngine {
         }
         wire.push(w);
       }
-      const res = await t.call("records/push", { epoch: this.host.epoch, records: wire, seedFamily: family }, shareMeta, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
+      const res = await t.call("records/push", { epoch: this.host.epoch, records: wire, seedFamily: family }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
       if (res.ok) {
         const mirror = (source === "local" ? records : records.filter((r) => r.kind === SEED_KIND)).map(mirrorWrite);
         const queued: SyncOutboxWrite[] = overflow.map((r) => ({ kind: r.kind, key: r.key, hlc: r.hlc, payload: payloadOf(r.adapter, { value: r.deleted ? null : r.value, deleted: r.deleted, holds: r.holds, anchors: r.anchors ?? null }) }));
@@ -785,7 +785,7 @@ export class RecordsEngine {
           await this.host.store.outbox.ack(this.host.acct, dropped);
         }
         if (!wire.length) break;
-        const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, shareMeta, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
+        const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
         if (res.ok) {
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           this.noteSeq(res.value.seq, wire.length);

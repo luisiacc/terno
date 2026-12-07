@@ -109,6 +109,41 @@ describe("plan 320 §4.3: adding a device", () => {
     expect(await n.store.secrets.names()).toEqual([]);
   });
 
+  it("Cancel on either side ends the pairing on the server: the other Mac hears it at once, not when the code expires", async () => {
+    const share = new FakeShare();
+    const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop" });
+    await o.devices.start();
+    await n.devices.start();
+    // the opener cancels while the joiner waits for its answer
+    let code = await showCode(o);
+    share.before = async (route, _body, installId) => {
+      // the joiner's first message is held until the opener has cancelled
+      if (route === "pair/msg" && installId === "inst_nnnnnnnn") {
+        share.before = null;
+        o.devices.cancelPairing();
+        await vi.waitFor(() => expect(share.pairing?.state).toBe("ended"));
+      }
+    };
+    expect(await errorOf(n.devices.join(code))).toMatchObject({ details: { pairing: "expired" } });
+    expect(share.calls.filter((c) => c.route === "pair/cancel")).toEqual([{ route: "pair/cancel", installId: "inst_oooooooo" }]);
+    expect(o.last().pairing).toBeNull();
+    // the joiner cancels: the opener's try fails at once
+    code = (await o.devices.add()).pairing!.code!;
+    share.before = async (route, _body, installId) => {
+      if (route === "pair/msg" && installId === "inst_nnnnnnnn") {
+        share.before = null;
+        n.devices.cancelPairing();
+        await vi.waitFor(() => expect(share.pairing?.state).toBe("ended"));
+      }
+    };
+    // a cancelled join isn't an error: it answers with where the Mac stands
+    expect((await n.devices.join(code)).pairing).toBeNull();
+    await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "failed", failure: "tryFailed" }));
+    expect(share.calls.filter((c) => c.route === "pair/cancel").map((c) => c.installId)).toEqual(["inst_oooooooo", "inst_nnnnnnnn"]);
+    expect(share.devices.size).toBe(1);
+  });
+
   it("a second Mac set up first is told to pair instead, and keeps no key", async () => {
     const share = new FakeShare();
     const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
@@ -152,9 +187,9 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     // the new epoch holds the account's settings again, and the names
     expect(share.seeded).toEqual(new Set(["settings"]));
     await vi.waitFor(() => expect(share.ofKind(DEVICE_KIND).length).toBeGreaterThanOrEqual(1));
-    // N's next pull is refused: it stops, keeping what it has
+    // N's next pull is refused with the newer epoch: sharing was set up again elsewhere; it stops, keeping what it has
     n.devices.wake();
-    await vi.waitFor(() => expect(n.last().status).toBe("removed"));
+    await vi.waitFor(() => expect(n.last().status).toBe("setUpElsewhere"));
     expect(nSet.table.get("theme")).toBe("dark");
     // added again from O: the new key replaces the old
     const code = (await o.devices.add()).pairing!.code!;
@@ -162,6 +197,15 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     expect(again.status).toBe("paired");
     expect(await n.store.secrets.names()).toEqual([rootName(ACCOUNT, 2)]);
     await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added" }), { timeout: 8_000 });
+  });
+
+  it("a plain Remove keeps the epoch: the removed Mac's next pull is refused in its own epoch, and it says it was removed", async () => {
+    const { share, o, n } = await paired();
+    await o.devices.remove("inst_nnnnnnnn", false);
+    expect(share.epoch).toBe(1);
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.last().status).toBe("removed"));
+    expect(n.devices.records()).toBeNull();
   });
 
   it("another Mac starting over: a paired Mac that hears the new epoch says sharing was set up again elsewhere", async () => {
