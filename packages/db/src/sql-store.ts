@@ -168,9 +168,9 @@ import {
   removeAccount,
   resumeAuthOps,
   resumeNetworkOps,
-  nextOpAttemptAt,
   awaitHomeOp,
   resumeHomeOps,
+  nextOpAttemptAt,
   saveDraft,
   messageRef,
   findMessageByRef,
@@ -912,7 +912,6 @@ export class SqlMailStore implements MailStore {
     release: async (id, now) => releaseOp(this.db, id, now),
     resumeAuth: async (accountId, now) => this.db.tx(() => resumeAuthOps(this.db, accountId, now)),
     resumeNetwork: async (accountId, now) => this.db.tx(() => resumeNetworkOps(this.db, accountId, now)),
-    recover: async (now) => this.recoverFlagOperations(now),
     awaitHome: async (id, error, now) => awaitHomeOp(this.db, id, error, now),
     resumeHome: async (accountId, now) => this.db.tx(() => resumeHomeOps(this.db, accountId, now)),
     cancelForwardOp: async (id, reason, now) => this.db.tx(() => {
@@ -936,6 +935,7 @@ export class SqlMailStore implements MailStore {
       const row = local === undefined ? undefined : this.db.get<{ id: number }>("SELECT id FROM messages WHERE id = ? AND provider_msg_id LIKE 'local:%'", local);
       return { cancelled: true, touched: row ? [...deleteMessages(this.db, [row.id])] : [] };
     }),
+    recover: async (now) => this.recoverFlagOperations(now),
     nextAttemptAt: async (admission) => nextOpAttemptAt(this.db, admission && copyOpAdmission(admission)),
     defer: async (id, now, o) => deferOp(this.db, id, now, o.refundClaim),
     recent: async (limit) => listRecentOps(this.db, limit).map((op) => this.copyOp(op)!),

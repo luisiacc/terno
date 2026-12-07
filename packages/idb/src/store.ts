@@ -1527,12 +1527,6 @@ export class IdbMailStore implements MailStore {
     release: (id, now) => this.command(() => releaseOp(this.c, id, now), { early: true }),
     resumeAuth: (accountId, now) => this.command(() => resumeAuthOps(this.c, accountId, now), { early: true }),
     resumeNetwork: (accountId, now) => this.command(() => resumeNetworkOps(this.c, accountId, now), { early: true }),
-    recover: (now) => this.recoverFlagOperations(now),
-    nextAttemptAt: async (admission) => {
-      const snapshot = admission && copyOpAdmission(admission);
-      return this.read(() => nextOpAttemptAt(this.c, snapshot));
-    },
-    defer: (id, now, o) => {
     awaitHome: (id, error, now) => this.command(() => awaitHomeOp(this.c, id, error, now), { early: true }),
     resumeHome: (accountId, now) => this.command(() => resumeHomeOps(this.c, accountId, now), { early: true }),
     cancelForwardOp: (id, reason, now) => this.command(() => {
@@ -1557,6 +1551,12 @@ export class IdbMailStore implements MailStore {
       const row = local === undefined ? undefined : T(this.c, "messages").get(local);
       return { cancelled: true, touched: row && String(row.provider_msg_id ?? "").startsWith("local:") ? [...deleteMessages(this.c, [row.id])] : [] };
     }),
+    recover: (now) => this.recoverFlagOperations(now),
+    nextAttemptAt: async (admission) => {
+      const snapshot = admission && copyOpAdmission(admission);
+      return this.read(() => nextOpAttemptAt(this.c, snapshot));
+    },
+    defer: (id, now, o) => {
       const refund = o.refundClaim;
       return this.command(() => deferOp(this.c, id, now, refund), { early: true });
     },

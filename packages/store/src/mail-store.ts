@@ -526,18 +526,6 @@ export interface MailStore {
     resumeAuth(accountId: number, now: number): Promise<string[]>;
     /** the network is back (one account's, or every account's with null): ops parked for it are ready now (their ids) */
     resumeNetwork(accountId: number | null, now: number): Promise<string[]>;
-    recover(now: number): Promise<{ requeued: number; unknown: number }>;
-    /** when the next op can actually be claimed (one blocked behind an older op on its messages isn't due) */
-    nextAttemptAt(admission?: OpAdmission): Promise<number | null>;
-    defer(id: string, now: number, o: { refundClaim: boolean }): Promise<void>;
-    recent(limit: number): Promise<OpRow[]>;
-    /** plan 275: an op of the account's that names no messages (`ACCOUNT_OPS`: Focused Inbox's sender override); its id */
-    enqueueAccount(c: { accountId: number; kind: string; payload: unknown; now: number }): Promise<string>;
-    resolveUnknown(id: string, resolution: "markSent" | "retry" | "discard", now: number): Promise<{ touched: number[] } & FlagReconciliation>;
-  };
-
-  recipientReceipts: {
-    get(id: string): Promise<import("./recipient-receipts").RecipientReceiptHeader | null>;
     /**
      * Plan 321 §5: a forward's send this device may not make now (not the account's forward home, or past its hour):
      * back to the queue without spending the attempt, parked (AWAITING_HOME) until resumeHome; the account's other
@@ -553,6 +541,18 @@ export interface MailStore {
      * partly sent. False (nothing changed): it's running or settled, or not a forward's.
      */
     cancelForwardOp(id: string, reason: string, now: number): Promise<{ cancelled: boolean; touched: number[] }>;
+    recover(now: number): Promise<{ requeued: number; unknown: number }>;
+    /** when the next op can actually be claimed (one blocked behind an older op on its messages isn't due) */
+    nextAttemptAt(admission?: OpAdmission): Promise<number | null>;
+    defer(id: string, now: number, o: { refundClaim: boolean }): Promise<void>;
+    recent(limit: number): Promise<OpRow[]>;
+    /** plan 275: an op of the account's that names no messages (`ACCOUNT_OPS`: Focused Inbox's sender override); its id */
+    enqueueAccount(c: { accountId: number; kind: string; payload: unknown; now: number }): Promise<string>;
+    resolveUnknown(id: string, resolution: "markSent" | "retry" | "discard", now: number): Promise<{ touched: number[] } & FlagReconciliation>;
+  };
+
+  recipientReceipts: {
+    get(id: string): Promise<import("./recipient-receipts").RecipientReceiptHeader | null>;
     claimRecovery(id: string, expected: import("./recipient-receipts").RecipientReceiptHeader, now: number, active?: () => void): Promise<string>;
     list(accountId: number): Promise<import("./recipient-receipts").RecipientReceiptHeader[]>;
     readPart(id: string, kind: "envelope" | "outcomes", index: number): Promise<string | null>;
