@@ -47,6 +47,8 @@ function withEmptyParts(source: StoreImage[]): StoreImage[] {
     name, keyPath: null, autoIncrement: false, indexes: [], keys: [], values: [],
   })),
   { name: "category_counter", keyPath: null, autoIncrement: false, indexes: [], keys: [1], values: [{ id: 1, last_id: 0 }] },
+  // physical46's lazy mirror values, indexed by anchor (plan 320's substrate review, G9)
+  { name: "sync_values", keyPath: null, autoIncrement: false, indexes: [{ name: "anchors", keyPath: "anchor_keys", unique: false, multiEntry: true }], keys: [], values: [] },
   { name: "capture_repairs", keyPath: null, autoIncrement: false, indexes: [
     { name: "discovery", keyPath: ["account_id", "key"], unique: false, multiEntry: false },
     { name: "state", keyPath: ["account_id", "state", "key"], unique: false, multiEntry: false },

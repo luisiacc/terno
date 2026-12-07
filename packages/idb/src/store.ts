@@ -211,7 +211,8 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
-import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
+import type { SyncRecord } from "@terno/store";
+import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -578,6 +579,10 @@ export class IdbMailStore implements MailStore {
     const wire = this.db.table("send_copy_bytes");
     wire.evict([...wire.rows.keys()]);
     wire.absent.clear();
+    // plan 320's substrate review, G9: the records sync's values are read for a read and let go after it
+    const values = this.db.table(SYNC_VALUES);
+    values.evict([...values.rows.keys()]);
+    values.absent.clear();
     const bodies = this.db.table<R>("message_bodies");
     let { count, bytes } = this.bodyCache();
     if (count <= BODY_CACHE && bytes <= BODY_CACHE_BYTES) return;
@@ -2043,16 +2048,26 @@ export class IdbMailStore implements MailStore {
     deleteExact: (rows) => this.command(() => deleteExactPins(this.c, rows), { early: true }),
   };
 
+  /** plan 320's substrate review, G9: the mirror's slim rows a read picks, their values read ahead in the same unit */
+  private syncRead(pick: () => R[] | Promise<R[]>): Promise<SyncRecord[]> {
+    return this.exclusive(async () => {
+      const rows = await pick();
+      await readLazy(this.idb, this.db.table(SYNC_VALUES), syncValueKeys(this.c, rows));
+      return syncRecordsOf(this.c, rows);
+    });
+  }
+
   // plan 320 §5.3: the records layer's mirror, push queue and state (late tables: a binding names a thread)
   readonly syncRecords: MailStore["syncRecords"] = {
-    get: (acct, kind, key) => this.read(() => getSyncRecord(this.c, acct, kind, key)),
-    getMany: (acct, keys) => this.read(() => getSyncRecords(this.c, acct, keys)),
-    listByKind: (acct, kind, after, limit) => this.read(() => listSyncKind(this.c, acct, kind, after, limit)),
-    byThread: (acct, threadId) => this.read(() => syncRecordsOfThread(this.c, acct, threadId)),
+    get: async (acct, kind, key) => (await this.syncRead(() => syncRowOf(this.c, acct, kind, key)))[0] ?? null,
+    getMany: (acct, keys) => this.syncRead(() => syncRowsOf(this.c, acct, keys)),
+    listByKind: (acct, kind, after, limit) => this.syncRead(() => syncKindRows(this.c, acct, kind, after, limit)),
+    byThread: (acct, threadId) => this.syncRead(() => syncThreadRows(this.c, acct, threadId)),
     put: (acct, writes, now) => this.command(() => putSyncRecords(this.c, acct, writes, now)),
     applyPage: (acct, page, now) => this.command(() => applySyncPage(this.c, acct, page, now)),
     writeLocal: (change) => this.command(() => writeSyncChange(this.c, change)),
-    waiting: (acct, msgKeys) => this.read(() => waitingSyncRecords(this.c, acct, msgKeys)),
+    // off IndexedDB's index of anchors only while the account has a record waiting (most reads ask nothing)
+    waiting: (acct, msgKeys) => this.syncRead(async () => (hasWaitingSync(this.c, acct) && msgKeys.length ? waitingSyncRows(this.c, await anchorRecordKeys(this.idb, acct, msgKeys)) : [])),
     bindThread: (acct, kind, key, threadId) => this.command(() => bindSyncThread(this.c, acct, kind, key, threadId)),
     pruneWaiting: (acct, o) => this.command(() => pruneSyncWaiting(this.c, acct, o)),
     outbox: {

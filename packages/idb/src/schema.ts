@@ -1,10 +1,10 @@
-import { BodyEpochChanged } from "@terno/store";
+import { BodyEpochChanged, indexedAnchors } from "@terno/store";
 import { installBodyOwnership } from "./body-ownership";
 import { installCaptureAccounting } from "./capture-repair";
 import { categoryReferenceCeiling } from "./category-identities";
 import { IDB_VERSION, OP_STORAGE_VERSION, OP_PART_STORES, decodeOpImage, inspectOpLayout, prepareOpWrites, type OpPartImage, type OpPartStore } from "./op-storage";
 import { installAssetAccounting } from "./asset-accounting";
-import { installSyncIndex } from "./sync-records";
+import { anchorKey, installSyncIndex, SYNC_ANCHOR_INDEX, SYNC_VALUES } from "./sync-records";
 import { MemDb, type Committed, type ForeignKey, type Key, type Row, type Table, type TableSpec } from "./mem";
 import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertainty";
 
@@ -62,6 +62,8 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * SQL v87 (plan 339) adds `ai_prepared_replies.answers_json`: an absent one reads as none, so no version change.
  * Version 45 adds the records sync's mirror, push queue and state (SQL v88, plan 320); SQL's `sync_anchor` and its triggers
  * are an in-memory index here (sync-records.ts).
+ * Version 46 moves the mirror's values and anchors to a lazy store, `sync_values`, whose IndexedDB index of anchors is SQL's
+ * `sync_anchor` (plan 320's substrate review, G9; no SQL change).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
@@ -176,8 +178,10 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   // plan 216, `removed`, off What matters: the count's)
   { name: "waiting_acts", key: ["message_id"], indexes: { ...fk("message_id"), done: { columns: ["state"], where: (r) => r.state === "done" }, later: { columns: ["state"], where: (r) => r.state === "later" }, removed: { columns: ["state"], where: (r) => r.state === "removed" } } },
   // plan 320: the records sync's mirror (`kind`: a kind's records, paged in key order by sync-records.ts), its push queue
-  // (`identity`: one row per record) and state, per Terno account
+  // (`identity`: one row per record) and state, per Terno account. The mirror's values and anchors are lazy (G9: up to
+  // 200,000 thread records); `sync_values` has an IndexedDB index of anchors (`anchors`, made by the upgrade)
   { name: "sync_local", key: ["acct", "kind", "stable_key"], indexes: { ...fk("thread_id"), acct: ["acct"], kind: ["acct", "kind"] } },
+  { name: "sync_values", key: ["acct", "kind", "stable_key"], lazy: true },
   { name: "sync_outbox", key: ["id"], autoId: true, indexes: { acct: ["acct"], identity: ["acct", "kind", "stable_key"] } },
   { name: "sync_state", key: ["acct", "k"], indexes: { acct: ["acct"] } },
   { name: "send_copies", early: true, key: ["opId"], indexes: fk("accountId") },
@@ -494,6 +498,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 44 && !db.objectStoreNames.contains("ai_owed_mail")) db.createObjectStore("ai_owed_mail");
       // plan 320 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 45) for (const name of ["sync_local", "sync_outbox", "sync_state"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      // plan 320's substrate review, G9: the mirror's values and anchors move to their own lazy store, indexed by anchor
+      if (event.oldVersion < 46) upgradeSyncValues(db, tx, track, scan, event.oldVersion === 45);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)
@@ -561,6 +567,23 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
     }
     throw error;
   }
+}
+
+/**
+ * Version 46 (plan 320's substrate review, G9): `sync_values` and its multi-entry index of anchors (every new mailbox's
+ * too). A version-45 mirror's rows keep their place, their value and anchors moved out, so a dev profile keeps its
+ * mirror and queue.
+ */
+function upgradeSyncValues(db: IDBDatabase, tx: IDBTransaction, track: TrackRequest, scan: TrackCursor, move: boolean): void {
+  const values = db.objectStoreNames.contains(SYNC_VALUES) ? tx.objectStore(SYNC_VALUES) : db.createObjectStore(SYNC_VALUES);
+  if (!values.indexNames.contains(SYNC_ANCHOR_INDEX)) values.createIndex(SYNC_ANCHOR_INDEX, "anchor_keys", { multiEntry: true });
+  if (!move) return;
+  scan(tx.objectStore("sync_local").openCursor(), (cursor) => {
+    const { value, anchors, ...slim } = cursor.value as Row;
+    const list = typeof anchors === "string" ? (JSON.parse(anchors) as string[]) : null;
+    track(values.put({ acct: slim.acct, kind: slim.kind, stable_key: slim.stable_key, value, anchors: list ? anchors : null, ...(list ? { anchor_keys: indexedAnchors(list).map((a) => anchorKey(slim.acct as string, a)) } : {}) }, cursor.primaryKey));
+    track(cursor.update({ ...slim, anchored: list ? 1 : 0 }));
+  });
 }
 
 /**

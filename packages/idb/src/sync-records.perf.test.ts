@@ -2,12 +2,14 @@
  * Plan 320's substrate review (A15, G9): the records sync's queue and its sign-out on IndexedDB's memory half, at 50,000
  * queued pushes and 50,000 mirror rows for one Terno account (and another's beside them). The oldest page of the queue
  * is a walk of about the page, never a sort of the account's backlog; a sign-out slice reads its keys off the index
- * without gathering the account's rows. Each is timed against the same step at a backlog of one page: they cost the same.
+ * without gathering the account's rows; a prune of waiting records walks about what it drops, never a sort of what waits.
+ * Each is timed against the same step at a backlog of one page: they cost the same. G9's memory: what 200,000 thread
+ * records keep in memory once their values are let go, against the whole rows the mirror used to keep.
  */
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./mail";
 import { createMemDb } from "./schema";
-import { ackSyncOutbox, clearSyncAccount, enqueueSyncOutbox, nextSyncOutbox, putSyncRecords } from "./sync-records";
+import { ackSyncOutbox, clearSyncAccount, enqueueSyncOutbox, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, SYNC_VALUES } from "./sync-records";
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MULT = Number(env.PERF_BUDGET_MULTIPLIER ?? "1");
@@ -94,5 +96,76 @@ describe("records sync's queue and sign-out at 50k (IndexedDB's memory half)", (
     expect(s.db.table("sync_outbox").count("acct", B)).toBe(5_000);
     expect(s.db.table("sync_local").count("acct", B)).toBe(5_000);
     expect(nextSyncOutbox(s.c, A, PAGE)).toEqual([]);
+  });
+
+  it("a prune slice of waiting records at 50k costs what one at a page does, oldest first", () => {
+    const DAY = 86_400_000;
+    // thread records waiting for their mail, written over 60 days (the older half past 30), in key order as loading reads them
+    const waiting = (n: number) => {
+      const db = createMemDb();
+      const c = { db } as unknown as Ctx;
+      db.tx(() => putSyncRecords(c, A, [], NOW));
+      for (let i = 0; i < n; i++) {
+        const at = NOW - Math.floor((((i * 7919) % n) / n) * 60 * DAY);
+        db.tx(() => putSyncRecords(c, A, [{ kind: "pin", key: `t${String(i).padStart(6, "0")}`, hlc: hlc(i), deleted: false, value: '{"on":true}', holds: "h", anchors: [`m${i}`, `n${i}`] }], at));
+      }
+      // the first walk sorts what came out of order (loading's one sort); the step timed is the next
+      db.tx(() => pruneSyncWaiting(c, A, { now: NOW, limit: 1 }));
+      return { db, c };
+    };
+    const slice = (s: { c: Ctx; db: ReturnType<typeof createMemDb> }) => s.db.tx(() => pruneSyncWaiting(s.c, A, { now: NOW, limit: PAGE }));
+    const bigMs = median(5, () => waiting(BIG), slice);
+    const smallMs = Math.max(median(5, () => waiting(PAGE * 2), slice), 0.05);
+    process.stderr.write(`[idb] prune slice of ${PAGE} waiting: ${bigMs.toFixed(3)} ms at ${BIG}, ${smallMs.toFixed(3)} ms at ${PAGE * 2}\n`);
+    expect(bigMs).toBeLessThan(Math.max(smallMs * 4, 1) * MULT);
+
+    // every slice takes the oldest still waiting, and the old ones and those past the cap all go
+    const s = waiting(5_000);
+    const rows = () => new Map([...s.db.table("sync_local").rows.values()].map((r) => [r.stable_key as string, r.updated_at as number]));
+    for (;;) {
+      const before = rows();
+      const r = s.db.tx(() => pruneSyncWaiting(s.c, A, { now: NOW, max: 1_000, limit: 300 }));
+      const after = rows();
+      const gone = [...before].filter(([k]) => !after.has(k)).map(([, at]) => at);
+      // nothing that stayed is older than what went
+      if (gone.length && after.size) expect(Math.min(...after.values())).toBeGreaterThanOrEqual(Math.max(...gone));
+      if (!r.more) break;
+    }
+    const left = [...s.db.table("sync_local").rows.values()];
+    expect(left).toHaveLength(1_000);
+    expect(left.every((r) => (r.updated_at as number) >= NOW - 30 * DAY)).toBe(true);
+    expect(s.db.table(SYNC_VALUES).size).toBe(1_000);
+  });
+
+  it("G9: 200,000 thread records keep only their slim rows in memory once their values are let go", () => {
+    const gc = (globalThis as { gc?: () => void }).gc;
+    const N = 200_000;
+    const heap = () => {
+      gc?.();
+      return (globalThis as { process: { memoryUsage(): { heapUsed: number } } }).process.memoryUsage().heapUsed;
+    };
+    const base = heap();
+    const db = createMemDb();
+    const c = { db } as unknown as Ctx;
+    for (let i = 0; i < N; i += 1_000) {
+      db.tx(() =>
+        putSyncRecords(
+          c,
+          A,
+          Array.from({ length: 1_000 }, (_, j) => ({ kind: "threadCats", key: `gmail\u0000ana@example.com\u0001t:18c${(i + j).toString(16).padStart(13, "0")}`, hlc: hlc(i + j), deleted: false, value: JSON.stringify({ cats: ["5b1c2f9e-0a4d-4c55-9f1e-2d3b4c5d6e7f"], removed: [], made: "drag" }), holds: "gmail\u0000ana@example.com", threadId: null, anchors: Array.from({ length: 20 }, (_, k) => `18c${(i + j).toString(16)}${k.toString(16).padStart(8, "0")}`) })),
+          NOW,
+        ),
+      );
+    }
+    db.takeCommit();
+    db.confirm();
+    const whole = heap() - base;
+    const values = db.table(SYNC_VALUES);
+    values.evict([...values.rows.keys()]);
+    values.absent.clear();
+    const slim = heap() - base;
+    process.stderr.write(`[idb] ${N} thread records in memory: ${(whole / N).toFixed(0)} B each with their values and anchors (the old mirror), ${(slim / N).toFixed(0)} B slim${gc ? "" : " (no gc: rough)"}\n`);
+    if (gc) expect(slim).toBeLessThan(whole / 2);
+    expect(db.table("sync_local").size).toBe(N);
   });
 });
