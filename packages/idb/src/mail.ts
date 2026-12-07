@@ -83,7 +83,7 @@ import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
-import { AWAITING_AUTH, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
 import type { MemDb, Row, Table } from "./mem";
 import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
@@ -1937,7 +1937,7 @@ export function nextOpAttemptAt(c: Ctx, admission?: OpAdmission): number | null 
   const blocked = locationBlockers(c);
   let t: number | null = null;
   for (const o of T(c, "ops").by("state", "queued")) {
-    if ((admitted && !admitted(o)) || o.next_attempt_at >= AWAITING_IDENTITY || (t !== null && o.next_attempt_at >= t) || blocked(o)) continue;
+    if ((admitted && !admitted(o)) || o.next_attempt_at >= AWAITING_HOME || (t !== null && o.next_attempt_at >= t) || blocked(o)) continue;
     t = o.next_attempt_at;
   }
   return t;
@@ -2041,6 +2041,25 @@ export function resumeAuthOps(c: Ctx, accountId: number, now: number): string[] 
   for (const o of ops.by("fk_account_id", accountId)) {
     if (o.state !== "queued" || o.next_attempt_at !== AWAITING_AUTH) continue;
     ops.update(o, { next_attempt_at: 0, updated_at: now });
+    out.push(o.id);
+  }
+  return out;
+}
+
+/** Plan 321 §5: a forward's send this device may not make now waits for the home to confirm: the attempt given back. */
+export function awaitHomeOp(c: Ctx, id: string, error: string, now: number): void {
+  const ops = T(c, "ops");
+  const op = ops.get(id);
+  if (op && op.state === "running") ops.update(op, { state: "queued", attempts: Math.max(op.attempts - 1, 0), next_attempt_at: AWAITING_HOME, last_error: error, updated_at: now });
+}
+
+/** …the home confirmed (one account's, or all with null): its parked forward sends are ready now. */
+export function resumeHomeOps(c: Ctx, accountId: number | null, now: number): string[] {
+  const ops = T(c, "ops");
+  const out: string[] = [];
+  for (const o of ops.by("state", "queued")) {
+    if (o.next_attempt_at !== AWAITING_HOME || (accountId !== null && o.account_id !== accountId)) continue;
+    ops.update(o, { next_attempt_at: 0, last_error: null, updated_at: now });
     out.push(o.id);
   }
   return out;

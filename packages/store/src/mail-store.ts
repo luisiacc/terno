@@ -526,6 +526,21 @@ export interface MailStore {
 
   recipientReceipts: {
     get(id: string): Promise<import("./recipient-receipts").RecipientReceiptHeader | null>;
+    /**
+     * Plan 321 §5: a forward's send this device may not make now (not the account's forward home, or past its hour):
+     * back to the queue without spending the attempt, parked (AWAITING_HOME) until resumeHome; the account's other
+     * sends go on
+     */
+    awaitHome(id: string, error: string, now: number): Promise<void>;
+    /** the home confirmed: the account's (every account's with null) forward sends parked for it are ready now (their ids) */
+    resumeHome(accountId: number | null, now: number): Promise<string[]>;
+    /**
+     * Plan 321 §5: another device is the home: a forward's send not dispatched yet (queued, parked or not, never
+     * accepted) is cancelled in one transaction, as discarding an unknown send is: the op, its optimistic Sent copy,
+     * its files' links and its IMAP reservations go, and its forward reads cancelled (`reason`) or, a part having gone,
+     * partly sent. False (nothing changed): it's running or settled, or not a forward's.
+     */
+    cancelForwardOp(id: string, reason: string, now: number): Promise<{ cancelled: boolean; touched: number[] }>;
     claimRecovery(id: string, expected: import("./recipient-receipts").RecipientReceiptHeader, now: number, active?: () => void): Promise<string>;
     list(accountId: number): Promise<import("./recipient-receipts").RecipientReceiptHeader[]>;
     readPart(id: string, kind: "envelope" | "outcomes", index: number): Promise<string | null>;

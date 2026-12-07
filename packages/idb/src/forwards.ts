@@ -8,6 +8,7 @@ import {
   FORWARD_HELD_MS,
   FORWARD_HISTORY_MS,
   FORWARD_MAX_AGE_MS,
+  FORWARD_TAKEOVER_MS,
   forwardAddresses,
   forwardChunks,
   type Address,
@@ -15,7 +16,7 @@ import {
   type FilterRule,
   type ForwardRuleRef,
 } from "@terno/core";
-import { forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, ruleCurrent, type AddedBy, type ForwardClaim, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
+import { forwardAction, membershipForwards, nextCategoryState, nextFilterState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardClaim, type ForwardHold, type ForwardRow, type ForwardRuleState } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 116's forwards on IndexedDB, like SQL's (packages/db/src/forwards.ts). */
@@ -127,8 +128,8 @@ function ownAddresses(c: Ctx): Set<string> {
   return own;
 }
 
-/** Ingest's part (in its command): live mail it inserted that may be forwarded. */
-export function markEligible(c: Ctx, messageIds: readonly number[], now: number): void {
+/** Ingest's part (in its command): live mail it inserted that may be forwarded, with its server's receive time (plan 321). */
+export function markEligible(c: Ctx, messageIds: readonly number[], now: number, received: ReadonlyMap<string, number> = new Map()): void {
   if (!messageIds.length) return;
   const messages = T(c, "messages");
   const eligible = T(c, "forward_eligible");
@@ -136,11 +137,11 @@ export function markEligible(c: Ctx, messageIds: readonly number[], now: number)
   for (const id of messageIds) {
     const m = messages.get(id);
     if (!m || m.is_sent || m.is_draft || m.date < now - FORWARD_MAX_AGE_MS || own.has(String(m.from_email).toLowerCase()) || eligible.has(id)) continue;
-    eligible.insert({ message_id: id, arrived_at: now });
+    eligible.insert({ message_id: id, arrived_at: now, received_at: m.provider_msg_id == null ? null : (received.get(receivedKey(m.account_id, String(m.provider_msg_id))) ?? null) });
   }
 }
 
-export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number }): ForwardRow[] {
+export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[] }): ForwardRow[] {
   const rules = liveRules(c);
   if (!rules.length) return [];
   const floor = p.now - FORWARD_ELIGIBLE_MS;
@@ -149,12 +150,13 @@ export function planForwards(c: Ctx, p: { messageIds?: readonly number[]; thread
   const candidates = new Set<number>(p.messageIds ?? []);
   for (const t of p.threadIds ?? []) for (const k of messages.keysBy("fk_thread_id", t)) candidates.add(Number(k));
   const filed = new Set(p.filed ?? []);
+  const skip = new Set(p.skipAccounts ?? []);
   const forwards = T(c, "forwards");
   const made: ForwardRow[] = [];
   for (const messageId of [...candidates].sort((a, b) => a - b)) {
     const e = eligibleTable.get(messageId);
     const m = messages.get(messageId);
-    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam) continue;
+    if (!e || !m || e.arrived_at < floor || m.is_trash || m.is_spam || skip.has(m.account_id)) continue;
     for (const rule of rules) {
       if (e.arrived_at < rule.state.since) continue;
       if (rule.ref.kind === "category") {
@@ -249,9 +251,10 @@ export function filesReady(c: Ctx, p: { messageIds?: readonly number[]; threadId
   return n;
 }
 
-export function nextForwardDue(c: Ctx): number | null {
+export function nextForwardDue(c: Ctx, skipAccounts: readonly number[] = []): number | null {
+  const skip = new Set(skipAccounts);
   let due: number | null = null;
-  for (const r of T(c, "forwards").by("state", "waiting")) if (due === null || r.due_at < due) due = r.due_at;
+  for (const r of T(c, "forwards").by("state", "waiting")) if (!skip.has(r.account_id) && (due === null || r.due_at < due)) due = r.due_at;
   for (const r of T(c, "forwards").by("state", "held")) if (due === null || r.at + FORWARD_HELD_MS < due) due = r.at + FORWARD_HELD_MS;
   return due;
 }
@@ -378,9 +381,15 @@ export function stopRule(c: Ctx, ref: ForwardRuleRef, now: number): number {
   return cancelRule(c, ref, "forward.reason.stopped", now);
 }
 
-export function pruneForwards(c: Ctx, now: number): { cancelled: number } {
+export function pruneForwards(c: Ctx, now: number, keepAccounts: readonly number[] = []): { cancelled: number } {
   const eligible = T(c, "forward_eligible");
-  for (const r of eligible.all()) if (r.arrived_at < now - FORWARD_ELIGIBLE_MS) eligible.deleteRow(r);
+  // plan 321 §5: an account with a synced forward keeps its marks for a take-over
+  const keep = new Set(keepAccounts);
+  for (const r of eligible.all()) {
+    if (r.arrived_at >= now - FORWARD_ELIGIBLE_MS) continue;
+    if (r.arrived_at >= now - FORWARD_TAKEOVER_MS && keep.size && keep.has(T(c, "messages").get(r.message_id)?.account_id as number)) continue;
+    eligible.deleteRow(r);
+  }
   const forwards = T(c, "forwards");
   let cancelled = 0;
   for (const r of forwards.by("state", "held")) {
@@ -397,4 +406,56 @@ export function pruneForwards(c: Ctx, now: number): { cancelled: number } {
   for (const r of forwards.all()) if (r.state === "waiting" || r.state === "held" || r.state === "sending" || r.state === "failed") mayGo.add(r.message_id);
   for (const r of claims.all()) if (!eligible.has(r.message_id) && !mayGo.has(r.message_id)) claims.deleteRow(r);
   return { cancelled };
+}
+
+const OPS_UNSETTLED = new Set(["queued", "running"]);
+
+/** Plan 321 §5: the receive time of the account's earliest marked message not finished (see the SQL store's). */
+export function unfinishedSince(c: Ctx, accountId: number, bodies: boolean): number | null {
+  const messages = T(c, "messages");
+  const forwards = T(c, "forwards");
+  const ops = T(c, "ops");
+  let at: number | null = null;
+  for (const e of T(c, "forward_eligible").all()) {
+    const time = (e.received_at as number | null | undefined) ?? e.arrived_at;
+    if (at !== null && time >= at) continue;
+    const m = messages.get(e.message_id);
+    if (!m || m.account_id !== accountId) continue;
+    const open = (bodies && m.body_state === "none") || forwards.by("fk_message_id", e.message_id).some((f) =>
+      f.state === "waiting" || f.state === "held" || f.state === "sending" || (f.state === "queued" && (JSON.parse(f.op_ids_json) as (string | null)[]).some((id) => id !== null && OPS_UNSETTLED.has(ops.get(id)?.state as string))));
+    if (open) at = time;
+  }
+  return at;
+}
+
+/** Plan 321 §5: another device is the account's home (see the SQL store's). */
+export function leaveHome(c: Ctx, accountId: number, reason: string, now: number): { cancelled: number; opIds: string[] } {
+  const forwards = T(c, "forwards");
+  const ops = T(c, "ops");
+  let cancelled = 0;
+  const opIds: string[] = [];
+  for (const state of ["waiting", "held", "sending", "queued"]) {
+    for (const r of forwards.by("state", state)) {
+      if (r.account_id !== accountId) continue;
+      const ids = JSON.parse(r.op_ids_json) as (string | null)[];
+      if (state === "waiting" || state === "held" || (state === "sending" && !ids.some(Boolean))) {
+        settle(c, r, "cancelled", reason, now);
+        cancelled++;
+        continue;
+      }
+      // the parts not queued yet never go: partly sent, the queued ones cancelled by the caller (or gone already)
+      if (state === "sending") forwards.update(r, { state: "queued", reason, at: now });
+      for (const id of ids) if (id && ops.get(id)?.state === "queued") opIds.push(id);
+    }
+  }
+  return { cancelled, opIds };
+}
+
+/** ops.cancelForwardOp's part (in its command): the forward's send never goes; nothing of it went: cancelled. */
+export function forwardSendCancelled(c: Ctx, f: { id: number }, opId: string, reason: string, now: number): void {
+  const r = T(c, "forwards").get(f.id);
+  if (!r || (r.state !== "queued" && r.state !== "sending")) return;
+  const next = withoutSend(JSON.parse(r.op_ids_json) as (string | null)[], opId);
+  const updated = T(c, "forwards").update(r, { op_ids_json: JSON.stringify(next.opIds), reason, at: now });
+  if (next.cancelled && r.state === "queued") settle(c, updated, "cancelled", reason, now);
 }

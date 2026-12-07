@@ -41,6 +41,11 @@ export interface IncomingMessage {
   bcc: Address[];
   subject: string;
   date: number;
+  /**
+   * Plan 321 §5: when the mail server received it (Gmail's internalDate, IMAP's INTERNALDATE, Graph's receivedDateTime),
+   * the one time every device agrees on; absent when the provider didn't say. A live forward's eligibility mark keeps it.
+   */
+  receivedAt?: number;
   snippet: string;
   bodyParts?: import("@terno/core").ExactBodyParts;
   preparedBodyTokens?: Uint16Array[];
@@ -306,6 +311,14 @@ export const DEFERRED_RETRY_MS = 24 * 60 * 60_000;
 
 /** Identity holds resume only after trusted locator evidence, never a network/auth event or timer. */
 export const AWAITING_IDENTITY = AWAITING_NETWORK - 1;
+
+/**
+ * Plan 321 §5: next_attempt_at of a forward's send this device may not make now (it isn't the mail account's forward
+ * home, or hasn't confirmed it within the hour): never ready on its own (no timer spins on it), the account's other
+ * sends going on, resumed by ops.resumeHome when the home confirms, or cancelled (ops.cancelForwardOp) when another
+ * device is the home.
+ */
+export const AWAITING_HOME = AWAITING_IDENTITY - 1;
 
 export interface OpRow {
   sent_copy?: import("@terno/core").SentCopyState;

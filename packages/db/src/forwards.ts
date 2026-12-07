@@ -8,6 +8,7 @@ import {
   FORWARD_HELD_MS,
   FORWARD_HISTORY_MS,
   FORWARD_MAX_AGE_MS,
+  FORWARD_TAKEOVER_MS,
   forwardAddresses,
   forwardChunks,
   type Address,
@@ -16,7 +17,7 @@ import {
   type ForwardRuleKind,
   type ForwardRuleRef,
 } from "@terno/core";
-import { forwardAction, membershipForwards, nextCategoryState, readRuleState, ruleCurrent, type AddedBy, type ForwardClaim, type ForwardHold, type ForwardRow, type ForwardRowState, type ForwardRuleState } from "@terno/store";
+import { forwardAction, membershipForwards, nextCategoryState, readRuleState, receivedKey, ruleCurrent, withoutSend, type AddedBy, type ForwardClaim, type ForwardHold, type ForwardRow, type ForwardRowState, type ForwardRuleState } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /** Plan 116's forwards on SQLite (v44): see packages/store/src/forwards.ts. */
@@ -142,19 +143,23 @@ export function filterForwardChanged(db: Db, filterId: number, now: number): voi
   }
 }
 
-/** Ingest's part (in its transaction): live mail it inserted that may be forwarded. */
-export function markEligible(db: Db, messageIds: readonly number[], now: number): void {
+/**
+ * Ingest's part (in its transaction): live mail it inserted that may be forwarded, each mark with the mail server's
+ * receive time when the provider said it (`received`, plan 321 §5: receivedTimes of the batch).
+ */
+export function markEligible(db: Db, messageIds: readonly number[], now: number, received: ReadonlyMap<string, number> = new Map()): void {
   if (!messageIds.length) return;
-  db.run(
-    `INSERT OR IGNORE INTO forward_eligible (message_id, arrived_at)
-     SELECT m.id, ? FROM messages m
+  const marks = db.all<{ id: number; account_id: number; provider_msg_id: string | null }>(
+    `SELECT m.id, m.account_id, m.provider_msg_id FROM messages m
      WHERE m.id IN (SELECT value FROM json_each(?)) AND m.is_sent = 0 AND m.is_draft = 0 AND m.date >= ?
        AND lower(m.from_email) NOT IN (SELECT lower(email) FROM accounts)
        AND NOT EXISTS (SELECT 1 FROM correspondents c WHERE c.email = lower(m.from_email) AND c.own = 1)`,
-    now,
     ids(messageIds),
     now - FORWARD_MAX_AGE_MS,
   );
+  for (const m of marks) {
+    db.run("INSERT OR IGNORE INTO forward_eligible (message_id, arrived_at, received_at) VALUES (?, ?, ?)", m.id, now, m.provider_msg_id === null ? null : (received.get(receivedKey(m.account_id, m.provider_msg_id)) ?? null));
+  }
 }
 
 interface Eligible {
@@ -164,7 +169,7 @@ interface Eligible {
   account_id: number;
 }
 
-export function planForwards(db: Db, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number }): ForwardRow[] {
+export function planForwards(db: Db, p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; skipAccounts?: readonly number[] }): ForwardRow[] {
   return db.tx(() => {
     const rules = liveRules(db);
     if (!rules.length) return [];
@@ -175,10 +180,11 @@ export function planForwards(db: Db, p: { messageIds?: readonly number[]; thread
     if (p.threadIds?.length) eligible.push(...db.all<Eligible>(`${base} AND m.thread_id IN (SELECT value FROM json_each(?))`, floor, ids(p.threadIds)));
     if (!eligible.length) return [];
     const filed = new Set(p.filed ?? []);
+    const skip = new Set(p.skipAccounts ?? []);
     const made: ForwardRow[] = [];
     const seen = new Set<number>();
     for (const e of eligible) {
-      if (seen.has(e.message_id)) continue;
+      if (seen.has(e.message_id) || skip.has(e.account_id)) continue;
       seen.add(e.message_id);
       for (const rule of rules) {
         if (e.arrived_at < rule.state.since) continue;
@@ -252,8 +258,8 @@ export function filesReady(db: Db, p: { messageIds?: readonly number[]; threadId
   return Number(db.run(`UPDATE forwards SET due_at = ?, at = ? WHERE state = 'waiting' AND files_until IS NOT NULL AND due_at > ? AND (${where.join(" OR ")})`, now, now, now, ...params).changes);
 }
 
-export function nextForwardDue(db: Db): number | null {
-  const due = db.get<{ due: number | null }>("SELECT MIN(due_at) AS due FROM forwards WHERE state = 'waiting'")?.due ?? null;
+export function nextForwardDue(db: Db, skipAccounts: readonly number[] = []): number | null {
+  const due = db.get<{ due: number | null }>(`SELECT MIN(due_at) AS due FROM forwards WHERE state = 'waiting'${skipAccounts.length ? " AND account_id NOT IN (SELECT value FROM json_each(?))" : ""}`, ...(skipAccounts.length ? [ids(skipAccounts)] : []))?.due ?? null;
   const held = db.get<{ at: number | null }>("SELECT MIN(at) AS at FROM forwards WHERE state = 'held'")?.at ?? null;
   const expiry = held === null ? null : held + FORWARD_HELD_MS;
   return due === null ? expiry : expiry === null ? due : Math.min(due, expiry);
@@ -389,9 +395,17 @@ export function stopRule(db: Db, ref: ForwardRuleRef, now: number): number {
   });
 }
 
-export function pruneForwards(db: Db, now: number): { cancelled: number } {
+export function pruneForwards(db: Db, now: number, keepAccounts: readonly number[] = []): { cancelled: number } {
   return db.tx(() => {
-    db.run("DELETE FROM forward_eligible WHERE arrived_at < ?", now - FORWARD_ELIGIBLE_MS);
+    // plan 321 §5: an account with a synced forward keeps its marks for a take-over
+    if (keepAccounts.length) {
+      db.run(
+        "DELETE FROM forward_eligible WHERE arrived_at < ? AND (arrived_at < ? OR message_id NOT IN (SELECT id FROM messages WHERE account_id IN (SELECT value FROM json_each(?))))",
+        now - FORWARD_ELIGIBLE_MS,
+        now - FORWARD_TAKEOVER_MS,
+        ids(keepAccounts),
+      );
+    } else db.run("DELETE FROM forward_eligible WHERE arrived_at < ?", now - FORWARD_ELIGIBLE_MS);
     const stale = db.all<{ id: number }>("SELECT id FROM forwards WHERE state = 'held' AND at < ?", now - FORWARD_HELD_MS);
     for (const r of stale) settle(db, r.id, "cancelled", "forward.reason.unanswered", now);
     // settled history (a queued forward's ops say how it went, until the ops themselves are pruned)
@@ -404,4 +418,50 @@ export function pruneForwards(db: Db, now: number): { cancelled: number } {
     );
     return { cancelled: stale.length };
   });
+}
+
+/**
+ * Plan 321 §5: the receive time of the account's earliest marked message not finished: a forward of it waiting, held,
+ * being queued, or queued with a send not settled (queued or running); with `bodies`, one whose body hasn't arrived.
+ */
+export function unfinishedSince(db: Db, accountId: number, bodies: boolean): number | null {
+  return db.get<{ at: number | null }>(
+    `SELECT MIN(coalesce(e.received_at, e.arrived_at)) AS at FROM forward_eligible e JOIN messages m ON m.id = e.message_id
+     WHERE m.account_id = ? AND (${bodies ? "m.body_state = 'none' OR " : ""}EXISTS (
+       SELECT 1 FROM forwards f WHERE f.message_id = e.message_id AND (f.state IN ('waiting', 'held', 'sending')
+         OR (f.state = 'queued' AND EXISTS (SELECT 1 FROM json_each(f.op_ids_json) j JOIN ops o ON o.id = j.value WHERE o.state IN ('queued', 'running'))))))`,
+    accountId,
+  )?.at ?? null;
+}
+
+/**
+ * Plan 321 §5: another device is the account's home: what waits or is held is cancelled, a forward being queued stops
+ * where it is, and its sends not settled are handed back for ops.cancelForwardOp.
+ */
+export function leaveHome(db: Db, accountId: number, reason: string, now: number): { cancelled: number; opIds: string[] } {
+  return db.tx(() => {
+    let cancelled = 0;
+    const opIds: string[] = [];
+    for (const r of db.all<{ id: number; state: ForwardRowState; op_ids_json: string }>("SELECT id, state, op_ids_json FROM forwards WHERE account_id = ? AND state IN ('waiting', 'held', 'sending', 'queued')", accountId)) {
+      const ops = JSON.parse(r.op_ids_json) as (string | null)[];
+      if (r.state === "waiting" || r.state === "held" || (r.state === "sending" && !ops.some(Boolean))) {
+        settle(db, r.id, "cancelled", reason, now);
+        cancelled++;
+        continue;
+      }
+      // the parts not queued yet never go: partly sent, the queued ones cancelled below (or gone already)
+      if (r.state === "sending") db.run("UPDATE forwards SET state = 'queued', reason = ?, at = ? WHERE id = ?", reason, now, r.id);
+      for (const id of ops) if (id && db.get("SELECT 1 FROM ops WHERE id = ? AND state = 'queued'", id)) opIds.push(id);
+    }
+    return { cancelled, opIds };
+  });
+}
+
+/** ops.cancelForwardOp's part (in its transaction): the forward's send never goes; nothing of it went: cancelled. */
+export function forwardSendCancelled(db: Db, f: { id: number }, opId: string, reason: string, now: number): void {
+  const r = db.get<{ state: ForwardRowState; op_ids_json: string }>("SELECT state, op_ids_json FROM forwards WHERE id = ?", f.id);
+  if (!r || (r.state !== "queued" && r.state !== "sending")) return;
+  const next = withoutSend(JSON.parse(r.op_ids_json) as (string | null)[], opId);
+  db.run("UPDATE forwards SET op_ids_json = ?, state = ?, reason = ?, at = ? WHERE id = ?", JSON.stringify(next.opIds), r.state === "sending" ? "sending" : "queued", reason, now, f.id);
+  if (next.cancelled && r.state === "queued") settle(db, f.id, "cancelled", reason, now);
 }

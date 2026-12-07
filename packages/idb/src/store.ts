@@ -174,6 +174,8 @@ import {
   recoverOps,
   resumeAuthOps,
   resumeNetworkOps,
+  awaitHomeOp,
+  resumeHomeOps,
   nextOpAttemptAt,
   ruleNeedsBody,
   ruleAwaitsBody,
@@ -203,6 +205,8 @@ import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, load
 import { UncertainWriteError } from "./uncertainty";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentIds, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
+import { forwardSendCancelled, leaveHome, unfinishedSince } from "./forwards";
+import { forwardOfTarget, receivedTimes } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
@@ -1288,7 +1292,7 @@ export class IdbMailStore implements MailStore {
           for (const m of staged) completeCapture(idbCaptureStorage(this.c), m.accountId, m.repair);
           const result = ingestMessages(this.c, staged as IncomingMessage[], now, observation);
           // plan 116: live mail that may be forwarded, marked with its insertion (never later, by an upsert)
-          if (forwardEligible) markEligible(this.c, result.inserted, now);
+          if (forwardEligible) markEligible(this.c, result.inserted, now, receivedTimes(staged));
           // plan 131 revision 5: the same for the AI features, whether or not its text is here or a classifier is ready
           if (newMail) markNewMail(this.c, result.inserted, now, newMail);
         // plan 142: mail you sent from elsewhere ends the waits before it, and is read if the feature is on
@@ -1523,6 +1527,30 @@ export class IdbMailStore implements MailStore {
       return this.read(() => nextOpAttemptAt(this.c, snapshot));
     },
     defer: (id, now, o) => {
+    awaitHome: (id, error, now) => this.command(() => awaitHomeOp(this.c, id, error, now), { early: true }),
+    resumeHome: (accountId, now) => this.command(() => resumeHomeOps(this.c, accountId, now), { early: true }),
+    cancelForwardOp: (id, reason, now) => this.command(() => {
+      const op = getOp(this.c, id);
+      const forward = op?.kind === "send" && op.state === "queued" ? forwardOfTarget(op.target_json) : null;
+      // dispatched once (accepted, or its copy says so): it may have gone, and is never taken back
+      if (!op || !forward || submissionAccepted(op) || idbSendCopies(this.db).get(id)?.submission === "accepted") return { cancelled: false, touched: [] as number[] };
+      // its IMAP reservations (the recipients' receipt, the Sent copy's room and any wire an earlier try prepared)
+      const receipts = idbRecipientReceipts(this.db);
+      if (receipts.get(id)) {
+        while (retireRecipientSlice(receipts, id, true));
+        receipts.remove(id);
+      }
+      while (forgetCopySlice(idbSendCopies(this.db), id, true));
+      idbAssets(this.db).unlink("op", id);
+      const targets = T(this.c, "op_targets");
+      for (const t of targets.by("fk_op_id", id)) targets.deleteRow(t);
+      T(this.c, "ops").delete(id);
+      forwardSendCancelled(this.c, forward, id, reason, now);
+      // the optimistic Sent copy goes, and its thread with it when it was alone (as discarding an unknown send does)
+      const local = (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0];
+      const row = local === undefined ? undefined : T(this.c, "messages").get(local);
+      return { cancelled: true, touched: row && String(row.provider_msg_id ?? "").startsWith("local:") ? [...deleteMessages(this.c, [row.id])] : [] };
+    }),
       const refund = o.refundClaim;
       return this.command(() => deferOp(this.c, id, now, refund), { early: true });
     },
@@ -1762,7 +1790,8 @@ export class IdbMailStore implements MailStore {
         const localId = ingest.inserted[0]!;
         // plan 210 (iteration 4): the forward's hand-off goes with its send, its draft's as it was at this revision
         const handoff = draft?.mode === "forward" ? parseHandoff(draft.handoff_json ?? null) : null;
-        const opId = enqueueOp(this.c, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }) }, payload }, p.now)!;
+        // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
+        const opId = enqueueOp(this.c, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now)!;
         if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(idbRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
         if (account.kind === "imap") reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
         linkAssets(idbAssets(this.db), "op", opId, attachments);
@@ -2479,7 +2508,7 @@ export class IdbMailStore implements MailStore {
     waitingCount: () => this.early(() => waitingCount(this.c)),
     cancelWaiting: (upTo, now) => this.command(() => cancelWaiting(this.c, upTo, now)),
     filesReady: (p, now) => this.command(() => filesReady(this.c, p, now)),
-    nextDue: () => this.early(() => nextForwardDue(this.c)),
+    nextDue: (o) => this.early(() => nextForwardDue(this.c, o?.skipAccounts)),
     ruleGone: (rule, now) => this.command(() => forwardRuleGone(this.c, rule, now)),
     cancel: (ids, now) => this.command(() => cancelForwards(this.c, ids, now)),
     claim: (id, now, o) => this.command(() => claimForward(this.c, id, now, o)),
@@ -2488,7 +2517,9 @@ export class IdbMailStore implements MailStore {
     retry: (id, now, failedOps) => this.command(() => retryForward(this.c, id, now, failedOps)),
     approve: (rule, now) => this.command(() => approveRule(this.c, rule, now)),
     stop: (rule, now) => this.command(() => stopRule(this.c, rule, now)),
-    prune: (now) => this.command(() => pruneForwards(this.c, now)),
+    prune: (now, o) => this.command(() => pruneForwards(this.c, now, o?.keepAccounts)),
+    unfinishedSince: (accountId, o) => this.read(() => unfinishedSince(this.c, accountId, o.bodies)),
+    leaveHome: (accountId, reason, now) => this.command(() => leaveHome(this.c, accountId, reason, now)),
     get: (id) => this.early(() => getForward(this.c, id)),
   };
 

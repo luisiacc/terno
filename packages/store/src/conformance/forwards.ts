@@ -1,4 +1,6 @@
-import { FORWARD_CAP, FORWARD_DELAY_MS, FORWARD_ELIGIBLE_MS, FORWARD_FILTER_LAG_MS, FORWARD_HELD_MS, FORWARD_MAX_AGE_MS, MAX_RECIPIENTS, type FilterRule } from "@terno/core";
+import { FORWARD_CAP, FORWARD_DELAY_MS, FORWARD_ELIGIBLE_MS, FORWARD_FILTER_LAG_MS, FORWARD_HELD_MS, FORWARD_MAX_AGE_MS, FORWARD_TAKEOVER_MS, MAX_RECIPIENTS, type FilterRule } from "@terno/core";
+import { forwardOfTarget } from "../forwards";
+import { AWAITING_HOME } from "../types";
 import { describe, expect, it } from "vitest";
 import type { MailStore } from "../mail-store";
 import { msg, threadOf, withAccounts } from "./fixtures";
@@ -375,6 +377,136 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
         expect((await store.forwards.get(rows[0]!.id))?.dueAt).toBe(at + 5);
         expect((await store.forwards.get(rows[1]!.id))?.dueAt).toBe(at + 6);
         expect((await store.forwards.get(rows[2]!.id))?.dueAt).toBe(at + 300_000);
+      });
+    });
+
+    describe("plan 321 §5: a forward's home", () => {
+      /** a forwarding category on two accounts (Gmail, IMAP), each with a message filed and its forward claimed */
+      async function homed() {
+        const store = await fresh();
+        const [gmail, imap] = await withAccounts(store, 2);
+        const cat = await store.categories.create("Facturas", "amber");
+        await store.forwards.setCategory(cat.id, { addresses: [ANA], enabled: true }, NOW - 1000);
+        const arrive = async (accountId: number, receivedAt: number | undefined, at = NOW, over: Partial<Parameters<typeof msg>[0]> = {}) => {
+          const m = msg({ accountId, date: at - 60_000, ...(receivedAt !== undefined && { receivedAt }), ...over });
+          const r = await store.sync.ingest([m], { applyFilters: true, now: at, classifier: null, forwardEligible: true });
+          const thread = await threadOf(store, m.providerMsgId!);
+          await store.categories.add({ categoryId: cat.id, threadIds: [thread], addedBy: "filter", now: at });
+          return { id: r.inserted[0]!, thread };
+        };
+        /** claimed and its one send queued: the op, as the worker would run it */
+        const queued = async (accountId: number, receivedAt?: number) => {
+          const m = await arrive(accountId, receivedAt);
+          const [row] = await store.forwards.plan({ messageIds: [m.id], agentFiles: false, now: NOW });
+          const c = await store.forwards.claim(row!.id, NOW + FORWARD_DELAY_MS, { filesMissing: false, own: OWN });
+          if (c.kind !== "go") throw new Error("not claimed");
+          const sent = await store.compose.queueSend({ accountId, to: c.chunks[0]!, cc: [], bcc: [], subject: "Fwd: x", bodyText: "x", recordReply: false, forward: { id: row!.id, chunk: 0 }, now: NOW + FORWARD_DELAY_MS });
+          return { ...m, forward: row!.id, opId: sent.opId, sent: sent.messageId, sentThread: sent.threadId };
+        };
+        return { store, gmail: gmail!, imap: imap!, cat, arrive, queued };
+      }
+
+      it("a forward's send names its forward; parked for the home, it waits without a timer while the account's other sends go", async () => {
+        const { store, gmail, queued } = await homed();
+        const f = await queued(gmail);
+        expect(forwardOfTarget((await store.ops.get(f.opId))!.target_json)).toEqual({ id: f.forward, chunk: 0 });
+        const plain = await store.compose.queueSend({ accountId: gmail, to: [LUIS], cc: [], bcc: [], subject: "hi", bodyText: "hi", recordReply: false, now: NOW });
+        expect(forwardOfTarget((await store.ops.get(plain.opId))!.target_json)).toBeNull();
+        const claimed = await store.ops.claimReady(NOW + FORWARD_DELAY_MS, 10);
+        expect(claimed.map((o) => o.id).sort()).toEqual([f.opId, plain.opId].sort());
+        await store.ops.awaitHome(f.opId, "waiting", NOW + FORWARD_DELAY_MS);
+        await store.ops.release(plain.opId, NOW + FORWARD_DELAY_MS);
+        expect(await store.ops.get(f.opId)).toMatchObject({ state: "queued", attempts: 0, next_attempt_at: AWAITING_HOME });
+        // the other send is the only one due; the parked one never makes a timer
+        expect(await store.ops.nextAttemptAt()).not.toBe(AWAITING_HOME);
+        expect((await store.ops.claimReady(NOW + 86_400_000, 10)).map((o) => o.id)).toEqual([plain.opId]);
+        expect(await store.ops.nextAttemptAt()).toBeNull();
+        expect(await store.ops.resumeHome(gmail + 1000, NOW)).toEqual([]);
+        expect(await store.ops.resumeHome(gmail, NOW)).toEqual([f.opId]);
+        expect((await store.ops.claimReady(NOW, 10)).map((o) => o.id)).toEqual([f.opId]);
+      });
+
+      it("cancels a forward's undispatched send: the op, its Sent copy and its IMAP reservations go; the forward reads cancelled", async () => {
+        const { store, imap, queued } = await homed();
+        const f = await queued(imap);
+        expect(await store.recipientReceipts.get(f.opId)).not.toBeNull();
+        expect(await store.sendCopies.get(f.opId)).not.toBeNull();
+        const r = await store.ops.cancelForwardOp(f.opId, "forward.reason.otherDevice", NOW + 20_000);
+        expect(r.cancelled).toBe(true);
+        expect(r.touched).toContain(f.sentThread);
+        expect(await store.ops.get(f.opId)).toBeNull();
+        expect(await store.recipientReceipts.get(f.opId)).toBeNull();
+        expect(await store.sendCopies.get(f.opId)).toBeNull();
+        expect((await store.threads.get(f.sentThread))?.messages.some((m) => m.id === f.sent) ?? false).toBe(false);
+        expect(await store.forwards.get(f.forward)).toMatchObject({ state: "cancelled", reason: "forward.reason.otherDevice", opIds: [null] });
+        expect(await store.ops.cancelForwardOp(f.opId, "x", NOW)).toEqual({ cancelled: false, touched: [] });
+      });
+
+      it("never cancels a send that's running, settled, or not a forward's", async () => {
+        const { store, gmail, queued } = await homed();
+        const f = await queued(gmail);
+        const plain = await store.compose.queueSend({ accountId: gmail, to: [LUIS], cc: [], bcc: [], subject: "hi", bodyText: "hi", recordReply: false, now: NOW });
+        expect((await store.ops.cancelForwardOp(plain.opId, "x", NOW)).cancelled).toBe(false);
+        await store.ops.claimReady(NOW + FORWARD_DELAY_MS, 10);
+        expect((await store.ops.cancelForwardOp(f.opId, "x", NOW)).cancelled).toBe(false);
+        await store.ops.complete(f.opId, { providerMsgId: "g1" }, NOW + 1);
+        expect((await store.ops.cancelForwardOp(f.opId, "x", NOW)).cancelled).toBe(false);
+        expect((await store.ops.get(f.opId))?.state).toBe("succeeded");
+      });
+
+      it("leaving the home cancels what waits and hands back the sends not settled, of that account only", async () => {
+        const { store, gmail, imap, arrive, queued } = await homed();
+        const waiting = await arrive(gmail, NOW - 5);
+        const [w] = await store.forwards.plan({ messageIds: [waiting.id], agentFiles: false, now: NOW });
+        const sent = await queued(gmail);
+        const other = await queued(imap);
+        const left = await store.forwards.leaveHome(gmail, "forward.reason.otherDevice", NOW + 30_000);
+        expect(left).toEqual({ cancelled: 1, opIds: [sent.opId] });
+        expect(await store.forwards.get(w!.id)).toMatchObject({ state: "cancelled", reason: "forward.reason.otherDevice" });
+        expect((await store.forwards.get(other.forward))?.state).toBe("queued");
+        expect((await store.forwards.leaveHome(imap, "forward.reason.otherDevice", NOW + 30_000)).opIds).toEqual([other.opId]);
+      });
+
+      it("plans no forward, and arms no timer, for an account it may not send from now", async () => {
+        const { store, gmail, imap, arrive } = await homed();
+        const g = await arrive(gmail, NOW - 2), i = await arrive(imap, NOW - 1);
+        const made = await store.forwards.plan({ messageIds: [g.id, i.id], agentFiles: false, now: NOW, skipAccounts: [gmail] });
+        expect(made.map((r) => r.messageId)).toEqual([i.id]);
+        expect(await store.forwards.nextDue({ skipAccounts: [imap] })).toBeNull();
+        expect(await store.forwards.nextDue({ skipAccounts: [gmail] })).toBe(NOW + FORWARD_DELAY_MS);
+        // once it may: the same marks plan it
+        expect((await store.forwards.plan({ messageIds: [g.id], agentFiles: false, now: NOW + 1 })).map((r) => r.messageId)).toEqual([g.id]);
+      });
+
+      it("marks keep the server's receive time; the sent-through time stops before the earliest unfinished", async () => {
+        const { store, gmail, arrive, queued } = await homed();
+        const late = NOW - 3_600_000;
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBeNull();
+        const f = await queued(gmail, late);
+        // queued and not settled: unfinished at its receive time
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBe(late);
+        await store.ops.claimReady(NOW + FORWARD_DELAY_MS, 10);
+        await store.ops.complete(f.opId, { providerMsgId: "g1" }, NOW + FORWARD_DELAY_MS);
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBeNull();
+        // one waiting its 10 s, with no receive time: its mark's own
+        const w = await arrive(gmail, undefined, NOW + 100);
+        await store.forwards.plan({ messageIds: [w.id], agentFiles: false, now: NOW + 100 });
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBe(NOW + 100);
+        // a body that hasn't arrived counts only when a rule reads bodies
+        const bare = await arrive(gmail, NOW - 7_200_000, NOW + 200, { bodyText: null, bodyState: "none" });
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: false })).toBe(NOW + 100);
+        expect(await store.forwards.unfinishedSince(gmail, { bodies: true })).toBe(NOW - 7_200_000);
+        void bare;
+      });
+
+      it("an account with a synced forward keeps its marks three days, the others a day", async () => {
+        const { store, gmail, imap, arrive } = await homed();
+        const g = await arrive(gmail, NOW), i = await arrive(imap, NOW);
+        await store.forwards.prune(NOW + FORWARD_ELIGIBLE_MS + 1, { keepAccounts: [gmail] });
+        expect(await store.forwards.eligiblePage(NOW, 0, 10)).toEqual([g.id]);
+        await store.forwards.prune(NOW + FORWARD_TAKEOVER_MS + 1, { keepAccounts: [gmail] });
+        expect(await store.forwards.eligiblePage(NOW, 0, 10)).toEqual([]);
+        void i;
       });
     });
   });

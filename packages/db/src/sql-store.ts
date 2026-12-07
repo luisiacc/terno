@@ -25,6 +25,7 @@ import { prepareRecipientCorrespondents, prepareRecipientFts } from "./recipient
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { sqlRecipientReceipts } from "./recipient-receipts";
 import { detachedReply } from "@terno/store";
+import { forwardOfTarget, receivedTimes } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
 import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
 import { isFolderOp, movesToFolder, type FolderFilterMove } from "@terno/store";
@@ -110,6 +111,7 @@ import { ruleCanPlace, ruleNote } from "@terno/store";
 import { keptThreads, resolveSimilarPage, similarOffers, similarScopesOf } from "./similar";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, generationForDraft, generationForMessage, generationPairs, judgeProfile, listProfiles, readProfiles, resetProfile, restoreProfiles, sentTo as writingSentTo, threadRecipients, threadsWith as writingThreadsWith, transferGeneration } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
+import { forwardSendCancelled, leaveHome, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
@@ -166,6 +168,8 @@ import {
   resumeAuthOps,
   resumeNetworkOps,
   nextOpAttemptAt,
+  awaitHomeOp,
+  resumeHomeOps,
   saveDraft,
   messageRef,
   findMessageByRef,
@@ -692,7 +696,7 @@ export class SqlMailStore implements MailStore {
         for (const m of staged) completeCapture(sqlCaptureStorage(this.db), m.accountId, m.repair);
           const result = ingestMessages(this.db, staged as IncomingMessage[], now, observation);
         // plan 116: live mail that may be forwarded, marked with its insertion (never later, by an upsert)
-        if (forwardEligible) markEligible(this.db, result.inserted, now);
+        if (forwardEligible) markEligible(this.db, result.inserted, now, receivedTimes(staged));
         // plan 131 revision 5: the same for the AI features, whether or not its text is here or a classifier is ready
         if (newMail) markNewMail(this.db, result.inserted, now, newMail);
         // plan 142: mail you sent from elsewhere ends the waits before it, and is read if the feature is on
@@ -908,6 +912,29 @@ export class SqlMailStore implements MailStore {
     resumeAuth: async (accountId, now) => this.db.tx(() => resumeAuthOps(this.db, accountId, now)),
     resumeNetwork: async (accountId, now) => this.db.tx(() => resumeNetworkOps(this.db, accountId, now)),
     recover: async (now) => this.recoverFlagOperations(now),
+    awaitHome: async (id, error, now) => awaitHomeOp(this.db, id, error, now),
+    resumeHome: async (accountId, now) => this.db.tx(() => resumeHomeOps(this.db, accountId, now)),
+    cancelForwardOp: async (id, reason, now) => this.db.tx(() => {
+      const op = getOp(this.db, id);
+      const forward = op?.kind === "send" && op.state === "queued" ? forwardOfTarget(op.target_json) : null;
+      // dispatched once (accepted, or its copy says so): it may have gone, and is never taken back
+      if (!op || !forward || submissionAccepted(op) || sqlSendCopies(this.db).get(id)?.submission === "accepted") return { cancelled: false, touched: [] };
+      // its IMAP reservations (the recipients' receipt, the Sent copy's room and any wire an earlier try prepared)
+      const receipts = sqlRecipientReceipts(this.db);
+      if (receipts.get(id)) {
+        while (retireRecipientSlice(receipts, id, true));
+        receipts.remove(id);
+      }
+      while (forgetCopySlice(sqlSendCopies(this.db), id, true));
+      sqlAssets(this.db).unlink("op", id);
+      this.db.run("DELETE FROM op_targets WHERE op_id = ?", id);
+      this.db.run("DELETE FROM ops WHERE id = ?", id);
+      forwardSendCancelled(this.db, forward, id, reason, now);
+      // the optimistic Sent copy goes, and its thread with it when it was alone (as discarding an unknown send does)
+      const local = (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0];
+      const row = local === undefined ? undefined : this.db.get<{ id: number }>("SELECT id FROM messages WHERE id = ? AND provider_msg_id LIKE 'local:%'", local);
+      return { cancelled: true, touched: row ? [...deleteMessages(this.db, [row.id])] : [] };
+    }),
     nextAttemptAt: async (admission) => nextOpAttemptAt(this.db, admission && copyOpAdmission(admission)),
     defer: async (id, now, o) => deferOp(this.db, id, now, o.refundClaim),
     recent: async (limit) => listRecentOps(this.db, limit).map((op) => this.copyOp(op)!),
@@ -1157,7 +1184,8 @@ export class SqlMailStore implements MailStore {
           : undefined;
         // plan 210 (iteration 4): the forward's hand-off goes with its send, its draft's as it was at this revision
         const handoff = draft?.mode === "forward" ? parseHandoff(draft.handoff_json) : null;
-        const opId = enqueueOp(this.db, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }) }, payload }, p.now, undefined, payloadJson)!;
+        // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
+        const opId = enqueueOp(this.db, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now, undefined, payloadJson)!;
         if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(sqlRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
         if (account.kind === "imap") reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
         linkAssets(sqlAssets(this.db), "op", opId, attachments);
@@ -1482,7 +1510,7 @@ export class SqlMailStore implements MailStore {
     waitingCount: async () => waitingCount(this.db),
     cancelWaiting: async (upTo, now) => cancelWaiting(this.db, upTo, now),
     filesReady: async (p, now) => this.db.tx(() => filesReady(this.db, p, now)),
-    nextDue: async () => nextForwardDue(this.db),
+    nextDue: async (o) => nextForwardDue(this.db, o?.skipAccounts),
     ruleGone: async (rule, now) => forwardRuleGone(this.db, rule, now),
     cancel: async (ids, now) => cancelForwards(this.db, ids, now),
     claim: async (id, now, o) => claimForward(this.db, id, now, o),
@@ -1491,7 +1519,9 @@ export class SqlMailStore implements MailStore {
     retry: async (id, now, failedOps) => retryForward(this.db, id, now, failedOps),
     approve: async (rule, now) => approveRule(this.db, rule, now),
     stop: async (rule, now) => stopRule(this.db, rule, now),
-    prune: async (now) => pruneForwards(this.db, now),
+    prune: async (now, o) => pruneForwards(this.db, now, o?.keepAccounts),
+    unfinishedSince: async (accountId, o) => unfinishedSince(this.db, accountId, o.bodies),
+    leaveHome: async (accountId, reason, now) => leaveHome(this.db, accountId, reason, now),
     get: async (id) => getForward(this.db, id),
   };
 

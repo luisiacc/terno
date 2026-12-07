@@ -32,7 +32,7 @@ import {
   type UserActionKind,
 } from "@terno/core";
 import { addToCategory, removeFromCategory, type AddedBy } from "./categorize";
-import { AWAITING_AUTH, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, type DraftInput, type DraftRow, type OpPark, type OpRow } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, type DraftInput, type DraftRow, type OpPark, type OpRow } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 
 export type { DraftRow, OpRow } from "@terno/store";
@@ -570,7 +570,7 @@ export function pruneOpTargets(db: Db, messageIds: readonly number[]): void {
  * when its blocker settles, in the same worker pass; counting it would spin a zero-delay timer).
  */
 export function nextOpAttemptAt(db: Db, admission?: OpAdmission): number | null {
-  return db.get<{ t: number | null }>(`SELECT min(next_attempt_at) AS t FROM ops WHERE state = 'queued' AND next_attempt_at < ? AND ${NOT_BLOCKED}${admission ? ` AND ${ADMITTED}` : ""}`, AWAITING_IDENTITY, ...(admission ? admissionParams(admission) : []))?.t ?? null;
+  return db.get<{ t: number | null }>(`SELECT min(next_attempt_at) AS t FROM ops WHERE state = 'queued' AND next_attempt_at < ? AND ${NOT_BLOCKED}${admission ? ` AND ${ADMITTED}` : ""}`, AWAITING_HOME, ...(admission ? admissionParams(admission) : []))?.t ?? null;
 }
 
 /**
@@ -617,6 +617,23 @@ export function releaseOp(db: Db, id: string, now: number): void {
 export function resumeAuthOps(db: Db, accountId: number, now: number): string[] {
   return db
     .all<{ id: string }>("UPDATE ops SET next_attempt_at = 0, updated_at = ? WHERE account_id = ? AND state = 'queued' AND next_attempt_at = ? RETURNING id", now, accountId, AWAITING_AUTH)
+    .map((r) => r.id);
+}
+
+/** Plan 321 §5: a forward's send this device may not make now waits for the home to confirm: the attempt given back. */
+export function awaitHomeOp(db: Db, id: string, error: string, now: number): void {
+  db.run("UPDATE ops SET state = 'queued', attempts = max(attempts - 1, 0), next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ? AND state = 'running'", AWAITING_HOME, error, now, id);
+}
+
+/** …the home confirmed (one account's, or all with null): its parked forward sends are ready now. */
+export function resumeHomeOps(db: Db, accountId: number | null, now: number): string[] {
+  return db
+    .all<{ id: string }>(
+      `UPDATE ops SET next_attempt_at = 0, last_error = NULL, updated_at = ? WHERE state = 'queued' AND next_attempt_at = ?${accountId === null ? "" : " AND account_id = ?"} RETURNING id`,
+      now,
+      AWAITING_HOME,
+      ...(accountId === null ? [] : [accountId]),
+    )
     .map((r) => r.id);
 }
 

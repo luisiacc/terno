@@ -17,6 +17,11 @@ export const FORWARD_CAP_WINDOW_MS = 24 * 3_600_000;
 export const FORWARD_APPROVAL_MS = 24 * 3_600_000;
 /** a new message can still be forwarded this long after it arrived (filed later by hand or by a suggestion) */
 export const FORWARD_ELIGIBLE_MS = 24 * 3_600_000;
+/**
+ * Plan 321 §5: while a synced forward exists for a mail account, every device holding it keeps its live mail's marks
+ * this long (not FORWARD_ELIGIBLE_MS), so a device taking the home over has the mail to plan from
+ */
+export const FORWARD_TAKEOVER_MS = 3 * 86_400_000;
 /** live mail older than this when it arrives (a catch-up after days offline) is never forwarded */
 export const FORWARD_MAX_AGE_MS = 3 * 86_400_000;
 /** a filter's match counts when it came this soon after the mail arrived (its body's filters too); applying it later never forwards */

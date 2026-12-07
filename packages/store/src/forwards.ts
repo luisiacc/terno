@@ -97,6 +97,43 @@ export function membershipForwards(m: { addedBy: AddedBy; addedAt: number }, arr
   return o.filed;
 }
 
+/** Plan 321 §5: a forward's send op names its forward in its target (`target_json.forward`), so the ops worker can tell it. */
+export interface ForwardSendRef {
+  id: number;
+  chunk: number;
+}
+
+/** the forward a send op's target names, or null (an ordinary send) */
+export function forwardOfTarget(targetJson: string): ForwardSendRef | null {
+  try {
+    const f = (JSON.parse(targetJson) as { forward?: unknown }).forward as Partial<ForwardSendRef> | undefined;
+    return f && Number.isSafeInteger(f.id) && Number.isSafeInteger(f.chunk) ? { id: f.id!, chunk: f.chunk! } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Plan 321 §5: an ingest's receive times (the mail server's, `IncomingMessage.receivedAt`) by account and provider id,
+ * for the eligibility marks it writes; mail whose provider didn't say one has none.
+ */
+export function receivedTimes(batch: readonly { accountId: number; providerMsgId: string | null; receivedAt?: number }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of batch) if (m.providerMsgId !== null && m.receivedAt !== undefined && Number.isSafeInteger(m.receivedAt)) out.set(receivedKey(m.accountId, m.providerMsgId), m.receivedAt);
+  return out;
+}
+
+export const receivedKey = (accountId: number, providerMsgId: string) => `${accountId}\u0000${providerMsgId}`;
+
+/**
+ * A forward's send cancelled before it went (ops.cancelForwardOp): its part never goes (null). Nothing of it went: the
+ * forward is cancelled; another part was queued: it stays queued, partly sent.
+ */
+export function withoutSend(opIds: readonly (string | null)[], opId: string): { opIds: (string | null)[]; cancelled: boolean } {
+  const next = opIds.map((id) => (id === opId ? null : id));
+  return { opIds: next, cancelled: next.every((id) => id === null) };
+}
+
 export type ForwardRowState = "waiting" | "held" | "sending" | "queued" | "cancelled" | "failed";
 
 export interface ForwardRow {
@@ -148,7 +185,7 @@ export interface ForwardsStore {
    * match them now, due in FORWARD_DELAY_MS. `filed`: threads the user filed
    * one at a time; `agentFiles`: an agent's filing counts (agents may send).
    */
-  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number }): Promise<ForwardRow[]>;
+  plan(p: { messageIds?: readonly number[]; threadIds?: readonly number[]; filed?: readonly number[]; agentFiles: boolean; now: number; /** plan 321 §5: accounts whose forwards this device may not plan now (another device is their home, or it's past its hour) */ skipAccounts?: readonly number[] }): Promise<ForwardRow[]>;
   /** eligible messages after `after` (by id), for the sweep at start */
   eligiblePage(now: number, after: number, limit: number): Promise<number[]>;
   /** waiting, held, sending and queued, and what settled lately (newest first, at most `limit`) */
@@ -163,8 +200,11 @@ export interface ForwardsStore {
   cancelWaiting(upTo: number, now: number): Promise<number>;
   /** the original's files are here: forwards of these messages (or of these threads') waiting for them go now */
   filesReady(p: { messageIds?: readonly number[]; threadIds?: readonly number[] }, now: number): Promise<number>;
-  /** when there is something to do next (null: nothing): the soonest due waiting forward, or a held one's expiry */
-  nextDue(): Promise<number | null>;
+  /**
+   * when there is something to do next (null: nothing): the soonest due waiting forward, or a held one's expiry; the
+   * waiting forwards of `skipAccounts` aren't counted (plan 321: they wait for the home to confirm, never a timer)
+   */
+  nextDue(o?: { skipAccounts?: readonly number[] }): Promise<number | null>;
   /** a rule is gone (a filter or a category deleted): what it waits or holds is cancelled (an id may be used again) */
   ruleGone(rule: ForwardRuleRef, now: number): Promise<number>;
   /** the user's Cancel: those still waiting or held */
@@ -186,8 +226,23 @@ export interface ForwardsStore {
   approve(rule: ForwardRuleRef, now: number): Promise<number>;
   /** "Stop": the rule is turned off (a filter keeps its other actions) and what it holds or waits is cancelled */
   stop(rule: ForwardRuleRef, now: number): Promise<number>;
-  /** drops what is no longer needed: old eligibility, settled history, held past FORWARD_HELD_MS (cancelled) */
-  prune(now: number): Promise<{ cancelled: number }>;
+  /**
+   * drops what is no longer needed: old eligibility, settled history, held past FORWARD_HELD_MS (cancelled);
+   * `keepAccounts` (plan 321 §5: accounts with a synced forward) keep their marks FORWARD_TAKEOVER_MS
+   */
+  prune(now: number, o?: { keepAccounts?: readonly number[] }): Promise<{ cancelled: number }>;
+  /**
+   * Plan 321 §5, the home's sent-through time: the receive time of the account's earliest marked message not finished
+   * (a forward of it waiting, held, being queued, or queued with a send not settled; with `bodies`, one whose body
+   * hasn't arrived), the mark's own time when the provider gave none; null when everything marked is finished.
+   */
+  unfinishedSince(accountId: number, o: { bodies: boolean }): Promise<number | null>;
+  /**
+   * Plan 321 §5: another device is the account's home now: its forwards waiting or held are cancelled (`reason`), one
+   * being queued stops there (partly sent, or cancelled when nothing went), and the sends queued and not settled are
+   * returned for ops.cancelForwardOp.
+   */
+  leaveHome(accountId: number, reason: string, now: number): Promise<{ cancelled: number; opIds: string[] }>;
   /** a forward by id */
   get(id: number): Promise<ForwardRow | null>;
 }
