@@ -526,3 +526,67 @@ Twelve points against the code; eleven taken, one declined:
 ### Tests
 
 The order, the rhythm (places to download aren't words between pictures; trust's three rows 100 words), every part's pictures (promises has two), the looks, no price before pricing (and none in the description), the hero's lines, the three places to download with the phone's link first, the header's nearest Download, pricing's direct buttons, the guarantee whole on its line, the phone pictures (`ai-draft`, `find-detail`; “What matters”' phone foot now 512, at a gap between its rows), the hero above the fold at 1440 × 800 and 900, and pricing on a phone and on Linux.
+
+## The owner's thirteenth round (2026-12-07): the last fixes, and “what matters” instead of “calm”
+
+The owner's last round, from two more reviews (`/tmp/terno-scratch/site-review-gemini-r3.md`, `/tmp/terno-scratch/site-visitors-7-r3.md`): apply, check once, land, stop.
+
+### The word
+
+**Another app already uses “calm”** (the owner, 2026-12-07), so Terno moves off it: Terno owns “what matters”, the lead idea being that Terno shows what matters, so you see what needs you and then close it. No visible text on any page says calm, calma or tranquilo any more (the title, the description shared by every page, the hero's line, the free app's title, Pro's card, the Graphite picture's alt text). Nothing took its place as another mood word ("quiet inbox", "shouldn't feel loud" and "bandeja serena" went too); the plain thing is said instead:
+
+- title: "Terno: email down to what matters" / "Terno: tu correo, reducido a lo importante"
+- description: "Terno is an email app for Mac and Linux that shows what matters: see what needs you, then close it. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”."
+- hero: "All your accounts in one inbox on your computer, searchable as you type, even offline. Add Terno Pro, and it shows you what matters." (the line "See what needs you. Then close it." and the sign-off "Your mail, made to measure." stay; Codex's review: the free app alone doesn't show “What matters”, so the line gives it to Pro)
+- the free app: "With AI off, it’s still a full email app." / "Make it look the way you like: six designs and twenty-four color themes, …"
+- Pro's card: "Everything in Free, plus the AI behind “What matters”." (no keys-or-bills line)
+
+The phrase leads in the title, the description, the hero and Pro's card; the view's own name stays where the view is (its section, pricing's list). Internal names (`parts/calm.ts`, `copy.calm`, `CALM_*`) stay. A unit test renders every page, in both languages, and finds no calm, calma or tranquil in a title, a description, the text or an alt text. "Replies go quiet" (the owner's own title) and the Midnight preview's design words aren't "calm" and stay.
+
+### The page now (Letter; Lumen the same order)
+
+| # | Title | Picture |
+|---|---|---|
+| 1 | See what needs you. Then close it. Two lines under the buttons: "Add Gmail, Outlook, iCloud or IMAP beside your current app; your phone’s mail stays in step." and "The email app is free; Terno Pro adds the AI. See pricing · Windows waitlist" | the Inbox |
+| 2 | Finding one receipt shouldn’t mean checking every account. (free, the first win) | search across Studio and Outlook |
+| 3 | Stop pasting emails into your AI tools. (free, for developers, near the top) | Settings → Agents |
+| 4 | Someone is waiting on you. Somewhere in there. | “What matters” |
+| 5 | You should know who can read your mail. (the licence link: "Business Source License, free for personal and work email") | an account with both AI switches off |
+| 6 | Promises slip. Replies go quiet. (first of the AI: the strongest reason to pay) | the promise, then the follow-up |
+| 7 | Half of email is staring at a blank reply. | a work reply written in the composer |
+| 8 | Before you write back, know what’s still open. | People |
+| 9 | You know the answer is in there somewhere. | Ask |
+| 10 | With AI off, it’s still a full email app. | Graphite light, Lumen in Nord dark |
+| 11 | Stop clearing the same store out of your inbox. | the archive offer |
+| 12 | Pricing, then the closing | |
+
+Gone: the download block halfway (it repeated the hero's) and "Trying a new mail app shouldn’t mean switching." (the hero says it). On a phone each place to download is the link to copy alone; the Mac and Linux buttons show only to a phone without the script that copies. The Mac button says "Apple silicon (M1 or later) · macOS 13+": the build is arm64 only (`apps/desktop/scripts/package.mjs` throws on any other architecture; the Worker serves only `-arm64.dmg`), and the bundled Electron's `LSMinimumSystemVersion` is 13.0. The phone's line names terno.app, so a failed copy still leaves the address to read.
+
+### Pricing
+
+- Body: "The email app is free. Terno Pro adds the AI: a set of models, each chosen for the work it does best, including the best models from OpenAI and Anthropic. One subscription covers all your accounts."
+- Free's card: "The email app on your computer, with all your accounts in one inbox."; beside the price "the email app, without Terno AI · for Mac and Linux"; under its button, as Pro's terms are under Pro's, "No Terno account · No card" and "Free for personal and work email", and side by side the two cards share their rows (CSS subgrid), so each card's button and the lines under it start level whatever the words' lengths (an e2e test compares them); its blurb "All your accounts in one inbox, on your computer.". "No account" is now said once on the page.
+- Own keys, plainly: "Without Pro, you can use your own Claude or OpenAI key, or a compatible model on your computer, in Settings → AI. A cloud provider bills you for its use, and results depend on the model."
+
+### Pictures
+
+- **Who can read your mail**: the account with both switches off, "Use AI with this account" and "Show in “What matters”" (the earlier one had the second on beside the first off).
+- **The drafted reply** is a work email: Theo's "Q4 roadmap draft, comments by Friday", answered from "thank him, say I’ll add my comments in the doc by Thursday, and ask whether onboarding includes the new setup step" ("Hi Theo, Thanks for putting this together. I'll add my comments in the doc by Thursday. Does onboarding include the new setup step? Sam").
+- **“What matters”**: "Flight to Lisbon." showed twice (Jonah's offsite and Skylark's check-in each gave one), and the lead counted 5 above 9 rows, because the lead counts what you have to act on (missed, to do today, waiting) and never plans (invites, trips, dinners). The showcase's bodies changed, their subjects (in the hero's Inbox) kept: Jonah's offsite no longer gives a landing time, Skylark's check-in no date, Marta asks whether you're free for dinner, Nadia asks for your screens before Thursday's review (no calendar invite), and Elena's message no longer adds a December deadline. The capture's bar now also checks, as the picture is taken, that every line is one the lead counts and none is said twice, and that a digest row is today's (a row an earlier step left "0 archived" turns the digest off, as it is by default). The picture: "6 waiting on you." over six lines (a comment on the Q4 roadmap due tomorrow, open with Done and Later; Priya, Marta, Marcus, Priya and Isabella waiting since when) and "7 newsletters · today’s digest". On a phone the crop shows every line and the digest row (`site-app-wm`, 650).
+- The free pictures that open the changed conversations were retaken (`palette-*`, `code`, `search` and their details); the summary picture with Elena's old deadline is used on no page.
+
+### Not done
+
+- The run whose list held your promise (call Daniel, missed) also held the far deadline; the run that passed didn't list the promise, so the picture shows requests, deadlines and the digest, not a promise of yours. People still shows Daniel's promise.
+
+### What the Codex review changed
+
+Twelve points; all taken but one:
+
+- **The hero** no longer says the free app shows what matters (it needs AI): the free inbox and search first, then "Add Terno Pro, and it shows you what matters."
+- **On a phone** the line names terno.app (a refused copy leaves the address); pricing's buttons treat a narrow window as a phone too, as the places to download do; the e2e test checks the link to copy at both places.
+- **The capture**: an "Automated mail" digest row is a live one; the digest switch is waited on.
+- **Pricing**: the two cards share their grid rows, so the buttons and the lines under them start level (tested); "No Terno account" (an email app still needs your mail account); the own-key bill said of a cloud provider only.
+- **The Mac button** adds macOS 13 (Electron's minimum).
+- **Spanish**: "el texto que necesita cada función"; Graphite's alt text without "sobrio".
+- Not taken: the summary picture (Elena's old deadline) is on no page.
