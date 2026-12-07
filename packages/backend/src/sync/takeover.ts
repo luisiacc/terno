@@ -322,6 +322,8 @@ export class ForwardTakeover {
     let changed = false;
     for (const [address, after] of Object.entries(this.state.floors)) if (after < oldest) changed = delete this.state.floors[address];
     for (const [address, q] of Object.entries(this.state.questions)) if (q.to < oldest) changed = delete this.state.questions[address];
+    // a take-over's own stretch this Mac never came to send (it lost the home again meanwhile): its mail is past every mark
+    for (const [address, from] of Object.entries(this.state.backlog)) if (from < oldest) changed = delete this.state.backlog[address];
     if (changed) await this.save();
   }
 
