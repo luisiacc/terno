@@ -463,8 +463,10 @@ export class FollowupWorker {
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private armedAt: number | null = null;
   private ids = new Set<number>();
-  /** plan 342: counts every wake and requeue, each a moment something may have been marked */
+  /** plan 342: counts every wake, each a moment something may have been marked */
   private marked = 0;
+  /** plan 342 (Codex code review): a requeue marked mail again, maybe behind the pass's cursor: the pass ends, and `again` starts it afresh */
+  private rewound = false;
   /** plans 218, 277: the conversations in Trash or Spam at the last look, whose rows show nowhere; `looked` once there's been one */
   private away: ReadonlySet<number> = new Set();
   private looked = false;
@@ -700,7 +702,9 @@ export class FollowupWorker {
    *
    * Plan 342: a queue found empty is looked at again once something may have been marked since (`marked`), never written off
    * for the pass: the two checks queue at once (plan 211), and what you sent, queued a moment after a pass began on what you
-   * got, waited behind all of it. Not at every step: a page reads its whole store on IndexedDB.
+   * got, waited behind all of it. Not at every step: a page reads its whole store on IndexedDB. Both queues are filled before
+   * a head is chosen (Codex code review): a mark landing while the other queue is read is still in the choice. A requeue starts
+   * the pass again, so what it marked behind the cursor is read in its place, not after what's ahead (Codex code review).
    */
   private async pass(generation: AbortController): Promise<void> {
     const { store } = this.host;
@@ -713,14 +717,18 @@ export class FollowupWorker {
     let owedEmptyAt = -1;
     const held = new Set<number>();
     const heldSenders = new Set<string>();
+    this.rewound = false;
+    const stale = () => (!sent.length && sentEmptyAt !== this.marked) || (!owed.length && owedEmptyAt !== this.marked);
     for (;;) {
-      if (!sent.length && sentEmptyAt !== this.marked) {
-        const at = this.marked;
-        if (!(sent = await store.followups.marks.page(afterSent, PAGE)).length) sentEmptyAt = at;
-      }
-      if (!owed.length && owedEmptyAt !== this.marked) {
-        const at = this.marked;
-        if (!(owed = await store.followups.owed.marks.page(afterOwed, PAGE)).length) owedEmptyAt = at;
+      while (stale()) {
+        if (!sent.length && sentEmptyAt !== this.marked) {
+          const at = this.marked;
+          if (!(sent = await store.followups.marks.page(afterSent, PAGE)).length) sentEmptyAt = at;
+        }
+        if (!owed.length && owedEmptyAt !== this.marked) {
+          const at = this.marked;
+          if (!(owed = await store.followups.owed.marks.page(afterOwed, PAGE)).length) owedEmptyAt = at;
+        }
       }
       const s = sent[0];
       const o = owed[0];
@@ -732,7 +740,7 @@ export class FollowupWorker {
         // "Here's the contract" isn't read before the promise it keeps
         if (held.has(s.threadId)) continue;
         const next = await this.consider(s, generation);
-        if (next === "stop") return;
+        if (next === "stop" || this.rewound) return;
         if (next === "hold") held.add(s.threadId);
         continue;
       }
@@ -745,7 +753,7 @@ export class FollowupWorker {
         continue;
       }
       const next = await this.considerOwed(o!, generation);
-      if (next === "stop") return;
+      if (next === "stop" || this.rewound) return;
       if (next === "hold") {
         held.add(o!.threadId);
         heldSenders.add(o!.senderKey);
@@ -970,10 +978,8 @@ export class FollowupWorker {
     if (this.requeued.has(key)) return;
     this.requeued.add(key);
     if (this.requeued.size > REQUEUED_KEPT) this.requeued.delete(this.requeued.values().next().value!);
-    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) {
-      this.marked++;
-      this.again = true;
-    }
+    // plan 342: the pass starts again (`rewound`), from the oldest
+    if (await this.host.store.followups.owed.marks.requeue(personEmail, accountId, since + 1, this.host.now())) this.again = this.rewound = true;
   }
 
   private async owedTexts(src: OwedSource): Promise<{ text: string; answering: string | null }> {

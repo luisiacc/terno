@@ -58,13 +58,14 @@ async function setup(o: { enabled?: boolean } = {}) {
   };
   const got = (over: Partial<IncomingMessage> = {}) => ingest({ bodyText: "Hi Nora, I'll send you the contract by Thursday.", ...over });
   const send = (over: Partial<IncomingMessage> = {}) => ingest({ from: me, to: [alex], isSent: true, inInbox: false, gmailLabels: ["SENT"], bodyText: "Could you send me the contract?", ...over });
+  const settled = () => expect.poll(async () => (await backend.store.followups.owed.marks.count()) + (await backend.store.followups.marks.count())).toBe(0);
   const drained = async () => {
     backend.followups.wake();
-    await expect.poll(async () => (await backend.store.followups.owed.marks.count()) + (await backend.store.followups.marks.count())).toBe(0);
+    await settled();
   };
   const owed = async () => (await backend.store.followups.active()).filter((r) => r.kind === "theirs");
   const asked = () => model.requests.filter((r) => schemaOf(r) === "their_mail");
-  return { backend, client, model, clock, got, send, drained, owed, asked, account };
+  return { backend, client, model, clock, got, send, drained, settled, owed, asked, account };
 }
 
 describe("reading their mail (plan 280)", () => {
@@ -287,7 +288,7 @@ describe("reading their mail (plan 280)", () => {
   });
 
   it("plan 342: what you send while a pass reads what you got takes its place in the order, never the pass's end", async () => {
-    const { model, got, send, drained, clock, backend } = await setup();
+    const { model, got, send, settled, clock, backend } = await setup();
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const read: string[] = [];
@@ -300,7 +301,6 @@ describe("reading their mail (plan 280)", () => {
     try {
       // a pass starts on what you got, with nothing you sent queued, and its first read waits at the model
       await got({ subject: "Kestrel", bodyText: "I'll send you the Kestrel draft by Thursday.", date: clock.now - 50_000 });
-      backend.followups.wake();
       await expect.poll(() => read.length).toBe(1);
       // meanwhile your question is queued (as the check of what you sent queues behind the check of what you got), then their later mail
       await send({ subject: "Files", bodyText: "Could you send me the raw files?", date: clock.now - 40_000 });
@@ -308,8 +308,70 @@ describe("reading their mail (plan 280)", () => {
     } finally {
       release();
     }
-    await drained();
+    // (no wake of the test's own: the ingests' are the ones that count)
+    await settled();
     expect(read).toEqual(["first", "sent", "later"]);
     expect((await backend.store.followups.active()).map((r) => r.kind)).toContain("awaiting");
+  });
+
+  it("plan 342 (Codex code review): a mark that lands while the other queue is read is in the choice of what's next", async () => {
+    const { model, got, send, settled, clock, backend } = await setup();
+    const read: string[] = [];
+    model.their = () => (read.push("theirs"), theirs());
+    model.sent = () => (read.push("sent"), sentReply({ expectsReply: true, awaiting: ["r1"] }));
+    // their mail's page is read, then held before the pass chooses (the moment a check of what you sent queues)
+    const marks = backend.store.followups.owed.marks;
+    const page = marks.page.bind(marks);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached = false;
+    marks.page = async (...args) => {
+      const rows = await page(...args);
+      if (rows.length && !reached) {
+        reached = true;
+        await gate;
+      }
+      return rows;
+    };
+    try {
+      await got({ subject: "Kestrel", bodyText: "I'll send you the Kestrel draft by Thursday.", date: clock.now - 50_000 });
+      await expect.poll(() => reached).toBe(true);
+      // your question, older than their mail
+      await send({ subject: "Files", bodyText: "Could you send me the raw files?", date: clock.now - 60_000 });
+    } finally {
+      release();
+    }
+    await settled();
+    expect(read).toEqual(["sent", "theirs"]);
+  });
+
+  it("plan 342 (Codex code review): mail a requeue marks behind the pass is read in its place, before the debtor's later mail", async () => {
+    const { model, got, send, settled, clock } = await setup();
+    const read: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    model.their = (req) => {
+      const text = JSON.stringify(req.messages);
+      const which = text.includes("Kestrel") ? "kestrel" : text.includes("Lark") ? "lark" : text.includes("Wren") ? "wren" : "other";
+      read.push(which);
+      return which === "kestrel" ? held.then(() => theirs()) : theirs();
+    };
+    model.sent = () => (read.push("sent"), { text: JSON.stringify({ promises: [], expectsReply: false, awaiting: [], kept: [], answers: [], theirs: [{ text: "send you the contract", quote: "as agreed, you'll send the contract Thursday", who: "r1", due: "2026-11-05", partOfDay: null, firm: true }], owedKept: [] }), stop: "end" });
+    // Alex's first delivery, read (or passed over) while nothing is owed
+    await got({ subject: "Lark", bodyText: "Lark: here's the contract.", date: clock.now - 50_000 });
+    await settled();
+    try {
+      // Bob's mail holds a pass at the model; meanwhile your earlier message recording Alex's promise, and Alex's later mail
+      await got({ from: { name: "Bob", email: "bob@acme.test" }, subject: "Kestrel", bodyText: "I'll send you the Kestrel notes by Friday.", date: clock.now - 30_000 });
+      await expect.poll(() => read.includes("kestrel")).toBe(true);
+      await send({ subject: "Contract", bodyText: "Thanks Alex, as agreed, you'll send the contract Thursday.", date: clock.now - 60_000 });
+      await got({ subject: "Wren", bodyText: "Wren: here's the contract.", date: clock.now - 20_000 });
+    } finally {
+      release();
+    }
+    await settled();
+    // the promise found, Alex's mail since is read in the order it came: the first delivery before the later one
+    const after = read.slice(read.indexOf("sent") + 1);
+    expect(after.filter((r) => r === "lark" || r === "wren")).toEqual(["lark", "wren"]);
   });
 });
