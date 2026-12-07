@@ -1,291 +1,331 @@
+$ node scripts/share-sim/run.ts --seeds 5
 
 dense: the worst case for state: 70% of mail answers one of 40 busy conversations, a third of reads add an item
   draft3    saved  47% ±0.2  same-request  98%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.1s  shareP95 8.0s  server 4.5¢/mo  summary 48% dated 46%  fails provider:92,invalid_output:46  waiters≤2  unread answers 7%
-  wait      saved  49% ±0.3  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.1s  shareP95 8.0s  server 5.0¢/mo  summary 49% dated 49%  fails provider:92,invalid_output:42  waiters≤2  unread answers 2%
-  retry     saved  48% ±0.4  same-request  99%  diverged   4%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.1s  shareP95 8.1s  server 4.4¢/mo  summary 48% dated 47%  fails provider:86,invalid_output:45  waiters≤3  unread answers 5%
   order     saved  48% ±0.2  same-request  98%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.1s  shareP95 8.1s  server 4.5¢/mo  summary 48% dated 46%  fails provider:93,invalid_output:46  waiters≤2  unread answers 6%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.1s  shareP95 8.3s  server 5.0¢/mo  summary 49% dated 49%  fails provider:88,invalid_output:41  waiters≤3  unread answers 0%
   final     saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.4s/4.3s p95 14.0s/16.1s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails provider:87,invalid_output:41  waiters≤2  unread answers 0%
+  lookupPut saved  13% ±0.7  same-request  81%  diverged  74%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 14.6s/16.1s  shareP95 0.2s  server 2.0¢/mo  summary 15% dated 10%  fails provider:151,invalid_output:82,timeout:1  waiters≤0  unread answers 78%
+  noInventory saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.1s  shareP95 8.1s  server 4.8¢/mo  summary 50% dated 49%  fails provider:86,invalid_output:41  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.4s/4.3s p95 14.0s/16.1s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails provider:87,invalid_output:41  waiters≤2  unread answers 0%
 
 twins: two Macs, always on, an ordinary 10 days
   draft3    saved  48% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.4s  shareP95 8.1s  server 4.4¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 4%
-  wait      saved  49% ±0.3  same-request 100%  diverged   1%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.6s/16.4s  shareP95 8.2s  server 5.1¢/mo  summary 49% dated 49%  fails invalid_output:40,provider:86,timeout:1  waiters≤2  unread answers 1%
-  retry     saved  49% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.2s  server 4.5¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:86,timeout:1  waiters≤3  unread answers 3%
   order     saved  48% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.4s  shareP95 8.1s  server 4.4¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 4%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.2s  server 5.1¢/mo  summary 50% dated 49%  fails invalid_output:40,provider:86,timeout:1  waiters≤3  unread answers 0%
   final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  15% ±0.3  same-request  96%  diverged  70%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.7s/16.4s  shareP95 0.2s  server 1.8¢/mo  summary 15% dated 14%  fails provider:147,invalid_output:74,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.4s  shareP95 8.0s  server 4.9¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 0%
 
 burst: a 500-mail list blast at 9:00 and a 200-mail import with one timestamp
   draft3    saved  48% ±0.3  same-request  98%  diverged   4%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1440.9s/2636.1s  shareP95 6.3s  server 6.4¢/mo  summary 48% dated 47%  fails provider:140,invalid_output:98,timeout:1  waiters≤2  unread answers 5%
-  wait      saved  49% ±0.3  same-request  98%  diverged   3%  fail 1%/2%  queued→done p50 8.3s/9.0s p95 1464.0s/2636.1s  shareP95 6.3s  server 7.0¢/mo  summary 49% dated 48%  fails provider:134,invalid_output:95,timeout:1  waiters≤2  unread answers 4%
-  retry     saved  48% ±0.3  same-request  98%  diverged   3%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1454.9s/2636.1s  shareP95 6.4s  server 6.4¢/mo  summary 48% dated 48%  fails provider:136,invalid_output:97,timeout:1  waiters≤3  unread answers 5%
   order     saved  48% ±0.2  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1408.4s/2637.2s  shareP95 6.3s  server 6.4¢/mo  summary 48% dated 48%  fails provider:141,invalid_output:95,timeout:1  waiters≤2  unread answers 3%
-  draft5    saved  50% ±0.1  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1375.3s/2637.2s  shareP95 6.1s  server 6.7¢/mo  summary 49% dated 50%  fails provider:137,invalid_output:95,timeout:1  waiters≤3  unread answers 1%
   final     saved  50% ±0.1  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 8.1s/9.0s p95 1386.4s/2637.2s  shareP95 6.0s  server 6.7¢/mo  summary 49% dated 50%  fails provider:139,invalid_output:96,timeout:1  waiters≤2  unread answers 1%
+  lookupPut saved  28% ±0.4  same-request  97%  diverged  45%  fail 1%/2%  queued→done p50 8.4s/9.0s p95 1443.7s/2637.2s  shareP95 0.2s  server 3.0¢/mo  summary 26% dated 29%  fails provider:195,invalid_output:122,timeout:1  waiters≤0  unread answers 46%
+  noInventory saved  50% ±0.1  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1420.0s/2637.2s  shareP95 6.3s  server 6.7¢/mo  summary 49% dated 50%  fails provider:135,invalid_output:92,timeout:1  waiters≤2  unread answers 1%
+  draft9    saved  50% ±0.1  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 8.2s/9.0s p95 1399.2s/2637.2s  shareP95 6.3s  server 6.9¢/mo  summary 49% dated 50%  fails provider:134,invalid_output:92,timeout:1  waiters≤2  unread answers 1%
 
 sleeper: the laptop sleeps every night and for three whole days, then catches up
   draft3    saved  42% ±0.3  same-request  90%  diverged  13%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 104.3s/905.3s  shareP95 6.7s  server 3.9¢/mo  summary 36% dated 48%  fails invalid_output:48,provider:95,timeout:1  waiters≤2  unread answers 25%
-  wait      saved  43% ±0.4  same-request  90%  diverged  12%  fail 1%/2%  queued→done p50 4.2s/4.8s p95 77.6s/905.3s  shareP95 6.8s  server 4.3¢/mo  summary 36% dated 49%  fails invalid_output:46,provider:95,timeout:1  waiters≤2  unread answers 24%
-  retry     saved  43% ±0.4  same-request  90%  diverged  12%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 73.4s/905.3s  shareP95 6.8s  server 3.9¢/mo  summary 36% dated 48%  fails invalid_output:46,provider:95,timeout:1  waiters≤3  unread answers 24%
   order     saved  42% ±0.3  same-request  90%  diverged  13%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 104.3s/906.2s  shareP95 6.7s  server 3.9¢/mo  summary 36% dated 48%  fails invalid_output:48,provider:95,timeout:1  waiters≤2  unread answers 25%
-  draft5    saved  43% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 77.9s/906.2s  shareP95 6.7s  server 4.3¢/mo  summary 37% dated 49%  fails invalid_output:47,provider:95,timeout:1  waiters≤3  unread answers 23%
   final     saved  43% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 77.1s/906.2s  shareP95 6.6s  server 4.3¢/mo  summary 37% dated 49%  fails invalid_output:46,provider:95,timeout:1  waiters≤2  unread answers 23%
+  lookupPut saved  18% ±0.2  same-request  87%  diverged  62%  fail 1%/2%  queued→done p50 4.5s/4.8s p95 84.2s/906.2s  shareP95 0.2s  server 1.8¢/mo  summary 11% dated 25%  fails provider:134,invalid_output:69,timeout:1  waiters≤0  unread answers 68%
+  noInventory saved  43% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 77.1s/906.2s  shareP95 6.7s  server 4.1¢/mo  summary 37% dated 49%  fails invalid_output:46,provider:96,timeout:1  waiters≤2  unread answers 23%
+  draft9    saved  43% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 4.1s/4.8s p95 77.1s/906.2s  shareP95 6.6s  server 4.3¢/mo  summary 37% dated 49%  fails invalid_output:46,provider:95,timeout:1  waiters≤2  unread answers 23%
 
 newcomer: a third device added on day 20: its 14-day account check, after 200 tied imports on day 10
   draft3    saved  53% ±0.4  same-request  94%  diverged   9%  fail 1%/2%  queued→done p50 4.3s/5.1s p95 483.3s/975.0s  shareP95 7.7s  backfill hits 89%  server 3.2¢/mo  summary 50% dated 54%  fails invalid_output:67,provider:154  waiters≤4  unread answers 8%
-  wait      saved  54% ±0.3  same-request  94%  diverged   7%  fail 1%/2%  queued→done p50 4.3s/5.1s p95 477.9s/975.0s  shareP95 7.8s  backfill hits 88%  server 3.6¢/mo  summary 51% dated 55%  fails invalid_output:67,provider:153  waiters≤4  unread answers 6%
-  retry     saved  53% ±0.4  same-request  94%  diverged   8%  fail 1%/2%  queued→done p50 4.2s/5.1s p95 486.6s/975.0s  shareP95 7.8s  backfill hits 89%  server 3.2¢/mo  summary 51% dated 55%  fails invalid_output:68,provider:156  waiters≤5  unread answers 7%
   order     saved  53% ±0.3  same-request  96%  diverged   7%  fail 1%/2%  queued→done p50 4.3s/5.1s p95 471.9s/954.4s  shareP95 7.8s  backfill hits 99%  server 3.2¢/mo  summary 50% dated 55%  fails invalid_output:67,provider:149  waiters≤4  unread answers 6%
-  draft5    saved  55% ±0.2  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.2s/5.1s p95 466.1s/954.4s  shareP95 7.7s  backfill hits 99%  server 3.6¢/mo  summary 52% dated 57%  fails invalid_output:67,provider:144  waiters≤5  unread answers 4%
   final     saved  55% ±0.2  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.2s/5.1s p95 464.0s/954.4s  shareP95 7.6s  backfill hits 99%  server 3.5¢/mo  summary 52% dated 57%  fails invalid_output:67,provider:146  waiters≤4  unread answers 4%
+  lookupPut saved  24% ±0.3  same-request  93%  diverged  64%  fail 1%/2%  queued→done p50 4.6s/5.1s p95 480.9s/954.4s  shareP95 0.2s  backfill hits 99%  server 1.4¢/mo  summary 19% dated 27%  fails provider:246,invalid_output:120  waiters≤0  unread answers 54%
+  noInventory saved  55% ±0.2  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.2s/5.1s p95 470.1s/954.4s  shareP95 7.7s  backfill hits 99%  server 3.4¢/mo  summary 52% dated 57%  fails invalid_output:66,provider:148  waiters≤4  unread answers 4%
+  draft9    saved  55% ±0.2  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.2s/5.1s p95 472.2s/954.4s  shareP95 7.7s  backfill hits 99%  server 3.6¢/mo  summary 52% dated 57%  fails invalid_output:66,provider:148  waiters≤4  unread answers 4%
 
 flaky: 10% packet loss, slow links, five 20-minute outages and a deploy every 30 minutes
   draft3    saved  17% ±0.5  same-request  96%  diverged  65%  fail 1%/2%  queued→done p50 6.0s/4.3s p95 35.6s/16.4s  shareP95 28.5s  server 5.1¢/mo  summary 18% dated 17%  fails provider:139,invalid_output:70,timeout:1  waiters≤3  unread answers 44%
-  wait      saved  18% ±0.4  same-request  96%  diverged  64%  fail 1%/2%  queued→done p50 6.0s/4.3s p95 38.5s/16.4s  shareP95 28.2s  server 5.3¢/mo  summary 19% dated 17%  fails provider:140,invalid_output:71,timeout:1  waiters≤3  unread answers 47%
-  retry     saved  31% ±0.8  same-request  98%  diverged  38%  fail 1%/2%  queued→done p50 6.9s/4.3s p95 37.2s/16.4s  shareP95 30.0s  server 7.1¢/mo  summary 32% dated 29%  fails provider:118,invalid_output:53,timeout:1  waiters≤4  unread answers 21%
   order     saved  17% ±0.4  same-request  96%  diverged  65%  fail 1%/2%  queued→done p50 6.0s/4.3s p95 35.6s/16.4s  shareP95 28.5s  server 5.1¢/mo  summary 18% dated 17%  fails provider:139,invalid_output:70,timeout:1  waiters≤3  unread answers 44%
-  draft5    saved  34% ±0.4  same-request  98%  diverged  33%  fail 1%/2%  queued→done p50 6.9s/4.3s p95 44.5s/16.4s  shareP95 34.4s  server 7.9¢/mo  summary 34% dated 33%  fails provider:107,invalid_output:57,timeout:1  waiters≤5  unread answers 23%
   final     saved  37% ±0.7  same-request  98%  diverged  26%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 35.2s/16.4s  shareP95 17.9s  server 5.5¢/mo  summary 38% dated 35%  fails provider:103,invalid_output:55,timeout:1  waiters≤3  unread answers 19%
+  lookupPut saved   2% ±0.2  same-request  95%  diverged  96%  fail 2%/2%  queued→done p50 5.0s/4.3s p95 16.9s/16.4s  shareP95 1.0s  server 1.2¢/mo  summary 2% dated 2%  fails provider:163,invalid_output:80,timeout:1  waiters≤0  unread answers 85%
+  noInventory saved  37% ±1.1  same-request  99%  diverged  25%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 60.2s/16.4s  shareP95 17.8s  server 7.9¢/mo  summary 38% dated 36%  fails provider:114,invalid_output:51,timeout:1  waiters≤3  unread answers 15%
+  draft9    saved  37% ±0.7  same-request  98%  diverged  27%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 35.1s/16.4s  shareP95 17.9s  server 5.5¢/mo  summary 37% dated 35%  fails provider:108,invalid_output:58,timeout:1  waiters≤3  unread answers 19%
 
 slow-model: the provider is slow: 20 s median, 10% of calls take 90 s
   draft3    saved  34% ±0.3  same-request  98%  diverged  32%  fail 3%/5%  queued→done p50 22.5s/23.7s p95 95.1s/97.8s  shareP95 30.0s  server 13.8¢/mo  dated 33% summary 34%  fails timeout:325,invalid_output:48,provider:110  waiters≤2  unread answers 32%
-  wait      saved  49% ±0.3  same-request 100%  diverged   1%  fail 2%/5%  queued→done p50 22.5s/23.7s p95 95.5s/97.8s  shareP95 74.2s  server 20.6¢/mo  dated 48% summary 48%  fails timeout:267,invalid_output:33,provider:86  waiters≤2  unread answers 1%
-  retry     saved  35% ±0.2  same-request  98%  diverged  31%  fail 3%/5%  queued→done p50 22.5s/23.7s p95 95.4s/97.8s  shareP95 30.0s  server 13.9¢/mo  dated 33% summary 34%  fails timeout:328,invalid_output:48,provider:111  waiters≤4  unread answers 31%
   order     saved  34% ±0.3  same-request  98%  diverged  32%  fail 3%/5%  queued→done p50 22.5s/23.7s p95 95.2s/97.8s  shareP95 30.0s  server 13.8¢/mo  dated 33% summary 34%  fails timeout:326,invalid_output:48,provider:111  waiters≤2  unread answers 32%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.0s/97.8s  shareP95 74.1s  server 20.5¢/mo  dated 49% summary 49%  fails timeout:261,invalid_output:31,provider:86  waiters≤3  unread answers 0%
   final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.0s/97.8s  shareP95 74.1s  server 20.5¢/mo  dated 49% summary 49%  fails timeout:263,invalid_output:31,provider:85  waiters≤2  unread answers 0%
+  lookupPut saved   6% ±0.1  same-request  95%  diverged  87%  fail 4%/5%  queued→done p50 23.5s/23.7s p95 95.0s/97.8s  shareP95 0.2s  server 1.9¢/mo  summary 6% dated 6%  fails timeout:491,provider:157,invalid_output:71  waiters≤0  unread answers 88%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.4s/97.8s  shareP95 74.3s  server 18.7¢/mo  dated 49% summary 49%  fails timeout:267,invalid_output:31,provider:86  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.1s/97.8s  shareP95 74.1s  server 20.5¢/mo  dated 49% summary 49%  fails timeout:263,invalid_output:31,provider:85  waiters≤2  unread answers 0%
 
 crashy-holder: the desktop crashes every 2 hours, mid-call, holding leases
   draft3    saved  48% ±0.4  same-request 100%  diverged   4%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.5s  shareP95 8.2s  server 4.5¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 4%
-  wait      saved  49% ±0.4  same-request 100%  diverged   1%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.5s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails invalid_output:40,provider:86,timeout:1  waiters≤2  unread answers 1%
-  retry     saved  49% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.1s/16.5s  shareP95 8.1s  server 4.4¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:87,timeout:1  waiters≤3  unread answers 3%
   order     saved  48% ±0.4  same-request 100%  diverged   4%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.5s  shareP95 8.2s  server 4.5¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 4%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.5s  shareP95 8.2s  server 5.1¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:86,timeout:1  waiters≤3  unread answers 0%
   final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.1s/16.5s  shareP95 8.1s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  15% ±0.4  same-request  96%  diverged  70%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.7s/16.5s  shareP95 0.2s  server 1.8¢/mo  summary 15% dated 15%  fails provider:146,invalid_output:73,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.5s  shareP95 8.1s  server 4.9¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤4  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.1s/16.5s  shareP95 8.1s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
 
 clear-storm: Clear AI data on the desktop during bursts, while the laptop is mid-call
   draft3    saved  47% ±0.5  same-request  99%  diverged   6%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 494.7s/808.7s  shareP95 7.1s  server 6.5¢/mo  summary 47% dated 46%  fails provider:132,invalid_output:62,timeout:1  waiters≤2  unread answers 9%
-  wait      saved  48% ±0.4  same-request  99%  diverged   4%  fail 1%/2%  queued→done p50 5.8s/6.4s p95 498.8s/808.7s  shareP95 7.1s  server 7.2¢/mo  summary 48% dated 47%  fails provider:126,invalid_output:66,timeout:1  waiters≤2  unread answers 7%
-  retry     saved  47% ±0.5  same-request  99%  diverged   5%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 489.2s/808.7s  shareP95 7.1s  server 6.5¢/mo  summary 47% dated 47%  fails provider:124,invalid_output:61,timeout:1  waiters≤3  unread answers 8%
   order     saved  47% ±0.4  same-request  99%  diverged   6%  fail 1%/2%  queued→done p50 5.8s/6.4s p95 495.0s/809.7s  shareP95 7.1s  server 6.5¢/mo  summary 47% dated 47%  fails provider:126,invalid_output:64,timeout:1  waiters≤2  unread answers 8%
-  draft5    saved  48% ±0.3  same-request  99%  diverged   4%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 476.0s/809.7s  shareP95 6.5s  server 6.7¢/mo  summary 47% dated 48%  fails provider:124,invalid_output:56,timeout:1  waiters≤3  unread answers 7%
   final     saved  48% ±0.3  same-request  99%  diverged   4%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 469.4s/809.7s  shareP95 6.4s  server 6.7¢/mo  summary 47% dated 48%  fails provider:126,invalid_output:53,timeout:1  waiters≤2  unread answers 7%
+  lookupPut saved  22% ±0.2  same-request  96%  diverged  55%  fail 1%/2%  queued→done p50 6.1s/6.4s p95 509.0s/809.7s  shareP95 0.2s  server 3.1¢/mo  summary 21% dated 23%  fails invalid_output:86,provider:200,timeout:1  waiters≤0  unread answers 58%
+  noInventory saved  49% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 490.9s/809.7s  shareP95 7.0s  server 6.9¢/mo  summary 48% dated 48%  fails provider:126,invalid_output:64,timeout:1  waiters≤2  unread answers 5%
+  draft9    saved  49% ±0.5  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 5.7s/6.4s p95 491.2s/809.7s  shareP95 7.0s  server 7.1¢/mo  summary 48% dated 48%  fails provider:122,invalid_output:63,timeout:1  waiters≤2  unread answers 5%
 
 pro-lapse: Pro lapses for three days mid-run, then comes back
   draft3    saved  34% ±0.4  same-request  98%  diverged  33%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.9s/16.4s  shareP95 6.6s  server 3.3¢/mo  summary 34% dated 33%  fails invalid_output:55,provider:112,timeout:1  waiters≤2  unread answers 4%
-  wait      saved  34% ±0.3  same-request  98%  diverged  31%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 15.1s/16.4s  shareP95 6.7s  server 3.7¢/mo  summary 34% dated 34%  fails invalid_output:55,provider:112,timeout:1  waiters≤2  unread answers 2%
-  retry     saved  34% ±0.3  same-request  98%  diverged  32%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.8s/16.4s  shareP95 6.7s  server 3.2¢/mo  summary 34% dated 33%  fails invalid_output:55,provider:111,timeout:1  waiters≤3  unread answers 3%
   order     saved  34% ±0.4  same-request  98%  diverged  33%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.9s/16.4s  shareP95 6.6s  server 3.3¢/mo  summary 34% dated 33%  fails invalid_output:55,provider:112,timeout:1  waiters≤2  unread answers 4%
-  draft5    saved  35% ±0.2  same-request  98%  diverged  30%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 15.1s/16.4s  shareP95 6.7s  server 3.7¢/mo  summary 35% dated 34%  fails invalid_output:56,provider:111,timeout:1  waiters≤3  unread answers 1%
   final     saved  35% ±0.2  same-request  98%  diverged  30%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.7s/16.4s  shareP95 6.6s  server 3.6¢/mo  summary 35% dated 34%  fails invalid_output:55,provider:112,timeout:1  waiters≤2  unread answers 1%
+  lookupPut saved  10% ±0.3  same-request  95%  diverged  79%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.2s/16.4s  shareP95 0.2s  server 1.5¢/mo  summary 11% dated 10%  fails provider:155,invalid_output:79,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  35% ±0.2  same-request  98%  diverged  30%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.6s/16.4s  shareP95 6.7s  server 3.5¢/mo  summary 35% dated 34%  fails invalid_output:55,provider:111,timeout:1  waiters≤2  unread answers 1%
+  draft9    saved  35% ±0.2  same-request  98%  diverged  30%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 14.7s/16.4s  shareP95 6.6s  server 3.6¢/mo  summary 35% dated 34%  fails invalid_output:55,provider:112,timeout:1  waiters≤2  unread answers 1%
 
 lost-laptop: the laptop is lost on day 4 and removed from the desktop; the tablet pairs again an hour later; the lost laptop keeps running
   draft3    saved  46% ±0.4  same-request  98%  diverged  40%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.3s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 46% dated 45%  fails invalid_output:74,provider:134,timeout:1  waiters≤4  unread answers 4%
-  wait      saved  47% ±0.3  same-request  98%  diverged  39%  fail 1%/2%  queued→done p50 3.6s/4.2s p95 14.6s/16.4s  shareP95 8.0s  server 5.6¢/mo  summary 47% dated 47%  fails invalid_output:76,provider:134,timeout:1  waiters≤4  unread answers 2%
-  retry     saved  46% ±0.4  same-request  98%  diverged  39%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.5s/16.4s  shareP95 8.1s  server 5.0¢/mo  summary 46% dated 46%  fails invalid_output:76,provider:132  waiters≤5  unread answers 4%
   order     saved  46% ±0.4  same-request  98%  diverged  40%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.2s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 46% dated 45%  fails invalid_output:75,provider:133  waiters≤4  unread answers 4%
-  draft5    saved  47% ±0.3  same-request  98%  diverged  38%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.5s/16.4s  shareP95 8.0s  server 5.6¢/mo  summary 47% dated 47%  fails invalid_output:76,provider:131  waiters≤5  unread answers 1%
   final     saved  47% ±0.3  same-request  98%  diverged  38%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.2s/16.4s  shareP95 7.9s  server 5.5¢/mo  summary 47% dated 47%  fails invalid_output:75,provider:131  waiters≤4  unread answers 1%
+  lookupPut saved  15% ±0.7  same-request  95%  diverged  84%  fail 1%/2%  queued→done p50 3.9s/4.2s p95 14.6s/16.4s  shareP95 0.2s  server 2.2¢/mo  summary 15% dated 14%  fails invalid_output:116,provider:217,timeout:1  waiters≤0  unread answers 63%
+  noInventory saved  47% ±0.3  same-request  98%  diverged  38%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.3s/16.4s  shareP95 8.0s  server 5.4¢/mo  summary 47% dated 47%  fails invalid_output:74,provider:131  waiters≤4  unread answers 1%
+  draft9    saved  47% ±0.3  same-request  98%  diverged  38%  fail 1%/2%  queued→done p50 3.5s/4.2s p95 14.2s/16.4s  shareP95 7.9s  server 5.5¢/mo  summary 47% dated 47%  fails invalid_output:75,provider:131  waiters≤4  unread answers 1%
 
 evil-server: the server swaps answers between keys, serves garbage and replays an old epoch (5% each)
   draft3    saved  33% ±0.3  same-request  97%  diverged  60%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.8s/16.4s  shareP95 6.4s  server 4.5¢/mo  summary 33% dated 32%  fails invalid_output:84,provider:158,timeout:1  waiters≤4  unread answers 23%
-  wait      saved  33% ±0.3  same-request  97%  diverged  60%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.8s/16.4s  shareP95 6.4s  server 5.0¢/mo  summary 33% dated 33%  fails invalid_output:79,provider:159,timeout:1  waiters≤4  unread answers 22%
-  retry     saved  33% ±0.7  same-request  97%  diverged  60%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.5s/16.4s  shareP95 6.5s  server 4.4¢/mo  summary 33% dated 32%  fails invalid_output:78,provider:153,timeout:1  waiters≤4  unread answers 22%
   order     saved  33% ±0.3  same-request  97%  diverged  60%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.8s/16.4s  shareP95 6.5s  server 4.5¢/mo  summary 33% dated 32%  fails invalid_output:83,provider:157,timeout:1  waiters≤4  unread answers 22%
-  draft5    saved  34% ±0.7  same-request  97%  diverged  59%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.8s/16.4s  shareP95 6.5s  server 5.0¢/mo  summary 34% dated 33%  fails invalid_output:82,provider:152,timeout:1  waiters≤5  unread answers 21%
   final     saved  34% ±0.5  same-request  97%  diverged  59%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.5s/16.4s  shareP95 6.4s  server 4.8¢/mo  summary 34% dated 33%  fails invalid_output:83,provider:159,timeout:1  waiters≤4  unread answers 21%
+  lookupPut saved  12% ±0.3  same-request  95%  diverged  87%  fail 1%/2%  queued→done p50 4.0s/4.2s p95 14.8s/16.4s  shareP95 0.2s  server 2.1¢/mo  summary 12% dated 11%  fails invalid_output:119,provider:214,timeout:1  waiters≤0  unread answers 69%
+  noInventory saved  34% ±0.1  same-request  97%  diverged  59%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.6s/16.4s  shareP95 6.5s  server 4.8¢/mo  summary 34% dated 33%  fails invalid_output:80,provider:161,timeout:1  waiters≤4  unread answers 20%
+  draft9    saved  34% ±0.5  same-request  97%  diverged  59%  fail 1%/2%  queued→done p50 3.8s/4.2s p95 14.5s/16.4s  shareP95 6.4s  server 4.8¢/mo  summary 34% dated 33%  fails invalid_output:83,provider:159,timeout:1  waiters≤4  unread answers 21%
 
 dos-server: the server (or a bug) answers "held" to everything
   draft3    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 34.4s/4.2s p95 62.7s/15.7s  shareP95 30.0s  server 15.7¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
-  wait      saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.5s/4.2s p95 67.0s/15.7s  shareP95 0.3s  server 2.2¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
-  retry     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 34.4s/4.2s p95 62.7s/15.7s  shareP95 30.0s  server 15.7¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
   order     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 34.4s/4.2s p95 62.7s/15.7s  shareP95 30.0s  server 15.7¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
-  draft5    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.5s/4.2s p95 66.8s/15.7s  shareP95 0.3s  server 2.1¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
   final     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.5s/4.2s p95 66.8s/15.7s  shareP95 0.3s  server 2.1¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
+  lookupPut saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.4s/4.2s p95 15.9s/15.7s  shareP95 0.2s  server 1.9¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 100%
+  noInventory saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.5s/4.2s p95 66.8s/15.7s  shareP95 0.3s  server 2.1¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
+  draft9    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.5s/4.2s p95 66.8s/15.7s  shareP95 0.3s  server 2.1¢/mo  summary 0% dated 0%  fails provider:71,invalid_output:30  waiters≤0  unread answers 0%
 
 clock-chaos: the laptop flies to Tokyo for 5 days, its clock is a day ahead, and the two update their prompts two days apart
   draft3    saved  12% ±0.2  same-request  25%  diverged  76%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 16.0s/16.2s  shareP95 2.7s  server 4.3¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤1  unread answers 86%
-  wait      saved  12% ±0.1  same-request  25%  diverged  76%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 15.9s/16.2s  shareP95 2.7s  server 4.4¢/mo  summary 0% dated 24%  fails invalid_output:71,provider:163  waiters≤1  unread answers 86%
-  retry     saved  12% ±0.2  same-request  25%  diverged  76%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 16.4s/16.2s  shareP95 2.9s  server 4.4¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤2  unread answers 86%
   order     saved  12% ±0.2  same-request  25%  diverged  76%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 16.0s/16.2s  shareP95 2.7s  server 4.3¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤1  unread answers 86%
-  draft5    saved  12% ±0.2  same-request  25%  diverged  75%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 16.7s/16.2s  shareP95 3.0s  server 4.5¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤2  unread answers 86%
   final     saved  12% ±0.1  same-request  25%  diverged  75%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 15.8s/16.2s  shareP95 2.7s  server 4.4¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤1  unread answers 86%
+  lookupPut saved   3% ±0.2  same-request  23%  diverged  93%  fail 2%/2%  queued→done p50 4.2s/4.2s p95 15.8s/16.2s  shareP95 0.2s  server 2.5¢/mo  summary 0% dated 7%  fails provider:171,invalid_output:81  waiters≤0  unread answers 96%
+  noInventory saved  12% ±0.1  same-request  25%  diverged  75%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 15.9s/16.2s  shareP95 2.7s  server 4.2¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤2  unread answers 86%
+  draft9    saved  12% ±0.1  same-request  25%  diverged  75%  fail 1%/2%  queued→done p50 4.1s/4.2s p95 15.8s/16.2s  shareP95 2.7s  server 4.4¢/mo  summary 0% dated 24%  fails invalid_output:70,provider:163  waiters≤1  unread answers 86%
 
 many-devices: eight devices on one account, three of them sleeping web tabs
   draft3    saved  83% ±0.3  same-request  96%  diverged   7%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 19.8s/80.7s  shareP95 11.1s  server 7.9¢/mo  dated 85% summary 82%  fails provider:123,invalid_output:68,timeout:1  waiters≤14  unread answers 10%
-  wait      saved  85% ±0.1  same-request  97%  diverged   4%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 20.9s/80.7s  shareP95 11.0s  server 8.5¢/mo  dated 87% summary 84%  fails provider:111,invalid_output:63,offline:1,timeout:1  waiters≤14  unread answers 8%
-  retry     saved  84% ±0.1  same-request  96%  diverged   6%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 19.1s/80.7s  shareP95 11.0s  server 7.9¢/mo  dated 85% summary 82%  fails provider:119,invalid_output:66,timeout:1  waiters≤15  unread answers 10%
   order     saved  83% ±0.4  same-request  96%  diverged   7%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 20.1s/80.7s  shareP95 11.1s  server 8.0¢/mo  dated 85% summary 82%  fails provider:123,invalid_output:70,timeout:1  waiters≤14  unread answers 10%
-  draft5    saved  86% ±0.1  same-request  97%  diverged   4%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 19.9s/80.7s  shareP95 11.0s  server 8.5¢/mo  dated 87% summary 84%  fails provider:104,invalid_output:62,offline:2,timeout:1  waiters≤15  unread answers 8%
   final     saved  86% ±0.1  same-request  97%  diverged   3%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 18.1s/80.7s  shareP95 10.6s  server 8.4¢/mo  dated 87% summary 84%  fails provider:106,invalid_output:61,offline:1,timeout:1  waiters≤14  unread answers 8%
+  lookupPut saved  38% ±0.7  same-request  92%  diverged  75%  fail 1%/2%  queued→done p50 3.1s/4.6s p95 19.3s/80.7s  shareP95 0.2s  server 4.0¢/mo  summary 37% dated 38%  fails provider:451,invalid_output:216,timeout:1  waiters≤0  unread answers 21%
+  noInventory saved  86% ±0.1  same-request  97%  diverged   4%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 18.0s/80.7s  shareP95 10.7s  server 8.3¢/mo  dated 87% summary 84%  fails provider:109,invalid_output:59,offline:2,timeout:1  waiters≤14  unread answers 8%
+  draft9    saved  86% ±0.1  same-request  97%  diverged   3%  fail 0%/2%  queued→done p50 2.6s/4.6s p95 18.3s/80.7s  shareP95 10.6s  server 8.4¢/mo  dated 87% summary 84%  fails provider:106,invalid_output:62,offline:2,timeout:1  waiters≤14  unread answers 8%
 
 promoted: half the laptop's summaries have a person waiting; 5% of hits refused at the last moment
   draft3    saved  48% ±0.5  same-request  99%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.1s  server 4.5¢/mo  summary 46% dated 46%  fails invalid_output:42,provider:86,timeout:1  waiters≤2  unread answers 5%
-  wait      saved  49% ±0.3  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.1s  server 5.0¢/mo  summary 47% dated 48%  fails invalid_output:40,provider:87,timeout:1  waiters≤2  unread answers 3%
-  retry     saved  48% ±0.5  same-request  99%  diverged   4%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.4s  shareP95 8.2s  server 4.5¢/mo  summary 46% dated 47%  fails invalid_output:40,provider:87,timeout:1  waiters≤3  unread answers 4%
-  order     saved  48% ±0.5  same-request  99%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.1s  server 4.5¢/mo  summary 46% dated 46%  fails invalid_output:42,provider:86,timeout:1  waiters≤2  unread answers 5%
-  draft5    saved  49% ±0.2  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.4s  shareP95 8.2s  server 5.1¢/mo  summary 47% dated 48%  fails invalid_output:39,provider:87,timeout:1  waiters≤3  unread answers 2%
-  final     saved  49% ±0.2  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 47% dated 48%  fails invalid_output:40,provider:87,timeout:1  waiters≤2  unread answers 2%
+  order     saved  48% ±0.5  same-request  99%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.3s  shareP95 8.1s  server 4.5¢/mo  summary 46% dated 46%  fails invalid_output:42,provider:86,timeout:1  waiters≤2  unread answers 5%
+  final     saved  49% ±0.2  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.3s  shareP95 8.0s  server 5.0¢/mo  summary 47% dated 48%  fails invalid_output:40,provider:87,timeout:1  waiters≤2  unread answers 2%
+  lookupPut saved  15% ±0.3  same-request  96%  diverged  71%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.7s/16.3s  shareP95 0.2s  server 1.8¢/mo  summary 15% dated 14%  fails provider:147,invalid_output:74,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  49% ±0.2  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.3s  shareP95 8.0s  server 4.9¢/mo  summary 47% dated 48%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 2%
+  draft9    saved  49% ±0.2  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.3s  shareP95 8.0s  server 5.0¢/mo  summary 47% dated 48%  fails invalid_output:40,provider:87,timeout:1  waiters≤2  unread answers 2%
 
 share-off: sharing switched off on the laptop
   draft3    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.5s/16.4s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
-  wait      saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.5s/16.4s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
-  retry     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.7s/16.4s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤1  unread answers 100%
   order     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.4s/16.4s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
-  draft5    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.7s/16.4s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤1  unread answers 100%
   final     saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.4s/16.4s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
+  lookupPut saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.4s/16.4s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
+  noInventory saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.4s/16.4s  shareP95 0.2s  server 1.9¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
+  draft9    saved   0% ±0.0  same-request  94%  diverged 100%  fail 2%/2%  queued→done p50 4.3s/4.3s p95 16.4s/16.4s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails provider:168,invalid_output:83,timeout:1  waiters≤0  unread answers 100%
 
 lockstep-defer: twins, but a held claim defers the task instead of waiting
   draft3    saved  46% ±0.4  same-request  99%  diverged   8%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1507.2s/2755.6s  shareP95 0.3s  server 8.5¢/mo  summary 46% dated 45%  fails invalid_output:79,provider:122  waiters≤0  unread answers 9%
-  wait      saved  46% ±0.4  same-request  99%  diverged   8%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1507.2s/2755.6s  shareP95 0.3s  server 8.5¢/mo  summary 46% dated 45%  fails invalid_output:79,provider:122  waiters≤0  unread answers 9%
-  retry     saved  49% ±0.1  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 6.0s/6.8s p95 1507.1s/2755.6s  shareP95 0.2s  server 9.9¢/mo  summary 49% dated 49%  fails invalid_output:75,provider:120  waiters≤0  unread answers 2%
   order     saved  46% ±0.5  same-request  99%  diverged   8%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1487.0s/2753.7s  shareP95 0.3s  server 8.6¢/mo  summary 46% dated 46%  fails invalid_output:82,provider:125  waiters≤0  unread answers 8%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 6.1s/6.8s p95 1464.3s/2753.7s  shareP95 0.2s  server 9.9¢/mo  summary 49% dated 49%  fails invalid_output:75,provider:120  waiters≤0  unread answers 1%
   final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 6.0s/6.8s p95 1465.8s/2753.7s  shareP95 0.2s  server 9.7¢/mo  summary 49% dated 50%  fails invalid_output:76,provider:119  waiters≤0  unread answers 1%
+  lookupPut saved  25% ±0.4  same-request  97%  diverged  50%  fail 1%/2%  queued→done p50 6.4s/6.8s p95 1529.2s/2753.7s  shareP95 0.2s  server 2.6¢/mo  summary 23% dated 26%  fails provider:185,invalid_output:110  waiters≤0  unread answers 51%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 6.0s/6.8s p95 1470.7s/2753.7s  shareP95 0.3s  server 9.5¢/mo  summary 49% dated 49%  fails invalid_output:74,provider:121  waiters≤0  unread answers 1%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 6.0s/6.8s p95 1465.8s/2753.7s  shareP95 0.2s  server 9.7¢/mo  summary 49% dated 50%  fails invalid_output:76,provider:119  waiters≤0  unread answers 1%
 
 dense-newcomer: a new device joins an account whose conversations are busy with open items (backfill's worst case)
   draft3    saved  51% ±0.4  same-request  88%  diverged  15%  fail 1%/1%  queued→done p50 3.7s/4.5s p95 172.2s/353.2s  shareP95 8.2s  backfill hits 55%  server 3.0¢/mo  summary 50% dated 51%  fails provider:154,invalid_output:55  waiters≤4  unread answers 13%
-  wait      saved  52% ±0.4  same-request  89%  diverged  12%  fail 1%/1%  queued→done p50 3.7s/4.5s p95 181.7s/353.2s  shareP95 8.2s  backfill hits 54%  server 3.4¢/mo  summary 52% dated 52%  fails provider:147,invalid_output:52  waiters≤4  unread answers 10%
-  retry     saved  52% ±0.3  same-request  88%  diverged  14%  fail 1%/1%  queued→done p50 3.6s/4.5s p95 186.9s/353.2s  shareP95 8.3s  backfill hits 55%  server 3.0¢/mo  summary 51% dated 51%  fails provider:148,invalid_output:56  waiters≤5  unread answers 12%
   order     saved  53% ±0.5  same-request  94%  diverged   9%  fail 1%/1%  queued→done p50 3.7s/4.5s p95 80.8s/365.6s  shareP95 8.2s  backfill hits 94%  server 3.0¢/mo  summary 50% dated 55%  fails provider:141,invalid_output:53  waiters≤4  unread answers 8%
-  draft5    saved  55% ±0.4  same-request  96%  diverged   5%  fail 1%/1%  queued→done p50 3.6s/4.5s p95 79.2s/365.6s  shareP95 8.2s  backfill hits 94%  server 3.3¢/mo  summary 52% dated 57%  fails provider:136,invalid_output:49  waiters≤5  unread answers 4%
   final     saved  55% ±0.4  same-request  95%  diverged   5%  fail 1%/1%  queued→done p50 3.6s/4.5s p95 81.3s/365.6s  shareP95 8.1s  backfill hits 94%  server 3.3¢/mo  summary 52% dated 57%  fails provider:136,invalid_output:48  waiters≤4  unread answers 4%
+  lookupPut saved  19% ±0.5  same-request  79%  diverged  72%  fail 1%/1%  queued→done p50 4.1s/4.5s p95 65.9s/365.6s  shareP95 0.2s  backfill hits 97%  server 1.3¢/mo  summary 17% dated 20%  fails invalid_output:95,provider:228  waiters≤0  unread answers 68%
+  noInventory saved  55% ±0.4  same-request  95%  diverged   5%  fail 1%/1%  queued→done p50 3.6s/4.5s p95 81.0s/365.6s  shareP95 8.1s  backfill hits 94%  server 3.2¢/mo  summary 52% dated 57%  fails provider:136,invalid_output:47  waiters≤4  unread answers 4%
+  draft9    saved  55% ±0.4  same-request  95%  diverged   5%  fail 1%/1%  queued→done p50 3.6s/4.5s p95 81.3s/365.6s  shareP95 8.1s  backfill hits 94%  server 3.3¢/mo  summary 52% dated 57%  fails provider:136,invalid_output:48  waiters≤4  unread answers 4%
 
 out-of-order: a fifth of mail reaches each device up to 10 minutes late, so the two see a conversation in different orders
   draft3    saved  48% ±0.7  same-request  98%  diverged   5%  fail 1%/2%  queued→done p50 3.1s/4.3s p95 13.3s/16.1s  shareP95 6.2s  server 3.7¢/mo  summary 48% dated 47%  fails provider:95,invalid_output:49,timeout:1  waiters≤2  unread answers 7%
-  wait      saved  49% ±0.4  same-request  99%  diverged   2%  fail 1%/2%  queued→done p50 3.1s/4.3s p95 13.3s/16.1s  shareP95 6.2s  server 4.1¢/mo  summary 49% dated 48%  fails provider:93,invalid_output:49,timeout:1  waiters≤2  unread answers 4%
-  retry     saved  48% ±0.6  same-request  98%  diverged   4%  fail 1%/2%  queued→done p50 3.1s/4.3s p95 13.4s/16.1s  shareP95 6.4s  server 3.8¢/mo  summary 48% dated 47%  fails provider:93,invalid_output:50,timeout:1  waiters≤3  unread answers 6%
   order     saved  48% ±0.5  same-request  98%  diverged   4%  fail 1%/2%  queued→done p50 3.1s/4.3s p95 13.3s/16.1s  shareP95 6.1s  server 3.7¢/mo  summary 48% dated 47%  fails provider:96,invalid_output:49,timeout:1  waiters≤2  unread answers 6%
-  draft5    saved  49% ±0.4  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.0s/4.3s p95 13.4s/16.1s  shareP95 6.3s  server 4.2¢/mo  summary 49% dated 49%  fails provider:94,invalid_output:50,timeout:1  waiters≤3  unread answers 2%
   final     saved  49% ±0.4  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.0s/4.3s p95 13.2s/16.1s  shareP95 6.2s  server 4.1¢/mo  summary 49% dated 49%  fails provider:94,invalid_output:49,timeout:1  waiters≤2  unread answers 2%
+  lookupPut saved  23% ±1.0  same-request  85%  diverged  53%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.5s/16.1s  shareP95 0.2s  server 1.9¢/mo  summary 27% dated 19%  fails provider:126,invalid_output:70,timeout:1  waiters≤0  unread answers 59%
+  noInventory saved  50% ±0.4  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.0s/4.3s p95 13.1s/16.1s  shareP95 6.2s  server 3.9¢/mo  summary 49% dated 49%  fails provider:94,invalid_output:47,timeout:1  waiters≤2  unread answers 2%
+  draft9    saved  49% ±0.4  same-request  99%  diverged   1%  fail 1%/2%  queued→done p50 3.0s/4.3s p95 13.2s/16.1s  shareP95 6.1s  server 4.1¢/mo  summary 49% dated 49%  fails provider:94,invalid_output:48,timeout:1  waiters≤2  unread answers 2%
 
 firehose: a support inbox: 12,000 mails a day for two days, past the object's 20,000 puts a day
   draft3    saved  45% ±0.2  same-request  99%  diverged  10%  fail 1%/2%  queued→done p50 1315.6s/14795.4s p95 12466.6s/35463.6s  shareP95 7.9s  server 548.0¢/mo  summary 47% dated 42%  fails provider:2610,invalid_output:1189,timeout:6  waiters≤3  unread answers 4%
-  wait      saved  47% ±0.1  same-request 100%  diverged   6%  fail 1%/2%  queued→done p50 3832.6s/14795.4s p95 16227.7s/35463.6s  shareP95 8.3s  server 601.7¢/mo  summary 48% dated 45%  fails provider:2532,invalid_output:1129,timeout:4  waiters≤4  unread answers 2%
-  retry     saved  45% ±0.3  same-request  99%  diverged  10%  fail 1%/2%  queued→done p50 1322.4s/14795.4s p95 12475.3s/35463.6s  shareP95 8.1s  server 551.0¢/mo  summary 48% dated 42%  fails provider:2570,invalid_output:1157,timeout:4  waiters≤4  unread answers 3%
   order     saved  45% ±0.3  same-request  99%  diverged  10%  fail 1%/2%  queued→done p50 1240.3s/14766.4s p95 12205.6s/35551.9s  shareP95 7.9s  server 547.4¢/mo  summary 47% dated 42%  fails provider:2620,invalid_output:1183,timeout:2  waiters≤3  unread answers 4%
-  draft5    saved  37% ±0.2  same-request  98%  diverged  17%  fail 1%/2%  queued→done p50 64.7s/14766.4s p95 3368.9s/35551.9s  shareP95 0.3s  server 411.0¢/mo  summary 40% dated 41%  fails invalid_output:1326,provider:2882,timeout:3  waiters≤3  unread answers 5%
   final     saved  37% ±0.1  same-request  98%  diverged  17%  fail 1%/2%  queued→done p50 63.5s/14766.4s p95 3374.7s/35551.9s  shareP95 0.3s  server 410.7¢/mo  summary 40% dated 41%  fails invalid_output:1351,provider:2854,timeout:4  waiters≤4  unread answers 5%
+  lookupPut saved  30% ±0.2  same-request  99%  diverged  39%  fail 1%/2%  queued→done p50 1465.4s/14766.4s p95 10998.0s/35551.9s  shareP95 0.2s  server 231.7¢/mo  summary 30% dated 31%  fails provider:3258,invalid_output:1502,timeout:6  waiters≤0  unread answers 39%
+  noInventory saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3669.8s/14766.4s p95 16113.5s/35551.9s  shareP95 8.3s  server 581.0¢/mo  summary 48% dated 46%  fails provider:2506,invalid_output:1096,timeout:4  waiters≤3  unread answers 1%
+  draft9    saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3524.4s/14766.4s p95 15915.8s/35551.9s  shareP95 8.3s  server 601.1¢/mo  summary 48% dated 46%  fails provider:2502,invalid_output:1114,timeout:5  waiters≤4  unread answers 1%
 
 cloudflare-down: the server is unreachable for a whole day
   draft3    saved  43% ±0.4  same-request  99%  diverged  14%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.5s/16.4s  shareP95 7.6s  server 4.0¢/mo  summary 43% dated 42%  fails invalid_output:44,provider:100,timeout:1  waiters≤2  unread answers 4%
-  wait      saved  44% ±0.2  same-request  99%  diverged  12%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.7s/16.4s  shareP95 7.6s  server 4.6¢/mo  summary 44% dated 44%  fails invalid_output:43,provider:102,timeout:1  waiters≤2  unread answers 2%
-  retry     saved  44% ±0.3  same-request  99%  diverged  13%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.5s/16.4s  shareP95 7.6s  server 4.0¢/mo  summary 44% dated 43%  fails invalid_output:44,provider:99,timeout:1  waiters≤3  unread answers 4%
   order     saved  43% ±0.4  same-request  99%  diverged  14%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.5s/16.4s  shareP95 7.6s  server 4.0¢/mo  summary 43% dated 42%  fails invalid_output:44,provider:100,timeout:1  waiters≤2  unread answers 4%
-  draft5    saved  45% ±0.2  same-request  99%  diverged  11%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.6s/16.4s  shareP95 7.7s  server 4.5¢/mo  summary 45% dated 44%  fails invalid_output:45,provider:99,timeout:1  waiters≤3  unread answers 1%
   final     saved  45% ±0.2  same-request  99%  diverged  11%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.2s/16.4s  shareP95 7.5s  server 4.5¢/mo  summary 45% dated 44%  fails invalid_output:44,provider:99,timeout:1  waiters≤2  unread answers 1%
+  lookupPut saved  14% ±0.3  same-request  96%  diverged  73%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.8s/16.4s  shareP95 0.2s  server 1.6¢/mo  summary 14% dated 13%  fails provider:150,invalid_output:75,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  45% ±0.2  same-request  99%  diverged  11%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.4s  shareP95 7.5s  server 4.4¢/mo  summary 45% dated 44%  fails invalid_output:45,provider:98,timeout:1  waiters≤2  unread answers 1%
+  draft9    saved  45% ±0.2  same-request  99%  diverged  11%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.2s/16.4s  shareP95 7.5s  server 4.5¢/mo  summary 45% dated 44%  fails invalid_output:44,provider:99,timeout:1  waiters≤2  unread answers 1%
 
 chaos: everything at once: flaky links, deploys, crashes, sleeps, a burst, a clear, a removal, a slow tail, Pro lapsing a day
   draft3    saved  37% ±0.3  same-request  49%  diverged  64%  fail 1%/2%  queued→done p50 6.6s/6.8s p95 2034.8s/2750.7s  shareP95 7.6s  server 9.8¢/mo  summary 36% dated 35%  fails provider:294,invalid_output:143,timeout:9  waiters≤6  unread answers 49%
-  wait      saved  38% ±0.5  same-request  50%  diverged  62%  fail 1%/2%  queued→done p50 6.7s/6.8s p95 2029.7s/2750.7s  shareP95 7.9s  server 11.1¢/mo  summary 38% dated 37%  fails provider:292,invalid_output:134,timeout:8  waiters≤6  unread answers 47%
-  retry     saved  41% ±0.2  same-request  50%  diverged  58%  fail 1%/2%  queued→done p50 6.6s/6.8s p95 1932.0s/2750.7s  shareP95 12.1s  server 10.8¢/mo  summary 40% dated 40%  fails invalid_output:136,provider:269,timeout:11  waiters≤7  unread answers 48%
-  order     saved  38% ±0.3  same-request  51%  diverged  63%  fail 1%/2%  queued→done p50 6.7s/6.8s p95 1822.7s/2775.3s  shareP95 7.8s  server 9.8¢/mo  summary 36% dated 37%  fails provider:295,invalid_output:135,timeout:7  waiters≤6  unread answers 47%
-  draft5    saved  45% ±0.2  same-request  52%  diverged  53%  fail 1%/2%  queued→done p50 6.5s/6.8s p95 1588.0s/2775.3s  shareP95 9.5s  server 11.3¢/mo  summary 42% dated 45%  fails invalid_output:121,provider:251,timeout:8  waiters≤7  unread answers 44%
-  final     saved  45% ±0.2  same-request  52%  diverged  53%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1498.3s/2775.3s  shareP95 7.1s  server 10.3¢/mo  summary 42% dated 45%  fails invalid_output:120,provider:245,timeout:7  waiters≤6  unread answers 44%
+  order     saved  38% ±0.3  same-request  51%  diverged  63%  fail 1%/2%  queued→done p50 6.7s/6.8s p95 1822.7s/2775.3s  shareP95 7.8s  server 9.8¢/mo  summary 36% dated 37%  fails provider:294,invalid_output:135,timeout:7  waiters≤6  unread answers 47%
+  final     saved  45% ±0.2  same-request  52%  diverged  53%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1498.3s/2775.3s  shareP95 7.0s  server 10.3¢/mo  summary 42% dated 45%  fails invalid_output:120,provider:245,timeout:7  waiters≤6  unread answers 44%
+  lookupPut saved  23% ±0.3  same-request  48%  diverged  81%  fail 1%/2%  queued→done p50 6.4s/6.8s p95 1867.2s/2775.3s  shareP95 1.0s  server 4.8¢/mo  summary 21% dated 23%  fails invalid_output:181,provider:362,timeout:13  waiters≤0  unread answers 59%
+  noInventory saved  45% ±0.1  same-request  52%  diverged  53%  fail 1%/2%  queued→done p50 6.4s/6.8s p95 1635.7s/2775.3s  shareP95 7.8s  server 10.2¢/mo  summary 42% dated 45%  fails invalid_output:120,provider:251,timeout:7  waiters≤6  unread answers 44%
+  draft9    saved  45% ±0.2  same-request  52%  diverged  53%  fail 1%/2%  queued→done p50 6.3s/6.8s p95 1609.3s/2775.3s  shareP95 7.5s  server 10.6¢/mo  summary 42% dated 45%  fails invalid_output:119,provider:250,timeout:7  waiters≤6  unread answers 44%
 
 acct-disjoint: account X only on the desktop, account Y only on the laptop: nothing to share
   draft3    saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.4s/4.3s p95 16.1s/16.0s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
-  wait      saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.4s/4.3s p95 16.1s/16.0s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
-  retry     saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.5s/4.3s p95 16.6s/16.0s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤1  unread answers 100%
   order     saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.4s/4.3s p95 16.1s/16.0s  shareP95 0.2s  server 2.0¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
-  draft5    saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.5s/4.3s p95 16.5s/16.0s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤1  unread answers 100%
   final     saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
+  lookupPut saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
+  noInventory saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.4s/4.3s p95 16.1s/16.0s  shareP95 0.2s  server 1.9¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤1  unread answers 100%
+  draft9    saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
 
 acct-partial: desktop has X and Y, laptop has Y and Z: only Y is on both
   draft3    saved  24% ±0.8  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.1s/16.3s  shareP95 5.3s  server 2.8¢/mo  summary 24% dated 23%  fails provider:85,invalid_output:46  waiters≤2  unread answers 68%
-  wait      saved  24% ±0.7  same-request 100%  diverged   1%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.1s/16.3s  shareP95 5.3s  server 3.0¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:47  waiters≤2  unread answers 68%
-  retry     saved  24% ±0.8  same-request 100%  diverged   2%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.2s/16.3s  shareP95 5.4s  server 2.8¢/mo  summary 24% dated 24%  fails provider:84,invalid_output:46  waiters≤3  unread answers 68%
   order     saved  24% ±0.8  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.1s/16.3s  shareP95 5.3s  server 2.8¢/mo  summary 24% dated 23%  fails provider:85,invalid_output:46  waiters≤2  unread answers 68%
-  draft5    saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.2s/16.3s  shareP95 5.4s  server 3.0¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤3  unread answers 67%
   final     saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.9s/16.3s  shareP95 5.3s  server 2.4¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤2  unread answers 67%
+  lookupPut saved   8% ±0.6  same-request  96%  diverged  68%  fail 1%/2%  queued→done p50 4.1s/4.3s p95 15.3s/16.3s  shareP95 0.2s  server 1.4¢/mo  summary 8% dated 7%  fails provider:102,invalid_output:58  waiters≤0  unread answers 90%
+  noInventory saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 14.9s/16.3s  shareP95 5.2s  server 2.8¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:45  waiters≤2  unread answers 67%
+  draft9    saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.9s/16.3s  shareP95 5.3s  server 2.4¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤2  unread answers 67%
 
 acct-cross-own: desktop has X and Y, laptop only Y, and 15% of mail is between the person's own accounts
   draft3    saved  25% ±1.4  same-request  80%  diverged  23%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.6s/16.2s  shareP95 5.5s  server 3.2¢/mo  summary 24% dated 26%  fails provider:87,invalid_output:48,timeout:1  waiters≤2  unread answers 65%
-  wait      saved  26% ±1.3  same-request  80%  diverged  21%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.6s/16.2s  shareP95 5.4s  server 3.5¢/mo  summary 25% dated 27%  fails provider:87,invalid_output:47,timeout:1  waiters≤2  unread answers 64%
-  retry     saved  26% ±1.4  same-request  80%  diverged  23%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.9s/16.2s  shareP95 5.5s  server 3.2¢/mo  summary 25% dated 26%  fails provider:88,invalid_output:48,timeout:1  waiters≤3  unread answers 65%
   order     saved  25% ±1.4  same-request  80%  diverged  23%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.6s/16.2s  shareP95 5.5s  server 3.2¢/mo  summary 24% dated 26%  fails provider:87,invalid_output:48,timeout:1  waiters≤2  unread answers 65%
-  draft5    saved  26% ±1.4  same-request  80%  diverged  20%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.7s/16.2s  shareP95 5.6s  server 3.5¢/mo  summary 25% dated 27%  fails provider:86,invalid_output:47,timeout:1  waiters≤3  unread answers 64%
   final     saved  33% ±0.9  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.7s/4.3s p95 15.2s/16.2s  shareP95 6.2s  server 3.1¢/mo  summary 33% dated 33%  fails provider:80,invalid_output:48,timeout:1  waiters≤2  unread answers 51%
+  lookupPut saved  10% ±0.5  same-request  96%  diverged  70%  fail 1%/2%  queued→done p50 4.1s/4.3s p95 15.1s/16.2s  shareP95 0.2s  server 1.5¢/mo  summary 10% dated 9%  fails provider:106,invalid_output:60,timeout:1  waiters≤0  unread answers 86%
+  noInventory saved  33% ±0.9  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 15.2s/16.2s  shareP95 6.2s  server 3.4¢/mo  summary 33% dated 33%  fails provider:80,invalid_output:45,timeout:1  waiters≤2  unread answers 51%
+  draft9    saved  33% ±0.9  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 15.2s/16.2s  shareP95 6.2s  server 3.1¢/mo  summary 33% dated 33%  fails provider:80,invalid_output:48,timeout:1  waiters≤2  unread answers 51%
 
 acct-added-later: the laptop adds account X on day 6 (its 14-day check), which the desktop has had all along alone
   draft3    saved  43% ±0.4  same-request  94%  diverged   9%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 132.9s/631.8s  shareP95 6.9s  backfill hits 86%  server 3.9¢/mo  summary 39% dated 46%  fails invalid_output:53,provider:87  waiters≤2  unread answers 22%
-  wait      saved  44% ±0.5  same-request  94%  diverged   7%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 133.1s/631.8s  shareP95 6.9s  backfill hits 86%  server 4.3¢/mo  summary 40% dated 47%  fails invalid_output:51,provider:87  waiters≤2  unread answers 21%
-  retry     saved  43% ±0.5  same-request  94%  diverged   8%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 130.6s/631.8s  shareP95 7.0s  backfill hits 86%  server 3.9¢/mo  summary 39% dated 47%  fails invalid_output:51,provider:86  waiters≤3  unread answers 22%
   order     saved  44% ±0.4  same-request  96%  diverged   7%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 55.4s/646.5s  shareP95 7.0s  backfill hits 99%  server 3.8¢/mo  summary 39% dated 48%  fails invalid_output:54,provider:81  waiters≤2  unread answers 19%
-  draft5    saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 63.7s/646.5s  shareP95 7.0s  backfill hits 100%  server 4.2¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:81  waiters≤3  unread answers 17%
   final     saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.3s/646.5s  shareP95 6.8s  backfill hits 99%  server 3.9¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:79  waiters≤2  unread answers 17%
+  lookupPut saved  20% ±0.5  same-request  93%  diverged  58%  fail 1%/2%  queued→done p50 4.4s/4.7s p95 77.1s/646.5s  shareP95 0.2s  backfill hits 99%  server 1.7¢/mo  summary 14% dated 25%  fails provider:127,invalid_output:68,timeout:1  waiters≤0  unread answers 64%
+  noInventory saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.8s/646.5s  shareP95 6.8s  backfill hits 100%  server 4.0¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:80  waiters≤2  unread answers 17%
+  draft9    saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.3s/646.5s  shareP95 6.9s  backfill hits 99%  server 3.9¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:79  waiters≤2  unread answers 17%
 
 acct-removed: both have X and Y; the laptop removes Y on day 5
   draft3    saved  42% ±0.3  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 3.8¢/mo  summary 42% dated 41%  fails invalid_output:52,provider:91  waiters≤2  unread answers 26%
-  wait      saved  43% ±0.2  same-request 100%  diverged   1%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.4s/16.2s  shareP95 7.3s  server 4.2¢/mo  summary 42% dated 42%  fails invalid_output:50,provider:86  waiters≤2  unread answers 24%
-  retry     saved  42% ±0.2  same-request 100%  diverged   2%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.1s/16.2s  shareP95 7.4s  server 3.8¢/mo  summary 42% dated 42%  fails invalid_output:50,provider:87  waiters≤3  unread answers 26%
   order     saved  42% ±0.2  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 3.8¢/mo  summary 42% dated 41%  fails invalid_output:52,provider:91  waiters≤2  unread answers 26%
-  draft5    saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 4.2¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:84  waiters≤3  unread answers 24%
   final     saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.2s  shareP95 7.3s  server 3.9¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:83  waiters≤2  unread answers 24%
+  lookupPut saved  13% ±0.4  same-request  96%  diverged  70%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.7s/16.2s  shareP95 0.2s  server 1.7¢/mo  summary 13% dated 12%  fails provider:130,invalid_output:73,timeout:1  waiters≤0  unread answers 78%
+  noInventory saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.1s/16.2s  shareP95 7.3s  server 4.0¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:84  waiters≤2  unread answers 24%
+  draft9    saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.2s  shareP95 7.3s  server 3.9¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:83  waiters≤2  unread answers 24%
 
 acct-three-mixed: desktop X+Y+Z, laptop X, tablet Y+Z (sleeping nights): every account on two devices, none on all three
   draft3    saved  46% ±0.4  same-request  95%  diverged   8%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.5s/16.9s  shareP95 7.8s  server 4.5¢/mo  summary 45% dated 46%  fails provider:98,invalid_output:47,timeout:1  waiters≤2  unread answers 12%
-  wait      saved  47% ±0.4  same-request  95%  diverged   6%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.9s  shareP95 7.8s  server 5.0¢/mo  summary 46% dated 47%  fails provider:96,invalid_output:48,timeout:1  waiters≤2  unread answers 10%
-  retry     saved  46% ±0.5  same-request  95%  diverged   7%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.9s  shareP95 7.9s  server 4.4¢/mo  summary 46% dated 46%  fails provider:97,invalid_output:47,timeout:1  waiters≤3  unread answers 12%
   order     saved  46% ±0.4  same-request  95%  diverged   8%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.9s  shareP95 7.8s  server 4.4¢/mo  summary 45% dated 46%  fails provider:98,invalid_output:48,timeout:1  waiters≤2  unread answers 12%
-  draft5    saved  47% ±0.4  same-request  95%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.9s  shareP95 7.9s  server 5.0¢/mo  summary 47% dated 47%  fails provider:95,invalid_output:48  waiters≤3  unread answers 9%
   final     saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.8s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails provider:93,invalid_output:46,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  15% ±0.6  same-request  96%  diverged  71%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.9s/16.8s  shareP95 0.2s  server 1.8¢/mo  summary 15% dated 14%  fails provider:145,invalid_output:73,timeout:1  waiters≤0  unread answers 72%
+  noInventory saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.8s  shareP95 8.0s  server 4.9¢/mo  summary 49% dated 49%  fails provider:93,invalid_output:47,timeout:1  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.8s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails provider:93,invalid_output:46,timeout:1  waiters≤2  unread answers 0%
 
 idle-expiry: 10 days of mail, then the account goes quiet for 50 days
   draft3    saved  48% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.4s  shareP95 8.1s  server 4.9¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 4%
-  wait      saved  49% ±0.3  same-request 100%  diverged   1%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.6s/16.4s  shareP95 8.2s  server 5.6¢/mo  summary 49% dated 49%  fails invalid_output:40,provider:86,timeout:1  waiters≤2  unread answers 1%
-  retry     saved  49% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.2s  server 5.0¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:86,timeout:1  waiters≤3  unread answers 3%
   order     saved  48% ±0.4  same-request 100%  diverged   3%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.4s  shareP95 8.1s  server 4.9¢/mo  summary 48% dated 48%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 4%
-  draft5    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.4s  shareP95 8.2s  server 5.6¢/mo  summary 50% dated 49%  fails invalid_output:40,provider:86,timeout:1  waiters≤3  unread answers 0%
   final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.5¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:85,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  15% ±0.3  same-request  96%  diverged  70%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.7s/16.4s  shareP95 0.2s  server 2.3¢/mo  summary 15% dated 14%  fails provider:147,invalid_output:74,timeout:1  waiters≤0  unread answers 71%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.4s  shareP95 8.0s  server 5.4¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.5¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 0%
 
 30 worlds × 6 variants × 5 seeds; no invariant broken
 
+$ node scripts/share-sim/run.ts twins dense sleeper slow-model many-devices --poll --seeds 5 --variant final,lookupPut,stagger10,noInventory
 
-acct-disjoint: account X only on the desktop, account Y only on the laptop: nothing to share
-  draft5    saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.5s/4.3s p95 16.5s/16.0s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤1  unread answers 100%
-  final     saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
-  gate      saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 0.0¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 0%
-  gateSolo  saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.3s/4.3s p95 16.0s/16.0s  shareP95 0.0s  server 1.2¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤0  unread answers 100%
-  identity  saved   0% ±0.0  same-request   0%  diverged   0%  fail 1%/1%  queued→done p50 4.5s/4.3s p95 16.5s/16.0s  shareP95 0.2s  server 2.1¢/mo  summary 0% dated 0%  fails invalid_output:45,provider:73  waiters≤1  unread answers 100%
+dense: the worst case for state: 70% of mail answers one of 40 busy conversations, a third of reads add an item
+  final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 2.4s/4.3s p95 13.0s/16.4s  shareP95 3.7s  server 3.6¢/mo  summary 50% dated 49%  fails provider:83,invalid_output:47,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  38% ±14.7  same-request  94%  diverged  25%  fail 1%/2%  queued→done p50 2.8s/4.3s p95 12.2s/16.4s  shareP95 0.2s  server 1.7¢/mo  summary 39% dated 36%  fails provider:103,invalid_output:56,timeout:1  waiters≤0  unread answers 27%
+  stagger10 saved  35% ±6.2  same-request  92%  diverged  30%  fail 1%/2%  queued→done p50 10.1s/4.3s p95 19.4s/16.4s  shareP95 0.2s  server 1.8¢/mo  summary 37% dated 32%  fails provider:113,invalid_output:66  waiters≤0  unread answers 35%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 2.4s/4.3s p95 13.0s/16.4s  shareP95 3.7s  server 3.5¢/mo  summary 50% dated 49%  fails provider:83,invalid_output:47,timeout:1  waiters≤2  unread answers 1%
 
-acct-partial: desktop has X and Y, laptop has Y and Z: only Y is on both
-  draft5    saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.2s/16.3s  shareP95 5.4s  server 3.0¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤3  unread answers 67%
-  final     saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 14.9s/16.3s  shareP95 5.3s  server 2.4¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤2  unread answers 67%
-  gate      saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 15.0s/16.3s  shareP95 5.4s  server 1.6¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤3  unread answers 0%
-  gateSolo  saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 15.0s/16.3s  shareP95 5.3s  server 2.4¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤3  unread answers 67%
-  identity  saved  25% ±0.8  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.2s/16.3s  shareP95 5.4s  server 3.0¢/mo  summary 24% dated 24%  fails provider:83,invalid_output:46  waiters≤3  unread answers 67%
+twins: two Macs, always on, an ordinary 10 days
+  final     saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 2.4s/4.3s p95 13.2s/16.8s  shareP95 3.7s  server 3.6¢/mo  summary 50% dated 49%  fails provider:86,invalid_output:44,timeout:1  waiters≤2  unread answers 0%
+  lookupPut saved  39% ±13.3  same-request  99%  diverged  21%  fail 1%/2%  queued→done p50 2.6s/4.3s p95 12.1s/16.8s  shareP95 0.2s  server 1.7¢/mo  summary 39% dated 39%  fails provider:101,invalid_output:51,timeout:1  waiters≤0  unread answers 22%
+  stagger10 saved  37% ±5.5  same-request  98%  diverged  26%  fail 1%/2%  queued→done p50 10.1s/4.3s p95 19.3s/16.8s  shareP95 0.2s  server 1.7¢/mo  summary 37% dated 36%  fails provider:109,invalid_output:55  waiters≤0  unread answers 27%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 2.4s/4.3s p95 13.2s/16.8s  shareP95 3.7s  server 3.5¢/mo  summary 50% dated 49%  fails provider:86,invalid_output:44,timeout:1  waiters≤2  unread answers 0%
 
-acct-cross-own: desktop has X and Y, laptop only Y, and 15% of mail is between the person's own accounts
-  draft5    saved  26% ±1.4  same-request  80%  diverged  20%  fail 1%/2%  queued→done p50 4.0s/4.3s p95 15.7s/16.2s  shareP95 5.6s  server 3.5¢/mo  summary 25% dated 27%  fails provider:86,invalid_output:47,timeout:1  waiters≤3  unread answers 64%
-  final     saved  33% ±0.9  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.7s/4.3s p95 15.2s/16.2s  shareP95 6.2s  server 3.1¢/mo  summary 33% dated 33%  fails provider:80,invalid_output:48,timeout:1  waiters≤2  unread answers 51%
-  gate      saved  26% ±1.4  same-request  80%  diverged  21%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 15.6s/16.2s  shareP95 5.5s  server 2.4¢/mo  summary 25% dated 27%  fails provider:87,invalid_output:46,timeout:1  waiters≤3  unread answers 34%
-  gateSolo  saved  26% ±1.4  same-request  80%  diverged  20%  fail 1%/2%  queued→done p50 3.9s/4.3s p95 15.4s/16.2s  shareP95 5.5s  server 3.0¢/mo  summary 25% dated 27%  fails provider:86,invalid_output:47,timeout:1  waiters≤2  unread answers 64%
-  identity  saved  33% ±0.9  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.8s/4.3s p95 15.8s/16.2s  shareP95 6.4s  server 3.6¢/mo  summary 33% dated 33%  fails provider:80,invalid_output:47,timeout:1  waiters≤3  unread answers 51%
+sleeper: the laptop sleeps every night and for three whole days, then catches up
+  final     saved  44% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 3.5s/4.9s p95 76.4s/908.4s  shareP95 2.2s  server 3.4¢/mo  summary 37% dated 49%  fails provider:97,invalid_output:46,timeout:1  waiters≤2  unread answers 23%
+  lookupPut saved  36% ±9.6  same-request  89%  diverged  26%  fail 1%/2%  queued→done p50 3.6s/4.9s p95 76.2s/908.4s  shareP95 0.2s  server 1.8¢/mo  summary 29% dated 42%  fails provider:104,invalid_output:52,timeout:1  waiters≤0  unread answers 36%
+  stagger10 saved  34% ±4.1  same-request  88%  diverged  30%  fail 1%/2%  queued→done p50 10.1s/4.9s p95 82.6s/908.4s  shareP95 0.2s  server 1.8¢/mo  summary 27% dated 40%  fails provider:109,invalid_output:58  waiters≤0  unread answers 40%
+  noInventory saved  44% ±0.2  same-request  90%  diverged  10%  fail 1%/2%  queued→done p50 3.5s/4.9s p95 76.2s/908.4s  shareP95 2.2s  server 3.2¢/mo  summary 37% dated 49%  fails provider:97,invalid_output:46,timeout:1  waiters≤2  unread answers 23%
+
+slow-model: the provider is slow: 20 s median, 10% of calls take 90 s
+  final     saved  50% ±0.1  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 18.7s/23.8s p95 92.3s/98.1s  shareP95 64.0s  server 16.5¢/mo  summary 49% dated 49%  fails timeout:265,provider:84,invalid_output:34  waiters≤2  unread answers 0%
+  lookupPut saved  17% ±4.8  same-request  96%  diverged  67%  fail 4%/5%  queued→done p50 21.0s/23.8s p95 93.4s/98.1s  shareP95 0.2s  server 1.8¢/mo  summary 16% dated 16%  fails timeout:440,provider:135,invalid_output:61  waiters≤0  unread answers 68%
+  stagger10 saved  18% ±3.1  same-request  96%  diverged  63%  fail 4%/5%  queued→done p50 25.5s/23.8s p95 98.3s/98.1s  shareP95 0.2s  server 1.8¢/mo  summary 19% dated 17%  fails timeout:437,provider:133,invalid_output:63  waiters≤0  unread answers 65%
+  noInventory saved  50% ±0.1  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 18.7s/23.8s p95 92.8s/98.1s  shareP95 64.3s  server 14.7¢/mo  summary 49% dated 49%  fails timeout:267,provider:84,invalid_output:34  waiters≤2  unread answers 0%
+
+many-devices: eight devices on one account, three of them sleeping web tabs
+  final     saved  86% ±0.1  same-request  97%  diverged   3%  fail 0%/2%  queued→done p50 0.2s/4.7s p95 14.2s/81.0s  shareP95 4.3s  server 6.2¢/mo  summary 84% dated 87%  fails provider:89,invalid_output:54,offline:1  waiters≤14  unread answers 8%
+  lookupPut saved  76% ±2.2  same-request  95%  diverged  23%  fail 0%/2%  queued→done p50 0.2s/4.7s p95 11.1s/81.0s  shareP95 0.2s  server 3.2¢/mo  summary 74% dated 76%  fails provider:164,invalid_output:90  waiters≤0  unread answers 11%
+  stagger10 saved  81% ±0.8  same-request  96%  diverged  13%  fail 0%/2%  queued→done p50 40.1s/4.7s p95 70.2s/81.0s  shareP95 0.2s  server 3.1¢/mo  summary 80% dated 82%  fails provider:139,invalid_output:59,offline:1  waiters≤0  unread answers 10%
+  noInventory saved  86% ±0.1  same-request  97%  diverged   3%  fail 0%/2%  queued→done p50 0.2s/4.7s p95 14.4s/81.0s  shareP95 4.3s  server 6.1¢/mo  summary 84% dated 87%  fails provider:90,invalid_output:53,offline:1  waiters≤14  unread answers 8%
+
+5 worlds × 4 variants × 5 seeds; no invariant broken
+
+$ node scripts/share-sim/run.ts twins flaky slow-model firehose acct-added-later --seeds 5 --variant draft9,fixedLease,noInventory,simple,stagger5,stagger20,noSolo
+
+twins: two Macs, always on, an ordinary 10 days
+  stagger5  saved  27% ±0.6  same-request  97%  diverged  45%  fail 1%/2%  queued→done p50 5.2s/4.3s p95 15.9s/16.4s  shareP95 0.2s  server 1.7¢/mo  summary 28% dated 26%  fails provider:137,invalid_output:59,timeout:1  waiters≤0  unread answers 46%
+  stagger20 saved  47% ±0.4  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 20.1s/4.3s p95 22.3s/16.4s  shareP95 0.2s  server 1.6¢/mo  summary 47% dated 47%  fails provider:87,invalid_output:40  waiters≤0  unread answers 5%
+  simple    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.2s/16.4s  shareP95 8.1s  server 5.3¢/mo  summary 50% dated 49%  fails provider:88,invalid_output:39,timeout:1  waiters≤2  unread answers 0%
+  fixedLease saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.4s  shareP95 8.0s  server 4.9¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.4s  shareP95 8.0s  server 4.9¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:87,timeout:1  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 0%
+  noSolo    saved  50% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.4s  shareP95 8.0s  server 5.0¢/mo  summary 50% dated 49%  fails invalid_output:39,provider:86,timeout:1  waiters≤2  unread answers 0%
+
+flaky: 10% packet loss, slow links, five 20-minute outages and a deploy every 30 minutes
+  stagger5  saved   4% ±0.2  same-request  95%  diverged  93%  fail 2%/2%  queued→done p50 8.1s/4.3s p95 20.5s/16.4s  shareP95 1.0s  server 1.2¢/mo  summary 4% dated 3%  fails provider:167,invalid_output:82,timeout:1  waiters≤0  unread answers 74%
+  stagger20 saved   8% ±0.3  same-request  95%  diverged  85%  fail 1%/2%  queued→done p50 20.5s/4.3s p95 33.6s/16.4s  shareP95 1.0s  server 1.2¢/mo  summary 8% dated 7%  fails provider:158,invalid_output:72  waiters≤0  unread answers 49%
+  simple    saved  37% ±0.3  same-request  98%  diverged  25%  fail 1%/2%  queued→done p50 7.1s/4.3s p95 61.4s/16.4s  shareP95 17.5s  server 8.5¢/mo  dated 37% summary 38%  fails provider:104,invalid_output:54,timeout:1  waiters≤3  unread answers 14%
+  fixedLease saved  37% ±1.1  same-request  99%  diverged  25%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 60.2s/16.4s  shareP95 17.8s  server 7.9¢/mo  summary 38% dated 36%  fails provider:114,invalid_output:51,timeout:1  waiters≤3  unread answers 15%
+  noInventory saved  37% ±1.1  same-request  99%  diverged  25%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 60.2s/16.4s  shareP95 17.8s  server 7.9¢/mo  summary 38% dated 36%  fails provider:114,invalid_output:51,timeout:1  waiters≤3  unread answers 15%
+  draft9    saved  37% ±0.7  same-request  98%  diverged  27%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 35.1s/16.4s  shareP95 17.9s  server 5.5¢/mo  summary 37% dated 35%  fails provider:108,invalid_output:58,timeout:1  waiters≤3  unread answers 19%
+  noSolo    saved  37% ±0.7  same-request  98%  diverged  27%  fail 1%/2%  queued→done p50 6.3s/4.3s p95 35.1s/16.4s  shareP95 17.9s  server 5.5¢/mo  summary 37% dated 35%  fails provider:108,invalid_output:58,timeout:1  waiters≤3  unread answers 19%
+
+slow-model: the provider is slow: 20 s median, 10% of calls take 90 s
+  stagger5  saved   7% ±0.1  same-request  95%  diverged  85%  fail 4%/5%  queued→done p50 25.8s/23.7s p95 97.7s/97.8s  shareP95 0.2s  server 1.9¢/mo  summary 7% dated 7%  fails timeout:488,provider:159,invalid_output:71  waiters≤0  unread answers 86%
+  stagger20 saved  23% ±0.7  same-request  97%  diverged  54%  fail 4%/5%  queued→done p50 28.1s/23.7s p95 100.0s/97.8s  shareP95 0.2s  server 1.8¢/mo  dated 21% summary 23%  fails timeout:413,provider:125,invalid_output:56  waiters≤0  unread answers 55%
+  simple    saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.6s/23.7s p95 95.3s/97.8s  shareP95 74.3s  server 19.1¢/mo  dated 49% summary 49%  fails timeout:266,invalid_output:32,provider:85  waiters≤2  unread answers 0%
+  fixedLease saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.4s/97.8s  shareP95 74.3s  server 18.7¢/mo  dated 49% summary 49%  fails timeout:267,invalid_output:31,provider:86  waiters≤2  unread answers 0%
+  noInventory saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.4s/97.8s  shareP95 74.3s  server 18.7¢/mo  dated 49% summary 49%  fails timeout:267,invalid_output:31,provider:86  waiters≤2  unread answers 0%
+  draft9    saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.1s/97.8s  shareP95 74.1s  server 20.5¢/mo  dated 49% summary 49%  fails timeout:263,invalid_output:31,provider:85  waiters≤2  unread answers 0%
+  noSolo    saved  50% ±0.2  same-request 100%  diverged   0%  fail 2%/5%  queued→done p50 22.4s/23.7s p95 95.1s/97.8s  shareP95 74.1s  server 20.5¢/mo  dated 49% summary 49%  fails timeout:263,invalid_output:31,provider:85  waiters≤2  unread answers 0%
+
+firehose: a support inbox: 12,000 mails a day for two days, past the object's 20,000 puts a day
+  stagger5  saved  30% ±0.2  same-request  99%  diverged  39%  fail 1%/2%  queued→done p50 1358.9s/14766.4s p95 10938.1s/35551.9s  shareP95 0.2s  server 231.6¢/mo  summary 30% dated 31%  fails provider:3262,invalid_output:1505,timeout:7  waiters≤0  unread answers 39%
+  stagger20 saved  30% ±0.2  same-request  99%  diverged  39%  fail 1%/2%  queued→done p50 1394.1s/14766.4s p95 10959.6s/35551.9s  shareP95 0.2s  server 231.7¢/mo  summary 30% dated 31%  fails provider:3237,invalid_output:1510,timeout:8  waiters≤0  unread answers 39%
+  simple    saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 4330.9s/14766.4s p95 16777.3s/35551.9s  shareP95 7.9s  server 620.1¢/mo  summary 48% dated 46%  fails provider:2519,invalid_output:1086,timeout:6  waiters≤4  unread answers 1%
+  fixedLease saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3669.8s/14766.4s p95 16113.5s/35551.9s  shareP95 8.3s  server 581.0¢/mo  summary 48% dated 46%  fails provider:2506,invalid_output:1096,timeout:4  waiters≤3  unread answers 1%
+  noInventory saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3669.8s/14766.4s p95 16113.5s/35551.9s  shareP95 8.3s  server 581.0¢/mo  summary 48% dated 46%  fails provider:2506,invalid_output:1096,timeout:4  waiters≤3  unread answers 1%
+  draft9    saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3524.4s/14766.4s p95 15915.8s/35551.9s  shareP95 8.3s  server 601.1¢/mo  summary 48% dated 46%  fails provider:2502,invalid_output:1114,timeout:5  waiters≤4  unread answers 1%
+  noSolo    saved  47% ±0.1  same-request 100%  diverged   5%  fail 1%/2%  queued→done p50 3524.4s/14766.4s p95 15915.8s/35551.9s  shareP95 8.3s  server 601.1¢/mo  summary 48% dated 46%  fails provider:2502,invalid_output:1114,timeout:5  waiters≤4  unread answers 1%
 
 acct-added-later: the laptop adds account X on day 6 (its 14-day check), which the desktop has had all along alone
-  draft5    saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 63.7s/646.5s  shareP95 7.0s  backfill hits 100%  server 4.2¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:81  waiters≤3  unread answers 17%
-  final     saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.3s/646.5s  shareP95 6.8s  backfill hits 99%  server 3.9¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:79  waiters≤2  unread answers 17%
-  gate      saved  37% ±0.5  same-request  94%  diverged  22%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 651.6s/646.5s  shareP95 6.9s  backfill hits 0%  server 3.9¢/mo  summary 39% dated 35%  fails invalid_output:55,provider:96  waiters≤3  unread answers 22%
-  gateSolo  saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.4s/646.5s  shareP95 7.0s  backfill hits 99%  server 4.0¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:80  waiters≤3  unread answers 17%
-  identity  saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 63.7s/646.5s  shareP95 7.0s  backfill hits 100%  server 4.2¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:81  waiters≤3  unread answers 17%
+  stagger5  saved  29% ±0.6  same-request  94%  diverged  39%  fail 1%/2%  queued→done p50 5.2s/4.7s p95 61.4s/646.5s  shareP95 0.2s  backfill hits 99%  server 1.7¢/mo  summary 23% dated 33%  fails provider:110,invalid_output:59  waiters≤0  unread answers 48%
+  stagger20 saved  44% ±0.3  same-request  96%  diverged   8%  fail 1%/2%  queued→done p50 11.5s/4.7s p95 46.2s/646.5s  shareP95 0.2s  backfill hits 99%  server 1.6¢/mo  summary 38% dated 48%  fails provider:84,invalid_output:44  waiters≤0  unread answers 20%
+  simple    saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 63.4s/646.5s  shareP95 6.8s  backfill hits 100%  server 4.1¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:81  waiters≤2  unread answers 17%
+  fixedLease saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.3s/646.5s  shareP95 6.8s  backfill hits 99%  server 3.8¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:82  waiters≤2  unread answers 17%
+  noInventory saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.8s/646.5s  shareP95 6.8s  backfill hits 100%  server 4.0¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:80  waiters≤2  unread answers 17%
+  draft9    saved  45% ±0.3  same-request  96%  diverged   4%  fail 1%/2%  queued→done p50 4.0s/4.7s p95 63.3s/646.5s  shareP95 6.9s  backfill hits 99%  server 3.9¢/mo  summary 40% dated 49%  fails invalid_output:50,provider:79  waiters≤2  unread answers 17%
+  noSolo    saved  37% ±0.5  same-request  94%  diverged  22%  fail 1%/2%  queued→done p50 4.1s/4.7s p95 651.6s/646.5s  shareP95 6.9s  backfill hits 0%  server 3.9¢/mo  summary 39% dated 35%  fails invalid_output:55,provider:97  waiters≤2  unread answers 22%
 
-acct-removed: both have X and Y; the laptop removes Y on day 5
-  draft5    saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 4.2¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:84  waiters≤3  unread answers 24%
-  final     saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 13.9s/16.2s  shareP95 7.3s  server 3.9¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:83  waiters≤2  unread answers 24%
-  gate      saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.4s/16.2s  shareP95 7.4s  server 3.7¢/mo  summary 43% dated 43%  fails invalid_output:49,provider:84  waiters≤3  unread answers 0%
-  gateSolo  saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 4.0¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:84  waiters≤3  unread answers 24%
-  identity  saved  43% ±0.2  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.6s/4.3s p95 14.3s/16.2s  shareP95 7.3s  server 4.2¢/mo  summary 43% dated 43%  fails invalid_output:50,provider:84  waiters≤3  unread answers 24%
+5 worlds × 7 variants × 5 seeds; no invariant broken
 
-acct-three-mixed: desktop X+Y+Z, laptop X, tablet Y+Z (sleeping nights): every account on two devices, none on all three
-  draft5    saved  47% ±0.4  same-request  95%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.9s  shareP95 7.9s  server 5.0¢/mo  summary 47% dated 47%  fails provider:95,invalid_output:48  waiters≤3  unread answers 9%
-  final     saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.0s/16.8s  shareP95 8.1s  server 5.0¢/mo  summary 49% dated 49%  fails provider:93,invalid_output:46,timeout:1  waiters≤2  unread answers 0%
-  gate      saved  47% ±0.4  same-request  95%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.9s  shareP95 7.9s  server 5.0¢/mo  summary 47% dated 47%  fails provider:95,invalid_output:48  waiters≤3  unread answers 9%
-  gateSolo  saved  47% ±0.4  same-request  95%  diverged   5%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.9s  shareP95 7.9s  server 5.0¢/mo  summary 47% dated 47%  fails provider:95,invalid_output:48  waiters≤3  unread answers 9%
-  identity  saved  50% ±0.3  same-request 100%  diverged   0%  fail 1%/2%  queued→done p50 3.5s/4.3s p95 14.3s/16.8s  shareP95 8.2s  server 5.1¢/mo  summary 49% dated 49%  fails provider:95,invalid_output:47,timeout:1  waiters≤3  unread answers 0%
-
-6 worlds × 5 variants × 5 seeds; no invariant broken
-
+$ node scripts/share-sim/pairing.ts
 pairing: 20000 runs per attack
 ✓ honest         N installed 20000  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   an honest relay, the right code
 ✓ typo           N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   an honest relay, a mistyped code
@@ -304,82 +344,178 @@ pairing: 20000 runs per attack
 
 no attack got anywhere it shouldn't, and the model lets a right guess win
 
+$ node scripts/share-sim/acts.ts
 acts (Part 2): 60 acts a day for 10 days on 30 items, 20 seeds; judged by the winning act's id
 
 new-behind: a new device a day behind acts offline before it ever reaches the server
-  device clock                           final act isn't the person's last 16.5%   devices disagree 0.0%
-  device clock + server clamp            final act isn't the person's last 14.5%   devices disagree 27.5%
-  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%
-  + local copy and clock restamped       final act isn't the person's last 0.0%   devices disagree 0.0%
-  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%
-  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%
+  device clock                           final act isn't the person's last 16.5%   devices disagree 0.0%   acts stuck 0
+  device clock + server clamp            final act isn't the person's last 14.5%   devices disagree 27.5%   acts stuck 0
+  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + local copy and clock restamped       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9: + monotonic restamp           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9 + rollback server              final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10: plain hybrid clock, refused → now final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10 + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
 
 new-ahead: a new device a day ahead acts offline before it ever reaches the server
-  device clock                           final act isn't the person's last 1.3%   devices disagree 0.0%
-  device clock + server clamp            final act isn't the person's last 13.0%   devices disagree 36.2%
-  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%
-  + local copy and clock restamped       final act isn't the person's last 0.0%   devices disagree 0.0%
-  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%
-  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%
+  device clock                           final act isn't the person's last 1.3%   devices disagree 0.0%   acts stuck 0
+  device clock + server clamp            final act isn't the person's last 13.0%   devices disagree 36.2%   acts stuck 0
+  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + local copy and clock restamped       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9: + monotonic restamp           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9 + rollback server              final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10: plain hybrid clock, refused → now final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10 + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
 
 jumps: after calibration, the desktop's clock jumps a day ahead for a day, the phone's a day behind for good, both acting offline after
-  device clock                           final act isn't the person's last 8.7%   devices disagree 0.0%
-  device clock + server clamp            final act isn't the person's last 8.8%   devices disagree 0.5%
-  draft 7: offset, outgoing restamped    final act isn't the person's last 8.5%   devices disagree 0.0%
-  + local copy and clock restamped       final act isn't the person's last 8.7%   devices disagree 0.2%
-  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%
-  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%
+  device clock                           final act isn't the person's last 8.7%   devices disagree 0.0%   acts stuck 0
+  device clock + server clamp            final act isn't the person's last 8.8%   devices disagree 0.5%   acts stuck 0
+  draft 7: offset, outgoing restamped    final act isn't the person's last 8.5%   devices disagree 0.0%   acts stuck 0
+  + local copy and clock restamped       final act isn't the person's last 8.7%   devices disagree 0.2%   acts stuck 0
+  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9: + monotonic restamp           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9 + rollback server              final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10: plain hybrid clock, refused → now final act isn't the person's last 8.2%   devices disagree 0.0%   acts stuck 0
+  draft 10 + rollback server             final act isn't the person's last 7.0%   devices disagree 0.0%   acts stuck 0
 
+ntp-fix: the desktop's clock jumps a day ahead while offline, it acts, and macOS corrects the clock before Terno reconnects (Gemini)
+  device clock                           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  device clock + server clamp            final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + local copy and clock restamped       final act isn't the person's last 0.3%   devices disagree 0.0%   acts stuck 0
+  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 290
+  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.2%   acts stuck 322
+  draft 9: + monotonic restamp           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9 + rollback server              final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10: plain hybrid clock, refused → now final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10 + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+
+ntp-fix-restart: the same, and the app restarts before it reconnects (the monotonic anchor is lost)
+  device clock                           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  device clock + server clamp            final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 7: offset, outgoing restamped    final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  + local copy and clock restamped       final act isn't the person's last 0.3%   devices disagree 0.0%   acts stuck 0
+  + future refused + jumps noticed       final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 290
+  the same + rollback server             final act isn't the person's last 0.0%   devices disagree 0.2%   acts stuck 322
+  draft 9: + monotonic restamp           final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 9 + rollback server              final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10: plain hybrid clock, refused → now final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+  draft 10 + rollback server             final act isn't the person's last 0.0%   devices disagree 0.0%   acts stuck 0
+
+$ node scripts/share-sim/config.ts
 Plan 321, once per account: forwards and archives, 10 seeds a world, 14 days (a fifth of mail matches a filter that archives, files and forwards; a tenth of those restored from 30 s on; 2% of forwards cancelled)
 
 twins: two Macs, always on
   today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 13s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 13s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
 
 late-laptop: the laptop's mail lands up to 5 minutes late (restores from 30 s)
   today    forwards 2249  sent twice 2152  never sent 0  cancelled but sent 96  delay p50 17s p95 5min  restores undone 0 of 208  archives never run 0  archived late 0
-  draft7   forwards 2249  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 208  archives never run 0  archived late 0
-  plan321  forwards 2249  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 17s  restores undone 0 of 208  archives never run 0  archived late 0
+  draft13  forwards 2249  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 208  archives never run 0  archived late 0
+  draft14  forwards 2249  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 208  archives never run 0  archived late 0
+  draft15  forwards 2249  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 208  archives never run 0  archived late 0
 
 sleeper: the laptop sleeps nights and three whole days
-  today    forwards 2181  sent twice 1631  never sent 0  cancelled but sent 72  delay p50 15s p95 17s  restores undone 43 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 2691min  restores undone 43 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
 
 captive-home: the home desktop can't reach Terno 2 h a day (it still reaches mail); the laptop can
   today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 4  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
 
 captive-laptop: the laptop can't reach Terno 3 h a day
   today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
 
 terno-down: Terno unreachable for everyone 2 h a day
   today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 15min  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 60min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 52min  restores undone 0 of 216  archives never run 0  archived late 0
 
 down-home-asleep: Terno down while the home device sleeps
   today    forwards 2181  sent twice 2085  never sent 0  cancelled but sent 94  delay p50 16s p95 546min  restores undone 120 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 11  delay p50 34s p95 488min  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 60min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 16s p95 682min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 16s p95 682min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 16s p95 682min  restores undone 0 of 216  archives never run 0  archived late 0
 
 crash-after-accept: a send's device crashes after the provider took it, 5% of sends, Sent shows it 2 min later
   today    forwards 2181  sent twice 2086  never sent 0  cancelled but sent 91  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
 
 two-triggers: a category and a filter forward the same mail to the same address
   today    forwards 2181  sent twice 2181  never sent 0  cancelled but sent 188  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
-  draft7   forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 14s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
-  plan321  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 13s p95 16s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+
+home-away: the home desktop is off for 5 days from day 3; the laptop is in use
+  today    forwards 2181  sent twice 1775  never sent 0  cancelled but sent 84  delay p50 15s p95 2106min  restores undone 71 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
+
+home-cut-long: the home desktop stays on but can't reach Terno for 30 hours (a blocked network, an ended session)
+  today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 655min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 3
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 655min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 3
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 655min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 3
+
+home-left-sync: the person turns sync off on the home desktop on day 4 and keeps using it
+  today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 54s  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 1
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 54s  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 1
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 54s  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 1
+
+home-dies-laptop-asleep: the home desktop dies on day 3 at 08:00; the laptop sleeps 23:00 to 09:30, so it took in the night's mail late
+  today    forwards 2181  sent twice 463  never sent 0  cancelled but sent 26  delay p50 15s p95 86min  restores undone 0 of 212  archives never run 0  archived late 192
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 1087min  restores undone 0 of 212  archives never run 0  archived late 192  put to the person 4
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 1087min  restores undone 0 of 212  archives never run 0  archived late 192  put to the person 4
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 1087min  restores undone 0 of 212  archives never run 0  archived late 192  put to the person 4
+
+home-brief-wake: the home laptop sleeps from day 3 18:00, wakes for 20 seconds on day 4 at 10:00, then sleeps 3 days; the desktop is on
+  today    forwards 2181  sent twice 2088  never sent 0  cancelled but sent 92  delay p50 15s p95 2543min  restores undone 49 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 882min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 11
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 882min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 11
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 882min  restores undone 0 of 216  archives never run 0  archived late 0  put to the person 11
+
+joiner-first-sync: a filter made on day 7; a new laptop joins on day 10 and first-syncs the whole window
+  today    forwards 2181  sent twice 1045  never sent 0  cancelled but sent 44  delay p50 15s p95 2520min  restores undone 151 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 111  archives never run 0  archived late 1092  OLD MAIL ACTED ON BY A FIRST SYNC 1092
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 111  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 111  archives never run 0  archived late 0
+
+home-removed-running: the home desktop is removed from the laptop on day 4 at 10:05 while it's still on and syncing mail
+  today    forwards 2181  sent twice 2089  never sent 0  cancelled but sent 90  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 2  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 2  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+
+home-gone: the home desktop dies on day 3 for good
+  today    forwards 2181  sent twice 447  never sent 0  cancelled but sent 25  delay p50 15s p95 17s  restores undone 0 of 216  archives never run 0  archived late 0
+  draft13  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft14  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
+  draft15  forwards 2181  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 763min  restores undone 0 of 216  archives never run 0  archived late 0
 
 three: desktop, sleeping laptop, a tablet awake 2 h a day with late mail
   today    forwards 2207  sent twice 2202  never sent 0  cancelled but sent 159  delay p50 16s p95 1190min  restores undone 190 of 217  archives never run 0  archived late 0
-  draft7   forwards 2207  sent twice 0  never sent 0  cancelled but sent 0  delay p50 13s p95 16s  restores undone 0 of 217  archives never run 0  archived late 0
-  plan321  forwards 2207  sent twice 0  never sent 0  cancelled but sent 0  delay p50 13s p95 16s  restores undone 0 of 217  archives never run 0  archived late 0
+  draft13  forwards 2207  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 217  archives never run 0  archived late 0
+  draft14  forwards 2207  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 217  archives never run 0  archived late 0
+  draft15  forwards 2207  sent twice 0  never sent 0  cancelled but sent 0  delay p50 15s p95 17s  restores undone 0 of 217  archives never run 0  archived late 0
 
-plan 321's rules: nothing sent twice, nothing lost, no cancel ignored, no restore undone, every archive ran
+draft 15's rules: nothing sent twice, nothing lost, no cancel ignored, every archive ran (restores undone are counted above)
