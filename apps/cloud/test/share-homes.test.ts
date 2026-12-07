@@ -4,10 +4,10 @@
  * Mac seeing it and refused a take while the home confirms, the home's confirmation, a planned move (the new home sends
  * at once, the old one drops its queue), a release and the take after it, answering the home it replaced.
  */
-import { cleanup, ForwardHomes } from "@terno/backend/sync-testing";
+import { cleanup, ForwardHomes, ForwardTakeover, mailAtAdapter } from "@terno/backend/sync-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { startWorker, type Harness } from "./harness";
-import { email } from "./share-kit";
+import { advance, DAY, email } from "./share-kit";
 import { cloudMac, pair, type Mac } from "./share-macs";
 
 let h: Harness;
@@ -37,19 +37,35 @@ async function homesOf(m: Mac) {
   });
   homes.useSyncedForwards(() => true);
   const account = (await m.store.accounts.list())[0]!.id;
+  const takeover = new ForwardTakeover({
+    store: m.store,
+    homes,
+    engine: () => m.devices.records(),
+    members: () => {
+      const listed = m.last().devices;
+      return listed.length && listed.every((d) => d.installId) ? new Set(listed.map((d) => d.installId!)) : null;
+    },
+    offered: async () => true,
+    unapproved: async () => [],
+    planned: () => {},
+    changed: () => {},
+    now: () => Date.now() + m.clock.skew,
+    log: () => {},
+  });
   /** a pull, and what it said taken in */
   const pull = async () => {
     await m.devices.records()!.pull();
     await homes.refresh();
   };
-  return { homes, account, dropped, resumed, pull, may: () => homes.mayForward(account) };
+  const view = async () => (await takeover.view()).get(account)!;
+  return { homes, takeover, account, dropped, resumed, pull, view, may: () => homes.mayForward(account) };
 }
 
 describe("plan 321 §5: a forward home between two Macs against the real Worker", () => {
   it("take, seen by the other Mac and refused to it while the home confirms; a move hands it over at once; a release lets the other take it", async () => {
     const address = email("homes");
-    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, threads: true });
-    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", threads: true });
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, threads: true, kinds: [mailAtAdapter] });
+    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", threads: true, kinds: [mailAtAdapter] });
     await O.stepUp();
     await pair(O, N);
     await vi.waitFor(() => expect(O.devices.records() && N.devices.records()).toBeTruthy(), SLOW);
@@ -97,6 +113,77 @@ describe("plan 321 §5: a forward home between two Macs against the real Worker"
     } finally {
       o.homes.stop();
       n.homes.stop();
+    }
+  }, 60_000);
+
+  /** two paired Macs holding one mailbox, each with its homes and take-over; the studio the account's first home */
+  async function homed(tag: string) {
+    const address = email(tag);
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, threads: true, kinds: [mailAtAdapter] });
+    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", threads: true, kinds: [mailAtAdapter] });
+    await O.stepUp();
+    await pair(O, N);
+    await vi.waitFor(() => expect(O.devices.records() && N.devices.records()).toBeTruthy(), SLOW);
+    const o = await homesOf(O);
+    const n = await homesOf(N);
+    expect(await o.homes.take(o.account, null)).toMatchObject({ ok: true, previous: null });
+    await n.pull();
+    return { address, O, N, o, n };
+  }
+
+  it("a home a day without confirming, by the object's clock, is offered to the other Mac and taken; each Mac's addresses name the devices for the picker", async () => {
+    const { address, O, N, o, n } = await homed("takeover");
+    try {
+      // the picker: each Mac says the addresses it holds, the studio's names the laptop
+      o.takeover.refresh();
+      n.takeover.refresh();
+      await vi.waitFor(async () => {
+        await N.devices.records()!.push();
+        await O.devices.records()!.pull();
+        expect((await o.view()).devices).toEqual([{ installId: N.id, name: "Laptop" }]);
+      }, SLOW);
+      // not a day yet: nothing offered, and a take of the laptop's own is refused
+      expect((await n.view()).away).toBeNull();
+      expect(await n.takeover.take(n.account)).toMatchObject({ ok: false, failure: { kind: "notAway" } });
+      // a day on the object's clock with no confirmation: the laptop's pull learns the time, and it's offered
+      await advance(h, O.accountId, DAY + 60_000);
+      await n.pull();
+      expect((await n.view()).away).toMatchObject({ device: "Studio" });
+      expect(await n.takeover.take(n.account)).toEqual({ ok: true });
+      expect(n.homes.home(address)).toMatchObject({ self: true, released: false });
+      // the studio's hour ran out a day ago: the laptop may send at once
+      expect(await n.may()).toBe(true);
+      expect(await n.view()).toMatchObject({ away: null, holding: false });
+      // the studio comes back: its pull says the laptop is the home; it drops its queue
+      await o.pull();
+      expect(await o.may()).toBe(false);
+      expect(o.dropped).toContain(o.account);
+    } finally {
+      for (const x of [o, n]) {
+        x.homes.stop();
+        x.takeover.stop();
+      }
+    }
+  }, 60_000);
+
+  it("removing the home device offers the take-over at once; the new home holds until the removed one's hour has run out", async () => {
+    const { address, O, N, o, n } = await homed("takeover-removed");
+    try {
+      expect((await n.view()).away).toBeNull();
+      await N.stepUp();
+      await N.devices.remove(O.id, false);
+      expect((await n.view()).away).toMatchObject({ device: "Studio" });
+      expect(await n.takeover.take(n.account)).toEqual({ ok: true });
+      expect(n.homes.home(address)).toMatchObject({ self: true });
+      // the studio may have kept sending under its own hour: the laptop holds until it has run out
+      expect(await n.may()).toBe(false);
+      expect(await n.view()).toMatchObject({ holding: true });
+      expect(n.homes.home(address)!.activeAfter).toBeGreaterThan(Date.now());
+    } finally {
+      for (const x of [o, n]) {
+        x.homes.stop();
+        x.takeover.stop();
+      }
     }
   }, 60_000);
 });

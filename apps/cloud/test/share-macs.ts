@@ -3,7 +3,7 @@
  * install and session, and the app's own Devices, records engine, transport and CloudClient; only Pro is played by the
  * test (its session, its Pro, its code sends), as `ProService` would.
  */
-import { categoriesOn, choicesOn, CloudClient, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type ShareAccess } from "@terno/backend/sync-testing";
+import { categoriesOn, choicesOn, CloudClient, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type KindAdapter, type ShareAccess } from "@terno/backend/sync-testing";
 import { install, lastCode, proAccount, signIn, type Harness, type Install } from "./harness";
 
 /** the Worker's address as the harness dispatches to it */
@@ -18,7 +18,7 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
  * kinds on the app's own commands when asked (`choices`), and its settings kinds (`settings`), and its pins and reminders
  * on a Gmail account of `email`'s (`threads`), and plan 321's categories, filters and filings on it (`categories`).
  */
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; kinds?: KindAdapter[] }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -50,7 +50,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const mac = testMac({
     store,
     name: o.name,
-    kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : []), ...(o.categories ? categories.kinds : [])],
+    kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : []), ...(o.categories ? categories.kinds : []), ...(o.kinds ?? [])],
     held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
     now: () => Date.now() + clock.skew,
     access,

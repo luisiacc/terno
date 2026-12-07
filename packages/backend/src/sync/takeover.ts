@@ -76,6 +76,15 @@ interface Stored {
   questions: Record<string, Question>;
 }
 
+/** the `mailAt` kind: nothing to apply (the picker reads the mirror) */
+export const mailAtAdapter: KindAdapter = {
+  kind: MAIL_AT_KIND,
+  family: null,
+  applyRemote: async (c) => {
+    if (!c.deleted && !readMailAt(c.value)) throw new InvalidRecord();
+  },
+};
+
 export type TakeResult = { ok: true } | { ok: false; failure: ShareFailure | { kind: "notSyncing" } | { kind: "notAway" } };
 
 export class ForwardTakeover {
@@ -87,15 +96,9 @@ export class ForwardTakeover {
 
   constructor(private readonly host: ForwardTakeoverHost) {}
 
-  /** the record kind of each device's addresses (nothing to apply: the picker reads the mirror) */
+  /** the record kind of each device's addresses */
   adapter(): KindAdapter {
-    return {
-      kind: MAIL_AT_KIND,
-      family: null,
-      applyRemote: async (c) => {
-        if (!c.deleted && !readMailAt(c.value)) throw new InvalidRecord();
-      },
-    };
+    return mailAtAdapter;
   }
 
   // ───────────────────────────── what planning reads ─────────────────────────────

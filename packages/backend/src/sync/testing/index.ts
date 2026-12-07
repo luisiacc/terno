@@ -14,3 +14,4 @@ export { settingsOn } from "./settings";
 export { threadsOn } from "./threads";
 export { categoriesOn } from "./categories";
 export { ForwardHomes, type ForwardHomesHost } from "../homes";
+export { ForwardTakeover, mailAtAdapter, MAIL_AT_KIND } from "../takeover";
