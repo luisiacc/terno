@@ -66,7 +66,7 @@ export function reconcileThreadCategories(c: Ctx, r: ReconcileThread): Reconcile
     if (!r.undo) for (const cat of removed) if (!had.has(cat)) out.deltas.push(...learnRemoval(c, r.threadId, cat, r.now));
     for (const cat of set) {
       if (had.has(cat)) continue;
-      const res = addToCategory(c, { categoryId: cat, threadIds: [r.threadId], addedBy: r.addedBy, now: r.now });
+      const res = addToCategory(c, { categoryId: cat, threadIds: [r.threadId], addedBy: r.undo ? "auto" : r.addedBy, now: r.now });
       if (res.added.length) out.added.push(cat);
       out.deltas.push(...res.deltas);
     }

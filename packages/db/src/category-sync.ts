@@ -67,7 +67,7 @@ export function reconcileThreadCategories(db: Db, r: ReconcileThread): Reconcile
     if (!r.undo) for (const c of removed) if (!had.has(c)) out.deltas.push(...learnRemoval(db, r.threadId, c, r.now));
     for (const c of set) {
       if (had.has(c)) continue;
-      const res = addToCategory(db, { categoryId: c, threadIds: [r.threadId], addedBy: r.addedBy, now: r.now });
+      const res = addToCategory(db, { categoryId: c, threadIds: [r.threadId], addedBy: r.undo ? "auto" : r.addedBy, now: r.now });
       if (res.added.length) out.added.push(c);
       out.deltas.push(...res.deltas);
     }

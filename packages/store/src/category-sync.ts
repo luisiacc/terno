@@ -28,7 +28,7 @@ export interface ReconcileThread {
    * thread's auto filings are replaced, nothing trains)
    */
   addedBy: AddedBy;
-  /** the act was an undo: a removal takes back the add's example rather than learning "not this" */
+  /** the act was an undo: a removal takes back the add's example rather than learning "not this", and what it restores trains nothing */
   undo?: boolean;
   /** a filter's filing here after this time (the record's clock) stays: filters file alike on every device */
   keepFiltersAfter: number;

@@ -190,6 +190,9 @@ export interface InactiveFilter {
 }
 
 export class CategoriesSync {
+  /** categories another device deleted in this run (the page's mirror rows are written after its slice applies) */
+  private readonly gone = new Set<string>();
+
   constructor(private readonly host: CategoriesSyncHost) {}
 
   private get store() {
@@ -308,6 +311,7 @@ export class CategoriesSync {
   }
 
   private async tombstoned(syncId: string): Promise<boolean> {
+    if (this.gone.has(syncId)) return true;
     const r = await this.host.sink().records()?.current(CAT_KIND, syncId);
     return !!r?.deleted;
   }
@@ -573,6 +577,7 @@ export class CategoriesSync {
     const n = await this.names();
     const local = n.bySync.get(c.key);
     if (c.deleted) {
+      this.gone.add(c.key);
       if (!local) return;
       await this.store.categories.delete(local.id);
       this.host.categoryDropped(local.id);
@@ -597,8 +602,11 @@ export class CategoriesSync {
     if (v.forward === null || !("local" in v.forward)) {
       const want: CategoryForward | null = v.forward ? { addresses: v.forward.addresses, enabled: v.forward.enabled } : null;
       const have = target.forward ? { addresses: target.forward.addresses, enabled: target.forward.enabled } : null;
-      if (JSON.stringify(want) !== JSON.stringify(have)) await this.store.forwards.setCategory(target.id, want, this.host.now());
+      const changed = JSON.stringify(want) !== JSON.stringify(have);
+      if (changed) await this.store.forwards.setCategory(target.id, want, this.host.now());
       if (v.forward?.since != null && target.forward?.since !== v.forward.since) await this.store.forwards.setSince({ kind: "category", id: target.id }, v.forward.since);
+      // whether anything forwards here now
+      if (changed) await this.host.rulesChanged();
     }
     await this.host.categoriesChanged();
     if (!local) {

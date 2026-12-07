@@ -1186,7 +1186,10 @@ export class IdbMailStore implements MailStore {
       if (matched.length === 0) continue;
       try {
         const moves: FolderFilterMove[] = [];
-        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claimFilterApplications(this.c, filter.id, matched, now), now, opIds, moves, inbox, watch ? { watch, filter } : null, run ? { run, filter } : null));
+        // plan 321 §5: mail a syncing device's filter may not act on (not live) is filed, never claimed (as packages/db's)
+        const quiet = run && filter.rule.actions.some(isMailboxAction) ? new Set(matched.filter((id) => !run.live(id))) : null;
+        const claim = () => (quiet?.size ? [...claimFilterApplications(this.c, filter.id, matched.filter((id) => !quiet.has(id)), now), ...quiet] : claimFilterApplications(this.c, filter.id, matched, now));
+        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claim(), now, opIds, moves, inbox, watch ? { watch, filter } : null, run ? { run, filter } : null));
         // only once its savepoint held: a later action failing leaves no move behind
         folderMoves.push(...moves);
         for (const id of changed) touched.add(id);

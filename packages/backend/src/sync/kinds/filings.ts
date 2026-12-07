@@ -84,6 +84,8 @@ export class FilingsSync {
   /** categories a record named that weren't here when it applied: a category arriving refolds what waits for it */
   private pending = false;
   private refolding: Promise<void> | null = null;
+  /** threads a person's record applied to lately (a page's mirror rows are written after its slice), by when */
+  private readonly personal = new Map<number, number>();
 
   constructor(private readonly host: FilingsHost) {}
 
@@ -248,11 +250,12 @@ export class FilingsSync {
   }
 
   private async applyThreadCats(threadId: number, v: ThreadCatsValue): Promise<void> {
+    if (this.personal.size > 10_000) this.personal.clear();
+    this.personal.set(threadId, performance.now());
     const { idOf } = await this.syncIds();
     const local = (list: readonly string[]) => list.flatMap((s) => idOf.get(s) ?? []);
     if ([...v.cats, ...v.removed].some((s) => !idOf.has(s))) this.pending = true;
-    // an undo restores filings as they were: none trains
-    const r = await this.host.store.categories.reconcileThread({ threadId, set: local(v.cats), removed: local(v.removed), addedBy: v.undo ? "auto" : v.made, undo: v.undo, keepFiltersAfter: v.at, now: this.host.now() });
+    const r = await this.host.store.categories.reconcileThread({ threadId, set: local(v.cats), removed: local(v.removed), addedBy: v.made, undo: v.undo, keepFiltersAfter: v.at, now: this.host.now() });
     this.host.applied(threadId, r.deltas);
     // §5: the home plans a category's forward for it as for a local filing (never for an undo)
     if (r.added.length && !v.undo) this.host.filed(threadId, { one: v.one === true, agent: v.made === "agent" });
@@ -260,7 +263,8 @@ export class FilingsSync {
 
   private async applyDecision(threadId: number, v: DecisionValue): Promise<void> {
     const engine = this.host.engine();
-    // the person's word beats the machine's, whatever the clocks
+    // the person's word beats the machine's, whatever the clocks (applied this page, or kept in the mirror)
+    if (performance.now() - (this.personal.get(threadId) ?? -Infinity) < 60_000) return;
     if (engine && (await this.host.store.syncRecords.byThread(engine.acct, threadId)).some((r) => r.kind === THREAD_CATS_KIND && !r.deleted)) return;
     const { idOf } = await this.syncIds();
     if (v.cats.some((s) => !idOf.has(s))) this.pending = true;

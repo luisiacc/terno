@@ -42,6 +42,18 @@ class FakeEngine implements HomesEngine {
   /** `homes/set` can't reach Terno */
   unreachable = false;
   constructor(private readonly clock: { now: number }) {}
+  // plan 321's records (the categories' own tests play them): nothing recorded, nothing in the mirror
+  readonly acct = "acct";
+  async change(): Promise<null> {
+    return null;
+  }
+  changed(): void {}
+  async current(): Promise<null> {
+    return null;
+  }
+  async recordMaker(): Promise<null> {
+    return null;
+  }
   homes(): readonly HomeView[] {
     return [...this.views.values()];
   }
@@ -109,6 +121,8 @@ async function homed(o: { synced?: boolean; paired?: boolean } = {}) {
   const engine = new FakeEngine(clock);
   if (o.paired !== false) vi.spyOn(backend.devices, "records").mockReturnValue(engine as never);
   if (o.synced !== false) backend.forwardHomes.useSyncedForwards(() => true);
+  // the forward approvals are plan 321's records' (categories.test.ts): here every rule is approved
+  vi.spyOn(backend.categorySync, "unapproved").mockResolvedValue([]);
   const cat = await client.call("categories.create", { name: "Facturas", color: "amber" });
   await client.call("filters.save", { name: "Facturas", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "Factura" }], actions: [{ type: "addCategory", categoryId: cat.id }] } });
   await client.call("categories.setForward", { categoryId: cat.id, forward: { addresses: [ANA], enabled: true } });
