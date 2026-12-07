@@ -536,6 +536,19 @@ describe("plan 348's code review: Devices", () => {
     expect(nSet.table.get("font")).toBe("Geist");
   });
 
+  it("A15: Start over's list is read now or refused with why; Devices opening still shows what it has", async () => {
+    const { share } = await paired();
+    const f = macOn(share, { install: "inst_ffffffff", name: "New Mac" });
+    await f.devices.start();
+    expect(await errorOf(f.devices.listNow())).toMatchObject({ details: { stepUp: true } });
+    await f.devices.verifyCode("123456");
+    share.before = (route) => (route === "devices/list" ? lost() : undefined);
+    expect(await errorOf(f.devices.listNow())).toMatchObject({ details: { share: "unreachable" } });
+    expect((await f.devices.state()).status).toBe("off");
+    share.before = null;
+    expect((await f.devices.listNow()).devices).toHaveLength(2);
+  });
+
   it("A10, G9: rejoining a fresh Start over, the epoch's values win over this Mac's old rows and queued pushes, whatever their clocks", async () => {
     const { share, o, oSet } = await paired();
     await vi.waitFor(async () => {

@@ -965,6 +965,7 @@ const en = {
   "devices.syncSettings.hint": "Your settings, choices, categories and filters stay the same on all your devices. Window size, downloads and network settings stay per device.",
   "devices.joined": "This Mac now uses the settings from your other devices.",
   "devices.notAdded.snippet": { one: "{max} snippets is the most Terno keeps; the oldest one from this Mac wasn’t added.", other: "{max} snippets is the most Terno keeps; the # oldest from this Mac weren’t added." },
+  "devices.notAdded.theme": { one: "{max} custom themes is the most Terno keeps; the oldest one from this Mac wasn’t added.", other: "{max} custom themes is the most Terno keeps; the # oldest from this Mac weren’t added." },
   "devices.notAdded.favFolders": { one: "{max} favorites is the most Terno keeps; the oldest one from this Mac wasn’t added.", other: "{max} favorites is the most Terno keeps; the # oldest from this Mac weren’t added." },
   "devices.notAdded.mute": { one: "{max} hidden senders and kinds is the most “What matters” keeps; the oldest one from this Mac wasn’t added.", other: "{max} hidden senders and kinds is the most “What matters” keeps; the # oldest from this Mac weren’t added." },
   "devices.notAdded.mutePair": { one: "{max} kinds of mail hidden from particular senders is the most “What matters” keeps; the oldest one from this Mac wasn’t added.", other: "{max} kinds of mail hidden from particular senders is the most “What matters” keeps; the # oldest from this Mac weren’t added." },

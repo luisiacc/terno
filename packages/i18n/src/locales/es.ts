@@ -955,6 +955,7 @@ const es = {
   "devices.syncSettings.hint": "Tus ajustes, elecciones, categorías y filtros son los mismos en todos tus dispositivos. El tamaño de la ventana, las descargas y los ajustes de red son de cada dispositivo.",
   "devices.joined": "Este Mac ahora usa los ajustes de tus otros dispositivos.",
   "devices.notAdded.snippet": { one: "Terno guarda como máximo {max} plantillas; la más antigua de este Mac no se añadió.", other: "Terno guarda como máximo {max} plantillas; las # más antiguas de este Mac no se añadieron." },
+  "devices.notAdded.theme": { one: "Terno guarda como máximo {max} temas propios; el más antiguo de este Mac no se añadió.", other: "Terno guarda como máximo {max} temas propios; los # más antiguos de este Mac no se añadieron." },
   "devices.notAdded.favFolders": { one: "Terno guarda como máximo {max} favoritas; la más antigua de este Mac no se añadió.", other: "Terno guarda como máximo {max} favoritas; las # más antiguas de este Mac no se añadieron." },
   "devices.notAdded.mute": { one: "«Lo importante» oculta como máximo {max} remitentes y tipos; el más antiguo de este Mac no se añadió.", other: "«Lo importante» oculta como máximo {max} remitentes y tipos; los # más antiguos de este Mac no se añadieron." },
   "devices.notAdded.mutePair": { one: "«Lo importante» oculta como máximo {max} tipos de correo de remitentes concretos; el más antiguo de este Mac no se añadió.", other: "«Lo importante» oculta como máximo {max} tipos de correo de remitentes concretos; los # más antiguos de este Mac no se añadieron." },

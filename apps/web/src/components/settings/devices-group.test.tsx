@@ -252,17 +252,17 @@ describe("plan 320: Devices in My Account", () => {
     answers.set("devices.verifyCode", () => ({ ...OFF, stepUpUntil: NOW + 600_000 }));
     await show(OFF);
     await click("devices-add");
-    const reads = calls("devices.state").length;
+    const reads = calls("devices.list").length;
     await click("devices-start-over");
     expect(q("devices-start-over-confirm")).toBeNull();
     expect(q("devices-step-up")).not.toBeNull();
     // the backend lists the account's devices for a Mac that isn't a member once its code checked out
-    answers.set("devices.state", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: OTHERS }));
+    answers.set("devices.list", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: OTHERS }));
     await click("pro-confirm-send");
     await type("pro-confirm-code", "123456");
     await click("pro-confirm-submit");
     await settle();
-    expect(calls("devices.state").length).toBe(reads + 1);
+    expect(calls("devices.list").length).toBe(reads + 1);
     expect([...q("devices-start-over-list")!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Another deviceLast seen today", "Another deviceNot seen since it was added"]);
     expect(calls("devices.startOver")).toHaveLength(0);
     // the code lapsed before the confirm: asked again, then the confirm again (Start over isn't run on its own)
@@ -277,6 +277,34 @@ describe("plan 320: Devices in My Account", () => {
     await click("pro-confirm-submit");
     await settle();
     expect(calls("devices.startOver")).toHaveLength(1);
+    expect(q("devices-start-over-confirm")).not.toBeNull();
+  });
+
+  it("plan 348's review A15, G13: Start over's confirm opens only over a list read just now; a code that has run out is asked for again", async () => {
+    answers.set("devices.add", () => {
+      throw refusal("Your Terno account already has devices.", { share: "alreadyInitialized" });
+    });
+    // a code checked out earlier, run out by now
+    await show({ ...OFF, stepUpUntil: NOW - 1_000 });
+    await click("devices-add");
+    await click("devices-start-over");
+    expect(q("devices-step-up")).not.toBeNull();
+    expect(calls("devices.list")).toHaveLength(0);
+    // with a code that counts, the list couldn't be read: said, and no confirm over an older list
+    await act(async () => root.render(null));
+    await show({ ...OFF, stepUpUntil: NOW + 600_000 });
+    await click("devices-add");
+    answers.set("devices.list", () => {
+      throw refusal("Terno’s servers can’t be reached.", { share: "unreachable" });
+    });
+    await click("devices-start-over");
+    await settle();
+    expect(calls("devices.list")).toHaveLength(1);
+    expect(text("devices-error")).toBe("Terno’s servers can’t be reached.");
+    expect(q("devices-start-over-confirm")).toBeNull();
+    answers.set("devices.list", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: [{ installId: null, name: null, addedAt: NOV_12, seenAt: NOW, self: false }] }));
+    await click("devices-start-over");
+    await settle();
     expect(q("devices-start-over-confirm")).not.toBeNull();
   });
 

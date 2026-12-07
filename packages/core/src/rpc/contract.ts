@@ -915,6 +915,11 @@ export const contract = {
    * is Devices opening: when this Mac is paired or Pro is signed in, the server's list is read and records are pulled.
    */
   "devices.state": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /**
+   * Start over's confirm (plan 348's code review, A15): the account's devices as the server lists them now, or the refusal
+   * (unreachable, a code to the account first: `STEP_UP` in details), never an older list
+   */
+  "devices.list": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
   /** Add a device: a pairing opens and its code is in `pairing` (the first time, a step-up first: `STEP_UP` in details) */
   "devices.add": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
   /** the opener's Cancel, or the joiner's: this Mac's side of the pairing ends (its code is spent) */

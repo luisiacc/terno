@@ -1,4 +1,4 @@
-import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -11,6 +11,7 @@ import {
   addDevice,
   cancelPairing,
   joinDevices,
+  listDevicesNow,
   readDevices,
   removeDevice,
   restoreOwnSettings,
@@ -36,6 +37,7 @@ import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
 /** plan 348 §5: what a first join's union past a limit left out, said per record kind (a kind with no line says nothing) */
 const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
   snippet: (count) => t("devices.notAdded.snippet", { count, max: SNIPPETS_MAX }),
+  theme: (count) => t("devices.notAdded.theme", { count, max: MAX_CUSTOM_THEMES }),
   favFolders: (count) => t("devices.notAdded.favFolders", { count, max: FAVORITES_MAX }),
   mute: (count) => t("devices.notAdded.mute", { count, max: DATED_MUTES_MAX }),
   mutePair: (count) => t("devices.notAdded.mutePair", { count, max: DATED_MUTE_PAIRS_MAX }),
@@ -128,18 +130,22 @@ function Devices({ state }: { state: DevicesState }) {
   const add = () => void act("add", addDevice);
   /** this Mac is one of the account's devices (it reads their list with no code) */
   const member = status === "paired" || status === "lapsed";
-  /** Start over's confirm, over the account's devices as the server lists them now */
+  /**
+   * Start over's confirm, only over the account's devices as the server lists them now (plan 348's code review, A15): a
+   * list that couldn't be read says why under the group, or asks for the code and reads again, and the confirm waits
+   */
   const confirmStartOver = async () => {
-    if (!member) await readDevices();
-    setStartingOver(true);
+    const listed = await act("list", listDevicesNow, confirmStartOver);
+    if (listed.ok) setStartingOver(true);
   };
   /**
-   * Start over: a Mac that isn't a member confirms who it is first (the list needs the code), then reads the devices and
-   * confirms with them listed; a code asked again after the confirm comes back to the confirm, never straight to the act
+   * Start over: a Mac that isn't a member confirms who it is first (the list needs the code: one that has run out, on the
+   * server's clock as this window reads it, counts as none, G13), then reads the devices and confirms with them listed;
+   * a code asked again after the confirm comes back to the confirm, never straight to the act
    */
   const beginStartOver = () => {
     setError(null);
-    if (!member && state.stepUpUntil === null) setStepUp(() => confirmStartOver);
+    if (!member && (state.stepUpUntil === null || state.stepUpUntil <= Date.now())) setStepUp(() => confirmStartOver);
     else void confirmStartOver();
   };
   const openJoin = () => {

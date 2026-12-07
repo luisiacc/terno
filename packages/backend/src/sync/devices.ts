@@ -490,7 +490,8 @@ export class DevicesService {
       if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) await this.resumeStarting();
       else if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
       else if (res.failure.kind === "gone") await this.stopWith("gone");
-      if (o.strict) throw shareError(res.failure);
+      // a Mac that isn't a member reads the list only once its code checks out: refused as not one, it's asked for the code
+      if (o.strict) throw shareError(res.failure.kind === "notMember" && !this.local.paired ? { kind: "stepUp" } : res.failure);
       return;
     }
     this.listed = res.value;

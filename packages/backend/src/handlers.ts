@@ -588,6 +588,7 @@ export function createHandlers(b: Backend): Handlers {
     "plan.welcomeSeen": ({ at }) => b.pro.welcomeSeen(at),
     // plan 320 §3.5, §4.3–4.4: Settings → My Account → Devices (never an agent's: none is in AGENT_METHODS)
     "devices.state": () => b.devices.state(),
+    "devices.list": () => b.devices.listNow(),
     "devices.add": () => b.devices.add(),
     "devices.cancelPairing": () => b.devices.cancelPairing(),
     "devices.join": ({ code }) => b.devices.join(code),

@@ -28,6 +28,8 @@ async function run(work: () => Promise<DevicesState>): Promise<DevicesOutcome> {
 
 /** Devices opened: the server's list and a pull while this Mac has a key (nothing for one device) */
 export const readDevices = () => run(() => client.call("devices.state", {}));
+/** Start over's confirm: the account's devices as the server lists them now, or why not (a code first, unreachable) */
+export const listDevicesNow = () => run(() => client.call("devices.list", {}));
 export const addDevice = () => run(() => client.call("devices.add", {}));
 export const cancelPairing = () => run(() => client.call("devices.cancelPairing", {}));
 /** resolves once this Mac is added, or why not (the steps meanwhile come as `devices` events) */
