@@ -218,10 +218,11 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
     return stepUntil(o("draft-foreground"), fills, 4.5, bg, o("foreground"), light);
   });
   // plan 158: a quiet control that's still plainly enabled: the ink, at most a quarter of the way to the ground, as far as it still reads
+  // (plan 297: on dialogs too, the setup's Pro rows not chosen)
   def("foreground-soft", () => {
     for (let t = 0.25; t > 0; t = Math.round((t - 0.01) * 100) / 100) {
       const c = mixOklab(o("foreground"), o("background"), t);
-      if (["background", "card"].every((k) => contrast(c, formatOklch(o(k as ThemeToken)), bg) >= 4.5)) return c;
+      if (["background", "card", "popover"].every((k) => contrast(c, formatOklch(o(k as ThemeToken)), bg) >= 4.5)) return c;
     }
     return o("foreground");
   });

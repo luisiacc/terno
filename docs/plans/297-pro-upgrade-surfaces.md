@@ -238,3 +238,14 @@ Built:
 - **Free in two lines about Free alone:** "Free is the full email client without AI, and still the best way to do email. You can add your own AI keys, with setup and upkeep on you."
 - **The preview:** no label over the headline (the joined tab names the feature); the example at the page's width; its three notes, trimmed to 9–14 words, in a row under it; the caption "Sample mail. With Pro, your inbox works this way as soon as you connect." The page is 860 wide now (was 1040, the notes beside the example) and at least 800 tall, so the example scales up to fill the pane and Reply ready's and Follow-ups' buttons aren't cut (measured: 68 and 81 px over at 640).
 - **Tests:** `first-run.spec.ts` checks the title, the line, the six rows' words, both terms lines, the Free note, the preview's header (headline and line only), the notes in one row under the example and the caption; axe in light and dark and the 900 px fit still pass. The Pro offer's visual baselines are retaken.
+
+### The Codex code review of Gemini's round (2026-12-07)
+
+- **#1, the names not chosen were 4.03:1 in Catppuccin Latte** (the ink at 75 % on the dialog). They take `foreground-soft`, now derived to hold 4.5:1 on `popover` as well as the background and card, and registered there in `CONTRAST_PAIRS` (no built-in palette's value changed). `tabOn` compares the names' ink, not the mark's.
+- **#2, the narrow window's example shrank to a third** with the taller page. Its box is `h-112` (was `h-80`); the narrow test checks the example draws at half its size or more.
+- **#3, Free ran to three lines in English and four in Spanish**, a risk to the 900 px fit. Shorter in both ("Your own AI keys work too, set up by you."); a Spanish test checks the column still fits 900 px.
+- **#4, the checkout line's "·" and link order were fixed in code,** and the Spanish guarantee wrapped mid-phrase. The line is one catalog message with a `<data>` tag; the Spanish guarantee is shorter ("Devolución garantizada 14 días"); the Spanish test checks each terms line is one line.
+- **#5, the data link in a grey line said it was a control by colour alone** (1.03:1 against its line in Catppuccin Mocha). It is underlined at rest.
+- **#6, each radio's name read the benefit too.** Named by the feature (`aria-labelledby`), the benefit its description; checked by name and description.
+- **#7, nothing caught a clipped example.** The feature loop checks Reply ready's "Use as draft" and Follow-ups' nudge end inside the example's frame.
+- **#8, the Reply ready note dropped "Use as draft".** Back in both languages.

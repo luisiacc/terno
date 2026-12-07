@@ -95,7 +95,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...text("popover-foreground", ["menu-highlight"]),
   ...text("muted-foreground", ["menu-highlight"]),
   // plan 158: a reader toolbar's and a reply bar's quiet controls
-  ...text("foreground-soft", ["background", "card"]),
+  ...text("foreground-soft", ["background", "card", "popover"]),
   // plan 193: a one-line row's preview, on every fill a row has
   ...text("row-preview", ["background", "pane", "row-hover", "row-selected"]),
   // plan 208 (after relief-r03): a read row's sender and subject in a design that sets them back (the open and checked rows keep the selection's ink)

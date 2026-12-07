@@ -314,9 +314,10 @@ export function FirstRun() {
     pro: (
       <div className="flex min-h-full flex-col">
         <ProChoices value={feature} onValueChange={showFeature} joined={wide} />
-        {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six */}
+        {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six (tall enough that
+            the example, its notes under it since plan 297's Gemini round, still reads at about half size) */}
         {!wide && (
-          <div className="mt-3 h-80 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
+          <div className="mt-3 h-112 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
             {/* the example moves, not its card (Codex code review #9) */}
             <div ref={proScope} data-setup-scope className="size-full">
               <ProPreview feature={feature} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} />

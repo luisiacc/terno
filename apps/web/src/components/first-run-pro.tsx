@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui
 import { RadioGroup, RadioRow } from "@terno/ui/components/radio-group";
 import { ListChecks, MessageSquareReply, Sparkles, SummaryDoc, Sun, Users, type Icon } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { richT } from "~/lib/i18n";
 import { readPlans } from "~/lib/pro-account";
 import { useApp } from "~/state/app";
 import type { ProInterval } from "~/lib/pro-offer";
@@ -77,11 +78,24 @@ export function ProChoices({ value, onValueChange, joined }: { value: ProFeature
           const n = PRO_FEATURE_N[f];
           const Mark = FEATURE_ICON[f];
           return (
-            // the name, then what it does under it; the mark on the column's line beside the name
-            <RadioRow key={f} value={f} data-feature={f} data-testid={`first-run-pro-${f}`} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground/75 hover:text-foreground data-checked:text-foreground">
+            // the name, then what it does under it; the mark on the column's line beside the name. Named by the name alone,
+            // the benefit its description (the Codex code review #6)
+            <RadioRow
+              key={f}
+              value={f}
+              aria-labelledby={`first-run-pro-${f}-name`}
+              aria-describedby={`first-run-pro-${f}-benefit`}
+              data-feature={f}
+              data-testid={`first-run-pro-${f}`}
+              className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground-soft hover:text-foreground data-checked:text-foreground"
+            >
               <Mark aria-hidden className="size-[1.15em] text-sm text-muted-foreground transition-colors group-hover/radio:text-current group-data-checked/radio:text-current" />
-              <span className="text-sm font-medium">{t(`firstRun.pro.${n}.label`)}</span>
-              <span className="col-start-2 text-xs text-muted-foreground">{t(`firstRun.pro.${n}.benefit`)}</span>
+              <span id={`first-run-pro-${f}-name`} className="text-sm font-medium" data-name>
+                {t(`firstRun.pro.${n}.label`)}
+              </span>
+              <span id={`first-run-pro-${f}-benefit`} className="col-start-2 text-xs text-muted-foreground">
+                {t(`firstRun.pro.${n}.benefit`)}
+              </span>
             </RadioRow>
           );
         })}
@@ -151,9 +165,7 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
       {/* two whole lines (plan 307: the guarantee leads): the promise, then where you pay and where your mail goes */}
       <div className="mt-2 grid justify-items-center gap-0.5 text-center text-xs text-muted-foreground">
         <p data-testid="first-run-pro-terms">{t("firstRun.pro.terms")}</p>
-        <p data-testid="first-run-pro-checkout">
-          {t("firstRun.pro.checkout")} · <ProData />
-        </p>
+        <p data-testid="first-run-pro-checkout">{richT("firstRun.pro.checkout", { data: (label) => <ProData>{label}</ProData> })}</p>
       </div>
       {/* the owner (2026-11-28): own keys are named, never priced against Pro; and Free is never belittled */}
       <p className="hairline-t mt-3 pt-2.5 text-xs text-muted-foreground" data-testid="first-run-pro-free">
@@ -167,10 +179,11 @@ export function ProBuy({ onBuy }: { onBuy: (interval: ProInterval, tier: string,
  * Where a Pro user's mail goes, on request rather than as fine print: who reads it for which feature (plan 168's routing,
  * `routeFor`), what's sent and kept, and what never leaves the Mac.
  */
-function ProData() {
+function ProData({ children }: { children: React.ReactNode }) {
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="link" className="text-xs" data-testid="first-run-pro-data" />}>{t("firstRun.pro.data")}</PopoverTrigger>
+      {/* underlined at rest: inside a line of grey words, its colour alone may not say it's a control (Codex code review #5) */}
+      <PopoverTrigger render={<Button variant="link" className="text-xs underline" data-testid="first-run-pro-data" />}>{children}</PopoverTrigger>
       <PopoverContent side="top" align="center" className="gap-2 text-xs text-muted-foreground" data-testid="first-run-pro-data-popover">
         <PopoverTitle className="text-sm text-foreground">{t("firstRun.pro.data")}</PopoverTitle>
         <p>{t("firstRun.pro.data.sorts")}</p>

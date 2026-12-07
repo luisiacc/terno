@@ -349,7 +349,7 @@ async function tabOn(page: Page, joined?: boolean) {
     while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
     // the pane beside the column: the dialog's second column
     const pane = box!.closest("[data-testid=first-run]")!.lastElementChild as HTMLElement;
-    const ink = (sel: string) => getComputedStyle(el.parentElement!.querySelector(sel)!.firstElementChild!).color;
+    const ink = (sel: string) => getComputedStyle(el.parentElement!.querySelector(sel)!.querySelector("[data-name]")!).color;
     return {
       joined: el.hasAttribute("data-joined"),
       gap: Math.round(pane.getBoundingClientRect().left - el.getBoundingClientRect().right),
@@ -384,9 +384,12 @@ test.describe("first-run setup: Pro's offer", () => {
       "Follow-upsYour promises and theirs, kept until done",
       "Ask your mailPlain-English answers citing your emails",
     ]);
+    // each is named by its name alone, what it does its description (the Codex code review #6)
+    await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleName("People");
+    await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleDescription("Who’s waiting on you, longest first");
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("14-day money-back guarantee · Cancel anytime");
     await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
-    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the full email client without AI, and still the best way to do email. You can add your own AI keys, with setup and upkeep on you.");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Free is the full email client without AI, and still the best way to do email. Your own AI keys work too, set up by you.");
     // the preview: no label over its headline (the tab names the feature), its notes in a row under the example
     await expect(pro.locator("header").first().locator("> *")).toHaveText(["41 emails arrived. Six need you.", "You’d find them by reading all 41. “What matters” shows only the six, with what each one asks and when."]);
     const notes = await pro.getByTestId("first-run-pro-notes").locator("li").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
@@ -422,6 +425,12 @@ test.describe("first-run setup: Pro's offer", () => {
       await page.getByTestId(`first-run-pro-${feature}`).click();
       await expect(pro).toHaveAttribute("data-feature", feature);
       await expect(pro).toContainText(text);
+      // the example gives way before its notes do, but never over its own buttons (the Codex code review #7)
+      const button = { reply: "reply-ready-use", followups: "followup-nudge" }[feature as string];
+      if (button) {
+        const [inner, frame] = await Promise.all([pro.getByTestId(button).boundingBox(), pro.getByTestId("first-run-pro-example").boundingBox()]);
+        expect(inner!.y + inner!.height).toBeLessThanOrEqual(frame!.y + frame!.height);
+      }
     }
     await tabOn(page, true);
     // arrows move between them, as any radio group
@@ -467,6 +476,9 @@ test.describe("first-run setup: Pro's offer", () => {
     await page.getByTestId("first-run-pro-people").click();
     await expect(narrow).toHaveAttribute("data-feature", "people");
     await tabOn(page, false);
+    // the example under the six still reads: at about half its size, not a third (the Codex code review #2)
+    const scale = await narrow.evaluate((el) => el.getBoundingClientRect().width / el.offsetWidth);
+    expect(scale).toBeGreaterThanOrEqual(0.45);
     // and the footer's block still opens from the bottom of the column
     await page.getByTestId("first-run-pro-data").click();
     await expect(page.getByTestId("first-run-pro-data-popover")).toBeInViewport();
@@ -474,6 +486,22 @@ test.describe("first-run setup: Pro's offer", () => {
     // wide again but short: the column scrolls, and a scrollbar that takes room leaves nothing to join (never a gap)
     await page.setViewportSize({ width: 1400, height: 560 });
     await tabOn(page);
+  });
+
+  test("in Spanish, the column still fits a 900 px-tall window and each term stays on its line (the Codex code review #3, #4)", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { language: "es" }, ctx);
+    await toPro(page);
+    await expect(page.getByRole("heading", { name: "Terno da lo mejor de sí con Pro" })).toBeVisible();
+    const fits = await page.getByTestId("first-run-pro-buy").evaluate((el) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      return box !== null && box.scrollHeight <= box.clientHeight;
+    });
+    expect(fits).toBe(true);
+    for (const id of ["first-run-pro-terms", "first-run-pro-checkout"]) {
+      const lines = await page.getByTestId(id).evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(lines, id).toBe(1);
+    }
   });
 
   test("the Codex code review #4: a detour to Settings while the account connects still ends the setup", async ({ app: page, server }) => {
