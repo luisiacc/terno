@@ -1,4 +1,5 @@
 import type { ClosedAt, DatedSnapshot } from "./dated";
+import type { SyncChange } from "./sync-records";
 
 /**
  * Plan 215: Done and Later on What matters' "Waiting on you" rows, both stores' (`waiting_acts`, SQLite v74, IndexedDB 38).
@@ -47,6 +48,15 @@ export interface WaitingSnapshot {
   items: DatedSnapshot[];
 }
 
+/** A choice on a message as it travels between devices (plan 348's `needsYou`). */
+export interface WaitingChoice {
+  state: WaitingActState;
+  /** Later's moment; null otherwise */
+  until: number | null;
+  /** when it was made */
+  at: number;
+}
+
 /** A waiting conversation's Done, as Earlier lists it (its thread is its message's now). */
 export interface WaitingDone {
   messageId: number;
@@ -78,9 +88,18 @@ export interface WaitingActsStore {
    * its record is still at `rev` (absent: 0). Done clears the thread's `waiting_since` (marking search) in the same write;
    * the dated reader's requests from the message follow Done and Later (Remove leaves them as they are).
    */
-  act(o: { threadId: number; since: number; message: number; rev: number; state: WaitingActState; until: number | null; now: number }): Promise<WaitingSnapshot | null>;
+  act(o: { threadId: number; since: number; message: number; rev: number; state: WaitingActState; until: number | null; now: number }, sync?: SyncChange | null): Promise<WaitingSnapshot | null>;
   /** Its Undo: the previous record back (or none), the facts refreshed; the thread refreshed, or null when it changed since */
-  restore(s: WaitingSnapshot): Promise<number | null>;
+  restore(s: WaitingSnapshot, sync?: SyncChange | null): Promise<number | null>;
+  /**
+   * Plan 348 (`needsYou`): another device's choice on a message, applied as it is, whatever this device's facts say waits
+   * (null clears it): the record written (its revision moved on, so an open row's act here is stale), the dated reader's
+   * requests from the message following it as an act's would, a Done's closed requests reopened when it goes, the facts
+   * refreshed. The message's thread, or null when nothing changed (the same choice, or the message is gone).
+   */
+  applySynced(o: { messageId: number; choice: WaitingChoice | null; now: number }): Promise<number | null>;
+  /** Plan 348: the records made since `since`, newest first, at most `limit` (a first upload of the choices this device made) */
+  recent(o: { since: number; limit: number }): Promise<WaitingActRecord[]>;
   /**
    * Of these waiting conversations (their waiting date), what their rows need: with `messages`, each one's waiting message
    * (the list's; one seek a row) and its record; without, only what keeps a row out of the count (a deferral still ahead, a

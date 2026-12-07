@@ -1,4 +1,4 @@
-import { WAITING_CLOSED, waitingWords, type ClosedAt, type DatedSnapshot, type WaitingActRecord, type WaitingActState, type WaitingDone, type WaitingRowFacts, type WaitingSnapshot } from "@terno/store";
+import { WAITING_CLOSED, waitingWords, type ClosedAt, type DatedSnapshot, type WaitingActRecord, type WaitingActState, type WaitingChoice, type WaitingDone, type WaitingRowFacts, type WaitingSnapshot } from "@terno/store";
 import { recomputeContext, refreshFacts, waitingFactsOf } from "./facts";
 import type { Db } from "./sqlite";
 
@@ -107,6 +107,37 @@ export function restoreWaiting(db: Db, s: WaitingSnapshot): number | null {
     return thread;
   });
 }
+
+/**
+ * Plan 348's `needsYou`: another device's choice on a message, as it is (see the store's contract). A Done that goes reopens
+ * the requests it closed (whatever their revision since: only the Done closes them as `waiting`), a Later that goes takes
+ * its moment off the requests it put off; then the new choice's own follow, as an act's would.
+ */
+export function applySyncedWaiting(db: Db, o: { messageId: number; choice: WaitingChoice | null; now: number }): number | null {
+  return db.tx(() => {
+    const m = db.get<{ thread_id: number; from_name: string | null; from_email: string; subject: string | null; has_sent: number }>(
+      "SELECT m.thread_id, m.from_name, m.from_email, t.subject, t.has_sent FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?",
+      o.messageId,
+    );
+    if (!m) return null;
+    const before = recordOf(db, o.messageId);
+    const c = o.choice;
+    if (c ? before?.state === c.state && before.until === (c.state === "later" ? c.until : null) && before.at === c.at : !before) return null;
+    if (before?.state === "done" && c?.state !== "done") db.run(`UPDATE dated_items SET state = 'open', closed_reason = NULL, closed_at = NULL, revision = revision + 1 WHERE message_id = ? AND ${ASKED} AND state = 'dismissed' AND closed_reason = ?`, o.messageId, WAITING_CLOSED);
+    if (before?.state === "later" && c?.state !== "later") db.run(`UPDATE dated_items SET deferred_until = NULL, revision = revision + 1 WHERE message_id = ? AND ${ASKED} AND state = 'open' AND deferred_until = ?`, o.messageId, before.until);
+    if (c) {
+      const next: WaitingActRecord = { messageId: o.messageId, state: c.state, until: c.state === "later" ? c.until : null, at: c.at, rev: (before?.rev ?? 0) + 1, who: waitingWords(m.from_name || m.from_email), subject: waitingWords(m.subject), wrote: m.has_sent === 1 };
+      write(db, next);
+      applyItems(db, o.messageId, before?.state === "later" ? before : null, next, o.now);
+    } else db.run("DELETE FROM waiting_acts WHERE message_id = ?", o.messageId);
+    refreshFacts(db, m.thread_id);
+    return m.thread_id;
+  });
+}
+
+/** Plan 348: the records made since `since`, newest first (one row per act the user made: a short walk). */
+export const recentWaiting = (db: Db, o: { since: number; limit: number }): WaitingActRecord[] =>
+  db.all<Raw>("SELECT * FROM waiting_acts WHERE at >= ? ORDER BY at DESC, message_id DESC LIMIT ?", o.since, o.limit).map(toRecord);
 
 export function waitingRows(db: Db, threads: readonly { threadId: number; since: number }[], now: number, o: { messages: boolean }): Map<number, WaitingRowFacts> {
   const out = new Map<number, WaitingRowFacts>();

@@ -179,6 +179,18 @@ export interface IngestOutcome extends FlagReconciliation {
   opIds: string[];
   /** plan 282: conversations the command put away (a rule or the engine took them out of the Inbox view) */
   placed?: number[];
+  /** plan 320 §5.2a: the threads that took in another this slice (each once, as it is after the slice): their sync records fold again */
+  merged?: number[];
+}
+
+/** The survivors of a slice's thread merges (`from → into`, a survivor merged again followed to the last), for `IngestOutcome.merged`. */
+export function mergedOutcome(merges: ReadonlyMap<number, number>): { merged?: number[] } {
+  if (!merges.size) return {};
+  const last = (id: number) => {
+    for (let i = 0; merges.has(id) && i < merges.size; i++) id = merges.get(id)!;
+    return id;
+  };
+  return { merged: [...new Set([...merges.values()].map(last))] };
 }
 
 export interface CategorizeOutcome {
@@ -731,11 +743,11 @@ export interface MailStore {
      * `cap`. Threads that are gone are skipped. `replaced`: what they had.
      * `ifAbsent`: only threads that have none now (an Undo never overwrites a reminder set since).
      */
-    put(rows: readonly Reminder[], cap: number, o?: { ifAbsent?: boolean }): Promise<{ ok: true; put: number[]; replaced: Reminder[] } | { ok: false }>;
+    put(rows: readonly Reminder[], cap: number, o?: { ifAbsent?: boolean; sync?: SyncChange | null }): Promise<{ ok: true; put: number[]; replaced: Reminder[] } | { ok: false }>;
     /** removes these threads' reminders (`dueBy`: only those due by then); what it removed */
-    delete(threadIds: readonly number[], o?: { dueBy?: number }): Promise<Reminder[]>;
+    delete(threadIds: readonly number[], o?: { dueBy?: number; sync?: SyncChange | null }): Promise<Reminder[]>;
     /** removes these reminders only if they are still exactly these (a replacement meanwhile stays) */
-    deleteExact(rows: readonly Reminder[]): Promise<Reminder[]>;
+    deleteExact(rows: readonly Reminder[], sync?: SyncChange | null): Promise<Reminder[]>;
     /**
      * The threads among these "noReply" reminders that were answered: a
      * message after `setAt` that is not a draft, spam or trash, and not from
@@ -757,15 +769,17 @@ export interface MailStore {
      * the new ones would pass `cap`. A thread already pinned keeps its pin (and
      * isn't counted twice); threads that are gone are skipped. `added`: the rows written.
      */
-    add(rows: readonly Pin[], cap: number): Promise<{ ok: true; added: Pin[] } | { ok: false }>;
+    add(rows: readonly Pin[], cap: number, sync?: SyncChange | null): Promise<{ ok: true; added: Pin[] } | { ok: false }>;
     /** unpins these threads; what it removed */
-    delete(threadIds: readonly number[]): Promise<Pin[]>;
+    delete(threadIds: readonly number[], sync?: SyncChange | null): Promise<Pin[]>;
     /** removes these pins only if they are still exactly these (one made again since stays) */
-    deleteExact(rows: readonly Pin[]): Promise<Pin[]>;
+    deleteExact(rows: readonly Pin[], sync?: SyncChange | null): Promise<Pin[]>;
   };
 
   /** Plan 320 §5.3: the records layer's local mirror, push queue and state, per Terno account (sync-records.ts) */
   syncRecords: import("./sync-records").SyncRecordsStore;
+  /** Plan 320 §5.2a: what names threads and messages across devices (sync-identity.ts) */
+  syncIdentity: import("./sync-identity").SyncIdentityStore;
 
   /**
    * Plan 94: drafts scheduled to send (one row per draft; deleting the draft

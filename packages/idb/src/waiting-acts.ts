@@ -1,5 +1,5 @@
 import { ANSWERED_KINDS, type DatedKind } from "@terno/core";
-import { WAITING_CLOSED, waitingWords, type ClosedAt, type DatedSnapshot, type WaitingActRecord, type WaitingActState, type WaitingDone, type WaitingRowFacts, type WaitingSnapshot } from "@terno/store";
+import { WAITING_CLOSED, waitingWords, type ClosedAt, type DatedSnapshot, type WaitingActRecord, type WaitingActState, type WaitingChoice, type WaitingDone, type WaitingRowFacts, type WaitingSnapshot } from "@terno/store";
 import { recomputeContext, refreshFacts, waitingFactsOf, writeFacts } from "./facts";
 import { T, type Ctx, type R } from "./mail";
 
@@ -83,6 +83,37 @@ export function restoreWaiting(c: Ctx, s: WaitingSnapshot): number | null {
   refreshFacts(c.db, thread);
   return thread;
 }
+
+/** As SQL's `applySyncedWaiting`: another device's choice on a message, as it is. */
+export function applySyncedWaiting(c: Ctx, o: { messageId: number; choice: WaitingChoice | null; now: number }): number | null {
+  const m = T(c, "messages").get(o.messageId);
+  if (!m) return null;
+  const t = T(c, "threads").get(m.thread_id)!;
+  const before = recordOf(c, o.messageId);
+  const choice = o.choice;
+  if (choice ? before?.state === choice.state && before.until === (choice.state === "later" ? choice.until : null) && before.at === choice.at : !before) return null;
+  const items = T(c, "dated_items");
+  for (const d of items.by("message", o.messageId)) {
+    if (!asked(d)) continue;
+    if (before?.state === "done" && choice?.state !== "done" && d.state === "dismissed" && d.closed_reason === WAITING_CLOSED) items.update(d, { state: "open", closed_reason: null, closed_at: null, revision: d.revision + 1 });
+    else if (before?.state === "later" && choice?.state !== "later" && d.state === "open" && (d.deferred_until ?? null) === before.until) items.update(d, { deferred_until: null, revision: d.revision + 1 });
+  }
+  if (choice) {
+    const next: WaitingActRecord = { messageId: o.messageId, state: choice.state, until: choice.state === "later" ? choice.until : null, at: choice.at, rev: (before?.rev ?? 0) + 1, who: waitingWords(m.from_name || m.from_email), subject: waitingWords(t.subject), wrote: t.has_sent === 1 };
+    write(c, next);
+    applyItems(c, o.messageId, before?.state === "later" ? before : null, next, o.now);
+  } else T(c, "waiting_acts").delete(o.messageId);
+  refreshFacts(c.db, m.thread_id as number);
+  return m.thread_id as number;
+}
+
+/** As SQL's `recentWaiting`. */
+export const recentWaiting = (c: Ctx, o: { since: number; limit: number }): WaitingActRecord[] =>
+  [...T(c, "waiting_acts").all()]
+    .filter((r) => r.at >= o.since)
+    .sort((a, b) => b.at - a.at || b.message_id - a.message_id)
+    .slice(0, o.limit)
+    .map(toRecord);
 
 /** As SQL's: the waiting message is the newest received, shown one at the waiting date (a walk of the thread's keys, in memory). */
 function waitingMessage(c: Ctx, threadId: number, since: number): number | null {

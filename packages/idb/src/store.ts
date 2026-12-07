@@ -1,9 +1,9 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
-import { ruleCanPlace, ruleNote, type SyncChange } from "@terno/store";
+import { mergedOutcome, ruleCanPlace, ruleNote, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentRefs, readPassages, readThreadContext, type SentRef } from "@terno/store";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, fromOf, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
-import { actOnWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
+import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { scheduleItems, unscheduleItems } from "./schedule";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
 import { addShown, listShown, removeShown, trustedSenders } from "./shown-senders";
@@ -211,6 +211,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
+import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
 import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
@@ -1321,7 +1322,7 @@ export class IdbMailStore implements MailStore {
           watch?.noteTerno(c.auto);
           this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
           const placed = watch?.commit(now) ?? [];
-          return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...flagReconciliation(idbFlags(this.c), flagBefore) };
+          return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...mergedOutcome(result.mergedThreads), ...flagReconciliation(idbFlags(this.c), flagBefore) };
         }),
         { durability: "relaxed", check, bodyTicket: this.preparedTickets.get(prepared) },
       );
@@ -2032,20 +2033,30 @@ export class IdbMailStore implements MailStore {
     release: (lease) => void this.exportLeases.delete(lease),
   };
 
+  // plan 320 §5.2a: what names threads and messages across devices (reads messages: waits for them)
+  readonly syncIdentity: MailStore["syncIdentity"] = {
+    thread: (threadId) => this.read(() => identityThread(this.c, threadId)),
+    messages: (ids) => this.read(() => identityMessages(this.c, ids)),
+    sharedRfc: (accountId, rfcIds) => this.read(() => sharedRfc(this.c, accountId, rfcIds)),
+    find: (accountId, by, keys) => this.read(() => findMessages(this.c, accountId, by, keys)),
+    threadByProvider: (accountId, id) => this.read(() => threadByProvider(this.c, accountId, id)),
+  };
+
+  // a write that carries its sync record is a late unit (the mirror is a late table)
   readonly reminders: MailStore["reminders"] = {
     list: () => this.early(() => listReminders(this.c)),
-    put: (rows, cap, o) => this.command(() => putReminders(this.c, rows, cap, o?.ifAbsent), { early: true }),
-    delete: (threadIds, o) => this.command(() => deleteReminders(this.c, threadIds, o?.dueBy), { early: true }),
-    deleteExact: (rows) => this.command(() => deleteExactReminders(this.c, rows), { early: true }),
+    put: (rows, cap, o) => this.command(() => withSync(this.c, putReminders(this.c, rows, cap, o?.ifAbsent), (r) => r.ok && r.put.length > 0, o?.sync), { early: !o?.sync }),
+    delete: (threadIds, o) => this.command(() => withSync(this.c, deleteReminders(this.c, threadIds, o?.dueBy), (r) => r.length > 0, o?.sync), { early: !o?.sync }),
+    deleteExact: (rows, sync) => this.command(() => withSync(this.c, deleteExactReminders(this.c, rows), (r) => r.length > 0, sync), { early: !sync }),
     // reads messages: waits for them
     answered: (rows) => this.read(() => answeredReminders(this.c, rows)),
   };
 
   readonly pins: MailStore["pins"] = {
     list: () => this.early(() => listPins(this.c)),
-    add: (rows, cap) => this.command(() => addPins(this.c, rows, cap), { early: true }),
-    delete: (threadIds) => this.command(() => deletePins(this.c, threadIds), { early: true }),
-    deleteExact: (rows) => this.command(() => deleteExactPins(this.c, rows), { early: true }),
+    add: (rows, cap, sync) => this.command(() => withSync(this.c, addPins(this.c, rows, cap), (r) => r.ok && r.added.length > 0, sync), { early: !sync }),
+    delete: (threadIds, sync) => this.command(() => withSync(this.c, deletePins(this.c, threadIds), (r) => r.length > 0, sync), { early: !sync }),
+    deleteExact: (rows, sync) => this.command(() => withSync(this.c, deleteExactPins(this.c, rows), (r) => r.length > 0, sync), { early: !sync }),
   };
 
   /** plan 320's substrate review, G9: the mirror's slim rows a read picks, their values read ahead in the same unit */
@@ -2145,8 +2156,10 @@ export class IdbMailStore implements MailStore {
     fromOf: (ids) => this.read(() => fromOf(this.c, ids)),
     // plan 215: an act and its Undo are one command (the facts, the record and the reader's items together)
     waiting: {
-      act: (o) => this.command(() => actOnWaiting(this.c, o)),
-      restore: (s) => this.command(() => restoreWaiting(this.c, s)),
+      act: (o, sync) => this.command(() => withSync(this.c, actOnWaiting(this.c, o), (r) => r !== null, sync)),
+      restore: (s, sync) => this.command(() => withSync(this.c, restoreWaiting(this.c, s), (r) => r !== null, sync)),
+      applySynced: (o) => this.command(() => applySyncedWaiting(this.c, o)),
+      recent: (o) => this.read(() => recentWaiting(this.c, o)),
       rows: (threads, now, o) => this.read(() => waitingRows(this.c, threads, now, o)),
       moments: (now, limit) => this.read(() => waitingMoments(this.c, now, limit)),
       donePage: (o) => this.read(() => waitingDonePage(this.c, o)),

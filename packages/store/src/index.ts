@@ -34,6 +34,7 @@ export * from "./replies";
 export * from "./today";
 export * from "./waiting-acts";
 export * from "./sync-records";
+export * from "./sync-identity";
 export * from "./schedule";
 export * from "./handoff";
 export * from "./writing";

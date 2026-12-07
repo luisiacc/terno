@@ -1,12 +1,12 @@
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
-import { publishBody, storedReply, type SyncChange } from "@terno/store";
+import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
 import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";
 import { actOnItems, fromOf, itemMembers, linkItems, liveAmong, needsCount, restoreItems, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
-import { actOnWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
+import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
 import { scheduleItems, unscheduleItems } from "./schedule";
 import { addShown, listShown, removeShown, trustedSenders } from "./shown-senders";
@@ -116,6 +116,7 @@ import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, 
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
+import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
@@ -720,7 +721,7 @@ export class SqlMailStore implements MailStore {
         watch?.noteTerno(c.auto);
         this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
         const placed = watch?.commit(now) ?? [];
-        return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...flagReconciliation(sqlFlags(this.db), flagBefore) };
+        return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...mergedOutcome(result.mergedThreads), ...flagReconciliation(sqlFlags(this.db), flagBefore) };
       }));
       }, check); } finally {
         for (const m of staged) if (m.bodyCapture) await finishBodyStage(this.db, m.bodyCapture.id, this.yieldTo);
@@ -1239,8 +1240,10 @@ export class SqlMailStore implements MailStore {
     fromOf: async (ids) => fromOf(this.db, ids),
     // plan 215
     waiting: {
-      act: async (o) => actOnWaiting(this.db, o),
-      restore: async (s) => restoreWaiting(this.db, s),
+      act: async (o, sync) => withSync(this.db, () => actOnWaiting(this.db, o), (r) => r !== null, sync),
+      restore: async (s, sync) => withSync(this.db, () => restoreWaiting(this.db, s), (r) => r !== null, sync),
+      applySynced: async (o) => applySyncedWaiting(this.db, o),
+      recent: async (o) => recentWaiting(this.db, o),
       rows: async (threads, now, o) => waitingRows(this.db, threads, now, o),
       moments: async (now, limit) => waitingMoments(this.db, now, limit),
       donePage: async (o) => waitingDonePage(this.db, o),
@@ -1666,17 +1669,26 @@ export class SqlMailStore implements MailStore {
 
   readonly reminders: MailStore["reminders"] = {
     list: async () => listReminders(this.db),
-    put: async (rows, cap, o) => putReminders(this.db, rows, cap, o?.ifAbsent),
-    delete: async (threadIds, o) => deleteReminders(this.db, threadIds, o?.dueBy),
-    deleteExact: async (rows) => deleteExactReminders(this.db, rows),
+    put: async (rows, cap, o) => withSync(this.db, () => putReminders(this.db, rows, cap, o?.ifAbsent), (r) => r.ok && r.put.length > 0, o?.sync),
+    delete: async (threadIds, o) => withSync(this.db, () => deleteReminders(this.db, threadIds, o?.dueBy), (r) => r.length > 0, o?.sync),
+    deleteExact: async (rows, sync) => withSync(this.db, () => deleteExactReminders(this.db, rows), (r) => r.length > 0, sync),
     answered: async (rows) => answeredReminders(this.db, rows),
   };
 
   readonly pins: MailStore["pins"] = {
     list: async () => listPins(this.db),
-    add: async (rows, cap) => addPins(this.db, rows, cap),
-    delete: async (threadIds) => deletePins(this.db, threadIds),
-    deleteExact: async (rows) => deleteExactPins(this.db, rows),
+    add: async (rows, cap, sync) => withSync(this.db, () => addPins(this.db, rows, cap), (r) => r.ok && r.added.length > 0, sync),
+    delete: async (threadIds, sync) => withSync(this.db, () => deletePins(this.db, threadIds), (r) => r.length > 0, sync),
+    deleteExact: async (rows, sync) => withSync(this.db, () => deleteExactPins(this.db, rows), (r) => r.length > 0, sync),
+  };
+
+  // plan 320 §5.2a: what names threads and messages across devices
+  readonly syncIdentity: MailStore["syncIdentity"] = {
+    thread: async (threadId) => identityThread(this.db, threadId),
+    messages: async (ids) => identityMessages(this.db, ids),
+    sharedRfc: async (accountId, rfcIds) => sharedRfc(this.db, accountId, rfcIds),
+    find: async (accountId, by, keys) => findMessages(this.db, accountId, by, keys),
+    threadByProvider: async (accountId, id) => threadByProvider(this.db, accountId, id),
   };
 
   // plan 320 §5.3: the records layer's mirror, push queue and state, per Terno account
@@ -2181,7 +2193,7 @@ export function openingSqlStore(open: (signal: AbortSignal) => Promise<SqlMailSt
       return Reflect.apply(method, object, args);
     };
   } });
-  const names = new Set(["feed", "threads", "sync", "ops", "attachments", "recipientReceipts", "sendCopies", "compose", "filters", "folders", "categories", "reminders", "pins", "syncRecords", "similar", "storage", "categorize", "accounts", "owner", "drafts", "links", "providerCooldown", "settings", "secrets", "learning", "facts", "debug", "dev", "autocomplete", "captureRepairs", "tabs"]);
+  const names = new Set(["feed", "threads", "sync", "ops", "attachments", "recipientReceipts", "sendCopies", "compose", "filters", "folders", "categories", "reminders", "pins", "syncRecords", "syncIdentity", "similar", "storage", "categorize", "accounts", "owner", "drafts", "links", "providerCooldown", "settings", "secrets", "learning", "facts", "debug", "dev", "autocomplete", "captureRepairs", "tabs"]);
   const namespaces = new Map<PropertyKey, object>();
   const facade = new Proxy({} as MailStore, { get(object, member) {
     if (Object.hasOwn(object, member)) return Reflect.get(object, member);
