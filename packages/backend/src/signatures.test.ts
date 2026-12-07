@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { IconRequest, IconResponse, IconTransport } from "./icons/transport";
 import { fetchSignature, imageUrls, pickSignature } from "./signature-import";
-import { sniffImage } from "./signatures";
+import { legacyId, sniffImage } from "./signatures";
 
 const NOW = Date.UTC(2026, 11, 7, 12);
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -75,6 +75,19 @@ describe("plan 351: signatures", () => {
     expect(await errorOf(client.call("accounts.update", { id: b.id, signatureNew: "g_nothere01" }))).toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("Codex code review 1, 11: an Undo's save makes no defaults; an import's makes its account's empty slots only", async () => {
+    const { client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const b = await client.call("accounts.addImap", imap("luis@home.test"));
+    await client.call("signatures.save", { ...sig("g_work0001", "Work", "Luis"), restore: true });
+    for (const x of (await client.call("app.bootstrap", {})).accounts) expect(x).toMatchObject({ signatureNew: null, signatureReply: null });
+    await client.call("accounts.update", { id: b.id, signatureNew: "g_work0001" });
+    await client.call("signatures.save", { ...sig("g_gmail0001", "Gmail", "L"), forAccount: b.id });
+    const after = (await client.call("app.bootstrap", {})).accounts;
+    expect(after.find((x) => x.id === a.id)).toMatchObject({ signatureNew: null, signatureReply: null });
+    expect(after.find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_work0001", signatureReply: "g_gmail0001" });
+  });
+
   it("saves are optimistic as snippets' are, and a delete clears the defaults that named it (what Undo puts back)", async () => {
     const { client } = start();
     const a = await client.call("accounts.addImap", imap("luis@work.test"));
@@ -139,8 +152,8 @@ describe("plan 351: signatures", () => {
     const again = start(first.dir);
     await again.client.call("app.bootstrap", {});
     const list = await again.client.call("signatures.list", {});
-    expect(list).toEqual([expect.objectContaining({ id: `g_legacy${a.id}`, name: "luis@work.test", text: "Luis <ceo>\n\nAcme & Co", html: "<div>Luis &lt;ceo&gt;</div><div><br></div><div>Acme &amp; Co</div>" })]);
-    expect(((await again.client.call("app.bootstrap", {})).accounts)[0]).toMatchObject({ signatureNew: `g_legacy${a.id}`, signatureReply: `g_legacy${a.id}` });
+    expect(list).toEqual([expect.objectContaining({ id: legacyId("luis@work.test"), name: "luis@work.test", text: "Luis <ceo>\n\nAcme & Co", html: "<div>Luis &lt;ceo&gt;</div><div><br></div><div>Acme &amp; Co</div>" })]);
+    expect(((await again.client.call("app.bootstrap", {})).accounts)[0]).toMatchObject({ signatureNew: legacyId("luis@work.test"), signatureReply: legacyId("luis@work.test") });
     expect((await again.backend.store.accounts.config<Record<string, unknown>>(a.id))!.config).not.toHaveProperty("signature");
   });
 

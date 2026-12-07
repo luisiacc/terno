@@ -8,10 +8,10 @@ describe("settings tabs", () => {
   afterEach(() => setLocale("en", en));
 
   it("name themselves in the language current when they are read", () => {
-    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual(["My Account", "General", "Accounts", "Appearance", "What matters", "Categories", "Rules", "Snippets", "AI", "Agents", "Storage", "Spaces", "About"]);
+    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual(["My Account", "General", "Accounts", "Appearance", "What matters", "Categories", "Rules", "Snippets", "Signatures", "AI", "Agents", "Storage", "Spaces", "About"]);
     setLocale("es", es);
     // the same objects (module state) follow the switch: nothing froze at import
-    expect(SETTINGS_TABS.map(({ label }) => label)).toEqual(["Mi cuenta", "General", "Cuentas", "Apariencia", "Lo importante", "Categorías", "Reglas", "Plantillas", "IA", "Agentes", "Almacenamiento", "Espacios", "Acerca de"]);
+    expect(SETTINGS_TABS.map(({ label }) => label)).toEqual(["Mi cuenta", "General", "Cuentas", "Apariencia", "Lo importante", "Categorías", "Reglas", "Plantillas", "Firmas", "IA", "Agentes", "Almacenamiento", "Espacios", "Acerca de"]);
     expect(settingsTabLabel("ai")).toBe("IA");
   });
 

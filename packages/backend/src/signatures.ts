@@ -66,6 +66,13 @@ async function hashOf(bytes: Uint8Array): Promise<string> {
   return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Plan 351 §2.3: an old signature's id, from its account's address (FNV-1a, 8 hex characters). */
+export function legacyId(email: string): string {
+  let h = 0x811c9dc5;
+  for (const c of email.toLowerCase()) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+  return `g_legacy_${h.toString(16).padStart(8, "0")}`;
+}
+
 function readImages(raw: unknown): Record<string, SignatureImage> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, SignatureImage> = {};
@@ -109,17 +116,22 @@ export class SignatureBook {
     this.changed.signatures(this.cached);
   }
 
-  async save(p: SignatureFields & SaveItem, now: number): Promise<Signature> {
+  async save(p: SignatureFields & SaveItem, now: number, o: { restore?: boolean; forAccount?: number } = {}): Promise<Signature> {
     const missing = await this.missingImages(p.html);
     if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
     const r = await list.save(this.store, p, now);
     await this.put(r.list);
-    // §2.2: the first one made is every account's, where none is set yet
-    if (r.created && r.list.length === 1) {
+    // §2.2: who a new one is the default of. An Undo's puts back its own slots (Codex code review 1); an import's is
+    // its account's, where empty (11); else the first one made is every account's with none
+    if (r.created && !o.restore) {
       let touched = false;
       for (const a of await this.store.accounts.list()) {
-        if (a.signatureNew || a.signatureReply) continue;
-        await this.store.accounts.update(a.id, { signatureNew: r.item.id, signatureReply: r.item.id });
+        if (o.forAccount !== undefined ? a.id !== o.forAccount : r.list.length !== 1 || a.signatureNew || a.signatureReply) continue;
+        const patch: AccountPatch = {};
+        if (!a.signatureNew) patch.signatureNew = r.item.id;
+        if (!a.signatureReply) patch.signatureReply = r.item.id;
+        if (!Object.keys(patch).length) continue;
+        await this.store.accounts.update(a.id, patch);
         touched = true;
       }
       if (touched) await this.changed.accounts();
@@ -243,7 +255,8 @@ export class SignatureBook {
       if (!stored || stored.config.signature === undefined) continue;
       const patch: AccountPatch = { dropLegacySignature: true };
       if (text.trim()) {
-        const id = `g_legacy${a.id}`;
+        // from the address (Codex code review 4): a backup carried to another install never meets another account's
+        const id = legacyId(a.email);
         if (!(await this.list()).some((s) => s.id === id)) {
           const html = text.split(/\r\n?|\n/).map((line) => `<div>${line ? lineHtml(line) : "<br>"}</div>`).join("");
           // revision 6: one that can't be made (too long, the list full) keeps the old field, untouched

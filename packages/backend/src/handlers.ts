@@ -1151,7 +1151,7 @@ export function createHandlers(b: Backend): Handlers {
     "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts), accounts),
 
     "signatures.list": () => b.signatures.list(),
-    "signatures.save": ({ id, base, force, name, html, text }) => b.signatures.save({ id, base, force, name, html, text }, b.now()),
+    "signatures.save": ({ id, base, force, name, html, text, restore, forAccount }) => b.signatures.save({ id, base, force, name, html, text }, b.now(), { restore, forAccount }),
     "signatures.delete": async ({ id }) => ({ cleared: await b.signatures.remove(id) }),
     "signatures.putImage": ({ dataBase64 }) => b.signatures.putImage(dataBase64),
     "signatures.image": async ({ hash }) => {

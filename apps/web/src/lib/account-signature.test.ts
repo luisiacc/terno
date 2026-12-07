@@ -9,7 +9,8 @@ vi.mock("~/state/threads", () => ({ invalidateThreads: vi.fn(), loadThread: vi.f
 const { sendDraft } = await import("./compose");
 const { createDraft, editDraft, flushDraft, forgetDraft, fromServer, nothingWritten, setDraftTransport, useDrafts } = await import("./drafts");
 const { newFields, replyFields } = await import("./compose-fields");
-const { resolveSignature, useSignatures } = await import("./signatures");
+const { chooseSignature, resolveSignature, useSignatures } = await import("./signatures");
+const { emptyMessage } = await import("./drafts");
 const { setApp } = await import("~/state/app");
 
 /** Plan 351: one list for every account; each account names its defaults, each draft may choose its own. */
@@ -107,4 +108,32 @@ it("a signature's picture becomes one of the draft's files before it goes, and g
   expect(await sendDraft(other)).toBe(true);
   expect(rpc.call).not.toHaveBeenCalledWith("signatures.attach", expect.anything());
   expect(sent().attachments).toEqual([]);
+});
+
+it("Codex code review 3: a signature's picture made a file for the send isn't a message: Send still asks", () => {
+  const ref = { assetId: "asset-1", filename: "signature.png", mime: "image/png", size: 10, contentId: signatureImageCid(HASH) };
+  const key = createDraft({ ...newFields(1), toText: "to@example.test", bodyText: "", bodyHtml: "", attachments: [ref] });
+  expect(emptyMessage(useDrafts.getState().drafts[key]!)).toBe(true);
+  editDraft(key, { attachments: [ref, { ...ref, assetId: "asset-2", filename: "real.pdf", contentId: null }] });
+  expect(emptyMessage(useDrafts.getState().drafts[key]!)).toBe(false);
+});
+
+it("Codex code review 8: choosing another signature lets go of the pictures a send made files of, unless it names them", () => {
+  const ref = { assetId: "asset-1", filename: "signature.png", mime: "image/png", size: 10, contentId: signatureImageCid(HASH) };
+  const file = { assetId: "asset-2", filename: "real.pdf", mime: "application/pdf", size: 10 };
+  const d = { accountId: 1, mode: "new" as const, attachments: [ref, file] };
+  expect(chooseSignature(d, null, [a, b], [work, logo])).toEqual({ signature: { id: null }, attachments: [file] });
+  expect(chooseSignature(d, logo.id, [a, b], [work, logo])).toEqual({ signature: { id: logo.id } });
+});
+
+it("Codex code review 2: a signature changed while the draft saved for Send has its own pictures made the send's files", async () => {
+  const other = "fedcba9876543210fedcba9876543210";
+  const logo2 = sig("g_logo00001", "Logo", "Luis", `<div><img src="cid:${signatureImageCid(other)}"></div>`);
+  const key = createDraft({ ...newFields(1), toText: "to@example.test", bodyText: "Hi", bodyHtml: "<p>Hi</p>", signature: { id: logo.id } });
+  // the save Send waits for: meanwhile another window changed the logo
+  setDraftTransport(async (_method, params) => { useSignatures.setState({ list: [home, logo2, work] }); return { ...(params as object), id: 48, generation: "g", revision: 1, updatedAt: 0 } as Draft; });
+  rpc.call.mockImplementation(async (method: string, p: { hash?: string }) => (method === "signatures.attach" ? { assetId: `asset-${p.hash}`, filename: "signature.png", mime: "image/png", size: 10, contentId: signatureImageCid(p.hash!) } : { opId: "queued", threadId: 7 }));
+  expect(await sendDraft(key)).toBe(true);
+  expect(sent().bodyHtml).toContain(signatureImageCid(other));
+  expect(sent().attachments).toEqual([expect.objectContaining({ contentId: signatureImageCid(other) })]);
 });

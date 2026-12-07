@@ -21,7 +21,7 @@ import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp
 import { textToHtml } from "@terno/richtext/quote";
 import { ensureForwardFiles, fetchForwardFiles, setForwardOpenProbe } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
-import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
+import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, addSendFiles, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
 import { focusPinned, pinnedKey, usePinned } from "./pinned-draft-state";
 import { focusField, focusSelector, prepareEarlyComposeInput, prepareInlineFocusMove, type ComposeFocusTarget, type EarlyComposeInput } from "./compose-focus-move";
 import { aiDraftHooks, isNote } from "./ai-draft-state";
@@ -1203,7 +1203,7 @@ async function stageSignatureImages(key: string): Promise<boolean> {
   }
   if (!refs.length) return true;
   const live = useDrafts.getState().drafts[key];
-  if (!live || !editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], refs) })) {
+  if (!live || !addSendFiles(key, mergeAttachmentRefs(live.attachments ?? [], refs))) {
     snack.error(t("attachments.unavailable"));
     return false;
   }
@@ -1296,14 +1296,18 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     return false;
   }
   clearEmptySend(key);
-  // plan 351 (revision 3): the signature's pictures become the draft's files before it's saved for the send
-  if (!(await stageSignatureImages(key))) return false;
   // plan 170 (Codex critique #2): still in the click or the key, where WebKit lets an element play later
   primeSendSound();
   // read-only from here: nothing typed while the save in flight settles can fall between it and the send
   markSending(key, true);
   let preparing = true;
   try {
+    // plan 351 (revision 3): the signature's pictures become the draft's files before it's saved for the send
+    if (!(await stageSignatureImages(key))) {
+      markSending(key, false);
+      resumeDraft(key);
+      return false;
+    }
     const d = await draftForSend(key);
     preparing = false;
     if (!d || d.recovery) {
@@ -1332,11 +1336,15 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     breadcrumb("action", "action.send");
     await aiDraftHooks.provenance(key);
     const body = await bodyParts(d);
-    const sig = signatureParts(draftSignatureNow(d));
+    const resolved = draftSignatureNow(d);
+    const sig = signatureParts(resolved);
     // plan 351 (revision 4): a plain body under a rich signature goes as HTML too
     const html = body.html ?? (sig.html ? textToHtml(body.text) : null);
+    // plan 351 (Codex code review 2): the signature that goes now is the one whose pictures go (one changed while the
+    // draft saved, in Settings or another window, has its own made the send's files here)
+    const files = mergeAttachmentRefs(d.attachments ?? [], await signatureAttachments(d.accountId, resolved, d.attachments ?? []));
     // plan 76: an image taken out of the text (and not put back) isn't sent; plan 351: nor a signature's no longer in it
-    const attachments = sentRefs(d.attachments ?? [], `${html ?? ""}${sig.html}`);
+    const attachments = sentRefs(files, `${html ?? ""}${sig.html}`);
     const bodyHtml = html === null ? undefined : sendHtml(withSentImages(html, attachments), d, sig.html);
     const params = {
       accountId: d.accountId,

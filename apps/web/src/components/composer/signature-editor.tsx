@@ -95,8 +95,8 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
     const view = viewRef.current;
     const body = view ? serialize(view.state.doc) : { html: initial?.html ?? "", text: initial?.text ?? "" };
     const over = body.html.length > SIGNATURE_HTML_MAX || body.text.length > SIGNATURE_TEXT_MAX;
+    // too large: said, and still queued: the save that's refused keeps it as unsaved work, never dropped (Codex code review 5)
     setProblem(over ? t("signatures.error.tooLarge") : null);
-    if (over) return;
     const fields: SignatureFields = { name: latest.current.trim().slice(0, 80), html: body.html, text: body.text };
     // a new one with nothing in it isn't one yet
     if (fresh && !stored && !fields.name && !fields.text.trim() && !signatureImages(fields.html).length) return;

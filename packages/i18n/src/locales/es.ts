@@ -2495,6 +2495,7 @@ const es = {
   "compose.signature.saved": "Usar la versión guardada",
   "compose.signature.editAll": "Editar firmas…",
   "compose.signature.create": "Crear una firma…",
+  "compose.signature.tooLong": "Esta firma es demasiado larga para guardarla con el mensaje. Acórtala.",
   "compose.quote.show": "Mostrar el mensaje citado",
   "compose.quote.hide": "Ocultar el mensaje citado",
   "compose.quote.remove": "Quitar la cita",

@@ -1,4 +1,4 @@
-import { formatAddressList, isValidEmail, parseAddressList, signatureBlock, type Address } from "@terno/core";
+import { formatAddressList, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
@@ -594,7 +594,9 @@ export function nothingWritten(d: LocalDraft): boolean {
 
 /** No message in it: no text, no picture, no file. A forward always carries one, the message it forwards (plan 158). */
 export function emptyMessage(d: LocalDraft): boolean {
-  return d.mode !== "forward" && !d.bodyText.trim() && !/<img\b/i.test(d.bodyHtml) && !d.attachments?.length && !d.attachmentOwner;
+  // plan 351 (Codex code review 3): a signature's pictures, made the draft's files for the send, aren't a message
+  const files = (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
+  return d.mode !== "forward" && !d.bodyText.trim() && !/<img\b/i.test(d.bodyHtml) && !files.length && !(d.attachmentOwner && !d.attachments?.length);
 }
 
 /** Whether the draft as the editor has it now is empty; an editor that can't be read isn't (its text may be there). */
@@ -789,12 +791,19 @@ export function editDraftRecipients(key: string, field: "to" | "cc" | "bcc", tex
   const auto = authored.length ? { ...d.auto, [field]: d.auto[field].filter((email) => !authored.includes(email.toLowerCase())) } : d.auto;
   return editDraftFields(key, { [`${field}Text`]: text, ...(auto !== d.auto ? { auto } : {}) }, true);
 }
-function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: boolean): boolean {
+/**
+ * Plan 351: Send's own preparation: the signature's pictures join the draft's files while it is read-only for the
+ * user (the send's flush saves them). Nothing else changes under a send.
+ */
+export function addSendFiles(key: string, attachments: import("@terno/core").AttachmentRef[]): boolean {
+  return editDraftFields(key, { attachments }, false, true);
+}
+function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: boolean, sendFiles = false): boolean {
   if (draftEditsHeld()) return false;
   // a body patch is compared with the body as the editor has it now
   const d = "bodyText" in patch || "bodyHtml" in patch ? materialize(key) : get(key);
-  // nothing changes under a send in flight (it is sending what is there now)
-  if (!d || d.sending) return false;
+  // nothing changes under a send in flight (it is sending what is there now), but its own files
+  if (!d || (d.sending && !sendFiles)) return false;
   if (patch.accountId !== undefined && patch.accountId !== d.accountId && draftSenderLocked(d)) return false;
   changeVersion++;
   const mode = patch.mode ?? d.mode;

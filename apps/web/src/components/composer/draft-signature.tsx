@@ -1,4 +1,4 @@
-import { signatureImageHash } from "@terno/core";
+import { SIGNATURE_HTML_MAX, SIGNATURE_TEXT_MAX, signatureImageHash } from "@terno/core";
 import { t } from "@terno/i18n";
 import { parseHtml } from "@terno/richtext";
 import { Button } from "@terno/ui/components/button";
@@ -8,11 +8,11 @@ import { cn } from "@terno/ui/lib/utils";
 import { ChevronDown, Signature as SignatureIcon } from "@terno/ui/icons";
 import { Selection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { draftEditsHeld, editDraft, useDrafts, type LocalDraft } from "~/lib/drafts";
 import { openSettings } from "~/lib/settings-place";
-import { openSignatureEditor, newSignatureId, resolveSignature, signatureImageUrl, useSignatures, type ResolvedSignature } from "~/lib/signatures";
-import { useApp } from "~/state/app";
+import { chooseSignature, openSignatureEditor, newSignatureId, resolveSignature, signatureImageUrl, useSignatures, type ResolvedSignature } from "~/lib/signatures";
+import { getApp, useApp } from "~/state/app";
 import { controllerFor, registerSignatureFocus, setFormatTarget } from "./controller";
 import { serialize } from "./editor";
 import { RichField } from "./rich-field";
@@ -38,11 +38,15 @@ const signatureKey = (draftKey: string) => `${draftKey}#signature`;
  * Settings, Use saved version), never when the user's own typing made it the draft's copy.
  */
 function useEpoch(sig: ResolvedSignature | null): number {
-  const last = useRef<{ source: string; epoch: number } | null>(null);
   const source = sig ? (sig.edited ? "edited" : `${sig.id}\u0000${sig.html}`) : "none";
-  if (!last.current) last.current = { source, epoch: 0 };
-  else if (last.current.source !== source) last.current = { source, epoch: source === "edited" ? last.current.epoch : last.current.epoch + 1 };
-  return last.current.epoch;
+  const [seen, setSeen] = useState({ source, epoch: 0 });
+  // state derived during render (React's pattern for it): the next render has it
+  if (seen.source !== source) {
+    const next = { source, epoch: source === "edited" ? seen.epoch : seen.epoch + 1 };
+    setSeen(next);
+    return next.epoch;
+  }
+  return seen.epoch;
 }
 
 export function DraftSignature({ d, className }: { d: LocalDraft; className?: string }) {
@@ -61,6 +65,7 @@ export function DraftSignature({ d, className }: { d: LocalDraft; className?: st
 
 function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSignature }) {
   const viewRef = useRef<EditorView | null>(null);
+  const [tooLong, setTooLong] = useState(false);
   const editorKey = signatureKey(draftKey);
   const canMutate = () => !draftEditsHeld() && useDrafts.getState().drafts[draftKey]?.sending !== true;
 
@@ -83,6 +88,10 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
           const view = viewRef.current;
           if (!view) return;
           const { html, text } = serialize(view.state.doc);
+          // too long to keep with the draft: said here, the draft's save not held up by it (Codex code review 7)
+          const over = html.length > SIGNATURE_HTML_MAX || text.length > SIGNATURE_TEXT_MAX;
+          setTooLong(over);
+          if (over) return;
           // the first change makes it this message's own copy (Settings' edits no longer reach it)
           editDraft(draftKey, { signature: { id: sig.id, html, text } });
         }}
@@ -115,6 +124,7 @@ function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSign
           setFormatTarget(draftKey, null);
         }}
       />
+      {tooLong && <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid="compose-signature-too-long">{t("compose.signature.tooLong")}</p>}
     </div>
   );
 }
@@ -124,7 +134,7 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
   const sig = useDraftSignature(d);
   const list = useSignatures((s) => s.list) ?? [];
   const value = sig?.id ?? "none";
-  const choose = (id: string) => editDraft(d.key, { signature: { id: id === "none" ? null : id } });
+  const choose = (id: string) => editDraft(d.key, chooseSignature(d, id === "none" ? null : id, getApp().accounts, list));
   const saved = sig?.edited && sig.id !== null && list.some((s) => s.id === sig.id);
   return (
     <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
@@ -171,13 +181,18 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
  */
 export function SignatureMenu({ d, className }: { d: LocalDraft; className?: string }) {
   const label = t("compose.signature");
+  // with no signature shown there's no chooser on it: while there are some to pick, this one stays at any width (Codex
+  // code review 10); with none made yet, Settings is where one starts
+  const shown = useDraftSignature(d) !== null;
+  const some = useSignatures((s) => (s.list?.length ?? 0) > 0);
+  const hide = shown || !some ? className : undefined;
   return (
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={d.sending} data-testid="compose-signature-menu" className={cn("text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]", className)} />}
+              render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={d.sending} data-testid="compose-signature-menu" className={cn("text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]", hide)} />}
             />
           }
         >

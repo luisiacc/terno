@@ -35,7 +35,7 @@ const signatures = autosavedList<Signature, SignatureFields, Cleared>({
   remove: async (id) => (await client.call("signatures.delete", { id })).cleared,
   // Undo: the same signature, and the defaults it was where they're still empty (Codex critique 5: never over a newer choice)
   restore: async (id, fields, cleared) => {
-    const saved = await client.call("signatures.save", { ...fields, id, base: null });
+    const saved = await client.call("signatures.save", { ...fields, id, base: null, restore: true });
     for (const { accountId, kind } of cleared) {
       const account = getApp().accounts.find((a) => a.id === accountId);
       const field = kind === "new" ? "signatureNew" : "signatureReply";
@@ -98,6 +98,18 @@ export function resolveSignature(d: { signature?: DraftSignature | null; account
   // one deleted since resolves to none (§2.4: sending another one quietly would be worse)
   const s = id ? list?.find((x) => x.id === id) : undefined;
   return s ? { id: s.id, html: s.html, text: s.text, images: signatureImages(s.html), edited: false } : null;
+}
+
+/**
+ * A choice from the Signature menu, as a draft edit: the pictures a send made the draft's files of (a send undone)
+ * go with it, unless the new one names them too (Codex code review 8: they'd hold From, unseen).
+ */
+export function chooseSignature(d: { accountId: number; mode: "new" | "reply" | "replyAll" | "forward"; attachments?: readonly AttachmentRef[] }, id: string | null, accounts: readonly Account[], list: readonly Signature[] | null): { signature: DraftSignature; attachments?: AttachmentRef[] } {
+  const signature = { id };
+  const next = resolveSignature({ ...d, signature }, accounts, list);
+  const files = d.attachments ?? [];
+  const kept = files.filter((a) => { const hash = signatureImageHash(a.contentId ?? ""); return hash === null || (next?.images.includes(hash) ?? false); });
+  return kept.length !== files.length ? { signature, attachments: kept } : { signature };
 }
 
 /** The draft's signature now, from the app's state. */
@@ -181,7 +193,8 @@ export async function prepareSignatureImage(file: Blob): Promise<Uint8Array> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new SignatureImageError(t("signatures.error.imageType"));
   try {
-    const fitsAsIs = TYPES.has(file.type) && file.size <= SIGNATURE_IMAGE_MAX && Math.max(bitmap.width, bitmap.height) <= LONG_SIDE * 2;
+    // WebP is drawn again: Terno's reader shows PNG, GIF and JPEG inline (Codex code review 13)
+    const fitsAsIs = TYPES.has(file.type) && file.type !== "image/webp" && file.size <= SIGNATURE_IMAGE_MAX && Math.max(bitmap.width, bitmap.height) <= LONG_SIDE * 2;
     if (fitsAsIs) return new Uint8Array(await file.arrayBuffer());
     const png = file.type === "image/png" || file.type === "image/gif" || file.type === "image/webp";
     for (let side = LONG_SIDE; side >= 100; side = Math.floor(side * 0.75)) {
@@ -221,7 +234,9 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
   }
   const doc = parseImportedHtml(fetched.html, pictures);
   const html = toEmailHtml(doc), text = toPlainText(doc);
-  const signature = await createSignature(newSignatureId(), { name, html, text });
+  // its account's defaults where empty (Codex code review 11), never others'
+  const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name, html, text, forAccount: account.id });
+  signatures.put(signature);
   return { signature, skipped };
 }
 

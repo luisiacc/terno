@@ -2520,6 +2520,7 @@ const en = {
   "compose.signature.saved": "Use saved version",
   "compose.signature.editAll": "Edit signatures…",
   "compose.signature.create": "Create a signature…",
+  "compose.signature.tooLong": "This signature is too long to keep with the message. Shorten it.",
   "compose.quote.show": "Show quoted text",
   "compose.quote.hide": "Hide quoted text",
   "compose.quote.remove": "Remove quoted text",

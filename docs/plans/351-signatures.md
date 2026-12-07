@@ -142,3 +142,32 @@ Tab "Signatures"; "New signature"; "Untitled signature"; "Import from Gmail"; "S
 10. **AI drafting** gets the draft's resolved signature text from the renderer (`signature: string | null`, apart from the AI kind) and uses it for the prompt, the checks' words and the cache key together. Prepared replies resolve the reply default where their key is built (`writing.snapshotKey`).
 11. **MCP**: `list_accounts` says `signatureNew` and `signatureReply` separately; a draft's `signatureAdded` follows its mode; the signature of an agent's send is added by the backend's send path for MCP calls (`SignatureBook.textFor`), not by the tool. A non-renderer `drafts.save` drops `signature`, as it drops `handoff`.
 12. **The format bar's target** is a registry apart (`formatTarget(draftKey)`): the body's controller unless the signature editor holds focus; it resets when the signature editor loses focus to anything but the bar or unmounts. Focus, AI, snippets and the palette keep the body's controller.
+
+## As built
+
+- **Where the chooser is.** The action row's Signature button (after Link) takes the foot to two lines on a narrow composer (a reply at 1100 px with an AI note, plan 162's one-line rule), so a foot under 34 rem hides it; the signature itself carries the same menu, its name and a chevron at its right, shown on hover or keyboard focus (`focus-reveal`). With no signature on the draft and a narrow foot, Settings → Accounts is the way to one.
+- **Pictures** placed in Settings' editor show at most 240 px wide (a logo at twice its pixels on sharp screens); an imported one keeps the width its HTML gave it.
+- **Import feedback** is said under the buttons, or in the editor it opens (a snack would sit under Settings).
+- **The budget** counts a signature's stored HTML as it is (its size), so it needs no DOM; Send reads it through the schema.
+- **A picture's URL** is the session's (`signatureImageUrl`): an editor's view going away never revokes it (`ImageHooks.release`), or the next draft showed none.
+- **Tests:** backend `signatures.test.ts` (13), the store conformance (both engines), migrations, `richtext.test.ts` (`parseImportedHtml`), renderer `account-signature.test.ts` (8, rewritten), e2e `signatures.spec.ts` (Settings, Accounts, the composer menu, ↓, its own copy, the MIME, axe light and dark, the next draft's picture); `composer-send`, `settings-pass`, `settings-search`, `ai-draft`, `snippets` on the new controls.
+- **Owed:** the UI rating (plan 158) for the composer and Settings → Signatures; a live Gmail import (the stubbed provider and transport are tested, not Google's answer).
+
+## Codex code review, round 1
+
+Fixed, each with a test where one can catch it:
+
+1. **Undo of a delete made the restored signature every account's** (the first-signature rule ran again). `signatures.save` takes `restore` (no defaults; Undo puts back its own, where still empty). Backend test.
+2. **A signature changed while Send's save ran went without its pictures.** Send makes the pictures of the signature it sends its files at the end too (`signatureAttachments` on what goes). Renderer test.
+3. **A default logo, made a file for the send, skipped "send with no message?"** `emptyMessage` leaves signature pictures out. Renderer test.
+4. **Legacy ids came from local account numbers**, so a backup carried to another install could meet a different account's. They come from the address now (`legacyId`). Backend test.
+5. **A Settings edit over the limits was dropped on closing.** It is queued anyway: the refused save keeps it as unsaved work (the list's "Couldn't save" row, the editor reopening from it).
+7. **A per-message copy over the limits held up the whole draft's save.** It isn't written to the draft; the signature says it's too long (en, es).
+8. **Pictures a send made files of stayed after another choice**, unseen, holding From. A choice lets go of those it doesn't name (`chooseSignature`). Renderer test.
+10. **A narrow composer with no signature shown had no chooser.** The action row's button stays on a narrow foot while there are signatures to pick and none shows (with none made yet it gives way, plan 162's one line).
+11. **The Gmail import took the first-signature rule** (every account's, or none). It sets its own account's empty slots only (`forAccount`). Backend test.
+13. **A WebP logo showed in the composer but not in Terno's reader** (PNG, GIF, JPEG inline). WebP is drawn again as PNG.
+
+Also, from the broad unit run: Send awaited the pictures before marking the draft read-only and priming the send sound (both must happen in the click); they now come after, through `addSendFiles`. The existing compose tests catch it.
+
+Left as known edges (rare): 6, an import near the 4 MB picture store dropping pictures it is still restoring; 9, a forward of Terno's own sent mail treating the original's `terno-sig-*` part as a signature picture (it isn't shown or forwarded); 12, a backup's defaults for an account connected after the import; 14, MCP saying a signature is added when the default's text is empty; 15, picture URLs kept for the session (bounded by the 4 MB store).
