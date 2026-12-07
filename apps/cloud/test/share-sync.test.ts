@@ -180,10 +180,10 @@ describe("plan 320: two Macs against the real Worker", () => {
     }, SLOW);
 
     await pair(F, N);
-    // O signs out: the server unpairs it, and its key, queue, mirror and state go
+    // O signs out: the server unpairs it, and its key goes before that's done; its queue, mirror and state follow
     await O.signOut();
     expect(await O.store.secrets.names()).toEqual([]);
-    expect(await O.store.syncRecords.state.all(O.accountId)).toEqual(new Map());
+    await vi.waitFor(async () => expect(await O.store.syncRecords.state.all(O.accountId)).toEqual(new Map()), SLOW);
     expect(O.last().status).toBe("signedOut");
     await vi.waitFor(async () => expect((await F.devices.state()).devices.map((d) => d.name)).toEqual(["New Mac", "Laptop"]), SLOW);
 
