@@ -273,6 +273,38 @@ it("plan 198: the list on screen going from rows to none is said once, by its ke
   expect(takeEmptied("k1")).toBe(false);
 });
 
+it("plan 352: new mail alone slides in (held before the commit, no reflow window); with an Undo's row in the same answer, the rows reflow and both arrive", async () => {
+  const { clearMoves, listArrival, listKey, moveNextRows } = await import("~/state/list");
+  const calls: string[] = [];
+  Object.assign(listArrival, {
+    on: () => true,
+    arm: () => calls.push("arm"),
+    play: (ids: readonly number[]) => calls.push(`play ${ids.join()}`),
+    hold: () => calls.push("hold"),
+    slide: (ids: readonly number[]) => calls.push(`slide ${ids.join()}`),
+  });
+  const ids = (...list: number[]) => list.map((id) => ({ id, lastDate: 1e9 - id }) as unknown as ThreadSummary);
+  try {
+    // (Archive: a plain mailbox without the Inbox's top to ask for)
+    answer = async () => ({ items: ids(10, 12), nextCursor: null });
+    setApp({ query: "", view: "archive", listFilters: new Map() });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    // (ids no earlier test removed by hand: one removed lately is never new mail)
+    answer = async () => ({ items: ids(901, 10, 12), nextCursor: null });
+    await reloadList({ keepSelection: true, arrived: [901] });
+    expect(calls).toEqual(["hold", "slide 901"]);
+    calls.length = 0;
+    // an Undo brings 11 back as live mail brings 902
+    moveNextRows([11]);
+    answer = async () => ({ items: ids(902, 901, 10, 11, 12), nextCursor: null });
+    await reloadList({ keepSelection: true, arrived: [902] });
+    expect(calls).toEqual(["arm", "play 902", "play 11"]);
+  } finally {
+    clearMoves();
+    listArrival.on = listArrival.arm = listArrival.play = listArrival.hold = listArrival.slide = undefined;
+  }
+});
+
 it("plan 195 (Codex code review #2): a refresh while another mailbox is still on its way plays no arrival against the last one's rows", async () => {
   const { listArrival, listKey } = await import("~/state/list");
   const played: number[][] = [];

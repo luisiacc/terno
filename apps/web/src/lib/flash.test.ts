@@ -104,6 +104,14 @@ describe("plan 271: rows that move", () => {
 });
 
 describe("plan 352: new mail slides in from the top", () => {
+  const stubs = ["getAnimations", "getBoundingClientRect", "animate"] as const;
+  const saved = Object.fromEntries(stubs.map((k) => [k, HTMLElement.prototype[k]]));
+  beforeEach(() => Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 80 }));
+  afterEach(() => {
+    Object.assign(HTMLElement.prototype, saved);
+    delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+    document.body.innerHTML = "";
+  });
   const px = (s: unknown) => Number(String(s).match(/(-?[\d.]+)px/)![1]);
   const inset = (k: Keyframe) => px(k.clipPath);
   const y = (k: Keyframe) => Number(String(k.translate).split(" ")[1]!.replace("px", ""));
@@ -173,7 +181,6 @@ describe("plan 352: new mail slides in from the top", () => {
     HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       return { top: tops.get(this.dataset.threadId!) ?? 0 } as DOMRect;
     };
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 80 });
     HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
       played.push({ id: this.dataset.threadId!, frames, options });
       return {} as Animation;
@@ -197,11 +204,100 @@ describe("plan 352: new mail slides in from the top", () => {
     tops.set("10", 0).set("9", 110).set("1", 190).set("2", 270);
     slideIn([10]);
     expect(played).toEqual([]);
-    // a removal's slide still running: it has the rows; nothing more
+    // a removal's slide still running: it has the rows; nothing more (a commit that would slide otherwise)
+    tops.set("10", 0).set("9", 80).set("1", 160).set("2", 240);
     holdRows();
+    document.querySelector("[role=listbox]")!.insertAdjacentHTML("afterbegin", `<div data-thread-id="11"></div>`);
+    tops.set("11", 0).set("10", 80).set("9", 160).set("1", 240).set("2", 320);
     document.querySelector("[role=listbox]")!.setAttribute("data-reflow", "");
-    slideIn([10]);
+    slideIn([11]);
     expect(played).toEqual([]);
+    // the same commit without it: it slides
+    const box = document.querySelector("[role=listbox]")!;
+    box.removeAttribute("data-reflow");
+    box.querySelector('[data-thread-id="11"]')!.remove();
+    tops.set("10", 0).set("9", 80).set("1", 160).set("2", 240);
+    holdRows();
+    box.insertAdjacentHTML("afterbegin", `<div data-thread-id="11"></div>`);
+    tops.set("11", 0).set("10", 80).set("9", 160).set("1", 240).set("2", 320);
+    slideIn([11]);
+    expect(played.map((p) => p.id).sort()).toEqual(["1", "10", "11", "2", "9"]);
+  });
+
+  it("a second arrival mid-slide: the new row comes down edge to edge with the one it lands above, never over it", async () => {
+    const { holdRows, slideIn, SLIDE_IN } = await import("./flash");
+    // the first new row (9) painted 40 px up of its slot at 0, at 0.8; the row under it 40 px up of 80
+    document.body.innerHTML = `<div role="listbox"><div data-thread-id="9"></div><div data-thread-id="1"></div></div>`;
+    const tops = new Map<string, number>([["9", -40], ["1", 40]]);
+    const played = new Map<string, Keyframe[]>();
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: tops.get(this.dataset.threadId!) ?? 0 } as DOMRect;
+    };
+    HTMLElement.prototype.getAnimations = () => [{ id: SLIDE_IN, cancel() {} }] as unknown as Animation[];
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => ({ translate: "0px -40px", opacity: (el as HTMLElement).dataset.threadId === "9" ? "0.8" : "1", getPropertyValue: () => "" }) as unknown as CSSStyleDeclaration);
+    HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+      played.set(this.dataset.threadId!, frames);
+      return {} as Animation;
+    };
+    holdRows();
+    // another arrives (10): laid out, every row a slot down
+    document.querySelector("[role=listbox]")!.insertAdjacentHTML("afterbegin", `<div data-thread-id="10"></div>`);
+    tops.set("10", 0).set("9", 80).set("1", 160);
+    slideIn([10]);
+    vi.restoreAllMocks();
+    // every row starts where 9 was painted relative to its place: 10's bottom edge on 9's top, all the way down
+    const start = (id: string) => y(played.get(id)![0]!);
+    expect(start("10")).toBe(-120);
+    expect(start("9")).toBe(-120);
+    expect(0 + start("10") + 80).toBe(80 + start("9"));
+    // 9 carries on: 40 px still clipped, from 0.8
+    expect(inset(played.get("9")![0]!)).toBe(40);
+    expect(played.get("9")![0]).toMatchObject({ opacity: 0.8 });
+  });
+
+  it("a removal mid-slide settles it on the reflow's curve from where it's painted; a scroll ends it", async () => {
+    const { armReflow, holdRows, slideIn, SLIDE_IN } = await import("./flash");
+    document.body.innerHTML = `<div role="listbox"><div data-thread-id="1"></div></div>`;
+    const tops = new Map<string, number>([["1", 0]]);
+    const running: { id: string; frames: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean; finished: boolean }[] = [];
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: tops.get(this.dataset.threadId!) ?? 0 } as DOMRect;
+    };
+    HTMLElement.prototype.getAnimations = function (this: HTMLElement) {
+      return running.filter((a) => a.id === this.dataset.threadId && !a.cancelled && !a.finished).map((a) => ({ id: a.options.id, cancel: () => (a.cancelled = true), finish: () => (a.finished = true) })) as unknown as Animation[];
+    };
+    HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      running.push({ id: this.dataset.threadId!, frames, options, cancelled: false, finished: false });
+      return {} as Animation;
+    };
+    holdRows();
+    document.querySelector("[role=listbox]")!.insertAdjacentHTML("afterbegin", `<div data-thread-id="9"></div>`);
+    tops.set("9", 0).set("1", 80);
+    slideIn([9]);
+    expect(running.filter((a) => !a.cancelled)).toHaveLength(2);
+    // archived meanwhile: each slide goes to rest with the reflow (100 ms on the motion ease), from its painted place
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ translate: "0px -30px", clipPath: "inset(20px 0px 0px 0px)", opacity: "0.7", getPropertyValue: () => "" } as unknown as CSSStyleDeclaration);
+    armReflow();
+    const settled = running.filter((a) => !a.cancelled);
+    expect(settled.map((a) => a.id).sort()).toEqual(["1", "9"]);
+    for (const a of settled) {
+      expect(a.options).toMatchObject({ id: SLIDE_IN, duration: 100 });
+      expect(a.frames).toEqual([
+        { translate: "0px -30px", clipPath: "inset(20px 0px 0px 0px)", opacity: "0.7" },
+        { translate: "0 0", clipPath: "inset(0px 0 0 0)", opacity: "1" },
+      ]);
+    }
+    vi.restoreAllMocks();
+    // another slide, then a scroll: it ends where it was going
+    running.length = 0;
+    delete document.querySelector<HTMLElement>("[role=listbox]")!.dataset.reflow;
+    holdRows();
+    document.querySelector("[role=listbox]")!.insertAdjacentHTML("afterbegin", `<div data-thread-id="8"></div>`);
+    tops.set("8", 0).set("9", 80).set("1", 160);
+    slideIn([8]);
+    expect(running).toHaveLength(3);
+    document.querySelector("[role=listbox]")!.dispatchEvent(new Event("scroll"));
+    expect(running.every((a) => a.finished)).toBe(true);
   });
 
   it("a row the commit only mounted (the range's far edge) isn't moved: where it was is unknown", async () => {

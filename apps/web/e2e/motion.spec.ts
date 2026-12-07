@@ -3,6 +3,7 @@
  * motion) turns every animation off, and list navigation never animates.
  * One exception, by id: the docked snackbar's countdown ring (plan 13) is
  * the snack's lifetime, not decoration; with motion off it steps once a second.
+ * And new mail sliding in (plan 352, "slide-in"): the owner's exception, 3.5 × the setting up to 300 ms.
  * The config forces reduced motion for every other spec; these opt out.
  */
 import type { Page } from "@playwright/test";

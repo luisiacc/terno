@@ -94,6 +94,8 @@ export function armReflow(at: RowsAt = "list"): void {
   const ms = motionNow();
   const list = document.querySelector<HTMLElement>(ROWS[at]);
   if (!list || ms === 0) return;
+  // (plan 352: a slide still running settles with this window, on its curve: the two never pull a row past its place)
+  if (at === "list") settleSlides(list, Math.min(Math.round(ms * 1.33), 100));
   list.dataset.reflow = "";
   clearTimeout(reflowTimers.get(at));
   reflowTimers.set(at, setTimeout(() => delete list.dataset.reflow, Math.min(ms * 1.33, 100) + 60));
@@ -277,13 +279,43 @@ export function slideIn(ids: readonly number[]): void {
   const shift = news.reduce((n, r) => n + r.height, 0);
   const moved = laid.filter((r) => !fresh.has(r.id) && before.rows.has(r.id));
   if (moved.some((r) => Math.abs(r.top - before.rows.get(r.id)!.layout - (r.top >= line ? shift : 0)) > 1)) return;
+  // the new rows come down with the row under them, edge to edge (a slide still running: from where that row is painted)
+  const under = moved.filter((r) => r.top >= line).sort((a, b) => a.top - b.top)[0];
+  const lead = under ? before.rows.get(under.id)!.top - under.top : -shift;
   const easing = token("--motion-ease-drawer") || "ease-out";
   for (const r of laid) {
     const was = before.rows.get(r.id);
     const fades = fresh.has(r.id);
     // (a row the commit only mounted, at the range's far edge: off screen, and where it was is unknown)
     if (!fades && !was) continue;
-    const frames = slideFrames({ top: r.top, height: r.height, from: fades ? -shift : was!.top - r.top, line, fade: fades ? 0 : was!.opacity < 1 ? was!.opacity : undefined });
+    const frames = slideFrames({ top: r.top, height: r.height, from: fades ? lead : was!.top - r.top, line, fade: fades ? 0 : was!.opacity < 1 ? was!.opacity : undefined });
     if (frames) r.row.animate(frames, { id: SLIDE_IN, duration: ms, easing });
+  }
+  // scrolled meanwhile, rows mount at their places: the slide ends there (a row still on its way would leave a gap)
+  stopSettling?.();
+  const settle = () => {
+    stopSettling?.();
+    for (const row of listRows(list)) for (const a of row.getAnimations()) if (a.id === SLIDE_IN) a.finish();
+  };
+  const timer = setTimeout(() => stopSettling?.(), ms + 60);
+  list.addEventListener("scroll", settle, { passive: true });
+  stopSettling = () => {
+    stopSettling = null;
+    clearTimeout(timer);
+    list.removeEventListener("scroll", settle);
+  };
+}
+let stopSettling: (() => void) | null = null;
+
+/** Plan 352: a slide still running goes to rest over `ms` from where it's painted (its place, clip and fade), on the motion ease. */
+function settleSlides(list: HTMLElement, ms: number): void {
+  const easing = token("--motion-ease") || "ease-out";
+  for (const row of listRows(list)) {
+    const slide = row.getAnimations().find((a) => a.id === SLIDE_IN);
+    if (!slide) continue;
+    const painted = getComputedStyle(row);
+    const from = { translate: painted.translate === "none" ? "0 0" : painted.translate, clipPath: painted.clipPath === "none" ? "inset(0px 0 0 0)" : painted.clipPath, opacity: painted.opacity || "1" };
+    slide.cancel();
+    row.animate([from, { translate: "0 0", clipPath: "inset(0px 0 0 0)", opacity: "1" }], { id: SLIDE_IN, duration: ms, easing });
   }
 }

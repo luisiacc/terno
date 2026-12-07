@@ -673,15 +673,17 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // drag, and only with motion on (the commit it flushes is for the animation)
     const shown = current.itemsKey === key && !current.loading && current.items.length > 0;
     const arrived = options.arrived?.length && sameView && shown && !restore && scope?.kind === "view" && !listAnchor.scrolled?.() && useDrag.getState().phase === "idle" && listArrival.on?.() ? arrivedOnTop(current.index, page.items, onTop, new Set(options.arrived)) : [];
-    // plan 352: where the rows are now, to slide from (the slide moves every row the commit moves: no reflow window)
-    if (arrived.length) listArrival.hold?.();
     // plan 271: an answer owed motion (an Undo's): the rows it brings arrive and the rest slide, as they left (What matters'
     // feed moves its own rows as they're published; live mail in the same answer arrives with them). A change bigger than
     // a moment just appears
     const change = !getApp().today && sameView && shown && useDrag.getState().phase === "idle" && listArrival.on?.() && movesOwed(key) ? rowsChange(current.index, current.items, page.items) : null;
     const owed = change !== null && takeMoves(key, change);
     const moving = owed && change.came.length + change.went <= MOVES_MAX ? change.came.filter((id) => !arrived.includes(id)) : null;
-    if (moving && !arrived.length) listArrival.arm?.();
+    // plan 352: new mail alone slides in, from where the rows are now (the slide moves every row the commit moves: no
+    // reflow window); with an Undo's moves in the same answer, the rows reflow and the new ones arrive as plan 195 had it
+    const slides = arrived.length > 0 && !moving;
+    if (slides) listArrival.hold?.();
+    else if (arrived.length || moving) listArrival.arm?.();
     const commit = (fn: () => void) => (restore || arrives || arrived.length || moving ? flushSync(fn) : fn());
     commit(() => {
       // Today's maps and the history's lines with the rows they describe, never before (Codex code review of plan 210)
@@ -716,7 +718,8 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // (held by its scroll anchor, the list may have scrolled to keep its place: then nothing moved on screen, and a slide
     // would show a movement that never happened)
     const corrected = restore?.() === true;
-    if (arrived.length) listArrival.slide?.(arrived);
+    if (slides) listArrival.slide?.(arrived);
+    else if (arrived.length) listArrival.play?.(arrived);
     if (moving && corrected) listArrival.stop?.();
     else if (moving?.length) listArrival.play?.(moving);
     if (arrives) listAnchor.scrollTo?.(place?.scroll ?? null);
