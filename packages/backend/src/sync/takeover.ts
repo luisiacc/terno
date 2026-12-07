@@ -3,7 +3,7 @@ import { FORWARD_TAKEOVER_MS, type ForwardHomeState } from "@terno/core";
 import type { ForwardFloor, MailStore, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { DEVICE_KIND, InvalidRecord, readDeviceRecord, type KindAdapter } from "./kinds";
-import type { ForwardHomes, HomesEngine, KnownHome } from "./homes";
+import type { ForwardHomes, HomesEngine, KnownHome, TakeAnswer } from "./homes";
 import type { ShareFailure } from "./transport";
 
 /**
@@ -21,8 +21,11 @@ import type { ShareFailure } from "./transport";
  * - **A planned move** made by the old home: the new home's floor is the hand-over point the move reports.
  * - **Which devices hold an account** (the home's picker): each device's own `mailAt` record, its addresses, sealed.
  *
- * Kept across restarts (the device's own scope): floors, the question, a backlog waiting for `activeAfter`. Idle: one
- * timer, only while another device's home will turn a day old.
+ * Kept across restarts (the device's own scope): floors, the question, a backlog waiting for `activeAfter`, and a take
+ * under way (its provisional floor and what the question needs), so a take whose answer was lost is split as it should
+ * be once its replay is answered (the code review's A5). Idle: one timer, only while another device's home will turn a
+ * day old. The question's count reads the marks a page at a time, yielding between pages, and is kept until what it
+ * reads changes (A15).
  */
 
 /** each device's mail addresses, for the home's picker (account-free, ungated; key: the install id) */
@@ -33,6 +36,10 @@ const STATE_SCOPE = "~device";
 const STATE_KEY = "forwardTakeover";
 /** setTimeout's longest delay; a later moment re-arms when it runs out */
 const MAX_DELAY = 2 ** 31 - 1;
+/** marks read per page of a take-over's backlog (one store transaction each, a turn yielded between) */
+const BACKLOG_PAGE = 500;
+/** a question's count is kept this long at most (a filing elsewhere may change it) */
+const COUNT_TTL_MS = 30_000;
 
 /** what the take-over needs of the records engine */
 export interface TakeoverEngine extends HomesEngine {
@@ -44,6 +51,8 @@ export interface TakeoverEngine extends HomesEngine {
 export interface ForwardTakeoverHost {
   store: Pick<MailStore, "accounts" | "forwards" | "syncRecords">;
   homes: Pick<ForwardHomes, "home" | "take" | "holding" | "mayForward">;
+  /** a turn for the rest of the backend between pages of the marks */
+  yieldTurn?(): Promise<void>;
   engine(): TakeoverEngine | null;
   /** the account's devices as Devices last listed them (null: not listed) */
   members(): ReadonlySet<string> | null;
@@ -68,12 +77,21 @@ interface Question {
   filedAfter: number;
 }
 
+/** a take under way: the home it replaces as this Mac knew it, and the floor it had before the take's provisional one */
+interface Taking {
+  installId: string;
+  device: string | null;
+  released: boolean;
+  had: number | null;
+}
+
 interface Stored {
   /** per address: marks received up to this aren't planned (the old home's, or the question's) */
   floors: Record<string, number>;
   /** per address: the take-over's own stretch, planned once this Mac may send (`activeAfter`) */
   backlog: Record<string, number>;
   questions: Record<string, Question>;
+  taking: Record<string, Taking>;
 }
 
 /** the `mailAt` kind: nothing to apply (the picker reads the mirror) */
@@ -87,10 +105,15 @@ export const mailAtAdapter: KindAdapter = {
 
 export type TakeResult = { ok: true } | { ok: false; failure: ShareFailure | { kind: "notSyncing" } | { kind: "notAway" } };
 
+type Counted = { messages: number; first: number | null; last: number | null };
+
 export class ForwardTakeover {
-  private state: Stored = { floors: {}, backlog: {}, questions: {} };
+  private state: Stored = { floors: {}, backlog: {}, questions: {}, taking: {} };
   private loaded: Promise<void> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
+  private saving: Promise<unknown> = Promise.resolve();
+  /** each address's question count, with what it was counted from (A15) */
+  private counts = new Map<string, { key: string; at: number; n: Counted }>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
@@ -130,61 +153,111 @@ export class ForwardTakeover {
       const k = this.host.homes.home(address);
       const offered = await this.host.offered(a.id);
       const away = offered && k && !k.self && k.installId && this.takeable(k, engine.serverNow()) ? { device: await this.deviceName(engine, k.installId), since: k.homeSeenAt === null ? null : k.homeSeenAt - offset } : null;
-      const q = this.state.questions[address];
+      // the question is the home's: a Mac that lost the home again asks nothing (G12)
+      const q = k?.self && !k.released ? this.state.questions[address] : undefined;
       let unsure: ForwardHomeState["unsure"] = null;
       if (q) {
-        const n = await this.count(a.id, q, unapproved);
+        const n = await this.count(a.id, address, q, unapproved);
         if (n.messages > 0) unsure = { device: q.device, count: n.messages, from: n.first!, to: n.last! };
       }
       const devices = (holders.get(address) ?? []).filter((d) => d.installId !== engine.installId);
-      out.set(a.id, { holding: await this.host.homes.holding(a.id), away, unsure, devices });
+      out.set(a.id, { holding: await this.host.homes.holding(a.id), away, unsure, devices, notHere: false });
     }
     return out;
   }
 
   // ───────────────────────────── the person's ─────────────────────────────
 
-  /** "Send them from this Mac": take the account's home over from the device that's away, and split its mail. */
-  take(accountId: number): Promise<TakeResult> {
-    return this.serial(async () => {
-      await this.load();
-      const engine = this.host.engine();
-      const account = await this.host.store.accounts.get(accountId);
-      if (!engine || !account) return { ok: false, failure: { kind: "notSyncing" } };
-      const address = normalizeAddress(account.email);
-      const k = this.host.homes.home(address);
-      if (!k || k.self || !k.installId || !this.takeable(k, engine.serverNow())) return { ok: false, failure: { kind: "notAway" } };
-      const device = await this.deviceName(engine, k.installId);
-      // the floor goes first, as the take's answer will put it (the old home's last confirmation, as known): planning that
-      // runs the moment this Mac may send never reaches the old home's mail
-      const had = this.state.floors[address];
-      this.state.floors[address] = Math.max(had ?? 0, (k.homeSeenAt ?? engine.serverNow()) + (k.released ? 0 : HOME_HOLD_MS) - 1);
-      await this.save();
-      const res = await this.host.homes.take(accountId, k.installId);
-      if (!res.ok) {
-        if (had === undefined) delete this.state.floors[address];
-        else this.state.floors[address] = had;
-        await this.save();
-        return res;
-      }
-      const p = res.previous;
-      const now = this.host.now();
-      const offset = engine.serverNow() - now;
-      if (p) {
-        // receive times are the mail servers', near the server's clock: the split is on it
-        const contact = p.lastContact ?? engine.serverNow();
-        const sure = contact + (k.released ? 0 : HOME_HOLD_MS);
-        const oldest = engine.serverNow() - FORWARD_TAKEOVER_MS;
-        const from = Math.max(oldest, (p.sentThrough ?? oldest - 1) + 1);
-        this.state.floors[address] = Math.max(had ?? 0, sure - 1);
-        this.state.backlog[address] = sure;
-        this.state.questions[address] = { installId: p.installId, device, from, to: sure, filedAfter: contact - offset };
-      }
-      await this.save();
-      await this.runBacklog(accountId, address);
-      this.host.changed();
-      return { ok: true };
-    });
+  /**
+   * "Send them from this Mac": take the account's home over from the device that's away, and split its mail. The
+   * provisional floor and what the split needs are kept before the request goes; the split itself is made from the
+   * server's answer (`taken`), whenever it comes (a replay's after a lost answer: A5).
+   */
+  async take(accountId: number): Promise<TakeResult> {
+    await this.load();
+    const engine = this.host.engine();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!engine || !account) return { ok: false, failure: { kind: "notSyncing" } };
+    const address = normalizeAddress(account.email);
+    const k = this.host.homes.home(address);
+    if (!k || k.self || !k.installId || !this.takeable(k, engine.serverNow())) return { ok: false, failure: { kind: "notAway" } };
+    const device = await this.deviceName(engine, k.installId);
+    // the floor goes first, as the take's answer will put it (the old home's last confirmation, as known): planning that
+    // runs the moment this Mac may send never reaches the old home's mail
+    const had = this.state.taking[address]?.had ?? this.state.floors[address] ?? null;
+    this.state.taking[address] = { installId: k.installId, device, released: k.released, had };
+    this.state.floors[address] = Math.max(had ?? 0, (k.homeSeenAt ?? engine.serverNow()) + (k.released ? 0 : HOME_HOLD_MS) - 1);
+    await this.save();
+    const res = await this.host.homes.take(accountId, k.installId);
+    this.host.changed();
+    // refused for sure: `takeRefused` put the floor back; not heard: the replay finishes it
+    return res.ok ? { ok: true } : { ok: false, failure: res.failure };
+  }
+
+  /** A take of this Mac's was answered (the person's, a replay's, or a first home's): the split is kept before this Mac may send. */
+  async taken(accountId: number, t: TakeAnswer): Promise<void> {
+    await this.load();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!account) return;
+    const address = normalizeAddress(account.email);
+    const ctx = this.state.taking[address];
+    const p = t.previous;
+    const engine = this.host.engine();
+    if (p && engine) {
+      const offset = engine.serverNow() - this.host.now();
+      // receive times are the mail servers', near the server's clock: the split is on it
+      const contact = p.lastContact ?? engine.serverNow();
+      const released = ctx?.released ?? t.activeAfter <= contact;
+      const sure = contact + (released ? 0 : HOME_HOLD_MS);
+      const oldest = engine.serverNow() - FORWARD_TAKEOVER_MS;
+      const from = Math.max(oldest, (p.sentThrough ?? oldest - 1) + 1);
+      this.state.floors[address] = Math.max(ctx?.had ?? 0, sure - 1);
+      this.state.backlog[address] = sure;
+      this.state.questions[address] = { installId: p.installId, device: ctx?.device ?? (await this.deviceName(engine, p.installId)), from, to: sure, filedAfter: contact - offset };
+      this.counts.delete(address);
+    }
+    delete this.state.taking[address];
+    await this.save();
+    this.host.changed();
+  }
+
+  /** a take of this Mac's was refused for sure: its provisional floor goes back to what it was */
+  async takeRefused(accountId: number): Promise<void> {
+    await this.load();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!account) return;
+    const address = normalizeAddress(account.email);
+    const ctx = this.state.taking[address];
+    if (!ctx) return;
+    if (ctx.had === null) delete this.state.floors[address];
+    else this.state.floors[address] = ctx.had;
+    delete this.state.taking[address];
+    await this.save();
+    this.host.changed();
+  }
+
+  /** marks received up to `at` aren't this Mac's to plan (forwarding turned on here for mail sync managed: from now on) */
+  async floorAt(accountId: number, at: number): Promise<void> {
+    await this.load();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!account) return;
+    const address = normalizeAddress(account.email);
+    this.state.floors[address] = Math.max(this.state.floors[address] ?? 0, at);
+    await this.save();
+  }
+
+  /** this Mac isn't the account's home any more: the stretch put to the person and its own backlog go with it (G12) */
+  async lost(accountId: number): Promise<void> {
+    await this.load();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!account) return;
+    const address = normalizeAddress(account.email);
+    if (!this.state.questions[address] && this.state.backlog[address] === undefined) return;
+    delete this.state.questions[address];
+    delete this.state.backlog[address];
+    this.counts.delete(address);
+    await this.save();
+    this.host.changed();
   }
 
   /** "Forward them" (true) or "Leave them": the stretch the take-over couldn't be sure of. */
@@ -196,14 +269,17 @@ export class ForwardTakeover {
       const q = address ? this.state.questions[address] : undefined;
       if (!q || !address) return 0;
       let planned = 0;
-      if (forward) {
+      // only the home forwards them: one that lost the home meanwhile drops the question (G12)
+      const k = this.host.homes.home(address);
+      if (forward && k?.self && !k.released) {
         const now = this.host.now();
         const skipRules = await this.host.unapproved();
-        const stretch = await this.host.store.forwards.backlog({ accountId, from: q.from, to: q.to, now, skipRules, plan: true });
-        const late = await this.host.store.forwards.backlog({ accountId, from: 0, to: q.from, filedAfter: q.filedAfter, now, skipRules, plan: true });
-        planned = stretch.made.length + late.made.length;
+        const stretch = await this.scan({ accountId, from: q.from, to: q.to, now, skipRules }, true);
+        const late = await this.scan({ accountId, from: 0, to: q.from, filedAfter: q.filedAfter, now, skipRules }, true);
+        planned = stretch.made + late.made;
       }
       delete this.state.questions[address];
+      this.counts.delete(address);
       await this.save();
       if (planned) this.host.planned();
       this.host.changed();
@@ -213,26 +289,21 @@ export class ForwardTakeover {
 
   // ───────────────────────────── what the homes say ─────────────────────────────
 
-  /** This Mac became the account's home: moved here by the old home, its hand-over point is the floor. */
-  became(accountId: number, view: HomeView, taken: boolean): void {
-    if (taken) return;
-    void this.serial(async () => {
-      await this.load();
-      const account = await this.host.store.accounts.get(accountId);
-      if (!account) return;
-      const address = normalizeAddress(account.email);
-      // a move keeps the old home's sent-through time (its hand-over point); a take of its own whose answer was lost has none
-      const point = view.sentThrough;
-      if (point === null) return;
-      this.state.floors[address] = Math.max(this.state.floors[address] ?? 0, point);
-      await this.save();
-      this.host.changed();
-    }).catch((error: unknown) => this.host.log("warn", "forward take-over: a move couldn't be kept", error instanceof Error ? error.name : error));
+  /** This Mac became the account's home by the old home's move: its hand-over point is the floor, kept before anything plans (G2). */
+  async became(accountId: number, view: HomeView): Promise<void> {
+    await this.load();
+    const account = await this.host.store.accounts.get(accountId);
+    // a move keeps the old home's sent-through time (its hand-over point)
+    if (!account || view.sentThrough === null) return;
+    const address = normalizeAddress(account.email);
+    this.state.floors[address] = Math.max(this.state.floors[address] ?? 0, view.sentThrough);
+    await this.save();
+    this.host.changed();
   }
 
   /** This Mac may send the account's forwards now: a take-over's own stretch waiting for `activeAfter` is planned. */
-  resumed(accountId: number): void {
-    void this.serial(async () => {
+  resumed(accountId: number): Promise<void> {
+    return this.serial(async () => {
       await this.load();
       const account = await this.host.store.accounts.get(accountId);
       if (account) await this.runBacklog(accountId, normalizeAddress(account.email));
@@ -275,10 +346,30 @@ export class ForwardTakeover {
     return this.loaded;
   }
 
-  private async save(): Promise<void> {
-    const s = this.state;
-    const empty = !Object.keys(s.floors).length && !Object.keys(s.backlog).length && !Object.keys(s.questions).length;
-    await this.host.store.syncRecords.state.set(STATE_SCOPE, [{ k: STATE_KEY, v: empty ? null : JSON.stringify(s) }]);
+  /** what's kept, as it is when the write runs (writes queue: the last one wins) */
+  private save(): Promise<void> {
+    const run = this.saving.then(async () => {
+      const s = this.state;
+      const empty = !Object.keys(s.floors).length && !Object.keys(s.backlog).length && !Object.keys(s.questions).length && !Object.keys(s.taking).length;
+      await this.host.store.syncRecords.state.set(STATE_SCOPE, [{ k: STATE_KEY, v: empty ? null : JSON.stringify(s) }]);
+    });
+    this.saving = run.catch(() => {});
+    return run;
+  }
+
+  /** a take-over's backlog a page of marks at a time (one store transaction each), a turn yielded between pages */
+  private async scan(p: Omit<Parameters<MailStore["forwards"]["backlog"]>[0], "plan" | "after" | "limit">, plan: boolean): Promise<Counted & { made: number }> {
+    const out = { messages: 0, first: null as number | null, last: null as number | null, made: 0 };
+    for (let after: number | undefined = undefined; ; ) {
+      const page = await this.host.store.forwards.backlog({ ...p, plan, after, limit: BACKLOG_PAGE });
+      out.messages += page.messages;
+      out.made += page.made.length;
+      if (page.first !== null) out.first = out.first === null ? page.first : Math.min(out.first, page.first);
+      if (page.last !== null) out.last = out.last === null ? page.last : Math.max(out.last, page.last);
+      if (page.next === null) return out;
+      after = page.next;
+      await this.host.yieldTurn?.();
+    }
   }
 
   /** a home another device holds may be taken over: released, removed from the account's devices, or a day without confirming */
@@ -295,35 +386,37 @@ export class ForwardTakeover {
     if (from === undefined || !(await this.host.homes.mayForward(accountId))) return;
     const engine = this.host.engine();
     const now = this.host.now();
-    const made = await this.host.store.forwards.backlog({ accountId, from, to: (engine?.serverNow() ?? now) + FORWARD_TAKEOVER_MS, now, skipRules: await this.host.unapproved(), plan: true });
+    const made = await this.scan({ accountId, from, to: (engine?.serverNow() ?? now) + FORWARD_TAKEOVER_MS, now, skipRules: await this.host.unapproved() }, true);
     delete this.state.backlog[address];
     await this.save();
-    if (made.made.length) {
-      this.host.log("info", "forward take-over: planned what came after the old home's hour", { count: made.made.length });
+    if (made.made) {
+      this.host.log("info", "forward take-over: planned what came after the old home's hour", { count: made.made });
       this.host.planned();
     }
   }
 
-  private count(accountId: number, q: Question, skipRules: Awaited<ReturnType<ForwardTakeoverHost["unapproved"]>>): Promise<{ messages: number; first: number | null; last: number | null }> {
-    return (async () => {
-      const now = this.host.now();
-      const stretch = await this.host.store.forwards.backlog({ accountId, from: q.from, to: q.to, now, skipRules, plan: false });
-      const late = await this.host.store.forwards.backlog({ accountId, from: 0, to: q.from, filedAfter: q.filedAfter, now, skipRules, plan: false });
-      const firsts = [stretch.first, late.first].filter((x): x is number => x !== null);
-      const lasts = [stretch.last, late.last].filter((x): x is number => x !== null);
-      return { messages: stretch.messages + late.messages, first: firsts.length ? Math.min(...firsts) : null, last: lasts.length ? Math.max(...lasts) : null };
-    })();
+  /** the question's count, kept until what it reads changes: the question, the rules' approvals, a new mark (A15) */
+  private async count(accountId: number, address: string, q: Question, skipRules: Awaited<ReturnType<ForwardTakeoverHost["unapproved"]>>): Promise<Counted> {
+    const key = JSON.stringify([q, skipRules, await this.host.store.forwards.lastMark()]);
+    const had = this.counts.get(address);
+    const now = this.host.now();
+    if (had && had.key === key && now - had.at < COUNT_TTL_MS) return had.n;
+    const stretch = await this.scan({ accountId, from: q.from, to: q.to, now, skipRules }, false);
+    const late = await this.scan({ accountId, from: 0, to: q.from, filedAfter: q.filedAfter, now, skipRules }, false);
+    const firsts = [stretch.first, late.first].filter((x): x is number => x !== null);
+    const lasts = [stretch.last, late.last].filter((x): x is number => x !== null);
+    const n = { messages: stretch.messages + late.messages, first: firsts.length ? Math.min(...firsts) : null, last: lasts.length ? Math.max(...lasts) : null };
+    this.counts.set(address, { key, at: now, n });
+    return n;
   }
 
-  /** floors, questions and backlogs whose mail is past every mark (three days) go */
+  /** floors and questions whose mail is past every mark (three days) go (a backlog reaches to now: it goes once planned, or with the home) */
   private async forgetOld(): Promise<void> {
     const engine = this.host.engine();
     const oldest = (engine?.serverNow() ?? this.host.now()) - FORWARD_TAKEOVER_MS;
     let changed = false;
     for (const [address, after] of Object.entries(this.state.floors)) if (after < oldest) changed = delete this.state.floors[address];
     for (const [address, q] of Object.entries(this.state.questions)) if (q.to < oldest) changed = delete this.state.questions[address];
-    // a take-over's own stretch this Mac never came to send (it lost the home again meanwhile): its mail is past every mark
-    for (const [address, from] of Object.entries(this.state.backlog)) if (from < oldest) changed = delete this.state.backlog[address];
     if (changed) await this.save();
   }
 
@@ -399,7 +492,7 @@ export function readMailAt(value: string): { addresses: string[] } | null {
 }
 
 function parse(raw: string | undefined): Stored {
-  const out: Stored = { floors: {}, backlog: {}, questions: {} };
+  const out: Stored = { floors: {}, backlog: {}, questions: {}, taking: {} };
   if (!raw) return out;
   try {
     const v = JSON.parse(raw) as Partial<Stored>;
@@ -408,6 +501,9 @@ function parse(raw: string | undefined): Stored {
     for (const [k, x] of Object.entries(v.backlog ?? {})) if (n(x)) out.backlog[k] = x;
     for (const [k, q] of Object.entries(v.questions ?? {})) {
       if (q && typeof q.installId === "string" && n(q.from) && n(q.to) && n(q.filedAfter)) out.questions[k] = { installId: q.installId, device: typeof q.device === "string" ? q.device : null, from: q.from, to: q.to, filedAfter: q.filedAfter };
+    }
+    for (const [k, t] of Object.entries(v.taking ?? {})) {
+      if (t && typeof t.installId === "string") out.taking[k] = { installId: t.installId, device: typeof t.device === "string" ? t.device : null, released: t.released === true, had: n(t.had) ? t.had : null };
     }
   } catch {
     // unreadable: nothing kept (floors are a guard for three days at most)

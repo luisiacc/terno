@@ -301,6 +301,10 @@ describe("plan 321 §5: a forward's home, on one Mac", () => {
     const received = start - 2 * RECEIVE_SLACK_MS;
     const id = await arrive(t, "Factura 6", received);
     const confirmed = () => t.engine.calls.filter((c) => c.op === "confirm").map((c) => (c as { sentThrough: number }).sentThrough);
+    // the server's last confirmation (as pulled) is fresh: none before this mail; 16 minutes on, one
+    await t.backend.forwardHomes.beforeIngest(t.accountId);
+    expect(confirmed()).toEqual([]);
+    t.clock.now += 16 * 60_000;
     await t.backend.forwardHomes.beforeIngest(t.accountId);
     expect(confirmed()).toEqual([received - 1]);
     // sent: everything up to the pass's start is

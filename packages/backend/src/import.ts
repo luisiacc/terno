@@ -276,9 +276,9 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
       }
       same.add(key);
       // plan 321 §4: recorded for the account's other devices (resolved by name to local ids, which carry their names everywhere)
-      const saved = await b.categorySync.recorded.filters.save({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule }, now);
-      // plan 116: forwarding comes in turned off (the user turns it on where it is): an import never sends mail elsewhere
-      if (rule.actions.some((a) => a.type === "forward")) await store.forwards.stop({ kind: "filter", id: saved.id }, now);
+      // plan 116: forwarding comes in turned off (the user turns it on where it is): an import never sends mail elsewhere,
+      // here or on another device (plan 321 review G5: paused in its record, approved nowhere, stopped in its own save)
+      await b.categorySync.recorded.filters.save({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule, ...(rule.actions.some((a) => a.type === "forward") && { forwardPaused: true }) }, now);
       filters++;
     }
   });

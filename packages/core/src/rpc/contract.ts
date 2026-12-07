@@ -1277,6 +1277,8 @@ export const contract = {
   "forwards.takeOver": m<{ ok: boolean }>()(z.object({ accountId: id }).strict()),
   /** plan 321 §5: what a take-over couldn't be sure went out: Forward them (true) or Leave them; how many were planned */
   "forwards.answerTakeOver": m<{ planned: number }>()(z.object({ accountId: id, forward: z.boolean() }).strict()),
+  /** plan 321 §5 (review A1): "Forward from this Mac too": forwards sync managed for the account go from this Mac too while it doesn't sync */
+  "forwards.forwardHere": m<{ ok: boolean }>()(z.object({ accountId: id }).strict()),
   /** plan 321 §5: on the home, its forwards are sent from another of the account's devices from now on (its queue finishes first) */
   "forwards.moveHome": m<{ ok: boolean }>()(z.object({ accountId: id, to: z.string().min(1).max(128) }).strict()),
   /** a category's trigger: where its new mail is forwarded (null: nowhere) */

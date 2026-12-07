@@ -12,7 +12,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn() } }));
 vi.mock("~/lib/snack", () => ({ snack: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), withdrawSnack: vi.fn() }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
-const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: true, device: null }, holding: false, away: null, unsure: null, devices: [], ...o });
+const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: true, device: null }, holding: false, away: null, unsure: null, devices: [], notHere: false, ...o });
 const synced = (o: Partial<ForwardSyncState> = {}): ForwardSyncState => ({ accounts: [home()], rules: [], localOnly: false, ...o });
 const RULE = { kind: "category" as const, id: 4 };
 
@@ -80,4 +80,13 @@ it("a home away offers the take-over; a list too long to sync, syncing off here 
   expect(q("forward-home-turn-on")!.textContent).toContain("Forward new mail from Facturas to ana@books.test was turned on from Studio.");
   await act(async () => q("forward-home-turn-on-button")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.approve", { rule: { kind: "category", id: 4 } });
+});
+
+it("plan 321 review G6, A1: a rule waiting for this Mac asks though its device isn't known; forwards sync managed offer to go from here too", async () => {
+  answers({ "forwards.approve": { ok: true }, "forwards.forwardHere": { ok: true } });
+  await show({ accounts: [home({ home: null, notHere: true })], rules: [{ ...RULE, name: "Facturas", to: [{ name: "", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: null, tooLarge: false }], localOnly: false });
+  expect(q("forward-home-turn-on")!.textContent).toContain("Forward new mail from Facturas to ana@books.test was turned on from another device.");
+  expect(q("forward-home-not-here")!.textContent).toBe("Your other devices send these forwards while this Mac isn’t syncing. Your other devices may forward this too.");
+  await act(async () => q("forward-home-here")!.click());
+  expect(client.call).toHaveBeenCalledWith("forwards.forwardHere", { accountId: 1 });
 });

@@ -14,7 +14,7 @@ vi.mock("~/lib/snack", () => ({ snack: Object.assign(vi.fn(), { success: vi.fn()
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const SINCE = new Date(2026, 10, 3, 16, 0).getTime();
-const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: false, device: "Studio" }, holding: false, away: null, unsure: null, devices: [], ...o });
+const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: false, device: "Studio" }, holding: false, away: null, unsure: null, devices: [], notHere: false, ...o });
 const synced = (o: Partial<ForwardSyncState> = {}): ForwardSyncState => ({ accounts: [home()], rules: [], localOnly: false, ...o });
 const RULE = { kind: "category" as const, id: 4, name: "Facturas", to: [{ name: "Ana", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: "Studio", tooLarge: false };
 
@@ -84,8 +84,11 @@ it("a forward turned on from another device asks here; Not now puts it off until
   expect(client.call).toHaveBeenCalledWith("forwards.approve", { rule: { kind: "category", id: 4 } });
   await act(async () => q("forward-turn-on-later")!.click());
   expect(q("forward-turn-on")).toBeNull();
-  // the same rule waiting for another account asks again; one this Mac turned on itself never does
-  applyForwardSync(synced({ rules: [{ ...RULE, unapproved: [1, 2] }, { ...RULE, id: 5, turnedOnFrom: null }] }));
+  // the same rule waiting for another account asks again; so does one whose device isn't known (review G6: turned on
+  // where other accounts are held), named as another device; one this Mac turned on itself waits for nothing
+  applyForwardSync(synced({ rules: [{ ...RULE, unapproved: [1, 2] }, { ...RULE, id: 5, turnedOnFrom: null }, { ...RULE, id: 6, unapproved: [] }] }));
   await act(async () => {});
-  expect(document.querySelectorAll('[data-testid="forward-turn-on"]')).toHaveLength(1);
+  const asked = [...document.querySelectorAll('[data-testid="forward-turn-on"]')].map((e) => e.textContent);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain("was turned on from another device.");
 });

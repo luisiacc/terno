@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { useId, useState } from "react";
-import { moveHome, ruleState, takeOver, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
+import { forwardHere, moveHome, ruleState, takeOver, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
 import { whenDate } from "~/lib/when";
 import { useApp } from "~/state/app";
 
@@ -14,22 +14,23 @@ const SELF = "self";
  * Plan 321 §8, in a forward's dialog (a category's, a filter's): where the account's forwards are sent from and, on that
  * device, the picker of the account's other devices ("Choose the device that's on most"); elsewhere "Change this on
  * {device}". With them, what syncing says of this rule: turned on from another device and waiting for this Mac's yes,
- * too long to sync, a home away to take over, a home holding its queue, and syncing off here. Nothing while this Mac
- * doesn't sync (plan 116 as it is).
+ * too long to sync, a home away to take over, a home holding its queue, syncing off here, and forwards sync managed
+ * that don't go from here while this Mac doesn't sync ("Forward from this Mac too", with its warning). Nothing while
+ * this Mac never synced (plan 116 as it is).
  */
 export function ForwardHome({ rule }: { rule: { kind: ForwardRuleKind; id: number } | null }) {
   const state = useForwardSync((s) => s.state);
   const accounts = useApp((s) => s.accounts);
   const r = rule ? ruleState(state, rule.kind, rule.id) : undefined;
-  const homes = state.accounts.filter((a) => a.home || a.away);
-  const asked = r && r.unapproved.length > 0 && r.turnedOnFrom !== null ? r : null;
+  const homes = state.accounts.filter((a) => a.home || a.away || a.notHere);
+  const asked = r && r.unapproved.length > 0 ? r : null;
   if (!state.localOnly && !homes.length && !r?.tooLarge && !asked) return null;
   const many = homes.length > 1;
   return (
     <div className="flex flex-col gap-2 border-t border-border/60 pt-3 text-xs text-muted-foreground" data-testid="forward-home">
       {asked && (
         <div className="flex flex-col items-start gap-1.5" data-testid="forward-home-turn-on">
-          <p>{t("forward.sync.turnOnHere", { category: asked.name, to: whoOf(asked.to), device: asked.turnedOnFrom! })}</p>
+          <p>{t("forward.sync.turnOnHere", { category: asked.name, to: whoOf(asked.to), device: turnedOnFrom(asked) })}</p>
           <Button size="xs" variant="outline" data-testid="forward-home-turn-on-button" onClick={() => void turnOnHere(asked)}>
             {t("forward.sync.turnOnHereAction")}
           </Button>
@@ -52,7 +53,16 @@ function HomeLine({ home, account }: { home: ForwardHomeState; account: string |
   return (
     <div className="flex flex-col gap-1.5" data-testid="forward-home-account" data-account-id={home.accountId}>
       {account && <p className="font-medium text-foreground">{account}</p>}
-      {away ? (
+      {home.notHere ? (
+        <div className="flex flex-col items-start gap-1.5">
+          <p data-testid="forward-home-not-here">
+            {t("forward.sync.notHere")} {t("forward.sync.localOnly")}
+          </p>
+          <Button size="xs" variant="outline" disabled={busy} data-testid="forward-home-here" onClick={() => void forwardHere(home.accountId)}>
+            {t("forward.sync.forwardHere")}
+          </Button>
+        </div>
+      ) : away ? (
         <div className="flex flex-col items-start gap-1.5">
           <p data-testid="forward-home-away">
             {away.since !== null ? t("forward.sync.away", { device: away.device ?? t("forward.sync.anotherDevice"), time: whenDate(away.since) }) : t("forward.sync.awayNoTime", { device: away.device ?? t("forward.sync.anotherDevice") })}

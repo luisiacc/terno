@@ -130,14 +130,22 @@ export class Forwarding {
 
   /**
    * New mail marked but not looked at is planned (a crash, or plan 321: an account this device couldn't forward from
-   * until now, its home confirmed), then the queue is looked at.
+   * until now, its home confirmed), then the queue is looked at. Plan 321 §5 (review A4), a planned move's hand-off:
+   * `through` stops at that mark (message id), and `also` is planned though its move holds its planning (never past
+   * another hold).
    */
-  async sweep(): Promise<void> {
+  async sweep(o: { through?: number; also?: number } = {}): Promise<void> {
     if (this.active) {
       for (let after = 0; !this.stopped; ) {
-        const page = await this.host.store.forwards.eligiblePage(this.host.now(), after, SWEEP_PAGE);
+        let page = await this.host.store.forwards.eligiblePage(this.host.now(), after, SWEEP_PAGE);
+        if (o.through !== undefined) page = page.filter((id) => id <= o.through!);
         if (!page.length) break;
-        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: await this.planningHeld(), skipRules: (await this.host.unapproved?.()) ?? [], floors: (await this.host.floors?.()) ?? [] }));
+        let skip = await this.planningHeld();
+        if (o.also !== undefined) {
+          const held = new Set((await this.host.heldAccounts?.()) ?? []);
+          skip = skip.filter((id) => id !== o.also || held.has(id));
+        }
+        await this.track(this.host.store.forwards.plan({ messageIds: page, agentFiles: await this.host.agentsMaySend(), now: this.host.now(), skipAccounts: skip, skipRules: (await this.host.unapproved?.()) ?? [], floors: (await this.host.floors?.()) ?? [] }));
         after = page[page.length - 1]!;
         await this.host.yieldTurn();
       }

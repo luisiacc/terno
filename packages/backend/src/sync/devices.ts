@@ -8,6 +8,8 @@ import type { ShareAccess } from "../cloud/pro";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
+import type { HomesEngine } from "./homes";
+import { HomesLink } from "./homes-link";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
 import { ACCT_KIND } from "./kinds/accounts";
@@ -117,6 +119,8 @@ export class DevicesService {
   private membersGen = 0;
   /** the call cache's transport, for the access it was made under */
   private callsTransport: ShareTransport | null = null;
+  /** plan 321 §5 (review G1): a forward home's confirmations while Pro is lapsed (no records engine) */
+  private link: HomesLink | null = null;
   /**
    * The share object said this account isn't Pro while its entitlement here says it is: syncing waits (no engine, no
    * push) until Pro changes here, the account signs in again, or Devices opens (A10), rather than starting again at once.
@@ -225,6 +229,32 @@ export class DevicesService {
   localGuard(until: number | null): void {
     this.aloneUntil = until;
     this.publish();
+  }
+
+  /**
+   * Plan 321 §5 (review G1): what confirms this Mac's forward homes: the records engine while it syncs, else, while Pro is
+   * lapsed with syncing on here, a light link that only confirms (a lapse changes nothing for forwards). Null otherwise:
+   * syncing off, removed, signed out, sharing gone. No request of its own.
+   */
+  async homesLink(): Promise<HomesEngine | null> {
+    const running = this.records();
+    if (running) return running;
+    const access = this.access;
+    const epoch = this.local.epoch;
+    if (!access || epoch === null || this.status !== "lapsed" || !this.local.paired || !this.local.switches.syncSettings) return null;
+    if (this.link?.access === access && this.link.epoch === epoch) return this.link;
+    const keys = await this.keyring.keys(access.accountId, epoch);
+    if (!keys || this.access !== access || this.local.epoch !== epoch) return null;
+    this.link = new HomesLink({
+      installId: access.installId,
+      epoch,
+      keys,
+      transport: new ShareTransport(access, this.time, (meta) => this.checkEpoch(meta), () => this.host.now()),
+      time: this.time,
+      now: () => this.host.now(),
+      refused: (failure) => this.callsRefused(failure),
+    });
+    return this.link;
   }
 
   /** plan 321: what the last pull said about this Mac's addresses' forward homes */

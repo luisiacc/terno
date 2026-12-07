@@ -1365,13 +1365,15 @@ export function createHandlers(b: Backend): Handlers {
     "forwards.syncState": () => b.forwardSyncState(),
     "forwards.approve": async ({ rule }) => {
       const ok = await b.categorySync.approve(rule);
-      // what waited for the approval is planned now (only the home plans)
-      if (ok) b.forwards.poke();
-      b.forwardSyncChanged();
+      // review G6: the accounts it covers are managed now and may get their first home; what waited for the approval is
+      // planned (only the home plans)
+      b.forwardRulesChanged();
+      if (ok) void b.forwards.sweep().catch(() => {});
       return { ok };
     },
     "forwards.takeOver": async ({ accountId }) => {
       const r = await b.takeover.take(accountId);
+    "forwards.forwardHere": async ({ accountId }) => ({ ok: await b.forwardHere(accountId) }),
       if (!r.ok && r.failure.kind !== "notAway" && r.failure.kind !== "homeActive") throw new RpcError("UNAVAILABLE", L("forward.sync.takeFailed"));
       b.forwardSyncChanged();
       return { ok: r.ok };

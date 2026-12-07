@@ -50,6 +50,11 @@ export interface ForwardHomeState {
   unsure: { device: string | null; count: number; from: number; to: number } | null;
   /** the account's other devices (the home's picker of where its forwards are sent from) */
   devices: { installId: string; name: string }[];
+  /**
+   * sync managed this account's forwards and this Mac neither syncs now nor is their home (syncing off, removed, signed
+   * out): they don't go from here until the person turns them on here ("Forward from this Mac too")
+   */
+  notHere: boolean;
 }
 
 /** a forwarding rule as plan 321 shows it: who approved it for which accounts, where it was turned on, whether it syncs */

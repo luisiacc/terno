@@ -43,10 +43,16 @@ export function whoOf(to: readonly Address[]): string {
 /** a rule's "Turn it on here?" key: changes when the accounts waiting for it do */
 export const laterKey = (r: Pick<ForwardRuleSyncState, "kind" | "id" | "unapproved">) => `${r.kind}:${r.id}:${r.unapproved.join(",")}`;
 
-/** the rules turned on from another device that wait for this Mac's yes ("Turn it on here?"), not put off */
+/**
+ * the rules turned on from another device that wait for this Mac's yes ("Turn it on here?"), not put off: whenever an
+ * account here waits for one, whether or not the device that turned it on is known (plan 321 review G6)
+ */
 export function askedHere(state: ForwardSyncState, later: ReadonlySet<string>): ForwardRuleSyncState[] {
-  return state.rules.filter((r) => r.unapproved.length > 0 && r.turnedOnFrom !== null && !later.has(laterKey(r)));
+  return state.rules.filter((r) => r.unapproved.length > 0 && !later.has(laterKey(r)));
 }
+
+/** the device that turned a rule on, as the question names it ("another device" when it isn't known) */
+export const turnedOnFrom = (r: Pick<ForwardRuleSyncState, "turnedOnFrom">) => deviceOr(r.turnedOnFrom);
 
 export function ruleState(state: ForwardSyncState, kind: ForwardRuleKind, id: number): ForwardRuleSyncState | undefined {
   return state.rules.find((r) => r.kind === kind && r.id === id);
@@ -119,6 +125,21 @@ export async function turnOnHere(rule: Pick<ForwardRuleSyncState, "kind" | "id">
   } catch (error) {
     snack.error(t("forward.sync.turnOnFailed"), { description: errorText(error) });
   } finally {
+    await refresh();
+  }
+}
+
+/** "Forward from this Mac too": forwards sync managed for the account go from this Mac too while it doesn't sync (plan 321 review A1). */
+export async function forwardHere(accountId: number): Promise<void> {
+  busy(accountId, true);
+  try {
+    const { ok } = await client.call("forwards.forwardHere", { accountId });
+    if (ok) snack.success(t("forward.sync.turnedOnHere"));
+    else snack.error(t("forward.sync.turnOnFailed"));
+  } catch (error) {
+    snack.error(t("forward.sync.turnOnFailed"), { description: errorText(error) });
+  } finally {
+    busy(accountId, false);
     await refresh();
   }
 }

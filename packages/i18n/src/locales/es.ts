@@ -4531,6 +4531,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "forward.sync.moveFailed": "No se pudieron pasar los reenvíos a {device}. Revisa tu conexión e inténtalo de nuevo.",
   "forward.sync.holding": "Esperando a Terno para reenviar",
   "forward.sync.localOnly": "Puede que tus otros dispositivos también lo reenvíen.",
+  "forward.sync.notHere": "Tus otros dispositivos envían estos reenvíos mientras este Mac no sincroniza.",
+  "forward.sync.forwardHere": "Reenviar también desde este Mac",
   "forward.sync.away": "Los reenvíos desde {device} no salen desde {time}",
   "forward.sync.awayNoTime": "Los reenvíos desde {device} no están saliendo",
   "forward.sync.awayAccount": "Correo de {account}",

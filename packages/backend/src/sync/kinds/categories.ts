@@ -156,6 +156,24 @@ export function approvalHash(value: unknown): string {
 const recipientsOf = (list: readonly Address[]) => forwardAddresses(list).map((a) => a.email.toLowerCase());
 
 export const keptKey = (catSyncId: string, sender: string): string => `${catSyncId}\u0001${sender}`;
+
+/**
+ * Plan 321 §5 (the code review's A2): the accounts whose mail a filter's rule can match. Under "all", those every
+ * account condition allows; under "any", every account once another condition could match, else those an account
+ * condition allows. A home is gated, elected and approved for exactly these.
+ */
+export function ruleAccounts(rule: Pick<FilterRule, "match" | "conditions">, accounts: readonly number[]): number[] {
+  const conditions = rule.conditions.filter((c): c is Extract<Condition, { field: "account" }> => c.field === "account");
+  const allows = (id: number) => (c: (typeof conditions)[number]) => (c.value === id) !== Boolean(c.negate);
+  if (rule.match === "all") return accounts.filter((id) => conditions.every(allows(id)));
+  if (conditions.length < rule.conditions.length) return [...accounts];
+  return accounts.filter((id) => conditions.some(allows(id)));
+}
+
+/** where the rules a device holding an account hasn't approved are kept, for while no engine runs (G1) */
+const UNAPPROVED_SCOPE = "~device";
+const UNAPPROVED_KEY = "forwardUnapproved";
+type Unapproved = { kind: "category" | "filter"; id: number; accountId: number };
 export const allowedKey = (rule: { kind: "category" | "filter"; syncId: string }, address: string): string => `${rule.kind}:${rule.syncId}\u0001${normalizeAddress(address)}`;
 
 // ───────────────────────────── the module ─────────────────────────────
@@ -321,7 +339,7 @@ export class CategoriesSync {
   }
 
   /** a filter's value as saved: `since` as the store will set it (plan 116's rule, store's nextFilterState) */
-  private async filterValue(f: Pick<FilterSave, "name" | "enabled" | "source" | "rule" | "auto" | "learnedKey">, prev: Filter | null, names?: Names): Promise<FilterValue | null> {
+  private async filterValue(f: Pick<FilterSave, "name" | "enabled" | "source" | "rule" | "auto" | "learnedKey" | "forwardPaused">, prev: Filter | null, names?: Names): Promise<FilterValue | null> {
     const rule = await this.portable(f.rule, names);
     if (!rule) return null;
     const action = f.rule.actions.find((a) => a.type === "forward");
@@ -331,7 +349,8 @@ export class CategoriesSync {
       const sameTo = prevAction?.type === "forward" && recipientsOf(prevAction.to).join("\n") === recipientsOf(action.to).join("\n");
       since = prev && sameTo && !prev.forwardPaused && prev.forwardSince !== undefined && (prev.enabled || !f.enabled) ? prev.forwardSince : this.host.now();
     }
-    return { name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? prev?.auto ?? false, learnedKey: f.learnedKey ?? prev?.learnedKey ?? null, forwardPaused: false, since, rule };
+    // an import's forward comes in paused everywhere (G5): no device forwards it until a person turns it on
+    return { name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? prev?.auto ?? false, learnedKey: f.learnedKey ?? prev?.learnedKey ?? null, forwardPaused: f.forwardPaused === true, since, rule };
   }
 
   private filterValueOf(f: Filter, rule: PortableRule): FilterValue {
@@ -434,7 +453,7 @@ export class CategoriesSync {
         const prev = f.id === undefined ? null : await this.store.filters.get(f.id);
         const syncId = prev?.syncId ?? f.syncId ?? this.host.uuid();
         const value = await this.filterValue(f, prev, n);
-        const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled ? this.filterHash(value.rule) : null))] : [];
+        const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null))] : [];
         const change = await this.record(edits);
         const saved = await this.store.filters.save(f.id === undefined ? { ...f, syncId } : f, now, change);
         this.written(change);
@@ -560,25 +579,54 @@ export class CategoriesSync {
     const categories = await this.store.categories.list();
     const anyCategory = categories.some((c) => c.forward?.enabled && c.syncId && JSON.stringify(c.forward.addresses).length <= FORWARD_SYNC_MAX_CHARS);
     if (anyCategory) for (const a of accounts) out.add(a.id);
+    const ids = accounts.map((a) => a.id);
     for (const f of await this.store.filters.list()) {
       if (!f.enabled || !f.syncId || f.forwardPaused || !f.rule.actions.some((a) => a.type === "forward")) continue;
-      const only = f.rule.conditions.filter((c) => c.field === "account" && !c.negate).map((c) => c.value as number);
-      for (const a of accounts) if (!only.length || only.includes(a.id)) out.add(a.id);
+      for (const id of ruleAccounts(f.rule, ids)) out.add(id);
     }
     return out;
   }
 
-  /** §5: the forward rules this Mac may not plan for an account's mail: no device holding it approved them as they are */
-  async unapproved(): Promise<{ kind: "category" | "filter"; id: number; accountId: number }[]> {
-    if (!this.host.sink().records()) return [];
+  /**
+   * §5: the forward rules this Mac may not plan for an account's mail: no device holding it approved them as they are.
+   * Kept as last worked out while no engine runs (G1: a lapse, sharing gone or syncing off never approves anything),
+   * less the accounts the person turned forwarding on for here since (`forwardedHere`).
+   */
+  async unapproved(): Promise<Unapproved[]> {
+    if (!this.host.sink().records()) return this.keptUnapproved();
     const accounts = await this.accounts();
     const rules: { kind: "category" | "filter"; id: number }[] = [
       ...(await this.store.categories.list()).filter((c) => c.forward?.enabled).map((c) => ({ kind: "category" as const, id: c.id })),
       ...(await this.store.filters.list()).filter((f) => f.enabled && !f.forwardPaused && f.rule.actions.some((a) => a.type === "forward")).map((f) => ({ kind: "filter" as const, id: f.id })),
     ];
-    const out: { kind: "category" | "filter"; id: number; accountId: number }[] = [];
+    const out: Unapproved[] = [];
     for (const rule of rules) for (const a of accounts) if (!(await this.allowed(rule, a.email))) out.push({ ...rule, accountId: a.id });
+    const text = JSON.stringify(out);
+    if (text !== this.unapprovedKept) {
+      this.unapprovedKept = text;
+      await this.store.syncRecords.state.set(UNAPPROVED_SCOPE, [{ k: UNAPPROVED_KEY, v: out.length ? text : null }]);
+    }
     return out;
+  }
+
+  /** what was last kept of `unapproved` (as JSON; undefined: not read yet) */
+  private unapprovedKept: string | undefined;
+
+  private async keptUnapproved(): Promise<Unapproved[]> {
+    this.unapprovedKept ??= (await this.store.syncRecords.state.all(UNAPPROVED_SCOPE)).get(UNAPPROVED_KEY) ?? "[]";
+    try {
+      const v = JSON.parse(this.unapprovedKept) as unknown;
+      return Array.isArray(v) ? v.filter((u): u is Unapproved => !!u && (u.kind === "category" || u.kind === "filter") && Number.isSafeInteger(u.id) && Number.isSafeInteger(u.accountId)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** the person turned forwarding on here for an account sync managed (no engine running): nothing of it waits for an approval */
+  async forwardedHere(accountId: number): Promise<void> {
+    const left = (await this.keptUnapproved()).filter((u) => u.accountId !== accountId);
+    this.unapprovedKept = JSON.stringify(left);
+    await this.store.syncRecords.state.set(UNAPPROVED_SCOPE, [{ k: UNAPPROVED_KEY, v: left.length ? this.unapprovedKept : null }]);
   }
 
   /** §5: the accounts with a synced forward this Mac may plan (approved for them here): a first home, a take-over */
@@ -593,8 +641,7 @@ export class CategoriesSync {
     }
     for (const f of await this.store.filters.list()) {
       if (!f.enabled || !f.syncId || f.forwardPaused || !f.rule.actions.some((a) => a.type === "forward")) continue;
-      const only = f.rule.conditions.filter((c) => c.field === "account" && !c.negate).map((c) => c.value as number);
-      for (const id of synced) if ((!only.length || only.includes(id)) && !unapproved.has(`filter:${f.id}:${id}`)) out.add(id);
+      for (const id of ruleAccounts(f.rule, [...synced])) if (!unapproved.has(`filter:${f.id}:${id}`)) out.add(id);
     }
     return out;
   }
@@ -617,15 +664,29 @@ export class CategoriesSync {
     const n = await this.names();
     const rules: ForwardRuleSyncState[] = [];
     const ruleOf = async (kind: "category" | "filter", id: number, name: string, to: Address[], syncId: string | undefined, tooLarge: boolean) => {
+      const waiting = unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId);
+      // the device that turned it on: any approval of the rule's, whichever addresses it covers (G6: one holding other
+      // accounts than this Mac's approves only those); none found reads as another device
       let from: string | null = null;
-      if (syncId) {
-        for (const a of await this.accounts()) {
-          const r = await engine.current(ALLOWED_KIND, allowedKey({ kind, syncId }, a.email));
-          const by = r && !r.deleted ? (parse(r.value) as Partial<AllowedValue> | null)?.by : undefined;
-          if (by && by !== engine.installId) from ??= await deviceName(by);
+      if (syncId && waiting.length) {
+        const prefix = `${kind}:${syncId}\u0001`;
+        let newest = -Infinity;
+        for (let after = `${kind}:${syncId}`; ; ) {
+          const page = await this.store.syncRecords.listByKind(engine.acct, ALLOWED_KIND, after, 200);
+          const named = page.filter((r) => r.key.startsWith(prefix));
+          for (const r of named) {
+            const v = r.deleted ? null : (parse(r.value) as Partial<AllowedValue> | null);
+            if (v?.by && v.by !== engine.installId && typeof v.at === "number" && v.at > newest) {
+              newest = v.at;
+              from = v.by;
+            }
+          }
+          if (page.length < 200 || named.length < page.length) break;
+          after = page.at(-1)!.key;
         }
+        from = from && (await deviceName(from));
       }
-      rules.push({ kind, id, name, to, unapproved: unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId), turnedOnFrom: from, tooLarge });
+      rules.push({ kind, id, name, to, unapproved: waiting, turnedOnFrom: from, tooLarge });
     };
     for (const c of n.categories) if (c.forward) await ruleOf("category", c.id, c.name, c.forward.addresses, c.syncId, JSON.stringify(c.forward.addresses).length > FORWARD_SYNC_MAX_CHARS);
     for (const f of await this.store.filters.list()) {

@@ -2,7 +2,7 @@ import { t } from "@terno/i18n";
 import { Announcement } from "@terno/ui/components/announcement";
 import { Button } from "@terno/ui/components/button";
 import { Forward } from "@terno/ui/icons";
-import { answerTakeOver, askedHere, putOffTurnOn, takeOver, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
+import { answerTakeOver, askedHere, putOffTurnOn, takeOver, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
 import { reminderTime, whenDate } from "~/lib/when";
 import { useApp } from "~/state/app";
 
@@ -75,7 +75,7 @@ export function ForwardSyncNotices() {
           role="group"
           data-testid="forward-turn-on"
           icon={<Forward />}
-          title={t("forward.sync.turnOnHere", { category: r.name, to: whoOf(r.to), device: r.turnedOnFrom! })}
+          title={t("forward.sync.turnOnHere", { category: r.name, to: whoOf(r.to), device: turnedOnFrom(r) })}
           actions={
             <Button size="xs" variant="outline" data-testid="forward-turn-on-button" onClick={() => void turnOnHere(r)}>
               {t("forward.sync.turnOnHereAction")}

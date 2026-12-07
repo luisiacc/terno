@@ -523,6 +523,7 @@ export class BackendCore {
         // plan 321 §5: a device removed may be a home to take over at once; syncing on or off changes the dialog
         this.devicesState = state;
         this.takeover?.refresh();
+        this.forwardHomes?.standingChanged();
       },
       // plan 321 §5: what each pull says of the forward homes, and leaving sync releasing them
       homes: (views) => this.forwardHomes.pulled(views),
@@ -800,14 +801,19 @@ export class BackendCore {
     this.forwardHomes = new ForwardHomes({
       store: this.store,
       engine: () => this.devices.records(),
-      gone: () => this.devices.standing() === "gone",
+      // plan 321 §5 (review G1): a lapse changes nothing for forwards: the home keeps confirming through a light link
+      link: () => this.devices.homesLink(),
+      standing: () => this.devices.standing(),
       bodiesRead: async () => (await this.store.filters.list()).some((f) => f.enabled && ruleAwaitsBody(f.rule) && f.rule.actions.some((a) => a.type === "forward")),
       forwardsPlanned: () => this.forwards.planned(),
       drained: (accountId, ms) => this.forwards.drained(accountId, ms),
-      resumed: (accountId) => {
+      // a planned move's hand-off (review A4): what was marked up to the boundary is planned, the move's hold aside
+      planThrough: (accountId, through) => this.forwards.sweep({ through, also: accountId }),
+      // awaited: a home's sent-through time moves past a held stretch only once this sweep planned it (review G3)
+      resumed: async (accountId) => {
         void this.store.ops.resumeHome(accountId, this.now()).then((ids) => ids.length && this.kickWorker(), () => {});
-        void this.forwards.sweep().catch(() => {});
-        this.takeover.resumed(accountId);
+        await this.forwards.sweep().catch(() => {});
+        await this.takeover.resumed(accountId);
         this.forwardSyncChanged();
       },
       dropped: (_accountId, touched) => {
@@ -815,7 +821,11 @@ export class BackendCore {
         this.forwards.poke();
         this.forwardSyncChanged();
       },
-      became: (accountId, view, taken) => this.takeover.became(accountId, view, taken),
+      // plan 321 §5 (review G2, A5, G12): a move's hand-over point and a take's split are kept before anything plans
+      became: (accountId, view) => this.takeover.became(accountId, view),
+      taken: (accountId, take) => this.takeover.taken(accountId, take),
+      takeRefused: (accountId) => this.takeover.takeRefused(accountId),
+      lost: (accountId) => this.takeover.lost(accountId),
       // plan 321 §5: the first home is a device the forward was approved on for the account
       mayClaim: async (accountId) => (await this.categorySync.approvedAccounts()).has(accountId),
       changed: () => this.takeover.refresh(),
@@ -837,6 +847,7 @@ export class BackendCore {
       unapproved: () => this.categorySync.unapproved(),
       planned: () => this.forwards.poke(),
       changed: () => this.forwardSyncChanged(),
+      yieldTurn: () => this.yieldTurn(),
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
@@ -1443,6 +1454,8 @@ export class BackendCore {
     }
     // plan 132: what waited for the provider to be reachable
     if (online) {
+      // plan 321 §5 (review A14): a home's confirmation or a take that couldn't go tries again now, not on its backoff
+      if (reason !== "wake") this.forwardHomes.wake();
       this.summaries.wake({ network: true });
       this.followups.wake({ network: true });
       this.dated.wake({ network: true });
@@ -1900,8 +1913,28 @@ export class BackendCore {
     const localOnly = !!d && d.status === "paired" && !d.switches.syncSettings;
     const base = await this.categorySync.syncState();
     const homes = await this.takeover.view();
-    const none = { holding: false, away: null, unsure: null, devices: [] };
-    return { accounts: base.accounts.map((a) => ({ ...a, ...none, ...homes.get(a.accountId) })), rules: base.rules, localOnly };
+    const none = { holding: false, away: null, unsure: null, devices: [], notHere: false };
+    const accounts: ForwardSyncState["accounts"] = base.accounts.map((a) => ({ ...a, ...none, ...homes.get(a.accountId) }));
+    // plan 321 §5 (review A1): forwards sync managed that don't go from here now (this Mac doesn't sync and isn't their home)
+    for (const accountId of await this.forwardHomes.notHere()) {
+      const had = accounts.find((a) => a.accountId === accountId);
+      if (had) had.notHere = true;
+      else accounts.push({ accountId, home: null, ...none, notHere: true });
+    }
+    return { accounts, rules: base.rules, localOnly };
+  }
+
+  /**
+   * Plan 321 §5 (review A1): "Forward from this Mac too": an account whose forwards sync managed forwards from here too
+   * while this Mac doesn't sync. From now on only (the mail before it was the other devices'), and plan 116's from then.
+   */
+  async forwardHere(accountId: number): Promise<boolean> {
+    if (!(await this.forwardHomes.notHere()).includes(accountId)) return false;
+    await this.takeover.floorAt(accountId, this.now());
+    await this.categorySync.forwardedHere(accountId);
+    const ok = await this.forwardHomes.forwardHere(accountId);
+    this.forwardRulesChanged();
+    return ok;
   }
 
   /** Plan 321 §5: a forward rule changed (here or from another device): which accounts are gated, a first home, the windows */
