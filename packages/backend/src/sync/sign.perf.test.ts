@@ -1,0 +1,54 @@
+import { recordsPushResponse, SEED_PUSH_MAX_BYTES, toBase64Url, type WireRecord } from "@terno/cloud-protocol";
+import { recordId, sealRecord } from "@terno/sync";
+import { expect, it } from "vitest";
+import { watchLoop } from "../../../db/src/test/timing";
+import { CloudClient } from "../cloud/client";
+import { BULK_SLICE } from "../slicer";
+import { ACCOUNT, EMAIL, shareKeys } from "./testing/fixtures";
+import { ShareTransport, TimeSync } from "./transport";
+
+const MULT = Number(process.env.PERF_BUDGET_MULTIPLIER ?? "1");
+const META = { time: Date.now(), gen: 0, seq: 1, epoch: 1 };
+const HLC = "001765000000000:000000:inst_aaaaaaaa";
+/** a slice's budget, with room for the timer's grain */
+const BUDGET_MS = BULK_SLICE.targetMs * 2 * MULT;
+
+/**
+ * Plan 320 §11 (the substrate's review, A14): the largest push there is, a seed of SEED_PUSH_MAX_BYTES, sealed record by
+ * record and signed as the transport sends it, never holds the backend's event loop past a slice's budget. The server
+ * answers at once without reading the body, so only this Mac's side is timed: Ed25519 over the 8 MiB body itself held it
+ * for about 200 ms; over its SHA-256 (WebCrypto, off the loop) it's a few dozen bytes. Timed with `watchLoop` (busy
+ * time between 1 ms ticks): `monitorEventLoopDelay` didn't see that 200 ms block at all.
+ */
+it("seals and signs a maximum-size seed push without blocking the event loop past a slice's budget", async () => {
+  const keys = await shareKeys();
+  const answer = () => new Response(JSON.stringify(META), { status: 200, headers: { "content-type": "application/json" } });
+  const client = new CloudClient("https://share.test", async () => answer());
+  const transport = new ShareTransport({ client, accountId: ACCOUNT, email: EMAIL, installId: "inst_aaaaaaaa", session: "sess", pro: true }, new TimeSync(), () => {});
+  const plain = new TextEncoder().encode(JSON.stringify({ k: "x", d: false, v: "y".repeat(5_900) }));
+
+  const stalls: number[] = [];
+  for (let run = 0; run < 3; run++) {
+    const loop = watchLoop(BUDGET_MS);
+    const records: WireRecord[] = [];
+    let bytes = 64;
+    for (let i = 0; ; i++) {
+      const key = `cat-${i}`;
+      const id = recordId(keys.kIndex, "category", key);
+      const ct = await sealRecord(keys.kSeal, { kind: "category", id, epoch: 1, hlc: HLC }, plain);
+      const w: WireRecord = { id: toBase64Url(id), kind: "category", holds: "", hlc: HLC, ct: toBase64Url(ct) };
+      const size = JSON.stringify(w).length + 1;
+      if (bytes + size > SEED_PUSH_MAX_BYTES) break;
+      bytes += size;
+      records.push(w);
+    }
+    const sent = await transport.call("records/push", { epoch: 1, records, seedFamily: "categories" }, recordsPushResponse, { sign: { keys, epoch: 1, route: "records/push" } });
+    const report = loop.stop();
+    expect(sent.ok).toBe(true);
+    expect(bytes).toBeGreaterThan(SEED_PUSH_MAX_BYTES - 16_384);
+    stalls.push(report.stall);
+  }
+  process.stderr.write(`[sync] an 8 MiB seed push sealed and signed: longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
+  // the best of three runs: a busy machine's one stall isn't the push's
+  expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
+});

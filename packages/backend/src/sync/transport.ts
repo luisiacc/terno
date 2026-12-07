@@ -84,7 +84,7 @@ export class ShareTransport {
   async call<T>(route: ShareRoute, body: unknown, schema: Schema<T>, o: CallOptions = {}): Promise<ShareResult<T>> {
     const text = JSON.stringify(body ?? {});
     const headers: Record<string, string> = {};
-    if (o.sign) headers[SHARE_SIG_HEADER] = signRequest(o.sign.keys.signingKey, o.sign.route, o.sign.epoch, this.access.installId, new TextEncoder().encode(text));
+    if (o.sign) headers[SHARE_SIG_HEADER] = await signRequest(o.sign.keys.signingKey, o.sign.route, o.sign.epoch, this.access.installId, new TextEncoder().encode(text));
     return this.send(sharePath(route), text, schema, headers, o.budgetMs ?? BUDGET_MS[route] ?? CLOUD_TIMEOUT_MS, o.signal);
   }
 

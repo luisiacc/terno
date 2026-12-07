@@ -43,7 +43,7 @@ export class Device {
     if (o.sig !== undefined) headers["x-terno-sig"] = o.sig;
     else if (o.keys) {
       const epoch = o.epoch ?? (body as { epoch?: number }).epoch ?? 1;
-      headers["x-terno-sig"] = signRequest(o.keys.signingKey, o.sigRoute ?? (route as ShareSignedRoute), epoch, o.installId ?? this.id, utf8.encode(text));
+      headers["x-terno-sig"] = await signRequest(o.keys.signingKey, o.sigRoute ?? (route as ShareSignedRoute), epoch, o.installId ?? this.id, utf8.encode(text));
     }
     const res = await this.h.post(`/v1/share/${route}`, text, this.auth, headers);
     return { status: res.status, body: (await res.json()) as Record<string, any> };

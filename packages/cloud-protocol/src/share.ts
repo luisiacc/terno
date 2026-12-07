@@ -111,13 +111,18 @@ export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
 /** the header carrying it: base64url Ed25519 over `signedMessage` of the exact request body bytes */
 export const SHARE_SIG_HEADER = "x-terno-sig";
 
-/** what a signature covers: the route, epoch and install bound in, so it can't be replayed on another (§4.2) */
-export function signedMessage(route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Uint8Array {
-  return frame(`terno/sig/${route}/v1`, epoch, installId, body);
-}
+/** WebCrypto wants bytes on an ArrayBuffer of their own (copied only when they aren't) */
+const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => (u.buffer instanceof ArrayBuffer ? (u as Uint8Array<ArrayBuffer>) : new Uint8Array(u));
 
-/** WebCrypto wants bytes on an ArrayBuffer of their own */
-const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(u);
+/**
+ * What a signature covers: the route, epoch and install bound in, so it can't be replayed on another (§4.2), and the
+ * body's SHA-256. The digest is WebCrypto's, off the event loop on both sides: Ed25519 over an 8 MiB seed push itself
+ * held a Mac's backend for 200 ms (plan 320's substrate review, A14).
+ */
+export async function signedMessage(route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<Uint8Array> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", own(body)));
+  return frame(`terno/sig/${route}/v1`, epoch, installId, digest);
+}
 
 /**
  * The object's check (workerd, WebCrypto's Ed25519): `sig` is the header's value, `verifyKey` the epoch's raw public key.
@@ -128,7 +133,7 @@ export async function verifySharedSignature(verifyKey: Uint8Array, sig: string |
   if (!sigBytes || sigBytes.length !== 64 || verifyKey.length !== 32) return false;
   try {
     const key = await crypto.subtle.importKey("raw", own(verifyKey), { name: "Ed25519" }, false, ["verify"]);
-    return await crypto.subtle.verify({ name: "Ed25519" }, key, own(sigBytes), own(signedMessage(route, epoch, installId, body)));
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, own(sigBytes), own(await signedMessage(route, epoch, installId, body)));
   } catch {
     return false;
   }

@@ -87,16 +87,17 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
   it("a device's signature (noble) verifies under the object's WebCrypto Ed25519, bound to its route, epoch, install and body", async () => {
     const { signingKey, verifyKey } = await deriveShareKeys(ROOT);
     const body = utf8.encode('{"epoch":1,"records":[]}');
-    const sig = signRequest(signingKey, "records/push", 1, "inst_abcdef12", body);
-    expect(verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
+    const sig = await signRequest(signingKey, "records/push", 1, "inst_abcdef12", body);
+    expect(await verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
     expect(await verifySharedSignature(verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
-    // also straight through WebCrypto's raw import, as the task's Worker would do it
+    // also straight through WebCrypto's raw import, as the task's Worker would do it, over the body's SHA-256 (A14)
     const key = await crypto.subtle.importKey("raw", new Uint8Array(verifyKey), { name: "Ed25519" }, false, ["verify"]);
-    const { signedMessage, fromBase64Url } = await import("@terno/cloud-protocol");
-    expect(await crypto.subtle.verify({ name: "Ed25519" }, key, new Uint8Array(fromBase64Url(sig)!), new Uint8Array(signedMessage("records/push", 1, "inst_abcdef12", body)))).toBe(true);
+    const { frame, fromBase64Url } = await import("@terno/cloud-protocol");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+    expect(await crypto.subtle.verify({ name: "Ed25519" }, key, new Uint8Array(fromBase64Url(sig)!), frame("terno/sig/records/push/v1", 1, "inst_abcdef12", digest))).toBe(true);
     expect(await verifySharedSignature(verifyKey, sig, "calls/put", 1, "inst_abcdef12", body)).toBe(false);
-    expect(verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", utf8.encode("{}"))).toBe(false);
-    expect(verifyRequest((await deriveShareKeys(newRoot())).verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(false);
-    expect(verifyRequest(verifyKey, toBase64Url(new Uint8Array(64)), "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    expect(await verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", utf8.encode("{}"))).toBe(false);
+    expect(await verifyRequest((await deriveShareKeys(newRoot())).verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    expect(await verifyRequest(verifyKey, toBase64Url(new Uint8Array(64)), "records/push", 1, "inst_abcdef12", body)).toBe(false);
   });
 });

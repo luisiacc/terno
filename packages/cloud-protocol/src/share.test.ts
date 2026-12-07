@@ -23,16 +23,17 @@ const record = { id: KEY, kind: "setting", holds: "", hlc: HLC, ct: "AAAA" };
 const META = { time: 1, gen: 0, seq: 5, epoch: 1 };
 
 describe("plan 320: the share wire contract", () => {
-  it("frames each part as a 4-byte big-endian length and its bytes; numbers as decimal strings", () => {
+  it("frames each part as a 4-byte big-endian length and its bytes; numbers as decimal strings", async () => {
     expect(toHex(frame("ab", new Uint8Array([1, 2, 3]), 12))).toBe("00000002" + "6162" + "00000003" + "010203" + "00000002" + "3132");
     expect(frame(12)).toEqual(frame("12"));
     expect(toHex(frame(""))).toBe("00000000");
     expect(() => frame(-1)).toThrow(RangeError);
     expect(() => frame(1.5)).toThrow(RangeError);
-    // the route, epoch and install are bound in: no two of them sign the same message
+    // the route, epoch and install are bound in: no two of them sign the same message; the body by its SHA-256 (A14)
     const body = new TextEncoder().encode("{}");
-    expect(signedMessage("records/push", 1, "inst_abcdef12", body)).toEqual(frame("terno/sig/records/push/v1", 1, "inst_abcdef12", body));
-    expect(toHex(signedMessage("calls/put", 1, "inst_abcdef12", body))).not.toBe(toHex(signedMessage("clear", 1, "inst_abcdef12", body)));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+    expect(await signedMessage("records/push", 1, "inst_abcdef12", body)).toEqual(frame("terno/sig/records/push/v1", 1, "inst_abcdef12", digest));
+    expect(toHex(await signedMessage("calls/put", 1, "inst_abcdef12", body))).not.toBe(toHex(await signedMessage("clear", 1, "inst_abcdef12", body)));
   });
 
   it("a clock is a string that sorts as the clock does, and the object refuses one more than 5 minutes ahead", () => {
@@ -73,7 +74,7 @@ describe("plan 320: the share wire contract", () => {
     const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as unknown as { privateKey: Parameters<typeof crypto.subtle.sign>[1]; publicKey: Parameters<typeof crypto.subtle.exportKey>[1] };
     const pub = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
     const body = new TextEncoder().encode(JSON.stringify({ epoch: 1, records: [record] }));
-    const sig = toBase64Url(new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new Uint8Array(signedMessage("records/push", 1, "inst_abcdef12", body)))));
+    const sig = toBase64Url(new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new Uint8Array(await signedMessage("records/push", 1, "inst_abcdef12", body)))));
     expect(await verifySharedSignature(pub, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
     expect(await verifySharedSignature(pub, sig, "homes/set", 1, "inst_abcdef12", body)).toBe(false);
     expect(await verifySharedSignature(pub, sig, "records/push", 2, "inst_abcdef12", body)).toBe(false);
