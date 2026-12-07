@@ -239,4 +239,51 @@ describe("plan 320: Devices in My Account", () => {
     expect(text("devices-error")).toBe("Your Terno account already has devices.");
     expect(q("devices-start-over")).not.toBeNull();
   });
+
+  it("Start over on a Mac that isn't a member: the code first, then the account's devices read and listed in the confirm; a code asked again comes back to the confirm, never straight to Start over", async () => {
+    const OTHERS = [
+      { installId: null, name: null, addedAt: NOV_12, seenAt: NOW, self: false },
+      { installId: null, name: null, addedAt: NOV_12, seenAt: null, self: false },
+    ];
+    answers.set("devices.add", () => {
+      throw refusal("Your Terno account already has devices.", { share: "alreadyInitialized" });
+    });
+    answers.set("devices.sendCode", () => ({ email: "ana@gmail.com" }));
+    answers.set("devices.verifyCode", () => ({ ...OFF, stepUpUntil: NOW + 600_000 }));
+    await show(OFF);
+    await click("devices-add");
+    const reads = calls("devices.state").length;
+    await click("devices-start-over");
+    expect(q("devices-start-over-confirm")).toBeNull();
+    expect(q("devices-step-up")).not.toBeNull();
+    // the backend lists the account's devices for a Mac that isn't a member once its code checked out
+    answers.set("devices.state", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: OTHERS }));
+    await click("pro-confirm-send");
+    await type("pro-confirm-code", "123456");
+    await click("pro-confirm-submit");
+    await settle();
+    expect(calls("devices.state").length).toBe(reads + 1);
+    expect([...q("devices-start-over-list")!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Another deviceLast seen today", "Another deviceNot seen since it was added"]);
+    expect(calls("devices.startOver")).toHaveLength(0);
+    // the code lapsed before the confirm: asked again, then the confirm again (Start over isn't run on its own)
+    answers.set("devices.startOver", () => {
+      throw refusal("Confirm it’s you first.", { share: "stepUp", stepUp: true });
+    });
+    await click("devices-start-over-confirm-confirm");
+    await settle();
+    expect(q("devices-step-up")).not.toBeNull();
+    await click("pro-confirm-send");
+    await type("pro-confirm-code", "123456");
+    await click("pro-confirm-submit");
+    await settle();
+    expect(calls("devices.startOver")).toHaveLength(1);
+    expect(q("devices-start-over-confirm")).not.toBeNull();
+  });
+
+  it("Pro ended here: the devices are still listed with Remove, and Start over is offered", async () => {
+    await show({ ...PAIRED, status: "lapsed" });
+    expect(document.querySelectorAll('[data-testid="devices-remove"]')).toHaveLength(2);
+    expect(q("devices-start-over")).not.toBeNull();
+    expect(q("devices-add")).toBeNull();
+  });
 });

@@ -96,14 +96,17 @@ function Devices({ state }: { state: DevicesState }) {
   const opener = pairing?.role === "opener" ? pairing : null;
   const joinOpen = joining || pairing?.role === "joiner";
 
-  /** runs an action; a refusal is said under the group, or asks for a code first and then runs it again */
-  const act = async (name: string, work: () => Promise<DevicesOutcome>): Promise<DevicesOutcome> => {
+  /**
+   * runs an action; a refusal is said under the group, or asks for a code first and then runs it again (`again`: what
+   * comes back instead after the code, for an action that's confirmed before it runs)
+   */
+  const act = async (name: string, work: () => Promise<DevicesOutcome>, again?: () => Promise<unknown>): Promise<DevicesOutcome> => {
     setBusy(name);
     setError(null);
     const done = await work();
     setBusy(null);
     if (!done.ok) {
-      if (done.stepUp) setStepUp(() => () => act(name, work));
+      if (done.stepUp) setStepUp(() => again ?? (() => act(name, work)));
       else setError(done.error);
       if (done.kind === "alreadyInitialized") setOfferStartOver(true);
     }
@@ -123,6 +126,22 @@ function Devices({ state }: { state: DevicesState }) {
   };
 
   const add = () => void act("add", addDevice);
+  /** this Mac is one of the account's devices (it reads their list with no code) */
+  const member = status === "paired" || status === "lapsed";
+  /** Start over's confirm, over the account's devices as the server lists them now */
+  const confirmStartOver = async () => {
+    if (!member) await readDevices();
+    setStartingOver(true);
+  };
+  /**
+   * Start over: a Mac that isn't a member confirms who it is first (the list needs the code), then reads the devices and
+   * confirms with them listed; a code asked again after the confirm comes back to the confirm, never straight to the act
+   */
+  const beginStartOver = () => {
+    setError(null);
+    if (!member && state.stepUpUntil === null) setStepUp(() => confirmStartOver);
+    else void confirmStartOver();
+  };
   const openJoin = () => {
     setError(null);
     setJoining(true);
@@ -198,17 +217,20 @@ function Devices({ state }: { state: DevicesState }) {
             </div>
           ))}
 
-        {status === "paired" && (
+        {member && (
           <>
             <DeviceList state={state} onRemove={setRemoving} />
-            {action ?? (
-              <div className="flex min-h-11 items-center gap-4 py-2.5">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.add.hint")}</p>
-                <Button variant="outline" size="sm" loading={busy === "add"} onClick={add} data-testid="devices-add">
-                  {t("devices.add")}
-                </Button>
-              </div>
-            )}
+            {status === "paired" &&
+              (action ?? (
+                <div className="flex min-h-11 items-center gap-4 py-2.5">
+                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.add.hint")}</p>
+                  <Button variant="outline" size="sm" loading={busy === "add"} onClick={add} data-testid="devices-add">
+                    {t("devices.add")}
+                  </Button>
+                </div>
+              ))}
+            {/* Pro ended here: removing a lost device and Start over still work (security), the step-up in place */}
+            {status === "lapsed" && action}
           </>
         )}
         {errorLine}
@@ -239,10 +261,10 @@ function Devices({ state }: { state: DevicesState }) {
           </>
         )}
 
-        {(status === "paired" || status === "setUpElsewhere" || status === "removed" || (status === "off" && offerStartOver)) && !action && (
+        {(member || status === "setUpElsewhere" || status === "removed" || (status === "off" && offerStartOver)) && !action && (
           <div className="flex min-h-11 items-center gap-4 py-2.5">
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.startOver.hint")}</p>
-            <Button variant="link-secondary" size="sm" className="text-xs" loading={busy === "startOver"} onClick={() => setStartingOver(true)} data-testid="devices-start-over">
+            <Button variant="link-secondary" size="sm" className="text-xs" loading={busy === "startOver"} onClick={beginStartOver} data-testid="devices-start-over">
               {t("devices.startOver")}
             </Button>
           </div>
@@ -261,7 +283,7 @@ function Devices({ state }: { state: DevicesState }) {
         title={t("devices.startOver.title")}
         body={t("devices.startOver.body")}
         confirm={t("devices.startOver")}
-        onConfirm={() => void act("startOver", startOver)}
+        onConfirm={() => void act("startOver", startOver, confirmStartOver)}
       >
         {state.devices.some((d) => !d.self) && (
           <ul className="grid gap-1.5 text-sm" data-testid="devices-start-over-list">
@@ -351,7 +373,9 @@ function OpenerPanel({ pairing, busy, onEnd, onAgain, onSignOutOthers }: { pairi
             ? t("errors.devices.busy")
             : failure === "unreachable"
               ? t("errors.cloud.unreachable")
-              : t("devices.code.expired");
+              : failure === "tooLarge"
+                ? t("errors.devices.tooLarge")
+                : t("devices.code.expired");
     body = (
       <div className="py-3">
         <p role="alert" className="text-xs text-destructive-ink" data-testid="devices-pairing-failed" data-failure={failure ?? undefined}>
