@@ -7,7 +7,7 @@ import {
   type Capabilities,
   type CompatiblePreset,
 } from "@terno/ai";
-import { AI_JOBS, AI_PROVIDER_IDS, aiCanRun, canonicalThemeId, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
+import { AI_JOBS, AI_PROVIDER_IDS, aiCanRun, canonicalThemeId, customThemesSchema, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
 import type { AiProfile, AiSettings, AppSettings, ManagedAi, SettingsPatch } from "@terno/core/rpc";
 import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
@@ -18,10 +18,22 @@ import type { ProAccess } from "./pro/types";
 /** The part of the store settings live in. */
 export type SettingsStore = Pick<MailStore, "settings" | "secrets">;
 
-type General = Omit<AppSettings, "ai">;
+/**
+ * Plan 348: a read-modify-write of a settings key that also records its synced values for the account's other devices,
+ * in the same unit (`SyncRecorder`). Commands take one only for the person's own changes: never for what another device
+ * set (remote mode) or for this Mac's own clean-ups (an account removed, a folder gone in another app).
+ */
+export interface SyncedWrite {
+  update<T, R>(store: Pick<MailStore, "settings">, key: string, fallback: T, fn: (current: T) => { value: T; result: R }): Promise<R>;
+}
+
+/** without a recorder: the store's own unit */
+const plainWrite: SyncedWrite = { update: (store, key, fallback, fn) => store.settings.update(key, fallback, fn) };
+
+export type General = Omit<AppSettings, "ai">;
 
 /** What is persisted under settings.app. The renderer only ever sees AppSettings. */
-interface StoredSettings extends Partial<General> {
+export interface StoredSettings extends Partial<General> {
   ai?: {
     provider?: AiProviderId;
     profiles?: Partial<Record<AiProviderId, AiProfile>>;
@@ -179,7 +191,7 @@ export async function readOfferAnswers(store: Pick<SettingsStore, "settings">): 
 }
 
 /** Every read-time migration, in order. */
-function migrate(s: StoredSettings): StoredSettings {
+export function migrate(s: StoredSettings): StoredSettings {
   const fresh = Object.keys(s).length === 0;
   return migrateAgents(migrateLocalMail(migrateErrorReports(migrateRemoteImages(migrateAppearance(s, fresh)))));
 }
@@ -394,8 +406,8 @@ export async function readSpaces(store: SettingsStore): Promise<Space[]> {
  * Plan 326: one change to the spaces, read and written in one turn of the stored settings (another window's change made
  * meanwhile stays). Null when it changed nothing (a removed account no space held).
  */
-export async function editStoredSpaces(store: SettingsStore, change: { edit: SpaceEdit; live: ReadonlySet<number>; newId: () => string } | { removedAccount: number }): Promise<SpaceEditResult | { error: SpaceEditError } | null> {
-  return store.settings.update<StoredSettings, SpaceEditResult | { error: SpaceEditError } | null>("app", {}, (raw) => {
+export async function editStoredSpaces(store: SettingsStore, change: { edit: SpaceEdit; live: ReadonlySet<number>; newId: () => string } | { removedAccount: number }, sync: SyncedWrite = plainWrite): Promise<SpaceEditResult | { error: SpaceEditError } | null> {
+  return sync.update<StoredSettings, SpaceEditResult | { error: SpaceEditError } | null>(store, "app", {}, (raw) => {
     const s = migrate(raw);
     const list = s.spaces ?? [];
     if ("removedAccount" in change) {
@@ -414,8 +426,8 @@ const sameFavorite = (a: FavoriteFolder, b: FavoriteFolder) => a.accountId === b
  * Ones `live` says are gone (deleted or renamed in another app) go first (Codex code review #8: 50 of them, invisible,
  * filled the limit for good).
  */
-export async function setFavoriteFolder(store: SettingsStore, target: FavoriteFolder, on: boolean, live: (f: FavoriteFolder) => boolean = () => true): Promise<FavoriteFolder[]> {
-  return store.settings.update<StoredSettings, FavoriteFolder[]>("app", {}, (raw) => {
+export async function setFavoriteFolder(store: SettingsStore, target: FavoriteFolder, on: boolean, live: (f: FavoriteFolder) => boolean = () => true, sync: SyncedWrite = plainWrite): Promise<FavoriteFolder[]> {
+  return sync.update<StoredSettings, FavoriteFolder[]>(store, "app", {}, (raw) => {
     const s = migrate(raw);
     const list = (s.favoriteFolders ?? []).filter(live);
     const rest = list.filter((f) => !sameFavorite(f, target));
@@ -695,13 +707,64 @@ export class SettingsError extends Error {
  * Applies a settings patch. Selecting a cloud provider while local mode is on
  * is refused; turning local mode on with a cloud provider keeps it dormant.
  */
-export async function updateSettings(store: SettingsStore, patch: SettingsPatch, now: number = Date.now()): Promise<AppSettings> {
+export async function updateSettings(store: SettingsStore, patch: SettingsPatch, now: number = Date.now(), sync: SyncedWrite = plainWrite): Promise<AppSettings> {
   // plan 298 (revision 8): under Pro the providers are kept as they were, refused here, not only hidden
   if (patch.ai && managedAi(store).state !== "off") throw new SettingsError(L("errors.ai.managed.providersLocked"));
   if (patch.ai) await pinKeyOrigins(store);
   const hasLegacyKey = await store.secrets.has(keySecretName("anthropic"));
-  await store.settings.update<StoredSettings, void>("app", {}, (s) => ({ value: patchedSettings(migrate(s), patch, hasLegacyKey, now), result: undefined }));
+  await sync.update<StoredSettings, void>(store, "app", {}, (s) => ({ value: patchedSettings(migrate(s), patch, hasLegacyKey, now), result: undefined }));
   return readSettings(store);
+}
+
+/** Plan 348: the general settings with their defaults, read light (no AI state, no keys): what's synced reads this. */
+export async function readGeneral(store: SettingsStore): Promise<General> {
+  const s = await stored(store);
+  return { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(s).filter(([k]) => k in DEFAULT_SETTINGS)) } as General;
+}
+
+/**
+ * Plan 348 §1, §3: values another device set, written whole in remote mode: no patch rules, a switch's `enabledAt` as it
+ * came (never restamped here), and a palette naming a custom theme that hasn't arrived kept as it is (it falls back on
+ * read, as a deleted theme in use does). Validated by the caller, one setting at a time.
+ */
+export async function writeSyncedSettings(store: SettingsStore, values: Partial<General>): Promise<void> {
+  await store.settings.update<StoredSettings, void>("app", {}, (raw) => ({ value: { ...migrate(raw), ...values }, result: undefined }));
+}
+
+/** Plan 348: one custom theme as another device has it, or gone; never past the themes' own limit here. */
+export async function writeSyncedTheme(store: SettingsStore, id: string, theme: CustomTheme | null): Promise<void> {
+  await store.settings.update<StoredSettings, void>("app", {}, (raw) => {
+    const s = migrate(raw);
+    const list = s.customThemes ?? [];
+    const at = list.findIndex((t) => t.id === id);
+    const next = theme === null ? list.filter((t) => t.id !== id) : at >= 0 ? list.map((t, i) => (i === at ? theme : t)) : [...list, theme];
+    // the themes' own bounds (count, bytes) hold here whatever another device has
+    // i18n-ignore: a pulled record's refusal, logged by kind only and never shown
+    if (theme !== null && !customThemesSchema.safeParse(next).success) throw new SettingsError("custom themes past their bounds");
+    return { value: { ...s, customThemes: next }, result: undefined };
+  });
+}
+
+/**
+ * Plan 348: one account's favorites as another device keeps them (`{ folder, view }` in their order): the account's own
+ * replaced where they were, new ones after, and never past FAVORITES_MAX across accounts (the ones that don't fit stay
+ * off here). Null when nothing changed.
+ */
+export async function writeSyncedFavorites(store: SettingsStore, accountId: number, items: readonly Pick<FavoriteFolder, "folder" | "view">[]): Promise<FavoriteFolder[] | null> {
+  return store.settings.update<StoredSettings, FavoriteFolder[] | null>("app", {}, (raw) => {
+    const s = migrate(raw);
+    const list = s.favoriteFolders ?? [];
+    const others = list.filter((f) => f.accountId !== accountId);
+    const room = Math.max(0, FAVORITES_MAX - others.length);
+    const mine: FavoriteFolder[] = [];
+    for (const i of items) if (mine.length < room && !mine.some((m) => m.folder === i.folder && m.view === i.view)) mine.push({ accountId, folder: i.folder, view: i.view });
+    // where its first one was (its place in the sidebar's order), else after the rest
+    const first = list.findIndex((f) => f.accountId === accountId);
+    const at = first < 0 ? others.length : list.slice(0, first).filter((f) => f.accountId !== accountId).length;
+    const next = [...others.slice(0, at), ...mine, ...others.slice(at)];
+    if (JSON.stringify(next) === JSON.stringify(list)) return { value: s, result: null };
+    return { value: { ...s, favoriteFolders: next }, result: next };
+  });
 }
 
 function patchedSettings(s: StoredSettings, patch: SettingsPatch, hasLegacyKey: boolean, now: number): StoredSettings {

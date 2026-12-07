@@ -483,7 +483,7 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
   if (restored.drafts) b.server.emit("drafts", { reason: "import" });
 
   // plan 93: snippets whose id and name aren't here (yours win), within the budget
-  const snippets = data.snippets.length ? await importSnippets(store, data.snippets) : 0;
+  const snippets = data.snippets.length ? await importSnippets(store, data.snippets, b.personal.writes) : 0;
   // plan 351: signatures likewise, their pictures, and each account's defaults where it has none
   const signatures = await importSignatures(b, file, data.signatures);
 
@@ -495,11 +495,11 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
     const before = await readStoredSettings(store);
     const { general, ai } = settingsFrom(data.settings as Record<string, unknown>, before);
     try {
-      await updateSettings(store, { ...general, ai });
+      await updateSettings(store, { ...general, ai }, undefined, b.personal.writes);
       settings = true;
     } catch (error) {
       if (!(error instanceof SettingsError)) throw error;
-      await updateSettings(store, general);
+      await updateSettings(store, general, undefined, b.personal.writes);
       settings = true;
     }
     const after = await readSettings(store);

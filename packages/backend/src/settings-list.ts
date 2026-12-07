@@ -1,14 +1,20 @@
 import { RpcError } from "@terno/core/rpc";
 import type { Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
+import type { SyncedWrite } from "./settings";
 
 type SettingsStore = Pick<MailStore, "settings">;
+
+/** without a recorder: the store's own unit */
+const plainWrite: SyncedWrite = { update: (store, key, fallback, fn) => store.settings.update(key, fallback, fn) };
 
 /**
  * A named list kept as one array under a settings key (plan 93's snippets,
  * plan 351's signatures): both stores have it, no migration. Every write is
  * one read-modify-write, saves are optimistic (`base`, STALE, `force`), and a
- * budget keeps the value small to parse and write.
+ * budget keeps the value small to parse and write. The person's own writes
+ * take plan 348's `SyncedWrite` (each item a record, in the same unit); what
+ * another device set comes in through `writeSynced`.
  */
 export interface ListItem {
   id: string;
@@ -66,8 +72,8 @@ export function settingsList<T extends ListItem, F>(spec: ListSpec<T, F>) {
     },
 
     /** Creates or updates one; `created` says which (a retried create is the same item saved again). */
-    async save(store: SettingsStore, p: SaveItem & F, now: number): Promise<{ item: T; created: boolean; list: T[] }> {
-      return store.settings.update<unknown, { item: T; created: boolean; list: T[] }>(spec.key, [], (raw) => {
+    async save(store: SettingsStore, p: SaveItem & F, now: number, sync: SyncedWrite = plainWrite): Promise<{ item: T; created: boolean; list: T[] }> {
+      return sync.update<unknown, { item: T; created: boolean; list: T[] }>(store, spec.key, [], (raw) => {
         const list = readList(raw);
         const at = list.findIndex((s) => s.id === p.id);
         const stored = at === -1 ? undefined : list[at];
@@ -88,16 +94,16 @@ export function settingsList<T extends ListItem, F>(spec: ListSpec<T, F>) {
     },
 
     /** Removes one; the item it removed, if it was there. */
-    async remove(store: SettingsStore, id: string): Promise<T | null> {
-      return store.settings.update<unknown, T | null>(spec.key, [], (raw) => {
+    async remove(store: SettingsStore, id: string, sync: SyncedWrite = plainWrite): Promise<T | null> {
+      return sync.update<unknown, T | null>(store, spec.key, [], (raw) => {
         const list = readList(raw);
         return { value: list.filter((s) => s.id !== id), result: list.find((s) => s.id === id) ?? null };
       });
     },
 
     /** An import's items: those whose id and name (any case) aren't here, while the budget allows. Returns how many went in. */
-    async importItems(store: SettingsStore, items: readonly T[]): Promise<number> {
-      return store.settings.update<unknown, number>(spec.key, [], (raw) => {
+    async importItems(store: SettingsStore, items: readonly T[], sync: SyncedWrite = plainWrite): Promise<number> {
+      return sync.update<unknown, number>(store, spec.key, [], (raw) => {
         const list = readList(raw);
         const ids = new Set(list.map((s) => s.id));
         const names = new Set(list.map((s) => s.name.toLocaleLowerCase()));
@@ -117,6 +123,23 @@ export function settingsList<T extends ListItem, F>(spec: ListSpec<T, F>) {
           added++;
         }
         return { value: list, result: added };
+      });
+    },
+
+    /**
+     * Plan 348: items as another device has them (each by its id; null: deleted there), in remote mode: no version
+     * check, and this Mac's own limits hold (a list past them refuses the addition, which stays in the mirror).
+     */
+    async writeSynced(store: SettingsStore, changes: readonly { id: string; item: T | null }[]): Promise<T[]> {
+      return store.settings.update<unknown, T[]>(spec.key, [], (raw) => {
+        let list = readList(raw);
+        for (const c of changes) {
+          const at = list.findIndex((s) => s.id === c.id);
+          if (c.item === null) list = list.filter((s) => s.id !== c.id);
+          else list = at >= 0 ? list.map((s, i) => (i === at ? c.item! : s)) : [...list, c.item];
+        }
+        withinBudget(list);
+        return { value: list, result: list };
       });
     },
   };

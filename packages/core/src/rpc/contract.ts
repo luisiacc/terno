@@ -1919,6 +1919,8 @@ export interface Events {
   owner: OwnerIdentity | null;
   /** plan 298: the plan or the purchase changed (paid, signed in, Pro started or ended, Terno AI's yes); never MCP */
   plan: PlanState;
+  /** plan 348: settings another device changed were applied here: every window takes them (never MCP) */
+  settings: AppSettings;
   /** plan 320: Settings → My Account → Devices changed (a pairing's step, a device added or removed, a switch); never MCP */
   devices: DevicesState;
   /** plan 304: Terno's code, found in the owner's mailbox, to the one window watching for it; null: the watch is over */

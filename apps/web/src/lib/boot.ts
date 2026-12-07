@@ -23,7 +23,7 @@ import { refreshList, reloadList, useList } from "~/state/list";
 import { bootPage, installPage, listCovered, readerShown, reloadsConversation } from "~/lib/page";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { snack } from "~/lib/snack";
-import { applyAppearance, installAppearanceListeners, launchSettings, updateAppearance } from "~/lib/appearance";
+import { adoptSettings, applyAppearance, installAppearanceListeners, launchSettings, updateAppearance } from "~/lib/appearance";
 import { exposeForTests, regressions } from "~/lib/render-probe";
 import { captureUi } from "~/lib/diag";
 import { startDiag } from "~/state/diag";
@@ -202,6 +202,8 @@ export async function boot(): Promise<void> {
     client.on("plan", applyPlan);
     // plan 320: where this Mac stands with the Terno account's devices (a pairing's steps, another device's start over)
     client.on("devices", (devices) => setApp({ devices }));
+    // plan 348: settings another device changed: painted at once, like a change made here
+    client.on("settings", adoptSettings);
     // drafts added elsewhere (an import, an agent, in this window or another): merged in as they are; one an agent
     // deleted (plan 299) leaves where this window holds it unchanged
     client.on("drafts", ({ removed }) => {

@@ -21,6 +21,9 @@ import {
   type FollowupRow,
   type PreferenceKind,
   type PreferenceRule,
+  PREFERENCE_EFFECTS,
+  isPreferenceKind,
+  type PreferenceEffect,
   type PreferenceTarget,
   type PreferenceVerdict,
   type WhatMattersPreferences,
@@ -28,7 +31,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
-import { PREFERENCE_VERDICTS_MAX, WANTED_LOOK_MAX, wantedAsDated, type MailStore, type WantedMark, type WantedWrite } from "@terno/store";
+import { PREFERENCE_VERDICTS_MAX, WANTED_LOOK_MAX, wantedAsDated, type MailStore, type SyncChange, type WantedMark, type WantedWrite } from "@terno/store";
 import type { AccountGate } from "./account-gate";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { ProviderWait } from "./ai-retry";
@@ -63,6 +66,26 @@ export interface WordsHost {
   emit(state: PreferencesState): void;
   runBudgeted<T>(items: readonly T[], work: (chunk: T[]) => void | Promise<void>): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+  /** plan 348: the records layer's write for the words, while this Mac syncs (null: none), and that it was committed */
+  sync?: { change(words: SyncedWords): Promise<SyncChange | null>; written(change: SyncChange | null): void };
+}
+
+/** Plan 348 §1: the words as they travel: the text and its compiled rules, never this Mac's revision. */
+export type SyncedWords = Omit<WhatMattersPreferences, "revision">;
+
+/**
+ * Plan 348 §1: rules a compiler this build doesn't know wrote, read only if every rule and note is one this build can
+ * apply as it is; otherwise this Mac compiles the words for itself.
+ */
+export function readableWords(w: unknown): w is SyncedWords {
+  const str = (v: unknown) => typeof v === "string";
+  const strs = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(str));
+  if (!w || typeof w !== "object") return false;
+  const x = w as Record<string, unknown>;
+  if (!str(x.text) || !str(x.language) || !Array.isArray(x.rules) || !Array.isArray(x.notes) || (x.savedAt !== null && typeof x.savedAt !== "number")) return false;
+  const rulesOk = x.rules.every((r: Record<string, unknown>) => r && str(r.id) && str(r.key) && str(r.said) && str(r.understood) && PREFERENCE_EFFECTS.includes(r.effect as PreferenceEffect) && (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.every((k) => str(k) && isPreferenceKind(k as string)))) && strs(r.senders) && strs(r.names) && strs(r.cues) && (r.about == null || str(r.about)) && (r.unless == null || str(r.unless)));
+  const notesOk = x.notes.every((n: Record<string, unknown>) => n && str(n.said) && str(n.kind) && str(n.text));
+  return rulesOk && notesOk;
 }
 
 /** What the windows show of the words (Settings' row, the gear). */
@@ -228,10 +251,7 @@ export class WhatMattersWords {
       const l = L("whatMatters.words.unclear", { said: said.slice(0, 80) });
       return { text: l.message, i18n: { key: l.key, ...(l.params ? { params: l.params } : {}) } };
     });
-    const saved = await this.host.store.whatMatters.preferences.save(
-      { text, rules, notes, compiledWith: { version: PREFERENCES_COMPILER_VERSION, provider: ai.providerId, model: ai.model }, savedAt: this.host.now(), language },
-      expect,
-    );
+    const saved = await this.saveRecord({ text, rules, notes, compiledWith: { version: PREFERENCES_COMPILER_VERSION, provider: ai.providerId, model: ai.model }, savedAt: this.host.now(), language }, expect);
     if (!saved) {
       this.cache = null;
       return { stale: true, preferences: await this.record() };
@@ -239,6 +259,60 @@ export class WhatMattersWords {
     await this.dropDraft();
     await this.changed(saved);
     return { preferences: saved };
+  }
+
+  /** the person's own save: recorded for the account's other devices in the same unit (`push` false: this Mac's alone) */
+  private async saveRecord(next: SyncedWords, expect: number, push = true): Promise<WhatMattersPreferences | null> {
+    const change = push ? ((await this.host.sync?.change(next)) ?? null) : null;
+    const saved = await this.host.store.whatMatters.preferences.save(next, expect, change);
+    if (saved) this.host.sync?.written(change);
+    return saved;
+  }
+
+  /**
+   * Plan 348 §1: the words another device saved, applied as they are (no AI call). Only a newer compiler here compiles them
+   * again, once, and pushes that; an older one applies rules it can read, and otherwise compiles for itself and never
+   * pushes (two Macs on different versions never recompile each other's rules on every pull). Never throws for the AI.
+   */
+  async applySynced(words: unknown): Promise<void> {
+    const w = words as Partial<SyncedWords> | null;
+    const version = w?.compiledWith?.version ?? null;
+    const readable = readableWords(w);
+    const text = typeof w?.text === "string" ? w.text.slice(0, PREFERENCES_TEXT_MAX) : null;
+    // i18n-ignore: a pulled record's refusal, logged by kind only
+    if (text === null) throw new Error("words that don't read");
+    const empty = !text.trim();
+    const next: SyncedWords = readable ? (w as SyncedWords) : { text, rules: [], notes: [], compiledWith: null, savedAt: typeof w?.savedAt === "number" ? w.savedAt : null, language: typeof w?.language === "string" ? w.language : (await this.record()).language };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const saved = await this.host.store.whatMatters.preferences.save(next, (await this.host.store.whatMatters.preferences.get()).revision);
+      if (!saved) continue;
+      await this.changed(saved);
+      break;
+    }
+    if (empty || version === PREFERENCES_COMPILER_VERSION) return;
+    const newer = version === null || version < PREFERENCES_COMPILER_VERSION;
+    if (newer || !readable) void this.recompile(text, newer);
+  }
+
+  /** the words compiled here again (plan 348 §1), pushed only by a newer compiler; dropped if they changed meanwhile */
+  private async recompile(text: string, push: boolean): Promise<void> {
+    try {
+      const { revision } = await this.record();
+      const settings = await this.host.settings();
+      if (!(await this.host.allowed(settings))) return;
+      const language = await readerLanguage(this.host.store, settings);
+      const ai = await this.host.forTask({ foreground: false });
+      const compiled = await ai.compilePreferences({ text, language });
+      const { rules, notes } = checkPreferences(compiled, text, (said) => {
+        const l = L("whatMatters.words.unclear", { said: said.slice(0, 80) });
+        return { text: l.message, i18n: { key: l.key, ...(l.params ? { params: l.params } : {}) } };
+      });
+      if ((await this.host.store.whatMatters.preferences.get()).text !== text) return;
+      const saved = await this.saveRecord({ text, rules, notes, compiledWith: { version: PREFERENCES_COMPILER_VERSION, provider: ai.providerId, model: ai.model }, savedAt: this.host.now(), language }, revision, push);
+      if (saved) await this.changed(saved);
+    } catch (error) {
+      this.host.log("warn", "words: compiling another device's words failed", error instanceof Error ? error.name : error);
+    }
   }
 
   /** the draft is the saved words now: a typed draft older than this (a late debounced write) is refused by its `seq` */
@@ -250,7 +324,7 @@ export class WhatMattersWords {
   /** Clear: no AI, works offline; everything the words did stops at once, kept for the Undo */
   async clear(expect: number): Promise<{ preferences: WhatMattersPreferences; undoId: string | null } | { stale: true }> {
     const was = await this.host.store.whatMatters.preferences.get();
-    const saved = await this.host.store.whatMatters.preferences.save({ text: "", rules: [], notes: [], compiledWith: null, savedAt: this.host.now(), language: was.language }, expect);
+    const saved = await this.saveRecord({ text: "", rules: [], notes: [], compiledWith: null, savedAt: this.host.now(), language: was.language }, expect);
     if (!saved) {
       this.cache = null;
       return { stale: true };
@@ -272,7 +346,7 @@ export class WhatMattersWords {
   async undoClear(undoId: string, expect: number): Promise<{ preferences: WhatMattersPreferences } | { stale: true }> {
     const words = this.cleared.get(undoId);
     if (!words) return { stale: true };
-    const saved = await this.host.store.whatMatters.preferences.save({ ...words, savedAt: this.host.now() }, expect);
+    const saved = await this.saveRecord({ ...words, savedAt: this.host.now() }, expect);
     if (!saved) return { stale: true };
     this.cleared.delete(undoId);
     await this.changed(saved);

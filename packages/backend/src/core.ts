@@ -70,6 +70,8 @@ import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
+import { PersonalSync } from "./sync/kinds/personal";
+import { SettingsCommands } from "./settings-commands";
 import { engineChanges } from "./sync/changes";
 import { choicesKinds } from "./sync/kinds/choices";
 import { Originals, type OriginalRead } from "./originals";
@@ -373,6 +375,10 @@ export class BackendCore {
    */
   readonly devices: DevicesService;
   readonly syncKinds = new KindRegistry().register(deviceAdapter);
+  /** plan 348: the person's settings and choices on every device (what its commands record, and its record kinds) */
+  readonly personal = new PersonalSync(this);
+  /** the general settings' writes, one at a time, each with what it sets off (Settings' own, another device's) */
+  readonly settingsCommands = new SettingsCommands(this);
   readonly aiService: AiService;
   /** plan 211: each account's two switches (Use AI, Show in What matters), which every worker asks */
   readonly gate = new AccountGate();
@@ -482,6 +488,7 @@ export class BackendCore {
       yieldTurn: () => this.platform.yield(),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    for (const kind of this.personal.adapters()) this.syncKinds.register(kind);
     // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own)
     this.pro.onChange(() => void this.devices.refresh().catch(() => {}));
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
@@ -577,6 +584,7 @@ export class BackendCore {
       emit: (state) => this.server.emit("whatMattersWords", state, { origins: ["renderer", "dev"] }),
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
+      sync: { change: (words) => this.personal.wordsChange(words), written: (change) => this.personal.writes.written(change) },
     });
     this.mutes = new DatedMutes({
       store: this.store,

@@ -230,7 +230,7 @@ async function favoriteAlone(b: Backend, target: FavoriteFolder, on: boolean): P
   const live = (f: FavoriteFolder) => f.accountId !== target.accountId || f.folder === null || keys.has(f.folder);
   try {
     // setFavoriteFolder always answers the list: a snapshot
-    return (await b.writeFavorites(() => setFavoriteFolder(b.store, target, on, live)))!;
+    return (await b.writeFavorites(() => setFavoriteFolder(b.store, target, on, live, b.personal.writes)))!;
   } catch (error) {
     if (error instanceof SettingsError) throw new RpcError("BAD_REQUEST", error.message, undefined, { i18n: error.i18n });
     throw error;

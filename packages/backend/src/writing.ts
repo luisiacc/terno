@@ -39,6 +39,7 @@ import {
   type VoiceJudgment,
   type VoiceProfile,
   type VoiceScope,
+  type WritingAccountPrefs,
   type WritingPrefs,
   type WritingProfileView,
   type WritingUsed,
@@ -49,7 +50,7 @@ import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { GENERATIONS_MAX_ROWS, PROFILES_MAX_ROWS, SearchCancelledError, summaryBlocked, type MailStore, type SummarySourceMessage, type ThreadContextMessage, type WritingProfileRow } from "@terno/store";
 import type { BackendCore as Backend } from "./core";
-import { aiAllowed, readSettings } from "./settings";
+import { aiAllowed, readSettings, type SyncedWrite } from "./settings";
 import { toRpcError } from "./ai-service";
 import { withoutQuotes } from "./summaries";
 import { scrubbed, usesSentMail, VoiceLearner } from "./voice-learner";
@@ -329,14 +330,26 @@ export class WritingService {
     return readPrefs(this.b.store);
   }
 
-  async setPrefs(patch: PrefsPatch): Promise<WritingPrefs> {
+  /** the person's own change, recorded for the account's other devices while this Mac syncs (plan 348) */
+  setPrefs(patch: PrefsPatch): Promise<WritingPrefs> {
+    return this.writePrefs(patch, this.b.personal.writes);
+  }
+
+  /** Plan 348: another device's (remote mode): the general preferences whole, or one account's (null: none) */
+  async applySyncedPrefs(change: { global: WritingPrefs["global"] } | { accountId: number; prefs: WritingAccountPrefs | null }): Promise<void> {
+    if ("global" in change) await this.writePrefs({ global: change.global });
+    else await this.writePrefs({ account: { accountId: change.accountId, prefs: change.prefs } }, undefined, true);
+  }
+
+  private async writePrefs(patch: PrefsPatch, sync?: SyncedWrite, whole = false): Promise<WritingPrefs> {
     const before = await readPrefs(this.b.store);
-    const after = await this.b.store.settings.update<Partial<WritingPrefs> | null, WritingPrefs>(PREFS_KEY, null, (saved) => {
+    const write = sync ?? { update: (store, key, fallback, fn) => store.settings.update(key, fallback, fn) } satisfies SyncedWrite;
+    const after = await write.update<Partial<WritingPrefs> | null, WritingPrefs>(this.b.store, PREFS_KEY, null, (saved) => {
       const global = { ...DEFAULT_WRITING_PREFS.global, ...saved?.global, ...patch.global };
       const accounts = { ...saved?.accounts };
       if (patch.account) {
         if (patch.account.prefs === null) delete accounts[String(patch.account.accountId)];
-        else accounts[String(patch.account.accountId)] = { ...accounts[String(patch.account.accountId)], ...patch.account.prefs };
+        else accounts[String(patch.account.accountId)] = { ...(whole ? {} : accounts[String(patch.account.accountId)]), ...patch.account.prefs };
       }
       const value = { global, accounts };
       return { value, result: value };
