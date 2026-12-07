@@ -32,12 +32,12 @@ const h3 = "text-[1.3rem] leading-[1.25] font-semibold tracking-[-0.018em] text-
 const section = "letter-sub mt-32 sm:mt-44";
 
 /**
- * One reason: its title, a few lines, and its picture under them. `lead`: the first under its section's title and note,
+ * One reason: its title, a few lines, and its picture under them. `first`: the first under its section's title and note,
  * set closer to them (the owner, plan 341: a full reason's space under a one-line note read as a picture missing).
  */
-function Reason({ f, lead, children }: { f: { title: string; body: string }; lead?: boolean; children?: ReactNode }) {
+function Reason({ f, first, children }: { f: { title: string; body: string }; first?: boolean; children?: ReactNode }) {
   return (
-    <div className={`letter-sub ${lead ? "mt-12 sm:mt-14" : "mt-16 sm:mt-20"}`}>
+    <div className={`letter-sub ${first ? "mt-12 sm:mt-14" : "mt-16 sm:mt-20"}`}>
       <h3 className={h3}>{f.title}</h3>
       <p className="letter-prose mt-4">{f.body}</p>
       {children}
@@ -132,8 +132,8 @@ export const Letter: HomeDesign = ({ copy }) => {
               {c.problem.aiLink}
             </a>
           </p>
-          <Reason f={c.reasons[CALM_WM.under]} lead>
-            <Detail copy={copy} name={CALM_WM.shot} wide="site-wide" />
+          <Reason f={c.reasons[CALM_WM.under]} first>
+            <Detail copy={copy} name={CALM_WM.shot} wide="site-wide site-snug" />
           </Reason>
         </section>
 
@@ -144,7 +144,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           <p className="mt-5 text-[15px] leading-relaxed text-(--l-muted)" data-testid="track-pro">
             {c.track.pro}
           </p>
-          <Reason f={c.reasons[followups.id]} lead>
+          <Reason f={c.reasons[followups.id]} first>
             <Detail copy={copy} name={followups.shot} wide="site-wide" />
           </Reason>
           <Reason f={c.reasons[people.id]}>

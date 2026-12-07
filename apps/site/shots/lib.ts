@@ -4,7 +4,7 @@
  * a page that reaches nothing but the two local servers, and WebP at 1× and 2× into public/shots/.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -182,9 +182,15 @@ export interface HeadCard {
   card: string;
   item: string;
   kind: string;
+  /** the line still open: this control inside it (a finished promise shows its outcome instead, Codex review) */
+  open?: string;
+  /** the card holds this line alone: no other item, no "also" line (Codex review) */
+  alone?: boolean;
+  /** the conversation the picture is of, by its subject (Codex review: never another promise under this one's alt) */
+  subject?: string;
 }
 export const FOLLOWUP_CARD: HeadCard = { card: "followup-line", item: "followup-line", kind: "awaiting" };
-export const PROMISE_CARD: HeadCard = { card: "thread-dated", item: "thread-dated-item", kind: "promise" };
+export const PROMISE_CARD: HeadCard = { card: "thread-dated", item: "thread-dated-item", kind: "promise", open: "thread-dated-controls", alone: true };
 
 /**
  * The reading pane's head as a picture (shots:ai on the showcase mailbox, shots:demo): the subject and the card under it,
@@ -222,10 +228,15 @@ export async function cardHead(page: Page, c: HeadCard = FOLLOWUP_CARD): Promise
  */
 export async function safeCardHead(page: Page, box: Box, c: HeadCard = FOLLOWUP_CARD): Promise<boolean> {
   return page.evaluate(({ box, c }) => {
-    const subject = document.querySelector("[data-testid=reader-subject]")!.getBoundingClientRect();
+    const head = document.querySelector("[data-testid=reader-subject]")!;
+    if (c.subject && !head.textContent?.includes(c.subject)) return false;
+    const subject = head.getBoundingClientRect();
     const line = document.querySelector<HTMLElement>(`[data-testid=${c.item}]`);
     if (!line || line.dataset.kind !== c.kind) return false;
-    const card = document.querySelector(`[data-testid=${c.card}]`)!.getBoundingClientRect();
+    if (c.open && !line.querySelector(`[data-testid=${c.open}]`)) return false;
+    const cardEl = document.querySelector(`[data-testid=${c.card}]`)!;
+    if (c.alone && (cardEl.querySelectorAll(`[data-testid=${c.item}]`).length !== 1 || cardEl.querySelector("[data-testid$=-also]"))) return false;
+    const card = cardEl.getBoundingClientRect();
     if (card.top - subject.bottom > 48) return false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -283,6 +294,13 @@ const RETIRED = ["ai-today"];
  */
 export function encode(raw: string, o: { og?: boolean; only?: readonly string[] } = {}): void {
   const manifest: Record<string, { width: number; height: number }> = {};
+  // written aside and put in place together once every one is encoded: a failure between a light and a dark never
+  // publishes one beside an older run's other (Codex review, plan 341)
+  const staged: [string, string][] = [];
+  const aside = (file: string) => {
+    staged.push([`${file}.next`, file]);
+    return `${file}.next`;
+  };
   for (const png of execFileSync("ls", [raw], { encoding: "utf8" }).trim().split("\n").filter((f) => f.endsWith(".png"))) {
     const base = png.slice(0, -4);
     const name = base.replace(/-(light|dark)$/, "");
@@ -291,10 +309,16 @@ export function encode(raw: string, o: { og?: boolean; only?: readonly string[] 
     const src = join(raw, png);
     const [w, h] = execFileSync("magick", ["identify", "-format", "%w %h", src], { encoding: "utf8" }).split(" ").map(Number) as [number, number];
     // sharp_yuv keeps colored text and hairlines from bleeding (WebP's chroma is half resolution otherwise)
-    execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", src, "-o", join(out, `${base}@2x.webp`)]);
-    execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", "-resize", String(Math.round(w / 2)), "0", src, "-o", join(out, `${base}.webp`)]);
+    try {
+      execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", src, "-o", aside(join(out, `${base}@2x.webp`))]);
+      execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", "-resize", String(Math.round(w / 2)), "0", src, "-o", aside(join(out, `${base}.webp`))]);
+    } catch (error) {
+      for (const [next] of staged) rmSync(next, { force: true });
+      throw error;
+    }
     manifest[base] = { width: Math.round(w / 2), height: Math.round(h / 2) };
   }
+  for (const [next, file] of staged) renameSync(next, file);
   if (o.og) execFileSync("magick", [join(raw, "inbox-dark.png"), "-resize", "1200x", "-gravity", "north", "-crop", "1200x630+0+0", "+repage", "-quality", "86", join(site, "public", "og.jpg")]);
   const path = join(site, "src", "shots.json");
   let previous: Record<string, unknown> = {};

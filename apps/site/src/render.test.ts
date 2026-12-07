@@ -647,6 +647,15 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
+  it("never writes a stray value into a class (Codex review: a prop named like a class string printed `true`)", () => {
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const doc = page(lang, design);
+        const stray = [...doc.querySelectorAll("[class]")].filter((e) => e.getAttribute("class")!.split(/\s+/).some((t) => ["true", "false", "undefined", "null"].includes(t)));
+        expect(stray.map((e) => `${e.tagName} ${e.getAttribute("class")}`), `${lang} ${design}`).toEqual([]);
+      }
+  });
+
   it("shows the app under the hero's words: “What matters” in its window, after the line that says it's Terno Pro, first to load, and once (the owner, plan 341)", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {

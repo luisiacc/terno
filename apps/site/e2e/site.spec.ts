@@ -416,7 +416,9 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
     // Midnight is dark whatever the system says; the others follow it
     await page.emulateMedia({ colorScheme: path.includes("midnight") ? "light" : scheme });
     await page.goto(path);
-    for (const shot of ["ai-what-matters", "ai-followups", "ai-people"].map((name) => page.locator(`[data-shot]:has(img[src^='/shots/${name}-'])`))) {
+    // the promise's picture is the calm page's (Letter, Lumen), not Midnight's
+    const names = ["ai-what-matters", ...(path.includes("midnight") ? [] : ["ai-promise"]), "ai-followups", "ai-people"];
+    for (const shot of names.map((name) => page.locator(`[data-shot]:has(img[src^='/shots/${name}-'])`))) {
       const other = scheme === "light" ? "dark" : "light";
       await shot.locator(`img[data-mode=${scheme}]`).scrollIntoViewIfNeeded();
       await expect(shot.locator(`img[data-mode=${scheme}]`), path).toBeVisible();
@@ -459,11 +461,11 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       // the hero's, “What matters”' promise, Follow-ups', People's, the archive's, search's and the six designs'
       expect(count, path).toBeGreaterThanOrEqual(12);
       for (let i = 0; i < count; i++) {
-        const shot = shots.nth(i);
-        await shot.scrollIntoViewIfNeeded();
-        // the mode shown (the page's light), loaded from its file and drawn at a real size
-        const img = shot.locator("img:visible");
+        // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
+        // itself (the slot adds no box: `display: contents`, Codex review)
+        const img = shots.nth(i).locator("img:visible");
         await expect(img, `${path} #${i}`).toHaveCount(1);
+        await img.scrollIntoViewIfNeeded();
         await expect
           .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: `${path} #${i} ${await img.getAttribute("src")}`, timeout: 10_000 })
           .toBe(true);
@@ -475,6 +477,25 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
     }
     expect(failed).toEqual([]);
   });
+
+// Codex review (plan 341): the promise's sentence runs to its card's edge, so on a phone its frame leaves out only the
+// right margin (the sentence ends at 83% of the picture's width), where a wide picture's 470 px would cut its words
+test("on a phone the promise's picture shows its whole sentence, in both calm designs (plan 341)", async ({ page }) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/", "/designs/lumen/"]) {
+      await page.goto(path);
+      const img = page.locator("img[src^='/shots/ai-promise-']:visible");
+      await img.scrollIntoViewIfNeeded();
+      const shown = await img.evaluate((i) => {
+        const frame = i.closest(".site-wide")!.getBoundingClientRect();
+        const r = i.getBoundingClientRect();
+        return (Math.min(r.right, frame.right) - Math.max(r.left, frame.left)) / r.width;
+      });
+      expect(shown, `${path} ${width}`).toBeGreaterThan(0.86);
+    }
+  }
+});
 
 test("People's picture is wide in every design (plan 288)", async ({ page }) => {
   // the drafted reply it once matched is its portrait reading pane since 2026-11-30 (Midnight only)

@@ -151,6 +151,8 @@ html[data-design="midnight"] .site-shot:not([data-show]) > img[data-mode="light"
 @media (max-width: 639px) {
   .site-wide img { width: max(100%, 470px) !important; max-width: none; }
   .site-wide-end img { margin-left: calc(100% - max(100%, 470px)); }
+  /* a card whose sentence runs to its edge (the promise, plan 341): only its right margin left out, never its words */
+  .site-wide.site-snug img { width: 112% !important; }
 }
 
 /* the switch and the enlarge button: only with the script that runs them */

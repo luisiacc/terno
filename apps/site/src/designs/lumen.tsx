@@ -51,12 +51,12 @@ function Group({ id, title, note, children, className = "" }: { id: string; titl
 }
 
 /**
- * A reason: its words on one side, its picture on the other; `flip` puts the picture first on wide screens. `lead`: the
+ * A reason: its words on one side, its picture on the other; `flip` puts the picture first on wide screens. `first`: the
  * first under its group's title and note, set closer to them (the owner, plan 341: the space read as a picture missing).
  */
-function Row({ f, flip, lead, children }: { f: { title: string; body: string }; flip?: boolean; lead?: boolean; children: ReactNode }) {
+function Row({ f, flip, first, children }: { f: { title: string; body: string }; flip?: boolean; first?: boolean; children: ReactNode }) {
   return (
-    <div className={`${lead ? "mt-14 sm:mt-16" : "mt-20 sm:mt-28"} grid items-center gap-10 lg:grid-cols-12 lg:gap-16`}>
+    <div className={`${first ? "mt-14 sm:mt-16" : "mt-20 sm:mt-28"} grid items-center gap-10 lg:grid-cols-12 lg:gap-16`}>
       <div className={`lg:col-span-5 ${flip ? "lg:order-2 lg:col-start-8" : ""}`}>
         <h3 className={h3}>{f.title}</h3>
         <p className={`mt-4 ${lead}`}>{f.body}</p>
@@ -170,10 +170,10 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
           </div>
           <div className={wrap}>
-            <Row f={c.reasons[CALM_WM.under]} lead>
+            <Row f={c.reasons[CALM_WM.under]} first>
               <div className={stage}>
                 <div className={card}>
-                  <Section name={CALM_WM.shot} copy={copy} wide="site-wide" />
+                  <Section name={CALM_WM.shot} copy={copy} wide="site-wide site-snug" />
                 </div>
               </div>
             </Row>
@@ -181,7 +181,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
         </section>
 
         <Group id="track-title" title={c.track.title} note={c.track.pro}>
-          <Row f={c.reasons[followups.id]} lead>
+          <Row f={c.reasons[followups.id]} first>
             <div className={stage}>
               <div className={card}>
                 <Section name={followups.shot} copy={copy} wide="site-wide" />

@@ -287,7 +287,7 @@ Three blank bands on the live page (the owner's screenshots): under the hero, un
 
 - **The hero**: the app's window on “What matters” (`CALM_HERO`, the calm list from the showcase mailbox on real models, Atelier with its own light palette), under the words and the line that says it's Terno Pro's, wider than the column (Letter's `letter-wide`, Lumen's large window). It's the page's first picture and loads first (`fetchpriority=high`). “What matters”' section keeps its words (the pain, the answer, the Pro note) and no longer repeats the picture.
 - **"What you promised, kept in view."**: a new real capture, `ai-promise`: the conversation where Sam told Daniel at Brooks Press "I'll call you tomorrow to go over the details" (showcase mailbox), opened from its line in What matters ("You said you'd call Daniel to go over the details. Was due yesterday"), with What matters' card under its subject: "Was due yesterday · You said you'd call Daniel to go over the details" with Done, Later, Change…, Hand to… and Remove (the reader's head, framed as Follow-ups' picture is: plan 342's `cardHead`, now shared as `HeadCard`). In the section that says “What matters”, the promises in it, follow-ups and People are Terno Pro's.
-- **"It keeps track, so you don't have to."**: its picture was always Follow-ups' card under "No answer? It comes back."; the first reason under a section's title and note now sits closer (`lead`: 48–56 px in Letter, 56–64 px in Lumen, from 64–80 and 80–112), so the note leads straight into it.
+- **"It keeps track, so you don't have to."**: its picture was always Follow-ups' card under "No answer? It comes back."; the first reason under a section's title and note now sits closer (`first`: 48–56 px in Letter, 56–64 px in Lumen, from 64–80 and 80–112), so the note leads straight into it.
 
 ### The capture
 
@@ -296,3 +296,19 @@ Three blank bands on the live page (the owner's screenshots): under the hero, un
 ### Tests
 
 `render.test.ts`: the hero's picture, light and dark, with its alt, after the Pro line and before the pain, once on the page and first to load; the promises' reason has its own picture with nothing between; the disclosure reads h2 → Pro note → promises → their picture. `site.spec.ts`: on `/`, `/es/` and Lumen's preview, at 1440 px and 390 px, every picture slot scrolled to shows one image that loaded (`complete`, `naturalWidth > 0`) at a real size, no picture request fails, and the first picture is the hero's.
+
+### What the Codex code review changed
+
+Nine points; eight taken, each with a test where a test can hold it:
+
+- **Lumen's reasons lost their body type.** The new prop was named `lead`, like the class string it shadowed, so every reason's words printed `mt-4 true` (or `undefined`). Renamed `first` in both designs; `render.test.ts` now fails on any `true`, `false`, `undefined` or `null` in a class (it failed on the old file).
+- **The load test scrolled a box that isn't one.** A picture's slot is `display: contents`; the test now scrolls the image it checks.
+- **On a phone the promise lost its words.** A wide picture's 470 px phone frame leaves out its right quarter, and the promise's sentence runs to 83 % of the card. Its frame is now 112 % of the column (`site-snug`): only the card's right margin is left out, at about 0.72 of the app's size at 390 px. `site.spec.ts` checks 390 and 320 px in both calm designs (it failed without the rule: 74 % shown).
+- **A rerun could picture another promise under Daniel's alt.** The wait is for Daniel's promise, the line opened is his, and the head must carry the conversation's subject (`HeadCard.subject`); a line that opens but can't be pictured falls back to Sent.
+- **A finished promise, or a card with more on it, could pass.** The promise's line must still have its controls (`open`) and be alone on its card, with no "also" line (`alone`).
+- **An unrelated `--only` run waited 30 minutes for the promise.** The step runs only when `ai-promise` is kept.
+- **An encode could publish one mode beside an older run's other.** Every picture is written aside and put in place together once all are encoded; a failure removes what was written aside.
+- **The dark picture and the 2× files went unchecked.** The test that fetches each AI picture's light and dark at 1× and 2× now includes the promise (on the calm designs; Midnight has none).
+- **The alt text** names the conversation and the card's status in both languages ("vencía ayer"; "posponerla o cambiar la fecha" for Later and Change…).
+
+Left: the hero's `loading="lazy"` with `fetchpriority="high"` is deliberate (an earlier Codex review, 2.3: a hidden lazy image is never fetched, so only the shown mode downloads).

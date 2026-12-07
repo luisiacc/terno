@@ -29,7 +29,7 @@ import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import { devAiKeys } from "@terno/core";
 import { filesHoldingKeys, guardOutput, readKeys, redact } from "../../../scripts/ui-rating/keys.mjs";
-import { around, type Box, cardHead, checkedCardHead, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, PROMISE_CARD, safeCardHead, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
+import { around, type Box, cardHead, type HeadCard, checkedCardHead, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, PROMISE_CARD, safeCardHead, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw-ai");
@@ -437,56 +437,67 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   // details", to Daniel at Brooks Press), as the conversation shows it: the subject and What matters' card with the promise,
   // its day and what you can do with it, in the follow-up's window. The reader reads sent mail in the order it came, so
   // Follow-ups' older question may be found first: the promise is waited for on its own, after What matters' reader has read
-  // the conversation before it (PROMISE_MS). Opened from its line in What
-  // matters (under Earlier once its day has passed), or from Sent when the list keeps it elsewhere ---
-  const PROMISE_SUBJECT = "Quote: letterpress cards";
-  const promised = async () => (await backend.store.followups.active()).some((r) => r.kind === "promise");
-  const waitedFrom = Date.now();
-  let told = 0;
-  while (!(await promised()) && !(await caughtUp()) && Date.now() - waitedFrom < PROMISE_MS) {
-    if (debug && Date.now() - told > 60_000) {
-      told = Date.now();
-      console.log(`  promise (debug): follow-ups marks ${await backend.store.followups.marks.count()}, What matters' marks ${await backend.store.dated.marks.count()}`);
+  // the conversation before it (PROMISE_MS). Opened from its line in What matters (under Earlier once its day has passed),
+  // or from Sent when the list keeps it elsewhere ---
+  const target: HeadCard = { ...PROMISE_CARD, subject: "Quote: letterpress cards" };
+  // (Codex review) a run that keeps other pictures doesn't wait for this one
+  if (!only || only.includes("ai-promise")) {
+    // Daniel's, by name: the picture's alt says it's his (Codex review: never the first promise that comes)
+    const promised = async () => (await backend.store.followups.active()).some((r) => r.kind === "promise" && r.personName?.startsWith("Daniel"));
+    const waitedFrom = Date.now();
+    let told = 0;
+    while (!(await promised()) && !(await caughtUp()) && Date.now() - waitedFrom < PROMISE_MS) {
+      if (debug && Date.now() - told > 60_000) {
+        told = Date.now();
+        console.log(`  promise (debug): follow-ups marks ${await backend.store.followups.marks.count()}, What matters' marks ${await backend.store.dated.marks.count()}`);
+      }
+      await page.waitForTimeout(2000);
     }
-    await page.waitForTimeout(2000);
+    console.log(`  promise: ${(await promised()) ? "Daniel's found" : (await caughtUp()) ? "caught up, not found" : "still reading"} after ${Math.round((Date.now() - waitedFrom) / 1000)} s more`);
+    // --debug: what the reader holds (the showcase's fictional mail), to see why a promise isn't there
+    if (debug) {
+      const rows = await backend.store.followups.active();
+      console.log(`  promise (debug): ${await backend.store.followups.marks.count()} marks left; active: ${rows.map((r) => `${r.kind} “${r.text}”`).join("; ") || "none"}`);
+    }
+    await page.setViewportSize({ width: 1180, height: 900 });
+    // no card (the reader found no promise here): nothing to frame
+    const pictured = async () => (await page.getByTestId(target.card).count()) > 0 && (await safeCardHead(page, await cardHead(page, target), target));
+    const settle = () => page.locator(`[data-testid=${target.item}][data-kind=promise]`).first().waitFor({ timeout: 10_000 }).catch(() => {});
+    // from its line in What matters (under Earlier once its day has passed), else from Sent
+    await go("today");
+    const line = () => page.locator("[data-testid=wm-item]").filter({ hasText: /You said/ }).filter({ hasText: /Daniel/ }).first();
+    let from = "what matters";
+    if (!(await line().isVisible().catch(() => false))) {
+      const earlier = page.getByTestId("wm-earlier");
+      if ((await earlier.isVisible().catch(() => false)) && (await earlier.getAttribute("aria-expanded")) !== "true") await earlier.click();
+      await page.waitForTimeout(300);
+      from = "what matters, earlier";
+    }
+    let ok = false;
+    if (await line().isVisible().catch(() => false)) {
+      await say("promise line", line());
+      await line().getByTestId("wm-item-open").click();
+      await settle();
+      ok = await pictured();
+    }
+    if (!ok) {
+      from = "sent";
+      await go("sent");
+      await open(target.subject!);
+      await settle();
+      ok = await pictured();
+    }
+    console.log(`  ai-promise: opened from ${from}`);
+    if (ok) {
+      await say("promise", page.getByTestId(target.card).first());
+      await both("ai-promise", () => checkedCardHead(page, target));
+    } else {
+      console.log("  ai-promise: no open promise to Daniel alone on its card, under its subject, with no address: nothing taken");
+      if (debug) await page.screenshot({ path: join(debug, "promise-none.png") });
+    }
+    await page.setViewportSize(VIEWPORT);
+    await go("today");
   }
-  console.log(`  promise: ${(await promised()) ? "a promise of yours found" : (await caughtUp()) ? "caught up, none found" : "still reading"} after ${Math.round((Date.now() - waitedFrom) / 1000)} s more`);
-  // --debug: what the reader holds (the showcase's fictional mail), to see why a promise isn't there
-  if (debug) {
-    const rows = await backend.store.followups.active();
-    console.log(`  promise (debug): ${await backend.store.followups.marks.count()} marks left; active: ${rows.map((r) => `${r.kind} “${r.text}”`).join("; ") || "none"}`);
-  }
-  await go("today");
-  await page.setViewportSize({ width: 1180, height: 900 });
-  const promiseLine = () => page.locator("[data-testid=wm-item]").filter({ hasText: /You said/ }).first();
-  let from = "what matters";
-  if (!(await promiseLine().isVisible().catch(() => false))) {
-    const earlier = page.getByTestId("wm-earlier");
-    if ((await earlier.isVisible().catch(() => false)) && (await earlier.getAttribute("aria-expanded")) !== "true") await earlier.click();
-    await page.waitForTimeout(300);
-    from = "what matters, earlier";
-  }
-  if (await promiseLine().isVisible().catch(() => false)) {
-    await say("promise line", promiseLine());
-    await promiseLine().getByTestId("wm-item-open").click();
-  } else {
-    from = "sent";
-    await go("sent");
-    await open(PROMISE_SUBJECT);
-  }
-  await page.locator(`[data-testid=${PROMISE_CARD.item}][data-kind=promise]`).first().waitFor({ timeout: 10_000 }).catch(() => {});
-  console.log(`  ai-promise: opened from ${from}`);
-  // no card (the reader found no promise here): nothing to frame
-  const hasCard = (await page.getByTestId(PROMISE_CARD.card).count()) > 0;
-  if (hasCard && (await safeCardHead(page, await cardHead(page, PROMISE_CARD), PROMISE_CARD))) {
-    await say("promise", page.getByTestId(PROMISE_CARD.card).first());
-    await both("ai-promise", () => checkedCardHead(page, PROMISE_CARD));
-  } else {
-    console.log("  ai-promise: no promise of yours whose head can be pictured (more than its subject and card, or an address): nothing taken");
-    if (debug) await page.screenshot({ path: join(debug, "promise-none.png") });
-  }
-  await page.setViewportSize(VIEWPORT);
-  await go("today");
 
   // --- the digest page ---
   if (digestGood) {
