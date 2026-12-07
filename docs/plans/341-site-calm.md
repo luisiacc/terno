@@ -629,3 +629,51 @@ Main moved first: Pro's card lists Unlimited devices (e06f9b969). The owner, on 
 - **Weight** (the page's pictures, all loaded): a 1440 desktop at 2× 1,244 KB before, 1,195 KB after (the hero's 2× file 214 KB → 238 KB; the total moved with which lazy pictures the scroll reached); a phone at 3× 1,258 KB → 1,295 KB (it takes the hero's 2× file for its crop, as before).
 - **Tests**: the hero's pictures are `HERO_WINDOW` in both modes, its 2× file has at least 2.5 device pixels to each of the page's at the widest it's shown, and the phone crop test reads the hero's window width.
 - **What the Codex review changed** (five points, all taken): the Open Graph image is cropped from the window's top 79 % at the 1200:630 shape (the bigger window had put the reply row on its edge), rebuilt from the new capture; each window picture's phone `sizes` is its crop's real width (`parts/app-crop.ts`, the frame over the pane, checked against styles.css), so a 1× phone takes the 1× file where `400vw` sent it the 2× one; an e2e test checks the file a Retina desktop and a 1× phone actually pick (`currentSrc`); the crop test decodes the 1× file and checks its width; `unified-detail` (Midnight's) has a capture of its own in the others' window, so a retake never follows the hero's.
+
+### A FAQ, and no language link in the header
+
+Main moved first: the “What matters” line ends at "mark it Done." (3079d9d78). The owner: "lets not have the 'espanol' link on the top at all, have other links, also we need a faq, look in the competitors and what's common. a faq must be about apple intelligence and why not use it, the response is because its terrible and very inaccurate, and we can't use something that's that bad and hallucinates terribly".
+
+**The header**, on every page and in every design: no language link (Midnight's language menu is gone too). The bar holds Pricing, FAQ (to the home page's questions), Privacy (from 640 px; on a phone it's in the footer) and Download, on one row at 320 px in both languages (es: Precios, Preguntas, Privacidad, Descargar). The footer keeps the same page in the other language, and the hreflang alternates stay.
+
+**What other email apps' FAQs ask** (the owner asked; read 2026-12-07, eight sites, six with a FAQ: Bloop, bytemail, GotEmail, Glassmail, Tern, Scape; Sunflower has none, and no email app called Automail was found):
+
+| topic | sites asking |
+|---|---|
+| does my mail go through your servers; can you or your staff read it | 6 |
+| which accounts or providers work; several inboxes | 5 |
+| the pricing model (one-time, subscription, which plan) | 4 |
+| a free trial; try before buying | 4 |
+| refunds and cancelling | 4 |
+| how many devices; a new Mac | 4 |
+| what it needs to run (macOS version, Intel) | 4 |
+| an iPhone app | 4 |
+| does the AI cost extra; what the AI needs | 3 |
+| teams and company licences | 3 |
+| does the AI read my mail or train on it | 2 |
+| can Claude, Codex or Cursor use my mail | 2 |
+| do I have to replace my current app | 2 |
+| Windows, Linux or Android | 2 |
+| Gmail's shortcuts; languages | 2 each |
+| offline; encryption; deleting everything; analytics; tracking; feature checks; support | 1 each |
+
+None asked whether the code can be seen or about bringing one's own AI key.
+
+**Terno's ten** (after pricing, before the closing; each a native `details`, closed; FAQPage JSON-LD with the same words, a link left as its words): where mail is kept and offline; who can read it and whether the AI trains on it; which accounts; keeping the current app; Windows, iPhone or Android (with the Mac's requirements); what's free and what Pro adds (with devices); cancelling and refunds; an own key or a local model; the code; and Apple Intelligence. Left out: a trial (the app is free; Pro's 14-day refund is in the cancelling answer), teams (no team plan), languages, Gmail's shortcuts.
+
+**Apple Intelligence**, from plan 336's measurements (branch `t3/benchmark-apple-intelligence`, not on main, so not linked), not adjectives: "We tested Apple’s on-device model on Terno’s own tasks (macOS 26, December 2026). In our tests, about half the summaries it wrote held a claim that could make you act wrongly, two in three of its drafts added a fact or a promise you never made, and it put mail in the right category about 3 times in 10. “What matters” didn’t fit in its 4,096-token window at all. A wrong summary is worse than none, so Terno uses the models that did best in our tests. We’ll test it again as it improves." (Summaries with a high-severity invented claim 50% / 53% by the two judges; drafts with any invention 73% / 67%; categories exactly right 31% / 26%; “What matters”' prompt alone about 7,250 tokens.) A unit test pins these to the plan's figures in its comment and refuses an adjective.
+
+**Tests**: the header has no language link and the footer has it, on the home pages and every other page; the questions render after pricing, in both languages and both calm designs, closed, their words the copy's; the JSON-LD's questions and answers are the visible ones; Midnight has no FAQPage; the header stays one row at 390 and 320 px (two links on a phone in Lumen, three in Letter, four from 640 px); the questions open and close by keyboard.
+
+**What the Codex review changed** (eleven points; ten taken in the FAQ):
+
+- **Who can read my mail**: "never sends your mail to us" contradicted Pro's relay; now "Your mailbox stays on your computer. Once you have Terno Pro, the text an AI feature needs passes through our server to its provider (Anthropic, OpenAI, or TypeSafe AI for sorting), and we don’t keep it."
+- **Offline**: what you send or archive "waits in a queue and is retried" (the outbox is durable and retries on reconnect; a send a server may have taken is marked unknown, never sent twice), not "goes out".
+- **Accounts**: IMAP and SMTP with a password or an app password; Microsoft's own sign-in takes Outlook.com and Microsoft 365 mailboxes, not shared or delegated ones; the on-premises Exchange claim is gone (one offering IMAP can work).
+- **Refunds**: how to ask, "email support@terno.app within 14 days of paying" (the Terms' words; their exception stays in the linked Terms).
+- **The licence**: "selling it, or paid services built substantially on it, needs our permission".
+- **Pro**: "gives you the AI with nothing to set up" (the features run on an own key too, so they aren't Pro's alone).
+- **Apple**: "in our tests", "the summaries it wrote", "the models that did best in our tests".
+- **Spanish**: "Puedes añadir a Terno una cuenta que ya usas…", "¿Se usa para entrenar modelos de IA?".
+- **Lumen's phone bar** (a preview): Pricing stays off it below 640 px, as before; with it the page overflows at 320 px. Midnight, a preview, has no questions, so no FAQ link.
+- Not in this change: the Privacy page's mention of Windows among the systems Terno runs on, and the Privacy and Terms wording on when Terno AI turns on (on with Pro, unless it was turned off): pages of their own, for another round.
