@@ -336,3 +336,52 @@ Six points; five taken (the first was the promise still being retaken):
 - A promise-only run no longer waits for the digest's row in What matters' step.
 
 The archive offer and search were retaken after these, with the code as landed.
+
+## The owner's ninth round (2026-12-07): picture, short text, picture
+
+> 1. Remove the "Measured, not promised." block entirely … 2. Too much text in a row without pictures … no more than one short text block (a heading plus one or two sentences) between pictures, apart from the pricing section … cut copy hard … pair sections with real captures … merge or drop sections that don't earn a picture. 3. The first picture (under the hero) must be the normal app, not "What matters" … Move the "What matters" picture back into its own section.
+
+The page ran six text blocks with no picture between the designs and pricing: "Calm you can check." (its title, mail on your computer, the code, the numbers) and the agents, then pricing, the closing and the waitlist.
+
+### The page now (Letter; Lumen the same order)
+
+1. The hero: title, one line, the downloads, the line that says “What matters” and its AI are Terno Pro, Windows' waitlist link → **the app**: the Inbox of every account with a conversation open (`inbox`, the showcase mailbox in Atelier, no preview lines; free, no Pro note). On a phone, its list.
+2. “Someone is waiting on you.” and one sentence, the Pro line → **“What matters”** (`ai-what-matters`).
+3. Promises → the promise's card. Follow-ups → the follow-up's card. People → People. (Parts of “What matters”: one Pro line above them covers the four.)
+4. Archive one → the archive offer. Found as you type → search. A look that fits you → the six designs.
+5. Your mail stays on your computer (with the privacy policy and the code on GitHub as links) → **Settings → Storage**: "8.0 MB used by Terno on this Mac" and its bar (`storage-detail`, new; framed on its pane, under its title, even all round; the rows under it list the showcase's empty Spam and Trash, so they're left out).
+6. Bring your AI agents → **Settings → Agents**: Claude Code, Codex and Claude Desktop, each not set up yet, with Add (`agents-detail`, new; in the desktop app's narrowest window, 980 px, framed on their card down to the last app, never the "Other apps" copy block under them; on a phone it shows at about 0.6 of the app's size, and a tap opens it whole). The one-click rows need the desktop app's main, so the capture serves a render-probe build (test hooks, nothing drawn changes) and gives it the stand-in the plan 330 e2e uses.
+7. Pricing (the one long text, with its plans).
+8. The closing: one line and the downloads.
+
+Gone: "Measured, not promised." (its numbers, its link and `PERFORMANCE_URL`), "Calm you can check." as a section ("Read the code" is a link under mail on your computer), the group titles "It keeps track…" and "And it stays out of your way." with their note, the pain's first sentence, and the home page's waitlist section (the hero's link goes to `/waitlist/`, the waitlist's own page).
+
+### What was cut
+
+- "Measured, not promised." with its two numbers (0.7 ms, 0.5 s), their sentence and "How they're measured" (`trust.numbers`, `PERFORMANCE_URL`, `.letter-stats`, `.lumen-tile`, the test that quoted docs/PERFORMANCE.md).
+- "Calm you can check." (`trust.title`), "Read the code." as its own part (`trust.code`: its title and its sentence; the code is a link now), "It keeps track, so you don't have to." and "Follow-ups and People run on AI, with Terno Pro." (`track`: the Pro line above “What matters” names all four), "And it stays out of your way." (`quiet`).
+- "A busy inbox hides the emails that matter: …" (the pain's first sentence), "… each with its day when it has one" and "Your Inbox keeps everything else." (`problem.answer`, folded into one shorter `problem.body`).
+- Each part's words to a sentence or two: promises ("Terno reads your sent mail for …"), follow-ups ("even if you archived it"), People ("Choose someone to see …"), archive ("from the same sender", "Undo puts them back and stops the rule"), search ("The results change with each letter you type."), designs ("all checked for contrast. Change it whenever you like."), mail on your computer ("keeps your mail on your computer", "Pro's relay keeps none of it"), agents ("Terno gives agents read-only access" now "Agents only read, unless you allow more").
+- The closing's "with no account and no card"; the home page's waitlist section (title, sentence and form: the hero's link goes to `/waitlist/`).
+- On a phone, “What matters”' frame ends a little under its Earlier pill (it was half empty pane).
+
+### Tests
+
+`render.test.ts`: the order (hero, its picture, “What matters”, the five parts of the email app, pricing, the closing), and no waitlist section, the hero's link to `/waitlist/`; **the rhythm**: past the hero and before pricing, between two pictures one title at most and 48 words at most (the designs' grid one picture); each part's title, its words, then its own picture (light and dark, with its alt) and nothing between, “What matters”' parts as h3s in its section and the email app's as sections of their own; the Pro line before “What matters”' picture and its parts, naming each, and every AI picture in that section; the hero's picture is the Inbox, first to load, with no Pro note; the links under mail on your computer and agents, no command, nothing measured quoted. `site.spec.ts`: every picture slot loads at 1440 and 390 px with the Inbox first; the waitlist joins from the hero's link on its own page, with JS and without.
+
+### What the Codex review changed
+
+Ten points; nine taken:
+
+- **The promise** is read from what you send, not guaranteed for whatever you type: "Terno reads what you send for promises like “I’ll send it Tuesday” and puts them on the list for their day."
+- **The archive offer** says its scope: "when there are more from that sender".
+- **Mail on your computer** says where AI's part goes: "With AI on, a feature sends only what it needs, and Pro’s relay keeps none of it." ("needs no account" left to pricing.)
+- **Agents** read only *through Terno* (the apps and their providers decide the rest).
+- **Spanish**: "una línea por asunto" (each, not one line in all).
+- **Agents' picture** comes from the desktop app's narrowest window (980 px, `window-size.ts`), never the 640 px layout the app can't reach.
+- **On a phone** the light/dark switch and the enlarge button don't sit over Storage's line or Agents' Add buttons (`site-tools-none`); a tap on the picture still opens it whole.
+- **The rhythm test** counts paragraphs too (two at most: a part's words and one line of links or the Pro line) and checks the last gap, up to pricing.
+- **The capture**: one interrupt handler stops both previews when a run serves the plain and the render-probe build.
+- **The browser tests** start where readers do: the lazy-load test expects the Inbox's light picture first, and the no-JS waitlist follows the hero's link from `/es/`.
+
+Left: “What matters”' phone crop still cuts its longest lines at the right (as it did before this round); it shows the list's shape and the Earlier pill, and a tap opens it whole.
