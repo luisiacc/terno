@@ -697,4 +697,20 @@ describe("plan 321's code review: a synced forward goes from its home alone, wha
     await laptop.send();
     expect(laptop.delivered).toEqual([]);
   }, 30_000);
+
+  it("A3: after Leave them, filing one of those conversations by hand into another category sends nothing of the forward left", async () => {
+    const { clock, laptop } = await pairOf();
+    const contact = clock.now;
+    clock.now = contact + HOME_STALE_MS + 60_000;
+    const id = await laptop.arrive("1", contact + 20 * 60_000);
+    await laptop.pull();
+    expect(await laptop.client.call("forwards.takeOver", { accountId: laptop.accountId })).toEqual({ ok: true });
+    expect(await laptop.client.call("forwards.answerTakeOver", { accountId: laptop.accountId, forward: false })).toEqual({ planned: 0 });
+    const other = await laptop.client.call("categories.create", { name: "Otros", color: "cyan" });
+    await laptop.client.call("categories.addThreads", { categoryId: other.id, threadIds: [await laptop.threadOf(id)], source: "picker" });
+    await settle();
+    await laptop.send();
+    expect(laptop.delivered).toEqual([]);
+  }, 30_000);
 });
+
