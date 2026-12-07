@@ -151,6 +151,20 @@ it("clearing the open one on the top moves the cursor to the row below, as Archi
   expect(getApp().selectedId).toBe(8);
 });
 
+it("clearing the open one with the one below it checked moves the cursor past both (Codex review)", async () => {
+  page = [row(1), row(2)];
+  due = [row(7), row(8)];
+  applyReminders(snapshot([7, 8]));
+  await vi.waitFor(() => expect(ids()).toEqual([7, 8, 1, 2]));
+  setApp({ selectedId: 7 });
+  cleared = snapshot([7, 8]).reminders;
+  due = [];
+  await clearReminder([7, 8]);
+  expect(getApp().selectedId).toBe(1);
+  await vi.waitFor(() => expect(ids()).toEqual([1, 2]));
+  expect(getApp().selectedId).toBe(1);
+});
+
 it("an act on a row the top doesn't hold moves nothing", async () => {
   page = [row(1), row(2)];
   due = [];

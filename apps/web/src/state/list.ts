@@ -300,17 +300,19 @@ export function letGoOfTop(threadIds: readonly number[]): void {
 export type TopEnded = { reminder: true } | { followupId: number };
 
 /**
- * The open one of these when the act takes it off the top's Reminders part (the owner, 2026-12-06): it was there and
- * nothing else keeps it there now (a due reminder, another follow-up on top). Null: it stays where it is, or isn't open there.
+ * Those of these the act takes off the top's Reminders part, when the open one is among them (the owner, 2026-12-06): on
+ * that part, and nothing else keeps them there now (a due reminder, another follow-up on top). Empty: the open one stays
+ * where it is, or isn't open there.
  */
-export function leavingTop(threadIds: readonly number[], ended: TopEnded): number | null {
+export function leavingTop(threadIds: readonly number[], ended: TopEnded): number[] {
   const s = getApp();
-  const open = s.selectedId;
-  if (open === null || !threadIds.includes(open) || !inPlainInbox(s)) return null;
-  if (useList.getState().itemsKey !== listKey() || inboxTop.ids.indexOf(open) < inboxTop.pinned) return null;
-  const due = !("reminder" in ended) && useReminders.getState().byThread.get(open)?.due === true;
-  const following = followupsOffered(s) && !!useFollowups.getState().byThread.get(open)?.some((r) => r.inboxState === "onTop" && !("followupId" in ended && r.id === ended.followupId));
-  return due || following ? null : open;
+  if (s.selectedId === null || !threadIds.includes(s.selectedId) || !inPlainInbox(s) || useList.getState().itemsKey !== listKey()) return [];
+  const reminding = new Set(inboxTop.ids.slice(inboxTop.pinned));
+  const kept = (id: number) =>
+    (!("reminder" in ended) && useReminders.getState().byThread.get(id)?.due === true) ||
+    (followupsOffered(s) && !!useFollowups.getState().byThread.get(id)?.some((r) => r.inboxState === "onTop" && !("followupId" in ended && r.id === ended.followupId)));
+  const leaving = threadIds.filter((id) => reminding.has(id) && !kept(id));
+  return leaving.includes(s.selectedId) ? leaving : [];
 }
 
 /**

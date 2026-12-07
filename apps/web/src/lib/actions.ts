@@ -443,12 +443,13 @@ export function leaveRows(targets: readonly number[]): LeftRows {
  * back with; none when the open one stays where it is (the refresh still lets go of it).
  */
 export function leaveTop(threadIds: readonly number[], ended: TopEnded): LeftRows | undefined {
-  const open = leavingTop(threadIds, ended);
-  if (open === null) {
+  // (all of them a batch takes off it: the cursor never lands on one that's going too, Codex review)
+  const leaving = leavingTop(threadIds, ended);
+  if (!leaving.length) {
     letGoOfTop(threadIds);
     return undefined;
   }
-  const left = leaveRows([open]);
+  const left = leaveRows(leaving);
   void reloadList({ keepSelection: true });
   return left;
 }
