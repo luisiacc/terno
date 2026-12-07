@@ -1,6 +1,6 @@
 # Plan 321: categories and filters on every device
 
-- **Status:** proposed, draft 3 (after two passes of the second-opinion round by Fable 5.2 and Gemini 4 Neon; the last sections list what they changed). Nothing is built. **Pro only.** Built on plan 320's substrate (the object, pairing, keys, the records layer of plan 320 §5, the account inventory), after plan 348, before plan 320's call cache. Its value doesn't depend on Stage 0's hit rate.
+- **Status:** proposed, draft 4 (after three passes of the second-opinion round by Fable 5.2 and Gemini 4 Neon; the last sections list what they changed). Nothing is built. **Pro only.** Built on plan 320's substrate (the object, pairing, keys, the records layer of plan 320 §5, the account inventory), after plan 348, before plan 320's call cache. Its value doesn't depend on Stage 0's hit rate.
 - **Split from:** plan 320 draft 7's §5b (Part 3), after the 2026-12-01 review round. Supersedes plan 50 §3.5 for categories and filters.
 
 ## The request
@@ -41,17 +41,15 @@
 
 | Kind | Stable key | Value | Notes |
 |---|---|---|---|
-| `cat.name`, `cat.color`, `cat.flags`, `cat.note` | `sync_id` | name; color; auto-apply and show in Inbox; the AI note (plan 319) | one record per field, so a recolor offline never overwrites a newer note |
-| `cat.forward` | `sync_id` | the forward's addresses, on or off | the addresses once, for every account |
+| `cat` | `sync_id` | name, color, auto-apply, show in Inbox, the AI note (plan 319), the forward's addresses and on or off | one record: created and deleted whole (Gemini: five records per category could arrive half made across pages and leave orphans on delete); the cost is that two offline edits of different fields of one category on two devices keep the newer edit's whole record |
 | `fwd.allowed` | rule `sync_id`, account address | turned on for this account by a device that holds it (§5) | |
 | `fwd.home` | account address | the device that sends this account's forwards, since when, and a hand-over cutoff | one per mail account, for every rule (§5) |
-| `fwd.mark` | account address | the arrival time of the newest mail the home has forwarded | |
+| `fwd.done` | account token, message key | forwarded or cancelled, by the home | 35 days; replaces draft 3's watermark (§5) |
 | `catOrder` | — | the ordered list of category `sync_id`s | a category it doesn't list follows it by name; a new one is appended by its maker |
-| `filter.rule` | `sync_id` | name and the rule in portable form (accounts by address, categories by `sync_id`, a folder by account address and folder key, forward addresses), **`source`, `auto` and `learnedKey`** | one unit; Gemini: without `auto`, an "Archive similar" filter arrived unprotected and archived colleagues' mail |
-| `filter.enabled`, `filter.forwardPaused` | `sync_id` | on or off; stopped at the cap | separate, so turning a filter off never reverts its rule |
+| `filter` | `sync_id` | name, on or off, the rule in portable form (accounts by address, categories by `sync_id`, a folder by account address and folder key, forward addresses), `source`, `auto`, `learnedKey`, `forwardPaused` | one record, as the app saves it (saving a rule already resets `forwardPaused`, `packages/store/src/forwards.ts:69-77`); without `auto`, an "Archive similar" filter would arrive unprotected and archive colleagues' mail |
 | `alias` | the merged `sync_id` | the `sync_id` it was merged into | durable: re-pointing survives renames and epochs (§4) |
-| `placement` | thread (§1) | the thread's categories after a move (drag, "Move to…", "Everything from X → Out of C"), and how it was made (by hand, bulk, or an undo) | newest wins: two offline moves leave one category; applied through `moveThreads`, which trains as a local move does |
-| `toggle` | thread, category | added or removed (right-click, accept a suggestion, bulk add), and how | applied on top of the newest placement when newer than it, through `addToCategory`/`removeFromCategory` (`categorize.ts:253-260, 316-340`) |
+| `placement` | thread (§1) | the thread's whole set of categories after a move (drag, "Move to…", an undo restoring a set), and how it was made | newest wins: two offline moves leave one category |
+| `toggle` | thread, category | added or removed (right-click, accept a suggestion, bulk add, and "Everything from X → Out of C", which removes only C from each thread, `packages/backend/src/handlers.ts:954`), and how | applied on top of the newest placement when newer than it |
 | `decision` | thread | the categorizer's or the AI's filing | **ignored wherever the thread has any `placement` or `toggle`, whatever the clocks**; among decisions, newest wins; expires 35 days after written |
 | `reject` | thread, category | a suggestion the person rejected | applied through `rejectSuggestion`, which writes the negative example (`packages/db/src/categorize.ts:336-352`); 120 days |
 | `kept` | category, sender | "Don't file {sender} automatically" on or off | newest wins |
@@ -60,13 +58,14 @@
 - **Filter filings aren't synced:** every device runs the synced filter at ingest and files alike.
 - **Review stays per device:** pending suggestions come from each device's categorizer; accepting one is a `toggle`, rejecting one a `reject`.
 - **Training needs no log** (Fable: draft 2's act log duplicated what applying state already writes): a device that joins trains from state, as rebuild already backfills examples from memberships.
-- **The person's records replace the machine's:** a thread with any `placement` or `toggle` has the memberships the categorizer or the AI made (`added_by` auto or agent) removed on every device, so its categories are exactly what folding the person's records gives (Gemini: a toggle on top of a different local auto-filing left the two devices with different sets).
+- **The person's records replace the machine's:** a thread with any `placement` or `toggle` has the memberships the categorizer or the AI made (`added_by = 'auto'`; not `agent`, which is an MCP agent acting for the person, `packages/backend/src/handlers.ts:911`, and trains like the person, `packages/db/src/categorize.ts:834`) removed on every device, so its categories are exactly what folding the person's records gives (Gemini: a toggle on top of a different local auto-filing left the two devices with different sets). **The first act of the person's on a thread first writes a `placement` of the categories it has now**, then the toggle, so right-clicking Travel onto a thread auto-filed in Receipts leaves both, everywhere (Fable: without it the rule removed Receipts, and multi-category through the right-click menu is how the product works).
 - **Account scope:** `placement`, `toggle`, `decision`, `reject` and `done` carry the thread's or message's `holds` token in clear; categories, order, filters, aliases and kept senders aren't per account and always sync.
 - Categorization's two settings (Ask AI for help, Auto-file) are plan 348's.
 
 ### 3. Applying what arrives
 
-- **Through the same store commands the UI uses** (create, rename, recolor, reorder, delete; filter create, edit, delete; `moveThreads`, `addToCategory`, `removeFromCategory`, `rejectSuggestion`, keep sender), in a remote mode that doesn't push back (plan 320 §5.3). An undo on one device arrives as the placement or toggle it restored.
+- **Through the same store commands the UI uses** (create, rename, recolor, reorder, delete; filter create, edit, delete; `rejectSuggestion`, keep sender), in a remote mode that doesn't push back (plan 320 §5.3). An undo on one device arrives as the placement or toggle it restored.
+- **A thread's folded categories apply through one new store command, `reconcileThreadCategories(thread, set, made)`,** in both stores: it sets any set of categories (none, one or several; `moveThreads` takes one target, `packages/db/src/categorize.ts:525-608`) and writes the training examples a local move or toggle would, **including the negative example for a removal even when this device never had the category** (`removeFromCategory` skips those, `categorize.ts:313`, so a joining device would never learn the person's "not this").
 - **References that don't resolve:** an account this device doesn't hold makes a filter inactive here ("This filter is for an account that isn't on this device"); an unseen category `sync_id` leaves the record pending until it arrives; a folder this device's account doesn't have is inactive until it appears.
 - **AI categorizing runs once per account in the common case:** a thread with any synced record isn't an AI candidate, so the device that sees it first decides it; two deciding at once both pay JEV's $0.00004, and the newest decision wins.
 
@@ -83,14 +82,16 @@
 **Forwards** (a category's or a filter's):
 
 - **One home per mail account, for every forward** (`fwd.home`, keyed by the account's address, so Gmail on one Mac and IMAP on another are one home): a device that holds the account, at first the one where its first forward was turned on. **Only the home sends that account's forwards**, exactly as plan 116 does today: 10 s notice and Cancel on the home, and **one send per message and address across every rule**, because one device plans them all (`forward_recipients (message_id, address)`, `packages/db/src/migrations.ts:1245-1250`). Gemini: a home per rule let a category's forward on one Mac and a filter's on another send the same mail to the same address twice. Other devices never plan synced forwards (`liveRules` gated on the home, `packages/db/src/forwards.ts:94-109`), so nothing is sent twice whether Terno is reachable or not, with no claims, leases or Send now.
-- **Mail filed by a person on another device** reaches the home as a placement; the home plans a category's forward for it exactly as for a local move (`packages/backend/src/handlers.ts:924`), within plan 116's rules for new mail.
+- **Mail filed by a person on another device** reaches the home as a placement; the home plans a category's forward for it exactly as for a local move (`packages/backend/src/handlers.ts:924`), within plan 116's rules for new mail. **Machine filings plan forwards only on the home:** the home's own categorizer filing at ingest plans as today; a `decision` from another device never plans or cancels a forward (Fable: otherwise whether mail went out depended on which device's categorizer won a race).
+- **The home sends only while it knows it's the home:** it must be syncing and have confirmed with Terno within the last hour that it's still the home, which its pull before new mail does (plan 320 §4.5); a running home also confirms twice a day with no mail, so Terno knows it's there. A home that can't confirm **holds** its forwards and sends them when it can (within plan 116's windows). **Every path that sends checks it:** planning at ingest, `Forwarding.start()`, and the wake's `forwards.poke()` (`packages/backend/src/core.ts:1187`, which today runs before any pull; Gemini). (Fable: a home that stayed on but couldn't reach Terno, or had left sync, kept forwarding while another device took over; the simulation sent 184 and 1,448 forwards twice under draft 3's rules, and none under these.)
 - **For an account the turning-on device doesn't hold,** the rule is off for that account (no `fwd.allowed`) until a person turns it on from a device that holds it: "Forward new mail from {category} to ana@… was turned on from {device}. Turn it on here?". A paired device never makes another device send mail without a person there.
-- **A watermark:** with each forward it sends, the home pushes `fwd.mark`: the arrival time of the newest mail it has forwarded. It's what a new home starts after.
+- **A record per forwarded message:** with each forward it sends or the person cancels, the home pushes `fwd.done` for that message (Gemini: draft 3's single watermark date skipped mail that arrived out of order, waited for its files, or was filed late on another device).
+- **Every device holding the account keeps eligibility marks** while a synced forward exists for it, as the home does (plan 116 marks only while forwarding is active, `packages/backend/src/core.ts:1956`), and keeps them 3 days rather than plan 116's 24 hours (`FORWARD_ELIGIBLE_MS`, `packages/db/src/forwards.ts:171`), so a new home has the mail to plan from (Fable: draft 3's take-over would have found nothing).
 - **When the home is asleep,** its forwards wait for it (the simulation: a home laptop sleeping 12 hours a night sends overnight forwards in the morning), and the dialog says "Forwards are sent from {device}. Choose the device that's on most."
-- **When the home has been away a day** (its `seen_at` in Devices, plan 320 §3.2), the other devices holding the account show "Forwards from {device} haven't gone out since {time}" with **Send them from this Mac**. That makes this device the home: it forwards eligible mail that arrived after the watermark, within plan 116's 3 days (`FORWARD_MAX_AGE_MS`, `packages/core/src/forwarding.ts:21`), and from then on. (Fable: without this, a home off for a week dropped every forward older than 3 days, silently; the simulation lost 322 forwards with the home off for 5 days and 1,709 with it gone for good, and none with take-over.)
-- **A home coming back** pulls before its forwarding starts (`Forwarding.start()`'s first look, `packages/backend/src/forwarding.ts:98-111`, waits for that pull, 2 s at most), learns it isn't the home any more, and drops its queue. If it can't reach Terno, it holds its queue until it can.
-- **Changing the home on purpose:** from the forward dialog on a device that holds the account. The old home acknowledges when it next pulls, with a **cutoff**: it forwards mail that arrived up to the cutoff, and the new home forwards what arrived after it, so no message falls between them. If the old home has left (removed, signed out, no longer holding the account), the new home starts after the watermark at once.
-- **When sync stops** on a device (switch off, Pro lapsed, signed out), forwards homed there keep running there, and forwards homed elsewhere don't; a person can turn a forward on locally there, as today, and the dialog warns that their other devices may forward it too.
+- **When Terno hasn't heard from the home for a day** (its `seen_at`, by the server's clock), or the home released it, the other devices holding the account show "Forwards from {device} haven't gone out since {time}" with **Send them from this Mac**. Once that device's `fwd.home` is accepted by Terno, it's the home. **It forwards on its own the eligible mail of the last 3 days that has no `fwd.done`, except mail that arrived while the old home might have sent it without being able to say so** (from 10 minutes before the old home's last contact to an hour after it), which is put to the person: "Up to {n} messages from {time} to {time} may not have been forwarded from {device}. Forward them / Leave them". The backlog counts against plan 116's 100 a day (`FORWARD_CAP`); past it the forward pauses as today, with its notice. (Fable: without take-over, a home off for a week dropped every forward silently; the simulation lost 322 with the home off for 5 days and 1,709 with it gone, and none with take-over.)
+- **A home coming back** pulls before its forwarding starts (`Forwarding.start()`'s first look, `packages/backend/src/forwarding.ts:98-111`, waits for it, 2 s at most), learns it isn't the home any more, and drops its queue. If it can't reach Terno, it holds its queue (the hour rule).
+- **Changing the home on purpose:** from the forward dialog on any device that holds the account, which writes a request. **The home makes the change itself** when it next pulls: it stops planning, lets its 10 s queue finish, pushes its last `fwd.done` records and `fwd.home` naming the new device. The new device starts when it sees itself named. One way to change homes, exact, no hand-over handshake (Fable). If the home doesn't answer, take-over applies.
+- **Leaving sync releases the home:** a home whose sync stops (switch off, signed out) releases it (pushed if it can be) and stops sending synced forwards; the other devices are offered the home at once. With Pro lapsed, every device keeps its own forwards off until a person turns one on locally, with the warning "Your other devices may forward this too."
 
 **Mailbox actions** (archive, trash, spam, mark read, star, move to folder):
 
@@ -102,7 +103,7 @@
 ### 6. When it runs
 
 - Under Pro, paired, with "Sync settings, categories and filters" on (plan 320 §3.5). No AI needed.
-- **Pro lapsing or the switch going off:** each device keeps its copy; syncing stops; forwards stay with their homes. The Devices group says so.
+- **Pro lapsing or the switch going off:** each device keeps its copy; syncing stops; the home is released (§5). The Devices group says so.
 - **A new epoch:** plan 320 §4.4's rule (the remover uploads, others push only what's missing or newer); aliases and tombstones carried; never reconciling by name again.
 
 ### 7. Bounds
@@ -111,13 +112,13 @@ Per account: ≤ 500 categories, ≤ 1,000 filters, ≤ 200,000 thread records (
 
 ### 8. Copy (en and es together)
 
-The forward dialog: "Forwards are sent from {device}. Choose the device that's on most." and the home picker; "Forwards from {device} haven't gone out since {time}" with "Send them from this Mac"; the local-forward warning when sync is off ("Your other devices may forward this too."); "Forward new mail from {category} to ana@… was turned on from {device}. Turn it on here?". The inactive-filter reasons of §3 and §4.
+The forward dialog: "Forwards are sent from {device}. Choose the device that's on most." and the home picker; "Forwards from {device} haven't gone out since {time}" with "Send them from this Mac"; "Up to {n} messages from {time} to {time} may not have been forwarded from {device}." with "Forward them" and "Leave them"; "Waiting for Terno before forwarding" on a home holding its queue; the local-forward warning when sync is off ("Your other devices may forward this too."); "Forward new mail from {category} to ana@… was turned on from {device}. Turn it on here?". The inactive-filter reasons of §3 and §4.
 
 ### 9. The simulation
 
 `scripts/share-sim/config.ts` (10 seeds a world, 14 days; a fifth of mail matches a filter that archives, files and forwards; a tenth of those the person restores, from 30 s after arrival; 2% of forwards cancelled). "Today": synced filters, each device acting on its own. "Plan 321 draft 1": once-records, no automatic send while Terno is unreachable. "Draft 2": §5.
 
-| World | Today: sent twice / cancels ignored / restores undone | Draft 1 | Draft 2 |
+| World | Today: sent twice / cancels ignored / restores undone | Draft 1 | Draft 2 (home per device) |
 |---|---|---|---|
 | two Macs, always on | 2,089 / 90 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | the laptop's mail lands up to 5 min late | 2,152 / 96 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
@@ -129,22 +130,31 @@ The forward dialog: "Forwards are sent from {device}. Choose the device that's o
 | a crash after the provider took a send (5%) | 2,086 / 91 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | a category and a filter forwarding one mail | 2,181 / 188 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | three devices, a tablet with late mail | 2,202 / 159 / 190 | 0 / 0 / 0 | 0 / 0 / 0 |
-| the home desktop off for 5 days | | | draft 2: 322 forwards never sent; draft 3: 0, p95 delay 15 h |
-| the home desktop dead from day 3 | | | draft 2: 1,709 never sent; draft 3: 0, p95 delay 15 h |
+| the home desktop off for 5 days | | | 322 never sent |
+| the home desktop dead from day 3 | | | 1,709 never sent |
 
-Draft 3 keeps draft 1's guarantees with none of its machinery, and forwards no longer wait for Terno; what it gives up is a forward going out while its home is asleep, and up to a day and the person's answer when the home is away (the take-over worlds above press "Send them from this Mac" within 8 hours of the notice). What the simulation doesn't model: a planned home change (the cutoff rule), Sent folders, and the person's own judgement.
+**Draft 4** (§5: the hour rule, take-over by the server's clock, release on leaving sync, the person deciding the uncertain stretch), with draft 3's rules beside it, simulated honestly (a device learns it lost the home only by reaching Terno; draft 3's first simulation let it know at once):
+
+| World | Draft 3 | Draft 4 |
+|---|---|---|
+| every world above | 0 / 0 / 0 | 0 / 0 / 0; forwards wait while the home can't reach Terno (p95 52 min with 2-hour outages a day) |
+| the home desktop off for 5 days, or dead | 0 never sent, p95 9–13 h | 0 never sent, p95 13 h |
+| the home desktop on but unable to reach Terno for 30 hours | **184 sent twice** | 0; 3 messages put to the person |
+| the home desktop leaving sync on day 4, still used | **1,448 sent twice** | 0; 1 message put to the person; p95 54 s |
+
+Draft 4 keeps draft 1's guarantees with little of its machinery; what it gives up is a forward going out while its home is asleep or can't reach Terno, and up to a day and the person's answer when the home is away (the take-over worlds press "Send them from this Mac" within 8 hours of the notice). What the simulation doesn't model: a planned home change, plan 116's daily cap on a backlog, Sent folders, and the person's own judgement.
 
 ### 10. Tests
 
 - **Migration:** `sync_id` added and backfilled in background slices, resumable, unique on restart; the IndexedDB upgrade; ≤ 1 s at 50k threads (`migrations.perf.test.ts`).
 - **Records, both stores:** a category's fields edited on two devices (each field's newest wins); order with a new category on each; two offline moves of one thread (one category) training both devices alike; a toggle before and after a placement; a decision never over a placement or toggle, whatever the clocks; an undo arriving as the placement it restored; a rejection writing the negative example and no membership; a joining device training from state; a filter's `auto`, `source`, `learnedKey` and `forwardPaused` arriving intact (an "Archive similar" filter still spares correspondents).
 - **Names:** two same-named categories meeting at first join (one, an alias written); a rename to an existing name after joining (stays two); an alias followed after the merged category is renamed and after an epoch; a reconciled forward arriving off; import after pairing.
-- **Effects:** every `config.ts` world as a regression; only the account's home sends; a category's and a filter's forward to one address send once; a remote placement's forward planned on the home; a forward turned on from a device without the account arrives off; the watermark pushed with sends; take-over after a day away, forwarding after the watermark within 3 days; a home coming back dropping its queue after its pull; a planned change's cutoff (no message forwarded twice or skipped); a home that has left; a catch-up archive skipped after a restore on another device; `done` written inside the ingest path and pushed after commit; `filters.apply` writing `done`.
+- **Effects:** every `config.ts` world as a regression; only the account's home sends, and only within an hour of confirming; a held queue sent when Terno answers; take-over only after a day of the server not hearing from the home, or a release; the uncertain stretch put to the person, never sent automatically; leaving sync releasing the home; a planned change made by the home itself; eligibility marks on every holding device for 3 days; `fwd.done` per message, and take-over skipping every message that has one; a remote decision never planning or cancelling a forward; the first personal act writing a placement of the current categories; a category's and a filter's forward to one address send once; a remote placement's forward planned on the home; a forward turned on from a device without the account arrives off; `fwd.done` pushed with each send and cancel; take-over after a day away, forwarding the last 3 days' mail without `fwd.done`; a home coming back dropping its queue after its pull; a planned change's cutoff (no message forwarded twice or skipped); a home that has left; a catch-up archive skipped after a restore on another device; `done` written inside the ingest path and pushed after commit; `filters.apply` writing `done`.
 - **E2E (`apps/web/e2e`, desktop design):** the forward dialog's home, the turn-it-on-here prompt, the inactive reasons; axe-clean in light and dark.
 
 ### 11. Order of work
 
-After plan 320's substrate and plan 348: the `sync_id` migrations; records and their merge; aliases and tombstones; forwards with homes, watermarks and take-over; `done` records in ingest; copy; then a Codex code review, the perf gates, and a two-profile run on staging with unequal accounts.
+After plan 320's substrate and plan 348: the thread and message identity of plan 320 §5.2a (which also brings plan 348's pins, reminders and Needs you records); the `sync_id` migrations; records and their merge; aliases and tombstones; forwards with homes, watermarks and take-over; `done` records in ingest; copy; then a Codex code review, the perf gates, and a two-profile run on staging with unequal accounts.
 
 ## Out of scope
 
@@ -182,3 +192,23 @@ Gemini 4 Neon's second pass:
 9. **A home coming back could resume before its pull,** and a remote placement's forward wasn't stated: `Forwarding.start()` waits for the pull; the home plans forwards for remote placements (§5).
 
 Draft 1's own review history (Codex Astra and Fable, 2026-12-01: once-records, act logs, anchors, tombstones, the forward-arrives-off rule) is in git history (c8f378080).
+
+## Revisions after the third pass (draft 3 → draft 4)
+
+Gemini 4 Neon's third pass:
+
+7. **The watermark skipped out-of-order, file-waiting and late-filed mail:** a `fwd.done` record per message; take-over skips those (§5). Simulated: the same clean results.
+8. **The wake's `forwards.poke()` sent before any pull:** every send path is under the hour rule (§5).
+9. **`added_by = 'agent'` is an MCP agent acting for the person,** not the machine: only `auto` is replaced (§2).
+10. **"Out of C" removes one category and `moveThreads` takes one target:** "Out of C" is a toggle; folded sets apply through `reconcileThreadCategories`, which also writes the negative example a joining device would otherwise never learn (§2, §3).
+11. **One record per category and per filter** instead of one per field: created and deleted whole (§2).
+12. **The simulator ran draft 3's mailbox actions through draft 1's server check:** fixed; drafts 3 and 4 undo no restores in any world (§9).
+
+Fable 5.2's third pass:
+
+1. **A home that stayed on but couldn't reach Terno, or had left sync, kept forwarding while another device took over:** the home sends only within an hour of confirming it's the home, holds otherwise, confirms twice a day while idle; take-over by the server's clock or after a release; the stretch the new home can't be sure of is put to the person. Simulated with the old home learning only by reaching Terno (§5, §9).
+2. **Take-over found no mail to plan from:** plan 116 marks eligibility only while forwarding is active and for 24 hours; every holding device keeps marks for 3 days while a synced forward exists; the watermark uses the message's own date; the backlog counts against the daily cap (§5).
+3. **The person's records replacing machine memberships broke multi-category:** the first personal act writes a placement of the current categories first (§2).
+4. **Remote decisions and forwards:** only the home's own filing plans a forward (§5).
+5. **The planned hand-over's cutoff handshake** is gone: the home makes the change itself (§5).
+6. **Stale text:** §9's headers; draft numbers.

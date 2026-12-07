@@ -1,6 +1,6 @@
 # Plan 320: AI work done once per Terno account, not once per device
 
-- **Status:** proposed, draft 10. Nothing is built. Drafts 9 and 10 follow a second-opinion round by Fable 5.2 and Gemini 4 Neon, in passes (the last sections list what each changed); earlier drafts went through three rounds of Fable and Codex Astra, a simulator of the design (`scripts/share-sim/`) and Codex Astra's audit of that simulator. **Pro only** (the owner, 2026-11-30). Three plans share one substrate: this one (the substrate, the shared AI answers, and the person's acts on AI rows), **plan 321** (categories and filters) and **plan 348** (personal settings and per-sender choices).
+- **Status:** proposed, draft 11. Nothing is built. Drafts 9–11 follow a second-opinion round by Fable 5.2 and Gemini 4 Neon, in passes (the last sections list what each changed); earlier drafts went through three rounds of Fable and Codex Astra, a simulator of the design (`scripts/share-sim/`) and Codex Astra's audit of that simulator. **Pro only** (the owner, 2026-11-30). Three plans share one substrate: this one (the substrate, the shared AI answers, and the person's acts on AI rows), **plan 321** (categories and filters) and **plan 348** (personal settings and per-sender choices).
 - **Order** (§13): Stage 0's measurement first (local, no server); then the substrate; then plans 348 and 321 on it; then the call cache, if Stage 0 says so; then acts on AI rows.
 - **Builds on:** plan 298 (Pro end to end: `apps/cloud`, sessions, the relay, `CloudClient`), plan 50 (Terno Cloud: §3.5 encrypted sync, §11 revisions 3, 5, 7–10, §12), plan 131 (AI tasks base), plan 291 (prompt caching: per-job costs), plan 211 (per-account AI and the account checks), plan 300 (promoted background requests).
 - **Branch:** `t3/ai-result-sharing`, on main (Pro landed as f4ddefe0f).
@@ -41,6 +41,7 @@ Facts from the code on this branch.
 - **The limiter's last check:** `beforeAhead` after queueing (`packages/backend/src/ai-limiter.ts:288`); revocation wraps the limiter (`packages/backend/src/ai-service.ts:401, 454`).
 - **Mail arrives by push or poll:** IMAP holds IDLE (`packages/mail/src/imap.ts:657-862`), so two devices see new mail within seconds of each other; Gmail hears of new mail only from each device's own 40 s poll (`SYNC_INTERVAL_MS`, `packages/backend/src/core.ts:220`), at its own phase.
 - **The Pro server** (`apps/cloud`): one Worker, D1 only (no Durable Objects, R2, KV, WebSockets or cron triggers). Installs, sessions (90 days, sliding, bound to the install), the server's own `accountId`, a 1-hour relay credential. `POST /v1/auth/code/verify` always mints a new session (`apps/cloud/src/codes.ts:96-128`), so there's no step-up on an existing session; `POST /v1/auth/signout` exists (`codes.ts:129-138`) but the app calls it only when the account's owner changes (`packages/backend/src/cloud/pro.ts:353`), so there's no sign-out a person can choose; there's no account-deletion route. Production is deployed (plan 340), and release builds read their cloud origin from the build (`packages/backend/src/cloud/config.ts:22-42`).
+- **Pro is bound to the Mac's owner mailbox:** `ProService` sends and verifies sign-in codes only for `store.owner.email` (`packages/backend/src/cloud/pro.ts:660-667, 705-715`) and treats an account whose email isn't the owner's as not linked (`linked()`, `:183-185`). A Mac that holds only `alice@acme.com` can't sign in to the Pro account `alice@gmail.com` bought, so the different-accounts-per-device cases of §4.6 couldn't happen today (Gemini).
 - **The app's cloud client** (`packages/backend/src/cloud/client.ts`): pinned origin, `redirect: "error"`, 15 s timeout, `fetchFor("cloud")`. `ProService` refreshes its token 7 days before a period ends or every 30 days (`cloud/pro.ts:14, 21, 307-309`); it has `ownerChanged()` but no user sign-out.
 - **No sync code exists.** Plan 50 §3.5 designed one and it's unbuilt.
 
@@ -152,20 +153,22 @@ Answers are write-once and any accepted answer to a request is as good as anothe
 CREATE TABLE calls (key BLOB PRIMARY KEY, state INTEGER NOT NULL CHECK (state IN (0, 1)), lease TEXT, holder TEXT,
   attempt TEXT, until INTEGER, at INTEGER NOT NULL, epoch INTEGER NOT NULL, ct BLOB);   -- 0 held, 1 stored
 CREATE INDEX calls_stored_at ON calls(at) WHERE state = 1;
+CREATE INDEX calls_held_until ON calls(until) WHERE state = 0;
+CREATE TABLE inventory (install_id TEXT NOT NULL, token BLOB NOT NULL, PRIMARY KEY (install_id, token)) WITHOUT ROWID;
 -- the substrate
 CREATE TABLE devices (install_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL, added_at INTEGER NOT NULL, seen_at INTEGER) WITHOUT ROWID;
 CREATE TABLE pairings (id TEXT PRIMARY KEY, json TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;   -- schema, epoch, gen, bytes, verify key, initialized
-CREATE TABLE inventory (install_id TEXT NOT NULL, token BLOB NOT NULL, PRIMARY KEY (install_id, token)) WITHOUT ROWID;
 CREATE TABLE records (id BLOB PRIMARY KEY, kind TEXT NOT NULL, holds BLOB NOT NULL, hlc TEXT NOT NULL, seq INTEGER NOT NULL,
-  expires INTEGER, thread INTEGER NOT NULL DEFAULT 0, ct BLOB NOT NULL, sig BLOB NOT NULL);   -- holds X'' for records of no account
+  expires INTEGER, thread INTEGER NOT NULL DEFAULT 0, ct BLOB NOT NULL);   -- holds X'' for records of no account;
+                                                                          -- thread: 0 not one, 1 a machine decision, 2 the person's
 CREATE INDEX records_holds_seq ON records(holds, seq);
-CREATE INDEX records_thread_seq ON records(seq) WHERE thread = 1;
+CREATE INDEX records_thread_seq ON records(thread, seq) WHERE thread > 0;
 CREATE INDEX records_expires ON records(expires) WHERE expires IS NOT NULL;
 ```
 
 - **Rowid tables for anything holding ciphertext** (Gemini): `WITHOUT ROWID` stores whole rows in the primary key's B-tree and suits only small rows; an answer is up to 128 KB.
-- **Indexes** (Gemini): `calls_stored_at` makes eviction and expiry index scans, only over stored answers, so claims write no index. **One index serves every pull:** records of no account carry an empty `holds`, so a pull is "`holds IN (this device's tokens and X'')` and `seq > cursor`" on `records_holds_seq`, never a scan of another account's 200,000 thread records. `records_thread_seq` makes the thread-record cap's eviction an index scan (the object keeps the count in `meta`); `records_expires` serves the sweep.
+- **Indexes** (Gemini): `calls_stored_at` and `calls_held_until` make eviction, expiry and the sweep of abandoned leases index scans. **One index serves every pull, with a cursor per `holds`:** a pull names each of the device's tokens (and `X''` for records of no account) with its own cursor, and the object runs `WHERE holds = ? AND seq > ? ORDER BY seq LIMIT ?` once per token, a pure index range (Gemini: one query over `holds IN (…)` ordered by `seq` sorts every matching row in a temporary B-tree, so paging a first upload read rows quadratically). The same per-token cursors serve a device that adds an account later. `records_thread_seq` evicts machine decisions first, then the person's oldest thread records, by index; `records_expires` serves the sweep.
 - **Schema in code, versioned** (`meta.schema`), run in `blockConcurrencyWhile` on first wake; the constructor does nothing else.
 - **The claim transition is synchronous SQL** in one turn; a waiter is registered in memory before the turn yields, so a put in a later turn wakes it, and the put's output gate holds the waiter's `hit` until the write is durable. On eviction or a deploy, held requests fail and devices `claim` again.
 - **`kind`:** a descriptive value the object checks in code and reads as unknown when it doesn't know it (plan 267); `calls.state` is a behaviour flag and keeps its check.
@@ -173,16 +176,16 @@ CREATE INDEX records_expires ON records(expires) WHERE expires IS NOT NULL;
 #### 3.3 Bounds, expiry and cleanup
 
 - A sealed answer ≤ 128 KB; **a record ≤ 64 KB** (Gemini: a snippet can be 54 KB, `packages/core/src/snippets.ts:26-46`; 500 category ids in one order record about 20 KB). A value bigger than that (a forward list past 64 KB) doesn't sync, and the place it's edited says so.
-- **Clears and tombstones don't fill caps:** an unpinned pin, a cleared reminder or a cleared rule expires 120 days after it's written; deletion tombstones are counted apart from live records (Gemini: otherwise pinning and unpinning would fill a cap for good).
+- **The server's caps are totals, not per kind:** ≤ 250,000 records and ≤ 100 MB per account, counted in `meta`; each kind's own limit (categories, snippets, pins…) is the app's, which already enforces it locally. Clears (an unpinned pin, a cleared reminder or rule) expire 120 days after they're written, so pinning and unpinning never fill anything; deletion tombstones are small and stay (Gemini: the server can't tell a tombstone from a live record inside the ciphertext, so per-kind live caps couldn't be enforced there).
 - Per account: ≤ 20,000 puts a day; ≤ 5,000 claims and lookups an hour; ≤ 200 waiters held at once; one open pairing, 5 minutes, one try per code; ≤ 10 failed pairings a day. Over a limit: `429 share_busy` with `until`; the device runs unshared.
 - **Answers ≤ 64 MB per account; past it the oldest go first** (an index scan on `calls_stored_at`). Records aren't answers and are never evicted to make room; their bounds are per kind (plans 321 and 348, §6).
 - **The local guard:** ≤ 50,000 lookups, claims and puts a day per device; past it, unshared until midnight.
-- **Expiry:** answers 35 days; done-records 35 days; acts 120 days after their last write. **One alarm**, armed only while something can expire (stored answers, expiring records, open pairings), for a day later; each run deletes what's expired in pages of 1,000 and re-arms while anything expiring is left. **An object with only lasting records has no alarm** and costs nothing.
+- **Expiry:** answers 35 days; done-records 35 days; acts 120 days after their last write. **One alarm**, armed only while something can expire (stored answers, held leases from the first claim, expiring records, open pairings), for a day later; each run deletes what's expired in pages of 1,000 and re-arms while anything expiring is left. **An object with only lasting records has no alarm** and costs nothing.
 - **When Pro ends:** sharing and record pushes stop (§3.4); records are kept for 180 days after the account last used them under Pro, then deleted. D1 keeps **`share_objects (account_id, created_at, pro_seen_at)`**: a row written at the bootstrap, `pro_seen_at` refreshed at most daily by the Worker when a share request arrives under Pro. **A daily cron trigger** (new: `triggers.crons`) deletes the objects whose `pro_seen_at` is over 180 days old and whose account isn't Pro now, then their rows. It never touches an account without an object, and a refund or suspension (which zero `eligible_until`, `apps/cloud/src/billing.ts:104, 262`, `admin/actions.ts:135`) counts from the last Pro use, not that night (Gemini). Deleting a Terno account is its own plan, with billing (Gemini: D1's foreign keys don't cascade and a live Creem subscription must end first); until then the admin can delete an account's object.
 
 #### 3.4 Routes and auth
 
-Every `/v1/share/*` route takes the **session** (one D1 read, as the relay's credential check is). The object takes the `accountId` from that session and the install from its install credential, never from the body. "Member": the install is in `devices` for the current epoch. "Pro": read in the session's D1 batch from the subscription row, as the relay does (`apps/cloud/src/relay/index.ts:52-58`), never by asking Creem. "Step-up": a sign-in code verified for **this** session in the last 10 minutes.
+Every `/v1/share/*` route takes the **session** (one D1 read, as the relay's credential check is). The object takes the `accountId` and the install from that session's row (`requireSession` reads both, `apps/cloud/src/auth.ts:30-41`), never from the body. "Member": the install is in `devices` for the current epoch. "Pro": read in the session's D1 batch from the subscription row, as the relay does (`apps/cloud/src/relay/index.ts:52-58`), never by asking Creem. "Step-up": a sign-in code verified for **this** session in the last 10 minutes.
 
 | Route | Who | Pro | Notes |
 |---|---|---|---|
@@ -190,16 +193,17 @@ Every `/v1/share/*` route takes the **session** (one D1 read, as the relay's cre
 | `calls/claim`, `calls/wait` | member | yes | |
 | `calls/put` | member | yes | signed (§4.2) |
 | `share/clear` | member | no | Clear AI data; signed |
-| `inventory/set` | member | no | signed |
-| `inventory/get` | member | no | |
+| `inventory/{set,get}` | member | no | the call cache only (§13 step 4); `set` signed |
 | `records/pull` | member | no | |
 | `records/push` | member | yes | each record signed (§4.2), the clock checked (§5.2) |
 | `devices/list` | member; a non-member with step-up sees only when each was added and last seen | no | names live in sealed `device` records |
 | `devices/remove`, `share/start-over` | member with step-up; Start over also a non-member with step-up (§4.4) | no | a new epoch |
-| `pair/open` | member, or the bootstrap (§4.3) with step-up | yes | |
-| `pair/commit` | the member that opened the pairing | yes | |
+| `pair/open` | member, signed; or the bootstrap (§4.3) with step-up | yes | |
+| `pair/commit` | the member that opened the pairing, signed | yes | a stolen session can't enrol a device |
 | `pair/join` | any signed-in install of the account | yes | binds the pairing to that install |
 | `pair/msg`, `pair/wait`, `pair/receipt` | the two installs bound to the pairing | yes | anyone else: 404 |
+
+**Signing in to a Terno account from a Mac that doesn't hold its mailbox** (the substrate builds it; a change to plan 298's rule): `plan.sendCode(email)` and `plan.verifyCode(email, code)` take the Terno account's email, defaulting to the owner's; `linked()` checks the signed-in account, not the owner; plan 304's code watch runs only when that mailbox is on this Mac (otherwise the person types the code from wherever they read that mail). Leaving a Terno account is the explicit sign-out below, no longer an owner change.
 
 **Auth routes** the substrate builds or extends:
 
@@ -236,7 +240,7 @@ Logs as today: route pattern, status, duration. Never a key, size, count, instal
 - AES-256-GCM, a fresh random 96-bit IV per seal.
 - **Associated data:** `frame("terno/share/v1", kind, id, epoch)`; a record's also carries its hybrid clock, so the clock the object compares is the one sealed.
 - **Padding** to the next 512 bytes; no compression.
-- **Every record push is signed** over `frame(id, kind, holds, hlc, sha256(ct))` with the epoch's key; the object refuses one that doesn't verify. **A stolen session without `R` can't write a record at all**, so draft 8's kept previous version (`prev`, 7 days) and its undo are gone. **So is every other write that could destroy something** (Gemini): `calls/put`, `share/clear` and `inventory/set` are signed over their bodies too, so a stolen session can't fill the answer cache with garbage, clear it, or empty the inventory.
+- **Every write that could destroy something is signed** with the epoch's key, once per request over its whole body (Fable: one signature per push, not one stored per record): `records/push`, `calls/put`, `share/clear`, `inventory/set`, and a member's `pair/open` and `pair/commit`. **Each signature is over `frame("terno/sig/<route>/v1", epoch, installId, body)`**, with the route's own state in the body (the cache generation for `calls/put` and `share/clear`, the inventory version for `inventory/set`), so a signature for one route, epoch or device can't be replayed on another (Gemini). The object refuses a request that doesn't verify. **A stolen session without `R` can't write a record, fill the answer cache with garbage, clear it, or empty the inventory**, so draft 8's kept previous version (`prev`, 7 days) and its undo are gone. Devices still authenticate each record themselves by its seal.
 
 #### 4.3 Adding a device: CPace
 
@@ -251,14 +255,14 @@ Both devices are signed in to the same Terno account. The existing device (O) ha
 6. **N's receipt is for O:** once it has stored `R`, N sends `HMAC(HKDF(ISK, "installed"), transcript)` through the object (`pair/receipt`, resent until acknowledged); only O can check it, and **O says "Added" only when it does**, or, if O gave up waiting, the next time Devices opens and finds N's sealed `device` record. The object keeps no "confirmed" state and never drops a member on a timer (Gemini: it can't check a MAC under `ISK`, and a receipt lost before a closed lid would have unpaired a working device). A member that lost its key before storing it says "This device wasn't added. Try again from your other device." and pairs again.
 7. **One joiner per code.** When a try fails, O says "That didn't work. If you didn't just type this code on your other device, someone else may be signed in to your Terno account." with **Sign out all other devices**.
 8. **The library:** `@noble/curves` (a new direct dependency; `@noble/hashes` is already in the lockfile). CPace's generator is ristretto255's 64-byte element derivation of SHA-512 of the generator string, **not** RFC 9380's `hash_to_curve`; only the draft's test vectors catch the wrong one. **The protocol and its implementation get an outside cryptography review before release.**
-9. **Why a PAKE and not a long code** (Fable proposed a one-time 128-bit code, 26 characters, that seals `R` directly, with no PAKE and no review): it's simpler to build, but the person would type 26 characters on every device they add instead of 6 digits. The plan keeps CPace for the 6 digits; if the owner prefers the long code, steps 3–4 collapse to one sealed message and the review goes.
+9. **Why a PAKE and not a long code** (Fable proposed a one-time code that seals `R` directly: 26 characters at 128 bits, or 12–16 stretched with scrypt): it's simpler to build, with no PAKE and no outside review, but the person types 12–26 characters on every device they add instead of 6 digits. The plan keeps CPace for the 6 digits; if the owner prefers the long code, steps 3–4 collapse to one sealed message and the review goes.
 
 #### 4.4 Removing a device, starting over
 
 - **Sign out on a device:** it deletes its `R`; the object removes it. No new epoch.
-- **Remove another device** (sold, given away, replaced), a member with step-up: the object removes it from `devices` and ends its sessions; it's refused from then on. **No new epoch** (Fable: the server already refuses it, and a new key made every remaining device pair again).
+- **Remove another device** (sold, given away, replaced), a member with step-up: the object removes it from `devices` (and, with the call cache, its inventory, bumping the inventory's version), and D1 ends its sessions and deletes their AI credentials; it's refused from then on. **No new epoch** (Fable: the server already refuses it, and a new key made every remaining device pair again).
 - **"It was lost or stolen"** is a choice in the Remove confirm: it also **changes the key** (a new epoch with a new verify key from the remover), so even someone holding the lost device's key and Terno's server together can't read anything new. The remaining devices pair again with a code each ("Your other devices will ask to be added again."). The old epoch's answers can't be opened and are swept.
-- **Records across an epoch:** the remover re-seals and uploads its whole set under the new key; **every other device, once paired, pulls first and pushes only what the server lacks or holds older** (by stable id and clock), never reconciling by name again. The same rule converges a device that comes back after months. Answers aren't carried (a cache).
+- **Records across an epoch:** the epoch change **deletes every record** in the same transaction (record ids are keyed by `R`, so old ones could never be opened or matched again; Gemini: they'd have stayed forever and failed to open on every pull); the remover re-seals and uploads its whole set under the new key; **every other device, once paired, pulls first and pushes only what the server lacks or holds older** (by stable key and clock, from the local `sync_clocks` table, §5.3), never reconciling by name again. The same rule converges a device that comes back after months. Answers aren't carried (a cache).
 - **Start over** (a new epoch with this device alone): members any time, after a confirm; **a non-member with step-up, after a confirm that lists the paired devices and when each was last seen** ("Your other devices will need to be added again. Nothing on them is deleted."). Draft 8's 14-day rule is gone (Gemini: a device that's in use can stay quiet longer than that, and a person whose only Mac was stolen yesterday was locked out). A stolen session can't get the code.
 - An epoch change never adopts a key automatically. Devices of the old epoch say "Sharing was set up again on another device" and offer Add this device.
 
@@ -268,13 +272,13 @@ The only live need for answers is the one another device is computing now, which
 
 - on start, wake, the window coming to the front, and Devices opening;
 - whenever any share response carries a newer `seq`;
-- **when mail arrives:** before a sync pass ingests new messages, and before a body that arrived runs body filters (`setBody`, `packages/db/src/sql-store.ts:749`), if the last pull is more than 30 s old, with a 1 s budget (past it, the pass goes on with what it has). A Mac in the background sees a filter turned off elsewhere before its next mail, and **a pass with no new mail sends nothing**, so an idle Mac makes no requests (Gemini: draft 9's "every 5 minutes" both woke idle objects and left a 5-minute window for undoing a restore).
+- **when mail arrives:** before a sync pass ingests new messages, and before a body that arrived runs body filters with mailbox actions (`setBody`, `packages/db/src/sql-store.ts:749`; only when such a filter exists, and never when the person opened the message, `readSelectedBody`, `packages/backend/src/core.ts:2560`, so opening mail never waits on Terno), if the last pull is more than 30 s old, with a 1 s budget (past it, the pass goes on with what it has). A Mac in the background sees a filter turned off elsewhere before its next mail, and **a pass with no new mail sends nothing**, so an idle Mac makes no requests (Gemini: draft 9's "every 5 minutes" both woke idle objects and left a 5-minute window for undoing a restore).
 
 A WebSocket would add tickets, reconnects, an allow-listed socket in the backend, hibernation's pitfalls and a socket per running app; pulling when mail arrives is what rules need.
 
 #### 4.6 Different mail accounts on different devices
 
-1. **An account inventory.** Each device keeps an opaque token for each account it holds, `holds = HMAC(K_index, frame("terno/acct/v1", providerKind, normalizedAddress))`, whatever the account's switches: what records route by and what the call cache gates on. A device updates its list on every account lifecycle event; every response carries the inventory's version. (Draft 9's `summary` and `reads` groups are gone, Fable: a peer with AI off for an account costs at most a few unread answers.)
+1. **`holds` tokens and the inventory.** Each device computes an opaque token for each account it holds, `holds = HMAC(K_index, frame("terno/acct/v1", providerKind, normalizedAddress))`, whatever the account's switches. **Records route by it** with no server state: a pull names the device's own tokens (§3.2). **The inventory** (which tokens each device holds) is the call cache's alone, for its gate below, and is built with it (Gemini: nothing in plans 321 and 348 needs it). A device updates its list on every account lifecycle event; every call-cache response carries the inventory's version. (Draft 9's `summary` and `reads` groups are gone, Fable: a peer with AI off for an account costs at most a few unread answers.)
 2. **The gate, per task:** an account another member also holds gets the full protocol (§2). One that no other device holds runs at once with no claim and no wait, then a **lease-free `put`** (§2.1), so a device that adds the account later finds its answers. Fable proposed dropping it as a one-time saving; the simulation says it's more: the laptop adding an account the desktop always had gets 99% of its account check from the desktop with it and 0% without, 22% of that account's results diverge instead of 4% (so Part 2's acts wouldn't land), and its slowest results take 11 minutes instead of 73 s. It costs about a cent a month per account.
 3. **Own addresses in prompts:** the prompts' own set is the union of the addresses of every account any member holds (from plan 348's account records) and this device's own, passed to the prompt builders as an explicit `promptIdentity` at every site that reads own addresses (`dated.ts:141, 1400-1402, 1442`; `followups.ts:25, 153, 890-892`; `ai-summaries.ts:181`; `preferences.ts:796`). **`ownAddresses` itself doesn't change** (facts, the categorizer, People keep each device's view). Draft 8's provider aliases are gone: Terno never fetches Gmail's send-as or Outlook's proxy addresses (Gmail's needs another OAuth scope and review).
 4. **Removing an account** updates the inventory; in-flight leases are released; peers fall back to the lease-free put for it.
@@ -296,10 +300,11 @@ Plans 321 and 348 and Part 2 (§6) all sync through `records`. One record is one
 
 #### 5.2a Threads and messages
 
-Plans 321 and 348 both name threads (placements, pins, reminders) and messages (done-records, Needs you), so the substrate owns their identity (moved from plan 321 draft 2 §1):
+Plans 321 and 348 both name threads (placements, pins, reminders) and messages (done-records, Needs you), so their identity is shared, **built with plan 321** (Fable: it's the hardest local piece, and the first release, plan 348's account-wide records, doesn't need it; pins, reminders and Needs you ship with plan 321):
 
 - **A message** is named by its stable key: Gmail's or Outlook's id, or IMAP's `rfc_message_id` when it's unique in the account (otherwise the record stays local).
 - **A thread** is named, on Gmail, by the provider's thread id; elsewhere, by **the earliest stable message key the writing device knows in it**. The sealed record also carries **anchors**: that earliest key and the thread's 19 newest, as the writer saw them (Gemini: newest-only anchors lost the match for a device holding only the start of a long thread). A device finds the local thread for a pulled record by looking its anchors up in its own messages (the existing `rfc_message_id` and provider-id indexes).
+- **A device writes under an id the thread already has:** the earliest key across its own messages and the records it has applied for the thread (`sync_applied`), so a device holding only a thread's end updates the record a device with its start wrote. If two ids exist anyway (two devices acting offline), a write updates both (Gemini: otherwise an unpin under one id expired after 120 days and the older "pinned" under the other came back).
 - **Folding is order-independent:** a device keeps a local mirror of the thread records it has applied (`sync_applied`: record id, kind, local thread, clock, value), and a thread's state is always recomputed from all of its records, newest clock first, whatever order they arrived in, and again when two local threads merge (`packages/db/src/ingest.ts:167`). Two devices that know different earliest messages write under two ids, and both fold the same set the same way.
 - **Records for messages not here yet** (the mail hasn't synced, or is past this device's window) wait in a local `sync_pending` table keyed by anchor, applied when ingest inserts a matching message, ≤ 10,000 per account and 30 days, oldest dropped first.
 - **The same mailbox connected two ways** (Gmail here, IMAP there) is two accounts for thread and message records: their message keys differ. Filters and settings resolve accounts by address alone and aren't affected.
@@ -318,11 +323,12 @@ A plain hybrid logical clock (wall time, counter, install id; advanced past any 
 
 - **Atomic in both stores:** a local change, its undo and its outbox entry in one transaction; a pulled page, its applied clocks and the cursor in one. WebCrypto runs before an IndexedDB transaction opens. Acknowledgements name the exact outbox version.
 - **Applied through the same store commands the UI uses**, in a remote mode that doesn't push back.
+- **`sync_clocks`** (both stores): `(terno account, kind, stable key) → clock` for every record applied or written, keyed by the stable key in the clear, never by the epoch's record id, so after a new epoch a device knows what it holds newer than the server (Gemini).
 - **Pulls** as §4.5; pushes as soon as a change is made, retried from the outbox.
 
 #### 5.4 The first upload, and a device joining
 
-- **The account's first device seeds it:** after the bootstrap it uploads its records in background slices, then sets `meta.seeded`. **A joining device waits for `seeded`** before its first-join merges (plan 321's names, plan 348's settings), so it never decides a name or a setting is missing while the first upload is still paging (Fable: two Macs set up alike would otherwise duplicate every category).
+- **The account's first device seeds it**, starting only once the first `pair/commit` has added a second device (one device sends nothing, Decision 7): before O says "Added" for the first time, it pushes **its account-wide records** (settings, account settings, senders, snippets, categories, filters: a few hundred, one or two pushes) and sets `meta.seeded`. **A joining device waits for `seeded`** before its first-join merges, so it never decides a name or a setting is missing while the first upload is still paging (Fable: two Macs set up alike would otherwise duplicate every category). **Thread records** (up to 200,000) follow in background slices, ungated: they merge by clock and need no first-join decision (Fable: gating on the whole upload left a new Mac waiting for an old laptop with its lid closed).
 - **Only explicit values are pushed,** never defaults (the stored settings row is partial and defaults merge at read, `packages/backend/src/settings.ts:703`), so a fresh Mac never overwrites a customised one with defaults.
 - **The joiner keeps a snapshot** of its own values before the first merge, and Devices offers "Use this Mac's settings instead" for 30 days, which pushes them. Whichever Mac the person happened to start pairing on, nothing they set is lost.
 
@@ -355,9 +361,9 @@ Done, Dismiss, Later until, Change to a day, Reopen and Hand to on dated items, 
 | The server joins as a device | CPace with confirmation both ways: one 10⁻⁶ guess per code, each code needs the person. |
 | A stolen non-member session | No calls, no device list, no removal, no record writes. It can join pairings and keep the real device out until "Sign out all other devices"; Start over needs a code it can't get. |
 | A stolen member session (no `R`) | It sees when devices were added and record ids. **It can't write a record, put or clear answers, or change the inventory** (signatures), or name a real key. Removal and Start over need a code. |
-| A stolen, unlocked Mac | It holds `R` and the mailbox, so it can do what the person can. Step-up defends a stolen session, not a stolen device; the person removes the device from another one (a new epoch). |
+| A stolen, unlocked Mac | It holds `R` and the mailbox, so it can do what the person can. Step-up defends a stolen session, not a stolen device; the person removes the device from another one with "It was lost or stolen" (a new epoch). |
 | A paired device writing rules | It can change categories, filters and settings everywhere. A forward turned on from a device that doesn't hold its account arrives off where the account is (plan 321). |
-| A removed device | Refused at once; a new epoch, so nothing new opens with its key. |
+| A removed device | Refused at once. If it was lost or stolen, a new epoch too, so nothing new opens with its key even with the server's help. |
 | Mail that steers the AI | Unchanged: an answer is used only for the request it was made for, after the job's own check. |
 
 Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
@@ -376,7 +382,7 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 
 | Item | Heavy (~300 shareable tasks a day) | Cost |
 |---|---|---|
-| Worker requests and D1 session reads | ~5 per task ≈ 45k, plus a records pull per device per 5 min of syncing (≈ 4k) | under a cent |
+| Worker requests and D1 session reads | ~5 per task ≈ 45k, plus a records pull before new mail (≈ 300 a day per device) | under a cent |
 | Object requests | the same | under a cent |
 | Object time | held waits ≤ 10 s at 128 MB, ~150 a day ≈ 5,800 GB-s | about 7 cents |
 | Rows written | ~3 per task ≈ 30k | about 3 cents |
@@ -395,7 +401,8 @@ Never logged anywhere: keys, sizes, counts, install ids, pairing ids, codes.
 - **Protocol (pure):** `frame` and canonical JSON; `callKey` stable, changed by each included field and nothing excluded; sealing round trips; tampering fails; padding; record signatures (a wrong key, a changed field, a changed ciphertext all fail).
 - **CPace:** the draft's test vectors; a wrong code fails both confirmations and is consumed on both; a substituted share after the transcript is fixed is caught; out-of-order and replayed messages; the identity point; two concurrent pairings; an expired code; the object adds N only on the opener's `pair/commit`; N confirmed by its receipt or its first signed push.
 - **The task layer:** a hit returns without calling the transport or taking a limiter permit; `check` failing on a hit falls back; only accepted text is published; `mayApply` refusing ends the task as cancelled, and a summary hit never runs Reply ready's last look; non-shared calls never look up; abort, revocation and promotion end the sharing step; a dead holder's key is free within 110 s; a lease lapsing while its task queues costs at most a duplicate call; a full 2-minute wait then a slow call doesn't time out; a resent claim with the same attempt gets its grant back; a failed lookup falls back within its budget.
-- **The object (Miniflare):** claim, held, wait woken by a put (its timer cleared), `free` on release, write-once; release and put refused for a lease that isn't current; signed `calls/put`, `share/clear` and `inventory/set` refused unsigned; a pull for one account never reads another's records (query plan); a lapsed held row taken; a lease-free put refused while a lease lives; a stale generation refused; members only; step-up routes; Start over by a non-member with step-up; the Pro check from D1 only; a repeated bootstrap with the same verify key answered as success, a different one refused; Remove without a new epoch, and "lost or stolen" with one; `seeded` set once; bounds; the alarm armed only while something expires and none for lasting records; the cron deleting a lapsed account's object; deletion; unsigned or wrongly signed pushes refused; a fresh object answers from SQLite alone.
+- **The object (Miniflare):** claim, held, wait woken by a put (its timer cleared), `free` on release, write-once; release and put refused for a lease that isn't current; signed `calls/put`, `share/clear` and `inventory/set` refused unsigned; a pull runs one index range per `holds` with no temporary B-tree (`EXPLAIN QUERY PLAN`); an epoch change deletes every record; a signature for one route, epoch or device refused on another; a member's unsigned `pair/commit` refused; a lapsed held row taken; a lease-free put refused while a lease lives; a stale generation refused; members only; step-up routes; Start over by a non-member with step-up; the Pro check from D1 only; a repeated bootstrap with the same verify key answered as success, a different one refused; Remove without a new epoch, and "lost or stolen" with one; `seeded` set once; bounds; the alarm armed only while something expires and none for lasting records; the cron deleting a lapsed account's object; deletion; unsigned or wrongly signed pushes refused; a fresh object answers from SQLite alone.
+- **Signing in from a Mac without the mailbox:** a code for a Terno account whose mailbox isn't on this Mac, typed; Pro linked by the signed-in account, not the owner; the code watch only when the mailbox is here.
 - **Worker:** the session's account only; the route matrix route by route; step-up doesn't rotate the session; sign-out removes the device, sign-out-others doesn't; a canary key never in logs; `wrangler.jsonc` environments carry the binding and the cron.
 - **Clock:** the offset from every response; a far-future push refused, restamped at the server's time in order, and accepted; **a clock jumped ahead offline and corrected before reconnecting** (nothing stuck); a night's sleep between an offline change and its push; a lost acknowledgement.
 - **Threads and messages (§5.2a):** IMAP threads formed differently on two devices; different earliest messages (two ids, folded alike); a reply before its parent; a late merge; an ambiguous `rfc_message_id` left local; a record waiting in `sync_pending` until its mail arrives, and dropped past its bounds.
@@ -414,9 +421,9 @@ Settings → My Account → **Devices**: "This Mac" and others by name, date add
 `scripts/share-sim` stays the design's model: a change to the protocol changes it first, and its worlds must still pass.
 
 1. **Stage 0** (§0): the harness, the scenarios with settings varied and synced, the vectors, the cheap fixes of §7 (stable ties, content order, mail order within a conversation, the formatter if needed), the numbers here.
-2. **The substrate:** `frame`, sealing and signing; CPace on `@noble/curves` with the draft's vectors, the pairing spec sent for an outside review; the object (devices, pairings, meta, inventory with `holds`, records; the route matrix; bounds; the alarm and the cron; the bootstrap, pairing states, removal, Start over, epochs); the auth routes and the app's sign-out; keys per Terno account; the clock (§5.2); thread and message identity with `sync_pending` (§5.2a); push and pull (§5.3, §4.5); seeding and joining (§5.4); Devices with pairing and its switches; wrangler for dev and staging and the staging round trip with profiles holding unequal accounts.
-3. **Plan 348** (personal settings and per-sender choices), then **plan 321** (categories and filters), each with its own review, simulation worlds and release.
-4. **The call cache**, if the owner chooses it from Stage 0's numbers, on the jobs that cleared it: the `calls` table, `callKey`, the task-layer hook, look up, claim with attempts, wait, put, release, the breaker, the local guard; `promptIdentity`.
+2. **The substrate:** signing in to a Terno account from a Mac without its mailbox (§3.4); `frame`, sealing and signing; CPace on `@noble/curves` with the draft's vectors, the pairing spec sent for an outside review; the object (devices, pairings, meta, records with per-`holds` cursors; the route matrix; bounds; the alarm and the cron; the bootstrap, pairing states, removal, Start over, epochs); the auth routes and the app's sign-out; keys per Terno account; the clock (§5.2); push and pull (§5.3, §4.5); seeding and joining (§5.4); Devices with pairing and its switches; wrangler for dev and staging and the staging round trip with profiles holding unequal accounts.
+3. **Plan 348**'s account-wide records (settings, account settings, per-sender choices, words, snippets), then **plan 321** (categories and filters) with the thread and message identity of §5.2a and plan 348's pins, reminders and Needs you, each with its own review, simulation worlds and release.
+4. **The call cache**, if the owner chooses it from Stage 0's numbers, on the jobs that cleared it: the `calls` table, `callKey`, the task-layer hook, look up, claim with attempts, wait, put, release, the breaker, the local guard; the inventory; `promptIdentity`.
 5. Codex code review of the series; the perf gates; a two-profile run on staging with unequal accounts, then two machines; the measured cost (§10's billed time).
 6. **Part 2** (§6), if Stage 0's agreement gate passed.
 
@@ -508,6 +515,27 @@ Then Gemini's (its clock and act-log findings matched Fable's):
 19. **Pulls every 5 minutes woke idle objects and still left a window:** pulls happen when mail arrives (and before body filters), if the last is over 30 s old; none while idle (§4.5).
 20. **Thread folding depended on arrival order,** and anchors lost long threads' starts: a local `sync_applied` mirror, recomputed on merges; anchors include the earliest key (§5.2a).
 21. **Stage 0 varies sent-mail history** (people you've written to); citations name `packages/db` where the lines are (What exists, §0).
+
+## Revisions after the third pass (draft 10 → draft 11)
+
+Fable 5.2's third pass:
+
+1. **Seeding gated a joining Mac on the whole first upload:** only account-wide records gate it, pushed before the first "Added"; thread records follow ungated (§5.4).
+2. **Thread and message identity** is built with plan 321, not in the first substrate release (§5.2a, §13).
+3. **One signature per push**, not a stored one per record (§4.2, §3.2).
+4. **Stale text:** the removal and stolen-Mac rows of §8, the pull cost in §10, the stretched-code option in §4.3.
+5. **Plans 321 and 348:** the forward home's hour rule, take-over and release; multi-category; words versions; the AI switches at first join (their own lists).
+
+Gemini 4 Neon's third pass (10 findings, each checked against the code):
+
+6. **Pro was bound to the owner mailbox,** so a Mac without the buyer's mailbox couldn't join at all: signing in to a Terno account by its email (§3.4, What exists).
+7. **The object's schema:** per-`holds` cursors (one `IN` query sorted every page in a temporary B-tree); records deleted with an old epoch; total caps on the server, per-kind limits in the app; `thread` marks decisions for eviction; an index for abandoned leases (§3.2, §3.3, §4.4).
+8. **Two ids for one thread let a cleared pin come back:** writes go to the id the thread already has, or both (§5.2a).
+9. **Pairing writes and signature domains:** a member's `pair/open` and `pair/commit` are signed; every signature names its route, epoch and device; removal clears the device's inventory and AI credentials; the install comes from the session row (§3.4, §4.2, §4.4).
+10. **Seeding starts only after the first `pair/commit`; `sync_clocks` by stable key** survives an epoch (§5.3, §5.4).
+11. **The inventory belongs to the call cache,** not the substrate (§4.6).
+12. **Opening a message never waits on a pull,** and body-filter pulls happen only when such a filter exists (§4.5).
+13. **Plans 321 and 348:** per-message forward records, every send path under the hour rule, `added_by` agent kept, one record per category and per filter, remote mutes, the app's real limits, favourite folders per account (their own lists).
 
 ## Earlier rounds
 

@@ -147,8 +147,8 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
         let a = a0;
         if (v.refuseFuture && a.hlc.l > sim.now + 5 * MIN) {
           if (v.simpleClock) {
-            // restamped at the server's time, keeping its order among the refused by its counter
-            a.hlc = { l: sim.now, c: a.hlc.c, by: a.hlc.by };
+            // restamped at the server's time with increasing counters in their original order (Gemini: keeping each
+            // act's own counter could give two refused acts the same stamp)
             a.refusals++;
             refused.push(a);
             continue;
@@ -173,6 +173,8 @@ function run(seed: number, v: Variant, specs: DeviceSpec[], items: number, days:
         if (refused.length) {
           // refused as from the future: relearned the offset; restamp them (and the local copy) and send again
           if (v.simpleClock) {
+            refused.sort((x, y) => (newer(x.hlc, y.hlc) ? 1 : -1));
+            refused.forEach((a, i) => (a.hlc = { l: sim.now, c: i + 1, by: a.hlc.by }));
             for (const a of refused) if (d.items.get(a.item)?.id === a.id) d.items.set(a.item, a);
             let top = wall(d);
             for (const a of d.items.values()) top = Math.max(top, a.hlc.l);
