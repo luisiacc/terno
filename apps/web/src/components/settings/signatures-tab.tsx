@@ -58,7 +58,8 @@ function SignatureRow({ signature }: { signature: Signature }) {
  * (a snack would sit under Settings).
  */
 function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolean } | null) => void }) {
-  const accounts = useApp((s) => s.accounts.filter((a) => a.kind === "gmail"));
+  const all = useApp((s) => s.accounts);
+  const accounts = all.filter((a) => a.kind === "gmail");
   const [busy, setBusy] = useState(false);
   if (!accounts.length) return null;
   const run = async (account: Account) => {

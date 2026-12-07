@@ -1470,7 +1470,7 @@ test.describe("drafting with AI (plan 133)", () => {
     await page.getByTestId("account-toggle").first().click();
     const own = page.getByTestId("account-writing-instructions");
     await expect(own).toBeVisible();
-    const signature = (await page.getByTestId("account-signature").boundingBox())!;
+    const signature = (await page.getByTestId("account-signature-reply").boundingBox())!;
     expect((await own.boundingBox())!.y).toBeGreaterThan(signature.y);
     await own.fill("Exclamation marks are fine here.");
     // straight to the switch: the blur's save and the switch's must not overwrite each other (Codex review 4)

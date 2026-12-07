@@ -281,7 +281,7 @@ test.describe("editable, persisted and in effect", () => {
         await expect(cat.getByRole("radio", { name: COLOR_NAMES[(await catColor()) as keyof typeof COLOR_NAMES] })).toBeFocused();
       }
     });
-    await scenario("Accounts: name, sender, color, signature (sent and shown under the draft), sync window, reconnect, remove", async () => {
+    await scenario("Accounts: name, sender, color, signature defaults, sync window, reconnect, remove", async () => {
       await fresh(page);
       const db = sqlDb(server.backend.store);
       const imap = db.get<{ id: number; email: string }>("SELECT id, email FROM accounts WHERE kind = 'imap' ORDER BY id LIMIT 1")!;
@@ -295,15 +295,16 @@ test.describe("editable, persisted and in effect", () => {
       await item.getByRole("textbox", { name: "Sender name" }).fill("Luis C.");
       await item.getByRole("textbox", { name: "Sender name" }).blur();
       await item.getByRole("radiogroup", { name: "Color" }).getByRole("radio", { name: "Violet" }).check();
-      await item.getByRole("textbox", { name: "Signature" }).fill("Luis Cordero\nhola@luiscordero.dev");
-      await item.getByRole("textbox", { name: "Signature" }).blur();
+      // plan 351: with no signatures yet, both selects say None
+      await expect(item.getByTestId("account-signature-new")).toHaveText(/None/);
+      await expect(item.getByTestId("account-signature-reply")).toHaveText(/None/);
       await item.getByLabel("Sync window").fill("30");
       await item.getByLabel("Sync window").press("Enter");
       await expect.poll(async () => (await server.backend.server.invoke("app.bootstrap", {}, ctx)).accounts.find((a) => a.id === imap.id)).toMatchObject({
         displayName: "Freelance (nuevo)",
         senderName: "Luis C.",
         color: "violet",
-        signature: "Luis Cordero\nhola@luiscordero.dev",
+        signatureNew: null,
         syncWindowDays: 30,
       });
       // reconnect: the password is checked by a live login (the demo registry accepts it)
@@ -316,20 +317,14 @@ test.describe("editable, persisted and in effect", () => {
       await item.getByTestId("account-toggle").click();
       await expect(item.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Freelance (nuevo)");
       await expect(item.getByRole("radio", { name: "Violet" })).toBeChecked();
-      await expect(item.getByRole("textbox", { name: "Signature" })).toHaveValue("Luis Cordero\nhola@luiscordero.dev");
       await expect(item.getByLabel("Sync window")).toHaveValue("30");
       // emptied: back to the general window
       await item.getByLabel("Sync window").fill("");
       await item.getByLabel("Sync window").press("Enter");
       await expect.poll(async () => (await server.backend.server.invoke("app.bootstrap", {}, ctx)).accounts.find((a) => a.id === imap.id)!.syncWindowDays).toBeNull();
 
-      // the signature shows under a new message from that account, and is what gets sent below the text
-      await page.keyboard.press("Escape");
-      await page.getByTestId(`nav-account-${imap.id}`).click();
-      await page.getByTestId("compose-button").click();
-      await expect(page.getByTestId("compose-signature")).toHaveText("-- \nLuis Cordero\nhola@luiscordero.dev");
-
       // plan 246: ⌘, comes back to Accounts with the account still open
+      await page.keyboard.press("Escape");
       await page.keyboard.press("Meta+Comma");
       await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
       await expect(item.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");

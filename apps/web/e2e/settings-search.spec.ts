@@ -75,10 +75,11 @@ test("Settings' search finds every kind of setting, says where and why, and open
     // the pointer chooses too
     await first.click();
     await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
-    const row = setting(page, "account.signature");
+    // plan 351: the account's signature for new messages, a select
+    const row = setting(page, "account.signatureNew");
     await expect(row).toBeVisible();
     await expect(row).toHaveAttribute("data-found", "on");
-    await expect(row.locator("textarea")).toBeFocused();
+    await expect(row.getByTestId("account-signature-new")).toBeFocused();
     await expect(field(page)).toHaveValue("signature");
   });
 

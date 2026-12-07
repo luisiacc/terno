@@ -1,5 +1,6 @@
 import { useAiDraftUi } from "~/lib/ai-draft-state";
 import { closeSnippetEditor } from "~/lib/snippet-editor-state";
+import { closeSignatureEditor } from "~/lib/signatures";
 import { getApp, setApp, useApp } from "~/state/app";
 import { endReturn } from "~/lib/settings-place";
 import type { FindTarget } from "./search-index";
@@ -141,6 +142,8 @@ export function openFound(target: FindTarget) {
     if (target.tab === "ai") useAiDraftUi.setState({ stylePage: style });
     // a snippet open in its editor covers the list (its edits are saved as the editor goes, as when Settings closes)
     if (target.tab === "snippets") closeSnippetEditor();
+    // plan 351: a signature's editor likewise
+    if (target.tab === "signatures") closeSignatureEditor();
     seek(target);
   };
   // leaving Writing style asks first when a profile there has changes (its back button does the same)

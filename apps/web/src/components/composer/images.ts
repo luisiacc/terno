@@ -20,6 +20,8 @@ export interface ImageHooks {
   url(cid: string): Promise<string | null> | null;
   /** whether this cid is one of the draft's files */
   known(cid: string): boolean;
+  /** plan 351: a view that showed this URL is gone (default: the draft images' cache lets it go; a signature's are kept) */
+  release?(url: string): void;
 }
 
 export function imageView(node: PMNode, hooks: () => ImageHooks | undefined): NodeView {
@@ -52,7 +54,7 @@ export function imageView(node: PMNode, hooks: () => ImageHooks | undefined): No
       return true;
     },
     ignoreMutation: () => true,
-    destroy: () => { if (dom.src) releaseImageUrl(dom.src); },
+    destroy: () => { if (dom.src) (hooks()?.release ?? releaseImageUrl)(dom.src); },
   };
 }
 

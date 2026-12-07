@@ -5,7 +5,7 @@ import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { Signature as SignatureIcon } from "@terno/ui/icons";
+import { ChevronDown, Signature as SignatureIcon } from "@terno/ui/icons";
 import { Selection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useEffect, useRef } from "react";
@@ -48,11 +48,18 @@ function useEpoch(sig: ResolvedSignature | null): number {
 export function DraftSignature({ d, className }: { d: LocalDraft; className?: string }) {
   const sig = useDraftSignature(d);
   const epoch = useEpoch(sig);
+  const list = useSignatures((s) => s.list);
   if (!sig) return null;
-  return <SignatureField key={`${d.key}:${epoch}`} draftKey={d.key} sig={sig} className={className} />;
+  const name = (sig.id && list?.find((s) => s.id === sig.id)?.name) || t("compose.signature");
+  return (
+    <div className={cn("group/sig relative", className)}>
+      <SignatureField key={`${d.key}:${epoch}`} draftKey={d.key} sig={sig} />
+      <SignatureChooser d={d} name={name} />
+    </div>
+  );
 }
 
-function SignatureField({ draftKey, sig, className }: { draftKey: string; sig: ResolvedSignature; className?: string }) {
+function SignatureField({ draftKey, sig }: { draftKey: string; sig: ResolvedSignature }) {
   const viewRef = useRef<EditorView | null>(null);
   const editorKey = signatureKey(draftKey);
   const canMutate = () => !draftEditsHeld() && useDrafts.getState().drafts[draftKey]?.sending !== true;
@@ -68,7 +75,7 @@ function SignatureField({ draftKey, sig, className }: { draftKey: string; sig: R
   useEffect(() => () => setFormatTarget(draftKey, null), [draftKey]);
 
   return (
-    <div className={className} data-testid="compose-signature">
+    <div data-testid="compose-signature">
       <RichField
         editorKey={editorKey}
         doc={() => parseHtml(sig.html)}
@@ -92,6 +99,8 @@ function SignatureField({ draftKey, sig, className }: { draftKey: string; sig: R
           },
           // a paste brings only this signature's own pictures (a draft's images are its text's)
           known: (cid) => signatureImageHash(cid) !== null,
+          // kept for the session (signatureImageUrl): never revoked with a view
+          release: () => {},
         }}
         leave={(direction) => {
           if (direction !== "up") return false;
@@ -110,21 +119,65 @@ function SignatureField({ draftKey, sig, className }: { draftKey: string; sig: R
   );
 }
 
-/** The action row's Signature button: which one this message goes with, or none. */
-export function SignatureMenu({ d }: { d: LocalDraft }) {
+/** The Signature menu's items: the signatures (the current one checked), none, Use saved version, Edit signatures…. */
+function SignatureMenuItems({ d }: { d: LocalDraft }) {
   const sig = useDraftSignature(d);
   const list = useSignatures((s) => s.list) ?? [];
-  const label = t("compose.signature");
   const value = sig?.id ?? "none";
   const choose = (id: string) => editDraft(d.key, { signature: { id: id === "none" ? null : id } });
   const saved = sig?.edited && sig.id !== null && list.some((s) => s.id === sig.id);
+  return (
+    <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
+      {list.length > 0 && (
+        <DropdownMenuRadioGroup value={value} onValueChange={(v) => choose(String(v))}>
+          {list.map((s) => (
+            <DropdownMenuRadioItem key={s.id} value={s.id} closeOnClick data-testid="compose-signature-option">
+              <span className={cn("truncate", !s.name && "text-muted-foreground")}>{s.name || t("signatures.untitled")}</span>
+            </DropdownMenuRadioItem>
+          ))}
+          <DropdownMenuRadioItem value="none" closeOnClick data-testid="compose-signature-none">
+            {t("compose.signature.none")}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      )}
+      {list.length > 0 && <DropdownMenuSeparator />}
+      {saved && (
+        <DropdownMenuItem onClick={() => choose(sig.id!)} data-testid="compose-signature-saved">
+          {t("compose.signature.saved")}
+        </DropdownMenuItem>
+      )}
+      {list.length > 0 ? (
+        <DropdownMenuItem onClick={() => openSettings("signatures")} data-testid="compose-signature-edit">
+          {t("compose.signature.editAll")}
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem
+          onClick={() => {
+            openSignatureEditor(newSignatureId(), true);
+            openSettings("signatures");
+          }}
+          data-testid="compose-signature-create"
+        >
+          {t("compose.signature.create")}
+        </DropdownMenuItem>
+      )}
+    </DropdownMenuContent>
+  );
+}
+
+/**
+ * The action row's Signature button. A narrow foot hides it (it would take the row to two lines, plan 162): the
+ * signature's own chevron (SignatureChooser) is there then.
+ */
+export function SignatureMenu({ d, className }: { d: LocalDraft; className?: string }) {
+  const label = t("compose.signature");
   return (
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={d.sending} data-testid="compose-signature-menu" className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]" />}
+              render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={d.sending} data-testid="compose-signature-menu" className={cn("text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]", className)} />}
             />
           }
         >
@@ -132,41 +185,32 @@ export function SignatureMenu({ d }: { d: LocalDraft }) {
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
-        {list.length > 0 && (
-          <DropdownMenuRadioGroup value={value} onValueChange={(v) => choose(String(v))}>
-            {list.map((s) => (
-              <DropdownMenuRadioItem key={s.id} value={s.id} data-testid="compose-signature-option">
-                <span className={cn("truncate", !s.name && "text-muted-foreground")}>{s.name || t("signatures.untitled")}</span>
-              </DropdownMenuRadioItem>
-            ))}
-            <DropdownMenuRadioItem value="none" data-testid="compose-signature-none">
-              {t("compose.signature.none")}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        )}
-        {list.length > 0 && <DropdownMenuSeparator />}
-        {saved && (
-          <DropdownMenuItem onClick={() => choose(sig.id!)} data-testid="compose-signature-saved">
-            {t("compose.signature.saved")}
-          </DropdownMenuItem>
-        )}
-        {list.length > 0 ? (
-          <DropdownMenuItem onClick={() => openSettings("signatures")} data-testid="compose-signature-edit">
-            {t("compose.signature.editAll")}
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem
-            onClick={() => {
-              openSignatureEditor(newSignatureId(), true);
-              openSettings("signatures");
-            }}
-            data-testid="compose-signature-create"
-          >
-            {t("compose.signature.create")}
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
+      <SignatureMenuItems d={d} />
+    </DropdownMenu>
+  );
+}
+
+/** On the signature itself: its name and a chevron, shown on hover or keyboard focus, the same menu. */
+function SignatureChooser({ d, name }: { d: LocalDraft; name: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={d.sending}
+            aria-label={`${t("compose.signature")}: ${name}`}
+            data-testid="compose-signature-chooser"
+            className="absolute top-0 right-2 text-muted-foreground opacity-0 group-hover/sig:opacity-100 hover:text-foreground focus-reveal:opacity-100 aria-expanded:opacity-100 [&_svg]:size-[1.15em]"
+          />
+        }
+      >
+        <span className="max-w-32 truncate">{name}</span>
+        <ChevronDown aria-hidden />
+      </DropdownMenuTrigger>
+      <SignatureMenuItems d={d} />
     </DropdownMenu>
   );
 }

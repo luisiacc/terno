@@ -210,8 +210,8 @@ test("a formatted new message arrives as written: multipart/alternative, inline 
 });
 
 test("a formatted reply: the signature and the quote as HTML (attribution, blockquote), threaded; the text part quotes with >", async ({ app: page, server }) => {
-  const { accounts } = await server.backend.server.invoke("app.bootstrap", {}, ctx);
-  for (const a of accounts) await server.backend.server.invoke("accounts.update", { id: a.id, signature: "Luis\nAcme <Studio>" }, ctx);
+  // plan 351: the first signature made is every account's, for new messages and replies
+  await server.backend.server.invoke("signatures.save", { id: "g_e2ework01", base: null, name: "Work", html: "<div><b>Luis</b></div><div>Acme &lt;Studio&gt;</div>", text: "Luis\nAcme <Studio>" }, ctx);
   await openRow(page, 0);
   await focusList(page);
   await page.keyboard.press("r");
@@ -227,7 +227,8 @@ test("a formatted reply: the signature and the quote as HTML (attribution, block
   const parsed = await parseRaw(mail.raw);
   expect(parsed.inReplyTo).toBeTruthy();
   const sent = fragment(parsed.html!);
-  expect(sent).toMatch(/^<div>Sí, <b>el viernes<\/b> me va bien\.<\/div><div><br><\/div><div>-- <br>Luis<br>Acme &lt;Studio&gt;<\/div><div><br><\/div><div>On .+ wrote:<\/div><blockquote style="margin:0 0 0 0\.8ex;border-left:2px solid #ccc;padding-left:1ex">/);
+  // the signature as made (its bold), under no visible "-- " (the text part keeps it)
+  expect(sent).toMatch(/^<div>Sí, <b>el viernes<\/b> me va bien\.<\/div><div><br><\/div><div><div><b>Luis<\/b><\/div><div>Acme &lt;Studio&gt;<\/div><\/div><div><br><\/div><div>On .+ wrote:<\/div><blockquote style="margin:0 0 0 0\.8ex;border-left:2px solid #ccc;padding-left:1ex">/);
   const g = await gmail(page, sent);
   expect(g.kept).toBe(g.same);
   const text = parsed.text!.replace(/\r\n/g, "\n");

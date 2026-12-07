@@ -202,6 +202,8 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
               return hash ? signatureImageUrl(hash) : null;
             },
             known: (cid) => signatureImageHash(cid) !== null,
+            // kept for the session (signatureImageUrl): never revoked with a view
+            release: () => {},
           }}
           files={(files) => void addPictures(files)}
         />
