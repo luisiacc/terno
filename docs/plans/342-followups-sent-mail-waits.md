@@ -1,6 +1,6 @@
 # Plan 342: Follow-ups read what you sent in its place, not after everything you got
 
-- **Status:** built (see "What building it changed").
+- **Status:** built, code-reviewed (see "What the code review changed"), the picture retaken (see "The picture").
 - **Builds on:** plan 142 (Follow-ups), plan 211 (the backend checks mail already here), plan 280 (owed to you: one pass over your sent mail and their received mail, in the order it came).
 - **Found by:** plan 341's pictures: the site's Follow-ups picture couldn't be retaken from the showcase mailbox.
 
@@ -60,9 +60,33 @@ Not taken: a second test through the account checks themselves (point 9). The ra
 
 An empty queue is read again only after a wake or a requeue (revision 1): at most one more page read per wake during a pass, the same reads as before otherwise. Nothing at rest; no timer, no polling.
 
+## What the code review changed
+
+Codex (`/tmp/terno-scratch/review342.out`) raised 5 points; 4 taken, each with a test that fails without it.
+
+- **Both queues are filled before a head is chosen.** A sent mark landing while the received page was being read was left out of that choice, so their newer mail went first. The refill loops until neither queue is empty with a wake since it was read. Test: their page is held after it's read while your older question is queued; yours is read first.
+- **A requeue starts the pass again.** It can mark the debtor's mail behind the received cursor and ahead of it; reading ahead first could take a withdrawal before the delivery that came earlier. Now a requeue that inserted ends the pass (`rewound`), and `again` starts a fresh one from the oldest. Test: a late send records Alex's promise while a pass is held on Bob's mail; Alex's earlier delivery is read before his later one. (It fails on this plan's first commit.)
+- **The test no longer wakes the worker itself** (`settled`, not `drained`): the ingests' own wakes are what's tested.
+- **The picture's files are committed** with the retake.
+
+A second round (`/tmp/terno-scratch/review342b.out`) raised 2, both taken:
+
+- **Wakes during every look can't keep a ready mark waiting.** A queue is looked at once more at most when a wake came during the reads; a later wake waits for the next step. Test: every look at an empty queue brings a wake, and the ready received mark is still read within a few looks (200 without the bound).
+- **A requeue restarts the pass only when what it marked may be behind the cursor** (the debt's message older than the received mail last read). One whose mail is all ahead (their own mail's debt, read in order) is read in its place by the next look, with the held marks not walked again. The existing `again` still runs a next pass after a requeue, as it always has.
+
+Not taken: per-queue wake signals and seekable paging in both stores (the perf point). The mark tables are small by construction (live marks pruned at 3 days, a check queues at most 300 sent and 600 received per account), not the 50k-thread tables, and an empty queue is now read again only once per wake during a pass, so a held prefix is re-read per event, never per step. A paging rewrite would be its own plan.
+
 ## The picture
 
 Retaken with `shots:ai` on the showcase mailbox (Atelier, atelier-light / atelier-dark, preview lines 0), never real mail.
+
+What the capture needed: even read in its place, Leo's question waits behind the received mail before 23 October, read a model's request at a time (about 20 reads, one ~47 s at the provider), alongside every other AI job the run starts. `shots:ai` reached Follow-ups about 90 s after AI went on, so the view was still empty. It now waits, up to its background-job limit, until the follow-ups reader has found an unanswered question or caught up (both mark queues empty; a mark held for a body or for What matters' reading may stay, so caught up alone waited the full five minutes once), read from the app's own store, before opening Follow-ups, as a person who turned AI on and came back later. Nothing in the picture is staged: the app's own reading, on real models, wrote it.
+
+Atelier sets the conversation's line (its account, Hide follow-ups) above the subject, and the frame, 12 px above the subject, cut it in half. `followupHead` (shared with `shots:demo`) now moves its top edge above any line of text it would cut.
+
+The result (`apps/site/public/shots/ai-followups-{light,dark}{,@2x}.webp`, 556×252): Studio's “Raw files from the workshop shoot”, archived, with its card “Leo Martins hasn't replied in 6 days · Due Wed, Oct 28, 9:00 AM · Write a follow-up · Later · Dismiss · Found with AI”, in atelier-light and atelier-dark. The site's alt text (en and es) already says what it shows. The run found the wait 32 s after the other pictures were done.
+
+A second fix in the same script: when the model's rule matched nothing, the retry closed Rules and opened it again onto the unsaved draft, which has no request field, and the run failed. The retry now discards the unsaved draft first.
 
 ## Out of scope
 
