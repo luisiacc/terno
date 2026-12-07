@@ -573,8 +573,8 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
     void readResponseText(response, 65_536, deadline.signal).catch(() => "").finally(() => deadline.done());
   }
 
-  async function api<T>(path: string, init: RequestInit & { ambiguousOnFailure?: boolean; responseMode?: "json" | "void" | "incoming" | "original"; incomingId?: string; readReset?: AbortSignal; preparationSignal?: AbortSignal; httpContext?: HttpRequestContext; requestRun?: RequestRun; proofToken?: string; requestGeneration?: number; admission?: MailAdmission; prepaid?: boolean } = {}, retried = false): Promise<T> {
-    const { ambiguousOnFailure, responseMode = "json", incomingId, readReset, preparationSignal, httpContext, requestRun, proofToken, requestGeneration, admission, prepaid, ...request } = init;
+  async function api<T>(path: string, init: RequestInit & { ambiguousOnFailure?: boolean; responseMode?: "json" | "void" | "incoming" | "original"; incomingId?: string; readReset?: AbortSignal; preparationSignal?: AbortSignal; httpContext?: HttpRequestContext; requestRun?: RequestRun; proofToken?: string; requestGeneration?: number; admission?: MailAdmission; prepaid?: boolean; beforeSubmission?: () => Promise<void> } = {}, retried = false): Promise<T> {
+    const { ambiguousOnFailure, responseMode = "json", incomingId, readReset, preparationSignal, httpContext, requestRun, proofToken, requestGeneration, admission, prepaid, beforeSubmission, ...request } = init;
     // a path under the Gmail API (plan 258: nothing else goes through here since Photos from Google left)
     const context = httpContext ?? { endpoint: "gmail-api", purpose: "mail" } as const;
     ctx.requests?.check(context, admission);
@@ -597,6 +597,9 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
       if (profile !== undefined && path === "/profile") return profile as T;
     }
     preparationSignal?.throwIfAborted();
+    // plan 321 §5: the last moment's check, right before this very request leaves (a 401's retry asks again: the fresh
+    // token may come after this Mac stopped being a forward's home). A refusal is the caller's, never a network failure.
+    await beforeSubmission?.();
     const sending = Boolean(ambiguousOnFailure);
     // Plan 20: a read on a socket a network change killed fails fast, by its deadline or by reset(), and
     // the sync goes again on a fresh one. A send isn't reset and has a long deadline; its failure is ambiguous.
@@ -1761,12 +1764,13 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
         const payload = op.payload as SendPayload;
         const raw = await options.buildRaw(payload);
         const body = await gmailSendBody(raw, payload.providerThreadId);
-        // the last moment's check, as SMTP's and Graph's sends make it (plan 321 §5: a forward's home, a sign-in)
-        await op.beforeSubmission?.();
         const res = await api<unknown>("/messages/send", {
           method: "POST",
           body,
           ambiguousOnFailure: true,
+          // the last moment's check, as SMTP's and Graph's sends make it (plan 321 §5: a forward's home, a sign-in), made
+          // right before each POST: after the token, and again before a 401's retry
+          beforeSubmission: op.beforeSubmission,
           admission: "send",
           requestRun: op.requestRun,
         });

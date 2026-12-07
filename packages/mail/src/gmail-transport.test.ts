@@ -198,6 +198,29 @@ it("plan 321 §5: the last moment's check runs right before the submission, and 
   } finally { await p.close(); }
 });
 
+it("plan 321 §5 (review A8): a send refused 401 asks the last moment's check again before its retry, after the fresh token", async () => {
+  const requests: string[] = [];
+  let tokens = 0;
+  const ctx = { account: { id: 1 }, store: {}, fetch: async (url, init) => {
+    requests.push(`${String(url).split("/").at(-1)} ${(init!.headers as Record<string, string>).authorization}`);
+    return requests.length === 1 ? new Response("{}", { status: 401 }) : Response.json({ id: "sent", threadId: "thread-sent" });
+  } } as ProviderContext;
+  const p = createGmailApiProvider(ctx, { tokens: { get: async () => `token-${++tokens}`, invalidate() {} }, buildRaw: buildRawPortable, sendTimeoutMs: 1000 });
+  try {
+    const order: string[] = [];
+    const checks = [async () => void order.push(`check ${tokens}`), async () => void order.push(`check ${tokens}`)];
+    await expect(p.execute({ id: "send", kind: "send", target: {}, payload: sendPayload, beforeSubmission: () => checks.shift()!() })).resolves.toMatchObject({ providerMsgId: "sent" });
+    expect(order).toEqual(["check 1", "check 2"]);
+    expect(requests).toEqual(["send Bearer token-1", "send Bearer token-2"]);
+    // this Mac stopped being the home while the token was renewed: the retry never leaves
+    requests.length = 0;
+    const held = new ProviderError("held", true);
+    let asked = 0;
+    await expect(p.execute({ id: "send2", kind: "send", target: {}, payload: sendPayload, beforeSubmission: async () => { if (++asked === 2) throw held; } })).rejects.toBe(held);
+    expect(requests).toEqual(["send Bearer token-3"]);
+  } finally { await p.close(); }
+});
+
 it("invalid prepared attachment input is refused before submission or response consumption", async () => {
   const response = Response.json({ id: "sent" });
   const reader = vi.spyOn(response.body!, "getReader");
