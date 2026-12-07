@@ -1,3 +1,4 @@
+import type { SyncChange } from "./sync-records";
 import type { AddedBy, ModelDelta } from "./types";
 
 /**
@@ -49,3 +50,77 @@ export interface SyncIdFill {
 
 /** the kinds of thing that carry a `sync_id` */
 export type SyncedRuleKind = "category" | "filter";
+
+// ───────────────────────────── §5: a filter's mailbox actions on a syncing device ─────────────────────────────
+
+/** the record that a filter's mailbox actions ran on a message (by any device) */
+export const DONE_KIND = "done";
+
+/** a `done` record's stable key: the mail account (`accountKey`), the message's stable key and the filter's `sync_id` */
+export function doneKey(accountKey: string, msgKey: string, filterSyncId: string): string {
+  return `${accountKey}\u0001${msgKey}\u0002${filterSyncId}`;
+}
+
+/** a message's stable key on its account's kind (Gmail's and Outlook's own id, IMAP's Message-ID), as plan 320 §5.2a names it */
+export function messageStableKey(kind: string, m: { providerMsgId: string | null; rfcMessageId: string | null }): string | null {
+  return (kind === "imap" ? m.rfcMessageId : m.providerMsgId) || null;
+}
+
+/**
+ * Plan 321 §5: how a syncing device's filters act on mail (absent: as a Mac on its own does, plan 101 point 8 included).
+ * Their mailbox actions (archive, trash, spam, mark read, star, move to folder) run only on live mail, skip a message
+ * another device's `done` record says that filter acted on already, and write this device's own in the same unit.
+ */
+export interface FilterSync {
+  /** the Terno account whose mirror holds the done records */
+  acct: string;
+  /** each mail account's kind and records key (`accountKey`: provider kind and address) */
+  accounts: ReadonlyMap<number, { kind: string; key: string }>;
+  /** the records layer's write of these done records (null: none now), made inside the store's unit */
+  done(writes: readonly { key: string; holds: string }[]): SyncChange | null;
+}
+
+/** ingest's: and whether its mail came in live (a first sync's or a backfill's files into categories only) */
+export interface IngestFilterSync extends FilterSync {
+  live: boolean;
+}
+
+/** The done keys of a filter's mailbox actions on these messages (a message with no stable key, or the filter no sync id: none). */
+export function doneKeysOf(sync: FilterSync, filterSyncId: string | undefined, rows: readonly { id: number; accountId: number; providerMsgId: string | null; rfcMessageId: string | null }[]): Map<number, { key: string; holds: string }> {
+  const out = new Map<number, { key: string; holds: string }>();
+  if (!filterSyncId) return out;
+  for (const m of rows) {
+    const account = sync.accounts.get(m.accountId);
+    const msgKey = account ? messageStableKey(account.kind, m) : null;
+    if (account && msgKey) out.set(m.id, { key: doneKey(account.key, msgKey, filterSyncId), holds: account.key });
+  }
+  return out;
+}
+
+/** One store unit's filters on a syncing device (both stores' ingest, body and apply paths). */
+export interface FilterRun {
+  sync: FilterSync;
+  /** whether a message's mailbox actions may run here (it came in live, or the person asked) */
+  live(messageId: number): boolean;
+  /** the done records the unit's mailbox actions call for, written at its end */
+  done: { key: string; holds: string }[];
+}
+
+/**
+ * Of the messages a filter matched, those its mailbox actions run on: the live ones no device's done record covers (the
+ * mirror's, read through `isDone`), with the done record each will write.
+ */
+export function mailboxTargets(run: FilterRun, filterSyncId: string | undefined, rows: readonly { id: number; accountId: number; providerMsgId: string | null; rfcMessageId: string | null }[], isDone: (key: string) => boolean): { ids: number[]; keys: Map<number, { key: string; holds: string }> } {
+  const live = rows.filter((m) => run.live(m.id));
+  const keys = doneKeysOf(run.sync, filterSyncId, live);
+  const ids = live.filter((m) => {
+    const k = keys.get(m.id);
+    return !k || !isDone(k.key);
+  }).map((m) => m.id);
+  return { ids, keys };
+}
+
+/** archive, trash, spam, mark read, star, move to folder: what a filter does to the mailbox (not its category or a forward) */
+export function isMailboxAction(a: { type: string }): boolean {
+  return a.type !== "addCategory" && a.type !== "forward";
+}

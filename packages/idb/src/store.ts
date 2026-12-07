@@ -47,7 +47,7 @@ import { mergeBefore, sameImapLocations, reaffirmSavedFlagIntent, acceptFlagObse
 import { bindIdbPromotedFlags, idbFlags, idbFlagSnapshots, prepareIdbFlagPage } from "./flag-intents";
 import { appendAsset, assetError, assetRef, assetRow, createAsset, ASSET_CLEANUP_STEPS, cleanupAssets, validateAssetCreation, linkAssets, sealAsset, stageAttachments, validateAssets } from "@terno/store";
 import { idbAssets, replaceAttachments } from "./attachments";
-import { categoryOf, COUNT_CAP, filterState, LIST_FILTERS, sameFilterState, parseSearch, searchTerms, resolvable, resolveSearch, senderVetoed, sparesCorrespondents, type Address, type Filter, type FilterAction, type ResolvedSearch, type FilterRule, type ListFilter, type SearchView, type ThreadAction, type ThreadFilter, type ThreadSummary } from "@terno/core";
+import { categoryOf, COUNT_CAP, filterState, FORWARD_MAX_AGE_MS, LIST_FILTERS, sameFilterState, parseSearch, searchTerms, resolvable, resolveSearch, senderVetoed, sparesCorrespondents, type Address, type Filter, type FilterAction, type ResolvedSearch, type FilterRule, type ListFilter, type SearchView, type ThreadAction, type ThreadFilter, type ThreadSummary } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MockDataset } from "@terno/mock-data";
@@ -206,7 +206,8 @@ import { UncertainWriteError } from "./uncertainty";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentIds, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
 import { forwardSendCancelled, leaveHome, unfinishedSince } from "./forwards";
-import { forwardOfTarget, receivedTimes } from "@terno/store";
+import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
+import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
@@ -1172,7 +1173,7 @@ export class IdbMailStore implements MailStore {
     return new PlacementWatch(this.c, threads());
   }
 
-  private applyFiltersTo(messageIds: readonly number[], onlyBodyFilters: boolean, now: number, opIds: string[], folderMoves: FolderFilterMove[], watch: PlacementWatch | null = null): Set<number> {
+  private applyFiltersTo(messageIds: readonly number[], onlyBodyFilters: boolean, now: number, opIds: string[], folderMoves: FolderFilterMove[], watch: PlacementWatch | null = null, run: FilterRun | null = null): Set<number> {
     const touched = new Set<number>();
     if (messageIds.length === 0) return touched;
     const filters = listFilters(this.c).filter((f) => f.enabled && (!onlyBodyFilters || ruleAwaitsBody(f.rule)));
@@ -1185,7 +1186,7 @@ export class IdbMailStore implements MailStore {
       if (matched.length === 0) continue;
       try {
         const moves: FolderFilterMove[] = [];
-        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claimFilterApplications(this.c, filter.id, matched, now), now, opIds, moves, inbox, watch ? { watch, filter } : null));
+        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claimFilterApplications(this.c, filter.id, matched, now), now, opIds, moves, inbox, watch ? { watch, filter } : null, run ? { run, filter } : null));
         // only once its savepoint held: a later action failing leaves no move behind
         folderMoves.push(...moves);
         for (const id of changed) touched.add(id);
@@ -1196,17 +1197,20 @@ export class IdbMailStore implements MailStore {
     return touched;
   }
 
-  private runFilterActions(actions: FilterAction[], messageIds: number[], now: number, opIds: string[], folderMoves: FolderFilterMove[], inbox: ReadonlySet<number> | null, placing: { watch: PlacementWatch; filter: Filter } | null = null): Set<number> {
+  private runFilterActions(actions: FilterAction[], messageIds: number[], now: number, opIds: string[], folderMoves: FolderFilterMove[], inbox: ReadonlySet<number> | null, placing: { watch: PlacementWatch; filter: Filter } | null = null, synced: { run: FilterRun; filter: Filter } | null = null): Set<number> {
     const touched = new Set<number>();
     if (messageIds.length === 0) return touched;
     const messages = T(this.c, "messages");
+    // plan 321 §5: on a syncing device the mailbox actions run on live mail no device acted on yet, and say so
+    const targets = synced && actions.some(isMailboxAction) ? this.mailboxTargets(synced.run, synced.filter, messageIds) : null;
+    const acting = targets?.ids ?? messageIds;
     for (const action of actions) {
       // plan 116: a forward is decided after the commit, from what the mail is then (forwards.plan)
       if (action.type === "forward") continue;
       // plan 128: made last (flushFolderMoves), when the categories that keep a thread in the Inbox are all known
       if (action.type === "moveToFolder") {
-        const ids = inbox ? messageIds.filter((id) => inbox.has(id)) : messageIds;
-        if (ids.length) folderMoves.push({ accountId: action.accountId, folder: action.folder, messageIds: ids, ...(placing && { filter: placing.filter }) });
+        const ids = inbox ? acting.filter((id) => inbox.has(id)) : acting;
+        if (ids.length) folderMoves.push({ accountId: action.accountId, folder: action.folder, messageIds: ids, ...(placing && { filter: placing.filter }), ...(targets && { done: ids.flatMap((id) => targets.keys.get(id) ?? []) }) });
         continue;
       }
       if (action.type === "addCategory") {
@@ -1217,17 +1221,54 @@ export class IdbMailStore implements MailStore {
         if (placing) placing.watch.note(added, ruleNote(placing.filter, action, placing.watch.hidden()));
         for (const t of threads) touched.add(t);
       } else {
-        const result = applyMessageAction(this.c, messageIds, action.type);
+        if (!acting.length) continue;
+        const result = applyMessageAction(this.c, acting, action.type);
         opIds.push(...this.queueActionOps(result, action.type, now));
         if (placing) placing.watch.note(result.threadIds, ruleNote(placing.filter, action, placing.watch.hidden()));
         for (const t of result.threadIds) touched.add(t);
       }
     }
+    // the move's own once it holds (flushFolderMoves)
+    if (targets && actions.some((a) => isMailboxAction(a) && a.type !== "moveToFolder")) for (const id of acting) {
+      const k = targets.keys.get(id);
+      if (k) synced!.run.done.push(k);
+    }
     return touched;
   }
 
+  /** plan 321 §5: of what a filter matched, what its mailbox actions run on (as packages/db's) */
+  private mailboxTargets(run: FilterRun, filter: Filter, messageIds: readonly number[]): { ids: number[]; keys: Map<number, { key: string; holds: string }> } {
+    const messages = T(this.c, "messages");
+    const rows = messageIds.flatMap((id) => {
+      const m = messages.get(id);
+      return m ? [{ id, accountId: m.account_id as number, providerMsgId: (m.provider_msg_id as string | null) ?? null, rfcMessageId: (m.rfc_message_id as string | null) ?? null }] : [];
+    });
+    const mirror = T(this.c, "sync_local");
+    return mailboxTargets(run, filter.syncId, rows, (key) => {
+      const r = mirror.get(run.sync.acct, DONE_KIND, key);
+      return !!r && r.deleted !== 1;
+    });
+  }
+
+  /** plan 321 §5: live mail whose body hasn't come yet, while a body filter may act on it (as packages/db's) */
+  private noteLive(inserted: readonly number[], now: number): void {
+    if (!inserted.length || !listFilters(this.c).some((f) => f.enabled && ruleAwaitsBody(f.rule) && f.rule.actions.some(isMailboxAction))) return;
+    const live = T(this.c, "filter_live");
+    // a handful at most (live mail awaiting its body): a walk, no index
+    for (const r of Array.from(live.all())) if ((r.at as number) < now - FORWARD_MAX_AGE_MS) live.deleteRow(r);
+    const messages = T(this.c, "messages");
+    for (const id of inserted) if (messages.get(id) && messages.get(id)!.body_state !== "full") live.put({ message_id: id, at: now });
+  }
+
+  /** plan 321 §5: the unit's done records, written with it */
+  private writeDone(run: FilterRun | null): void {
+    if (!run?.done.length) return;
+    const change = run.sync.done(run.done);
+    if (change) writeSyncChange(this.c, change);
+  }
+
   /** Plan 128: the collected moves. One failing, or a folder that isn't there, stops only that one: the mail stays where it is, and ingest goes on. */
-  private flushFolderMoves(moves: readonly FolderFilterMove[], now: number, opIds: string[], touched: Set<number>, watch: PlacementWatch | null = null): void {
+  private flushFolderMoves(moves: readonly FolderFilterMove[], now: number, opIds: string[], touched: Set<number>, watch: PlacementWatch | null = null, run: FilterRun | null = null): void {
     for (const { filter, ...move } of moves) {
       try {
         const r = this.db.tx(() => moveMessagesToFolder(this.c, { ...move, now }));
@@ -1236,6 +1277,7 @@ export class IdbMailStore implements MailStore {
           continue;
         }
         opIds.push(...r.opIds);
+        if (move.done?.length) run?.done.push(...move.done);
         // plan 282: a move that held
         if (watch && filter) watch.note(r.threadIds, ruleNote(filter, { type: "moveToFolder", accountId: move.accountId, folder: move.folder }, watch.hidden()));
         for (const t of r.threadIds) touched.add(t);
@@ -1279,7 +1321,7 @@ export class IdbMailStore implements MailStore {
         return { accountId, protocolId: current.protocol_id, epoch: flagTick(repo, accountId) };
       });
     },
-    ingest: async (batch, { applyFilters, now, classifier, observation, check, forwardEligible, newMail, liveSent, datedMail, owedMail }) => this.bodyCommand(async () => {
+    ingest: async (batch, { applyFilters, now, classifier, observation, check, forwardEligible, newMail, liveSent, datedMail, owedMail, filterSync }) => this.bodyCommand(async () => {
       const callerCheck = check; check = () => { if (this.bodyClosing) throw new Error("The store is closing"); callerCheck?.(); };
       await this.bodyCleanup;
       const staged: IncomingMessage[] = [];
@@ -1314,14 +1356,18 @@ export class IdbMailStore implements MailStore {
           // plan 282: what new mail's rules and the engine take out of the Inbox
           const messages = T(this.c, "messages");
           const watch = this.placementWatch(applyFilters, classifier, () => [...result.inserted, ...result.bodyCompleted].flatMap((id) => { const m = messages.get(id); return m ? [m.thread_id as number] : []; }));
+          // plan 321 §5: a syncing device's filters act on live mail only (a first sync's and a backfill's file into categories)
+          const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => filterSync.live, done: [] } : null;
           if (applyFilters) {
-            for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch)) touched.add(t);
-            for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch)) touched.add(t);
+            for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch, run)) touched.add(t);
+            for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, run)) touched.add(t);
+            if (filterSync?.live) this.noteLive(result.inserted, now);
           }
           const c = this.classify(classifier, result.inserted, result.bodyCompleted, now);
           for (const t of c.touched) touched.add(t);
           watch?.noteTerno(c.auto);
-          this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+          this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+          this.writeDone(run);
           const placed = watch?.commit(now) ?? [];
           return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...mergedOutcome(result.mergedThreads), ...flagReconciliation(idbFlags(this.c), flagBefore) };
         }),
@@ -1329,7 +1375,7 @@ export class IdbMailStore implements MailStore {
       );
       }, check); } finally { for (const m of staged) if (m.bodyCapture && this.isOpen && !this.unusable) await this.finishBodyStage(m.bodyCapture.id); }
     }),
-    setBody: async (messageId, text, html, { now, classifier, attachments, bodyParts, preparedBodyTokens, captureUnavailable, repair, check, expected }) => this.bodyCommand(async () => {
+    setBody: async (messageId, text, html, { now, classifier, attachments, bodyParts, preparedBodyTokens, captureUnavailable, repair, check, expected, filterSync }) => this.bodyCommand(async () => {
       const callerCheck = check; check = () => { if (this.bodyClosing) throw new Error("The store is closing"); callerCheck?.(); };
       await this.bodyCleanup;
       // plan 261: the subject finds the body's code while staging holds the text
@@ -1358,11 +1404,15 @@ export class IdbMailStore implements MailStore {
           const opIds: string[] = [];
           const folderMoves: FolderFilterMove[] = [];
           const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id as number] : []));
-          const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch);
+          // plan 321 §5: on a syncing device a body filter acts only on mail that came in live
+          const live = !!T(this.c, "filter_live").delete(messageId);
+          const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => live, done: [] } : null;
+          const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch, run);
           const c = this.classify(classifier, [], [messageId], now);
           for (const t of c.touched) touched.add(t);
           watch?.noteTerno(c.auto);
-          this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+          this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+          this.writeDone(run);
           const placed = watch?.commit(now) ?? [];
           if (owner) touched.add(owner.thread_id);
           return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, ...flagReconciliation(idbFlags(this.c), flagBefore) };
@@ -1925,7 +1975,7 @@ export class IdbMailStore implements MailStore {
         return this.withBodyTests(prepared, () => findRuleMatches(this.c, rule, now, messageIds).messageIds);
       });
     }),
-    applyChunk: (id, ruleJson, messageIds, now) =>
+    applyChunk: (id, ruleJson, messageIds, now, o) =>
       this.command(() => {
         const flagBefore = flagEpochs(idbFlags(this.c));
         const current = T(this.c, "filters").get(id);
@@ -1940,8 +1990,11 @@ export class IdbMailStore implements MailStore {
         const messages = T(this.c, "messages");
         const watch = ids.length && ruleCanPlace(rule.actions, hiddenCategorySet(this.c)) ? new PlacementWatch(this.c, ids.flatMap((m) => { const row = messages.get(m); return row ? [row.thread_id as number] : []; })) : null;
         // asked for by hand: wherever the mail is now, not only the Inbox (plan 128)
-        const touched = this.runFilterActions(rule.actions, ids, now, opIds, folderMoves, null, watch ? { watch, filter } : null);
-        this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+        // plan 321 §5: asked for here, so it acts here, writing done records (never forwarding)
+        const run: FilterRun | null = o?.filterSync ? { sync: o.filterSync, live: () => true, done: [] } : null;
+        const touched = this.runFilterActions(rule.actions, ids, now, opIds, folderMoves, null, watch ? { watch, filter } : null, run ? { run, filter } : null);
+        this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+        this.writeDone(run);
         const placed = watch?.commit(now) ?? [];
         return { applied: ids.length, touched: [...touched], opIds, placed, ...flagReconciliation(idbFlags(this.c), flagBefore) };
       }),
@@ -2540,6 +2593,14 @@ export class IdbMailStore implements MailStore {
     filesReady: (p, now) => this.command(() => filesReady(this.c, p, now)),
     nextDue: (o) => this.early(() => nextForwardDue(this.c, o?.skipAccounts)),
     ruleGone: (rule, now) => this.command(() => forwardRuleGone(this.c, rule, now)),
+    setSince: (rule, since) => this.command(() => {
+      const table = T(this.c, rule.kind === "category" ? "categories" : "filters");
+      const row = table.get(rule.id);
+      const state = row ? readRuleState(row.forward_json) : null;
+      if (!row || !state) return false;
+      table.update(row, { forward_json: JSON.stringify({ ...state, since }) });
+      return true;
+    }),
     cancel: (ids, now) => this.command(() => cancelForwards(this.c, ids, now)),
     claim: (id, now, o) => this.command(() => claimForward(this.c, id, now, o)),
     waitForFiles: (id, until, now) => this.command(() => waitForFiles(this.c, id, until, now)),

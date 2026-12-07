@@ -25,7 +25,8 @@ import { prepareRecipientCorrespondents, prepareRecipientFts } from "./recipient
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { sqlRecipientReceipts } from "./recipient-receipts";
 import { detachedReply } from "@terno/store";
-import { forwardOfTarget, receivedTimes } from "@terno/store";
+import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
+import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
 import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
 import { isFolderOp, movesToFolder, type FolderFilterMove } from "@terno/store";
@@ -39,7 +40,7 @@ import { mergeBefore, sameImapLocations, reaffirmSavedFlagIntent, acceptFlagObse
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 import { appendAsset, assetError, assetRef, assetRow, createAsset, ASSET_CLEANUP_STEPS, cleanupAssets, validateAssetCreation, linkAssets, sealAsset, stageAttachments, validateAssets } from "@terno/store";
 import { sqlAssets, replaceAttachments } from "./attachments";
-import { categoryOf, ruleAwaitsBody, senderVetoed, sparesCorrespondents, type MessageTerm, type Address, type Filter, type FilterAction, type FilterRule, type ThreadAction, type ThreadSummary } from "@terno/core";
+import { categoryOf, FORWARD_MAX_AGE_MS, ruleAwaitsBody, senderVetoed, sparesCorrespondents, type MessageTerm, type Address, type Filter, type FilterAction, type FilterRule, type ThreadAction, type ThreadSummary } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MockDataset } from "@terno/mock-data";
@@ -577,7 +578,7 @@ export class SqlMailStore implements MailStore {
   }
 
   /** Enabled filters on new (or newly body-complete) messages. Automated: never a learning signal. Plan 282: `watch` notes what each one took out of the Inbox. */
-  private applyFiltersTo(messageIds: readonly number[], onlyBodyFilters: boolean, now: number, opIds: string[], folderMoves: FolderFilterMove[], watch: PlacementWatch | null = null): Set<number> {
+  private applyFiltersTo(messageIds: readonly number[], onlyBodyFilters: boolean, now: number, opIds: string[], folderMoves: FolderFilterMove[], watch: PlacementWatch | null = null, run: FilterRun | null = null): Set<number> {
     const touched = new Set<number>();
     if (messageIds.length === 0) return touched;
     const filters = listFilters(this.db).filter((f) => f.enabled && (!onlyBodyFilters || ruleAwaitsBody(f.rule)));
@@ -590,7 +591,7 @@ export class SqlMailStore implements MailStore {
       try {
         const moves: FolderFilterMove[] = [];
         // claims + actions + ops atomically (a savepoint inside the command)
-        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claimFilterApplications(this.db, filter.id, matched, now), now, opIds, moves, inbox, watch ? { watch, filter } : null));
+        const changed = this.db.tx(() => this.runFilterActions(filter.rule.actions, claimFilterApplications(this.db, filter.id, matched, now), now, opIds, moves, inbox, watch ? { watch, filter } : null, run ? { run, filter } : null));
         // only once its savepoint held: a later action failing leaves no move behind
         folderMoves.push(...moves);
         for (const id of changed) touched.add(id);
@@ -602,16 +603,19 @@ export class SqlMailStore implements MailStore {
     return touched;
   }
 
-  private runFilterActions(actions: FilterAction[], messageIds: number[], now: number, opIds: string[], folderMoves: FolderFilterMove[], inbox: ReadonlySet<number> | null, placing: { watch: PlacementWatch; filter: Filter } | null = null): Set<number> {
+  private runFilterActions(actions: FilterAction[], messageIds: number[], now: number, opIds: string[], folderMoves: FolderFilterMove[], inbox: ReadonlySet<number> | null, placing: { watch: PlacementWatch; filter: Filter } | null = null, synced: { run: FilterRun; filter: Filter } | null = null): Set<number> {
     const touched = new Set<number>();
     if (messageIds.length === 0) return touched;
+    // plan 321 §5: on a syncing device the mailbox actions run on live mail no device acted on yet, and say so
+    const targets = synced && actions.some(isMailboxAction) ? this.mailboxTargets(synced.run, synced.filter, messageIds) : null;
+    const acting = targets?.ids ?? messageIds;
     for (const action of actions) {
       // plan 116: a forward is decided after the commit, from what the mail is then (forwards.plan)
       if (action.type === "forward") continue;
       // plan 128: made last (flushFolderMoves), when the categories that keep a thread in the Inbox are all known
       if (action.type === "moveToFolder") {
-        const ids = inbox ? messageIds.filter((id) => inbox.has(id)) : messageIds;
-        if (ids.length) folderMoves.push({ accountId: action.accountId, folder: action.folder, messageIds: ids, ...(placing && { filter: placing.filter }) });
+        const ids = inbox ? acting.filter((id) => inbox.has(id)) : acting;
+        if (ids.length) folderMoves.push({ accountId: action.accountId, folder: action.folder, messageIds: ids, ...(placing && { filter: placing.filter }), ...(targets && { done: ids.flatMap((id) => targets.keys.get(id) ?? []) }) });
         continue;
       }
       if (action.type === "addCategory") {
@@ -623,17 +627,48 @@ export class SqlMailStore implements MailStore {
         if (placing) placing.watch.note(added, ruleNote(placing.filter, action, placing.watch.hidden()));
         for (const t of threads) touched.add(t);
       } else {
-        const result = applyMessageAction(this.db, messageIds, action.type);
+        if (!acting.length) continue;
+        const result = applyMessageAction(this.db, acting, action.type);
         opIds.push(...this.queueActionOps(result, action.type, now));
         if (placing) placing.watch.note(result.threadIds, ruleNote(placing.filter, action, placing.watch.hidden()));
         for (const t of result.threadIds) touched.add(t);
       }
     }
+    // the move's own once it holds (flushFolderMoves)
+    if (targets && actions.some((a) => isMailboxAction(a) && a.type !== "moveToFolder")) for (const id of acting) {
+      const k = targets.keys.get(id);
+      if (k) synced!.run.done.push(k);
+    }
     return touched;
   }
 
+  /** plan 321 §5: of what a filter matched, what its mailbox actions run on (live, and no device's done record for it) */
+  private mailboxTargets(run: FilterRun, filter: Filter, messageIds: readonly number[]): { ids: number[]; keys: Map<number, { key: string; holds: string }> } {
+    const rows = this.db
+      .all<{ id: number; account_id: number; provider_msg_id: string | null; rfc_message_id: string | null }>("SELECT id, account_id, provider_msg_id, rfc_message_id FROM messages WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(messageIds))
+      .map((m) => ({ id: m.id, accountId: m.account_id, providerMsgId: m.provider_msg_id, rfcMessageId: m.rfc_message_id }));
+    return mailboxTargets(run, filter.syncId, rows, (key) => !!this.db.get("SELECT 1 FROM sync_local WHERE acct = ? AND kind = ? AND stable_key = ? AND deleted = 0", run.sync.acct, DONE_KIND, key));
+  }
+
+  /**
+   * plan 321 §5: live mail whose body hasn't come yet, while a body filter may act on it: its mailbox actions run when
+   * the body does (a first sync's never). Three days at most, as a forward's eligibility.
+   */
+  private noteLive(inserted: readonly number[], now: number): void {
+    if (!inserted.length || !listFilters(this.db).some((f) => f.enabled && ruleAwaitsBody(f.rule) && f.rule.actions.some(isMailboxAction))) return;
+    this.db.run("DELETE FROM filter_live WHERE at < ?", now - FORWARD_MAX_AGE_MS);
+    this.db.run("INSERT OR IGNORE INTO filter_live (message_id, at) SELECT id, ? FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND body_state != 'full'", now, JSON.stringify(inserted));
+  }
+
+  /** plan 321 §5: the unit's done records, written with it */
+  private writeDone(run: FilterRun | null): void {
+    if (!run?.done.length) return;
+    const change = run.sync.done(run.done);
+    if (change) writeSyncChange(this.db, change);
+  }
+
   /** Plan 128: the collected moves. One failing, or a folder that isn't there, stops only that one: the mail stays where it is, and ingest goes on. */
-  private flushFolderMoves(moves: readonly FolderFilterMove[], now: number, opIds: string[], touched: Set<number>, watch: PlacementWatch | null = null): void {
+  private flushFolderMoves(moves: readonly FolderFilterMove[], now: number, opIds: string[], touched: Set<number>, watch: PlacementWatch | null = null, run: FilterRun | null = null): void {
     for (const { filter, ...move } of moves) {
       try {
         const r = this.db.tx(() => moveMessagesToFolder(this.db, { ...move, now }));
@@ -642,6 +677,7 @@ export class SqlMailStore implements MailStore {
           continue;
         }
         opIds.push(...r.opIds);
+        if (move.done?.length) run?.done.push(...move.done);
         // plan 282: a move that held (the conversation's Inbox is read again at the command's end)
         if (watch && filter) watch.note(r.threadIds, ruleNote(filter, { type: "moveToFolder", accountId: move.accountId, folder: move.folder }, watch.hidden()));
         for (const t of r.threadIds) touched.add(t);
@@ -679,7 +715,7 @@ export class SqlMailStore implements MailStore {
     // Messages, filter claims, filter actions and their ops, and the categorizer's decisions
     // commit together: a crash can't record a filter as applied without its effects, nor an
     // auto-categorization without its message.
-    ingest: async (batch, { applyFilters, now, classifier, observation, check, forwardEligible, newMail, liveSent, datedMail, owedMail }) => this.bodyCommand(async () => {
+    ingest: async (batch, { applyFilters, now, classifier, observation, check, forwardEligible, newMail, liveSent, datedMail, owedMail, filterSync }) => this.bodyCommand(async () => {
       const callerCheck = check; check = () => { if (this.bodyClosing) throw new Error("The store is closing"); callerCheck?.(); };
       await this.bodyCleanup;
       const staged: IncomingMessage[] = [];
@@ -712,15 +748,19 @@ export class SqlMailStore implements MailStore {
         const folderMoves: FolderFilterMove[] = [];
         // plan 282: what new mail's rules and the engine take out of the Inbox, read before them and after
         const watch = this.placementWatch(applyFilters, classifier, () => threadsOfMessages(this.db, [...result.inserted, ...result.bodyCompleted]));
+        // plan 321 §5: a syncing device's filters act on live mail only (a first sync's and a backfill's file into categories)
+        const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => filterSync.live, done: [] } : null;
         if (applyFilters) {
-          for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch)) touched.add(t);
+          for (const t of this.applyFiltersTo(result.inserted, false, now, opIds, folderMoves, watch, run)) touched.add(t);
           // bodies that arrived through an upsert may now satisfy body filters
-          for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch)) touched.add(t);
+          for (const t of this.applyFiltersTo(result.bodyCompleted, true, now, opIds, folderMoves, watch, run)) touched.add(t);
+          if (filterSync?.live) this.noteLive(result.inserted, now);
         }
         const c = this.classify(classifier, result.inserted, result.bodyCompleted, now);
         for (const t of c.touched) touched.add(t);
         watch?.noteTerno(c.auto);
-        this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+        this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+        this.writeDone(run);
         const placed = watch?.commit(now) ?? [];
         return { inserted: result.inserted, touched: [...touched], deltas: [...result.deltas, ...c.deltas], auto: c.auto, backfill: c.backfill, opIds, placed, ...mergedOutcome(result.mergedThreads), ...flagReconciliation(sqlFlags(this.db), flagBefore) };
       }));
@@ -728,7 +768,7 @@ export class SqlMailStore implements MailStore {
         for (const m of staged) if (m.bodyCapture) await finishBodyStage(this.db, m.bodyCapture.id, this.yieldTo);
       }
     }),
-    setBody: async (messageId, text, html, { now, classifier, attachments, bodyParts, preparedBodyTokens, captureUnavailable, repair, check, expected }) => this.bodyCommand(async () => {
+    setBody: async (messageId, text, html, { now, classifier, attachments, bodyParts, preparedBodyTokens, captureUnavailable, repair, check, expected, filterSync }) => this.bodyCommand(async () => {
       const callerCheck = check; check = () => { if (this.bodyClosing) throw new Error("The store is closing"); callerCheck?.(); };
       await this.bodyCleanup;
       // plan 261: the subject finds the body's code while staging holds the text
@@ -756,12 +796,16 @@ export class SqlMailStore implements MailStore {
         const opIds: string[] = [];
         const folderMoves: FolderFilterMove[] = [];
         const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id] : []));
-        const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch);
+        // plan 321 §5: on a syncing device a body filter acts only on mail that came in live
+        const live = this.db.get("DELETE FROM filter_live WHERE message_id = ? RETURNING 1", messageId) !== undefined;
+        const run: FilterRun | null = filterSync ? { sync: filterSync, live: () => live, done: [] } : null;
+        const touched = this.applyFiltersTo([messageId], true, now, opIds, folderMoves, watch, run);
         // the body was the missing piece: reclassify once
         const c = this.classify(classifier, [], [messageId], now);
         for (const t of c.touched) touched.add(t);
         watch?.noteTerno(c.auto);
-        this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+        this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+        this.writeDone(run);
         const placed = watch?.commit(now) ?? [];
         if (owner) touched.add(owner.thread_id);
         return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, ...flagReconciliation(sqlFlags(this.db), flagBefore) };
@@ -1516,6 +1560,13 @@ export class SqlMailStore implements MailStore {
     filesReady: async (p, now) => this.db.tx(() => filesReady(this.db, p, now)),
     nextDue: async (o) => nextForwardDue(this.db, o?.skipAccounts),
     ruleGone: async (rule, now) => forwardRuleGone(this.db, rule, now),
+    setSince: async (rule, since) => this.db.tx(() => {
+      const table = rule.kind === "category" ? "categories" : "filters";
+      const state = readRuleState(this.db.get<{ forward_json: string | null }>(`SELECT forward_json FROM ${table} WHERE id = ?`, rule.id)?.forward_json);
+      if (!state) return false;
+      this.db.run(`UPDATE ${table} SET forward_json = ? WHERE id = ?`, JSON.stringify({ ...state, since }), rule.id);
+      return true;
+    }),
     cancel: async (ids, now) => cancelForwards(this.db, ids, now),
     claim: async (id, now, o) => claimForward(this.db, id, now, o),
     waitForFiles: async (id, until, now) => waitForFiles(this.db, id, until, now),
@@ -1584,7 +1635,7 @@ export class SqlMailStore implements MailStore {
       const prepared = await prepareBodyMatches(this.db, tests, this.yieldTo, captures, "selected");
       return withBodyMatches(this.db, prepared, () => findRuleMatches(this.db, rule, now, messageIds).messageIds);
     }),
-    applyChunk: async (id, ruleJson, messageIds, now) =>
+    applyChunk: async (id, ruleJson, messageIds, now, o) =>
       this.db.tx(() => {
         const flagBefore = flagEpochs(sqlFlags(this.db));
         // edited (or deleted) while it was being applied: stop, don't recreate stale claims
@@ -1601,8 +1652,11 @@ export class SqlMailStore implements MailStore {
         // plan 282 (the owner, after the QA panel): what a rule run by hand takes out of the Inbox is put away too, with its fixes
         const watch = ids.length && ruleCanPlace(rule.actions, hiddenCategorySet(this.db)) ? new PlacementWatch(this.db, threadsOfMessages(this.db, ids)) : null;
         // asked for by hand: wherever the mail is now, not only the Inbox (plan 128)
-        const touched = this.runFilterActions(rule.actions, ids, now, opIds, folderMoves, null, watch ? { watch, filter } : null);
-        this.flushFolderMoves(folderMoves, now, opIds, touched, watch);
+        // plan 321 §5: asked for here, so it acts here, writing done records (never forwarding: a forward plans only new mail)
+        const run: FilterRun | null = o?.filterSync ? { sync: o.filterSync, live: () => true, done: [] } : null;
+        const touched = this.runFilterActions(rule.actions, ids, now, opIds, folderMoves, null, watch ? { watch, filter } : null, run ? { run, filter } : null);
+        this.flushFolderMoves(folderMoves, now, opIds, touched, watch, run);
+        this.writeDone(run);
         const placed = watch?.commit(now) ?? [];
         return { applied: ids.length, touched: [...touched], opIds, placed, ...flagReconciliation(sqlFlags(this.db), flagBefore) };
       }),

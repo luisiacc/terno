@@ -121,6 +121,8 @@ export interface FolderFilterMove {
   messageIds: number[];
   /** plan 282: the rule that moves them (Put away says it did) */
   filter?: import("@terno/core").Filter;
+  /** plan 321 §5: the done records the move calls for once it holds (a syncing device's) */
+  done?: { key: string; holds: string }[];
 }
 
 /** Can a filter still move mail there? An account with no list yet (a first sync) is trusted: a stale key fails as an op. */

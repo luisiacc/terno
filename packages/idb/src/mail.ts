@@ -1678,7 +1678,7 @@ export function reorderAccounts(c: Ctx, ids: readonly number[]): Account[] {
 export function listCategories(c: Ctx): Category[] {
   return [...T(c, "categories").all()].sort(byPosition).map((r) => {
     const forward = readRuleState(r.forward_json);
-    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(r.ai_note && { aiNote: r.ai_note as string }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }) };
+    return { id: r.id, name: r.name, color: categoryColor(r.color), position: r.position, autoApply: r.auto_apply === 1, showInInbox: r.show_in_inbox !== 0, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled, since: forward.since } }), ...(r.ai_note && { aiNote: r.ai_note as string }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }) };
   });
 }
 
@@ -1722,7 +1722,7 @@ export function reorderCategories(c: Ctx, ids: readonly number[]): Category[] {
 
 // plan 90: a record written before `auto` existed is automatic when SimilarFilters made it (manual with a learned key), as SQL's v35 backfill says
 const autoOf = (r: R): boolean => (r.auto === undefined ? r.source === "manual" && r.learned_key != null : r.auto === 1);
-const toFilter = (r: R): Filter => ({ id: r.id, name: r.name, enabled: r.enabled === 1, source: r.source, auto: autoOf(r), rule: JSON.parse(r.rule_json) as FilterRule, hits: r.hits, createdAt: r.created_at, ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }), ...(typeof r.learned_key === "string" && { learnedKey: r.learned_key }) });
+const toFilter = (r: R): Filter => ({ id: r.id, name: r.name, enabled: r.enabled === 1, source: r.source, auto: autoOf(r), rule: JSON.parse(r.rule_json) as FilterRule, hits: r.hits, createdAt: r.created_at, ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }), ...(readRuleState(r.forward_json) && { forwardSince: readRuleState(r.forward_json)!.since }), ...(typeof r.sync_id === "string" && { syncId: r.sync_id }), ...(typeof r.learned_key === "string" && { learnedKey: r.learned_key }) });
 
 export function listFilters(c: Ctx): Filter[] {
   return [...T(c, "filters").all()].sort(byPosition).map(toFilter);

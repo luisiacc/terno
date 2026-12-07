@@ -179,7 +179,7 @@ export function listCategories(db: Db): Category[] {
     .all<Category & { auto_apply: number; show_in_inbox: number; forward_json: string | null; ai_note: string | null; sync_id: string | null }>("SELECT id, name, color, position, auto_apply, show_in_inbox, forward_json, ai_note, sync_id FROM categories ORDER BY position, id")
     .map(({ auto_apply, show_in_inbox, forward_json, ai_note, sync_id, ...c }) => {
       const forward = readRuleState(forward_json);
-      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled } }), ...(ai_note && { aiNote: ai_note }), ...(sync_id && { syncId: sync_id }) };
+      return { ...c, color: categoryColor(c.color), autoApply: auto_apply === 1, showInInbox: show_in_inbox === 1, ...(forward && { forward: { addresses: forward.addresses ?? [], enabled: forward.enabled, since: forward.since } }), ...(ai_note && { aiNote: ai_note }), ...(sync_id && { syncId: sync_id }) };
     });
 }
 
@@ -264,6 +264,7 @@ function toFilter(r: FilterRow): Filter {
     hits: r.hits,
     createdAt: r.created_at,
     ...(readRuleState(r.forward_json)?.enabled === false && { forwardPaused: true }),
+    ...(readRuleState(r.forward_json) && { forwardSince: readRuleState(r.forward_json)!.since }),
     ...(r.sync_id && { syncId: r.sync_id }),
     ...(r.learned_key && { learnedKey: r.learned_key }),
   };

@@ -205,6 +205,8 @@ export interface ForwardsStore {
    * waiting forwards of `skipAccounts` aren't counted (plan 321: they wait for the home to confirm, never a timer)
    */
   nextDue(o?: { skipAccounts?: readonly number[] }): Promise<number | null>;
+  /** plan 321: a rule's forwarding `since` as another device's record has it (false: it has no forward state) */
+  setSince(rule: ForwardRuleRef, since: number): Promise<boolean>;
   /** a rule is gone (a filter or a category deleted): what it waits or holds is cancelled (an id may be used again) */
   ruleGone(rule: ForwardRuleRef, now: number): Promise<number>;
   /** the user's Cancel: those still waiting or held */

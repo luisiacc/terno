@@ -39,7 +39,8 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
       const { store, cat } = await setup({ trigger: false });
       expect(await store.forwards.active()).toBe(false);
       expect(await store.forwards.setCategory(cat.id, { addresses: [ANA, { name: "", email: "ANA@books.test" }, { name: "", email: "not an address" }], enabled: true }, NOW)).toEqual({ changed: true });
-      expect((await store.categories.list()).find((c) => c.id === cat.id)?.forward).toEqual({ addresses: [ANA], enabled: true });
+      // plan 321: with when it was turned on, which travels with the category
+      expect((await store.categories.list()).find((c) => c.id === cat.id)?.forward).toEqual({ addresses: [ANA], enabled: true, since: NOW });
       expect(await store.forwards.active()).toBe(true);
       await store.forwards.setCategory(cat.id, null, NOW);
       expect((await store.categories.list()).find((c) => c.id === cat.id)?.forward).toBeUndefined();
@@ -189,7 +190,7 @@ export function defineForwardsConformance(fresh: () => Promise<MailStore>, reope
       const [row] = await plan({ messageIds: [next.id] }, at);
       expect(await store.forwards.stop({ kind: "category", id: cat.id }, at + 1)).toBe(1);
       expect(await store.forwards.get(row!.id)).toMatchObject({ state: "cancelled", reason: "forward.reason.stopped" });
-      expect((await store.categories.list()).find((c) => c.id === cat.id)?.forward).toEqual({ addresses: [ANA], enabled: false });
+      expect((await store.categories.list()).find((c) => c.id === cat.id)?.forward).toMatchObject({ addresses: [ANA], enabled: false });
       expect(await store.forwards.active()).toBe(false);
     });
 

@@ -148,6 +148,8 @@ export interface Filter {
   syncId?: string;
   /** what a learned filter was learned from (plan 321: it travels with the filter) */
   learnedKey?: string;
+  /** plan 321: when its forward was last turned on or given new addresses (absent: it forwards nowhere) */
+  forwardSince?: number;
 }
 
 /** What a filter's owner can change: an automatic write compares it before it writes (plan 90). */

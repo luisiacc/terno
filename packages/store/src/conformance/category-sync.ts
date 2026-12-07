@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MailStore } from "../mail-store";
+import { DONE_KIND, doneKey, type FilterSync } from "../category-sync";
 import type { SyncChange } from "../sync-records";
 import { ingest, msg, threadOf, withAccounts } from "./fixtures";
 
@@ -72,6 +73,19 @@ export function defineCategorySyncConformance(fresh: () => Promise<MailStore>): 
       expect(await queued(s)).toEqual(["cat:k1", "cat:k2", "catOrder:o", "threadCats:t1", "threadCats:t3", "reject:r1", "kept:k", "kept:k-off", "cat:fwd", "filter:f1", "filter:f2", "cat:del"]);
     });
 
+    it("a rule's forwarding `since` is read with it and set as another device's record has it", async () => {
+      const s = await fresh();
+      const c = await s.categories.create("Travel", "cyan");
+      expect(await s.forwards.setSince({ kind: "category", id: c.id }, NOW - 5)).toBe(false);
+      await s.forwards.setCategory(c.id, { addresses: [{ name: "", email: "b@x.com" }], enabled: true }, NOW);
+      expect(await s.forwards.setSince({ kind: "category", id: c.id }, NOW - 5)).toBe(true);
+      expect((await s.categories.list())[0]?.forward).toEqual({ addresses: [{ name: "", email: "b@x.com" }], enabled: true, since: NOW - 5 });
+      const f = await s.filters.save({ name: "F", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "from", op: "contains", value: "x" }], actions: [{ type: "forward", to: [{ name: "", email: "b@x.com" }] }] } }, NOW);
+      expect(f.forwardSince).toBe(NOW);
+      expect(await s.forwards.setSince({ kind: "filter", id: f.id }, NOW - 7)).toBe(true);
+      expect((await s.filters.get(f.id))?.forwardSince).toBe(NOW - 7);
+    });
+
     it("a thread's categories as a person's record says: the set replaces the machine's and other filings, a newer filter's filing stays, the adds and removals train", async () => {
       const s = await fresh();
       const [acct] = await withAccounts(s, 1);
@@ -102,6 +116,73 @@ export function defineCategorySyncConformance(fresh: () => Promise<MailStore>): 
       expect(await s.categories.reconcileThread({ threadId: 999_999, set: [travel!.id], removed: [], addedBy: "user", keepFiltersAfter: NOW, now: NOW })).toEqual({ added: [], removed: [], deltas: [] });
       await s.categories.reconcileThread({ threadId: t, set: [999_999], removed: [999_998], addedBy: "user", keepFiltersAfter: NOW + 10_000, now: NOW + 3 });
       expect(await s.categories.memberships([t])).toEqual([]);
+    });
+
+    /** a syncing device's filters (§5), with the done records its units write */
+    const syncing = (s: MailStore, accounts: Map<number, { kind: string; key: string }>) => {
+      let k = 0;
+      const sync: FilterSync = {
+        acct: ACCT,
+        accounts,
+        done: (writes) => {
+          const at = hlc(1000 + ++k);
+          return { acct: ACCT, mirror: writes.map((w) => ({ kind: DONE_KIND, key: w.key, hlc: at, deleted: false, value: "{}", holds: w.holds })), outbox: writes.map((w) => ({ kind: DONE_KIND, key: w.key, hlc: at, payload: JSON.stringify({ v: "{}", d: false, h: w.holds }) })), now: NOW };
+        },
+      };
+      return sync;
+    };
+    const archiveRule = (categoryId: number, body = false) => ({ match: "all" as const, conditions: [{ field: body ? ("body" as const) : ("subject" as const), op: "contains" as const, value: "invoice" }], actions: [{ type: "archive" as const }, { type: "addCategory" as const, categoryId }] });
+
+    it("§5: a syncing device's filter files a first sync's mail but acts on live mail only; a message another device acted on is skipped; what it acts on it says so in the same unit", async () => {
+      const s = await fresh();
+      const [acct] = await withAccounts(s, 1);
+      const c = await s.categories.create("Bills", "cyan");
+      const f = await s.filters.save({ name: "Bills", enabled: true, source: "manual", rule: archiveRule(c.id) }, NOW);
+      const sync = syncing(s, new Map([[acct!, { kind: "gmail", key: "gmail\u0000me0@example.com" }]]));
+      // a first sync's mail: filed, still in the Inbox, nothing queued, nothing recorded
+      const old = await s.sync.ingest([msg({ accountId: acct!, providerMsgId: "old1", subject: "invoice 1" })], { applyFilters: true, now: NOW, classifier: null, filterSync: { ...sync, live: false } });
+      expect(old.opIds).toEqual([]);
+      const oldThread = await threadOf(s, "old1");
+      expect((await s.categories.memberships([oldThread])).map((m) => m.categoryId)).toEqual([c.id]);
+      expect((await s.threads.summaries([oldThread]))[0]?.inInbox).toBe(true);
+      // live mail another device already archived (its done record pulled before)
+      const doneElsewhere = doneKey("gmail\u0000me0@example.com", "live2", f.syncId!);
+      await s.syncRecords.put(ACCT, [{ kind: DONE_KIND, key: doneElsewhere, hlc: hlc(900), deleted: false, value: "{}", holds: "gmail\u0000me0@example.com" }], NOW);
+      const live = await s.sync.ingest([msg({ accountId: acct!, providerMsgId: "live1", subject: "invoice 2" }), msg({ accountId: acct!, providerMsgId: "live2", subject: "invoice 3" })], { applyFilters: true, now: NOW, classifier: null, filterSync: { ...sync, live: true } });
+      expect(live.opIds.length).toBeGreaterThan(0);
+      const [t1, t2] = [await threadOf(s, "live1"), await threadOf(s, "live2")];
+      const inbox = new Map((await s.threads.summaries([t1, t2])).map((t) => [t.id, t.inInbox]));
+      expect([inbox.get(t1), inbox.get(t2)]).toEqual([false, true]);
+      expect((await s.categories.memberships([t2])).map((m) => m.categoryId)).toEqual([c.id]);
+      expect(await queued(s)).toEqual([`${DONE_KIND}:${doneKey("gmail\u0000me0@example.com", "live1", f.syncId!)}`]);
+      // a Mac on its own: as today
+      await s.sync.ingest([msg({ accountId: acct!, providerMsgId: "own1", subject: "invoice 4" })], { applyFilters: true, now: NOW, classifier: null });
+      expect((await s.threads.summaries([await threadOf(s, "own1")]))[0]?.inInbox).toBe(false);
+    });
+
+    it("§5: a body filter acts when the body comes only on mail that came in live; applying a filter by hand writes done records", async () => {
+      const s = await fresh();
+      const [acct] = await withAccounts(s, 1);
+      const c = await s.categories.create("Bills", "cyan");
+      const f = await s.filters.save({ name: "Bills", enabled: true, source: "manual", rule: archiveRule(c.id, true) }, NOW);
+      const sync = syncing(s, new Map([[acct!, { kind: "gmail", key: "gmail\u0000me0@example.com" }]]));
+      const bare = { bodyText: null, bodyState: "none" as const };
+      await s.sync.ingest([msg({ accountId: acct!, providerMsgId: "b-old", ...bare })], { applyFilters: true, now: NOW, classifier: null, filterSync: { ...sync, live: false } });
+      await s.sync.ingest([msg({ accountId: acct!, providerMsgId: "b-live", ...bare })], { applyFilters: true, now: NOW, classifier: null, filterSync: { ...sync, live: true } });
+      const ids = new Map((await s.debug.snapshot()).messages.map((m) => [m.providerMsgId, m.id]));
+      await s.sync.setBody(ids.get("b-old")!, "your invoice", null, { now: NOW, classifier: null, filterSync: sync });
+      await s.sync.setBody(ids.get("b-live")!, "your invoice", null, { now: NOW, classifier: null, filterSync: sync });
+      const [oldT, liveT] = [await threadOf(s, "b-old"), await threadOf(s, "b-live")];
+      const byId = new Map((await s.threads.summaries([oldT, liveT])).map((t) => [t.id, t]));
+      const [old, live] = [byId.get(oldT), byId.get(liveT)];
+      expect([old?.inInbox, live?.inInbox]).toEqual([true, false]);
+      expect(old?.categoryIds).toEqual([c.id]);
+      expect(await queued(s)).toEqual([`${DONE_KIND}:${doneKey("gmail\u0000me0@example.com", "b-live", f.syncId!)}`]);
+      // by hand: acts wherever the mail is and says so
+      const g = await s.filters.save({ name: "Ana", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "from", op: "contains", value: "ana" }], actions: [{ type: "star" }] } }, NOW);
+      const r = await s.filters.applyChunk(g.id, JSON.stringify(g.rule), [ids.get("b-old")!], NOW, { filterSync: sync });
+      expect(r.opIds.length).toBeGreaterThan(0);
+      expect(await queued(s)).toContain(`${DONE_KIND}:${doneKey("gmail\u0000me0@example.com", "b-old", g.syncId!)}`);
     });
 
     it("an undo arriving as the set it restored takes back the add's example, learning no \"not this\"", async () => {

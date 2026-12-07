@@ -46,6 +46,8 @@ export interface ForwardRuleRef {
 export interface CategoryForward {
   addresses: Address[];
   enabled: boolean;
+  /** plan 321: when it was last turned on or given new addresses (as read; a save sets it) */
+  since?: number;
 }
 
 /**

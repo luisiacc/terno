@@ -125,7 +125,7 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "pins", early: true, key: ["thread_id"] },
   { name: "filters", early: true, key: ["id"], autoId: true, indexes: { sync: { columns: ["sync_id"], where: (r) => typeof r.sync_id === "string" } } },
   // plan 321 §5: live mail a body filter may still act on, on a syncing device
-  { name: "filter_live", key: ["message_id"], indexes: { ...fk("message_id"), at: ["at"] } },
+  { name: "filter_live", key: ["message_id"], indexes: fk("message_id") },
   { name: "filter_applications", key: ["filter_id", "message_id"], indexes: { ...fk("filter_id"), ...fk("message_id") } },
   // plan 127: `folder_moves`, the unsettled folder moves membership reads (one lookup, however many other ops wait; in memory only)
   { name: "ops", early: true, key: ["id"], indexes: { ...fk("account_id"), state: ["state"], folder_moves: { columns: ["account_id"], where: (r) => (r.kind === "moveToFolder" || r.kind === "leaveFolder") && (r.state === "queued" || r.state === "running") } }, track: ["seq"] },
