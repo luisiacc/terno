@@ -1,6 +1,6 @@
 import type { Account } from "@terno/core";
 import type { MailStore } from "@terno/store";
-import { updateSettings, writeSyncedFavorites, writeSyncedSettings, writeSyncedTheme } from "../../settings";
+import { updateSettings, writeSyncedFavorites, writeSyncedSettings } from "../../settings";
 import { deleteSnippet, listSnippets, readList, saveSnippet, SNIPPETS_KEY, writeSyncedSnippets } from "../../snippets";
 import type { RecordsEngine } from "../engine";
 import { SyncRecorder } from "../kinds/recorder";
@@ -25,10 +25,9 @@ export function settingsOn(store: MailStore, records: () => RecordsEngine | null
       store,
       accounts,
       mirrored,
-      applySettings: (values) => writeSyncedSettings(store, values),
-      applyTheme: (id, theme) => writeSyncedTheme(store, id, theme),
+      applySynced: (values, themes) => writeSyncedSettings(store, values, themes),
       applySpaces: (spaces) => writeSyncedSettings(store, { spaces }),
-      applyFavorites: async (accountId, items) => void (await writeSyncedFavorites(store, accountId, items)),
+      applyFavorites: async (byAccount) => void (await writeSyncedFavorites(store, byAccount)),
     }),
     snippetKind({ snippets: () => listSnippets(store), applySnippets: (changes) => writeSyncedSnippets(store, changes) }),
   ];

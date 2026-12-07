@@ -13,7 +13,7 @@ import { IdbMailStore } from "@terno/idb";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../../backend";
-import { readGeneral, readSettings } from "../../settings";
+import { followFavoriteFolders, readGeneral, readSettings, setFavoriteFolder } from "../../settings";
 import { importSnippets, listSnippets } from "../../snippets";
 import { readPrefs } from "../../writing";
 import { RecordsEngine } from "../engine";
@@ -303,17 +303,194 @@ describe("plan 348 §3, §5: the first join", () => {
     const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
     const fields = { bodyHtml: "<p>x</p>", bodyText: "x", subject: "", to: "", cc: "", bcc: "" };
     const make = (p: string, i: number, at: number): Snippet => ({ ...fields, name: `${p}${i}`, id: `s_${p}${String(i).padStart(10, "0")}`, createdAt: at, updatedAt: at });
-    await importSnippets(A.store, Array.from({ length: SNIPPETS_MAX - 5 }, (_, i) => make("a", i, 1_000 + i)));
-    await importSnippets(B.store, Array.from({ length: 12 }, (_, i) => make("b", i, 5_000 + i)));
+    await importSnippets(A.store, Array.from({ length: SNIPPETS_MAX - 5 }, (_, i) => make("a", i, 5_000 + i)));
+    await importSnippets(B.store, Array.from({ length: 12 }, (_, i) => make("b", i, 1_000 + i)));
     await A.engine.pull();
     await B.engine.pull();
     const list = await listSnippets(B.store);
     expect(list).toHaveLength(SNIPPETS_MAX);
-    // B's 5 newest made it, its 7 oldest didn't
-    expect(list.filter((s) => s.id.startsWith("s_b")).map((s) => s.updatedAt).sort()).toEqual([5_007, 5_008, 5_009, 5_010, 5_011]);
+    // the union's newest 200: B's 5 newest made it, its 7 oldest didn't
+    expect(list.filter((s) => s.id.startsWith("s_b")).map((s) => s.updatedAt).sort()).toEqual([1_007, 1_008, 1_009, 1_010, 1_011]);
     expect(B.engine.notAdded()).toEqual([{ kind: "snippet", count: 7 }]);
     await B.flush();
     await A.engine.pull();
-    expect(await listSnippets(A.store)).toHaveLength(SNIPPETS_MAX);
+    expect((await listSnippets(A.store)).map((s) => s.id).sort()).toEqual(list.map((s) => s.id).sort());
+  });
+});
+
+describe("plan 348's code review: the settings kinds", () => {
+  const fields = { bodyHtml: "<p>x</p>", bodyText: "x", subject: "", to: "", cc: "", bcc: "" };
+  const theme = (id: string) => ({ id, name: id, mode: "light" as const, extends: "github-light" as const, tokens: { primary: "#0055aa" } });
+
+  it("A1, G4: a first join never takes the account's writing permissions over this Mac's off; the learner never hears an on", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await mac(share, keys, "inst_aaaaaaaa", "SQL");
+    await A.client.call("writing.prefs.set", { global: { instructions: "Short.", useSentMail: true }, account: { accountId: A.accounts[0]!.id, prefs: { instructions: "Sign as Ana.", prepareReplies: true } } });
+    await A.engine.pull();
+    const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    await B.client.call("writing.prefs.set", { global: { useSentMail: false }, account: { accountId: B.accounts[0]!.id, prefs: { prepareReplies: false } } });
+    const heard = vi.spyOn(B.backend.writing.learner, "prefsChanged");
+    await B.engine.pull();
+    const b = await readPrefs(B.store);
+    expect(b.global).toEqual({ enabled: true, instructions: "Short.", useSentMail: false });
+    expect(b.accounts[String(B.accounts[0]!.id)]).toEqual({ instructions: "Sign as Ana.", prepareReplies: false });
+    for (const [, after] of heard.mock.calls) expect(after.global.useSentMail).toBe(false);
+    await B.flush();
+    await A.engine.pull();
+    const a = await readPrefs(A.store);
+    expect(a.global.useSentMail).toBe(false);
+    expect(a.accounts[String(A.accounts[0]!.id)]?.prepareReplies).toBe(false);
+  });
+
+  it("A3, G5: What matters' morning notice stays each Mac's own; the digest and its time travel", async () => {
+    const { A, B } = await pair();
+    await A.client.call("settings.update", { today: { notify: true, digest: true, prepareAt: "07:00" } });
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).today).toMatchObject({ notify: false, digest: true, prepareAt: "07:00" });
+    expect(JSON.parse((await A.store.syncRecords.get(ACCOUNT, "set", "today"))!.value)).not.toHaveProperty("notify");
+    // the notice turned on here records nothing
+    await B.client.call("settings.update", { today: { notify: true } });
+    expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    expect((await readSettings(B.store)).today.notify).toBe(true);
+  });
+
+  it("A13: words that don't read are ignored and logged; the rest of the page applies and the pull goes on", async () => {
+    const { A, B } = await pair();
+    await A.engine.writeLocal("words", "words", { value: { text: 5 } });
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).theme).toBe("dark");
+    await A.client.call("settings.update", { density: "compact" });
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).density).toBe("compact");
+  });
+
+  it("G14: a pulled page of settings is a write per slice and one event to the windows", async () => {
+    const { A, B } = await pair();
+    await A.client.call("settings.update", { theme: "dark" });
+    await A.client.call("settings.update", { density: "compact" });
+    await A.client.call("settings.update", { layout: "list" });
+    await A.client.call("settings.update", { customThemes: [theme("ocean")], lightTheme: "custom:ocean" });
+    await A.flush();
+    const write = vi.spyOn(B.backend.settingsCommands, "applySynced");
+    B.events.length = 0;
+    await B.engine.pull();
+    // a write per slice (a page this small takes one or two), never one per record
+    expect(write.mock.calls.length).toBeLessThanOrEqual(2);
+    await vi.waitFor(() => expect(B.events).toEqual(["settings"]));
+    const b = await readSettings(B.store);
+    expect([b.theme, b.density, b.layout, b.lightTheme]).toEqual(["dark", "compact", "list", "custom:ocean"]);
+  });
+
+  it("A5: two Macs that each add a different 200th snippet keep the same 200: the newest, on both", async () => {
+    const { A, B } = await pair();
+    await importSnippets(A.store, Array.from({ length: SNIPPETS_MAX - 1 }, (_, i): Snippet => ({ ...fields, name: `a${i}`, id: `s_a${String(i).padStart(10, "0")}`, createdAt: 1_000 + i, updatedAt: 1_000 + i })));
+    // imported: recorded one by one through the engine's own upload
+    for (const s of await listSnippets(A.store)) await A.engine.writeLocal("snippet", s.id, { value: s });
+    await A.flush();
+    await B.engine.pull();
+    expect(await listSnippets(B.store)).toHaveLength(SNIPPETS_MAX - 1);
+    await A.client.call("snippets.save", { ...fields, name: "from A", id: "s_xaaaaaaaaaa", base: null });
+    await B.client.call("snippets.save", { ...fields, name: "from B", id: "s_xbbbbbbbbbb", base: null });
+    await A.flush();
+    await B.flush();
+    await A.engine.pull();
+    await B.engine.pull();
+    const [a, b] = [(await listSnippets(A.store)).map((s) => s.id).sort(), (await listSnippets(B.store)).map((s) => s.id).sort()];
+    expect(a).toHaveLength(SNIPPETS_MAX);
+    expect(a).toEqual(b);
+    expect(a).toEqual(expect.arrayContaining(["s_xaaaaaaaaaa", "s_xbbbbbbbbbb"]));
+    // the oldest of the 201 is the one neither keeps (it stays in the mirror for when there's room)
+    expect(a).not.toContain("s_a0000000000");
+    await A.client.call("snippets.delete", { id: "s_xaaaaaaaaaa" });
+    await A.flush();
+    await B.engine.pull();
+    expect(await listSnippets(B.store)).toHaveLength(SNIPPETS_MAX);
+    expect((await listSnippets(B.store)).map((s) => s.id)).toContain("s_a0000000000");
+  });
+
+  it("A6: a joiner with 20 custom themes still joins: the account's are kept, its own fit beside them, the rest are said", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await mac(share, keys, "inst_aaaaaaaa", "SQL");
+    await A.client.call("settings.update", { customThemes: [theme("ocean")] });
+    await A.engine.pull();
+    const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    await B.client.call("settings.update", { customThemes: Array.from({ length: 20 }, (_, i) => theme(`mine-${String(i).padStart(2, "0")}`)) });
+    await B.engine.pull();
+    expect(B.engine.joined("settings")).toBe(true);
+    const b = (await readSettings(B.store)).customThemes.map((t) => t.id);
+    expect(b).toHaveLength(20);
+    expect(b).toContain("ocean");
+    // its first-made one didn't fit
+    expect(b).not.toContain("mine-00");
+    expect(B.engine.notAdded()).toEqual([{ kind: "theme", count: 1 }]);
+    await B.flush();
+    await A.engine.pull();
+    expect((await readSettings(A.store)).customThemes.map((t) => t.id).sort()).toEqual([...b].sort());
+  });
+
+  it("G6: favourites past the 50 across accounts keep the newest list whole on every Mac, whatever accounts it holds", async () => {
+    const { A, B } = await pair({ a: [ANA, WORK], b: [ANA] });
+    const [ana, work] = A.accounts;
+    for (let i = 0; i < 25; i++) await setFavoriteFolder(A.store, { accountId: work!.id, folder: `w${i}`, view: null }, true, () => true, A.backend.personal.writes);
+    for (let i = 0; i < 25; i++) await setFavoriteFolder(A.store, { accountId: ana!.id, folder: `a${i}`, view: null }, true, () => true, A.backend.personal.writes);
+    await A.flush();
+    await B.engine.pull();
+    // B holds only Ana's account: one more there (26 here, under its 50)
+    await setFavoriteFolder(B.store, { accountId: B.accounts[0]!.id, folder: "a25", view: null }, true, () => true, B.backend.personal.writes);
+    await B.flush();
+    await A.engine.pull();
+    const a = (await readSettings(A.store)).favoriteFolders;
+    expect(a).toHaveLength(50);
+    // Ana's newest list whole, Work's oldest favourite the one left out
+    expect(a.filter((f) => f.accountId === ana!.id).map((f) => f.folder)).toContain("a25");
+    expect(a.filter((f) => f.accountId === ana!.id)).toHaveLength(26);
+    expect(a.filter((f) => f.accountId === work!.id).map((f) => f.folder)).not.toContain("w0");
+  });
+
+  it("A12, G12: a mail account added after pairing gives the account its name where none was set, and answers as it is after", async () => {
+    const { A, B } = await pair();
+    const { account: mine } = await B.store.accounts.create({ kind: "imap", email: WORK, displayName: "Mine", color: "rose", now: 0 });
+    expect((await B.backend.personal.accountAdded(mine)).displayName).toBe("Mine");
+    await B.flush();
+    await A.engine.pull();
+    const { account: theirs } = await A.store.accounts.create({ kind: "imap", email: WORK, displayName: "work", color: "brown", now: 0 });
+    const added = await A.backend.personal.accountAdded(theirs);
+    expect([added.displayName, added.color]).toEqual(["Mine", "rose"]);
+  });
+
+  it("A14: a folder renamed here moves its favourite in the account's record too", async () => {
+    const { A, B } = await pair();
+    const id = A.accounts[0]!.id;
+    await setFavoriteFolder(A.store, { accountId: id, folder: "Projects", view: null }, true, () => true, A.backend.personal.writes);
+    await followFavoriteFolders(A.store, id, { renamed: [{ from: "Projects", to: "Work/Projects" }] }, A.backend.personal.writes);
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).favoriteFolders).toEqual([{ accountId: B.accounts[0]!.id, folder: "Work/Projects", view: null }]);
+  });
+
+  it("G3: a restore takes off a snippet and a theme the account had that this Mac hadn't, here and for the account", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await mac(share, keys, "inst_aaaaaaaa", "SQL");
+    const saved = await A.client.call("snippets.save", { ...fields, name: "Theirs", id: "s_aaaaaaaaaaaa", base: null });
+    await A.client.call("settings.update", { customThemes: [theme("ocean")], theme: "dark" });
+    await A.engine.pull();
+    const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    await B.engine.pull();
+    expect((await listSnippets(B.store)).map((s) => s.id)).toEqual([saved.id]);
+    await B.backend.devices.records()!.restoreOwn();
+    expect(await listSnippets(B.store)).toEqual([]);
+    const b = await readSettings(B.store);
+    expect([b.customThemes, b.theme]).toEqual([[], "system"]);
+    await B.flush();
+    await A.engine.pull();
+    expect(await listSnippets(A.store)).toEqual([]);
+    expect((await readSettings(A.store)).customThemes).toEqual([]);
   });
 });

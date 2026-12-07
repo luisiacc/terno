@@ -711,10 +711,10 @@ export class RecordsEngine {
       rows.set(w.key, { kind: w.kind, key: w.key, hlc: w.hlc, deleted: w.deleted, value: w.value, holds: w.holds, threadId: null, anchors: w.anchors ?? null, updatedAt: this.host.now() });
       over.set(w.kind, rows);
     }
-    const engine = this;
+    const mirror = (kind: string) => this.mirror(kind);
     const records = async function* (kind: string): AsyncGenerator<SyncRecord> {
       const mine = over.get(kind);
-      for await (const r of engine.mirror(kind)) if (!mine?.has(r.key)) yield r;
+      for await (const r of mirror(kind)) if (!mine?.has(r.key)) yield r;
       if (mine) yield* mine.values();
     };
     const done = new Set<KindAdapter["settle"]>();

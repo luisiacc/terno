@@ -10,8 +10,12 @@ import { readSettings, SettingsError, updateSettings, writeSyncedSettings, type 
  * Dock, the windows): Settings' own change (`update`), and plan 348's values from another device (`applySynced`), which
  * go through the same reactions in remote mode.
  */
+/** another device's settings tell the windows once this long after the last of a pull's writes (G14: one event, not one per slice) */
+const SYNCED_EVENT_MS = 30;
+
 export class SettingsCommands {
   private chain: Promise<unknown> = Promise.resolve();
+  private told: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly b: Backend) {}
 
@@ -48,8 +52,9 @@ export class SettingsCommands {
   }
 
   /**
-   * Plan 348: values another device set, written whole (remote mode; `write`: another write of the stored settings, a
-   * custom theme), then the same reactions; the windows hear them
+   * Plan 348: values another device set, written whole (remote mode; `write`: the write of the stored settings, custom
+   * themes with them), then the same reactions; the windows hear them once a pull's writes are done (plan 348's code
+   * review, G14: a slice's settings come in one call, and a pull's slices in one event)
    */
   applySynced(values: Partial<General>, write: () => Promise<void> = () => writeSyncedSettings(this.b.store, values)): Promise<void> {
     return this.queue(async () => {
@@ -58,8 +63,18 @@ export class SettingsCommands {
       const next = await readSettings(this.b.store);
       // what the reactions read of a patch: which parts changed, and categorization's values
       await this.reacted(was, next, values as SettingsPatch);
-      this.b.server.emit("settings", next, { origins: ["renderer", "dev"] });
+      this.tellWindows();
     });
+  }
+
+  private tellWindows(): void {
+    if (this.told) clearTimeout(this.told);
+    this.told = setTimeout(() => {
+      this.told = null;
+      void readSettings(this.b.store).then((s) => this.b.server.emit("settings", s, { origins: ["renderer", "dev"] }), () => {});
+    }, SYNCED_EVENT_MS);
+    // never keeps a quitting process alive
+    (this.told as { unref?: () => void }).unref?.();
   }
 
   private async reacted(was: AppSettings, next: AppSettings, patch: SettingsPatch): Promise<void> {

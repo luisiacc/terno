@@ -49,7 +49,7 @@ export class NotNewsletters {
    * once can't lose one; one already listed adds nothing; at the cap the oldest go, and are said. `remote` (plan 348):
    * another device's, nothing pushed.
    */
-  async add(p: { senders: readonly { email: string; name: string }[] }, o: { remote?: boolean } = {}): Promise<{ added: NotNewsletter[]; evicted: NotNewsletter[] }> {
+  async add(p: { senders: readonly { email: string; name: string; at?: number }[] }, o: { remote?: boolean } = {}): Promise<{ added: NotNewsletter[]; evicted: NotNewsletter[] }> {
     const now = this.host.now();
     const r = await this.update(o, (stored) => {
       const value = entries(stored);
@@ -61,7 +61,9 @@ export class NotNewsletters {
         listed.add(key);
         // after every other (Codex review, round 2): the list's order holds within a millisecond and through a clock set back,
         // so the cap never drops one just said
-        const at = Math.max(now, ...value.map((e) => e.at + 1));
+        // another device's keeps when it was set there (never ahead of now), so every device drops the same oldest (plan
+        // 348's code review, G10)
+        const at = o.remote && s.at !== undefined ? Math.min(s.at, now) : Math.max(now, ...value.map((e) => e.at + 1));
         const entry: NotNewsletter = { id: globalThis.crypto.randomUUID(), email: s.email.trim(), name: s.name.trim().slice(0, NOT_NEWSLETTER_NAME_MAX), at };
         value.push(entry);
         added.push(entry);
@@ -69,7 +71,8 @@ export class NotNewsletters {
       const evicted: NotNewsletter[] = [];
       // the oldest first (Undos putting entries back may have left it up to NOT_NEWSLETTERS_OVER over)
       while (value.length > NOT_NEWSLETTERS_MAX) {
-        const oldest = value.reduce((a, e) => (e.at < a.at ? e : a));
+        // ties: the later address goes, as the records sync keeps the earlier (sync/kinds/bounded.ts)
+        const oldest = value.reduce((a, e) => (e.at < a.at || (e.at === a.at && addressKey(e.email) > addressKey(a.email)) ? e : a));
         evicted.push(oldest);
         value.splice(value.indexOf(oldest), 1);
       }

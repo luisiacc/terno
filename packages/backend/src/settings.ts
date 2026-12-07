@@ -442,15 +442,16 @@ export async function setFavoriteFolder(store: SettingsStore, target: FavoriteFo
  * the `deleted` ones go, or all of a removed account's (`deleted: "all"`). `listed`: the account's whole list as just
  * stored (its authoritative catalog): one of its own folders not in it went in another app, and goes too (Codex code
  * review round 24 #3: invisible, it still counted toward the limit when another account's folder was favorited).
- * Nothing is written when none is touched (null).
+ * Nothing is written when none is touched (null). `sync`: the person's own rename or deletion here is recorded for the
+ * account's other devices (plan 348's code review, A14); a removed account's clean-up stays this Mac's.
  */
-export async function followFavoriteFolders(store: SettingsStore, accountId: number, change: { renamed?: readonly { from: string; to: string }[]; deleted?: readonly string[] | "all"; listed?: ReadonlySet<string> }): Promise<FavoriteFolder[] | null> {
+export async function followFavoriteFolders(store: SettingsStore, accountId: number, change: { renamed?: readonly { from: string; to: string }[]; deleted?: readonly string[] | "all"; listed?: ReadonlySet<string> }, sync: SyncedWrite = plainWrite): Promise<FavoriteFolder[] | null> {
   // a pass with nothing to follow reads and writes nothing more (it runs on every one that stores a list)
   if (!change.renamed?.length && !change.deleted?.length) {
     const listed = change.listed;
     if (!listed || (await readFavoriteFolders(store)).every((f) => f.accountId !== accountId || f.folder === null || listed.has(f.folder))) return null;
   }
-  return store.settings.update<StoredSettings, FavoriteFolder[] | null>("app", {}, (raw) => {
+  return sync.update<StoredSettings, FavoriteFolder[] | null>(store, "app", {}, (raw) => {
     const s = migrate(raw);
     const list = s.favoriteFolders ?? [];
     const moved = new Map(change.renamed?.map((m) => [m.from, m.to]));
@@ -725,43 +726,59 @@ export async function readGeneral(store: SettingsStore): Promise<General> {
 /**
  * Plan 348 §1, §3: values another device set, written whole in remote mode: no patch rules, a switch's `enabledAt` as it
  * came (never restamped here), and a palette naming a custom theme that hasn't arrived kept as it is (it falls back on
- * read, as a deleted theme in use does). Validated by the caller, one setting at a time.
+ * read, as a deleted theme in use does). Validated by the caller, one setting at a time. What matters' setting is merged
+ * onto this Mac's: its morning notice is this Mac's own (plan 348's code review, A3). With `themes`, custom themes as
+ * another device has them (null: gone), in the same write (the code review's G14: a slice's settings in one write).
  */
-export async function writeSyncedSettings(store: SettingsStore, values: Partial<General>): Promise<void> {
-  await store.settings.update<StoredSettings, void>("app", {}, (raw) => ({ value: { ...migrate(raw), ...values }, result: undefined }));
-}
-
-/** Plan 348: one custom theme as another device has it, or gone; never past the themes' own limit here. */
-export async function writeSyncedTheme(store: SettingsStore, id: string, theme: CustomTheme | null): Promise<void> {
+export async function writeSyncedSettings(store: SettingsStore, values: Partial<General>, themes?: ReadonlyMap<string, CustomTheme | null>): Promise<void> {
   await store.settings.update<StoredSettings, void>("app", {}, (raw) => {
     const s = migrate(raw);
-    const list = s.customThemes ?? [];
-    const at = list.findIndex((t) => t.id === id);
-    const next = theme === null ? list.filter((t) => t.id !== id) : at >= 0 ? list.map((t, i) => (i === at ? theme : t)) : [...list, theme];
-    // the themes' own bounds (count, bytes) hold here whatever another device has
-    // i18n-ignore: a pulled record's refusal, logged by kind only and never shown
-    if (theme !== null && !customThemesSchema.safeParse(next).success) throw new SettingsError("custom themes past their bounds");
-    return { value: { ...s, customThemes: next }, result: undefined };
+    const next: StoredSettings = { ...s, ...values, ...(values.today ? { today: { ...DEFAULT_TODAY, ...s.today, ...values.today, notify: (s.today ?? DEFAULT_TODAY).notify } } : {}) };
+    if (themes?.size) next.customThemes = syncedThemes(s.customThemes ?? [], themes);
+    return { value: next, result: undefined };
   });
 }
 
 /**
- * Plan 348: one account's favorites as another device keeps them (`{ folder, view }` in their order): the account's own
- * replaced where they were, new ones after, and never past FAVORITES_MAX across accounts (the ones that don't fit stay
- * off here). Null when nothing changed.
+ * Custom themes with another device's changes: each replaced where it was, gone, or added after the rest, and never past
+ * the themes' own bounds here (count, bytes): an addition that doesn't fit waits in the mirror, and the records sync's
+ * settle makes the room its rule says (plan 348's code review, A6).
  */
-export async function writeSyncedFavorites(store: SettingsStore, accountId: number, items: readonly Pick<FavoriteFolder, "folder" | "view">[]): Promise<FavoriteFolder[] | null> {
+function syncedThemes(list: readonly CustomTheme[], changes: ReadonlyMap<string, CustomTheme | null>): CustomTheme[] {
+  let next = list.flatMap((t) => (changes.has(t.id) ? (changes.get(t.id) ? [changes.get(t.id)!] : []) : [t]));
+  if (!customThemesSchema.safeParse(next).success) next = [...list];
+  for (const [id, theme] of changes) {
+    if (!theme || next.some((t) => t.id === id)) continue;
+    const added = [...next, theme];
+    if (customThemesSchema.safeParse(added).success) next = added;
+  }
+  return next;
+}
+
+/**
+ * Plan 348: accounts' favorites as another device keeps them (`{ folder, view }` in their order, by account id): each
+ * account's own replaced where they were, new ones after, and never past FAVORITES_MAX across accounts (a list written
+ * here loses its oldest first; the records sync's settle keeps the same ones as every device, the code review's G6).
+ * Null when nothing changed.
+ */
+export async function writeSyncedFavorites(store: SettingsStore, byAccount: ReadonlyMap<number, readonly Pick<FavoriteFolder, "folder" | "view">[]>): Promise<FavoriteFolder[] | null> {
   return store.settings.update<StoredSettings, FavoriteFolder[] | null>("app", {}, (raw) => {
     const s = migrate(raw);
     const list = s.favoriteFolders ?? [];
-    const others = list.filter((f) => f.accountId !== accountId);
-    const room = Math.max(0, FAVORITES_MAX - others.length);
-    const mine: FavoriteFolder[] = [];
-    for (const i of items) if (mine.length < room && !mine.some((m) => m.folder === i.folder && m.view === i.view)) mine.push({ accountId, folder: i.folder, view: i.view });
-    // where its first one was (its place in the sidebar's order), else after the rest
-    const first = list.findIndex((f) => f.accountId === accountId);
-    const at = first < 0 ? others.length : list.slice(0, first).filter((f) => f.accountId !== accountId).length;
-    const next = [...others.slice(0, at), ...mine, ...others.slice(at)];
+    let next = list;
+    for (const [accountId, items] of byAccount) {
+      const others = next.filter((f) => f.accountId !== accountId);
+      const mine: FavoriteFolder[] = [];
+      for (const i of items) if (!mine.some((m) => m.folder === i.folder && m.view === i.view)) mine.push({ accountId, folder: i.folder, view: i.view });
+      // where its first one was (its place in the sidebar's order), else after the rest
+      const first = next.findIndex((f) => f.accountId === accountId);
+      const at = first < 0 ? others.length : next.slice(0, first).filter((f) => f.accountId !== accountId).length;
+      next = [...others.slice(0, at), ...mine, ...others.slice(at)];
+    }
+    for (let over = next.length - FAVORITES_MAX; over > 0; over--) {
+      const drop = next.findIndex((f) => byAccount.has(f.accountId));
+      next = next.filter((_, i) => i !== (drop < 0 ? 0 : drop));
+    }
     if (JSON.stringify(next) === JSON.stringify(list)) return { value: s, result: null };
     return { value: { ...s, favoriteFolders: next }, result: next };
   });

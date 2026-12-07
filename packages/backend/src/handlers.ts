@@ -1514,9 +1514,9 @@ export function createHandlers(b: Backend): Handlers {
       // what an import kept for this mailbox goes in now
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
-      await b.personal.accountAdded(account);
-      b.startAccount(account);
-      return (await b.accountViews([account]))[0]!;
+      const added = await b.personal.accountAdded(account);
+      b.startAccount(added);
+      return (await b.accountViews([added]))[0]!;
     },
 
     "accounts.connectGmail": async ({ syncWindowDays }) => {
@@ -1575,9 +1575,9 @@ export function createHandlers(b: Backend): Handlers {
       // what an import kept for this mailbox goes in now
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
-      await b.personal.accountAdded(account);
-      b.startAccount(account);
-      return (await b.accountViews([account]))[0]!;
+      const added = await b.personal.accountAdded(account);
+      b.startAccount(added);
+      return (await b.accountViews([added]))[0]!;
     },
 
     // plan 259: Outlook over Microsoft Graph. Microsoft has no grant to revoke, so no removal waits on one here.
@@ -1621,9 +1621,9 @@ export function createHandlers(b: Backend): Handlers {
       if (claimed) await b.emitOwner();
       await restorePending(b);
       // plan 348: what the Terno account's other devices set for this mailbox
-      await b.personal.accountAdded(account);
-      b.startAccount(account);
-      return (await b.accountViews([account]))[0]!;
+      const added = await b.personal.accountAdded(account);
+      b.startAccount(added);
+      return (await b.accountViews([added]))[0]!;
     },
 
     "accounts.connectGmailToken": async ({ accessToken, expiresIn, accountId, syncWindowDays }) => {
@@ -1689,9 +1689,9 @@ export function createHandlers(b: Backend): Handlers {
         // what an import kept for this mailbox goes in now
         await restorePending(b);
         // plan 348: what the Terno account's other devices set for this mailbox
-        await b.personal.accountAdded(account);
-        b.startAccount(account);
-        return (await b.accountViews([account]))[0]!;
+        const added = await b.personal.accountAdded(account);
+        b.startAccount(added);
+        return (await b.accountViews([added]))[0]!;
       } finally { if (flow && flowId !== undefined) await endSignIn(b, flowId, flow); }
     },
 

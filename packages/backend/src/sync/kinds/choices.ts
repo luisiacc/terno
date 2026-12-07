@@ -6,7 +6,8 @@ import type { NotNewsletters } from "../../not-newsletters";
 import { dismissOffer, OFFER_KEY_MAX } from "../../offer-dismissals";
 import type { PersonRules } from "../../person-rules";
 import type { ShownSenders } from "../../shown-senders";
-import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
+import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange, type SettleContext } from "../kinds";
+import { retain } from "./bounded";
 import {
   addressFor,
   kindKey,
@@ -155,7 +156,8 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
         const v = readOn(value);
         const sender = senderKey(key);
         if (!v || !sender) throw bad();
-        if (v.on) await d.notNewsletters.add({ senders: [{ email: addressFor(sender, v.email), name: v.name ?? "" }] }, { remote: true });
+        // when it was set there (G10): the list's oldest go first, the same ones on every device
+        if (v.on) await d.notNewsletters.add({ senders: [{ email: addressFor(sender, v.email), name: v.name ?? "", at: v.at }] }, { remote: true });
         else await d.notNewsletters.again({ email: sender }, { remote: true });
         return;
       }
@@ -214,21 +216,68 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
       .map(([key, value]) => ({ key, value: JSON.stringify(value) }));
   }
 
-  /**
-   * §3, §5: the six kinds' first join as one union (a muted sender and a muted kind share a list). Per value, the newer
-   * by when it was set wins: the account's is applied here, this Mac's is pushed. Past a list's limit, the account's
-   * values and this Mac's newest stay; its older extras are taken off here first, never pushed, and counted.
-   */
-  async function joinAll(ctx: FirstJoinContext): Promise<void> {
-    type Win = { kind: ChoiceKind; key: string; value: string; at: number; own: boolean; extra: boolean; record?: SyncRecord; was?: string };
-    const wins: Win[] = [];
+  /** a member of one of the app's lists, by its kind and key (a muted sender and a muted kind share one) */
+  type Held = { kind: ChoiceKind; key: string; value: string; at: number };
+  const memberKey = (kind: string, key: string) => `${kind}\u0000${key}`;
+
+  /** this Mac's members of each list now */
+  async function localMembers(): Promise<Map<Limit, Map<string, Held>>> {
+    const out = new Map<Limit, Map<string, Held>>(Object.keys(LIMITS).map((l) => [l as Limit, new Map()]));
     for (const kind of KINDS) {
-      const own = new Map<string, string>();
       for (const [key, v] of await local(kind)) {
         const value = JSON.stringify(v);
-        own.set(key, value);
-        ctx.keep(kind, key, value);
+        const limit = limitOf(kind, value);
+        if (limit) out.get(limit)!.set(memberKey(kind, key), { kind, key, value, at: setAt(value) });
       }
+    }
+    return out;
+  }
+
+  /**
+   * Plan 348 §5 (the code review's A5, G7, G10): each list keeps the same members on every device, the newest by when each
+   * was set (`retain`), from the account's winning records and what this Mac has that no record names yet. What isn't kept
+   * is cleared here (never pushed); what is and isn't here yet is applied, once the room is made.
+   */
+  async function settle(ctx: SettleContext): Promise<void> {
+    const mine = await localMembers();
+    const records = new Map<string, Held>();
+    const members = new Map<Limit, Held[]>(Object.keys(LIMITS).map((l) => [l as Limit, []]));
+    for (const kind of KINDS) {
+      for await (const r of ctx.records(kind)) {
+        const h = { kind, key: r.key, value: r.deleted ? "null" : r.value, at: setAt(r.value, r.hlc) };
+        records.set(memberKey(kind, r.key), h);
+        const limit = r.deleted ? null : limitOf(kind, r.value);
+        if (limit) members.get(limit)!.push(h);
+      }
+    }
+    const adds: Held[] = [];
+    const clears = new Map<string, Held>();
+    for (const [limit, max] of Object.entries(LIMITS) as [Limit, number][]) {
+      const here = mine.get(limit)!;
+      const all = [...members.get(limit)!, ...[...here.entries()].filter(([k]) => !records.has(k)).map(([, h]) => h)];
+      const { kept } = retain(all.map((h) => ({ ...h, key: memberKey(h.kind, h.key), held: h })), max);
+      const keep = new Set(kept.map((m) => m.key));
+      // here and not kept: the oldest past the limit, or a record that says otherwise now (a mute that became a Show)
+      for (const [k, h] of here) if (!keep.has(k)) clears.set(k, h);
+      for (const m of kept) if (!here.has(m.key) && records.has(m.key)) adds.push(m.held);
+    }
+    for (const h of clears.values()) await apply(h.kind, h.key, JSON.stringify(CLEARS[h.kind]));
+    for (const h of adds) await apply(h.kind, h.key, h.value);
+  }
+
+  /**
+   * §3, §5: the six kinds' first join as one union (a muted sender and a muted kind share a list). Per value, the newer by
+   * when it was set wins: the account's is applied here, this Mac's is pushed. Each list keeps what every device will
+   * once this Mac's are there (`retain`, the newest by when each was set, whoever's): this Mac's that don't make it are
+   * taken off here first, never pushed, and counted; the rest of the list settles after the join (`settle`).
+   */
+  async function joinAll(ctx: FirstJoinContext): Promise<void> {
+    type Win = { kind: ChoiceKind; key: string; value: string; at: number; own: boolean; extra: boolean; record?: SyncRecord };
+    const wins: Win[] = [];
+    for (const kind of KINDS) {
+      // this Mac's values as the join's snapshot kept them (a resumed join never reads what it already changed, G11)
+      const own = ctx.own(kind) ?? new Map([...(await local(kind))].map(([key, v]) => [key, JSON.stringify(v)]));
+      for (const [key, value] of own) ctx.keep(kind, key, value);
       const seen = new Set<string>();
       for await (const r of ctx.accountRecords(kind)) {
         seen.add(r.key);
@@ -236,27 +285,23 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
         const mine = own.get(r.key);
         const theirs = setAt(r.value, r.hlc);
         if (mine !== undefined && mine !== r.value && setAt(mine) > theirs) wins.push({ kind, key: r.key, value: mine, at: setAt(mine), own: true, extra: false });
-        else wins.push({ kind, key: r.key, value: r.value, at: theirs, own: false, extra: false, record: r, was: mine });
+        else wins.push({ kind, key: r.key, value: r.value, at: theirs, own: false, extra: false, record: r });
       }
       for (const [key, value] of own) if (!seen.has(key)) wins.push({ kind, key, value, at: setAt(value), own: true, extra: true });
     }
-    // what doesn't fit: this Mac's oldest extras of each list
+    // what each list keeps once this Mac's go up: this Mac's that don't make it stay here no longer and go nowhere
     const dropped = new Set<Win>();
     for (const [limit, max] of Object.entries(LIMITS) as [Limit, number][]) {
-      const members = wins.filter((w) => limitOf(w.kind, w.value) === limit);
-      const over = members.length - max;
-      if (over <= 0) continue;
-      const extras = members.filter((w) => w.extra).sort((a, b) => a.at - b.at);
-      for (const w of extras.slice(0, over)) dropped.add(w);
-      ctx.notAdded(limit, Math.min(over, extras.length));
+      const { left } = retain(wins.filter((w) => limitOf(w.kind, w.value) === limit).map((w) => ({ key: memberKey(w.kind, w.key), at: w.at, w })), max);
+      const mineLeft = left.filter((m) => m.w.own);
+      for (const m of mineLeft) dropped.add(m.w);
+      const extras = mineLeft.filter((m) => m.w.extra).length;
+      if (extras) ctx.notAdded(limit, extras);
     }
-    for (const w of dropped) await apply(w.kind, w.key, JSON.stringify(CLEARS[w.kind]));
-    // the account's: what leaves a list here first (clears, then moves to another list: a mute becoming a Show), so a full
-    // list never refuses what fits once they're applied
-    const rank = (w: Win) => (limitOf(w.kind, w.value) === null ? 0 : w.was !== undefined && limitOf(w.kind, w.was) !== limitOf(w.kind, w.value) ? 1 : 2);
-    const theirs = wins.filter((w) => !w.own).map((w) => ({ w, r: rank(w) }));
-    theirs.sort((x, y) => x.r - y.r);
-    for (const { w } of theirs) await ctx.apply(w.record!);
+    for (const w of dropped) if (w.extra) await apply(w.kind, w.key, JSON.stringify(CLEARS[w.kind]));
+    // the account's values in no list (clears, an unmute's time, dismissed offers) apply now; the lists settle after the
+    // join, against the account's records and this Mac's contributions together
+    for (const w of wins) if (!w.own && limitOf(w.kind, w.value) === null) await ctx.apply(w.record!);
     for (const w of wins) if (w.own && !dropped.has(w)) await ctx.contribute(w.kind, w.key, JSON.parse(w.value));
   }
 
@@ -278,6 +323,10 @@ export function choicesKinds(d: ChoicesDeps): KindAdapter[] {
       },
       // the six join together, from the first; the others are joined by then
       joinKind: kind === SENDER_VIS ? joinAll : async () => {},
+      // one shared settle for the six (it runs once however many of them a page touched)
+      settle,
+      // a restore takes off what the account added that this Mac hadn't (a dismissed offer has nothing to take it back)
+      cleared: async () => (kind === OFFER_DISMISSED ? undefined : { value: CLEARS[kind] }),
     }),
   );
 }

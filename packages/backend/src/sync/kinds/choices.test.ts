@@ -178,3 +178,79 @@ describe("plan 348: per-sender choices on every device", () => {
     expect(await A.mutes.list()).toEqual([]);
   });
 });
+
+describe("plan 348's code review: per-sender lists at their limits", () => {
+  async function pair() {
+    clock = Date.now();
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = mac();
+    const B = mac();
+    const a = await A.join(share, "inst_aaaaaaaa", keys);
+    expect(await a.seed(SETTINGS_FAMILY, "local")).toBe("seeded");
+    const b = await B.join(share, "inst_bbbbbbbb", keys);
+    await b.pull();
+    const drained = async (m: ReturnType<typeof mac>) => vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(ACCOUNT)).toBe(0), { timeout: 5_000 });
+    return { A, B, a, b, drained };
+  }
+  const keysOf = async (m: ReturnType<typeof mac>) => (await m.mutes.list()).map((x) => x.key).sort();
+
+  it("A5: two Macs that each mute a different 200th sender keep the same 200 on both: the newest", async () => {
+    const { A, B, a, b, drained } = await pair();
+    for (let i = 0; i < DATED_MUTES_MAX - 1; i++) await A.mutes.mute({ on: "sender", key: `s${String(i).padStart(3, "0")}@x.test`, name: "", at: clock - DAY + i });
+    await drained(A);
+    await b.pull();
+    expect(await B.mutes.list()).toHaveLength(DATED_MUTES_MAX - 1);
+    clock += 1_000;
+    await A.mutes.mute({ on: "sender", key: "from-a@x.test", name: "" });
+    clock += 1_000;
+    await B.mutes.mute({ on: "sender", key: "from-b@x.test", name: "" });
+    await drained(A);
+    await drained(B);
+    await a.pull();
+    await b.pull();
+    const [onA, onB] = [await keysOf(A), await keysOf(B)];
+    expect(onA).toHaveLength(DATED_MUTES_MAX);
+    expect(onA).toEqual(onB);
+    expect(onA).toEqual(expect.arrayContaining(["from-a@x.test", "from-b@x.test"]));
+    expect(onA).not.toContain("s000@x.test");
+  });
+
+  it("G7: a first join whose own newer values win past the limit keeps the same newest on both Macs", async () => {
+    clock = Date.now();
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = mac();
+    const B = mac();
+    // A: 100 old mutes and 150 Shows; B: the same 150 senders muted since (its newer choice wins) and 10 of its own
+    for (let i = 0; i < 100; i++) await A.mutes.mute({ on: "sender", key: `a${String(i).padStart(3, "0")}@x.test`, name: "", at: clock - 10 * DAY + i });
+    for (let i = 0; i < 150; i++) await A.shown.show({ email: `c${String(i).padStart(3, "0")}@x.test`, name: "", at: clock - 5 * DAY + i });
+    for (let i = 0; i < 150; i++) await B.mutes.mute({ on: "sender", key: `c${String(i).padStart(3, "0")}@x.test`, name: "", at: clock - DAY + i });
+    for (let i = 0; i < 10; i++) await B.mutes.mute({ on: "sender", key: `b${i}@x.test`, name: "", at: clock - 2 * DAY + i });
+    const a = await A.join(share, "inst_aaaaaaaa", keys);
+    expect(await a.seed(SETTINGS_FAMILY, "local")).toBe("seeded");
+    const b = await B.join(share, "inst_bbbbbbbb", keys);
+    await b.pull();
+    expect(b.joined(SETTINGS_FAMILY)).toBe(true);
+    await vi.waitFor(async () => expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0), { timeout: 5_000 });
+    await a.pull();
+    const [onA, onB] = [await keysOf(A), await keysOf(B)];
+    expect(onB).toHaveLength(DATED_MUTES_MAX);
+    expect(onA).toEqual(onB);
+    // B's 160 and A's 40 newest; nothing of B's left out
+    expect(onB.filter((k) => k.startsWith("a"))).toHaveLength(40);
+    expect(onB).not.toContain("a000@x.test");
+    expect(b.notAdded()).toEqual([]);
+    expect(await A.shown.list()).toEqual([]);
+  });
+
+  it("G10: another device's not-newsletter keeps when it was set there", async () => {
+    const { A, B, b, drained } = await pair();
+    const at = clock;
+    await A.notNewsletters.add({ senders: [{ email: "weekly@news.test", name: "Weekly" }] });
+    await drained(A);
+    clock += DAY;
+    await b.pull();
+    expect((await B.notNewsletters.read()).map((e) => [e.email, e.at])).toEqual([["weekly@news.test", at]]);
+  });
+});

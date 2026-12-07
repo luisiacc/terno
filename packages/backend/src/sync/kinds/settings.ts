@@ -1,8 +1,9 @@
-import { customThemeSchema, FAVORITES_MAX, FOLDER_VIEWS, isDesignId, isStyleFont, SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, DEFAULT_TODAY, type Account, type CustomTheme, type FavoriteFolder, type Space } from "@terno/core";
-import { settingsPatchSchema } from "@terno/core/rpc";
+import { customThemeSchema, FAVORITES_MAX, FOLDER_VIEWS, isDesignId, isStyleFont, MAX_CUSTOM_THEMES, MAX_CUSTOM_THEMES_BYTES, SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Account, type CustomTheme, type FavoriteFolder, type Space } from "@terno/core";
+import { RpcError, settingsPatchSchema } from "@terno/core/rpc";
 import type { SyncRecord } from "@terno/store";
-import { DEFAULT_SETTINGS, migrate, readGeneral, type General, type StoredSettings } from "../../settings";
-import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
+import { DEFAULT_SETTINGS, migrate, readGeneral, SettingsError, type General, type StoredSettings } from "../../settings";
+import { InvalidRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange, type SettleContext } from "../kinds";
+import { retain, timeOf } from "./bounded";
 import type { RecordEdit } from "./recorder";
 
 /**
@@ -20,7 +21,8 @@ export const FAV_KIND = "favFolders";
  * Plan 348 §2: what stays on each device: the machine (Dev mode, the Dock badge, notifications, contact photos, agents),
  * storage (the sync window), network uses with their own setting (remote images, website icons, error reports), the old
  * `localMode` (decides nothing), and a notice's once-only mark. Custom themes and favourites are their own kinds.
- * Everything else in DEFAULT_SETTINGS syncs, so a setting added later syncs unless it's named here.
+ * Everything else in DEFAULT_SETTINGS syncs, so a setting added later syncs unless it's named here. What matters'
+ * morning notice (`today.notify`) is a notification, this Mac's own: its record leaves it out (the code review's A3).
  */
 export const DEVICE_ONLY = ["devAi", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders"] as const satisfies readonly (keyof General)[];
 type DeviceOnly = (typeof DEVICE_ONLY)[number];
@@ -99,9 +101,12 @@ const DECODE: Record<SyncedName, Decode> = {
   summaries: withEnabledAt(() => ({})),
   ask: enabledOnly,
   replies: enabledOnly,
+  // merged onto this Mac's own when written: its morning notice stays this Mac's (A3)
   today: (raw) => {
     const v = byPatch("today")(raw);
-    return isObj(v) ? { ...DEFAULT_TODAY, ...v } : undefined;
+    if (!isObj(v)) return undefined;
+    const { notify: _notify, ...portable } = v;
+    return portable;
   },
   followups: withEnabledAt((raw) => {
     const n = byPatch("followups")({ nudgeAfterDays: raw.nudgeAfterDays });
@@ -156,8 +161,12 @@ export function spacesHere(synced: readonly SyncedSpace[], accounts: readonly Ac
   });
 }
 
-/** a setting's value as its record carries it (spaces aside: they need the accounts) */
+/** a setting's value as its record carries it (spaces aside: they need the accounts); What matters' without its notice (A3) */
 function encode(name: SyncedName, value: unknown): unknown {
+  if (name === "today" && isObj(value)) {
+    const { notify: _notify, ...portable } = value;
+    return portable;
+  }
   return name === "designPalettes" || name === "designFonts" ? { byStyle: value ?? {} } : value;
 }
 
@@ -185,11 +194,27 @@ export interface SettingsKindsHost {
   accounts(): Promise<Account[]>;
   /** the mirror's record of a value, while syncing */
   mirrored(kind: string, key: string): Promise<SyncRecord | null>;
-  /** synced general settings written whole, then what Settings' own change sets off (workers, windows), in its queue */
-  applySettings(values: Partial<General>): Promise<void>;
-  applyTheme(id: string, theme: CustomTheme | null): Promise<void>;
+  /**
+   * synced general settings and custom themes (null: gone) written in one write, then what Settings' own change sets off
+   * (workers, windows: one event), in its queue (the code review's G14)
+   */
+  applySynced(values: Partial<General>, themes: ReadonlyMap<string, CustomTheme | null>): Promise<void>;
   applySpaces(spaces: Space[]): Promise<void>;
-  applyFavorites(accountId: number, items: readonly Pick<FavoriteFolder, "folder" | "view">[]): Promise<void>;
+  /** accounts' favourites (by account id), written together */
+  applyFavorites(byAccount: ReadonlyMap<number, readonly Pick<FavoriteFolder, "folder" | "view">[]>): Promise<void>;
+}
+
+/**
+ * A command's refusal of another device's value (its own validation: a settings rule, a full list) is an invalid record,
+ * kept in the mirror and logged, never a storage failure that stops the pull for good (plan 348's code review, A13/G2).
+ */
+export async function refusedAsInvalid<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof SettingsError || (error instanceof RpcError && error.code === "BAD_REQUEST")) throw new InvalidRecord(error.name);
+    throw error;
+  }
 }
 
 /** The records a write of the stored general settings changes (plan 348: every local command that changes one records it). */
@@ -202,7 +227,7 @@ export async function appEdits(host: Pick<SettingsKindsHost, "accounts" | "mirro
   for (const name of SYNCED_SETTINGS) {
     const was = value(before, name);
     const now = value(after, name);
-    if (same(was, now)) continue;
+    if (same(encode(name, was), encode(name, now))) continue;
     if (name === "spaces") {
       accounts ??= await host.accounts();
       const mirrored = readSpaces(parseJson((await host.mirrored(SET_KIND, "spaces"))?.value ?? "null")) ?? null;
@@ -241,14 +266,34 @@ const page = (all: LocalValue[], after: string | null, limit: number) => all.fil
 /** the default for a setting, as its record carries it */
 const defaultOf = (name: SyncedName): string => JSON.stringify(encode(name, DEFAULT_SETTINGS[name]));
 
+/** what a custom theme adds to the stored list (itself and a comma), and what an empty list takes beside them */
+const themeBytes = (t: CustomTheme) => new TextEncoder().encode(JSON.stringify([t])).length - 1;
+const THEME_BUDGET = { bytes: MAX_CUSTOM_THEMES_BYTES, base: 1 };
+
 export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
-  const applySet = async (c: RemoteChange) => {
-    if (c.deleted || !SYNCED.has(c.key)) return; // a setting this build doesn't know stays in the mirror, passed on untouched
+  // G14: a slice's settings and themes, held until the engine flushes them, written in one write with one event
+  let values: Partial<General> = {};
+  let themes = new Map<string, CustomTheme | null>();
+  const flush = async () => {
+    if (!Object.keys(values).length && !themes.size) return;
+    const batch = { values, themes };
+    values = {};
+    themes = new Map();
+    await refusedAsInvalid(() => host.applySynced(batch.values, batch.themes));
+  };
+
+  const decodeSet = (c: RemoteChange): { name: SyncedName; v: unknown } | null => {
+    if (c.deleted || !SYNCED.has(c.key)) return null; // a setting this build doesn't know stays in the mirror, passed on untouched
     const name = c.key as SyncedName;
     const v = DECODE[name](parseJson(c.value));
     if (v === undefined) throw new InvalidRecord();
-    if (name === "spaces") return host.applySpaces(spacesHere(v as SyncedSpace[], await host.accounts()));
-    await host.applySettings({ [name]: v } as Partial<General>);
+    return { name, v };
+  };
+  const applySet = async (c: RemoteChange) => {
+    const d = decodeSet(c);
+    if (!d) return;
+    if (d.name === "spaces") return refusedAsInvalid(async () => host.applySpaces(spacesHere(d.v as SyncedSpace[], await host.accounts())));
+    values = { ...values, [d.name]: d.v };
   };
 
   const set: KindAdapter = {
@@ -257,11 +302,15 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
     // after the themes a choice may name
     order: 1,
     applyRemote: applySet,
+    flush,
     localValues: async (after, limit) => page(await setValues(host), after, limit),
     differsFromDefault: (key, value) => !SYNCED.has(key) || value !== defaultOf(key as SyncedName),
+    // every setting this Mac knows was in its snapshot: a restore puts each back, and clears nothing
+    cleared: async () => undefined,
     // §3: the account's value wins, and this Mac's explicit "off" on an AI switch wins over the account's "on"
     joinKind: async (ctx) => {
-      const own = new Map((await setValues(host)).map((v) => [v.key, v.value]));
+      // as the join's snapshot kept them (G11)
+      const own = ctx.own(SET_KIND) ?? new Map((await setValues(host)).map((v) => [v.key, v.value]));
       for (const [key, value] of own) ctx.keep(SET_KIND, key, value);
       const account = await collect(ctx, SET_KIND);
       for (const r of account.values()) {
@@ -281,18 +330,73 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
     },
   };
 
+  const readTheme = (value: string, id: string): CustomTheme | undefined => {
+    const t = customThemeSchema.safeParse(parseJson(value));
+    return t.success && t.data.id === id ? t.data : undefined;
+  };
+  const localThemes = async () => (await readGeneral(host.store)).customThemes ?? [];
+
   const theme: KindAdapter = {
     kind: THEME_KIND,
     family: SETTINGS_FAMILY,
     // before the choices naming them (plan 348 §1); a choice naming one not here yet falls back on read
     order: 0,
     applyRemote: async (c) => {
-      if (c.deleted) return host.applyTheme(c.key, null);
-      const t = customThemeSchema.safeParse(parseJson(c.value));
-      if (!t.success || t.data.id !== c.key) throw new InvalidRecord();
-      await host.applyTheme(c.key, t.data);
+      if (c.deleted) {
+        themes.set(c.key, null);
+        return;
+      }
+      const t = readTheme(c.value, c.key);
+      if (!t) throw new InvalidRecord();
+      // past this Mac's 20 or 16 KB it waits in the mirror: the page's settle makes the room the rule says (A6)
+      themes.set(c.key, t);
     },
-    localValues: async (after, limit) => page(((await readGeneral(host.store)).customThemes ?? []).map((t) => ({ key: t.id, value: JSON.stringify(t) })), after, limit),
+    flush,
+    localValues: async (after, limit) => page((await localThemes()).map((t) => ({ key: t.id, value: JSON.stringify(t) })), after, limit),
+    cleared: async () => ({ deleted: true }),
+    // A5, A6: every device keeps the same themes: the newest by their record's clock (a theme carries no time of its own),
+    // and this Mac's that no record names yet, within the 20 and the 16 KB
+    settle: async (ctx: SettleContext) => {
+      const here = new Map((await localThemes()).map((t) => [t.id, t]));
+      const named = new Set<string>();
+      const members: { key: string; at: number; bytes: number; t: CustomTheme }[] = [];
+      for await (const r of ctx.records(THEME_KIND)) {
+        named.add(r.key);
+        const t = r.deleted ? undefined : readTheme(r.value, r.key);
+        if (t) members.push({ key: t.id, at: timeOf(null, r.hlc), bytes: themeBytes(t), t });
+      }
+      for (const t of here.values()) if (!named.has(t.id)) members.push({ key: t.id, at: Number.MAX_SAFE_INTEGER, bytes: themeBytes(t), t });
+      const keep = new Map(retain(members, MAX_CUSTOM_THEMES, THEME_BUDGET).kept.map((m) => [m.key, m.t]));
+      for (const id of here.keys()) if (!keep.has(id)) themes.set(id, null);
+      for (const [id, t] of keep) if (!same(here.get(id), t)) themes.set(id, t);
+    },
+    // §5 (A6): the account's themes are kept; this Mac's own others go up while the 20 and the 16 KB allow, its last-made
+    // first (a theme has no time of its own, and what goes up takes the newest clocks, so only what fits beside the
+    // account's goes, the same set on every device); the rest aren't added and the note says how many
+    joinKind: async (ctx) => {
+      const snapped = ctx.own(THEME_KIND);
+      const own = snapped ? [...snapped].flatMap(([id, v]) => readTheme(v, id) ?? []) : await localThemes();
+      for (const t of own) ctx.keep(THEME_KIND, t.id, JSON.stringify(t));
+      const account = await collect(ctx, THEME_KIND);
+      const theirs = [...account.values()].flatMap((r) => (r.deleted ? [] : (readTheme(r.value, r.key) ?? [])));
+      const extra = own.filter((t) => !account.has(t.id));
+      let count = theirs.length;
+      let bytes = THEME_BUDGET.base + theirs.reduce((n, t) => n + themeBytes(t), 0);
+      const going: CustomTheme[] = [];
+      for (const t of [...extra].reverse()) {
+        if (count >= MAX_CUSTOM_THEMES || bytes + themeBytes(t) > THEME_BUDGET.bytes) continue;
+        count++;
+        bytes += themeBytes(t);
+        going.push(t);
+      }
+      const left = extra.filter((t) => !going.includes(t));
+      if (left.length) {
+        ctx.notAdded(THEME_KIND, left.length);
+        for (const t of left) themes.set(t.id, null);
+      }
+      for (const r of account.values()) await ctx.apply(r);
+      for (const t of going.reverse()) await ctx.contribute(THEME_KIND, t.id, t);
+    },
   };
 
   const favLocal = async (): Promise<(LocalValue & { accountId: number })[]> => {
@@ -312,34 +416,67 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
       if (items === undefined) throw new InvalidRecord();
       // an account this Mac doesn't hold: kept in the mirror, applied when it's added
       const a = await accountOf(c.key);
-      if (a) await host.applyFavorites(a.id, items);
+      if (a) await refusedAsInvalid(() => host.applyFavorites(new Map([[a.id, items]])));
     },
     localValues: async (after, limit) => page(await favLocal(), after, limit),
     differsFromDefault: (_key, value) => value !== "[]",
+    cleared: async (key) => ((await accountOf(key)) ? { value: [] } : undefined),
+    // G6: the 50 across all accounts, the same on every device: the newest lists first (by their record's clock; a list
+    // this Mac has that no record names yet first of all), each list's last-added first, whatever accounts a device
+    // holds; each account here keeps its part of those, in its own order
+    settle: async (ctx: SettleContext) => {
+      const accounts = await host.accounts();
+      const held = new Map(accounts.map((a) => [favKey(a), a.id]));
+      const lists: { key: string; at: number; items: Pick<FavoriteFolder, "folder" | "view">[] }[] = [];
+      const named = new Set<string>();
+      for await (const r of ctx.records(FAV_KIND)) {
+        named.add(r.key);
+        const items = r.deleted ? [] : (readFavItems(parseJson(r.value)) ?? []);
+        if (items.length) lists.push({ key: r.key, at: timeOf(null, r.hlc), items });
+      }
+      for (const v of await favLocal()) if (!named.has(v.key)) lists.push({ key: v.key, at: Number.MAX_SAFE_INTEGER, items: readFavItems(parseJson(v.value)) ?? [] });
+      const members = lists.flatMap((l) => l.items.map((item, i) => ({ key: `${l.key}\u0000${String(l.items.length - 1 - i).padStart(4, "0")}`, at: l.at, list: l.key, i })));
+      const kept = new Set(retain(members, FAVORITES_MAX).kept.map((m) => `${m.list}\u0000${m.i}`));
+      const byAccount = new Map<number, Pick<FavoriteFolder, "folder" | "view">[]>();
+      for (const l of lists) {
+        const id = held.get(l.key);
+        if (id !== undefined) byAccount.set(id, l.items.filter((_, i) => kept.has(`${l.key}\u0000${i}`)));
+      }
+      const here = await favLocal();
+      for (const v of here) if (!byAccount.has(v.accountId)) byAccount.set(v.accountId, []);
+      const changed = new Map([...byAccount].filter(([id, items]) => !same(here.find((v) => v.accountId === id)?.value ?? "[]", JSON.stringify(items))));
+      if (changed.size) await host.applyFavorites(changed);
+    },
     // §5: the account's lists win; this Mac's own for accounts the account has none for go in while the 50 allow, the
-    // oldest left out (and said)
+    // oldest left out (and said): what goes up takes the newest clocks, so only what fits beside the account's goes
     joinKind: async (ctx) => {
-      const own = await favLocal();
+      const accounts = await host.accounts();
+      const snapped = ctx.own(FAV_KIND);
+      const own = snapped
+        ? [...snapped].flatMap(([key, value]) => {
+            const a = accounts.find((x) => favKey(x) === key);
+            return a ? [{ key, value, accountId: a.id }] : [];
+          })
+        : await favLocal();
       for (const v of own) ctx.keep(FAV_KIND, v.key, v.value);
       const account = await collect(ctx, FAV_KIND);
-      const accounts = await host.accounts();
-      const heldKeys = new Set(accounts.map(favKey));
       let used = 0;
-      for (const r of account.values()) if (heldKeys.has(r.key) && !r.deleted) used += readFavItems(parseJson(r.value))?.length ?? 0;
+      for (const r of account.values()) if (!r.deleted) used += readFavItems(parseJson(r.value))?.length ?? 0;
       const extra = own.filter((v) => !account.has(v.key));
       const items = extra.map((v) => readFavItems(parseJson(v.value)) ?? []);
-      let room = Math.max(0, FAVORITES_MAX - used);
+      const room = Math.max(0, FAVORITES_MAX - used);
       const total = items.reduce((n, l) => n + l.length, 0);
       // the newest are the last added: the oldest go first
       let drop = Math.max(0, total - room);
       if (drop) ctx.notAdded(FAV_KIND, drop);
+      const trimmed = new Map<number, Pick<FavoriteFolder, "folder" | "view">[]>();
       for (let i = 0; i < extra.length; i++) {
         const cut = Math.min(drop, items[i]!.length);
         drop -= cut;
         items[i] = items[i]!.slice(cut);
-        room -= items[i]!.length;
-        if (cut) await host.applyFavorites(extra[i]!.accountId, items[i]!);
+        if (cut) trimmed.set(extra[i]!.accountId, items[i]!);
       }
+      if (trimmed.size) await host.applyFavorites(trimmed);
       for (const r of account.values()) await ctx.apply(r);
       for (let i = 0; i < extra.length; i++) if (items[i]!.length) await ctx.contribute(FAV_KIND, extra[i]!.key, items[i]);
     },

@@ -2,14 +2,14 @@ import type { Account, Space } from "@terno/core";
 import type { SyncChange, SyncRecord } from "@terno/store";
 import type { BackendCore } from "../../core";
 import type { SyncedWords } from "../../preferences";
-import { readSpaces, writeSyncedFavorites, writeSyncedTheme } from "../../settings";
+import { readSpaces, writeSyncedFavorites, writeSyncedSettings } from "../../settings";
 import { updateAccountSettings } from "../../settings-commands";
 import { listSnippets, readList, SNIPPETS_KEY, writeSyncedSnippets } from "../../snippets";
 import { PREFS_KEY, readPrefs } from "../../writing";
 import type { KindAdapter } from "../kinds";
-import { accountKinds, applyAccountRecords, writingEdits } from "./accounts";
+import { ACCT_KIND, accountKinds, applyAccountRecords, writingEdits } from "./accounts";
 import { SyncRecorder, type RecordEdit } from "./recorder";
-import { appEdits, FAV_KIND, favKey, InvalidRecord, parseJson, SET_KIND, settingsKinds, SETTINGS_FAMILY, type SyncedSpace } from "./settings";
+import { appEdits, FAV_KIND, favKey, InvalidRecord, parseJson, refusedAsInvalid, SET_KIND, settingsKinds, SETTINGS_FAMILY, type SyncedSpace } from "./settings";
 import { snippetEdits, snippetKind } from "./snippets";
 
 export const WORDS_KIND = "words";
@@ -64,8 +64,13 @@ export class PersonalSync {
       family: SETTINGS_FAMILY,
       applyRemote: async (c) => {
         if (c.deleted || c.key !== WORDS_KEY) return;
-        await b.words.applySynced(parseJson(c.value));
+        // checked here: words that don't read are an invalid record, never a storage failure that stalls the pull (A13)
+        const w = parseJson(c.value);
+        if (!w || typeof w !== "object" || typeof (w as { text?: unknown }).text !== "string") throw new InvalidRecord();
+        await refusedAsInvalid(() => b.words.applySynced(w));
       },
+      // a restore takes off words the account had that this Mac hadn't
+      cleared: async () => ({ value: { text: "", rules: [], notes: [], compiledWith: null, savedAt: null } }),
       localValues: async (after) => {
         if (after !== null) return [];
         const { revision: _r, ...w } = await b.words.record();
@@ -77,10 +82,9 @@ export class PersonalSync {
         store: b.store,
         accounts: () => this.accounts(),
         mirrored: (k, s) => this.mirrored(k, s),
-        applySettings: (values) => b.settingsCommands.applySynced(values),
-        applyTheme: (id, theme) => b.settingsCommands.applySynced({}, () => writeSyncedTheme(b.store, id, theme)),
+        applySynced: (values, themes) => b.settingsCommands.applySynced(values, () => writeSyncedSettings(b.store, values, themes)),
         applySpaces: async (spaces) => void (await b.writeSpaces(async () => this.replaceSpaces(spaces))),
-        applyFavorites: async (accountId, items) => void (await b.writeFavorites(() => writeSyncedFavorites(b.store, accountId, items))),
+        applyFavorites: async (byAccount) => void (await b.writeFavorites(() => writeSyncedFavorites(b.store, byAccount))),
       }),
       ...accountKinds({
         accounts: () => this.accounts(),
@@ -103,11 +107,12 @@ export class PersonalSync {
 
   /**
    * Plan 348 §1: a mail account added here takes what the Terno account's other devices set for it: its settings and
-   * writing preferences (by address), its favourites (by address and kind), and its place in the spaces that name it.
+   * writing preferences (by address; what they set nothing for, this Mac's own goes up, A12), its favourites (by address
+   * and kind), and its place in the spaces that name it. The account as it is after (G12: what a handler answers).
    */
-  async accountAdded(account: Account): Promise<void> {
+  async accountAdded(account: Account): Promise<Account> {
     const engine = this.b.devices.records();
-    if (!engine) return;
+    if (!engine) return account;
     const adapters = new Map(this.adapters().map((a) => [a.kind, a]));
     const apply = async (r: SyncRecord) => {
       try {
@@ -117,11 +122,13 @@ export class PersonalSync {
         this.b.log("warn", `records sync: a ${r.kind} record couldn't be applied`, error.name);
       }
     };
-    await applyAccountRecords({ mirrored: (k, s) => this.mirrored(k, s) }, account, apply);
+    await applyAccountRecords({ mirrored: (k, s) => this.mirrored(k, s), writingPrefs: () => readPrefs(this.b.store) }, account, apply, (key, value) => engine.writeLocal(ACCT_KIND, key, { value }));
     const fav = await this.mirrored(FAV_KIND, favKey(account));
     if (fav) await apply(fav);
     const spaces = await this.mirrored(SET_KIND, "spaces");
     const synced = spaces && !spaces.deleted ? (parseJson(spaces.value) as SyncedSpace[] | null) : null;
     if (Array.isArray(synced) && synced.some((s) => Array.isArray(s.accounts) && s.accounts.includes(account.email.trim().toLowerCase()))) await apply(spaces!);
+    for (const a of adapters.values()) await a.flush?.();
+    return (await this.b.store.accounts.get(account.id)) ?? account;
   }
 }
