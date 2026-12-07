@@ -590,3 +590,31 @@ Twelve points; all taken but one:
 - **The Mac button** adds macOS 13 (Electron's minimum).
 - **Spanish**: "el texto que necesita cada función"; Graphite's alt text without "sobrio".
 - Not taken: the summary picture (Elena's old deadline) is on no page.
+
+## The owner's follow-ups to the thirteenth round (2026-12-07): the AI tools drawn, “What matters” with nothing open
+
+Main moved first: the hero's subtitle is the owner's "…Add Terno Pro, and it filters out the noise and shows you what matters." (24ed2acdd).
+
+### The AI tools' connector, drawn
+
+The owner: "i think we should do a custom ui instead of a picture of the app, it would look better, maybe also with icons". "Stop pasting emails into your AI tools." now shows a drawing in real HTML and CSS (`parts/agents-art.tsx`) where the Settings → Agents capture was; every other part keeps its real picture.
+
+- **What it shows**: Claude Code, Codex and Claude Desktop (the three Terno sets up in one click, plan 330), each with its own mark; "MCP" on the line to Terno's own icon, "On this computer", a "Read only" chip (the app's own level, `settings.agents.access.read`, the default) and "You can allow more" (the app offers Read and organize, and Read, organize and send); the accounts it reaches, the showcase's four with their diamonds in the app's colours; under it, "Only while Terno is running" (the app's own setting says "while Terno is open"; closing the last window leaves it running, so the site says running). Nothing says "all your mail": Spam and Trash are reached only on request (plan 184).
+- **Marks**: Claude's (in its own orange) and OpenAI's (monochrome, the ink), the paths from simple-icons 13.21.0 (CC0), as the launch films use them, in `parts/agent-marks.tsx`: a company's mark isn't an icon (AGENTS.md, plan 276). Terno's is the site's `Logo`, the app icon. The glyphs (Laptop, ShieldCheck) come from `@terno/ui/icons`.
+- **Look**: Letter's own: white cards with hairlines on a soft panel the size of a picture, as its neighbours are framed; no motion. Side by side when the drawing has room (a container query, `@min-[34rem]`), stacked on a phone and in Lumen's narrower half (where it sits in Lumen's own stage, with no panel of its own). No inline style (the CSP refuses them).
+- **Accessible**: one picture to assistive technology, `role="img"` with its whole sentence: "Claude Code, Codex and Claude Desktop connect over MCP to Terno on this computer, which reaches your mail accounts. Agents can only read, unless you allow more, and only while Terno is running." (es: "…solo con Terno en marcha."). axe is clean in light and dark.
+- **Tests**: the rhythm test counts the drawing as one picture and its few words as its own; the part test finds the drawing in the agents part and no picture; a test checks the marks (Claude, OpenAI, Claude), Terno's icon, the words, the label and no inline style; the picture-slot e2e test checks the drawn slot is shown, at a real size, within the screen, and on a phone that nothing passes the screen's edge.
+
+### “What matters”, nothing open, zoomed out
+
+The owner: "i think we need a bit more zoom out so there seems more white space, also wouldn't it look cleaner to just show the list without clicking an item here?"
+
+- **Nothing open** (it overrides the thirteenth round's "first line open with Done"): with nothing open the app draws “What matters” as one centred column, the reader gone, so the picture is the list alone with room around it. The capture opens nothing and presses no key (Escape could close something else, Codex review), and checks, as the picture is taken, that no conversation, digest page or line is open.
+- **Zoomed out**: taken in a 1440 × 900 window (the others are 1280 × 800), so the app reads smaller in a picture the page shows at the same size; its words still read at 1440 wide (about 10 px). A 1600 × 1000 window was tried and was too small to read comfortably. The hero's Inbox and People keep 1280 × 800: they have a conversation open, and beside a list alone a different zoom didn't look better.
+- **The picture**: "1 missed. 5 waiting on you." over six lines, each once (your promise to call Daniel, was due yesterday; a comment on the Q4 roadmap draft by tomorrow; Marta's dinner by Sat; Priya, Marcus and Isabella waiting since when), then "7 newsletters · today's digest" and the closed Earlier pill.
+- **The bar** now also refuses a promise of yours that quotes a relative day its own line contradicts (one run said "You said you'd call Daniel tomorrow…" beside "Was due yesterday"), and checks the whole bar again on the rows as taken. Runs that missed it: a "Thursday walkthrough" plan the lead doesn't count; "Saturday morning ride with Hopper", from the showcase's archived Hopper receipts titled "Your Saturday morning ride with Hopper", which read as a ride ahead (retitled "Receipt for your Saturday morning ride", the two search pictures that show them retaken); and a digest page reopened after the step switched the digest off (the step no longer switches it).
+- **On a phone** the crop is the column (x 516–1157 of the 1440 window, `--frame`, `--pane-x`, `--pane-w` per picture in styles.css), down past its Earlier pill; the e2e test checks the picture's own width against the crop's.
+
+### What the Codex review changed
+
+Eight points, all taken: the capture window and the phone crop agree with the picture published (and the test checks the picture's width); no Escape, and "nothing open" covers the digest page and a line marked open; the whole bar again as taken, and no promise quoting a contradicted relative day; the drawing's sentence says "By default they only read" and the Spanish "Puedes darles más permisos"; the drawing's level checked against the app's own default (`DEFAULT_AGENTS`) and its catalogs; the phone test checks both edges, `/es/` too, and one column at 320 px; the Spanish alt text of “What matters”.
