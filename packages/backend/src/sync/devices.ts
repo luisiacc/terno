@@ -419,7 +419,7 @@ export class DevicesService {
   add(): Promise<DevicesState> {
     return this.serial(async () => {
       await this.settle();
-      if (this.status !== "off" && this.status !== "paired") throw new RpcError("BAD_REQUEST", L(this.status === "notPro" || this.status === "lapsed" ? "errors.devices.needsPro" : this.status === "signedOut" ? "errors.cloud.notSignedIn" : "errors.devices.addThisFirst"));
+      if (this.status !== "off" && this.status !== "paired") throw new RpcError("BAD_REQUEST", L(this.status === "notPro" || this.status === "lapsed" ? "errors.devices.needsPro" : this.status === "signedOut" ? "errors.cloud.notSignedIn" : this.status === "gone" ? "errors.devices.stopped" : "errors.devices.addThisFirst"));
       this.cancelOwnPairing();
       const access = this.access!;
       const acct = access.accountId;
