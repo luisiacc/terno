@@ -237,3 +237,11 @@ Eight points; six fixed, two left:
 8. **Follow-ups' card must be an unanswered question** (`data-kind="awaiting"`), never someone's promise to you, which shares the card.
 
 Left: an earlier capture kept by a later run isn't checked against the mailbox it came from (the raw folder is keyed on the window and the look, and a mailbox change is rare), and the digest's re-preparation can read back the same empty result (one run in four got a digest with newsletters this way). Debug screenshots of the whole window stay in the run's own debug folder, never published.
+
+## The owner's fifth round (2026-12-06): the home page is light only too
+
+> The home page is light only too. `/` and `/es/` must always render in Letter's light look, whatever the visitor's system setting, like every other page now. The Midnight and Lumen previews under /designs/ may keep whatever they do.
+
+- `schemeOf(route)` is `light` for every live page, the home page included; only the previews under `/designs/` keep their own (Midnight always dark, Letter's and Lumen's the system's).
+- A light page shows its pictures' light captures whatever the system says (`styles.css` and the switch's state in `client.ts`), its picture frames and their tools in their light look; each picture's switch still shows the other mode on a click.
+- Tests: `render.test.ts` holds `/` and `/es/` to `light` with `color-scheme: only light`, the previews to their own; `site.spec.ts` checks the home page in both languages light under a dark system (with every other page), axe-clean and fitting, its first picture the light capture with its switch saying so.

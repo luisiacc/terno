@@ -739,7 +739,13 @@ describe("every other page in Letter's style (plan 341)", () => {
       expect(hrefs, route.path).toEqual(expect.arrayContaining([`${home}#pricing`, `${home}#download`]));
       if (route.alternate) expect(header.querySelector(`a[href="${route.alternate}"]`)?.getAttribute("lang"), route.path).toBe(route.lang === "es" ? "en" : "es");
     }
-    // a home page follows the system, but Midnight's own preview, always dark
+    // the live home page is light only too (the owner, plan 341), in both languages
+    for (const path of ["/", "/es/"]) {
+      const { head, scheme } = render(routes().find((r) => r.path === path)!);
+      expect(scheme, path).toBe("light");
+      expect(head, path).toContain('content="only light"');
+    }
+    // the previews keep their own: Midnight's always dark, the others the system's
     for (const design of DESIGNS) {
       const { head, scheme } = render(routes().find((r) => r.path === `/designs/${design}/`)!);
       expect(head.includes('content="light dark"'), design).toBe(design !== "midnight");

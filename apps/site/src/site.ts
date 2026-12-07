@@ -19,11 +19,12 @@ export const PAGE_DESIGN = "letter" as const satisfies SiteDesign;
 /** the design a route renders in: the home page's own, every other page's Letter */
 export const designOf = (route: Pick<Route, "page" | "design">): SiteDesign => (route.page === "home" ? route.design : PAGE_DESIGN);
 /**
- * light or dark: every other page is always light (plan 341, the owner: no dark variant there); a home page follows the
- * system, Midnight's always dark
+ * light or dark: every live page is always light, the home page too (plan 341, the owner: no dark variant on the site);
+ * the design previews under /designs/ keep their own, Midnight's always dark and the others the system's
  */
 export type Scheme = "light" | "dark" | "system";
-export const schemeOf = (route: Pick<Route, "page" | "design">): Scheme => (route.page !== "home" ? "light" : route.design === "midnight" ? "dark" : "system");
+export const schemeOf = (route: Pick<Route, "page" | "design" | "path">): Scheme =>
+  !route.path.startsWith("/designs/") ? "light" : route.design === "midnight" ? "dark" : "system";
 
 export type Lang = "en" | "es";
 /** the site's languages, each named in itself (the language menu lists them so on every page) */

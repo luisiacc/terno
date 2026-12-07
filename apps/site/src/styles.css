@@ -64,7 +64,7 @@ html[data-scheme="light"] .site-waitlist-status[data-outcome="error"] { color: #
 /* a macOS window around a screenshot */
 .site-window { position: relative; overflow: hidden; background: #fff; container-type: inline-size; }
 .site-window-dark { background: #1c1c1e; }
-@media (prefers-color-scheme: dark) { .site-window { background: #1c1c1e; } }
+@media (prefers-color-scheme: dark) { html:not([data-scheme="light"]) .site-window { background: #1c1c1e; } }
 /* the traffic lights at a real window's scale: 12 px lights 8 px apart, 13 px in, on a 1280 px window (the shots'
    width), so they shrink with the frame like the rest of the picture (cqw: the frame's width) */
 .site-window-bar { position: absolute; top: 1.02cqw; left: 1.02cqw; display: flex; gap: 0.625cqw; z-index: 1; pointer-events: none; }
@@ -138,8 +138,10 @@ html:not(.js) .site-copy { display: none; }
   html:not([data-design="midnight"]) .site-shot:not([data-show]) > img[data-mode="dark"] { display: none !important; }
 }
 @media (prefers-color-scheme: dark) {
-  html:not([data-design="midnight"]) .site-shot:not([data-show]) > img[data-mode="light"] { display: none !important; }
+  html:not([data-design="midnight"]):not([data-scheme="light"]) .site-shot:not([data-show]) > img[data-mode="light"] { display: none !important; }
 }
+/* a page pinned to light (plan 341: every live page) shows the light pictures whatever the system says */
+html[data-scheme="light"] .site-shot:not([data-show]) > img[data-mode="dark"] { display: none !important; }
 html[data-design="midnight"] .site-shot:not([data-show]) > img[data-mode="light"],
 .site-shot[data-show="light"] > img[data-mode="dark"],
 .site-shot[data-show="dark"] > img[data-mode="light"] { display: none !important; }
@@ -177,9 +179,9 @@ html:not(.js) .site-shot-tools { display: none; }
 .site-shot-modes button:hover, .site-shot-tools > button:hover { color: #09090b; }
 .site-shot-modes button[aria-pressed="true"] { background: #18181b; color: #fff; }
 @media (prefers-color-scheme: dark) {
-  .site-shot-modes, .site-shot-tools > button { background: rgb(28 28 30 / 0.82); color: #d4d4d8; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 2px 8px rgb(0 0 0 / 0.4); }
-  .site-shot-modes button:hover, .site-shot-tools > button:hover { color: #fff; }
-  .site-shot-modes button[aria-pressed="true"] { background: #f4f4f5; color: #09090b; }
+  html:not([data-scheme="light"]) .site-shot-modes, html:not([data-scheme="light"]) .site-shot-tools > button { background: rgb(28 28 30 / 0.82); color: #d4d4d8; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 2px 8px rgb(0 0 0 / 0.4); }
+  html:not([data-scheme="light"]) .site-shot-modes button:hover, html:not([data-scheme="light"]) .site-shot-tools > button:hover { color: #fff; }
+  html:not([data-scheme="light"]) .site-shot-modes button[aria-pressed="true"] { background: #f4f4f5; color: #09090b; }
 }
 html[data-design="midnight"] .site-shot-modes, html[data-design="midnight"] .site-shot-tools > button { background: rgb(28 28 30 / 0.82); color: #d4d4d8; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 2px 8px rgb(0 0 0 / 0.4); }
 html[data-design="midnight"] .site-shot-modes button[aria-pressed="true"] { background: #f4f4f5; color: #09090b; }

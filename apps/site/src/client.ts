@@ -65,7 +65,9 @@ document.addEventListener("keydown", (e) => {
 // screenshots (parts/shot.tsx): the light/dark switch and the enlarged view; their tools show once this runs
 document.documentElement.classList.add("js");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
-const shownMode = (shot: HTMLElement) => shot.dataset.show ?? (document.documentElement.dataset.design === "midnight" || systemDark.matches ? "dark" : "light");
+// a page pinned to light (plan 341: every live page) shows light pictures whatever the system says
+const pinned = document.documentElement.dataset.scheme;
+const shownMode = (shot: HTMLElement) => shot.dataset.show ?? (pinned === "light" ? "light" : document.documentElement.dataset.design === "midnight" || systemDark.matches ? "dark" : "light");
 const syncShot = (shot: HTMLElement) => {
   const mode = shownMode(shot);
   for (const b of shot.querySelectorAll<HTMLButtonElement>("button[data-show]")) b.setAttribute("aria-pressed", String(b.dataset.show === mode));

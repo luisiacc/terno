@@ -221,10 +221,10 @@ test("the calm page follows the system's light or dark (plan 341)", async ({ pag
     }
 });
 
-test("every other page is Letter in light, even when the system is dark (plan 341, the owner)", async ({ page }) => {
+test("every live page, the home page included, is Letter in light, even when the system is dark (plan 341, the owner)", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/", "/download/", "/download/linux/", "/waitlist/", "/waitlist/#thanks", "/no-such-page/", "/es/no-such-page/"]) {
+    for (const path of ["/", "/es/", "/privacy/", "/es/privacy/", "/terms/", "/es/terms/", "/download/", "/download/linux/", "/waitlist/", "/waitlist/#thanks", "/no-such-page/", "/es/no-such-page/"]) {
       await page.goto(path);
       const [html, text, meta, design, colorScheme] = await page.evaluate(() => {
         const main = document.querySelector("main")!;
@@ -243,11 +243,16 @@ test("every other page is Letter in light, even when the system is dark (plan 34
       }
     }
   }
-  // the home page still follows the system
+  // the home page's pictures are their light captures too, and their switch says so; the other is a click away
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
-  const bg = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
-  expect(bg.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0)).toBeLessThan(100);
+  const shot = page.locator("[data-shot]").first();
+  await shot.locator("img[data-mode=light]").scrollIntoViewIfNeeded();
+  await expect(shot.locator("img[data-mode=light]")).toBeVisible();
+  await expect(shot.locator("img[data-mode=dark]")).toBeHidden();
+  await expect(shot.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+  await shot.getByRole("button", { name: "Dark" }).click();
+  await expect(shot.locator("img[data-mode=dark]")).toBeVisible();
 });
 
 for (const colorScheme of ["light", "dark"] as const)
