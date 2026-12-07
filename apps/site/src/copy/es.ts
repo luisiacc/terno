@@ -399,7 +399,7 @@ export const es: SiteCopy = {
     terms: {
       title: "Términos del servicio",
       intro: "Estos términos cubren el uso de Terno, la app de correo, sus funciones de IA, Terno Pro y este sitio web. Son breves y dicen con claridad qué puedes esperar de nosotros y qué esperamos de ti.",
-      updated: "Última actualización: 6 de diciembre de 2026",
+      updated: "Última actualización: 7 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -414,7 +414,7 @@ export const es: SiteCopy = {
           title: "Uso de la app",
           body: [
             "La app Terno tiene el código disponible bajo la [Business Source License 1.1](https://github.com/luisiacc/terno/blob/main/LICENSE). En resumen: cualquiera puede usarla gratis, para fines personales o profesionales, en una organización de cualquier tamaño; no te permite vender Terno, ni un producto o servicio cuyo valor provenga total o sustancialmente de ella, sin nuestro permiso. [LICENSING.md](https://github.com/luisiacc/terno/blob/main/LICENSING.md) lo explica, y lo que decide es el texto de la licencia. Estos términos se suman a esa licencia y nunca te quitan un derecho que te dé.",
-            "«Terno» y su logotipo son marcas de Luisiacc LLC; consulta [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) para ver cómo puede usarlas un fork.",
+            "«Terno» y su logotipo son marcas de Luisiacc LLC. Una versión modificada que solo se usa dentro de tu propia organización puede conservar el nombre y el icono; una que distribuyas u ofrezcas fuera de ella necesita los suyos. [TRADEMARKS.md](https://github.com/luisiacc/terno/blob/main/TRADEMARKS.md) explica cómo puede usarlos un fork.",
           ],
         },
         {
