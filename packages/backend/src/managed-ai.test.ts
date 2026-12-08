@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { ProAccess } from "./pro/types";
 import { readStoredSettings } from "./settings";
+import { OutageWatch } from "./ai-outage";
 
 const OWN_KEY = "sk-ant-own-key-not-real-0000";
 const cleanups: (() => Promise<void>)[] = [];
@@ -365,7 +366,7 @@ describe("Terno AI out for 10 minutes (ai.outage)", () => {
     clock.now += 60_000;
     await expect(relay.complete(request())).rejects.toBeTruthy();
     expect(outages()).toHaveLength(1);
-    expect(outages()[0]).toMatchObject({ fields: { aiKind: "rate_limited", durationMs: 10 * 60_000 }, error: { name: "TernoAiOutage" } });
+    expect(outages()[0]).toMatchObject({ fields: { aiKind: "rate_limited", durationMs: 10 * 60_000 }, error: { name: expect.stringMatching(/^TernoAiOutage_(anthropic|openai|jev)$/) } });
     expect(JSON.stringify(outages()[0])).not.toContain("slow down");
     // an answer ends it; the next 10 minutes of failures are another
     failing = false;
@@ -377,6 +378,18 @@ describe("Terno AI out for 10 minutes (ai.outage)", () => {
     resetRepeats();
     await expect(relay.complete(request())).rejects.toBeTruthy();
     expect(outages().length).toBe(2);
+  });
+
+  it("Codex code review 7: two upstreams out in the same minute are two records", async () => {
+    watching();
+    const clock = { now: Date.now() };
+    const watch = new OutageWatch(() => clock.now);
+    const down: ModelTransport = { complete: async () => { throw new AiError("down", "unavailable"); } };
+    const both = [watch.watch(down, "anthropic"), watch.watch(down, "openai")];
+    for (const t of both) await expect(t.complete(request())).rejects.toBeTruthy();
+    clock.now += 10 * 60_000;
+    for (const t of both) await expect(t.complete(request())).rejects.toBeTruthy();
+    expect(outages().map((r) => r.error?.name).sort()).toEqual(["TernoAiOutage_anthropic", "TernoAiOutage_openai"]);
   });
 
   it("the user's own key, and the limiter's own refusals, are never Terno's outage", async () => {

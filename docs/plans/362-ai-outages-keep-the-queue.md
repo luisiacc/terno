@@ -25,9 +25,9 @@ One module, `ReaderRetry`, that every background reader behind "What matters" us
 
 - **A passing failure (`rate_limited`, `unavailable`, `timeout`) never gives a message up.** Its mark stays until the reader gets an answer for it, or until the mark ages out as any mark does (3 days for live mail). Nobody can tell a provider that's down from one that chokes on this message, so nothing is decided on it.
 - **The message waits on its own**: 1 minute after its first failure, doubling to at most 10 minutes (as the provider's: when everything queued waits behind one message, nothing else can show the provider is back, so its wait is how soon the queue recovers). While it waits, the pass skips it and holds its conversation (and, where the reader holds senders, its sender), as a message waiting for its body is held now. Later mail in that conversation can't be read before it. The rest of the queue goes on, so one message that always fails can't stall it. Its retries cost at most 6 requests an hour until its mark ages out.
-- **The provider waits** (`ProviderWait`) when a failure is clearly its own: a rate limit, an answer that carries `Retry-After`, or two different messages failing with no answer between them. The pass ends and new mail doesn't wake the reader (a burst can't hammer a provider that's down). The network coming back does wake it, as now. The wait is 1 minute, doubling to 10, or the provider's `Retry-After` when it asks for longer (up to an hour).
+- **The provider waits** (`ProviderWait`) when a failure is clearly its own: a rate limit, an answer that carries `Retry-After`, or two different messages failing with no answer between them. Those two then wait a minute past the hold, so the pass after it tries another conversation first, and two that always fail can't starve the rest. The pass ends and new mail doesn't wake the reader (a burst can't hammer a provider that's down). The network coming back does wake it, as now. The wait is 1 minute, doubling to 10, or the provider's `Retry-After` when it asks for longer (up to an hour).
 - **An answer ends the outage**: the provider's wait resets, and the messages that waited through the outage are forgiven: their own waits are cleared, so the oldest mail is read first again. An "answer" is a model call that came back, recorded where the call returns. A mark a reader drops for its own reasons (Spam, a muted sender) proves nothing.
-- **One timer** brings the reader back when the first wait ends (provider or message), for every passing kind, so an outage with no new mail still catches up. It exists only while work is waiting, is `unref`'d, is re-armed (never doubled) by a new wait, and goes on stop or a settings change. The drain loops also stop while the provider waits, so a wake that arrived during the failing call can't start another pass at once.
+- **One timer** brings the reader back when the first wait ends (provider or message), armed when the failure happens, for every passing kind, so an outage with no new mail still catches up. It exists only while work is waiting, is `unref`'d, is re-armed (never doubled) by a new wait, and goes on stop or a settings change. The drain loops also stop while the provider waits, so a wake that arrived during the failing call can't start another pass at once.
 - `cancelled`, `auth`, `not_configured`, `blocked`, `paused` (the user's monthly guard), the day's and month's limits and the bad-answer kinds keep their transitions.
 
 Applied to the dated reader, both follow-up queues (one walk, shared waits, a held sent message holding the owed marks of its conversation and their senders, as now), and the summaries, which no longer spend their persisted attempts on a passing failure. The words reader already keeps its marks: it gets `ProviderWait` for the backoff, `Retry-After` and the timer. The categorizer is unchanged (out of scope).
@@ -98,3 +98,26 @@ Twelve points. The fault rule was replaced, and the rest were taken or scoped as
 10. **The outage tracker's placement.** Taken: inside the limiter, per upstream, reset with the Pro session and destination.
 11. **Diagnostic records.** Taken: a fixed error class and message, its own once-per-outage flag, Pro only. Consent is plan 78's sink, unchanged. `ai.gave_up` went with point 1.
 12. **The three-day guarantee is too broad.** Taken: the plan states it for marks still eligible when reached.
+
+## Revisions after the Codex code review
+
+Nine findings, all taken, each with a regression test that fails without its fix.
+
+1. **A message's wait could end during a long pass with no timer left for it.** Fixed: the timer is armed when the message fails, so its wake arrives mid-pass and starts another pass. While the provider waits, though, the timer stays the hold's: a message failing then (a request by hand) can't cut the hold short.
+2. **Two messages that always fail could starve every healthy one behind them.** Fixed: both wait a minute past the hold, so another conversation is tried first, and its answer forgives them.
+3. **A summary asked for by hand could take a queued row's only retry.** The worker passes by a thread that is in flight, so the hand request's passing failure now goes to the worker's retry for that row.
+4. **In the dated reader, a mark skipped for its held conversation didn't hold its sender**, so their mail elsewhere could be read first. Fixed: it holds the sender too. This was there before plan 362, which made it likelier.
+5. **The words reader dropped a wake that came while a pass it outlived ended early** (settings changed under a request). Fixed: the drain hears it on the way out. This was there before plan 362.
+6. **A second look that kept failing never backed off**: the first reading's answer cleared the message's wait. Fixed: the reading resets only the provider's wait, and the message's own wait goes once the whole reading is written.
+7. **Two upstreams out in the same minute were folded into one record**, and the name `TernoAiOutage:<upstream>` failed diag's class-name rule, so it was reported as a bare `Error`. Fixed: `TernoAiOutage_<upstream>`.
+8. **An early recovery left a timer armed on an empty queue.** Fixed: the network coming back, or an answer that ends an outage, disarms it, and the pass after it re-arms only what still waits.
+9. **The outage tests woke the readers by hand.** Added tests where the clock and fake timers alone carry the summaries and the dated reader through a 429 with `Retry-After`, a 5xx, a timeout and recovery.
+
+## Results
+
+- The unit files this change touches pass: `ai-retry`, `retry-after`, `contract`, `base`, `summaries`, `followups`, `owed`, `dated-second-look`, `preferences`, `managed-ai`, `ai-limiter` and `diag`. So does `dated` apart from seven "What matters" history tests, which fail the same way on `main` before this change. The store's look-claim conformance passes on SQLite, SQLite-WASM and IndexedDB, and `apps/cloud`'s relay tests pass.
+- `pnpm test:all` on the shared checkout, with the machine loaded:
+  - Lint, build, typecheck and db-wasm passed.
+  - The unit gate's run overlapped mid-edit files. Its other failures are unrelated: plan 361's site blog and `apps/cloud/src/copy.ts` fail the string and network scans.
+  - The web, smoke and e2e failures are in areas this change doesn't touch: visual baselines, fonts, mailbox gates, the palette, and a pill color in `today.spec`, whose dated items were read and shown.
+- One existing follow-ups test ("one timer; due, on top…") failed once in eight loaded runs and didn't reproduce. It has no failure path, so it's an existing timing flake.

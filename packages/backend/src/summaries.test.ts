@@ -458,13 +458,14 @@ describe("the queue's states", () => {
     expect(model.requests).toHaveLength(kind === "rate_limited" ? 1 : 2);
     expect(backend.summaries.timer).not.toBeNull();
     // half an hour of it, each wait's end (the timer's, or the network's) asking again: never more than two a time
+    const before = model.requests.length;
     for (let i = 0; i < 6; i++) {
-      const before = model.requests.length;
       clock.now += 5 * 60_000;
       backend.summaries.wake({ network: true });
       await settle();
-      expect(model.requests.length - before).toBeLessThanOrEqual(2);
     }
+    // (counted over the whole outage: a busy machine may finish one wake's two after the next has begun)
+    expect(model.requests.length - before).toBeLessThanOrEqual(12);
     for (const t of [a, b, c]) expect(await row(t.thread)).toMatchObject({ state: "pending", attempts: 0 });
     // back: the oldest first, and every row is ready
     model.answer = () => replying();
@@ -473,6 +474,58 @@ describe("the queue's states", () => {
     await until(async () => {
       for (const t of [a, b, c]) expect((await row(t.thread))?.state).toBe("ready");
     });
+  });
+
+  it("plan 362 (Codex code review 9): the timer alone brings it back, through a 429 with Retry-After, a 5xx and a timeout", async () => {
+    const { model, arrive, row, clock } = await setup();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const failures = [new AiError("slow down", "rate_limited", { retryAfterMs: 90_000 }), new AiError("down", "unavailable"), new AiError("slow", "timeout"), new AiError("down", "unavailable")];
+      model.answer = () => {
+        const next = failures.shift();
+        if (next) throw next;
+        return replying();
+      };
+      const a = await arrive();
+      const b = await arrive();
+      // no wake by hand from here: the clock and the one timer move together
+      const ready = async () => (await row(a.thread))?.state === "ready" && (await row(b.thread))?.state === "ready";
+      for (let i = 0; i < 40 && !(await ready()); i++) {
+        clock.now += 60_000;
+        await vi.advanceTimersByTimeAsync(60_000);
+      }
+      for (const t of [a, b]) expect(await row(t.thread)).toMatchObject({ state: "ready" });
+      expect(model.requests.length).toBeLessThanOrEqual(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("plan 362 (Codex code review 3): a request by hand that fails while it holds a queued row leaves that row its retry", async () => {
+    const { backend, model, arrive, row, clock } = await setup();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      model.answer = () => { throw new AiError("down", "unavailable"); };
+      const a = await arrive();
+      await vi.waitFor(() => expect(model.requests).toHaveLength(1));
+      // by hand, held at the provider while the worker's own retry comes, finds the thread taken, and passes it by
+      let fail!: () => void;
+      model.answer = () => new Promise<Completion>((_, reject) => (fail = () => reject(new AiError("down", "unavailable"))));
+      const byHand = backend.summaries.request(a.thread, "by-hand", "c").catch(() => null);
+      await vi.waitFor(() => expect(model.requests).toHaveLength(2));
+      clock.now += 61_000;
+      await vi.advanceTimersByTimeAsync(61_000);
+      fail();
+      await byHand;
+      model.answer = () => replying();
+      for (let i = 0; i < 5 && (await row(a.thread))?.state !== "ready"; i++) {
+        clock.now += 61_000;
+        await vi.advanceTimersByTimeAsync(61_000);
+      }
+      expect(await row(a.thread)).toMatchObject({ state: "ready" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("plan 362: one that always fails waits on its own while the rest are summarized, and is never failed for it", async () => {

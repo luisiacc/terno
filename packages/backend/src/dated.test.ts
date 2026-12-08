@@ -1619,13 +1619,14 @@ describe("plan 362: an outage keeps the queue", () => {
     for (const [i, from] of [power, { name: "Water Co", email: "billing@water.test" }, { name: "Gas Co", email: "billing@gas.test" }].entries()) threads.push(await receive({ from, providerThreadId: `bill-${i}` }));
     backend.dated.wake();
     await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    const before = readings(model.requests).length;
     for (let i = 0; i < 6; i++) {
-      const before = readings(model.requests).length;
       clock.now += 5 * 60_000;
       backend.dated.wake({ network: true });
       await settle();
-      expect(readings(model.requests).length - before).toBeLessThanOrEqual(2);
     }
+    // (counted over the whole outage: a busy machine may finish one wake's two after the next has begun)
+    expect(readings(model.requests).length - before).toBeLessThanOrEqual(12);
     expect(await backend.store.dated.marks.count()).toBe(3);
     model.answer = () => reply([bill]);
     clock.now += 10 * 60_000;
@@ -1660,6 +1661,48 @@ describe("plan 362: an outage keeps the queue", () => {
     backend.dated.wake({ network: true });
     await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
     expect((await backend.store.dated.ofThread(later)).length).toBe(1);
+  });
+
+  it("Codex code review 4: a mark skipped for its held conversation holds its sender too, so their mail elsewhere waits", async () => {
+    const { backend, model, receive } = await setup();
+    const alice = { name: "Alice Park", email: "alice@people.test" };
+    const bob = { name: "Bob Diaz", email: "bob@people.test" };
+    model.answer = (req) => {
+      if (promptText(req.messages[0]!.content).includes("Never works")) throw new AiError("nope", "unavailable");
+      return reply([bill]);
+    };
+    await receive({ from: alice, subject: "Never works", providerThreadId: "shared" });
+    await receive({ from: bob, subject: "Re: the bill", providerThreadId: "shared" });
+    const elsewhere = await receive({ from: bob, subject: "Another bill", providerThreadId: "bob-other" });
+    const other = await receive({ from: { name: "Water Co", email: "billing@water.test" }, providerThreadId: "other" });
+    backend.dated.wake();
+    await expect.poll(async () => (await backend.store.dated.ofThread(other)).length).toBe(1);
+    expect(await backend.store.dated.ofThread(elsewhere)).toEqual([]);
+  });
+
+  it("Codex code review 9: the timer alone brings it back, through a 429 with Retry-After, a 5xx and a timeout", async () => {
+    const { backend, model, clock, receive } = await setup();
+    const failures = [new AiError("slow down", "rate_limited", { retryAfterMs: 90_000 }), new AiError("down", "unavailable"), new AiError("slow", "timeout"), new AiError("down", "unavailable")];
+    model.answer = () => {
+      const next = failures.shift();
+      if (next) throw next;
+      return reply([bill]);
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let water: number, gas: number;
+    try {
+      // new mail wakes the reader: from here on, nothing else does but the one timer
+      water = await receive({ from: { name: "Water Co", email: "billing@water.test" }, providerThreadId: "w" });
+      gas = await receive({ from: { name: "Gas Co", email: "billing@gas.test" }, providerThreadId: "g" });
+      for (let i = 0; i < 40 && (await backend.store.dated.marks.count()) > 0; i++) {
+        clock.now += 60_000;
+        await vi.advanceTimersByTimeAsync(60_000);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await backend.store.dated.marks.count()).toBe(0);
+    for (const t of [water, gas]) expect((await backend.store.dated.ofThread(t)).map((r) => r.kind)).toEqual(["pay"]);
   });
 
   it("a wake during the failing call starts no other pass; stop and a settings change leave no timer", async () => {

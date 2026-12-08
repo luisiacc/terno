@@ -6,7 +6,7 @@ import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { NEW_MAIL_MS, SUMMARY_MAX_ROWS, summaryBlocked, type AiSummaryRow, type MailStore, type SummarySources, type SummarySourceMessage } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
-import { ReaderRetry } from "./ai-retry";
+import { isPassing, ReaderRetry } from "./ai-retry";
 import { toRpcError } from "./ai-service";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { sinceBoundary, storedSince } from "./summary-since";
@@ -556,7 +556,12 @@ export class SummaryWorker {
           if (!o.again && mine.since === since && settled?.outcome === "written" && settled.summary) return { status: "ready", summary: settled.summary };
           continue;
         }
-        const run = await mine.run;
+        const run = await mine.run.catch((error: unknown) => {
+          // plan 362 (Codex code review 3): the worker skipped this thread while this request held it, so a passing failure
+          // here is the queued row's too: it waits, and the one timer comes back for it
+          if (isPassing(error)) this.retry.failed(threadId, error);
+          throw error;
+        });
         if (run.outcome === "written" && run.summary) return { status: "ready", summary: run.summary };
         if (run.outcome === "gone") throw new RpcError("NOT_FOUND", L("errors.threadGone"));
         if (run.outcome === "blocked") throw new RpcError("BAD_REQUEST", L("errors.ai.summaryBlocked"));

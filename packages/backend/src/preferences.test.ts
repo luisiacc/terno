@@ -316,6 +316,26 @@ describe("plan 362: the words reader through an outage", () => {
   });
 });
 
+describe("plan 362 (Codex code review 5): settings changing under a request", () => {
+  it("leave nothing stranded: the pass starts again with no other wake", async () => {
+    const t = await setup();
+    t.model.compile = () => compiled([{ said: "Tell me about sales at REI", effect: "show", about: "a sale or offer from REI, with when it ends", cues: ["REI"] }]);
+    await t.words("Tell me about sales at REI");
+    t.model.wanted = () => json({ items: [{ rules: ["r1"], kind: "expire", text: "REI members sale ends (up to 40% off tents)", quote: "Our members sale ends November 15.", due: "2026-11-15", time: null }] });
+    let open!: () => void;
+    t.model.gate = new Promise<void>((r) => (open = r));
+    const sale = await t.receive({ from: rei, ...SALE });
+    t.backend.words.worker.wake();
+    await expect.poll(() => t.of("wanted_mail").length).toBe(1);
+    await t.client.call("settings.update", { ai: { monthlyLimitUsd: 12 } });
+    t.model.gate = null;
+    open();
+    await expect.poll(() => t.backend.store.whatMatters.wanted.marks.count()).toBe(0);
+    expect(t.of("wanted_mail")).toHaveLength(2);
+    expect(await t.threads()).toContain(sale);
+  });
+});
+
 describe("show: the second reader (plan 249 §5)", () => {
   it("brings in a Promotions sale the user asked for, which the dated reader never reads, as an item of its own with Done and Undo", async () => {
     const t = await setup();

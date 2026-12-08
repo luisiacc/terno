@@ -555,6 +555,24 @@ describe("the second look in the worker", () => {
     expect(asked(failed.id)).toBe(1);
   });
 
+  it("plan 362 (Codex code review 6): a look that keeps failing backs off, though the reading before it answers each time", async () => {
+    const { backend, model, receive, clock } = await setup();
+    model.answer = (req) => (isLook(req) ? Promise.reject(new AiError("Service Unavailable", "unavailable")) : reply());
+    await receive(backend, { from: registrar, to: [me], cc: [], subject: "Spring 2027 registration is open", bodyText: REGISTRATION, providerThreadId: "reg" });
+    backend.dated.wake();
+    await expect.poll(() => model.requests.filter(isLook).length).toBe(1);
+    await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    clock.now += 61_000;
+    backend.dated.wake();
+    await expect.poll(() => model.requests.filter(isLook).length).toBe(2);
+    // the second failure waits two minutes: a minute on, nothing is asked
+    clock.now += 61_000;
+    backend.dated.wake();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(model.requests.filter(isLook)).toHaveLength(2);
+    expect(await backend.store.dated.marks.count()).toBe(1);
+  });
+
   it("iteration 5's code review: a list's post the reader isn't named on is read once, never looked at again; the registrar's list mail to them still is", async () => {
     const { backend, model, receive, read } = await setup();
     model.answer = () => reply();

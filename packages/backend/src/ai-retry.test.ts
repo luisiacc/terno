@@ -108,8 +108,8 @@ describe("plan 362: a reader's passing failures", () => {
     expect(retry.failed(1, down())).toBe("next");
     expect(retry.failed(2, new AiError("slow", "timeout"))).toBe("stop");
     expect(retry.holding).toBe(true);
-    // the provider's fault, not theirs: neither waits on its own, so both go first when it's back
-    expect([retry.waiting(1), retry.waiting(2)]).toEqual([null, null]);
+    // both wait on their own too, so after the hold another conversation is tried first (Codex code review 2)
+    expect([retry.waiting(1), retry.waiting(2)].map((w) => w !== null)).toEqual([true, true]);
     retry.clear();
     // the same message again with nothing between says nothing new: its own wait grows, the provider's doesn't start
     expect(retry.failed(1, down())).toBe("next");
@@ -132,9 +132,9 @@ describe("plan 362: a reader's passing failures", () => {
     retry.failed(3, down());
     expect(retry.failed(4, slow())).toBe("stop");
     expect(retry.holding).toBe(true);
-    // the one just before a rate limit is forgiven with it; the one an answer followed still waits
-    expect(retry.waiting(3)).toBeNull();
-    expect(retry.waiting(1)).not.toBeNull();
+    // a rate limit is the provider's alone: the one it hit doesn't wait on its own
+    expect(retry.waiting(4)).toBeNull();
+    expect([retry.waiting(1), retry.waiting(3)].map((w) => w !== null)).toEqual([true, true]);
     expect(retry.answered(5)).toBe(true);
     expect(retry.holding).toBe(false);
     expect([1, 3, 4].map((id) => retry.waiting(id))).toEqual([null, null, null]);
@@ -156,6 +156,50 @@ describe("plan 362: a reader's passing failures", () => {
     expect(woken.n).toBe(1);
     retry.clear();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("Codex code review 1: a message's wait arms the timer when it fails, so a wait ending during a long pass still wakes the reader", () => {
+    const { clock, retry, woken } = setup();
+    retry.failed(1, down());
+    expect(retry.armed).not.toBeNull();
+    // a pass busy for longer than the wait: ended() finds nothing in the future, and the timer has already come
+    clock.now += 2 * MESSAGE_FIRST_MS;
+    vi.advanceTimersByTime(MESSAGE_FIRST_MS);
+    expect(woken.n).toBe(1);
+  });
+
+  it("Codex code review 8: the network back, or an answer ending an outage, leaves no timer behind on an empty queue", () => {
+    const { retry } = setup();
+    retry.failed(1, slow(3_600_000));
+    expect(retry.armed).not.toBeNull();
+    retry.release();
+    expect(retry.armed).toBeNull();
+    retry.failed(1, slow(3_600_000));
+    expect(retry.answered(1)).toBe(true);
+    expect(retry.armed).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("Codex code review 2: two that always fail wait on their own after the hold, so a third conversation is tried and can end the outage", () => {
+    const { clock, retry } = setup();
+    expect(retry.failed(1, down())).toBe("next");
+    expect(retry.failed(2, down())).toBe("stop");
+    clock.now += PROVIDER_FIRST_MS;
+    expect(retry.holding).toBe(false);
+    // the next pass skips both: the third goes, and its answer forgives them
+    expect([retry.waiting(1), retry.waiting(2)].every((w) => w !== null)).toBe(true);
+    expect(retry.waiting(3)).toBeNull();
+    expect(retry.answered(3)).toBe(true);
+    expect([retry.waiting(1), retry.waiting(2)]).toEqual([null, null]);
+  });
+
+  it("a message failing while the provider waits (a request by hand) never cuts the hold short", () => {
+    const { clock, retry } = setup();
+    retry.failed(1, slow(10 * 60_000));
+    retry.failed(2, down());
+    clock.now += 2 * 60_000;
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(retry.holding).toBe(true);
   });
 
   it("a message that left the queue another way is forgotten", () => {

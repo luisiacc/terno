@@ -1347,7 +1347,12 @@ export class DatedWorker {
         if (await this.newMailBefore(mark, seen, queued)) return;
       }
       seen.add(mark.messageId);
-      if (heldThreads.has(mark.threadId)) continue;
+      if (heldThreads.has(mark.threadId)) {
+        // its sender's mail elsewhere waits for it too, so nothing of theirs is read before it (plan 362, Codex code review 4)
+        const src = await this.host.store.dated.source(mark.messageId);
+        if (src) heldSenders.add(src.senderKey);
+        continue;
+      }
       // plan 362: one waiting out its own failure holds its conversation and sender, as one waiting for its body does
       const waiting = this.retry.waiting(mark.messageId);
       if (waiting) {
@@ -1482,8 +1487,9 @@ export class DatedWorker {
       });
       if (looked === "drop") return await drop();
       if (looked === "stop") return "stop";
-      // the provider answered the reading (plan 362): one that ends an outage lets what waited go, in this drain
-      if (this.retry.answered(mark.messageId)) this.again = true;
+      // the provider answered the reading (plan 362): one that ends an outage lets what waited go, in this drain. The
+      // message's own wait goes only once the whole reading is written: a second look that keeps failing still backs off
+      if (this.retry.answered()) this.again = true;
       // plan 362 (Codex review 4): a second look the provider couldn't answer yet (or AI paused under it) leaves nothing
       // written: its claim is given back and the message is read again whole, so a date only it would find isn't lost
       if (looked.error !== undefined && readAgainLater(looked.error)) {
@@ -1506,6 +1512,7 @@ export class DatedWorker {
       const replies = this.host.replies();
       const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
       const outcome = await store.dated.finish(write);
+      this.retry.forget(src.id);
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();

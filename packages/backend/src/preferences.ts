@@ -648,6 +648,12 @@ export class PreferenceWorker {
       this.markQueue = null;
       // the windows hear only when what they show changed (idle stays quiet)
       this.tick(true);
+      // a wake that came while a pass it outlived ended early (settings changed under a request): heard now (plan 362,
+      // Codex code review 5)
+      if (this.again) {
+        this.again = false;
+        this.wake();
+      }
     }
   }
 

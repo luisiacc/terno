@@ -1,16 +1,19 @@
-import type { ModelTransport, StreamEvent } from "@terno/ai";
+import type { ModelTransport, RelayUpstream, StreamEvent } from "@terno/ai";
 import { captureError } from "@terno/core/diag";
 import { isPassing } from "./ai-retry";
 
 /** how long every request on one upstream fails before it's an outage worth a report */
 export const OUTAGE_MS = 10 * 60_000;
 
-/** A fixed name and message: Sentry groups it on its own, and nothing of the provider's error or its cause goes with it. */
+/**
+ * A fixed name and message: Sentry groups it on its own, and nothing of the provider's error or its cause goes with it. The
+ * upstream (one of three) is in its name, so two outages in one minute aren't folded into one (Codex code review 7).
+ */
 export class TernoAiOutage extends Error {
-  constructor() {
+  constructor(upstream: RelayUpstream) {
     // i18n-ignore: a report's own words, never shown
     super("Terno AI failed every request for 10 minutes");
-    this.name = "TernoAiOutage";
+    this.name = `TernoAiOutage_${upstream}`;
   }
 }
 
@@ -23,7 +26,7 @@ export class TernoAiOutage extends Error {
  * own retries (at most every 10 minutes) are what notice.
  */
 export class OutageWatch {
-  private readonly failing = new Map<string, { since: number; reported: boolean }>();
+  private readonly failing = new Map<RelayUpstream, { since: number; reported: boolean }>();
   private generation = 0;
 
   constructor(private readonly now: () => number) {}
@@ -33,7 +36,7 @@ export class OutageWatch {
     this.generation++;
   }
 
-  watch(transport: ModelTransport, upstream: string): ModelTransport {
+  watch(transport: ModelTransport, upstream: RelayUpstream): ModelTransport {
     const generation = this.generation;
     const answered = () => {
       if (generation === this.generation) this.failing.delete(upstream);
@@ -71,13 +74,13 @@ export class OutageWatch {
     return watched;
   }
 
-  private failed(upstream: string, error: unknown): void {
+  private failed(upstream: RelayUpstream, error: unknown): void {
     if (!isPassing(error)) return;
     const now = this.now();
     let outage = this.failing.get(upstream);
     if (!outage) this.failing.set(upstream, (outage = { since: now, reported: false }));
     if (outage.reported || now - outage.since < OUTAGE_MS) return;
     outage.reported = true;
-    captureError(new TernoAiOutage(), { code: "ai.outage", fields: { aiKind: error.kind, durationMs: now - outage.since }, expected: false });
+    captureError(new TernoAiOutage(upstream), { code: "ai.outage", fields: { aiKind: error.kind, durationMs: now - outage.since }, expected: false });
   }
 }
