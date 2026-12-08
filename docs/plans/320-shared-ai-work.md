@@ -501,6 +501,8 @@ Settings → My Account → **Devices**: "This Mac" and others by name, date add
 3. **The privacy rule** (2026-12-01: "yes we should be able to encrypt answers on terno servers"). AGENTS.md's Privacy non-negotiable changes in the first commit that sends anything to the object, from "Mail content, addresses, names, subjects, tokens and keys never leave the machine except to the user's own mail servers and the AI provider they chose (plan 97)" to: "…except to the user's own mail servers, the AI provider they chose (plan 97), and, end-to-end encrypted so Terno can't read them, the user's own Terno account, which carries AI results, their choices, settings, categories and filters between their devices (plans 320, 321 and 348). Terno's server holds only ciphertext and keys it can't relate to mail; it learns counts, sizes and timing, never content."
 4. **Categories and filters sync** (2026-12-01): plan 321.
 5. **Personal settings follow the person** (2026-12-06, "yes do that revision"): plan 348, before the call cache.
+6. **Post-quantum encryption** (2026-12-08, "for the encryption that we are doing here, make sure we are using post-quantum encryption"): hybrid CPace + ML-KEM-768 pairing and Ed25519 + ML-DSA-65 request signatures (§4.1–4.3).
+7. **The 6-digit code stays** (2026-12-08, "the 6 digit code is fine"): the long one-time code (§4.3 item 9) isn't built; an active relay with a working quantum computer during a pairing's 5 minutes stays outside what pairing claims (§4.3 step 10, §8).
 
 ### 15. The simulation
 
