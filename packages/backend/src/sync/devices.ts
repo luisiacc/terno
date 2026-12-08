@@ -777,6 +777,8 @@ export class DevicesService {
       await new Promise((resolve) => setTimeout(resolve, poll));
       poll = Math.min(ADDED_POLL_MS, poll * 2);
     }
+    // "Added" stands over a list that has it: the server's list again, as the joiner reads it once it's in
+    if (this.local.pendingAdded?.installId !== installN) await this.serial(() => this.list()).then(() => this.publish(), () => {});
     this.pairingDone(abort);
   }
 

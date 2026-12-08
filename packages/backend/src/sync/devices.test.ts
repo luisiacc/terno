@@ -92,6 +92,12 @@ describe("plan 320 §4.3: adding a device", () => {
     });
   });
 
+  it("O's list holds the new device once it says Added, without Devices being opened again", async () => {
+    const { o } = await paired();
+    await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added", added: "Laptop" }), { timeout: 8_000 });
+    await vi.waitFor(() => expect(o.last().devices.map((d) => [d.name, d.self])).toEqual([["Studio", true], ["Laptop", false]]), { timeout: 2_000 });
+  });
+
   it("a wrong code fails on both Macs at once, and the code is spent", async () => {
     const share = new FakeShare();
     const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
