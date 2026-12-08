@@ -368,8 +368,14 @@ export const startOverResponse = shareMeta;
 
 export const PAIR_NONCE_BYTES = 16;
 const nonce = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
-/** the CPace messages in order, and who sends each: N (the joiner) is CPace's initiator */
+/**
+ * The pairing's messages in order, and who sends each: N (the joiner) is CPace's initiator. Hybrid (post-quantum,
+ * 2026-12-08): `ya` is N's CPace share then its ML-KEM-768 encapsulation key, `yb` O's share then its ciphertext to that
+ * key; the confirmations are 32-byte MACs.
+ */
 export const PAIR_STEPS = ["ya", "yb", "confirmO", "confirmN"] as const;
+/** the largest message: a 32-byte share and ML-KEM-768's 1,184-byte encapsulation key */
+export const PAIR_MSG_MAX_BYTES = 32 + 1184;
 export type PairStep = (typeof PAIR_STEPS)[number];
 export const PAIR_STEP_SENDER: Readonly<Record<PairStep, "opener" | "joiner">> = { ya: "joiner", yb: "opener", confirmO: "opener", confirmN: "joiner" };
 
@@ -389,8 +395,8 @@ export const pairJoinRequest = z.strictObject({ nN: nonce });
 export const pairJoinResponse = shareMeta.and(z.object({ pairingId: id, nO: nonce, installO: id, until: ms }));
 export type PairJoinResponse = z.infer<typeof pairJoinResponse>;
 
-/** a CPace message, accepted only as the next step from its sender (anything else ends the pairing) */
-const msgShape = { step: z.enum(PAIR_STEPS), data: b64(64) };
+/** a pairing message, accepted only as the next step from its sender (anything else ends the pairing) */
+const msgShape = { step: z.enum(PAIR_STEPS), data: b64(PAIR_MSG_MAX_BYTES) };
 export const pairMsgRequest = z.strictObject({ pairingId: id, ...msgShape });
 export const pairMsgResponse = shareMeta;
 export type PairMsg = { step: PairStep; data: string };

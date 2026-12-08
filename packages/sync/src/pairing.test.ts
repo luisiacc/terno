@@ -1,5 +1,8 @@
 import { ristretto255 } from "@noble/curves/ed25519.js";
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { PAIR_MSG_MAX_BYTES } from "@terno/cloud-protocol";
 import { describe, expect, it } from "vitest";
+import kemVectors from "./__vectors__/acvp-ml-kem-768.json";
 import { newRoot } from "./keys";
 import { PairingError, PairJoiner, PairOpener, type PairContext } from "./pairing";
 
@@ -33,7 +36,12 @@ function confirmUpTo(o: PairOpener, n: PairJoiner) {
   expect(o.receive(confirmN.step, confirmN.data)).toEqual([]);
 }
 
-describe("plan 320 §4.3: pairing with a 6-digit code", () => {
+const SHARE = 32;
+const EK = 1184;
+const CT = 1088;
+const cat = (a: Uint8Array, b: Uint8Array) => new Uint8Array([...a, ...b]);
+
+describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768)", () => {
   it("the right code pairs: both confirmations check out and N gets O's epoch and R", async () => {
     const o = new PairOpener(ctx());
     const n = new PairJoiner(ctx());
@@ -45,6 +53,66 @@ describe("plan 320 §4.3: pairing with a 6-digit code", () => {
     // single-use: nothing more on either side
     expect(await reasonAsync(o.sealCommit(3, root))).toBe("used");
     expect(reason(() => o.receive("ya", new Uint8Array(32)))).toBe("used");
+  });
+
+  it("N's first message is its share and an ML-KEM-768 key, O's its share and a ciphertext to that key, within the wire's bound", () => {
+    const o = new PairOpener(ctx());
+    const n = new PairJoiner(ctx());
+    const ya = n.start();
+    expect(ya.data).toHaveLength(SHARE + EK);
+    expect(ya.data.length).toBeLessThanOrEqual(PAIR_MSG_MAX_BYTES);
+    const [yb, confirmO] = o.receive(ya.step, ya.data);
+    expect([yb!.data.length, confirmO!.data.length]).toEqual([SHARE + CT, 32]);
+    // a fresh KEM key per pairing
+    expect(new PairJoiner(ctx()).start().data.subarray(SHARE)).not.toEqual(ya.data.subarray(SHARE));
+  });
+
+  it("a relay that swaps N's ML-KEM key for its own (to read the KEM secret) is caught by the confirmations", () => {
+    const o = new PairOpener(ctx());
+    const n = new PairJoiner(ctx());
+    const ya = n.start();
+    const relay = ml_kem768.keygen();
+    const [yb, confirmO] = o.receive("ya", cat(ya.data.subarray(0, SHARE), relay.publicKey));
+    // the relay can open O's ciphertext, but N's transcript has N's own key
+    expect(() => ml_kem768.decapsulate(yb!.data.subarray(SHARE), relay.secretKey)).not.toThrow();
+    n.receive(yb!.step, yb!.data);
+    expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
+  });
+
+  it("a ciphertext the relay replaced with its own encapsulation, or flipped, is caught by the confirmations", () => {
+    for (const forge of [
+      (ct: Uint8Array, ek: Uint8Array) => ml_kem768.encapsulate(ek).cipherText,
+      (ct: Uint8Array) => {
+        const flipped = ct.slice();
+        flipped[0]! ^= 1;
+        return flipped;
+      },
+    ]) {
+      const o = new PairOpener(ctx());
+      const n = new PairJoiner(ctx());
+      const ya = n.start();
+      const [yb, confirmO] = o.receive(ya.step, ya.data);
+      const forged = cat(yb!.data.subarray(0, SHARE), forge(yb!.data.subarray(SHARE), ya.data.subarray(SHARE)));
+      expect(n.receive("yb", forged)).toBeNull();
+      expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
+      expect(n.ended).toBe(true);
+    }
+  });
+
+  it("a malformed ML-KEM key (FIPS 203's modulus check) or a message of the wrong size ends the pairing", () => {
+    const bad = kemVectors.encapsulationKeyCheck.tests.find((t) => !t.testPassed)!;
+    const badEk = Uint8Array.from(bad.ek.match(/../g)!, (b) => parseInt(b, 16));
+    const ya = new PairJoiner(ctx()).start();
+    const o = new PairOpener(ctx());
+    expect(reason(() => o.receive("ya", cat(ya.data.subarray(0, SHARE), badEk)))).toBe("identity");
+    expect(o.ended).toBe(true);
+    expect(reason(() => new PairOpener(ctx()).receive("ya", ya.data.subarray(0, SHARE)))).toBe("identity");
+    expect(reason(() => new PairOpener(ctx()).receive("ya", cat(ya.data, new Uint8Array(1))))).toBe("identity");
+    const n = new PairJoiner(ctx());
+    const ya2 = n.start();
+    const [yb] = new PairOpener(ctx()).receive(ya2.step, ya2.data);
+    expect(reason(() => n.receive("yb", yb!.data.subarray(0, SHARE + CT - 1)))).toBe("identity");
+    expect(n.ended).toBe(true);
   });
 
   it("a wrong code fails both confirmations: N refuses O's, and O refuses one N couldn't make", () => {
@@ -59,7 +127,9 @@ describe("plan 320 §4.3: pairing with a 6-digit code", () => {
     const o2 = new PairOpener(ctx());
     const n2 = new PairJoiner(ctx({ code: "000000" }));
     const ya2 = n2.start();
-    o2.receive(ya2.step, ya2.data);
+    const [yb2, confirmO2] = o2.receive(ya2.step, ya2.data);
+    n2.receive(yb2!.step, yb2!.data);
+    expect(reason(() => n2.receive(confirmO2!.step, confirmO2!.data))).toBe("mismatch");
     expect(reason(() => o2.receive("confirmN", new Uint8Array(32)))).toBe("mismatch");
   });
 
@@ -120,15 +190,17 @@ describe("plan 320 §4.3: pairing with a 6-digit code", () => {
     expect(await reasonAsync(o5.sealCommit(1, newRoot()))).toBe("order");
   });
 
-  it("aborts on the identity point and on a share that doesn't decode, on either side", () => {
+  it("aborts on the identity point and on a share that doesn't decode, on either side, the KEM part well formed", () => {
     const identity = ristretto255.Point.ZERO.toBytes();
+    const ek = new PairJoiner(ctx()).start().data.subarray(SHARE);
     const o = new PairOpener(ctx());
-    expect(reason(() => o.receive("ya", identity))).toBe("identity");
+    expect(reason(() => o.receive("ya", cat(identity, ek)))).toBe("identity");
     const o2 = new PairOpener(ctx());
-    expect(reason(() => o2.receive("ya", new Uint8Array(32).fill(0xff)))).toBe("identity");
+    expect(reason(() => o2.receive("ya", cat(new Uint8Array(32).fill(0xff), ek)))).toBe("identity");
     const n = new PairJoiner(ctx());
-    n.start();
-    expect(reason(() => n.receive("yb", identity))).toBe("identity");
+    const ya = n.start();
+    const ct = ml_kem768.encapsulate(ya.data.subarray(SHARE)).cipherText;
+    expect(reason(() => n.receive("yb", cat(identity, ct)))).toBe("identity");
     expect(n.ended).toBe(true);
   });
 });

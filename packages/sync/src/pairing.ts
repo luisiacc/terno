@@ -1,15 +1,20 @@
+import { hkdf } from "@noble/hashes/hkdf.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { frame, type PairStep } from "@terno/cloud-protocol";
-import { calculateGenerator, deriveIsk, sampleScalar, scalarMult, scalarMultVfy, transcriptIr } from "./cpace";
+import { calculateGenerator, concat, deriveIsk, sampleScalar, scalarMult, scalarMultVfy, transcriptIr } from "./cpace";
 import { hkdf32, ROOT_BYTES } from "./keys";
 
 /**
- * Plan 320 §4.3 steps 3–5: adding a device with a 6-digit code over CPace, relayed by the object. N (the joiner) is
- * CPace's initiator: N → Ya; O → Yb, then O's confirmation; N → its confirmation; O → the commit, `{ epoch, R }` sealed
- * under a key from ISK. Each side is a single-use object that takes exactly one step per message it receives and fixes
- * its transcript before it answers; anything out of order, a replay, the identity point or a confirmation that doesn't
- * match ends it for good (the code is spent after one attempt).
+ * Plan 320 §4.3 steps 3–5: adding a device with a 6-digit code over hybrid CPace + ML-KEM-768, relayed by the object. N
+ * (the joiner) is CPace's initiator: N → Ya with an ML-KEM encapsulation key `ek`; O → Yb with a ciphertext `ct` to
+ * `ek`, then O's confirmation; N → its confirmation; O → the commit, `{ epoch, R }` sealed under a key from K. `ek` and
+ * `ct` are CPace's associated data, so ISK covers them, and K = HKDF(ISK ‖ ss): someone who recorded the pairing and later
+ * has a quantum computer (discrete logs, then all 10⁶ codes offline) still needs ML-KEM's `ss` to reach R (2026-12-08).
+ * Each side is a single-use object that takes exactly one step per message it receives and fixes its transcript before it
+ * answers; anything out of order, a replay, the identity point, a malformed key or ciphertext, or a confirmation that
+ * doesn't match ends it for good (the code is spent after one attempt).
  */
 
 export type PairContext = {
@@ -23,7 +28,7 @@ export type PairContext = {
   nN: Uint8Array;
 };
 
-/** `mismatch`: the code (or a share) differed; `identity`: a share was the identity or didn't decode; `order`: a message out of turn; `used`: the object already ended */
+/** `mismatch`: the code (or a share, key or ciphertext) differed; `identity`: a share was the identity or didn't decode, or a message wasn't its step's shape; `order`: a message out of turn; `used`: the object already ended */
 export type PairFailure = "mismatch" | "identity" | "order" | "used";
 export class PairingError extends Error {
   constructor(readonly reason: PairFailure) {
@@ -35,9 +40,12 @@ export class PairingError extends Error {
 export type Outgoing = { step: PairStep; data: Uint8Array };
 export type Committed = { epoch: number; root: Uint8Array };
 
-const EMPTY = new Uint8Array();
 const utf8 = new TextEncoder();
 const IV_BYTES = 12;
+const SHARE_BYTES = 32;
+/** `ya` and `yb`: a CPace share, then ML-KEM-768's encapsulation key or ciphertext */
+const YA_BYTES = SHARE_BYTES + ml_kem768.lengths.publicKey!;
+const YB_BYTES = SHARE_BYTES + ml_kem768.lengths.cipherText!;
 
 /** CI binds the account and both installs; sid the pairing and both nonces (`frame`'s length prefixes keep them apart) */
 const cpaceInputs = (c: PairContext) => ({
@@ -49,16 +57,23 @@ const cpaceInputs = (c: PairContext) => ({
 /** what both sides hold once the shares are exchanged: the confirmation tags and the commit key */
 type Session = { transcript: Uint8Array; tagO: Uint8Array; tagN: Uint8Array; commitKey: Uint8Array };
 
-function session(sid: Uint8Array, k: Uint8Array, ya: Uint8Array, yb: Uint8Array): Session {
-  const transcript = transcriptIr(ya, EMPTY, yb, EMPTY);
+/**
+ * `k` is CPace's point, `ss` ML-KEM's shared secret; the transcript carries `ek` and `ct` as each share's associated data.
+ * K = HKDF-SHA-256(ISK ‖ ss, salt SHA-256(transcript)), and every key after it comes from K, so the confirmations catch a
+ * substituted `ek` or `ct` as they catch a substituted share.
+ */
+function session(sid: Uint8Array, k: Uint8Array, ss: Uint8Array, ya: Uint8Array, ek: Uint8Array, yb: Uint8Array, ct: Uint8Array): Session {
+  const transcript = transcriptIr(ya, ek, yb, ct);
   const isk = deriveIsk(sid, k, transcript);
+  const ikm = concat(isk, ss);
+  const key = hkdf(sha256, ikm, sha256(transcript), utf8.encode("terno/pair/v2/session"), 32);
   const s = {
     transcript,
-    tagO: hmac(sha256, hkdf32(isk, "confirm-O"), transcript),
-    tagN: hmac(sha256, hkdf32(isk, "confirm-N"), transcript),
-    commitKey: hkdf32(isk, "terno/pair/v1/key"),
+    tagO: hmac(sha256, hkdf32(key, "terno/pair/v2/confirm-O"), transcript),
+    tagN: hmac(sha256, hkdf32(key, "terno/pair/v2/confirm-N"), transcript),
+    commitKey: hkdf32(key, "terno/pair/v2/commit"),
   };
-  isk.fill(0);
+  for (const secret of [isk, ss, ikm, key]) secret.fill(0);
   return s;
 }
 
@@ -98,6 +113,8 @@ export class PairJoiner extends Side<"new" | "sentYa" | "haveSession" | "confirm
   private ctx: PairContext | null;
   private y: bigint | null = null;
   private ya: Uint8Array | null = null;
+  /** ML-KEM-768's pair, made for this pairing alone */
+  private kem: { publicKey: Uint8Array; secretKey: Uint8Array } | null = null;
   private s: Session | null = null;
 
   constructor(ctx: PairContext) {
@@ -110,18 +127,28 @@ export class PairJoiner extends Side<"new" | "sentYa" | "haveSession" | "confirm
     const { prs, ci, sid } = cpaceInputs(this.ctx);
     this.y = sampleScalar();
     this.ya = scalarMult(this.y, calculateGenerator(prs, ci, sid));
+    this.kem = ml_kem768.keygen();
     this.state = "sentYa";
-    return { step: "ya", data: this.ya };
+    return { step: "ya", data: concat(this.ya, this.kem.publicKey) };
   }
 
   /** O's `yb` (nothing to send back), then O's `confirmO` (answered with N's confirmation) */
   receive(step: PairStep, data: Uint8Array): Outgoing | null {
     if (this.state === "sentYa") {
       this.expect("sentYa", "yb", step);
-      const k = scalarMultVfy(this.y!, data);
+      const kem = this.kem!;
+      this.kem = null;
+      const k = data.length === YB_BYTES ? scalarMultVfy(this.y!, data.subarray(0, SHARE_BYTES)) : null;
       this.y = null;
-      if (!k) this.fail("identity");
-      this.s = session(cpaceInputs(this.ctx!).sid, k, this.ya!, data);
+      if (!k) {
+        kem.secretKey.fill(0);
+        this.fail("identity");
+      }
+      const ct = data.slice(SHARE_BYTES);
+      // a ciphertext someone changed decapsulates to an unrelated secret (implicit rejection): the confirmations catch it
+      const ss = ml_kem768.decapsulate(ct, kem.secretKey);
+      kem.secretKey.fill(0);
+      this.s = session(cpaceInputs(this.ctx!).sid, k, ss, this.ya!, kem.publicKey, data.slice(0, SHARE_BYTES), ct);
       this.ctx = null;
       this.state = "haveSession";
       return null;
@@ -166,14 +193,24 @@ export class PairOpener extends Side<"open" | "sentConfirm" | "confirmed"> {
       this.expect("open", "ya", step);
       const { prs, ci, sid } = cpaceInputs(this.ctx!);
       this.ctx = null;
+      if (data.length !== YA_BYTES) this.fail("identity");
+      const ya = data.slice(0, SHARE_BYTES);
+      const ek = data.slice(SHARE_BYTES);
       const y = sampleScalar();
       const yb = scalarMult(y, calculateGenerator(prs, ci, sid));
-      const k = scalarMultVfy(y, data);
+      const k = scalarMultVfy(y, ya);
       if (!k) this.fail("identity");
-      this.s = session(sid, k, data, yb);
+      let encapsulated: { cipherText: Uint8Array; sharedSecret: Uint8Array };
+      try {
+        // FIPS 203's input check: a key whose coefficients aren't reduced is refused
+        encapsulated = ml_kem768.encapsulate(ek);
+      } catch {
+        this.fail("identity");
+      }
+      this.s = session(sid, k, encapsulated.sharedSecret, ya, ek, yb, encapsulated.cipherText);
       this.state = "sentConfirm";
       return [
-        { step: "yb", data: yb },
+        { step: "yb", data: concat(yb, encapsulated.cipherText) },
         { step: "confirmO", data: this.s.tagO },
       ];
     }
