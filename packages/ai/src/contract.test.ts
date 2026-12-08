@@ -416,9 +416,43 @@ describe("Terno's relay answering for itself (plan 298)", () => {
     expect(stub.requests.map((r) => [r.url, r.headers.authorization])).toEqual([["/v1/ai/jev/v1/systemone", `Bearer ${RELAY_CREDENTIAL}`]]);
   });
 
-  it("another 429 is the upstream's rate limit, as on the user's own key", async () => {
-    stub.handle = () => ({ status: 429, json: { type: "error", error: { type: "rate_limit_error", message: "slow down" } } });
-    await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited" });
+  it("another 429 is the upstream's rate limit: Terno AI's, with the wait it asked for (plan 362)", async () => {
+    stub.handle = () => ({ status: 429, json: { type: "error", error: { type: "rate_limit_error", message: "slow down" } }, headers: { "retry-after": "30" } });
+    await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited", retryAfterMs: 30_000, i18n: { key: "errors.ai.managed.busy" } });
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  // plan 362: Terno's own key out of quota or credit is Terno's to fix: it passes, never the user's key ("auth"), never paused
+  it.each([
+    ["openai", 429, { error: { message: "You exceeded your current quota", type: "insufficient_quota", code: "insufficient_quota" } }],
+    ["anthropic", 402, { type: "error", error: { type: "billing_error", message: "Billing issue" } }],
+    ["anthropic", 400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }],
+  ] as const)("%s %i on Terno's key: rate_limited in Terno AI's words, with OpenAI's exact wait", async (upstream, status, json) => {
+    stub.handle = () => ({ status, json, headers: { "retry-after-ms": "1500" } });
+    const m = managed(upstream);
+    await expect(createAi(m.config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "rate_limited", retryAfterMs: 1500, i18n: { key: "errors.ai.managed.busy" } });
+    expect(m.pausedUntil()).toBeNull();
+  });
+
+  it.each([
+    ["an upstream's 529", 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }],
+    ["an upstream's 500", 500, { error: { message: "boom" } }],
+    ["the relay's own 502", 502, { error: "upstream" }],
+  ] as const)("%s is unavailable, in Terno AI's words", async (_, status, json) => {
+    stub.handle = () => ({ status, json, headers: { "retry-after": "5" } });
+    await expect(createAi(managed("anthropic").config).generateFilter("x", ctx)).rejects.toMatchObject({ kind: "unavailable", retryAfterMs: 5000, i18n: { key: "errors.ai.managed.failed" } });
+  });
+
+  it("a structured-output 400 still reaches the ladder, which downgrades", async () => {
+    let n = 0;
+    stub.handle = () => (n++ === 0 ? { status: 400, json: { error: { message: "response_format json_schema is not supported by this model" } } } : { status: 200, json: openaiDialect("").reply(JSON.stringify(WIRE)) });
+    await expect(createAi(managed("openai").config).generateFilter("x", ctx)).resolves.toMatchObject({ name: "Uber" });
+    expect(stub.requests).toHaveLength(2);
+  });
+
+  it("JEV: a 5xx keeps its wait too", async () => {
+    stub.handle = () => ({ status: 503, json: { error: "busy" }, headers: { "retry-after": "7" } });
+    await expect(createAi(managed("jev").config).classify({ items: [{ id: "a", text: "Tu factura" }], labels: ["Bills"], instructions: "" })).rejects.toMatchObject({ kind: "unavailable", retryAfterMs: 7000 });
   });
 
   it.each(["anthropic", "openai"] as const)("%s: a refused credential is replaced once, then a plain error, never the user's key's", async (upstream) => {

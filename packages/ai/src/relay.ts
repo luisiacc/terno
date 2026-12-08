@@ -1,5 +1,6 @@
 import { RELAY_FEATURE_HEADER, RELAY_HINT_HEADER, RELAY_HINT_UNTIL_HEADER } from "@terno/cloud-protocol";
 import { L, localeTag } from "@terno/i18n";
+import { retryAfterMs } from "./retry-after";
 import { AiError, type ProviderConfig } from "./types";
 
 /**
@@ -72,11 +73,28 @@ async function relayError(res: Response): Promise<{ error?: unknown; until?: unk
 }
 
 /**
+ * Plan 362: an upstream's limit (429, Anthropic's 402) or failure (5xx) on Terno's own key: Terno's to fix, never the
+ * user's key or credit, so it's said as Terno AI's and passes (the background readers wait and come back by themselves).
+ * Other statuses go to the SDK as they came: its structured-output ladder reads a 400 or a 422.
+ */
+async function passing(res: Response, body: { error?: unknown } | null, now: number): Promise<AiError | null> {
+  // Anthropic's spent credit is a 400 (sdk-errors reads it as the user's credit, which under Pro it never is)
+  const message = (body?.error as { message?: unknown } | undefined)?.message;
+  const credit = res.status === 400 && typeof message === "string" && /credit balance/i.test(message);
+  const limit = res.status === 429 || res.status === 402 || credit;
+  if (!limit && res.status < 500) return null;
+  await res.body?.cancel().catch(() => {});
+  const detail = { retryAfterMs: retryAfterMs(res.headers, now) };
+  return limit ? new AiError(L("errors.ai.managed.busy"), "rate_limited", detail) : new AiError(L("errors.ai.managed.failed"), "unavailable", detail);
+}
+
+/**
  * The fetch a managed adapter runs on: the credential in the header the relay reads for that adapter (Anthropic's
  * `x-api-key`, Bearer for OpenAI and JEV), nothing while the guard's pause lasts, and the relay's own answers read
  * first: `ai_guard` (the month's guard reached) pauses Terno AI until its date; `ai_busy` (no room for this request
  * yet) waits a moment and tries again, twice at most; `too_large` (no room for it ever) and `already_processed` (a
- * retried request the relay already took) fail this request alone; a refused credential is replaced once. Plan 305:
+ * retried request the relay already took) fail this request alone; a refused credential is replaced once; an upstream's
+ * limit or failure is Terno AI's and passes (plan 362). Plan 305:
  * `feature` (the app's job) goes in its own header, for Terno's totals of what each feature costs; nothing else of the
  * request is described.
  */
@@ -119,6 +137,8 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
           const until = Number(res.headers.get(RELAY_HINT_UNTIL_HEADER));
           access.hinted(Number.isFinite(until) && until > access.now() ? until : null);
         }
+        const failed = res.ok ? null : await passing(res, body, access.now());
+        if (failed) throw failed;
         return res;
       }
       const until = typeof body?.until === "number" && body.until > access.now() ? body.until : null;
@@ -130,7 +150,7 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
       }
       if (code === "ai_busy") {
         await res.body?.cancel().catch(() => {});
-        if (busy >= BUSY_TRIES || !again) throw new AiError(L("errors.ai.managed.busy"), "rate_limited");
+        if (busy >= BUSY_TRIES || !again) throw new AiError(L("errors.ai.managed.busy"), "rate_limited", { retryAfterMs: until === null ? null : until - access.now() });
         busy++;
         await sleep(Math.min(Math.max((until ?? 0) - access.now(), BUSY_WAIT_MIN_MS), BUSY_WAIT_MAX_MS), signal);
         res = await send(input, init, token);
@@ -144,7 +164,12 @@ export function relayFetch(access: RelayAccess, upstream: RelayUpstream, base: t
         await res.body?.cancel().catch(() => {});
         throw new AiError(L("errors.ai.managed.failed"), "unavailable");
       }
-      if ((res.status !== 401 && res.status !== 403) || !REFUSED.has(code)) return res;
+      if ((res.status !== 401 && res.status !== 403) || !REFUSED.has(code)) {
+        // the relay's own failure (its upstream unconfigured, a bug) passes as an upstream's would
+        const failed = await passing(res, body, access.now());
+        if (failed) throw failed;
+        return res;
+      }
       await res.body?.cancel().catch(() => {});
       if (refreshed || !again) throw new AiError(L("errors.ai.managed.refused"), "auth");
       refreshed = true;
