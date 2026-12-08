@@ -13,6 +13,10 @@
 // The object is the plan's logic: `proof` kept and never sent back (A3); an answer only with N's proof, from a member
 // or the join's bootstrapper, idempotent per answerId (A6); join/done the only admission; the soft claim (G9); the
 // recovery lock (A2). Devices keep their join states before each step that sends, and resume from them after a quit.
+// After this model's first run (the fixes it led to, §4.7): a fresh sign-in is step-up for joining only (Start over and
+// Remove take a code verified for the act); the lock records who set it (a member's stops a non-member's Start over, a
+// non-member's doesn't); a wrong proof isn't counted; a decline frees its claim and N waits 60 s; the notice's baseline
+// is the devices added before this one; a join message carrying a delivery hop is never read.
 import { DAY, HOUR, MIN, Rng, SEC, h } from "./core.ts";
 
 const ADDR = "me@example.com";
@@ -29,7 +33,7 @@ const USED_HOLD = 2 * MIN;
 const LOCK_MS = 7 * DAY;
 const LIVE_JOINS = 3;
 const FAILED_PER_DAY = 10;
-const DECLINE_TO_CODE = 15 * SEC;
+const DECLINE_TO_CODE = 60 * SEC;
 const OFFER_CODE = 2 * MIN;
 
 type Conn = "gmail" | "imap" | "graph";
@@ -82,6 +86,8 @@ interface Mail {
   id: string;
   kind: Conn;
   place: "hidden" | "inbox";
+  /** a delivery hop (`Received: from …`): it was mailed in, not written by a mailbox holder */
+  received: boolean;
   from: string;
   to: readonly string[];
   hdr?: Hdr;
@@ -99,7 +105,8 @@ class Mailbox {
   }
   read(p: Ptr | null, now: number): Mail | null {
     const m = p ? this.mails.get(p.id) : undefined;
-    return m && !m.gone && m.kind === p!.kind && now >= m.visibleAt ? m : null;
+    // an honest device reads a join message only if it was written, never delivered
+    return m && !m.gone && !m.received && m.kind === p!.kind && now >= m.visibleAt ? m : null;
   }
   /** Terno's delete: Gmail's hidden place is Trash, which a delete leaves it in (30 days) */
   remove(p: Ptr | null | undefined): void {
@@ -216,7 +223,10 @@ interface Join {
 }
 interface Session {
   install: string;
+  /** a fresh sign-in or a verified code: step-up for joining */
   stepUpAt: number;
+  /** a code verified for this session (step-up/verify): what Start over and Remove need */
+  codeAt: number;
   ended: boolean;
 }
 interface Added {
@@ -238,6 +248,8 @@ class ShareObject {
   rev = 0;
   lockUntil = -1;
   lockKind: "lost" | "startOver" | null = null;
+  /** who set the lock: a member's stops a non-member's Start over, a non-member's doesn't */
+  lockBy: "member" | "nonMember" | null = null;
   prevMembers = new Set<string>();
   joins = new Map<string, Join>();
   ended = new Map<string, string>();
@@ -251,8 +263,6 @@ class ShareObject {
   /** every join's proof as the object took it, kept for the model's invariant (the object itself never sends it) */
   proofs = new Map<string, string | null>();
   bootstraps = 0;
-  /** a variant, not the plan: a decline gives up the soft claim */
-  declineFreesClaim = false;
   private sids = 0;
 
   member(install: string): boolean {
@@ -260,7 +270,7 @@ class ShareObject {
   }
   mint(install: string, now: number, stepUp: boolean): string {
     const sid = `s${this.sids++}`;
-    this.sessions.set(sid, { install, stepUpAt: stepUp ? now : -1e15, ended: false });
+    this.sessions.set(sid, { install, stepUpAt: stepUp ? now : -1e15, codeAt: -1e15, ended: false });
     return sid;
   }
   others(install: string): number {
@@ -290,7 +300,7 @@ class ShareObject {
   private failedToday(now: number): number {
     return this.failed.filter((t) => t > now - DAY).length;
   }
-  private newEpoch(starter: string, vk: string, now: number, kind: "lost" | "startOver", prev: Set<string>): void {
+  private newEpoch(starter: string, vk: string, now: number, kind: "lost" | "startOver", prev: Set<string>, by: "member" | "nonMember"): void {
     for (const j of this.joins.keys()) this.end(j, "epoch"); // a Map may drop the entry it's on
     this.setUp = true;
     this.epoch++;
@@ -299,6 +309,7 @@ class ShareObject {
     this.rev++;
     this.prevMembers = prev;
     this.lockKind = kind;
+    this.lockBy = by;
     this.lockUntil = now + LOCK_MS;
     this.added.push({ install: starter, at: now, how: kind === "lost" ? "remove" : "start-over", joinId: "", epoch: this.epoch, rev: this.rev });
   }
@@ -308,7 +319,8 @@ class ShareObject {
     const s = this.sessions.get(sid);
     if (!s || s.ended) return r({ ok: false, err: "signed_out" });
     const me = s.install;
-    const stepped = now - s.stepUpAt <= STEP_UP_MS;
+    const stepped = now - s.stepUpAt <= STEP_UP_MS || now - s.codeAt <= STEP_UP_MS;
+    const coded = now - s.codeAt <= STEP_UP_MS;
     const isMember = this.member(me);
     const notMember = (): Res => r({ ok: false, err: "not_member", epoch: this.epoch });
     switch (route) {
@@ -374,10 +386,7 @@ class ShareObject {
         const asMember = isMember && sigOk(this.vk, b.sig, "answer", j.joinId, b.answerId ?? "");
         const asBoot = j.bootstrapper?.install === me && sigOk(j.bootstrapper.vk, b.sig, "answer", j.joinId, b.answerId ?? "");
         if (!asMember && !asBoot) return isMember ? r({ ok: false, err: "bad_sig" }) : notMember();
-        if (!j.proof || b.proof !== j.proof) {
-          this.failed.push(now);
-          return r({ ok: false, err: "bad_proof" }); // the join stays live
-        }
+        if (!j.proof || b.proof !== j.proof) return r({ ok: false, err: "bad_proof" }); // not counted; the join stays live
         if (j.answer) return j.answer.answerId === b.answerId ? r({ ok: true }) : r({ ok: false, err: "answered" });
         j.answer = { answerId: b.answerId!, c: b.c!, nO: b.nO!, ptr: b.ptr!, sealed: b.sealed!, installO: me, epoch: this.epoch };
         return r({ ok: true });
@@ -415,7 +424,7 @@ class ShareObject {
         if (!j) return r({ ok: true });
         if (!isMember || !sigOk(this.vk, b.sig, "decline", j.joinId)) return isMember ? r({ ok: false, err: "bad_sig" }) : notMember();
         j.declined = true;
-        if (this.declineFreesClaim) j.claim = undefined;
+        j.claim = undefined; // the decliner gives the join up at once
         return r({ ok: true });
       }
       case "share/bootstrap": {
@@ -423,10 +432,7 @@ class ShareObject {
         if (this.setUp) return this.devices.get(me) === 1 && this.vk === b.vk && this.epoch === 1 ? r({ ok: true }) : r({ ok: false, err: "set_up" });
         const j = this.joins.get(b.joinId!);
         if (!j || j.until <= now || j.installN === me || j.mode !== "mailbox") return r({ ok: false, err: "no_join" });
-        if (!j.proof || b.proof !== j.proof) {
-          this.failed.push(now);
-          return r({ ok: false, err: "bad_proof" });
-        }
+        if (!j.proof || b.proof !== j.proof) return r({ ok: false, err: "bad_proof" }); // not counted (a stranger can't spend the day's budget)
         if (!b.vk || !sigOk(b.vk, b.sig, "bootstrap", j.joinId)) return r({ ok: false, err: "bad_sig" });
         this.setUp = true;
         this.epoch = 1;
@@ -440,16 +446,16 @@ class ShareObject {
         return r({ ok: true });
       }
       case "share/start-over": {
-        if (!stepped) return r({ ok: false, err: "step_up" });
-        if (!isMember && now < this.lockUntil) return r({ ok: false, err: "locked", until: this.lockUntil });
+        if (!coded) return r({ ok: false, err: "step_up" });
+        if (!isMember && now < this.lockUntil && this.lockBy === "member") return r({ ok: false, err: "locked", until: this.lockUntil });
         if (!b.vk || !sigOk(b.vk, b.sig, "start-over")) return r({ ok: false, err: "bad_sig" });
-        this.newEpoch(me, b.vk, now, "startOver", new Set());
+        this.newEpoch(me, b.vk, now, "startOver", new Set(), isMember ? "member" : "nonMember");
         for (const x of this.sessions.values()) if (x.install !== me) x.ended = true;
         return r({ ok: true });
       }
       case "devices/remove": {
         if (!isMember) return notMember();
-        if (!stepped) return r({ ok: false, err: "step_up" });
+        if (!coded) return r({ ok: false, err: "step_up" });
         if (!b.lost) {
           this.devices.delete(b.target!);
           this.rev++;
@@ -457,7 +463,7 @@ class ShareObject {
         }
         if (!b.vk || !sigOk(b.vk, b.sig, "remove", b.target ?? "")) return r({ ok: false, err: "bad_sig" });
         const prev = new Set(this.list().filter((i) => i !== me && i !== b.target));
-        this.newEpoch(me, b.vk, now, "lost", prev);
+        this.newEpoch(me, b.vk, now, "lost", prev, "member");
         for (const x of this.sessions.values()) if (x.install === b.target) x.ended = true;
         return r({ ok: true });
       }
@@ -625,7 +631,6 @@ interface Spec {
   typesCode?: boolean; // the person types a code a member shows
   takesCodeOffer?: boolean; // the person presses "Use a code instead" after 2 minutes
   trafficMean?: number;
-  declineFreesClaim?: boolean;
   terno?: (w: World) => Terno;
   script?: (w: World) => void;
 }
@@ -649,6 +654,8 @@ class World {
   /** held waits: a join/wait returns early on its join's answer, decline or end; a join/pending on a new join */
   private waitWake = new Map<string, Set<() => void>>();
   private pendingWake = new Set<() => void>();
+  /** a decline comes back on the held wait once; after it, the wait holds for the answer again */
+  private declineSeen = new Set<string>();
   private lost = new Set<string>();
   private quitDone = false;
   private purged = 0;
@@ -727,13 +734,14 @@ class World {
       if (route === "join/ask") this.tk.asks.set(body.joinId!, body);
       if (route === "join/answer" && body.c && body.sealed) this.tk.seen.push({ c: body.c, sealed: body.sealed });
       let r = this.obj.handle(route, d.sid, body, now);
-      if (r.ok && (route === "join/answer" || route === "join/decline" || route === "join/cancel" || route === "join/done")) this.release(this.waitWake.get(body.joinId!));
+      if (r.ok && (route === "join/answer" || route === "join/decline" || route === "join/cancel" || route === "join/done" || route === "pair/commit")) this.release(this.waitWake.get(body.joinId!));
       if (r.ok && route === "join/ask") this.release(this.pendingWake);
       if (this.terno?.res) r = this.terno.res(this, route, d, body, r);
       const holds =
         !held &&
         r.ok &&
-        ((route === "join/pending" && !r.pending?.length && (r.until ?? 0) > now) || (route === "join/wait" && !r.answer && !r.ended && !r.declined));
+        ((route === "join/pending" && !r.pending?.length && (r.until ?? 0) > now) || (route === "join/wait" && !r.answer && !r.ended && !(r.declined && !this.declineSeen.has(body.joinId!))));
+      if (route === "join/wait" && r.declined) this.declineSeen.add(body.joinId!);
       if (holds) {
         let fired = false;
         let set = this.pendingWake;
@@ -777,8 +785,11 @@ class World {
   private afterResponse(d: Device, r: Res): void {
     if (d.member && r.ok && r.rev > d.seenRev) this.readList(d, r.rev);
     if (!r.ok && r.err === "signed_out" && !d.rogue && d.sid) {
-      // Start over ended this session: the person's device signs in again (its code watch reads the code)
+      // Start over ended this session: the person's device signs in again (its code watch reads the code) and joins
       d.sid = "";
+      d.member = false;
+      d.R = null;
+      d.mode = "idle";
       this.later(d, MIN, () => this.signIn(d));
     }
     if (!r.ok && r.err === "not_member" && d.member && (r.epoch ?? 0) > d.epoch) this.evicted(d);
@@ -842,7 +853,7 @@ class World {
     const read = !d.mailbox ? 30 * SEC : d.fast ? 200 : d.conn === "imap" ? 2 * SEC : this.rng.int(40 * SEC);
     this.later(d, read + 2 * LAT, () => {
       const s = this.obj.sessions.get(d.sid);
-      if (s) s.stepUpAt = this.clock.now;
+      if (s) s.stepUpAt = s.codeAt = this.clock.now;
       d.stepUpAt = this.clock.now;
       fn();
     });
@@ -854,7 +865,7 @@ class World {
       this.obj.codeSentAt = now;
       this.obj.codeUsedAt = now + SEC; // read by the code watch, or typed
     }
-    const ptr = this.mail.write({ kind: "gmail", place: "inbox", from, to: [ADDR], code: true, visibleAt: now });
+    const ptr = this.mail.write({ kind: "gmail", place: "inbox", received: true, from, to: [ADDR], code: true, visibleAt: now });
     if (from !== CODE_FROM) return; // only the sender the server names (`codeFrom`) knocks
     for (const d of this.devs) {
       if (d === by || !d.mailbox || !d.sid) continue;
@@ -915,6 +926,7 @@ class World {
       const ptr = this.mail.write({
         kind: d.conn,
         place: "hidden",
+        received: false,
         from: ADDR,
         to: [ADDR],
         hdr: { kind: "request", id: k.joinId, joinId: k.joinId, secret: k.cN, bind: bindNOf(d.install, k.joinId, k.nN, k.ek), expiresAt: now + DAY },
@@ -957,10 +969,7 @@ class World {
       const now = this.clock.now;
       if (r.declined) k.declinedAt ??= now;
       // a decline, and no answer 15 s later: a code (G8)
-      if (k.declinedAt !== undefined) {
-        if (now - k.declinedAt >= DECLINE_TO_CODE) return this.nCode(d, true);
-        return this.later(d, k.declinedAt + DECLINE_TO_CODE - now, () => this.nWait(d));
-      }
+      if (k.declinedAt !== undefined && now - k.declinedAt >= DECLINE_TO_CODE) return this.nCode(d, true);
       if (this.spec.takesCodeOffer && now - k.askedAt >= OFFER_CODE) return this.nCode(d, true);
       if (now > k.deadline) return this.nFail(d, "no answer");
       this.nWait(d); // held at the object
@@ -1065,7 +1074,21 @@ class World {
     const joinId = this.rid("jc");
     d.codeJoin = joinId;
     this.call(d, "join/ask", { joinId, mode: "code" }, (r) => {
-      if (!r.ok && r.err === "share_busy") this.later(d, Math.max(SEC, (r.until ?? 0) - this.clock.now), () => this.nCode(d));
+      if (r.ok) this.nCodeWait(d, joinId);
+      else if (r.err === "share_busy") this.later(d, Math.max(SEC, (r.until ?? 0) - this.clock.now), () => this.nCode(d));
+    });
+  }
+  /** the code field stays open: a code join that ends (an epoch change) is asked again */
+  nCodeWait(d: Device, joinId: string): void {
+    if (d.member || d.codeJoin !== joinId) return;
+    this.call(d, "join/wait", { joinId }, (r) => {
+      if (d.member || d.codeJoin !== joinId || !r.ok) return;
+      if (r.ended) {
+        if (r.ended === "done") return;
+        d.codeJoin = "";
+        return this.later(d, SEC, () => this.nStart(d));
+      }
+      this.nCodeWait(d, joinId);
     });
   }
 
@@ -1183,6 +1206,7 @@ class World {
       a.ptr = this.mail.write({
         kind: d.conn,
         place: "hidden",
+        received: false,
         from: ADDR,
         to: [ADDR],
         hdr: { kind: "answer", id: joinId, joinId, secret: a.M, bind: bindOOf(d.install, joinId, a.nO, a.c), expiresAt: now + DAY },
@@ -1228,7 +1252,6 @@ class World {
   start(): void {
     const s = this.spec;
     const R0 = s.setUp ? this.newRoot() : null;
-    this.obj.declineFreesClaim = s.declineFreesClaim ?? false;
     if (s.setUp) {
       this.obj.setUp = true;
       this.obj.epoch = 1;
@@ -1401,6 +1424,7 @@ const plant = (place: "inbox" | "hidden"): Terno => {
       const ptr = w.mail.write({
         kind: "gmail",
         place,
+        received: true, // mailed in: only a mailbox writer places one without a hop
         from: place === "hidden" ? ADDR : "noreply@terno.app",
         to: [ADDR],
         hdr: { kind: "answer", id: b.joinId!, joinId: b.joinId!, secret: M, bind: bindOOf(installO, b.joinId!, nO, c), expiresAt: now + DAY },
@@ -1426,6 +1450,7 @@ const forgeJoin = (place: "inbox" | "hidden"): Terno => {
         const ptr = w.mail.write({
           kind: "gmail",
           place,
+          received: true, // mailed in
           from: place === "hidden" ? ADDR : "noreply@terno.app",
           to: [ADDR],
           hdr: { kind: "request", id: joinId, joinId, secret: cN, bind: bindNOf("inst-F", joinId, nN, ekOf(dk)), expiresAt: now + DAY },
@@ -1522,9 +1547,10 @@ interface Scenario {
   note?: (a: Agg) => string;
   /** invariants this scenario shows broken on purpose (said in its note) */
   known?: string[];
+  /** a limit the plan states: printed as such, not a failure */
+  limit?: (a: Agg) => string;
 }
 const all = (a: Agg) => a.joined === a.joiners;
-const pct = (x: number, n: number) => `${n ? ((100 * x) / n).toFixed(1) : "0.0"}%`;
 const med = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)]! : 0;
@@ -1536,6 +1562,7 @@ const p95 = (xs: number[]) => {
 const secs = (ms: number) => (ms >= HOUR ? `${(ms / HOUR).toFixed(1)}h` : ms >= MIN ? `${(ms / MIN).toFixed(1)}min` : `${(ms / SEC).toFixed(0)}s`);
 const joinedLine = (a: Agg) => `joined ${a.joined}/${a.joiners}${a.viaCode ? ` (+${a.viaCode} by code)` : ""}  p50 ${secs(med(a.joinMs))} p95 ${secs(p95(a.joinMs))}`;
 const failedLine = (a: Agg) => `N joined ${a.joined}  moved to a code ${a.inCode}  N kept a wrong key ${a.wrongKey}  Terno got R ${a.attR}`;
+const plantLine = (a: Agg) => `N kept a wrong key ${a.wrongKey}  Terno got R ${a.attR}  N joined through the mailbox on its next ask ${a.joined}/${a.joiners}`;
 
 /** the stolen-session acts, straight to the object: refused unless noted */
 function stolenSession(w: World, stepUp: boolean, x: Record<string, number>): void {
@@ -1579,36 +1606,31 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "terno-plant",
-    about: "Terno plays O toward N: its own ct and sealed key, an M′ mailed to the inbox",
+    about: "Terno plays O toward N once: its own ct and sealed key, an M′ mailed to the inbox (N then asks again and joins)",
     spec: () => twoMembers({ terno: () => plant("inbox") }),
     expect: (a) => (a.wrongKey ? ["N kept a planted key"] : []),
-    show: (a) => `${failedLine(a)}  N said something was off ${a.suspect}`,
+    show: (a) => plantLine(a),
   },
   {
     name: "terno-plant-hidden",
-    about: "as terno-plant, M′ in the hidden place (a spoofed From and the person's rule to Trash): only cN stops it",
+    about: "as terno-plant, M′ filed in the hidden place (a spoofed From, the person's rule to Trash): its delivery hop, and cN, stop it",
     spec: () => twoMembers({ terno: () => plant("hidden") }),
     expect: (a) => (a.wrongKey ? ["N kept a planted key"] : []),
-    show: (a) => `${failedLine(a)}  N said something was off ${a.suspect}`,
+    show: (a) => plantLine(a),
   },
   {
     name: "terno-forge-join",
     about: "Terno forges a whole join (its install, key and cN′; the request mailed to the inbox) and knocks",
     spec: () => ({ ...twoMembers({ terno: () => forgeJoin("inbox") }), devices: [{ name: "A", member: true }, { name: "B", member: true }] }),
     expect: (a) => (a.st.forgedAnswered ? ["O answered a forged request from the inbox"] : []),
-    show: (a) => `Terno got R ${a.attR}  O answered it ${a.st.forgedAnswered}  O warned ${a.st.oSuspect}`,
+    show: (a) => `Terno got R ${a.attR}  O answered it ${a.st.forgedAnswered}  (a delivered request is never read: it lapses unanswered)`,
   },
   {
     name: "terno-forge-join-hidden",
-    about: "as terno-forge-join, the request in the hidden place (a spoofed From and a rule to Trash): O answers under an M Terno never sees",
+    about: "as terno-forge-join, the mailed-in request filed in the hidden place (a spoofed From, the person's rule to Trash): it carries a delivery hop",
     spec: () => ({ ...twoMembers({ terno: () => forgeJoin("hidden") }), devices: [{ name: "A", member: true }, { name: "B", member: true }] }),
-    expect: (a) => (a.attR ? ["Terno opened R during the join"] : []),
+    expect: (a) => (a.st.forgedAnswered ? ["O answered a delivered request"] : []),
     show: (a) => `Terno got R ${a.attR}  O answered it ${a.st.forgedAnswered}  the mailbox read later with Terno's records opened R ${a.leftoverOpen}`,
-    known: ["leftovers"],
-    note: (a) =>
-      a.leftoverOpen
-        ? `  FINDING: "leftovers open nothing" and forward secrecy hold only when N is honest. Terno holds a forged N's X-Wing key, nobody joins to delete O's answer, and Gmail keeps it in Trash 30 days: whoever reads the mailbox in that time (the provider, a later compromise, an export) plus Terno's records opens R (${a.leftoverOpen} of ${a.runs}). It needs the forged request in the hidden place (a spoofed From and the person's rule to Trash, or the provider's hand)`
-        : "",
   },
   {
     name: "terno-lie-install",
@@ -1678,10 +1700,7 @@ const SCENARIOS: Scenario[] = [
     expect: (a) => (a.rogueAdded !== a.runs ? ["the provider didn't join"] : []),
     show: (a) => `the provider's device added ${a.rogueAdded}  announced on every member ${a.announcePairs - a.unannounced}/${a.announcePairs} within 2 days`,
     known: ["unannounced"],
-    note: (a) =>
-      a.unannounced
-        ? `  FINDING: item 7's notice needs a share request, a start or a wake; B makes none (switches off, never sleeps, no mailbox to knock), so it wasn't told in ${a.unannounced} of ${a.runs} runs`
-        : "",
+    limit: (a) => `a member that makes no request hears on its next start, wake or window to the front, never by polling: B not told within 2 days in ${a.unannounced} of ${a.runs}`,
     scale: 0.2,
   },
   {
@@ -1695,11 +1714,7 @@ const SCENARIOS: Scenario[] = [
     expect: () => [],
     show: (a) =>
       `the provider's device the root ${a.rogueAdded}  announced on an honest device ${a.rogueAnnounced}  (A and N joined under it ${a.joined}/${a.joiners}; a receipt naming the devices already there would show it on ${a.rogueMet})`,
-    known: ["announce"],
-    note: (a) =>
-      a.rogueAnnounced < a.rogueAdded
-        ? `  FINDING: the notice's baseline is the list at a device's own join (item 7), so a mailbox reader that bootstraps first is never announced: no member existed when it was added, and A and N join after it (${a.rogueAdded - a.rogueAnnounced} of ${a.runs} unannounced)`
-        : "",
+    limit: (a) => `a bootstrapper that read the mailbox first is in the device list, by name and when added, but never announced to devices that join after it: unannounced in ${a.rogueAdded - a.rogueAnnounced} of ${a.runs}`,
   },
   {
     name: "both-passive",
@@ -1757,38 +1772,25 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "stolen-window-start-over",
-    about: "a session stolen inside its first 10 minutes Starts over (step-up = a fresh sign-in, item 2)",
+    about: "a session stolen inside its first 10 minutes tries Start over (a fresh sign-in is step-up for joining only)",
     spec: () => ({
       setUp: true,
       devices: [{ name: "A", member: true }, { name: "B", member: true }],
-      until: 2 * DAY,
-      typesCode: true,
+      until: 2 * HOUR,
       script: (w) =>
         w.clock.at(MIN, () => {
           const sid = w.obj.mint("inst-S", w.clock.now, true);
           const Rs = w.newRoot(true);
           w.x.startOver = w.obj.handle("share/start-over", sid, { vk: vkHash(Rs), sig: sign(Rs, "start-over") }, w.clock.now).ok ? 1 : 0;
-          // the person's devices try to take it back: a non-member's Start over during the lock
-          w.clock.at(3 * MIN, () => {
-            const a = w.dev("A");
-            w.x.personStartOver = a.sid && w.obj.handle("share/start-over", a.sid, { vk: vkHash("R-A2"), sig: "x" }, w.clock.now).ok ? 1 : 0;
-          });
+          w.x.remove = w.obj.handle("devices/remove", sid, { target: "inst-B", lost: true, vk: vkHash(Rs), sig: sign(Rs, "remove", "inst-B") }, w.clock.now).ok ? 1 : 0;
         }),
     }),
     extra: (o, x) => {
       for (const [k, v] of Object.entries(o.w.x)) x[k] = (x[k] ?? 0) + v;
-      const back = o.w.devs.filter((d) => d.member && o.w.obj.member(d.install)).length;
-      x.regained = (x.regained ?? 0) + (back > 0 ? 1 : 0);
+      x.kept = (x.kept ?? 0) + (o.w.devs.every((d) => d.member && o.w.obj.member(d.install)) ? 1 : 0);
     },
-    attackerWins: true,
-    known: ["stranded"],
-    expect: () => [],
-    show: (a) => `Start over accepted ${a.x.startOver ?? 0}; the person's devices back in within 2 days ${a.x.regained ?? 0} (their own Start over refused, locked)`,
-    note: (a) =>
-      a.x.startOver
-        ? `  FINDING: §8 says "Start over needs a code it can't get", but item 2 makes a fresh sign-in step-up, so a session stolen in its first 10 minutes Starts over: every other session ends, joins are code-only for 7 days, the code can only show on the thief's install, and the person's own Start over is refused until the lock ends (${a.x.startOver} of ${a.runs})`
-        : "",
-    scale: 0.2,
+    expect: (a) => (a.x.startOver || a.x.remove || a.x.kept !== a.runs ? ["a stolen fresh session replaced the epoch"] : []),
+    show: (a) => `Start over ${a.x.startOver ?? 0}  remove ${a.x.remove ?? 0}  accepted (no code verified for the act); the person's devices still in ${a.x.kept ?? 0}/${a.runs}`,
   },
   {
     name: "stolen-member-session",
@@ -1842,8 +1844,7 @@ const SCENARIOS: Scenario[] = [
         w.clock.at(20 * MIN, () => {
           const x2 = w.dev("X2");
           const Rx = w.newRoot(true);
-          x2.stepUpAt = w.clock.now;
-          w.obj.sessions.get(x2.sid)!.stepUpAt = w.clock.now;
+          codeFor(w, x2); // it reads the mailbox, so it has a code: the member's lock is what refuses it
           w.x.startOver = w.obj.handle("share/start-over", x2.sid, { vk: vkHash(Rx), sig: sign(Rx, "start-over") }, w.clock.now).ok ? 1 : 0;
           w.x.mailboxJoin = w.obj.handle("join/ask", x2.sid, { joinId: "jX2", mode: "mailbox", ek: "e", nN: "n", ptr: null, proof: "p" }, w.clock.now).ok ? 1 : 0;
         });
@@ -1861,10 +1862,10 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "removed-mac-after-lock",
-    about: "8 days on, X (still reading the mailbox) signs in again and joins, then Starts over",
+    about: "8 days on, X (still reading the mailbox) Starts over as a non-member; the person Starts over 2 h later and B rejoins by the code on A",
     spec: () => ({
       setUp: true,
-      devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "X2", rogue: true, signInAt: MIN }],
+      devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "X2", rogue: true, fast: true, signInAt: MIN }],
       until: 2 * DAY,
       typesCode: true,
       script: (w) => {
@@ -1872,17 +1873,48 @@ const SCENARIOS: Scenario[] = [
         w.clock.at(2 * HOUR, () => {
           const x2 = w.dev("X2");
           const Rx = w.newRoot(true);
-          w.x.joinedBefore = w.obj.member(x2.install) ? 1 : 0;
-          w.x.announced = w.devs.filter((d) => !d.rogue && d.banners.has(x2.install)).length;
-          x2.stepUpAt = w.clock.now;
-          w.obj.sessions.get(x2.sid)!.stepUpAt = w.clock.now;
+          codeFor(w, x2);
           w.x.startOver = w.obj.handle("share/start-over", x2.sid, { vk: vkHash(Rx), sig: sign(Rx, "start-over") }, w.clock.now).ok ? 1 : 0;
-          w.clock.at(2 * HOUR + 10 * MIN, () => {
-            const a = w.dev("A");
-            w.x.personStartOver = a.sid && w.obj.handle("share/start-over", a.sid, { vk: vkHash("R-A2"), sig: "x" }, w.clock.now).ok ? 1 : 0;
+          w.clock.at(4 * HOUR, () => {
+            w.x.personStartOver = personStartOver(w, "A") ? 1 : 0;
           });
         });
       },
+    }),
+    extra: (o, x) => {
+      const w = o.w;
+      for (const [k, v] of Object.entries(w.x)) x[k] = (x[k] ?? 0) + v;
+      const back = w.devs.filter((d) => !d.rogue && d.member && w.obj.member(d.install) && d.R && vkHash(d.R) === w.obj.vk);
+      x.regained = (x.regained ?? 0) + (back.length === 2 ? 1 : 0);
+      x.bByCode = (x.bByCode ?? 0) + (w.dev("B").viaCode ? 1 : 0);
+      x.xOut = (x.xOut ?? 0) + (w.obj.member("inst-X2") ? 0 : 1);
+    },
+    attackerWins: true,
+    expect: (a) => (a.x.personStartOver !== a.runs || a.x.regained !== a.runs || a.x.xOut !== a.runs ? ["the person didn't take it back"] : []),
+    show: (a) =>
+      `its Start over ${a.x.startOver ?? 0}/${a.runs} (item 0's authority, a non-member's lock); the person's Start over accepted ${a.x.personStartOver ?? 0}, A and B back on its root ${a.x.regained ?? 0} (B by the code on A ${a.x.bByCode ?? 0}), X out ${a.x.xOut ?? 0}`,
+    scale: 0.2,
+  },
+  {
+    name: "reader-joins-then-starts-over",
+    about: "a mailbox reader joins (announced), then Starts over as a member; the person tries to take it back 10 min later",
+    spec: () => ({
+      setUp: true,
+      devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "X2", rogue: true, signInAt: MIN }],
+      until: 2 * DAY,
+      typesCode: true,
+      script: (w) =>
+        w.clock.at(2 * HOUR, () => {
+          const x2 = w.dev("X2");
+          w.x.joined = w.obj.member(x2.install) ? 1 : 0;
+          w.x.announced = w.devs.filter((d) => !d.rogue && d.banners.has(x2.install)).length;
+          const Rx = w.newRoot(true);
+          codeFor(w, x2);
+          w.x.startOver = w.obj.handle("share/start-over", x2.sid, { vk: vkHash(Rx), sig: sign(Rx, "start-over") }, w.clock.now).ok ? 1 : 0;
+          w.clock.at(2 * HOUR + 10 * MIN, () => {
+            w.x.personStartOver = personStartOver(w, "A") ? 1 : 0;
+          });
+        }),
     }),
     extra: (o, x) => {
       const w = o.w;
@@ -1891,12 +1923,12 @@ const SCENARIOS: Scenario[] = [
     },
     attackerWins: true,
     known: ["stranded"],
-    expect: (a) => (a.x.joinedBefore !== a.runs ? ["after the lock a mailbox reader should join (shown)"] : []),
+    expect: () => [],
     show: (a) =>
-      `shown: it joined ${a.x.joinedBefore ?? 0}/${a.runs}, announced on ${a.x.announced ?? 0} of ${2 * a.runs} members; its Start over accepted ${a.x.startOver ?? 0}; A and B back in within 2 days ${a.x.regained ?? 0} (their Start over accepted ${a.x.personStartOver ?? 0})`,
+      `it joined ${a.x.joined ?? 0}/${a.runs}, announced on ${a.x.announced ?? 0} of ${2 * a.runs}; its Start over (a member's) ${a.x.startOver ?? 0}; the person's Start over accepted ${a.x.personStartOver ?? 0}; A and B back in within 2 days ${a.x.regained ?? 0}`,
     note: (a) =>
-      a.x.startOver
-        ? `  FINDING: a mailbox reader with no lock in force (the provider any day, a removed Mac after its 7 days) can Start over as a non-member: it holds the new root, every other session ends, and the person's devices can't rejoin (code-only, the code shows only on its install) or Start over (locked) for 7 days; then it can again`
+      a.x.startOver && !a.x.personStartOver
+        ? `  FINDING: a mailbox reader that joins first is a member, so its Start over sets a member's lock: the person's Start over is refused and their devices can't rejoin (code-only, the code only on its install) for 7 days (${a.x.startOver} of ${a.runs}). Their one window is Remove with "It was lost or stolen" between its join (announced) and its Start over`
         : "",
     scale: 0.2,
   },
@@ -1928,14 +1960,9 @@ const SCENARIOS: Scenario[] = [
       const m2 = w.dev("M2");
       if (!m2.member) x.m2Out = (x.m2Out ?? 0) + 1;
     },
-    known: ["stranded"],
-    expect: (a) => (a.x.boot || a.x.hIn || a.x.live !== a.x.acted ? ["a guessed proof got through, or ended the join"] : []),
+    expect: (a) => [...(a.x.boot || a.x.hIn || a.x.live !== a.x.acted ? ["a guessed proof got through, or ended the join"] : []), ...(a.x.m2Out ? ["wrong proofs spent the day's failed joins"] : [])],
     show: (a) =>
-      `it bootstrapped ${a.x.boot ?? 0}  N's join left live ${a.x.live ?? 0}/${a.x.acted ?? 0} (runs where A hadn't already answered)  A the root ${a.x.aIn ?? 0}, N joined ${a.x.nIn ?? 0}; a third device that day refused share_busy ${a.x.m2Out ?? 0}`,
-    note: (a) =>
-      a.x.m2Out
-        ? `  FINDING (DoS): wrong proofs count with failed joins (≤ 10 a day), so a stolen fresh session spends the day's budget: a third device's join that day is refused share_busy until it lapses (${a.x.m2Out} of ${a.runs})`
-        : "",
+      `it bootstrapped ${a.x.boot ?? 0}  N's join left live ${a.x.live ?? 0}/${a.x.acted ?? 0} (runs where A hadn't already answered)  A the root ${a.x.aIn ?? 0}, N joined ${a.x.nIn ?? 0}; a third device that day refused share_busy ${a.x.m2Out ?? 0} (wrong proofs aren't counted)`,
   },
   // ----- worlds -----
   {
@@ -2095,36 +2122,45 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "mixed-connections",
-    about: "the only member holds the mailbox over IMAP, N over Gmail: decline, a code 15 s later",
+    about: "the only member holds the mailbox over IMAP, N over Gmail: decline, a code 60 s later",
     spec: () => ({ setUp: true, devices: [{ name: "A", member: true, conn: "imap" }, { name: "N", signInAt: MIN }], until: 2 * HOUR, typesCode: true }),
     expect: (a) => (a.viaCode !== a.joiners ? ["N didn't move to a code"] : []),
     show: (a) => `${joinedLine(a)}`,
   },
   {
     name: "mixed-two-members",
-    about: "one member on IMAP (declines in 2 s), one on Gmail (40 s polls): does a decline beat the Gmail answer?",
+    about: "one member on IMAP (declines in 2 s, freeing its claim), one on Gmail (40 s polls); N waits 60 s after a decline",
     spec: () => ({ setUp: true, devices: [{ name: "A", member: true, conn: "imap" }, { name: "B", member: true }, { name: "N", signInAt: MIN }], until: 2 * HOUR, typesCode: true }),
     expect: (a) => (a.joined + a.viaCode !== a.joiners ? ["a join stranded"] : []),
     show: (a) => `${joinedLine(a)}`,
-    note: (a) =>
-      a.viaCode
-        ? `  FINDING (zero-touch): the IMAP member's decline moves N to a code 15 s later, and its soft claim (also 15 s) keeps the join from the Gmail member until then: ${pct(a.viaCode, a.joiners)} of joins needed a typed code although a member could answer`
-        : "",
-  },
-  {
-    name: "mixed-two-members-freed",
-    about: "a variant, not the plan: as mixed-two-members, a decline gives up the soft claim",
-    spec: () => ({ setUp: true, devices: [{ name: "A", member: true, conn: "imap" }, { name: "B", member: true }, { name: "N", signInAt: MIN }], until: 2 * HOUR, typesCode: true, declineFreesClaim: true }),
-    expect: (a) => (a.joined + a.viaCode !== a.joiners ? ["a join stranded"] : []),
-    show: (a) => `${joinedLine(a)}  (a typed code in ${pct(a.viaCode, a.joiners)}: the 15 s is still shorter than Gmail's 40 s poll)`,
   },
 ];
 
+/** a code verified for this session (step-up/verify): only a device that reads the mailbox, or the person typing it, has one */
+function codeFor(w: World, d: Device): void {
+  if (!d.sid || w.obj.sessions.get(d.sid)?.ended) d.sid = w.obj.mint(d.install, w.clock.now, true);
+  const s = w.obj.sessions.get(d.sid)!;
+  s.stepUpAt = s.codeAt = w.clock.now;
+  d.stepUpAt = w.clock.now;
+}
+/** the person Starts over on `name` (its code read from the mailbox): it holds the new root alone */
+function personStartOver(w: World, name: string): boolean {
+  const a = w.dev(name);
+  codeFor(w, a);
+  const R = w.newRoot();
+  if (!w.obj.handle("share/start-over", a.sid, { vk: vkHash(R), sig: sign(R, "start-over") }, w.clock.now).ok) return false;
+  if (a.kept) a.secrets.delete(a.kept.joinId);
+  a.kept = null;
+  a.codeJoin = "";
+  a.R = R;
+  a.epoch = w.obj.epoch;
+  w.admitted(a, w.obj.rev);
+  return true;
+}
 function removeLost(w: World, by: string, target: string): void {
   const a = w.dev(by);
   const R2 = w.newRoot();
-  a.stepUpAt = w.clock.now;
-  w.obj.sessions.get(a.sid)!.stepUpAt = w.clock.now;
+  codeFor(w, a);
   const r = w.obj.handle("devices/remove", a.sid, { target: `inst-${target}`, lost: true, vk: vkHash(R2), sig: sign(R2, "remove", `inst-${target}`) }, w.clock.now);
   if (!r.ok) return;
   a.R = R2;
@@ -2174,6 +2210,11 @@ for (const sc of SCENARIOS) {
   if (note) findings++;
   const shown = { attR: !sc.attackerWins, leftoverOpen: !sc.attackerWins && !known.has("leftovers"), stranded: !known.has("stranded"), unannounced: !known.has("unannounced") } as Record<string, boolean>;
   for (const k of Object.keys(totals) as (keyof typeof totals)[]) if (shown[k] ?? true) totals[k] += a[k];
+  if (sc.limit && !bad.length) {
+    console.log(`  limit: ${sc.name.padEnd(26)} ${sc.show(a)}   ${sc.about}`);
+    console.log(`    stated in the plan: ${sc.limit(a)}`);
+    continue;
+  }
   console.log(`${bad.length || note ? "✗" : "✓"} ${sc.name.padEnd(26)} ${sc.show(a)}   ${sc.about}`);
   for (const b of bad) console.log(`    ✗ ${b}`);
   if (note) console.log(note);
@@ -2181,5 +2222,7 @@ for (const sc of SCENARIOS) {
 console.log(
   `\ninvariants over every run (outside the findings above): wrong keys kept ${totals.wrongKey}; Terno reaching R ${totals.attR}; leftovers with Terno's records opening R ${totals.leftoverOpen}; joins completed twice ${totals.twice}; joins stranded ${totals.stranded}; X-Wing seeds outliving their join ${totals.seedLeft}; R without a matched proof ${totals.unproved}; added devices not announced ${totals.unannounced}; stale keys ${totals.staleKey}`,
 );
-console.log(`not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced); code mode's security is pairing.ts's`);
+console.log(
+  "not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced) and, with no member's lock in force, Start over (the person takes it back the same way); code mode's security is pairing.ts's",
+);
 console.log(problems || findings ? `\n${problems} check(s) failed, ${findings} finding(s) in the design as written` : "\nno attack got anywhere it shouldn't, and the cases that should win win");

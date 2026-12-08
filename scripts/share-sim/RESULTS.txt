@@ -532,64 +532,60 @@ join: 2000 runs per attack and world (long worlds fewer); every run checks the i
 ✓ honest                     joined 2000/2000  p50 10s p95 29s  answers written 2000  every added device announced on every member 4000/4000   two members holding the mailbox, a new Mac signs in
 ✓ terno-swap-ek              N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  swaps O saw 2000, reported before answering 2000, answered 0   Terno gives O its own X-Wing key for N's join
 ✓ terno-swap-ct              N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno gives N its own ciphertext to N's key
-✓ terno-plant                N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno plays O toward N: its own ct and sealed key, an M′ mailed to the inbox
-✓ terno-plant-hidden         N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   as terno-plant, M′ in the hidden place (a spoofed From and the person's rule to Trash): only cN stops it
-✓ terno-forge-join           Terno got R 0  O answered it 0  O warned 4000   Terno forges a whole join (its install, key and cN′; the request mailed to the inbox) and knocks
-✗ terno-forge-join-hidden    Terno got R 0  O answered it 4000  the mailbox read later with Terno's records opened R 2000   as terno-forge-join, the request in the hidden place (a spoofed From and a rule to Trash): O answers under an M Terno never sees
-  FINDING: "leftovers open nothing" and forward secrecy hold only when N is honest. Terno holds a forged N's X-Wing key, nobody joins to delete O's answer, and Gmail keeps it in Trash 30 days: whoever reads the mailbox in that time (the provider, a later compromise, an export) plus Terno's records opens R (2000 of 2000). It needs the forged request in the hidden place (a spoofed From and the person's rule to Trash, or the provider's hand)
+✓ terno-plant                N kept a wrong key 0  Terno got R 0  N joined through the mailbox on its next ask 2000/2000   Terno plays O toward N once: its own ct and sealed key, an M′ mailed to the inbox (N then asks again and joins)
+✓ terno-plant-hidden         N kept a wrong key 0  Terno got R 0  N joined through the mailbox on its next ask 2000/2000   as terno-plant, M′ filed in the hidden place (a spoofed From, the person's rule to Trash): its delivery hop, and cN, stop it
+✓ terno-forge-join           Terno got R 0  O answered it 0  (a delivered request is never read: it lapses unanswered)   Terno forges a whole join (its install, key and cN′; the request mailed to the inbox) and knocks
+✓ terno-forge-join-hidden    Terno got R 0  O answered it 0  the mailbox read later with Terno's records opened R 0   as terno-forge-join, the mailed-in request filed in the hidden place (a spoofed From, the person's rule to Trash): it carries a delivery hop
 ✓ terno-lie-install          N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  O reported before answering 1012  N said something was off 988   Terno names another install: N's to O (half the runs) or O's to N
 ✓ terno-lie-epoch            N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno tells N another epoch
 ✓ terno-lie-vk               N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno tells N a verify key of its own
 ✓ terno-replay               N0 and N joined 2000/4000  N kept a wrong key 0  N said something was off 2000   Terno replays an earlier join's answer (its message still in Gmail's Trash) to the next one
 ✓ provider-reads             the provider got R 0  (2000/2000 joined)   the provider reads both messages (cN, M, the bindings), no Terno
 ✓ provider-joins             the provider's device added 2000  announced on every member 4000/4000   the provider signs in on a device of its own and joins (§4.7 item 0: it can), B without the mailbox
-✗ provider-joins-quiet       the provider's device added 400  announced on every member 400/800 within 2 days   as provider-joins, B never sleeps or restarts, with both switches off and no mailbox
-  FINDING: item 7's notice needs a share request, a start or a wake; B makes none (switches off, never sleeps, no mailbox to knock), so it wasn't told in 400 of 400 runs
-✗ provider-bootstraps-first  the provider's device the root 971  announced on an honest device 0  (A and N joined under it 2971/2971; a receipt naming the devices already there would show it on 971)   an account not set up: the provider races A to bootstrap on N's join (its install becomes the root)
-  FINDING: the notice's baseline is the list at a device's own join (item 7), so a mailbox reader that bootstraps first is never announced: no member existed when it was added, and A and N join after it (971 of 2000 unannounced)
+  limit: provider-joins-quiet       the provider's device added 400  announced on every member 400/800 within 2 days   as provider-joins, B never sleeps or restarts, with both switches off and no mailbox
+    stated in the plan: a member that makes no request hears on its next start, wake or window to the front, never by polling: B not told within 2 days in 400 of 400
+  limit: provider-bootstraps-first  the provider's device the root 971  announced on an honest device 0  (A and N joined under it 2971/2971; a receipt naming the devices already there would show it on 971)   an account not set up: the provider races A to bootstrap on N's join (its install becomes the root)
+    stated in the plan: a bootstrapper that read the mailbox first is in the device list, by name and when added, but never announced to devices that join after it: unannounced in 971 of 2000
 ✓ both-passive               both stores got R 0; breaking X-Wing too, 2000 of 2000 (the model lets it win)   Terno's records and the provider's mailbox together, after the join (N's X-Wing seed wiped)
 ✓ both-active                not claimed (item 0's boundary): they got R in 2000 of 2000; N kept a wrong key 0   Terno swaps ek toward O while the provider rewrites the request for it and hands it cN and M
 ✓ stolen-session             ask 0  bootstrap 0  answer 0 (on 1770 live joins)  Start over 0  accepted; N joined 2000/2000   a stolen non-member session without step-up: ask, bootstrap, answer, Start over
 ✓ stolen-session-window      ask 2000 accepted (a join whose request it can't write: ended by A's failed read 2000)  bootstrap 0  answer 0; N joined 2000/2000   a session stolen inside its step-up window (a fresh sign-in counts): ask, bootstrap, answer
-✗ stolen-window-start-over   Start over accepted 400; the person's devices back in within 2 days 0 (their own Start over refused, locked)   a session stolen inside its first 10 minutes Starts over (step-up = a fresh sign-in, item 2)
-  FINDING: §8 says "Start over needs a code it can't get", but item 2 makes a fresh sign-in step-up, so a session stolen in its first 10 minutes Starts over: every other session ends, joins are code-only for 7 days, the code can only show on the thief's install, and the person's own Start over is refused until the lock ends (400 of 400)
-✓ stolen-member-session      answer 0  cancel 0  decline 0  remove 0  accepted (tried on 1519 live joins); N joined 2000/2000   a stolen member session (no R, no step-up): answer, cancel and decline unsigned, remove
+✓ stolen-window-start-over   Start over 0  remove 0  accepted (no code verified for the act); the person's devices still in 2000/2000   a session stolen inside its first 10 minutes tries Start over (a fresh sign-in is step-up for joining only)
+✓ stolen-member-session      answer 0  cancel 0  decline 0  remove 0  accepted (tried on 1522 live joins); N joined 2000/2000   a stolen member session (no R, no step-up): answer, cancel and decline unsigned, remove
 ✓ forged-knocks              join/pending asked 80000 times for 80000 knocks (20 mails × 2 members): 1.00 per knock   anyone mails the person 20 "Your Terno code" mails in an hour (from the sender the server names, spoofed)
 ✓ removed-mac-locked         X back in 0  its mailbox join 0  its Start over 0  accepted; B rejoined through the mailbox, no code 2000/2000   A removes X (lost or stolen); X, still reading the mailbox, signs in again and joins, then Starts over
-✗ removed-mac-after-lock     shown: it joined 400/400, announced on 800 of 800 members; its Start over accepted 400; A and B back in within 2 days 0 (their Start over accepted 0)   8 days on, X (still reading the mailbox) signs in again and joins, then Starts over
-  FINDING: a mailbox reader with no lock in force (the provider any day, a removed Mac after its 7 days) can Start over as a non-member: it holds the new root, every other session ends, and the person's devices can't rejoin (code-only, the code shows only on its install) or Start over (locked) for 7 days; then it can again
-✗ hostile-first-responder    it bootstrapped 0  N's join left live 1992/1992 (runs where A hadn't already answered)  A the root 2000, N joined 2000; a third device that day refused share_busy 1991   an account not set up: a non-member with step-up but no mailbox bootstraps with 10 guessed proofs
-  FINDING (DoS): wrong proofs count with failed joins (≤ 10 a day), so a stolen fresh session spends the day's budget: a third device's join that day is refused share_busy until it lapses (1991 of 2000)
+✓ removed-mac-after-lock     its Start over 400/400 (item 0's authority, a non-member's lock); the person's Start over accepted 400, A and B back on its root 400 (B by the code on A 400), X out 400   8 days on, X (still reading the mailbox) Starts over as a non-member; the person Starts over 2 h later and B rejoins by the code on A
+✗ reader-joins-then-starts-over it joined 400/400, announced on 800 of 800; its Start over (a member's) 400; the person's Start over accepted 0; A and B back in within 2 days 0   a mailbox reader joins (announced), then Starts over as a member; the person tries to take it back 10 min later
+  FINDING: a mailbox reader that joins first is a member, so its Start over sets a member's lock: the person's Start over is refused and their devices can't rejoin (code-only, the code only on its install) for 7 days (400 of 400). Their one window is Remove with "It was lost or stolen" between its join (announced) and its Start over
+✓ hostile-first-responder    it bootstrapped 0  N's join left live 1990/1990 (runs where A hadn't already answered)  A the root 2000, N joined 2000; a third device that day refused share_busy 0 (wrong proofs aren't counted)   an account not set up: a non-member with step-up but no mailbox bootstraps with 10 guessed proofs
 ✓ lone-device                share requests 0 in 2000 runs   one device signs in, no other install signed in
 ✓ two-new-devices            joined 4000/4000  p50 11s p95 29s   two new Macs sign in a second apart, one member
-✓ two-new-not-set-up         both on one root 2000/2000  bootstraps 2000  (asked a join 3024, by mailbox 3024)   an account not set up, two new Macs sign in within 4 s: whichever bootstraps answers the other
-✓ third-device-race          joined 2000/2000  p50 55s p95 2.4min  answers written 2726 for 2000 joins  losers deleted their own 726   two awake members race for one join, the provider late 0–100 s (the soft claim)
+✓ two-new-not-set-up         both on one root 2000/2000  bootstraps 2000  (asked a join 2998, by mailbox 2998)   an account not set up, two new Macs sign in within 4 s: whichever bootstraps answers the other
+✓ third-device-race          joined 2000/2000  p50 57s p95 2.4min  answers written 2718 for 2000 joins  losers deleted their own 718   two awake members race for one join, the provider late 0–100 s (the soft claim)
 ✓ member-asleep              joined 400/400  p50 21.2h p95 21.2h   the only member's lid is closed for 20 h; N in front only on start, wake and every 3 h
-✓ deleted-request            joined 2000/2000  p50 5.7min p95 17.6min   the person deletes N's request before O reads it (once: N asks again by itself)
-✓ deleted-answer             joined 2000/2000  p50 5.4min p95 17.4min   the person deletes O's answer before N reads it
-✓ deleted-twice              joined 0/2000 (+2000 by code)  p50 12.0min p95 23.2min   both requests deleted: N moves to a code, which the person types
-✓ late-provider              joined 2000/2000  p50 2.0min p95 3.3min   every hidden message shows to other readers 0–110 s late
-✓ very-late-provider         joined 0/2000 (+2000 by code)  p50 12.5min p95 23.7min   every hidden message 2–3 min late: past the 2-minute re-read, so a code
-✓ lost join/ask              joined 2000/2000  p50 9s p95 29s  lost 2000   the first response to join/ask is lost; the same body is sent again
-✓ lost join/pending          joined 2000/2000  p50 14s p95 33s  lost 2000   the first response to join/pending is lost; the same body is sent again
-✓ lost join/answer           joined 2000/2000  p50 10s p95 29s  lost 2000   the first response to join/answer is lost; the same body is sent again
-✓ lost join/wait             joined 2000/2000  p50 14s p95 29s  lost 2000   the first response to join/wait is lost; the same body is sent again
-✓ lost join/done             joined 2000/2000  p50 15s p95 34s  lost 2000   the first response to join/done is lost; the same body is sent again
+✓ deleted-request            joined 2000/2000  p50 5.9min p95 18.3min   the person deletes N's request before O reads it (once: N asks again by itself)
+✓ deleted-answer             joined 2000/2000  p50 5.3min p95 16.9min   the person deletes O's answer before N reads it
+✓ deleted-twice              joined 0/2000 (+2000 by code)  p50 12.0min p95 23.3min   both requests deleted: N moves to a code, which the person types
+✓ late-provider              joined 2000/2000  p50 2.0min p95 3.2min   every hidden message shows to other readers 0–110 s late
+✓ very-late-provider         joined 0/2000 (+2000 by code)  p50 12.3min p95 23.3min   every hidden message 2–3 min late: past the 2-minute re-read, so a code
+✓ lost join/ask              joined 2000/2000  p50 9s p95 28s  lost 2000   the first response to join/ask is lost; the same body is sent again
+✓ lost join/pending          joined 2000/2000  p50 15s p95 34s  lost 2000   the first response to join/pending is lost; the same body is sent again
+✓ lost join/answer           joined 2000/2000  p50 9s p95 29s  lost 2000   the first response to join/answer is lost; the same body is sent again
+✓ lost join/wait             joined 2000/2000  p50 15s p95 29s  lost 2000   the first response to join/wait is lost; the same body is sent again
+✓ lost join/done             joined 2000/2000  p50 14s p95 33s  lost 2000   the first response to join/done is lost; the same body is sent again
 ✓ lost share/bootstrap       joined 2000/2000  p50 44s p95 1.2min  lost 2000   an account not set up; the first device's bootstrap response is lost
 ✓ restart N:asking           joined 2000/2000  p50 30s p95 30s  quits 2000   N quits with its join kept, before writing anything
 ✓ restart N:written          joined 2000/2000  p50 30s p95 30s  quits 2000   N quits after writing its request, before keeping the pointer
 ✓ restart N:waiting          joined 2000/2000  p50 30s p95 30s  quits 2000   N quits while waiting
-✓ restart N:staged           joined 2000/2000  p50 39s p95 59s  quits 2000   N quits with R stored, before join/done
+✓ restart N:staged           joined 2000/2000  p50 40s p95 59s  quits 2000   N quits with R stored, before join/done
 ✓ restart O:kept             joined 2000/2000  p50 32s p95 49s  quits 2000   O quits with its answer kept, before writing or posting it
-✓ restart O:bootstrapping    joined 2000/2000  p50 1.2min p95 1.6min  quits 2000   an account not set up; the first device quits with its new R stored, before the bootstrap
-✓ restart N:asking 5 min     joined 2000/2000  p50 8.6min p95 20.7min   N quits for 5 min before asking: the knock's 2-minute hold is over, members hear of it through `joins`
-✓ epoch-change               epoch changed 1813/2000; N and B on the new key 3813/3813 (N by code 1808; B by mailbox 2000)  stale keys 0   A removes C (lost or stolen) while N's join is live: the join ends; B rejoins by mailbox, N by code (the lock)
-✓ mixed-connections          joined 0/2000 (+2000 by code)  p50 7.5min p95 32.3min   the only member holds the mailbox over IMAP, N over Gmail: decline, a code 15 s later
-✗ mixed-two-members          joined 129/2000 (+1871 by code)  p50 38s p95 56s   one member on IMAP (declines in 2 s), one on Gmail (40 s polls): does a decline beat the Gmail answer?
-  FINDING (zero-touch): the IMAP member's decline moves N to a code 15 s later, and its soft claim (also 15 s) keeps the join from the Gmail member until then: 93.5% of joins needed a typed code although a member could answer
-✓ mixed-two-members-freed    joined 909/2000 (+1091 by code)  p50 37s p95 56s  (a typed code in 54.5%: the 15 s is still shorter than Gmail's 40 s poll)   a variant, not the plan: as mixed-two-members, a decline gives up the soft claim
+✓ restart O:bootstrapping    joined 2000/2000  p50 1.1min p95 1.6min  quits 2000   an account not set up; the first device quits with its new R stored, before the bootstrap
+✓ restart N:asking 5 min     joined 2000/2000  p50 8.4min p95 20.0min   N quits for 5 min before asking: the knock's 2-minute hold is over, members hear of it through `joins`
+✓ epoch-change               epoch changed 1831/2000; N and B on the new key 3831/3831 (N by code 1827; B by mailbox 2000)  stale keys 0   A removes C (lost or stolen) while N's join is live: the join ends; B rejoins by mailbox, N by code (the lock)
+✓ mixed-connections          joined 0/2000 (+2000 by code)  p50 7.9min p95 31.5min   the only member holds the mailbox over IMAP, N over Gmail: decline, a code 60 s later
+✓ mixed-two-members          joined 2000/2000  p50 17s p95 36s   one member on IMAP (declines in 2 s, freeing its claim), one on Gmail (40 s polls); N waits 60 s after a decline
 
 invariants over every run (outside the findings above): wrong keys kept 0; Terno reaching R 0; leftovers with Terno's records opening R 0; joins completed twice 0; joins stranded 0; X-Wing seeds outliving their join 0; R without a matched proof 0; added devices not announced 0; stale keys 0
-not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced); code mode's security is pairing.ts's
+not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced) and, with no member's lock in force, Start over (the person takes it back the same way); code mode's security is pairing.ts's
 
-0 check(s) failed, 7 finding(s) in the design as written
+0 check(s) failed, 1 finding(s) in the design as written
