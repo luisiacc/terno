@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
-import { channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets } from "../scripts/release-assets.mjs";
+import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
 import { builderIdentity } from "../scripts/sign-identity.mjs";
 
@@ -121,6 +121,23 @@ describe("plan 189: what a release carries", () => {
     expect(channelZips(yml(arm).replace("1.4.0", "1.4.0-nightly.3"))).toHaveLength(1);
     expect(() => channelZips("version: 1.4.0\n")).toThrow(/no files list/);
     expect(() => channelZips(yml("  - url: Terno-1.4.0-arm64-mac.zip\n    size: 1\n"))).toThrow(/url, sha512 and size/);
+  });
+
+  it("plan 359: puts the Apple silicon zip first and names it in `path`, as copies from before read the size from it", () => {
+    const intel = "  - url: Terno-1.4.0-x64-mac.zip\n    sha512: INTEL\n    size: 130\n";
+    const arm = "  - url: Terno-1.4.0-arm64-mac.zip\n    sha512: ARM\n    size: 120\n";
+    const written = `version: 1.4.0\nfiles:\n${intel}${arm}path: Terno-1.4.0-x64-mac.zip\nsha512: INTEL\nreleaseDate: '2026-12-07T00:00:00.000Z'\n`;
+    const ordered = armFirst(written);
+    expect(channelZips(ordered).map((f: { url: string }) => f.url)).toEqual(["Terno-1.4.0-arm64-mac.zip", "Terno-1.4.0-x64-mac.zip"]);
+    expect(ordered).toContain("\npath: Terno-1.4.0-arm64-mac.zip\nsha512: ARM\n");
+    // the entries keep their own hashes, and the rest of the file stays
+    expect(channelZips(ordered).find((f: { url: string }) => f.url.includes("x64"))?.sha512).toBe("INTEL");
+    expect(ordered).toMatch(/^version: 1\.4\.0$/m);
+    expect(ordered).toContain("releaseDate: '2026-12-07T00:00:00.000Z'");
+    expect(armFirst(ordered)).toBe(ordered);
+    // an Intel-only build is left as it is
+    const intelOnly = `version: 1.4.0\nfiles:\n${intel}path: Terno-1.4.0-x64-mac.zip\nsha512: INTEL\n`;
+    expect(armFirst(intelOnly)).toBe(intelOnly);
   });
 
   it("names each architecture as deb, rpm and `file` do", () => {

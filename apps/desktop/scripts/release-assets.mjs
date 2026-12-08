@@ -51,6 +51,26 @@ export function channelZips(yml) {
     .filter((f) => f.url.endsWith(".zip"));
 }
 
+/**
+ * A Mac channel file with the Apple silicon zip first, and the old top-level `path`/`sha512` naming it (plan 359).
+ * electron-builder writes the Intel one first; copies released before this read the first zip's size for the update
+ * they offer, so the Apple silicon majority would be shown the Intel download's. Which zip a copy downloads is
+ * MacUpdater's choice either way. Returns the text unchanged when there's no arm64 zip.
+ */
+export function armFirst(yml) {
+  const m = /^files:\n((?:[ ]{2}.*\n?)*)/m.exec(yml);
+  if (!m) throw new Error("the channel file has no files list");
+  const entries = m[1].split(/^(?= {2}- )/m).filter((e) => e.trim());
+  const arm = entries.findIndex((e) => /^ {2}- url: \S*arm64\S*\.zip$/m.test(e));
+  if (arm === -1) return yml;
+  const ordered = [entries[arm], ...entries.filter((_, i) => i !== arm)].map((e) => (e.endsWith("\n") ? e : `${e}\n`));
+  const [first] = channelZips(`files:\n${ordered[0]}`);
+  return yml
+    .replace(m[0], `files:\n${ordered.join("")}`)
+    .replace(/^path: .*$/m, `path: ${first.url}`)
+    .replace(/^sha512: .*$/m, `sha512: ${first.sha512}`);
+}
+
 export const PLATFORMS = ["mac", "linux"];
 
 /** The update channel a version is released on: "latest" for x.y.z, "nightly" for x.y.z-nightly.n. */

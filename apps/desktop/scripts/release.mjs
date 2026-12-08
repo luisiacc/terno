@@ -164,6 +164,8 @@ function checkFiles(dirs, platforms) {
     const listed = channelZips(yml);
     const zips = MAC_ARCHES.map((a) => macPackages(version, a.arch)[0]);
     if (listed.map((f) => f.url).sort().join() !== [...zips].sort().join()) fail(`${channel}-mac.yml lists ${listed.map((f) => f.url).join(", ")}, not ${zips.join(", ")}`);
+    // the Apple silicon zip first, and the old `path` naming it: what copies from before plan 359 read the size from
+    if (listed[0]?.url !== macPackages(version, "arm64")[0] || !new RegExp(`^path: ${listed[0].url.replace(/\./g, "\\.")}$`, "m").test(yml)) fail(`${channel}-mac.yml doesn't list the Apple silicon zip first`);
     for (const f of listed) {
       const bytes = readFileSync(found.get(f.url));
       if (f.size !== bytes.length || f.sha512 !== createHash("sha512").update(bytes).digest("base64")) fail(`${channel}-mac.yml's size or sha512 for ${f.url} isn't the file's`);

@@ -20,14 +20,14 @@
 // cache names (Squirrel's ShipIt state, electron-updater's cache) so they
 // never touch a real Terno's, a generic feed, and no DMG.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, Platform, Arch } from "electron-builder";
 import { dmgConfig } from "../src/dmg-layout.ts";
 import { dmgProblems, hasCustomIconFlag, withMounted, withRetries } from "../src/dmg-mount.ts";
 import { assertFuses } from "./fuses.mjs";
-import { channelOf, channelZips, MAC_ARCHES, macArch, macPackages } from "./release-assets.mjs";
+import { armFirst, channelOf, channelZips, MAC_ARCHES, macArch, macPackages } from "./release-assets.mjs";
 import { builderIdentity } from "./sign-identity.mjs";
 import { assertMacBridge } from "./mcp-bridge.mjs";
 import { assertMacContacts, contactsUsage, USAGE_KEY } from "./contacts-helper.mjs";
@@ -185,6 +185,8 @@ const channelFile = `${channelOf(version)}-mac.yml`;
 const channelFiles = readdirSync(release).filter((f) => /^[a-z]+-mac\.yml$/.test(f));
 if (channelFiles.length !== 1 || channelFiles[0] !== channelFile) throw new Error(`expected only ${channelFile}, the packager wrote ${channelFiles.join(", ") || "no channel file"}`);
 
+// plan 359: the Apple silicon zip first (what copies from before read the update's size from), `path` naming it
+writeFileSync(join(release, channelFile), armFirst(readFileSync(join(release, channelFile), "utf8")));
 stampMinimumVersion(channelFile);
 
 // plan 359: the channel file lists exactly the zips this run built, one per architecture (the updater picks by name)
