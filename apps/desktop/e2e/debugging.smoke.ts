@@ -4,7 +4,7 @@
  * jobs), otherwise it expects the inspectable build `pnpm dist:mac` makes. macOS: this Mac's architecture's app (e2e/packaged-app.ts; or
  * TERNO_SMOKE_APP), copied out of the repo; Linux: the installed package (TERNO_LINUX_APP, else /opt/Terno/terno).
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -26,7 +26,14 @@ let app: string;
 let executable: string;
 let wrapper: string;
 
-test.describe.configure({ mode: "serial" });
+/**
+ * plan 359: the Intel app on an Apple silicon Mac (the release job's) runs under Rosetta, which translates a fresh copy
+ * as it first runs: its first launch can take minutes, so the waits are longer there (the checks are the same)
+ */
+const translated = !linux && process.arch === "arm64" && existsSync(SOURCE) && execFileSync("lipo", ["-archs", join(SOURCE, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim() === "x86_64";
+const WAIT_MS = translated ? 300_000 : 30_000;
+
+test.describe.configure({ mode: "serial", ...(translated ? { timeout: 900_000 } : {}) });
 
 test.beforeAll(() => {
   const missing = linux ? "install the .deb (or set TERNO_LINUX_APP)" : "run `pnpm dist:mac` first";
@@ -73,7 +80,7 @@ async function finished(child: ChildProcess, ms: number): Promise<number | null>
 }
 
 /** Runs `bin` to its exit: its code and what it wrote. */
-async function run(bin: string, args: string[], e: NodeJS.ProcessEnv, ms = 30_000): Promise<{ code: number | null; out: string }> {
+async function run(bin: string, args: string[], e: NodeJS.ProcessEnv, ms = WAIT_MS): Promise<{ code: number | null; out: string }> {
   // fds 3 and 4: what --remote-debugging-pipe reads and writes
   const child = spawn(bin, args, { env: e, stdio: ["ignore", "pipe", "pipe", "pipe", "pipe"] });
   let out = "";
@@ -92,7 +99,7 @@ async function listAccounts(e: NodeJS.ProcessEnv): Promise<{ isError?: boolean; 
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
   send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_accounts", arguments: {} } });
   agent.stdin!.end();
-  await finished(agent, 30_000);
+  await finished(agent, WAIT_MS);
   // whole lines only, once the output is drained
   return out.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2)?.result ?? null;
 }
@@ -153,7 +160,7 @@ test("started as a user starts it, it opens its mailbox, and the agents' connect
   try {
     // agents are allowed by default; the token comes a moment before the socket listens, so it's asked until it answers
     let result: Awaited<ReturnType<typeof listAccounts>> = null;
-    for (const until = Date.now() + 60_000; Date.now() < until && child.exitCode === null; await delay(500)) {
+    for (const until = Date.now() + 2 * WAIT_MS; Date.now() < until && child.exitCode === null; await delay(500)) {
       if (!existsSync(e.TERNO_TOKEN_FILE!)) continue;
       result = await listAccounts(e);
       if (result && !result.isError) break;
