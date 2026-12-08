@@ -14,6 +14,7 @@ import { cloudRpcError, type ProHost } from "./cloud/pro";
 import { claimSecret, RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
+import { STAND_IN_CODE_FROM } from "./cloud/stand-in";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 const DAY = 24 * 60 * 60_000;
@@ -272,6 +273,11 @@ describe("plan 298: from paid to Pro", () => {
     expect(run.backend.pro.isPro()).toBe(true);
     expect(paths(fake)).not.toContain("/v1/auth/code");
     // the start's own entitlement is kept; it isn't asked for a second time
+    expect(paths(fake).slice(paths(fake).lastIndexOf("/v1/claims/start"))).not.toContain("/v1/entitlement");
+    // plan 320 §4.7 (the code review, G5): the buying Mac knows the codes' sender (its knock) and that it's alone, with
+    // no entitlement asked to learn it
+    expect(await run.backend.pro.codeFrom()).toBe(STAND_IN_CODE_FROM);
+    expect(await run.backend.pro.others()).toBe(0);
     expect(paths(fake).slice(paths(fake).lastIndexOf("/v1/claims/start"))).not.toContain("/v1/entitlement");
     await run.stop();
 

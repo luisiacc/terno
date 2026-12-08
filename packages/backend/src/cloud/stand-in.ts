@@ -11,6 +11,9 @@ import type { DevAiKeys } from "@terno/core";
  * (the backend's real client, network policy and fetch are what's tested) and, plan 345, a dev run's Pro server, so a
  * purchase can be simulated with no Creem and no Terno server. Creem is a call: `pay()` is the checkout completed.
  */
+/** plan 320 §4.7 item 1: the address the stand-in says its codes come from */
+export const STAND_IN_CODE_FROM = "codes@stand-in.terno.invalid";
+
 export interface StandIn {
   url: string;
   keys: TrustedKey[];
@@ -212,7 +215,8 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         }
         const token = secret();
         sessions.set(token, { account: claim.account!, email });
-        return [200, { session: token, accountId: claim.account, token: await mint(claim.account!) }];
+        // the codes' sender, as the Worker names it (plan 320 §4.7 item 1: the buying Mac knows its knock)
+        return [200, { session: token, accountId: claim.account, token: await mint(claim.account!), codeFrom: STAND_IN_CODE_FROM }];
       }
       case "/v1/auth/code": {
         if (!installId) return fail(401, "unauthorized");

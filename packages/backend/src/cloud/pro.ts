@@ -469,6 +469,9 @@ export class ProService implements ProAccess {
         aiConsent: record.aiConsent || !record.aiOff,
         ...(entitlement ? { welcomeAt: now } : {}),
         ...(same ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0 }),
+        // plan 320 §4.7 (the code review, G5): the codes' sender, so the Mac that bought Pro hears a join's knock; it's
+        // the account's first install (none other signed in), so no entitlement is asked to learn that
+        ...joinHintsOf({ others: 0, ...started }, record),
       };
       await this.save(record);
       await this.host.secrets.delete(this.claimName(claim.id), "other");
