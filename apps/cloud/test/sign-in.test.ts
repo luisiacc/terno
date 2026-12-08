@@ -90,6 +90,20 @@ describe("plan 298: sign-in with a code (revision 4)", () => {
     expect(day.until).toBeGreaterThan(Date.now() + 23 * 3_600_000);
   });
 
+  it("plan 320's staging run: a code that checked out gives its place back, so a recovery's sign-ins aren't held; unused ones still count", async () => {
+    // four codes used (a step-up and three devices signing in), each from its own install
+    for (let i = 0; i < 4; i++) {
+      const ins = await install(h);
+      expect((await send(ins, "recover@example.com")).status).toBe(200);
+      expect((await verify(ins, "recover@example.com", await lastCode(h, "recover@example.com"))).status).toBe(200);
+    }
+    // five more unused ones still fit; the sixth unused one is refused, saying when
+    for (let i = 0; i < 5; i++) expect((await send(await install(h), "recover@example.com")).status).toBe(200);
+    const refused = await send(await install(h), "recover@example.com");
+    expect(refused.status).toBe(429);
+    expect(errorResponse.parse(await refused.json()).until).toBeGreaterThan(Date.now() + 59 * 60_000);
+  });
+
   it("needs the install credential to send or verify", async () => {
     expect((await h.post("/v1/auth/code", { email: "x@example.com" })).status).toBe(401);
     expect((await h.post("/v1/auth/code/verify", { email: "x@example.com", code: "123456" })).status).toBe(401);

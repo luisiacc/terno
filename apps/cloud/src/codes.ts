@@ -24,7 +24,9 @@ const codeHash = (c: Ctx, installId: string, email: string, code: string) => hma
 async function retryAt(c: Ctx, email: string, installId: string): Promise<number> {
   const db = c.env.DB;
   const recent = async (column: "email" | "install_id", value: string, windowMs: number, limit: number) => {
-    const rows = (await db.prepare(`SELECT created_at FROM email_challenges WHERE ${column} = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?`).bind(value, c.now - windowMs, limit).all<{ created_at: number }>()).results;
+    // the address's limit counts only codes no one used (as `sendCode` does)
+    const unused = column === "email" ? " AND used_by IS NULL" : "";
+    const rows = (await db.prepare(`SELECT created_at FROM email_challenges WHERE ${column} = ? AND created_at > ?${unused} ORDER BY created_at DESC LIMIT ?`).bind(value, c.now - windowMs, limit).all<{ created_at: number }>()).results;
     return rows.length >= limit ? rows[rows.length - 1]!.created_at + windowMs : 0;
   };
   const until = Math.max(await recent("email", email, HOUR, CODES_PER_ADDRESS_HOUR), await recent("install_id", installId, 24 * HOUR, CODES_PER_INSTALL_DAY));
@@ -68,9 +70,12 @@ export async function sendCode(c: Ctx): Promise<Response> {
   // stored only within the limits, in one statement, so parallel sends can't slip past them. Review 2026-11-28 (Fable
   // #10): an install that has signed in as this address before isn't held by the address's hourly limit (a stranger's
   // install could otherwise use it up and lock its owner out); it keeps the same limit for itself
-  const withinLimits = `((SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4) < ?5
+  // Plan 320's staging run: a code that checked out (`used_by`) gives its place back, so a recovery (a removal's
+  // step-up, then a sign-in on each device) isn't held for an hour; the limit is for codes no one used (mail bombing,
+  // guessing), and each code still has its own five tries
+  const withinLimits = `((SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND created_at > ?3 - ?4 AND used_by IS NULL) < ?5
       OR (EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE a.email = ?1 AND s.install_id = ?2)
-        AND (SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND install_id = ?2 AND created_at > ?3 - ?4) < ?5))
+        AND (SELECT COUNT(*) FROM email_challenges WHERE email = ?1 AND install_id = ?2 AND created_at > ?3 - ?4 AND used_by IS NULL) < ?5))
     AND (SELECT COUNT(*) FROM email_challenges WHERE install_id = ?2 AND created_at > ?3 - ?6) < ?7`;
   const limits = [email, installId, c.now, HOUR, CODES_PER_ADDRESS_HOUR, 24 * HOUR, CODES_PER_INSTALL_DAY] as const;
   const made = await db

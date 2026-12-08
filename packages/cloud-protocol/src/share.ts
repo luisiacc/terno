@@ -524,6 +524,8 @@ export const joinWaitResponse = shareMeta.and(
     declined: z.boolean().optional(),
     /** code mode: a member shows the code now */
     pairing: z.boolean().optional(),
+    /** `ended` by a member's "That's not me" or a request it couldn't confirm: the joiner starts no other join by itself */
+    refused: z.boolean().optional(),
     answer: z.object({ installO: id, nO: nonce, ct: ctB64, ptr: joinPointer, sealed: sealedB64, epoch, verifyKey: verifyKeyB64 }).optional(),
     until: ms,
   }),

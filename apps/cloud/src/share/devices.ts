@@ -10,7 +10,7 @@ import { Refusal } from "../http";
 import { dropLeases } from "./calls";
 import { epochOf, initialized, isMember, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
 import { releaseHomesOf, rekeyHomes } from "./homes";
-import { addedSince, endAllJoins, noteAdded } from "./joins";
+import { addedSince, endAllJoins, endJoinsOf, noteAdded } from "./joins";
 import { endPairingsOf } from "./pairing";
 
 interface DeviceRow extends Record<string, SqlStorageValue> {
@@ -120,10 +120,11 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
   return ok(core);
 }
 
-/** a device leaving: its leases and pairings end (their waiters hear it), its homes stay for take-over */
+/** a device leaving: its leases, pairings and joins end (their waiters hear it), its homes stay for take-over */
 function leave(core: Core, installId: string): void {
   for (const key of dropLeases(core, installId)) core.answers.wake(key, null);
   endPairingsOf(core, installId);
+  endJoinsOf(core, installId);
 }
 
 /** Signing out with `unpair`: the device leaves the epoch and releases its homes (no Pro needed). */

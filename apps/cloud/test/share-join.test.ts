@@ -268,6 +268,54 @@ describe("plan 320 §4.7 item 5: code mode, one opener per join", () => {
   });
 });
 
+describe("plan 320 §4.7, the staging run", () => {
+  it("a join whose device is still waiting is handed first, before an older one left by a device that went away", async () => {
+    const s = await members("present");
+    const [gone, fresh] = [await another(h, s.O, s.email), await another(h, s.O, s.email)];
+    const [goneJoin, freshJoin] = [nonce(), nonce()];
+    expect((await gone.share("join/ask", { mode: "code", joinId: goneJoin, nN: nonce() })).status).toBe(200);
+    // its device went away: four minutes without a wait
+    await advance(h, s.O.accountId, 4 * 60_000);
+    expect((await fresh.share("join/ask", { mode: "code", joinId: freshJoin, nN: nonce() })).status).toBe(200);
+    const views = (await pendingOf(s.O)).pending;
+    expect(views.map((v) => v.joinId)).toEqual([freshJoin, goneJoin]);
+    // its `until` is its ask plus a day: the member says when that device signed in
+    expect(views[0]!.until - views[1]!.until).toBeGreaterThanOrEqual(4 * 60_000);
+    // back and waiting again: both under way, the older first (its turn, §4.7 item 5)
+    expect((await gone.share("join/wait", { joinId: goneJoin })).status).toBe(200);
+    expect((await pendingOf(s.O)).pending.map((v) => v.joinId)).toEqual([goneJoin, freshJoin]);
+  });
+
+  it("a member's That's not me is heard as refused (kept past another device's ask); the joiner's own cancel stays a join gone", async () => {
+    const s = await members("refused");
+    const N2 = await another(h, s.O, s.email);
+    const joinId = nonce();
+    expect((await N2.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+    expect((await s.O.share("join/cancel", { joinId, epoch: 1, suspect: true }, { keys: s.keys })).status).toBe(200);
+    // another device's ask clears ended joins, but not a refusal its joiner hasn't heard
+    expect((await (await another(h, s.O, s.email)).share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).status).toBe(200);
+    expect(joinWaitResponse.parse((await N2.share("join/wait", { joinId })).body)).toMatchObject({ state: "ended", refused: true });
+    expect((await pendingOf(s.O)).pending.map((v) => v.joinId)).not.toContain(joinId);
+    // the same join asked again stays gone
+    expect((await N2.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(409);
+    const own = nonce();
+    expect((await N2.share("join/ask", { mode: "code", joinId: own, nN: nonce() })).status).toBe(200);
+    expect((await N2.share("join/cancel", { joinId: own })).status).toBe(200);
+    expect(await N2.share("join/wait", { joinId: own })).toMatchObject({ status: 404, body: { error: "join_gone" } });
+  });
+
+  it("a device removed (or unpaired) takes its joins with it: no member is handed its code", async () => {
+    const s = await members("removed-joins");
+    await s.N.stepUp();
+    const joinId = nonce();
+    expect((await s.N.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+    expect((await pendingOf(s.O)).pending.map((v) => v.joinId)).toContain(joinId);
+    await s.O.stepUp();
+    expect((await s.O.share("devices/remove", { installId: s.N.id })).status).toBe(200);
+    expect((await pendingOf(s.O)).pending).toEqual([]);
+  });
+});
+
 describe("plan 320 §4.7 item 8: the recovery lock", () => {
   const newEpoch = async (epoch: number) => {
     const keys = await deriveShareKeys(newRoot());

@@ -21,6 +21,10 @@ interface Join {
   /** N's proof of reading its request: compared, never sent back */
   proof?: string;
   state: "open" | "answered" | "ended";
+  /** ended by a member's "That's not me" or a request it couldn't confirm: kept (till its day ends) so the joiner hears it */
+  refused?: true;
+  /** when its install last asked or waited on it: a join whose device went away is handed out last */
+  seenAt?: number;
   /** the soft claim: one member at a time looks at it */
   claim?: { by: string; until: number };
   declined?: boolean;
@@ -48,6 +52,11 @@ function current(core: Core, id: string): Stored | null {
   return s;
 }
 
+/** a join whose install waited on it this recently is under way; older, its device went away (quit, closed, gone) */
+const PRESENT_MS = 3 * 60_000;
+/** `seenAt` is written at most this often (a joiner's held waits come every 10 s during its burst) */
+const SEEN_STEP_MS = 30_000;
+
 const liveJoins = (core: Core): Stored[] =>
   core.sql
     // oldest first (a join's `until` is its ask plus a day): a second code-mode joiner waits its turn (§4.7 item 5)
@@ -63,10 +72,11 @@ export const openJoins = (core: Core): number => core.sql.exec<{ n: number }>("S
  * A join's end: whoever waits on it hears. `counted`: it spends the account's failed pairings (a member's verified
  * suspicion, or one answered that lapsed); a joiner's own end never does (the code review, A8).
  */
-function end(core: Core, s: Stored, counted: boolean): void {
+function end(core: Core, s: Stored, counted: boolean, refused = false): void {
   if (s.j.state === "ended") return;
   if (counted) countFailure(core);
   s.j.state = "ended";
+  if (refused) s.j.refused = true;
   save(core, s);
   core.joinWaiters.wake(s.id, null);
 }
@@ -124,9 +134,10 @@ export function ask(core: Core, call: ShareCall): ShareReply {
   if (mine.count >= SHARE_BOUNDS.joinCancelsPerInstallPerDay) throw busy(mine.start + DAY);
   if (liveJoins(core).length >= JOINS_MAX) throw busy(Math.min(...liveJoins(core).map((s) => s.until)));
   const until = now + JOIN_TTL_MS;
-  const j: Join = { installN: call.installId, mode: body.mode, nN: body.nN, state: "open", ...(body.mode === "mailbox" ? { ek: body.ek!, ptr: body.ptr!, proof: body.proof! } : {}) };
+  const j: Join = { installN: call.installId, mode: body.mode, nN: body.nN, state: "open", seenAt: now, ...(body.mode === "mailbox" ? { ek: body.ek!, ptr: body.ptr!, proof: body.proof! } : {}) };
   core.storage.transactionSync(() => {
-    core.sql.exec("DELETE FROM joins WHERE until <= ? OR json ->> '$.state' = 'ended'", now);
+    // a refused join stays till its day ends, so its joiner hears the refusal rather than a join gone (it starts no other)
+    core.sql.exec("DELETE FROM joins WHERE until <= ? OR (json ->> '$.state' = 'ended' AND json ->> '$.refused' IS NULL)", now);
     core.sql.exec("DELETE FROM meta WHERE k >= 'jcancel:' AND k < 'jcancel;' AND CAST(substr(v, 1, instr(v, ':') - 1) AS INTEGER) <= ?", now - DAY);
     save(core, { id: body.joinId, j, until });
   });
@@ -144,7 +155,11 @@ const view = (s: Stored): JoinView => ({ joinId: s.id, installN: s.j.installN, m
 function pendingFor(core: Core, installId: string): JoinView[] {
   const now = core.now();
   const out: JoinView[] = [];
-  for (const s of liveJoins(core)) {
+  // those whose device is still waiting first, so a member never shows the code for a join left by a device that went
+  // away ahead of the one the person just signed in on (the staging run); each group oldest first
+  const present = (s: Stored) => (s.j.seenAt ?? 0) > now - PRESENT_MS;
+  const joins = liveJoins(core);
+  for (const s of [...joins.filter(present), ...joins.filter((s) => !present(s))]) {
     if (s.j.installN === installId || (s.j.bootstrapBy && s.j.bootstrapBy !== installId)) continue;
     if (s.j.mode === "mailbox") {
       if (s.j.claim && s.j.claim.by !== installId && s.j.claim.until > now) continue;
@@ -181,7 +196,7 @@ export function pending(core: Core, call: ShareCall & { knockUntil?: number }): 
 
 /** what the joiner hears: the answer (with the epoch's verify key), a decline, an open pairing for it, or the end */
 function waitView(core: Core, s: Stored) {
-  const base = { until: s.until, ...(s.j.declined ? { declined: true } : {}), ...(s.j.mode === "code" && pairingForJoin(core, s.id) ? { pairing: true } : {}) };
+  const base = { until: s.until, ...(s.j.declined ? { declined: true } : {}), ...(s.j.mode === "code" && pairingForJoin(core, s.id) ? { pairing: true } : {}), ...(s.j.refused ? { refused: true } : {}) };
   if (s.j.state === "answered" && s.j.answer) {
     const a = s.j.answer;
     return { state: "answered" as const, ...base, answer: { installO: a.installO, nO: a.nO, ct: a.ct, ptr: a.ptr, sealed: a.sealed, epoch: a.epoch, verifyKey: core.meta.get("verify_key")! } };
@@ -194,6 +209,10 @@ export function wait(core: Core, call: ShareCall): ShareReply | Promise<ShareRep
   const { joinId, knows } = call.body as { joinId: string; knows?: { declined: boolean; pairing: boolean } };
   const s = current(core, joinId);
   if (!s || s.j.installN !== call.installId) throw new Refusal("join_gone", 404);
+  if (s.j.state === "open" && (s.j.seenAt ?? 0) <= core.now() - SEEN_STEP_MS) {
+    s.j.seenAt = core.now();
+    save(core, s);
+  }
   const news = s.j.state !== "open" || (s.j.declined ?? false) !== (knows?.declined ?? false) || (s.j.mode === "code" && pairingForJoin(core, s.id) !== (knows?.pairing ?? false));
   if (news) return ok(core, waitView(core, s));
   if (core.waiting.n >= SHARE_BOUNDS.waiters) throw busy(core.now() + WAIT_MS);
@@ -309,10 +328,12 @@ export function cancel(core: Core, call: ShareCall): ShareReply {
       const mine = cancelsToday(core, call.installId, now);
       core.meta.set(cancelKey(call.installId), `${mine.start}:${mine.count + 1}`);
     }
-    end(core, s, !own && body.suspect === true);
+    const refused = !own && body.suspect === true;
+    end(core, s, refused, refused);
     endPairingForJoin(core, s.id);
-    // nothing is left to hear about it: its wait answers `join_gone`, which the joiner reads as the end
-    core.sql.exec("DELETE FROM joins WHERE id = ?", s.id);
+    // nothing is left to hear about its own end (its wait answers `join_gone`, which the joiner reads as the end); a
+    // member's refusal is kept for the joiner's next wait (the staging run: it restarted, prompting the members again)
+    if (!refused) core.sql.exec("DELETE FROM joins WHERE id = ?", s.id);
   });
   return ok(core);
 }
@@ -357,6 +378,15 @@ export function bootstrap(core: Core, call: ShareCall): ShareReply {
     save(core, s);
   });
   return ok(core);
+}
+
+/** a device leaving (removed, unpaired): its own joins end with it, so no member shows a code for one (the staging run) */
+export function endJoinsOf(core: Core, installId: string): void {
+  for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray()) {
+    endPairingForJoin(core, id);
+    core.joinWaiters.wake(id, null);
+  }
+  core.sql.exec("DELETE FROM joins WHERE install_id = ?", installId);
 }
 
 /** an epoch change ends every join (each was for the old epoch's key) */
