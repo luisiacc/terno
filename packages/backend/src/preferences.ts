@@ -31,6 +31,7 @@ import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { PREFERENCE_VERDICTS_MAX, WANTED_LOOK_MAX, wantedAsDated, type MailStore, type WantedMark, type WantedWrite } from "@terno/store";
 import type { AccountGate } from "./account-gate";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { ProviderWait } from "./ai-retry";
 import { asksForSecrets, inWords, readerZone } from "./dated";
 import { giftCardScam, scamPressure } from "./dated-evidence";
 import { silenced, silenceOf } from "./dated-mutes";
@@ -80,7 +81,6 @@ export interface PreferencesStatus {
   blockedBy: { kind: AiErrorKind; message: string; i18n?: I18nRef } | null;
 }
 
-const RETRY_WAIT_MS = 60_000;
 /** a failed verdict (refused, gated off) holds this long, then the row is asked again */
 const FAILED_KEPT_MS = 60 * 60_000;
 /** the matcher's queue at most (rows a projection found unjudged, newest kept) */
@@ -471,8 +471,8 @@ export class PreferenceWorker {
   private markQueue: WantedMark[] | null = null;
   private leaving: Leaving | null = null;
   private paused: { kind: AiErrorKind; message: string; i18n?: I18nRef } | null = null;
-  private heldUntil = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** plan 362: how long a provider that failed is left alone (longer each time, or as it asked), and the timer back */
+  private readonly wait = new ProviderWait({ now: () => this.host.now(), wake: () => this.wake() });
   private lookLeft: number | null = null;
   /** this drain's marks that wait (a body, v16's reading): passed over until the next wake */
   private wantedChecked = false;
@@ -488,7 +488,7 @@ export class PreferenceWorker {
   }
 
   blocked(): boolean {
-    return this.paused !== null || this.host.now() < this.heldUntil;
+    return this.paused !== null || this.wait.holding;
   }
 
   /**
@@ -548,14 +548,13 @@ export class PreferenceWorker {
     this.generation = new AbortController();
     this.leaving?.stop.abort();
     this.queue.clear();
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    this.wait.clear();
   }
 
   wake(): void {
     // the empty box (known): nothing to do and nothing read (§9)
     if (this.words.knownEmpty() && !this.queue.size) return;
-    if (this.host.now() < this.heldUntil) return;
+    if (this.wait.holding) return;
     void this.drain().catch((error: unknown) => captureError(error instanceof Error ? error : new Error(String(error)), { code: "ai.failed" }));
   }
 
@@ -565,7 +564,7 @@ export class PreferenceWorker {
    */
   settingsChanged(settings: AppSettings, allowed: boolean): void {
     this.paused = null;
-    this.heldUntil = 0;
+    this.wait.clear();
     // what's in flight stops, whatever moved: a provider switched mid-judgment must never get the follow-up question (the
     // Codex re-review); what's queued is asked again on the provider now set
     this.generation.abort();
@@ -628,7 +627,7 @@ export class PreferenceWorker {
           this.queue.clear();
           return;
         }
-        if (this.paused || this.host.now() < this.heldUntil) return;
+        if (this.paused || this.wait.holding) return;
         // nothing to judge and (for a show) nothing marked: done before any other read (the Astra and Fable reviews)
         const shows = rules.some((r) => r.effect === "show");
         if (!this.queue.size && (!shows || !(await this.host.store.whatMatters.wanted.marks.count()))) return;
@@ -693,6 +692,7 @@ export class PreferenceWorker {
         const ai = await this.host.forTask({ foreground: false });
         const signal = AbortSignal.any([generation.signal, stop.signal]);
         const judged = await judgeRows(ai, rules, built.targets.map((b) => ({ row: b.row, target: b.target })), signal);
+        this.wait.answered();
         if (signal.aborted) return "next";
         const verdicts = built.targets.map((b) => ({ target: b.row.key, basis, rules: judged.rules.get(b.row.key) ?? [], at: this.host.now(), ...(judged.failed.has(b.row.key) && { failed: true }) }));
         if (!(await put(verdicts, verdicts.some((v) => v.rules.length) || built.targets.some((b) => fresh(b.row))))) return "stop";
@@ -828,6 +828,7 @@ export class PreferenceWorker {
         },
         signal,
       );
+      this.wait.answered();
       if (signal.aborted) return stop.signal.aborted && !generation.signal.aborted ? "next" : "stop";
       const rows = checkWanted(result, { text, subject: src.subject, arrivedAt: src.date, rules: ids, already });
       const outcome = await store.whatMatters.wanted.finish({ messageId: src.id, threadId: src.threadId, senderKey: src.senderKey, arrivedAt: src.date, rows, now: this.host.now(), model: ai.model, provider: ai.providerId, promptVersion: WANTED_PROMPT_VERSION, fromLook: mark.source === "look", revision: record.revision });
@@ -870,14 +871,8 @@ export class PreferenceWorker {
       case "unsupported":
         return "drop";
       default:
-        this.heldUntil = this.host.now() + RETRY_WAIT_MS;
-        if (!this.retryTimer) {
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            this.wake();
-          }, RETRY_WAIT_MS);
-          (this.retryTimer as { unref?: () => void }).unref?.();
-        }
+        // plan 362: a minute, longer each time in a row (or as long as the provider asked), the mark kept
+        this.wait.hold(error);
         return "retry";
     }
   }

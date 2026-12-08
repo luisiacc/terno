@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
+import { AiError, createAi, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
@@ -67,6 +67,36 @@ async function setup(o: { enabled?: boolean } = {}) {
   const asked = () => model.requests.filter((r) => schemaOf(r) === "their_mail");
   return { backend, client, model, clock, got, send, drained, settled, owed, asked, account };
 }
+
+describe("plan 362: an outage keeps both queues", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+
+  it.each([["rate_limited"], ["unavailable"], ["timeout"]] as const)("%s for half an hour: what you sent and what they promised stay queued, at most two asked a time; back, both are read", async (kind) => {
+    const { backend, model, clock, got, send, settled, owed } = await setup();
+    const down = () => { throw new AiError("nope", kind); };
+    model.their = down;
+    model.sent = down;
+    await send({ subject: "Contract?" });
+    await got({ subject: "Contract" });
+    await got({ from: { name: "Bea Lund", email: "bea@lund.test" }, subject: "Her contract" });
+    backend.followups.wake();
+    await expect.poll(() => backend.followups.retrying).not.toBeNull();
+    for (let i = 0; i < 6; i++) {
+      const before = model.requests.length;
+      clock.now += 5 * 60_000;
+      backend.followups.wake({ network: true });
+      await settle();
+      expect(model.requests.length - before).toBeLessThanOrEqual(2);
+    }
+    expect([await backend.store.followups.marks.count(), await backend.store.followups.owed.marks.count()]).toEqual([1, 2]);
+    model.their = () => theirs({ promises: [promise] });
+    model.sent = () => sentReply();
+    clock.now += 10 * 60_000;
+    backend.followups.wake({ network: true });
+    await settled();
+    expect((await owed()).map((r) => r.personName).sort()).toEqual(["Alex Reed", "Bea Lund"]);
+  });
+});
 
 describe("reading their mail (plan 280)", () => {
   it("a person's promise to you is theirs: in your Follow-ups, no address in the request, the mark consumed", async () => {

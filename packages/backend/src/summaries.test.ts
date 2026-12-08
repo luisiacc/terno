@@ -444,26 +444,54 @@ describe("what's sent", () => {
 });
 
 describe("the queue's states", () => {
-  it.each([["rate_limited"], ["unavailable"], ["timeout"]] as const)("%s: an attempt spent and the pass ends; a burst of mail doesn't spend the rest; failed after 3", async (kind) => {
+  it.each([["rate_limited"], ["unavailable"], ["timeout"]] as const)("plan 362: %s through a half-hour outage spends no attempt and fails nothing; a burst of mail sends nothing more; back, every row is ready", async (kind) => {
     const { backend, model, arrive, row, clock } = await setup();
     model.answer = () => { throw new AiError("nope", kind); };
     const a = await arrive();
-    await until(async () => expect((await row(a.thread))?.attempts).toBe(1));
+    await until(() => expect(model.requests).toHaveLength(1));
+    // a rate limit holds the provider at once; another failure, the second in a row, holds it too
     const b = await arrive();
+    await until(() => expect(model.requests).toHaveLength(kind === "rate_limited" ? 1 : 2));
+    const c = await arrive();
     backend.summaries.wake();
     await settle();
-    expect(model.requests).toHaveLength(1);
-    expect((await row(b.thread))?.attempts).toBe(0);
-    clock.now += 61_000;
-    backend.summaries.wake();
-    await until(async () => expect((await row(a.thread))?.attempts).toBe(2));
-    // the network coming back is worth asking again at once
-    backend.summaries.wake({ network: true });
-    await until(async () => expect(await row(a.thread)).toMatchObject({ state: "failed", attempts: 3, errorKind: kind }));
-    await expect(backend.summaries.status()).resolves.toMatchObject({ pending: 1, lastError: kind });
+    expect(model.requests).toHaveLength(kind === "rate_limited" ? 1 : 2);
+    expect(backend.summaries.timer).not.toBeNull();
+    // half an hour of it, each wait's end (the timer's, or the network's) asking again: never more than two a time
+    for (let i = 0; i < 6; i++) {
+      const before = model.requests.length;
+      clock.now += 5 * 60_000;
+      backend.summaries.wake({ network: true });
+      await settle();
+      expect(model.requests.length - before).toBeLessThanOrEqual(2);
+    }
+    for (const t of [a, b, c]) expect(await row(t.thread)).toMatchObject({ state: "pending", attempts: 0 });
+    // back: the oldest first, and every row is ready
     model.answer = () => replying();
+    clock.now += 10 * 60_000;
     backend.summaries.wake({ network: true });
+    await until(async () => {
+      for (const t of [a, b, c]) expect((await row(t.thread))?.state).toBe("ready");
+    });
+  });
+
+  it("plan 362: one that always fails waits on its own while the rest are summarized, and is never failed for it", async () => {
+    const { model, arrive, row, clock, backend } = await setup();
+    model.answer = (req) => {
+      if (promptText(req.messages[0]!.content).includes("Never works")) throw new AiError("nope", "unavailable");
+      return replying();
+    };
+    const a = await arrive({ subject: "Never works" });
+    const b = await arrive();
     await until(async () => expect((await row(b.thread))?.state).toBe("ready"));
+    const c = await arrive();
+    await until(async () => expect((await row(c.thread))?.state).toBe("ready"));
+    // its own wait over, it's asked again, and still never failed
+    clock.now += 61_000;
+    const asked = model.requests.length;
+    backend.summaries.wake();
+    await until(() => expect(model.requests.length).toBe(asked + 1));
+    expect(await row(a.thread)).toMatchObject({ state: "pending", attempts: 0 });
   });
 
   it.each([["invalid_output"], ["refused"], ["unsupported"]] as const)("%s: failed at once, and the next one runs", async (kind) => {
@@ -549,15 +577,15 @@ describe("the queue's states", () => {
   it("rate limited with work left: one timer; none while empty, and none at rest", async () => {
     const { backend, model, arrive, row, clock } = await setup();
     expect(backend.summaries.timer).toBeNull();
-    model.answer = () => { throw new AiError("slow down", "rate_limited"); };
+    model.answer = () => { throw new AiError("slow down", "rate_limited", { retryAfterMs: 120_000 }); };
     const a = await arrive();
-    await until(async () => expect((await row(a.thread))?.attempts).toBe(1));
-    const timer = backend.summaries.timer;
-    expect(timer).not.toBeNull();
+    await until(() => expect(model.requests).toHaveLength(1));
+    await until(() => expect(backend.summaries.timer).not.toBeNull());
+    // the provider asked for two minutes: one minute on, a wake asks nothing
     clock.now += 61_000;
     backend.summaries.wake();
-    await until(async () => expect((await row(a.thread))?.attempts).toBe(2));
-    expect(backend.summaries.timer).toBe(timer);
+    await settle();
+    expect(model.requests).toHaveLength(1);
     model.answer = () => replying();
     clock.now += 61_000;
     backend.summaries.wake();

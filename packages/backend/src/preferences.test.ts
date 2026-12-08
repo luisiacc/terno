@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
+import { AiError, createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import type { TodayList } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
@@ -275,6 +275,44 @@ describe("hide and first (plan 249 §4)", () => {
     expect(after.items[0]!.thread.id).toBe(bill);
     expect(after.items.map((i) => i.thread.id).sort()).toEqual(before.items.map((i) => i.thread.id).sort());
     expect(form).not.toBe(bill);
+  });
+});
+
+describe("plan 362: the words reader through an outage", () => {
+  it("a rate limit holds it as long as asked, longer each time; a wake or a projection meanwhile sends nothing; the mark is kept and read once it answers", async () => {
+    const t = await setup();
+    t.model.compile = () => compiled([{ said: "Tell me about sales at REI", effect: "show", about: "a sale or offer from REI, with when it ends", cues: ["REI"] }]);
+    await t.words("Tell me about sales at REI");
+    t.model.wanted = () => {
+      throw new AiError("slow down", "rate_limited", { retryAfterMs: 90_000 });
+    };
+    const sale = await t.receive({ from: rei, ...SALE });
+    t.backend.words.worker.wake();
+    await expect.poll(() => t.of("wanted_mail").length).toBe(1);
+    await expect.poll(() => t.backend.words.worker.blocked()).toBe(true);
+    // a minute on: still held (the provider asked for a minute and a half), and nothing is asked
+    t.clock.now += 61_000;
+    t.backend.words.worker.wake();
+    await t.list();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(t.of("wanted_mail")).toHaveLength(1);
+    expect(await t.backend.store.whatMatters.wanted.marks.count()).toBe(1);
+    // the second hold is longer than the first: two minutes, though the provider now says nothing
+    t.model.wanted = () => {
+      throw new AiError("down", "unavailable");
+    };
+    t.clock.now += 30_000;
+    t.backend.words.worker.wake();
+    await expect.poll(() => t.of("wanted_mail").length).toBe(2);
+    t.clock.now += 61_000;
+    expect(t.backend.words.worker.blocked()).toBe(true);
+    t.clock.now += 60_000;
+    expect(t.backend.words.worker.blocked()).toBe(false);
+    // back: the mark is read, and the sale shows
+    t.model.wanted = () => json({ items: [{ rules: ["r1"], kind: "expire", text: "REI members sale ends (up to 40% off tents)", quote: "Our members sale ends November 15.", due: "2026-11-15", time: null }] });
+    t.backend.words.worker.wake();
+    await expect.poll(() => t.backend.store.whatMatters.wanted.marks.count()).toBe(0);
+    expect(await t.threads()).toContain(sale);
   });
 });
 

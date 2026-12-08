@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, DATED_AGAIN_CHARS, promptText, type AiOptions, type Completion, type CompletionRequest, type DatedInput, type DatedResult, type ProviderConfig } from "@terno/ai";
+import { AiError, createAi, DATED_AGAIN_CHARS, promptText, type AiOptions, type Completion, type CompletionRequest, type DatedInput, type DatedResult, type ProviderConfig } from "@terno/ai";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
@@ -528,7 +528,7 @@ describe("the second look in the worker", () => {
     expect(model.requests.map(isLook)).toEqual([false]);
   });
 
-  it("Sam's registration: 'nothing asked' only once the look is answered; a failed look keeps the reading, never 'nothing asked', and holds the provider", async () => {
+  it("Sam's registration: 'nothing asked' only once the look is answered; plan 362: a look the provider couldn't answer writes nothing, keeps the mark, and the message is read again whole when it's back", async () => {
     const { backend, model, receive, read, raw, clock } = await setup();
     const asked = (id: number) => raw(backend).all<{ message_id: number }>("SELECT message_id FROM dated_nothing_asked WHERE message_id = ?", id).length;
     model.answer = () => reply();
@@ -537,17 +537,22 @@ describe("the second look in the worker", () => {
     expect(model.requests.map(isLook)).toEqual([false, true]);
     expect(asked(answered.id)).toBe(1);
     model.requests.length = 0;
-    model.answer = (req) => (isLook(req) ? Promise.reject(Object.assign(new Error("Service Unavailable"), { status: 503 })) : reply());
+    model.answer = (req) => (isLook(req) ? Promise.reject(new AiError("Service Unavailable", "unavailable")) : reply());
     const failed = await receive(backend, { from: registrar, to: [me], cc: [], subject: "Spring 2027 registration is open", bodyText: REGISTRATION, providerThreadId: "reg2" });
-    await read(backend);
-    expect(model.requests.filter(isLook).length).toBeGreaterThanOrEqual(1);
+    backend.dated.wake();
+    await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    expect(model.requests.map(isLook)).toEqual([false, true]);
+    // nothing of the reading was written: the mark stays, unclaimed, and nothing says "nothing asked"
+    expect(await backend.store.dated.marks.count()).toBe(1);
     expect(asked(failed.id)).toBe(0);
-    // the reading was written (its mark consumed) and isn't read again: a minute's hold, then nothing more to ask
-    const requests = model.requests.length;
+    expect(await backend.store.dated.ofThread(failed.thread)).toEqual([]);
+    // the provider back, the message's own wait over: read again whole, its look asked again, and only now "nothing asked"
+    model.answer = () => reply();
     clock.now += 61_000;
     backend.dated.wake({ network: true });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(model.requests.length).toBe(requests);
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    expect(model.requests.map(isLook)).toEqual([false, true, false, true]);
+    expect(asked(failed.id)).toBe(1);
   });
 
   it("iteration 5's code review: a list's post the reader isn't named on is read once, never looked at again; the registrar's list mail to them still is", async () => {

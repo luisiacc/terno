@@ -6,15 +6,12 @@ import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { NEW_MAIL_MS, SUMMARY_MAX_ROWS, summaryBlocked, type AiSummaryRow, type MailStore, type SummarySources, type SummarySourceMessage } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { ReaderRetry } from "./ai-retry";
 import { toRpcError } from "./ai-service";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { sinceBoundary, storedSince } from "./summary-since";
 
-/** Attempts a queued summary gets at a passing failure before it's failed. */
-const MAX_ATTEMPTS = 3;
 const PAGE = 50;
-/** How long a provider that failed is left alone, with work still queued. */
-const RETRY_WAIT_MS = 60_000;
 /** A thread with less new text than this keeps its text: a summary of three lines is longer than the mail (a machine's by its reading, plan 269). */
 const MIN_WORDS = 60;
 const WORD_READ_CHARS = 4000;
@@ -182,7 +179,8 @@ interface RunOptions {
  *
  * - runnable rows go in order, and a pass over the queue is one keyset walk, so what can't run yet can't stall the rest
  * - waiting for a body: stays pending, skipped; a body arriving wakes the worker
- * - `rate_limited`, `unavailable`, `timeout`: an attempt spent and the pass ends; 3 and it's failed
+ * - `rate_limited`, `unavailable`, `timeout` (plan 362, `ReaderRetry`): no attempt spent and never failed for it; it waits
+ *   on its own and the pass goes on, or the provider waits and the pass ends
  * - `invalid_output`, `refused`, `unsupported`: failed at once
  * - `auth`, `not_configured`, `blocked`: paused, no attempt spent, until settings change
  * - the day's or month's limit: stopped, no attempt spent, until the next day's first wake-up or settings change
@@ -199,10 +197,9 @@ export class SummaryWorker {
   private paused: AiSummariesStatus["blockedBy"] = null;
   /** the day a limit stopped it: the next day's first wake-up looks again */
   private limited: { day: string; because: NonNullable<AiSummariesStatus["blockedBy"]> } | null = null;
-  /** a provider failed: new mail doesn't ask it again before this */
-  private heldUntil = 0;
+  /** plan 362: what waits out a provider's failure, and the one timer that comes back for it */
+  private readonly retry = new ReaderRetry({ now: () => this.host.now(), wake: () => this.wake() });
   private prunedDay: string | null = null;
-  private rateTimer: ReturnType<typeof setTimeout> | null = null;
   /** requests in flight, by thread: a request on the same thread joins instead of paying twice */
   private readonly inflight = new Map<number, Running>();
   /** plan 211: each run with its account, so that account's "Use AI" going off stops it at the provider */
@@ -217,7 +214,7 @@ export class SummaryWorker {
 
   /** a live timer waiting on a provider (null on an empty queue); for tests */
   get timer(): ReturnType<typeof setTimeout> | null {
-    return this.rateTimer;
+    return this.retry.armed;
   }
 
   async start(): Promise<void> {
@@ -231,18 +228,17 @@ export class SummaryWorker {
   stop(): void {
     this.stopped = true;
     this.generation.abort();
-    this.clearTimer();
+    this.retry.clear();
   }
 
   /**
-   * Something changed that may let queued work run: new mail, a body. A no-op when off or stopped, and for a minute
-   * after a provider failed (so a burst of mail can't spend every attempt in a moment). `network`: it's reachable
-   * again, or the timer's up: that wait is over.
+   * Something changed that may let queued work run: new mail, a body. A no-op when off or stopped, and while a provider
+   * that failed is left alone (plan 362: a burst of mail can't hammer it). `network`: it's reachable again: that wait is over.
    */
   wake(o: { network?: boolean } = {}): void {
     if (!this.isActive || this.paused) return;
-    if (o.network) this.heldUntil = 0;
-    if (this.host.now() < this.heldUntil) return;
+    if (o.network) this.retry.release();
+    if (this.retry.holding) return;
     if (this.limited) {
       if (this.limited.day === day(this.host.now())) return;
       this.limited = null;
@@ -266,8 +262,7 @@ export class SummaryWorker {
     this.active = on;
     this.paused = null;
     this.limited = null;
-    this.heldUntil = 0;
-    this.clearTimer();
+    this.retry.clear();
     if (off) {
       this.generation.abort();
       this.generation = new AbortController();
@@ -282,11 +277,6 @@ export class SummaryWorker {
     return { pending, blockedBy: this.paused ?? this.limited?.because ?? null, lastError: (failure?.kind as AiErrorKind | undefined) ?? null };
   }
 
-  private clearTimer(): void {
-    if (this.rateTimer) clearTimeout(this.rateTimer);
-    this.rateTimer = null;
-  }
-
   private async drain(): Promise<void> {
     if (this.running) {
       this.again = true;
@@ -298,7 +288,8 @@ export class SummaryWorker {
         this.again = false;
         await this.bounds();
         await this.pass(this.generation);
-      } while (this.again && this.isActive && !this.paused && !this.limited);
+        // a wake during a failing call waits out the provider like any other (plan 362, Codex review 6)
+      } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding);
     } finally {
       this.running = false;
     }
@@ -315,6 +306,15 @@ export class SummaryWorker {
 
   /** One keyset walk of the queue, stopping early when the provider can't take more. */
   private async pass(generation: AbortController): Promise<void> {
+    try {
+      await this.walk(generation);
+    } finally {
+      // plan 362: rows left waiting out a failure come back when the first may go
+      this.retry.ended();
+    }
+  }
+
+  private async walk(generation: AbortController): Promise<void> {
     let after: { createdAt: number; threadId: number } | null = null;
     for (;;) {
       const page: AiSummaryRow[] = await this.host.store.aiSummaries.pending(after, PAGE);
@@ -322,7 +322,7 @@ export class SummaryWorker {
       for (const row of page) {
         if (generation !== this.generation || !this.isActive) return;
         after = { createdAt: row.createdAt, threadId: row.threadId };
-        if (this.inflight.has(row.threadId)) continue;
+        if (this.inflight.has(row.threadId) || this.retry.waiting(row.threadId)) continue;
         if ((await this.consider(row, generation)) === "stop") return;
       }
     }
@@ -412,19 +412,8 @@ export class SummaryWorker {
         return "next";
       case "rate_limited":
       case "unavailable":
-      case "timeout": {
-        await store.aiSummaries.attempt(row.threadId, kind, MAX_ATTEMPTS, this.host.now());
-        this.heldUntil = this.host.now() + RETRY_WAIT_MS;
-        // the one timer: a provider that said "slow down" with work still queued (the network coming back wakes the rest)
-        if (kind === "rate_limited" && !this.rateTimer) {
-          this.rateTimer = setTimeout(() => {
-            this.rateTimer = null;
-            this.wake({ network: true });
-          }, RETRY_WAIT_MS);
-          (this.rateTimer as { unref?: () => void }).unref?.();
-        }
-        return "stop";
-      }
+      case "timeout":
+        return this.retry.failed(row.threadId, error);
     }
   }
 
@@ -485,6 +474,8 @@ export class SummaryWorker {
     // plan 211: the last look before anything leaves (the limiter may have held it)
     if (signal.aborted || !this.host.allowed(sources.accountId)) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     const result = await ai.summarize({ subject, thread, reader, language, today: day(this.host.now()), outputTokens: summaryBudget(ai.contextTokens).outputTokens, compact }, signal, o.priority);
+    // the provider answered (plan 362), by hand too: one that ends an outage lets what waited go
+    if (this.retry.answered(sources.threadId)) this.wake();
     // a late answer after a cancel, a clear, or the setting going off: nothing is written
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     const items = result.items.flatMap((item) => {

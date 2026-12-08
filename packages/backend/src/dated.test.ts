@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, DATED_PROMPT_VERSION, DATED_TEXT_CHARS, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
+import { AiError, createAi, DATED_PROMPT_VERSION, DATED_TEXT_CHARS, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import { calendarService, DATED_SCAN_MAX, dayKeyOf, type DatedRow, type HistoryKey } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
@@ -1605,6 +1605,84 @@ describe("the reader", () => {
     release();
     await new Promise((r) => setTimeout(r, 50));
     expect(await backend.store.dated.active()).toHaveLength(0);
+  });
+});
+
+describe("plan 362: an outage keeps the queue", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+
+  it.each([["rate_limited"], ["unavailable"], ["timeout"]] as const)("%s for half an hour: every bill stays queued, at most two asked a time; back, every one is in What matters", async (kind) => {
+    const { backend, model, clock, receive } = await setup();
+    model.answer = () => { throw new AiError("nope", kind); };
+    // three senders, so none holds another's mail
+    const threads: number[] = [];
+    for (const [i, from] of [power, { name: "Water Co", email: "billing@water.test" }, { name: "Gas Co", email: "billing@gas.test" }].entries()) threads.push(await receive({ from, providerThreadId: `bill-${i}` }));
+    backend.dated.wake();
+    await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    for (let i = 0; i < 6; i++) {
+      const before = readings(model.requests).length;
+      clock.now += 5 * 60_000;
+      backend.dated.wake({ network: true });
+      await settle();
+      expect(readings(model.requests).length - before).toBeLessThanOrEqual(2);
+    }
+    expect(await backend.store.dated.marks.count()).toBe(3);
+    model.answer = () => reply([bill]);
+    clock.now += 10 * 60_000;
+    backend.dated.wake({ network: true });
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    for (const t of threads) expect((await backend.store.dated.ofThread(t)).map((r) => r.kind)).toEqual(["pay"]);
+  });
+
+  it("one that always fails waits on its own, holding its sender's later mail, while others are read; never given up", async () => {
+    const { backend, model, clock, receive } = await setup();
+    model.answer = (req) => {
+      if (promptText(req.messages[0]!.content).includes("Never works")) throw new AiError("nope", "unavailable");
+      return reply([bill]);
+    };
+    const stuck = await receive({ subject: "Never works", providerThreadId: "stuck" });
+    const later = await receive({ providerThreadId: "later" });
+    const other = await receive({ from: { name: "Water Co", email: "billing@water.test" }, providerThreadId: "other" });
+    backend.dated.wake();
+    await expect.poll(async () => (await backend.store.dated.ofThread(other)).length).toBe(1);
+    // the same sender's later bill waits for it, so it's never read first
+    expect(await backend.store.dated.ofThread(later)).toEqual([]);
+    for (let i = 0; i < 5; i++) {
+      clock.now += 11 * 60_000;
+      backend.dated.wake({ network: true });
+      await settle();
+    }
+    expect(await backend.store.dated.ofThread(stuck)).toEqual([]);
+    expect((await backend.store.dated.marks.page(null, 10)).map((m) => m.threadId).sort()).toEqual([stuck, later].sort());
+    // working again: it's read, then what waited behind it
+    model.answer = () => reply([bill]);
+    clock.now += 11 * 60_000;
+    backend.dated.wake({ network: true });
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    expect((await backend.store.dated.ofThread(later)).length).toBe(1);
+  });
+
+  it("a wake during the failing call starts no other pass; stop and a settings change leave no timer", async () => {
+    const { backend, client, model, receive } = await setup();
+    let release!: () => void;
+    model.gate = new Promise<void>((r) => (release = r));
+    model.answer = () => { throw new AiError("slow", "rate_limited"); };
+    await receive();
+    backend.dated.wake();
+    await expect.poll(() => model.requests.length).toBe(1);
+    await receive({ from: { name: "Water Co", email: "billing@water.test" }, providerThreadId: "w" });
+    backend.dated.wake();
+    release();
+    model.gate = null;
+    await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    await settle();
+    expect(readings(model.requests)).toHaveLength(1);
+    await client.call("settings.update", { dated: { enabled: true } });
+    expect(backend.dated.retrying).toBeNull();
+    backend.dated.wake();
+    await expect.poll(() => backend.dated.retrying).not.toBeNull();
+    backend.dated.stop();
+    expect(backend.dated.retrying).toBeNull();
   });
 });
 

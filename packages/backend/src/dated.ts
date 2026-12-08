@@ -5,6 +5,7 @@ import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { markOrder, readNothingAsked, type DatedMark, type DatedSource, type DatedWrite, type MailStore, type RawMark, type RawMarkKey } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { ReaderRetry } from "./ai-retry";
 import { silenced, silenceOf, withoutMuted } from "./dated-mutes";
 import { secondLook } from "./dated-second-look";
 import { UI_LOCALE_KEY } from "./forwarding";
@@ -19,15 +20,14 @@ import { AccountChecks, DATED_CHECKED_KEY } from "./account-checks";
 /**
  * Plan 204 §3: the dated reader. Reads live mail the user got (and, with a yes, the last 14 days), oldest first, and keeps
  * what has a date that matters, after local checks. Plan 142's worker's shape: one request at a time, no timers when
- * empty, a minute's hold after a provider fails, Clear AI data refuses late writes. Nothing logged carries mail.
+ * empty, Clear AI data refuses late writes. A provider that fails passes (plan 362, `ReaderRetry`): no message is given
+ * up for it. Nothing logged carries mail.
  */
 
-const MAX_ATTEMPTS = 3;
 /** plan 239: the queue is read this many marks at a time to order a pass */
 const MARKS_CHUNK = 1000;
 /** plan 210, 275: what a provider sorted as bulk (Gmail's Social and Promotions, Outlook's Other) is read only for a relayed ask */
 const bulkTab = (tab: DatedSource["tab"]) => tab === "social" || tab === "promotions" || tab === "other";
-const RETRY_WAIT_MS = 60_000;
 /** what a message costs to read, for the check's estimate: ~600 tokens in, ~100 out */
 /** the 14-day check walks this many received messages at most, to find the `DATED_SCAN_MAX` worth reading (Codex code review) */
 const SCAN_WALK = 3000;
@@ -1100,6 +1100,9 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
   return { rows, settled, moved: moved.map(({ kind: _kind, ...m }) => m), movedPromises, replaced: replacements, asked };
 }
 
+/** A second look's failure that leaves the message to be read again whole: anything but an answer that can't be used (plan 362). */
+const readAgainLater = (error: unknown): boolean => error instanceof AiError && error.kind !== "invalid_output" && error.kind !== "refused" && error.kind !== "unsupported";
+
 export class DatedWorker {
   private active = false;
   private stopped = false;
@@ -1111,9 +1114,8 @@ export class DatedWorker {
   private paused: { kind: AiErrorKind; message: string } | null = null;
   /** a day stopped by the guard or the monthly ceiling, and why (plan 239: said in its status) */
   private limited: { day: string; because: { kind: AiErrorKind; message: string; i18n?: I18nRef; limit: "daily" | "monthly" } } | null = null;
-  private heldUntil = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly attempts = new Map<number, number>();
+  /** plan 362: what waits out a provider's failure, and the one timer that comes back for it */
+  private readonly retry = new ReaderRetry({ now: () => this.host.now(), wake: () => this.wake() });
   private prunedDay: string | null = null;
   /** the request on its way out: checked again as it leaves the limiter, repairs included (revision 3) */
   private leaving: { messageId: number; threadId: number; accountId: number; senderKey: string; date: number; open: readonly number[]; stop: AbortController } | null = null;
@@ -1141,7 +1143,7 @@ export class DatedWorker {
   }
   /** a live timer waiting on a provider (null otherwise); for tests */
   get retrying(): ReturnType<typeof setTimeout> | null {
-    return this.retryTimer;
+    return this.retry.armed;
   }
 
   /** Ingest's question: mark live mail for it? From when (mail from before it went on isn't marked). */
@@ -1174,19 +1176,14 @@ export class DatedWorker {
   stop(): void {
     this.stopped = true;
     this.generation.abort();
-    this.clearRetry();
+    this.retry.clear();
   }
 
-  private clearRetry(): void {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
-  }
-
-  /** New mail, a body, the network. A no-op when off, paused, or for a minute after a provider failed. */
+  /** New mail, a body, the network. A no-op when off, paused, or while a provider that failed is left alone (plan 362). */
   wake(o: { network?: boolean } = {}): void {
     if (!this.isActive || this.paused) return;
-    if (o.network) this.heldUntil = 0;
-    if (this.host.now() < this.heldUntil) return;
+    if (o.network) this.retry.release();
+    if (this.retry.holding) return;
     const today = new Date(this.host.now()).toDateString();
     if (this.limited) {
       if (this.limited.day === today) return;
@@ -1207,8 +1204,7 @@ export class DatedWorker {
     this.paused = null;
     this.limited = null;
     if (wasBlocked) this.host.statusChanged(this.status());
-    this.heldUntil = 0;
-    this.clearRetry();
+    this.retry.clear();
     if (off) {
       this.generation.abort();
       this.generation = new AbortController();
@@ -1288,7 +1284,8 @@ export class DatedWorker {
         this.woken = false;
         await this.bounds();
         await this.pass(this.generation);
-      } while (this.again && this.isActive && !this.paused && !this.limited);
+        // a wake during a failing call waits out the provider like any other (plan 362, Codex review 6)
+      } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding);
     } finally {
       this.running = false;
       this.host.caughtUp();
@@ -1331,6 +1328,15 @@ export class DatedWorker {
     const heldThreads = new Set<number>();
     const heldSenders = new Set<string>();
     const seen = new Set<number>();
+    try {
+      await this.walk(order, queued, generation, heldThreads, heldSenders, seen);
+    } finally {
+      // plan 362: messages left waiting out a failure come back when the first may go
+      this.retry.ended();
+    }
+  }
+
+  private async walk(order: readonly DatedMark[], queued: ReadonlySet<number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
     for (const mark of order) {
       if (generation !== this.generation || !this.isActive) return;
       // plan 239: new mail that came during the pass, or an older mark it joined to new mail, reads before what's left: the
@@ -1342,6 +1348,13 @@ export class DatedWorker {
       }
       seen.add(mark.messageId);
       if (heldThreads.has(mark.threadId)) continue;
+      // plan 362: one waiting out its own failure holds its conversation and sender, as one waiting for its body does
+      const waiting = this.retry.waiting(mark.messageId);
+      if (waiting) {
+        heldThreads.add(mark.threadId);
+        if (waiting.holds !== undefined) heldSenders.add(waiting.holds);
+        continue;
+      }
       const next = await this.consider(mark, generation, heldSenders);
       this.host.looked?.(mark.messageId);
       if (next === "stop") return;
@@ -1385,6 +1398,7 @@ export class DatedWorker {
     const src = await store.dated.source(mark.messageId);
     const drop = async () => {
       await store.dated.marks.consume(mark.messageId);
+      this.retry.forget(mark.messageId);
       return "next" as const;
     };
     // the owner's rule: mail in Spam reaches no AI, the whole thread's
@@ -1453,6 +1467,7 @@ export class DatedWorker {
       };
       // plan 210 (iteration 5, revision 3): a dated sentence the reading noted nothing for is asked about once more, before
       // the one finish: Spam, a mute and the settings read again first, its one claim on the mark, the text already read
+      let claimedAt: number | null = null;
       const looked = await secondLook(await read(input), { text, subject: src.subject, arrivedAt: src.date, automated: input.from.automated, listed: src.automated, addressed: src.readerIn, from: input.from.name, now: this.host.now(), shown: input.open, input, promptChars: budget.promptChars }, {
         recheck: async () => {
           const current = await this.host.settings();
@@ -1461,12 +1476,20 @@ export class DatedWorker {
           if (!at || at.spam || at.trash || at.threadSpam || at.threadId !== src.threadId || !this.host.gate.reads(at.accountId) || silenced(at, await silenceOf(store))) return "drop";
           return "go";
         },
-        claim: () => store.dated.marks.claimLook(src.id, this.host.now()),
+        claim: () => store.dated.marks.claimLook(src.id, (claimedAt = this.host.now())),
         read,
         aborted: () => signal.aborted,
       });
       if (looked === "drop") return await drop();
       if (looked === "stop") return "stop";
+      // the provider answered the reading (plan 362): one that ends an outage lets what waited go, in this drain
+      if (this.retry.answered(mark.messageId)) this.again = true;
+      // plan 362 (Codex review 4): a second look the provider couldn't answer yet (or AI paused under it) leaves nothing
+      // written: its claim is given back and the message is read again whole, so a date only it would find isn't lost
+      if (looked.error !== undefined && readAgainLater(looked.error)) {
+        if (claimedAt !== null) await store.dated.marks.releaseLook(src.id, claimedAt);
+        throw looked.error;
+      }
       const result = looked.result;
       const fromScan = mark.source === "scan";
       const now = this.host.now();
@@ -1483,7 +1506,6 @@ export class DatedWorker {
       const replies = this.host.replies();
       const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
       const outcome = await store.dated.finish(write);
-      this.attempts.delete(src.id);
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();
@@ -1491,7 +1513,7 @@ export class DatedWorker {
       const quiet = readNothingAsked(write);
       if (outcome === "written" && (quiet || checked.rows.length || checked.settled.length || checked.moved.length || checked.movedPromises.length || checked.replaced.length)) this.host.changed();
       // a second look that failed after the reading was written: its provider's hold or pause, the mark already gone
-      return looked.error === undefined ? "next" : await this.failed(null, looked.error);
+      return looked.error === undefined ? "next" : await this.failed(null, looked.error, src.senderKey);
     } catch (error) {
       // Spam or Trash meanwhile: never asked about again; an open item gone to Spam: asked again without it
       if (stop.signal.aborted) {
@@ -1502,7 +1524,7 @@ export class DatedWorker {
         }
         return await drop();
       }
-      return this.failed(mark, error);
+      return this.failed(mark, error, src.senderKey);
     } finally {
       asked.release();
       if (this.leaving?.stop === stop) this.leaving = null;
@@ -1516,8 +1538,11 @@ export class DatedWorker {
     return { text: withoutQuotes(raw), whole: raw.length < DATED_TEXT_CHARS * 2 && !src.bodyUnavailable };
   }
 
-  /** `mark` null: a second look's failure after its reading was written (plan 210, iteration 5): the mark's gone, the hold applies */
-  private async failed(mark: DatedMark | null, error: unknown): Promise<"next" | "stop"> {
+  /**
+   * `mark` null: a second look's failure after its reading was written (plan 210, iteration 5): the mark's gone. A passing
+   * failure (plan 362) gives no message up: it waits on its own, holding its conversation and `sender`, or the provider waits.
+   */
+  private async failed(mark: DatedMark | null, error: unknown, sender: string): Promise<"next" | "stop" | { hold: string }> {
     const { store } = this.host;
     if (error instanceof DailyLimitError || error instanceof MonthlyLimitError) {
       this.limited = { day: new Date(this.host.now()).toDateString(), because: { kind: error.kind, message: error.message, ...(error.i18n ? { i18n: error.i18n } : {}), limit: error instanceof DailyLimitError ? "daily" : "monthly" } };
@@ -1547,20 +1572,11 @@ export class DatedWorker {
       case "rate_limited":
       case "unavailable":
       case "timeout": {
-        const tries = mark ? (this.attempts.get(mark.messageId) ?? 0) + 1 : 0;
-        if (mark && tries >= MAX_ATTEMPTS) {
-          this.attempts.delete(mark.messageId);
-          await store.dated.marks.consume(mark.messageId);
-        } else if (mark) this.attempts.set(mark.messageId, tries);
-        this.heldUntil = this.host.now() + RETRY_WAIT_MS;
-        if (kind === "rate_limited" && !this.retryTimer) {
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            this.wake({ network: true });
-          }, RETRY_WAIT_MS);
-          (this.retryTimer as { unref?: () => void }).unref?.();
+        if (!mark) {
+          this.retry.wait.hold(error);
+          return "stop";
         }
-        return "stop";
+        return this.retry.failed(mark.messageId, error, sender) === "stop" ? "stop" : { hold: sender };
       }
     }
   }

@@ -6,6 +6,7 @@ import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
 import { AWAITING_ITEM, FOLLOWUPS_ACTIVE_MAX, HELD_REQUEST_CLOSED, OWED_RETIRE_MS, OWED_SCAN_DAYS, type FollowupFinish, type FollowupSnapshot, type FollowupSource, type FollowupWrite, type MailStore, type OwedMark, type OwedSource, type OwedWrite, type SentMark } from "@terno/store";
 import { AccountChecks, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY } from "./account-checks";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { ReaderRetry } from "./ai-retry";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { contextOf, directsReader, namingWords, norm as plain, paidSaid, plainEvidence, saidClauses, sameObject, sentencesOf, sentencesWith } from "./dated-evidence";
 import { promiseMoment } from "./promise-time";
@@ -17,8 +18,6 @@ const retires = (r: FollowupRow): boolean => r.kind === "theirs" && (r.state ===
 
 const MAX_DELAY = 2 ** 31 - 1;
 const PAGE = 50;
-const MAX_ATTEMPTS = 3;
-const RETRY_WAIT_MS = 60_000;
 /** one that came due longer ago than this (Terno was closed for days) is on the Inbox's top, not announced */
 const NOTIFY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TOUCH_EVERY_MS = 1000;
@@ -439,7 +438,8 @@ export function scanKeeps(row: Pick<FollowupWrite, "kind" | "dueAt">, sentAt: nu
  * oldest first, only when something wakes it. A thread is read in order: one waiting for a body holds the later ones on
  * that thread only (revision 2). Failures as summaries' (plan 132 revision 4):
  *
- * - `rate_limited`, `unavailable`, `timeout`: the pass ends and new mail doesn't ask again for a minute; 3 and it goes
+ * - `rate_limited`, `unavailable`, `timeout` (plan 362, `ReaderRetry`): never given up; it waits on its own, holding its
+ *   conversation (and a received one, its sender), or the provider waits and new mail doesn't ask again before then
  * - `invalid_output`, `refused`, `unsupported`: this message is passed over
  * - `auth`, `not_configured`, `blocked`: paused until settings change, with what's tracked still coming due
  * - the day's or month's limit: stopped until the next day
@@ -451,15 +451,14 @@ export class FollowupWorker {
   private nudgeDays: number = NUDGE_DEFAULT;
   /** the one request running, and whose: an account's opt-out stops it */
   private reading: { accountId: number; controller: AbortController } | null = null;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** plan 362: what waits out a provider's failure, both queues' (one walk), and the one timer that comes back for it */
+  private readonly retry = new ReaderRetry({ now: () => this.host.now(), wake: () => this.wake() });
   private stopped = false;
   private running = false;
   private again = false;
   private generation = new AbortController();
   private paused: { kind: AiErrorKind; message: string } | null = null;
   private limited: string | null = null;
-  private heldUntil = 0;
-  private readonly attempts = new Map<number, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private armedAt: number | null = null;
@@ -528,7 +527,7 @@ export class FollowupWorker {
   }
   /** a live timer waiting on a provider (null otherwise); for tests */
   get retrying(): ReturnType<typeof setTimeout> | null {
-    return this.retryTimer;
+    return this.retry.armed;
   }
   get nextAt(): number | null {
     return this.armedAt;
@@ -556,16 +555,11 @@ export class FollowupWorker {
   stop(): void {
     this.stopped = true;
     this.generation.abort();
-    this.clearRetry();
+    this.retry.clear();
     if (this.timer) clearTimeout(this.timer);
     if (this.touchTimer) clearTimeout(this.touchTimer);
     this.timer = this.touchTimer = null;
     this.armedAt = null;
-  }
-
-  private clearRetry(): void {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
   }
 
   /** The account's own switch went off: what's running on it stops, and nothing of it stays queued. */
@@ -598,13 +592,13 @@ export class FollowupWorker {
     await this.owedChecks.forget(accountId);
   }
 
-  /** New mail, a confirmed send, a body. A no-op when off, paused, or for a minute after a provider failed. */
+  /** New mail, a confirmed send, a body. A no-op when off, paused, or while a provider that failed is left alone (plan 362). */
   wake(o: { network?: boolean } = {}): void {
     // plan 342: whatever it starts, a pass running sees there may be marks it found none of
     this.marked++;
     if (!this.isActive || this.paused) return;
-    if (o.network) this.heldUntil = 0;
-    if (this.host.now() < this.heldUntil) return;
+    if (o.network) this.retry.release();
+    if (this.retry.holding) return;
     const today = new Date(this.host.now()).toDateString();
     if (this.limited) {
       if (this.limited === today) return;
@@ -626,8 +620,7 @@ export class FollowupWorker {
     this.paused = null;
     if (wasPaused) this.host.statusChanged(this.status());
     this.limited = null;
-    this.heldUntil = 0;
-    this.clearRetry();
+    this.retry.clear();
     if (off) {
       this.generation.abort();
       this.generation = new AbortController();
@@ -658,7 +651,7 @@ export class FollowupWorker {
         await this.pass(this.generation);
         // a wake while a provider was failing waits its minute like any other (plan 211: the dated reader, on by default, wakes
         // this one each time it catches up)
-      } while (this.again && this.isActive && !this.paused && !this.limited && this.host.now() >= this.heldUntil);
+      } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding);
     } finally {
       this.running = false;
     }
@@ -711,6 +704,15 @@ export class FollowupWorker {
    * that may have marked mail behind the cursor starts the pass again, so it's read in its place (Codex code review).
    */
   private async pass(generation: AbortController): Promise<void> {
+    try {
+      await this.walk(generation);
+    } finally {
+      // plan 362: messages left waiting out a failure come back when the first may go
+      this.retry.ended();
+    }
+  }
+
+  private async walk(generation: AbortController): Promise<void> {
     const { store } = this.host;
     let afterSent: { sentAt: number; messageId: number } | null = null;
     let afterOwed: { arrivedAt: number; messageId: number } | null = null;
@@ -744,6 +746,11 @@ export class FollowupWorker {
         afterSent = { sentAt: s.sentAt, messageId: s.messageId };
         // "Here's the contract" isn't read before the promise it keeps
         if (held.has(s.threadId)) continue;
+        // plan 362: one waiting out its own failure holds its conversation, as one waiting for its body does
+        if (this.retry.waiting(s.messageId)) {
+          held.add(s.threadId);
+          continue;
+        }
         const next = await this.consider(s, generation);
         if (next === "stop" || this.rewound) return;
         if (next === "hold") held.add(s.threadId);
@@ -753,7 +760,7 @@ export class FollowupWorker {
       afterOwed = { arrivedAt: o!.arrivedAt, messageId: o!.messageId };
       this.owedAt = o!.arrivedAt;
       // (the Astra review: one held by its conversation holds its sender too, so their mail elsewhere waits for it)
-      if (held.has(o!.threadId) || heldSenders.has(o!.senderKey)) {
+      if (held.has(o!.threadId) || heldSenders.has(o!.senderKey) || this.retry.waiting(o!.messageId)) {
         held.add(o!.threadId);
         heldSenders.add(o!.senderKey);
         continue;
@@ -829,6 +836,8 @@ export class FollowupWorker {
       // the last look before anything leaves
       if (signal.aborted || !(await this.host.accountWanted(src.accountId))) return await drop();
       const result = await ai.readSentMail(input, signal);
+      // the provider answered (plan 362): one that ends an outage lets what waited go, in this drain
+      if (this.retry.answered(src.id)) this.again = true;
       if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
       if (!(await this.host.accountWanted(src.accountId))) return await drop();
       // only what was really sent, after fitting to the window, may be named back
@@ -849,7 +858,6 @@ export class FollowupWorker {
       for (const r of finished === "written" ? rows.filter((x) => x.kind === "theirs" && x.personEmail) : []) await this.requeue(src.id, r.personEmail!, src.accountId, src.date);
       // a request settled or answered: What matters reads again
       if (verdicts.length) this.host.requestsAnswered();
-      this.attempts.delete(src.id);
       await this.look();
       return "next";
     } catch (error) {
@@ -920,6 +928,7 @@ export class FollowupWorker {
         // the last look before anything leaves (the transport asks again, `holdingUp`)
         if (signal.aborted || !(await this.host.accountWanted(src.accountId))) return await drop();
         const result = await ai.readTheirMail(input, signal);
+        if (this.retry.answered(src.id)) this.again = true;
         if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
         if (!(await this.host.accountWanted(src.accountId))) return await drop();
         // only what was really sent, after fitting to the window, may be named back
@@ -938,7 +947,6 @@ export class FollowupWorker {
         // revision 1: a debt found after the debtor's later mail was read (a check): that mail is read again, once (the
         // code review: only for what was written, under this generation)
         if (outcome === "written" && rows.length && fromScan) await this.requeue(src.id, src.fromEmail, src.accountId, src.date);
-        this.attempts.delete(src.id);
         await this.look();
         return "next";
       } catch (error) {
@@ -1029,8 +1037,12 @@ export class FollowupWorker {
     return { own: written?.text ?? "", answering: answering || null };
   }
 
-  /** `consume`: the mark's own (a sent message's or a received one's, plan 280 revision 2): every exit takes this mark alone */
-  private async failed(messageId: number, error: unknown, consume: () => Promise<void>): Promise<"next" | "stop"> {
+  /**
+   * `consume`: the mark's own (a sent message's or a received one's, plan 280 revision 2): every exit takes this mark alone.
+   * A passing failure (plan 362) gives no message up: "hold", it waits on its own (its conversation held), or "stop", the
+   * provider waits.
+   */
+  private async failed(messageId: number, error: unknown, consume: () => Promise<void>): Promise<"next" | "hold" | "stop"> {
     if (error instanceof DailyLimitError || error instanceof MonthlyLimitError) {
       this.limited = new Date(this.host.now()).toDateString();
       return "stop";
@@ -1058,23 +1070,8 @@ export class FollowupWorker {
         return "next";
       case "rate_limited":
       case "unavailable":
-      case "timeout": {
-        const tries = (this.attempts.get(messageId) ?? 0) + 1;
-        if (tries >= MAX_ATTEMPTS) {
-          this.attempts.delete(messageId);
-          await consume();
-        } else this.attempts.set(messageId, tries);
-        this.heldUntil = this.host.now() + RETRY_WAIT_MS;
-        // the one timer: a provider that said "slow down", with work still queued (the network coming back wakes the rest)
-        if (kind === "rate_limited" && !this.retryTimer) {
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            this.wake({ network: true });
-          }, RETRY_WAIT_MS);
-          (this.retryTimer as { unref?: () => void }).unref?.();
-        }
-        return "stop";
-      }
+      case "timeout":
+        return this.retry.failed(messageId, error) === "stop" ? "stop" : "hold";
     }
   }
 
