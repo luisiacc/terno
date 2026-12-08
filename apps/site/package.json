@@ -16,7 +16,8 @@
     "shots:demo": "tsx shots/demo-shots.ts",
     "test:site": "playwright test",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
-    "waitlist:csv": "node scripts/waitlist-csv.mjs"
+    "waitlist:csv": "node scripts/waitlist-csv.mjs",
+    "downloads": "node scripts/downloads.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

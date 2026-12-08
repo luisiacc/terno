@@ -10,7 +10,7 @@ export function deploySteps({ preview }) {
     { name: "tests", cmd: "pnpm", args: ["exec", "vitest", "run", "--project", "unit", "apps/site"], cwd: "repo", hint: "the site's tests failed" },
     { name: "build", cmd: "pnpm", args: ["build"], hint: "the build failed" },
     { name: "database", ensureDatabase: database, hint: `couldn't find or create the D1 database ${database}` },
-    { name: "migrations", cmd: "pnpm", args: ["exec", "wrangler", "d1", "migrations", "apply", "DB", "--remote", ...env], hint: "the waitlist migration didn't apply" },
+    { name: "migrations", cmd: "pnpm", args: ["exec", "wrangler", "d1", "migrations", "apply", "DB", "--remote", ...env], hint: "the database's migrations didn't apply" },
     { name: "deploy", cmd: "pnpm", args: ["exec", "wrangler", "deploy", ...env], capture: true, hint: "wrangler deploy failed (the live site is unchanged)" },
   ];
 }

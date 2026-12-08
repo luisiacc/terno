@@ -19,14 +19,21 @@
     { "pattern": "www.terno.app", "custom_domain": true }
   ],
   "d1_databases": [{ "binding": "DB", "database_name": "terno-site-waitlist", "database_id": "583eb555-f58b-471f-afc3-842e81b57b1f", "migrations_dir": "migrations" }],
-  "ratelimits": [{ "name": "WAITLIST_LIMIT", "namespace_id": "9601", "simple": { "limit": 5, "period": 60 } }],
+  // plan 363: DOWNLOAD_LIMIT keeps one script from spending the D1 writes the waitlist shares; its own namespace
+  "ratelimits": [
+    { "name": "WAITLIST_LIMIT", "namespace_id": "9601", "simple": { "limit": 5, "period": 60 } },
+    { "name": "DOWNLOAD_LIMIT", "namespace_id": "9603", "simple": { "limit": 10, "period": 60 } }
+  ],
   "env": {
     "preview": {
       "name": "terno-site-preview",
       "workers_dev": true,
       "routes": [],
       "d1_databases": [{ "binding": "DB", "database_name": "terno-site-waitlist-preview", "migrations_dir": "migrations" }],
-      "ratelimits": [{ "name": "WAITLIST_LIMIT", "namespace_id": "9602", "simple": { "limit": 5, "period": 60 } }]
+      "ratelimits": [
+        { "name": "WAITLIST_LIMIT", "namespace_id": "9602", "simple": { "limit": 5, "period": 60 } },
+        { "name": "DOWNLOAD_LIMIT", "namespace_id": "9604", "simple": { "limit": 10, "period": 60 } }
+      ]
     }
   }
 }

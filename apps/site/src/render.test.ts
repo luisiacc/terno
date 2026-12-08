@@ -512,7 +512,18 @@ describe("the privacy policy", () => {
       expect(google.querySelectorAll("ul > li")).toHaveLength(2);
       expect(doc.body.textContent).not.toMatch(/your contacts|contacts’|other contacts|tus contactos|otros contactos|People API|Photos from Google|Fotos de Google/i);
     }
-    expect(page("/privacy/").body.textContent).toContain("Last updated: December 2, 2026");
+  });
+
+  it("plan 363: the website section says downloads are counted, apart and without anything that tells people apart; dated", () => {
+    for (const [path, counts, nothing, date] of [
+      ["/privacy/", /counts downloads.*three separate counts, never combined.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 8, 2026"],
+      ["/es/privacy/", /Cuenta las descargas.*tres cuentas separadas, nunca combinadas.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 8 de diciembre de 2026"],
+    ] as const) {
+      const site = page(path).querySelector("section#site")!.textContent!;
+      expect(site).toMatch(counts);
+      expect(site).not.toMatch(nothing);
+      expect(page(path).body.textContent).toContain(date);
+    }
   });
 
   it("plan 328: Photos from Contacts is named where your mail stays: read on the Mac, kept in memory, sent nowhere", () => {

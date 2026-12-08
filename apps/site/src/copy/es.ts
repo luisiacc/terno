@@ -589,7 +589,7 @@ export const es: SiteCopy = {
     privacy: {
       title: "Privacidad",
       intro: "Terno guarda tu correo en tu ordenador. Ningún servidor de Terno guarda tu correo, y no necesitas una cuenta de Terno salvo que te suscribas a Terno Pro. Esta página explica exactamente qué hacen con tus datos la app, Terno Pro y este sitio web.",
-      updated: "Última actualización: 2 de diciembre de 2026",
+      updated: "Última actualización: 8 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {
@@ -706,8 +706,9 @@ export const es: SiteCopy = {
           id: "site",
           title: "Este sitio web",
           body: [
-            "Este sitio lo sirve Cloudflare. No tiene cookies, ni analítica, ni scripts o fuentes de terceros.",
-            "Solo guarda lo que das a la lista de espera: tu dirección de correo, la plataforma que elegiste y cuándo te uniste. Se borra cuando te escribamos para decirte que Terno está listo para tu plataforma, o antes si lo pides. Tu dirección IP se usa un momento para frenar abusos y no se guarda, y el servidor no registra lo que envías.",
+            "Este sitio lo sirve Cloudflare. No tiene cookies, ni seguimiento, ni scripts o fuentes de terceros.",
+            "Cuenta las descargas. Un clic en un botón de descarga suma uno a la cuenta de ese día para el archivo. También suma uno a tres cuentas separadas, nunca combinadas: el país en el que Cloudflare te sitúa, de dónde vino el clic (una página de este sitio, o un tipo de sitio como un buscador, nunca su dirección) y tu tipo de ordenador. No se guarda nada que distinga a una persona de otra: ni tu dirección IP, ni los datos de tu navegador. La app Terno en sí no cuenta nada.",
+            "Aparte de esas cuentas, solo guarda lo que das a la lista de espera: tu dirección de correo, la plataforma que elegiste y cuándo te uniste. Se borra cuando te escribamos para decirte que Terno está listo para tu plataforma, o antes si lo pides. Tu dirección IP se usa un momento para frenar abusos y no se guarda, y el servidor no registra lo que envías.",
           ],
         },
         {

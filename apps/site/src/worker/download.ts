@@ -30,7 +30,12 @@ interface Release {
   prerelease: boolean;
   assets: { name: string; browser_download_url: string }[];
 }
-type Picks = Partial<Record<Target, string>>;
+/** each target's file: where it is, and the name that matched (plan 363 counts by it) */
+export interface Asset {
+  url: string;
+  name: string;
+}
+type Picks = Partial<Record<Target, Asset>>;
 
 /** The release's file for each target: only a stable release's, and only from GitHub's own download host. */
 export function pickAssets(release: Release | null): Picks {
@@ -38,12 +43,13 @@ export function pickAssets(release: Release | null): Picks {
   if (!release || release.draft || release.prerelease) return picks;
   for (const [target, file] of Object.entries(TARGETS) as [Target, RegExp][]) {
     const asset = release.assets.find((a) => file.test(a.name));
-    if (asset?.browser_download_url.startsWith(`https://github.com/${REPO}/releases/download/`)) picks[target] = asset.browser_download_url;
+    if (asset?.browser_download_url.startsWith(`https://github.com/${REPO}/releases/download/`)) picks[target] = { url: asset.browser_download_url, name: asset.name };
   }
   return picks;
 }
 
-const CACHE_KEY = "https://cache.terno.app/download/latest";
+// versioned by the shape it holds (plan 363 added the name), so a deploy never reads the one before
+const CACHE_KEY = "https://cache.terno.app/download/latest-2";
 /** how long a lookup is kept: a found release, and a failure (an outage or GitHub's rate limit isn't hit per click) */
 export const KEEP_FOUND_S = 600;
 export const KEEP_FAILED_S = 60;
@@ -72,9 +78,11 @@ export interface DownloadDeps {
   cache?: Cache | null;
   /** the Worker's `ctx.waitUntil`: the shared lookup runs to the end whatever happens to the click that began it */
   waitUntil?: (work: Promise<unknown>) => void;
+  /** told what this click was sent to (plan 363): the file's name, or null for the page that says where else */
+  served?: (file: string | null) => void;
 }
 
-export async function handleDownload(req: Request, { fetcher = fetch, cache = typeof caches !== "undefined" ? caches.default : null, waitUntil }: DownloadDeps = {}): Promise<Response> {
+export async function handleDownload(req: Request, { fetcher = fetch, cache = typeof caches !== "undefined" ? caches.default : null, waitUntil, served }: DownloadDeps = {}): Promise<Response> {
   const url = new URL(req.url);
   const target = url.pathname as Target;
   if (!inflight) {
@@ -82,7 +90,8 @@ export async function handleDownload(req: Request, { fetcher = fetch, cache = ty
     waitUntil?.(inflight);
   }
   const found = (await inflight)[target];
-  if (found) return Response.redirect(found, 302);
+  served?.(found?.name ?? null);
+  if (found) return Response.redirect(found.url, 302);
   const lang = url.searchParams.get("lang") === "es" ? "/es" : "";
   return Response.redirect(`${url.origin}${lang}${MAC_TARGETS.has(target) ? "/download/" : "/download/linux/#unavailable"}`, 302);
 }

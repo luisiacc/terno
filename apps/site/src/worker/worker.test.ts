@@ -1,20 +1,24 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { deploySteps, runSteps } from "../deploy-steps.mjs";
+import { downloadsQuery, formatReport, githubCounts, sinceDay } from "../downloads-report.mjs";
 import { csvCell, rowsFromWrangler, toCsv, waitlistQuery } from "../waitlist-csv.mjs";
+import { countable, countDownload, fromOf, isBot, osOf, talliesOf } from "./download-counts";
 import { handleDownload, isTarget, KEEP_FAILED_S, KEEP_FOUND_S, pickAssets, TARGETS } from "./download";
 import { secure } from "./headers";
 import worker, { type Env } from "./index";
 import { MAX_ROWS, handleWaitlist, parseFields, validEmail } from "./waitlist";
 
+const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 /**
- * D1 on a real SQLite (node:sqlite) with the real migration, so the SQL the Worker runs is the SQL tested.
+ * D1 on a real SQLite (node:sqlite) with every migration in order, so the SQL the Worker runs is the SQL tested.
  * `fail` makes every statement throw, as a D1 outage would.
  */
 function fakeDb(o: { fail?: boolean } = {}) {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../../migrations/0001_waitlist.sql", import.meta.url), "utf8"));
+  for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) sqlite.exec(readFileSync(new URL(f, MIGRATIONS), "utf8"));
+  let queue: Promise<unknown> = Promise.resolve();
   const keys = () => (sqlite.prepare("SELECT email, platform FROM waitlist ORDER BY email, platform").all() as { email: string; platform: string }[]).map((r) => `${r.email}|${r.platform}`);
   const db = {
     sqlite,
@@ -34,8 +38,31 @@ function fakeDb(o: { fail?: boolean } = {}) {
       };
       return stmt;
     },
+    /** D1's batch: every statement or none, one batch at a time as D1 runs them */
+    batch(stmts: { run: () => Promise<unknown> }[]) {
+      const run = queue.then(async () => {
+        if (o.fail) throw new Error("D1 down");
+        sqlite.exec("BEGIN");
+        try {
+          const out = [];
+          for (const s of stmts) out.push(await s.run());
+          sqlite.exec("COMMIT");
+          return out;
+        } catch (e) {
+          sqlite.exec("ROLLBACK");
+          throw e;
+        }
+      });
+      queue = run.catch(() => {});
+      return run;
+    },
+    /** the download tallies, as "file dimension=value count" */
+    counts: () =>
+      (sqlite.prepare("SELECT day, file, dimension, value, count FROM download_counts ORDER BY file, dimension, value").all() as { day: string; file: string; dimension: string; value: string; count: number }[]).map(
+        (r) => `${r.file} ${r.dimension}=${r.value} ${r.count}`,
+      ),
   };
-  return db as unknown as D1Database & { keys: () => string[]; sqlite: DatabaseSync };
+  return db as unknown as D1Database & { keys: () => string[]; counts: () => string[]; sqlite: DatabaseSync };
 }
 /** n rows from other people */
 function fill(db: { sqlite: DatabaseSync }, n: number) {
@@ -169,17 +196,17 @@ const memoryCache = (clock = { now: 0 }) => {
 describe("download", () => {
   it("names each target's own file in the latest release: each Mac's DMG and the four Linux packages", () => {
     expect(pickAssets(release({ files: ALL }))).toEqual({
-      "/download/mac": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-arm64.dmg",
-      "/download/mac-intel": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-x64.dmg",
-      "/download/linux/deb": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-amd64.deb",
-      "/download/linux/deb-arm64": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-arm64.deb",
-      "/download/linux/rpm": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-x86_64.rpm",
-      "/download/linux/rpm-arm64": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-aarch64.rpm",
+      "/download/mac": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-arm64.dmg", name: "Terno-1.2.0-arm64.dmg" },
+      "/download/mac-intel": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-x64.dmg", name: "Terno-1.2.0-x64.dmg" },
+      "/download/linux/deb": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-amd64.deb", name: "Terno-1.2.0-linux-amd64.deb" },
+      "/download/linux/deb-arm64": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-arm64.deb", name: "Terno-1.2.0-linux-arm64.deb" },
+      "/download/linux/rpm": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-x86_64.rpm", name: "Terno-1.2.0-linux-x86_64.rpm" },
+      "/download/linux/rpm-arm64": { url: "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-aarch64.rpm", name: "Terno-1.2.0-linux-aarch64.rpm" },
     });
     // a release with only some files names only those; a draft or prerelease (never "latest", but checked) none
-    expect(pickAssets(release({ files: ["Terno-1.2.0-arm64.dmg"] }))).toEqual({ "/download/mac": expect.stringMatching(/arm64\.dmg$/) });
+    expect(pickAssets(release({ files: ["Terno-1.2.0-arm64.dmg"] }))).toEqual({ "/download/mac": { url: expect.stringMatching(/arm64\.dmg$/), name: "Terno-1.2.0-arm64.dmg" } });
     // plan 359: each Mac only its own DMG, never the other's in its place
-    expect(pickAssets(release({ files: ["Terno-1.2.0-x64.dmg"] }))).toEqual({ "/download/mac-intel": expect.stringMatching(/x64\.dmg$/) });
+    expect(pickAssets(release({ files: ["Terno-1.2.0-x64.dmg"] }))).toEqual({ "/download/mac-intel": { url: expect.stringMatching(/x64\.dmg$/), name: "Terno-1.2.0-x64.dmg" } });
     expect(pickAssets(release({ draft: true, files: ALL }))).toEqual({});
     // the guard itself, with files whose names would pass (Codex review: nightly names alone never reached it)
     expect(pickAssets(release({ prerelease: true, files: ALL }))).toEqual({});
@@ -199,7 +226,7 @@ describe("download", () => {
     for (const target of Object.keys(TARGETS)) {
       const found = await handleDownload(new Request(`https://terno.app${target}`), { fetcher: latest(release({ files: ALL })), cache: null });
       expect(found.status, target).toBe(302);
-      expect(found.headers.get("location"), target).toBe(pickAssets(release({ files: ALL }))[target as keyof typeof TARGETS]);
+      expect(found.headers.get("location"), target).toBe(pickAssets(release({ files: ALL }))[target as keyof typeof TARGETS]!.url);
     }
     for (const fetcher of [latest(null), latest(release({ files: [] })), async () => new Response("rate limited", { status: 403 }), async () => { throw new Error("offline"); }]) {
       expect((await handleDownload(new Request("https://terno.app/download/mac"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/download/");
@@ -278,6 +305,168 @@ describe("download cache", () => {
   });
 });
 
+const SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+/** a click on a download path, as Cloudflare hands it over */
+const click = (path: string, o: { ua?: string; referer?: string; country?: string; method?: string; headers?: Record<string, string> } = {}) => {
+  const req = new Request(`https://terno.app${path}`, {
+    method: o.method ?? "GET",
+    headers: { "user-agent": o.ua ?? SAFARI, "cf-connecting-ip": "203.0.113.9", ...(o.referer ? { referer: o.referer } : {}), ...o.headers },
+  });
+  Object.defineProperty(req, "cf", { value: { country: o.country ?? "ES" }, configurable: true });
+  return req;
+};
+const DAY0 = Date.UTC(2026, 11, 8, 12);
+
+describe("download counts", () => {
+  it("reads the system from the agent: iPhones and Android before the systems they name, ChromeOS apart", () => {
+    const cases: [string, string][] = [
+      [SAFARI, "mac"],
+      ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "windows"],
+      [FIREFOX_LINUX, "linux"],
+      ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", "ios"],
+      ["Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", "android"],
+      ["Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "chromeos"],
+      ["Something/1.0", "other"],
+    ];
+    for (const [ua, os] of cases) expect(osOf(ua), ua).toBe(os);
+  });
+
+  it("counts agents that name themselves, and none at all, as bots; browsers as browsers", () => {
+    for (const ua of ["", "  ", "curl/8.7.1", "Wget/1.24", "python-requests/2.32", "Go-http-client/2.0", "Mozilla/5.0 (compatible; Googlebot/2.1)", "Mozilla/5.0 (compatible; bingbot/2.0)", "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0", "Slackbot-LinkExpanding 1.0", "node-fetch", "undici"]) expect(isBot(ua), ua).toBe(true);
+    for (const ua of [SAFARI, FIREFOX_LINUX]) expect(isBot(ua), ua).toBe(false);
+  });
+
+  it("keeps where a click came from to a closed set: own pages by path, known sources by name, never an address", () => {
+    expect(fromOf(null, "terno.app")).toBe("none");
+    expect(fromOf("https://terno.app/", "terno.app")).toBe("/");
+    expect(fromOf("https://terno.app/es/download/linux/?x=1#y", "terno.app")).toBe("/es/download/linux/");
+    // a forged own path (an email in it) is only "terno.app"
+    expect(fromOf("https://terno.app/ana@example.com/", "terno.app")).toBe("terno.app");
+    expect(fromOf("https://www.google.com/", "terno.app")).toBe("google");
+    expect(fromOf("https://www.google.co.uk/", "terno.app")).toBe("google");
+    expect(fromOf("https://news.ycombinator.com/item?id=1", "terno.app")).toBe("hackernews");
+    expect(fromOf("https://t.co/abc", "terno.app")).toBe("x");
+    expect(fromOf("https://old.reddit.com/r/linux/", "terno.app")).toBe("reddit");
+    expect(fromOf("https://github.com/luisiacc/terno", "terno.app")).toBe("github");
+    // an IP, a company's own host, a look-alike, junk: "other", never their names
+    for (const ref of ["http://192.168.1.20/", "https://mail.acme-corp.example/", "https://google.evil.example/", "https://notgithub.com/", "not a url", "ftp://github.com/"]) expect(fromOf(ref, "terno.app"), ref).toBe("other");
+    // the preview Worker's own host is its own
+    expect(fromOf("https://terno-site-preview.x.workers.dev/download/", "terno-site-preview.x.workers.dev")).toBe("/download/");
+  });
+
+  it("counts only a GET that isn't a prefetch", () => {
+    expect(countable(click("/download/mac"))).toBe(true);
+    for (const method of ["HEAD", "POST", "OPTIONS"]) expect(countable(click("/download/mac", { method })), method).toBe(false);
+    for (const headers of [{ "sec-purpose": "prefetch" }, { "sec-purpose": "prefetch;prerender" }, { purpose: "prefetch" }, { "x-moz": "prefetch" }]) expect(countable(click("/download/mac", { headers })), JSON.stringify(headers)).toBe(false);
+  });
+
+  it("tallies a browser four ways, apart; a bot only as a bot; a click with no file only as what it was", () => {
+    expect(talliesOf(click("/download/mac", { referer: "https://terno.app/", country: "US" }), true)).toEqual([
+      { dimension: "agent", value: "browser" },
+      { dimension: "country", value: "US" },
+      { dimension: "from", value: "/" },
+      { dimension: "os", value: "mac" },
+    ]);
+    expect(talliesOf(click("/download/mac", { ua: "curl/8" }), true)).toEqual([{ dimension: "agent", value: "bot" }]);
+    expect(talliesOf(click("/download/mac"), false)).toEqual([{ dimension: "agent", value: "browser" }]);
+    // Cloudflare's country or XX, nothing else
+    const odd = click("/download/mac");
+    Object.defineProperty(odd, "cf", { value: { country: "<script>" } });
+    expect(talliesOf(odd, true)[1]).toEqual({ dimension: "country", value: "XX" });
+  });
+
+  it("adds one per tally per day: the first makes the rows, the same again adds, another day its own", async () => {
+    const DB = fakeDb();
+    await countDownload(click("/download/linux/deb", { ua: FIREFOX_LINUX, referer: "https://terno.app/download/linux/" }), "Terno-1.0.2-linux-amd64.deb", true, { DB }, DAY0);
+    await countDownload(click("/download/linux/deb", { ua: FIREFOX_LINUX, referer: "https://www.google.com/", country: "DE" }), "Terno-1.0.2-linux-amd64.deb", true, { DB }, DAY0);
+    await countDownload(click("/download/linux/deb", { ua: "curl/8" }), "Terno-1.0.2-linux-amd64.deb", true, { DB }, DAY0);
+    expect(DB.counts()).toEqual([
+      "Terno-1.0.2-linux-amd64.deb agent=bot 1",
+      "Terno-1.0.2-linux-amd64.deb agent=browser 2",
+      "Terno-1.0.2-linux-amd64.deb country=DE 1",
+      "Terno-1.0.2-linux-amd64.deb country=ES 1",
+      "Terno-1.0.2-linux-amd64.deb from=/download/linux/ 1",
+      "Terno-1.0.2-linux-amd64.deb from=google 1",
+      "Terno-1.0.2-linux-amd64.deb os=linux 2",
+    ]);
+    await countDownload(click("/download/linux/deb", { ua: "curl/8" }), "Terno-1.0.2-linux-amd64.deb", true, { DB }, DAY0 + 86_400_000);
+    expect((DB as unknown as { sqlite: DatabaseSync }).sqlite.prepare("SELECT day, count FROM download_counts WHERE value = 'bot' ORDER BY day").all()).toEqual([
+      { day: "2026-12-08", count: 1 },
+      { day: "2026-12-09", count: 1 },
+    ]);
+    // nothing that tells people apart is stored: no IP, no agent string, no address
+    const stored = JSON.stringify((DB as unknown as { sqlite: DatabaseSync }).sqlite.prepare("SELECT * FROM download_counts").all());
+    for (const leak of ["203.0.113.9", "Firefox", "google.com", "curl"]) expect(stored).not.toContain(leak);
+  });
+
+  it("never throws: a rate-limited click, a failing limiter or a D1 outage just isn't counted", async () => {
+    const DB = fakeDb();
+    await countDownload(click("/download/mac"), "Terno-1.0.2-arm64.dmg", true, { DB, DOWNLOAD_LIMIT: limiter(false) }, DAY0);
+    await countDownload(click("/download/mac"), "Terno-1.0.2-arm64.dmg", true, { DB, DOWNLOAD_LIMIT: { limit: async () => { throw new Error("limiter down"); } } as unknown as RateLimit }, DAY0);
+    expect(DB.counts()).toEqual([]);
+    await expect(countDownload(click("/download/mac"), "Terno-1.0.2-arm64.dmg", true, { DB: fakeDb({ fail: true }) }, DAY0)).resolves.toBeUndefined();
+    await countDownload(click("/download/mac"), "Terno-1.0.2-arm64.dmg", true, { DB, DOWNLOAD_LIMIT: limiter(true) }, DAY0);
+    expect(DB.counts()).toContain("Terno-1.0.2-arm64.dmg agent=browser 1");
+  });
+});
+
+describe("downloads report", () => {
+  it("takes whole days from 1 (today, UTC) to ten years, and builds its query only from a day", () => {
+    expect(sinceDay(1, DAY0)).toBe("2026-12-08");
+    expect(sinceDay(30, DAY0)).toBe("2026-11-09");
+    for (const bad of [0, -1, 1.5, Number.NaN, 3651]) expect(() => sinceDay(bad, DAY0), String(bad)).toThrow(/whole number/);
+    expect(downloadsQuery("2026-12-08")).toContain("WHERE day >= '2026-12-08'");
+    expect(() => downloadsQuery("2026-12-08' OR 1=1 --")).toThrow(/not a day/);
+  });
+
+  it("reads GitHub's count of every file of every release", () => {
+    expect(githubCounts([{ assets: [{ name: "a.dmg", download_count: 3 }] }, { assets: [{ name: "b.deb", download_count: 0 }] }, {}])).toEqual(
+      new Map([
+        ["a.dmg", 3],
+        ["b.deb", 0],
+      ]),
+    );
+  });
+
+  const rows = [
+    { file: "Terno-1.0.1-arm64.dmg", dimension: "agent", value: "browser", count: 2 },
+    { file: "Terno-1.0.2-linux-amd64.deb", dimension: "agent", value: "bot", count: 5 },
+    { file: "Terno-1.0.2-linux-amd64.deb", dimension: "agent", value: "browser", count: 1 },
+    { file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "browser", count: 3 },
+    { file: "Terno-1.0.2-arm64.dmg", dimension: "country", value: "US", count: 3 },
+    { file: "Terno-1.0.2-linux-amd64.deb", dimension: "country", value: "US", count: 1 },
+    { file: "Terno-1.0.2-arm64.dmg", dimension: "from", value: "/", count: 2 },
+    { file: "Terno-1.0.2-arm64.dmg", dimension: "from", value: "hackernews", count: 1 },
+    { file: "Terno-1.0.2-arm64.dmg", dimension: "os", value: "plan9", count: 3 },
+    { file: "/download/mac-intel", dimension: "agent", value: "browser", count: 4 },
+  ];
+
+  it("lists versions newest first, each file's browsers and bots beside GitHub's count; clicks with no file apart", () => {
+    const text = formatReport(rows, { days: 30, since: "2026-11-09", today: "2026-12-08", github: new Map([["Terno-1.0.2-arm64.dmg", 9]]) });
+    const lines = text.split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    expect(at("1.0.2")).toBeLessThan(at("1.0.1"));
+    expect(lines[at("Mac, Apple chip (.dmg)")]).toMatch(/1\.0\.2\s+Mac, Apple chip \(\.dmg\)\s+3\s+0\s+9$/);
+    expect(lines[at("Linux x64 (.deb)")]).toMatch(/Linux x64 \(\.deb\)\s+1\s+5\s+0$/);
+    expect(lines[at("Total")]).toMatch(/Total\s+6\s+5$/);
+    expect(text).toContain("No file to send (the page that says where else): Mac, Intel 4");
+    // the breakdowns: browsers sent to a file, a fallback never in them; own pages read as addresses, unknown values as themselves
+    expect(text).toMatch(/Country:\s+US 4\n/);
+    expect(text).toMatch(/Came from:\s+terno\.app\/ 2 · hackernews 1/);
+    expect(text).toMatch(/System:\s+plan9 3/);
+    expect(text).toContain("2026-11-09 to 2026-12-08 (UTC)");
+  });
+
+  it("says ? for GitHub when it couldn't be read, never 0; says so when there's nothing", () => {
+    const text = formatReport(rows, { days: 1, since: "2026-12-08", today: "2026-12-08", github: null });
+    expect(text.split("\n").find((l) => l.includes("Mac, Apple chip"))).toMatch(/\?$/);
+    expect(text).toContain("couldn't be read");
+    expect(text).toContain("terno.app downloads, 2026-12-08 (UTC)");
+    expect(formatReport([], { days: 7, since: "2026-12-02", today: "2026-12-08", github: null })).toContain("No downloads in this time.");
+  });
+});
+
 describe("deploy", () => {
   for (const preview of [false, true])
     it(`${preview ? "preview" : "production"}: the database is created and migrated before the Worker goes live; a failing migration stops the deploy`, async () => {
@@ -297,6 +486,11 @@ describe("deploy", () => {
 
 /** a Worker's context: what it's asked to finish after the response */
 const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+/** a context that keeps the work it's handed, so a test can let it finish */
+const keeping = () => {
+  const work: Promise<unknown>[] = [];
+  return { ctx: { waitUntil: (w: Promise<unknown>) => void work.push(w), passThroughOnException: () => {} } as unknown as ExecutionContext, settle: () => Promise.all(work) };
+};
 
 describe("worker", () => {
   const env = (): Env => ({ DB: fakeDb(), ASSETS: { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) } as unknown as Fetcher });
@@ -338,6 +532,61 @@ describe("worker", () => {
     const page = await worker.fetch(new Request("https://terno.app/download/linux/"), env(), ctx);
     expect(page.status).toBe(200);
     expect(page.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+  });
+
+  it("plan 363: counts a download after the response, by its file; never a HEAD, a prefetch or a page; a fallback by its path", async () => {
+    const real = globalThis.fetch;
+    let lookups = 0;
+    let up = true;
+    globalThis.fetch = (async (u: string | URL | Request) => (lookups++, up ? latest(release({ files: ALL }))(u) : new Response("down", { status: 503 }))) as typeof fetch;
+    try {
+      const e = env();
+      const bg = keeping();
+      // a rush of two for the same file on a cold cache: one lookup, two counts
+      const both = await Promise.all([worker.fetch(click("/download/linux/deb", { ua: FIREFOX_LINUX }), e, bg.ctx), worker.fetch(click("/download/linux/deb", { ua: FIREFOX_LINUX }), e, bg.ctx)]);
+      expect(both.map((r) => r.status)).toEqual([302, 302]);
+      expect(lookups).toBe(1);
+      await worker.fetch(click("/download/linux/deb", { method: "HEAD" }), e, bg.ctx);
+      await worker.fetch(click("/download/linux/deb", { headers: { "sec-purpose": "prefetch;prerender" } }), e, bg.ctx);
+      await worker.fetch(click("/download/linux/"), e, bg.ctx);
+      await worker.fetch(new Request("https://www.terno.app/download/mac"), e, bg.ctx);
+      await bg.settle();
+      const db = e.DB as unknown as { counts: () => string[] };
+      expect(db.counts().filter((c) => c.includes("agent="))).toEqual(["Terno-1.2.0-linux-amd64.deb agent=browser 2"]);
+      // GitHub down: the click still goes somewhere, counted under its path and nothing else
+      up = false;
+      const cold = { ...e, DB: fakeDb() };
+      const down = keeping();
+      const res = await worker.fetch(click("/download/mac-intel?lang=es"), cold, down.ctx);
+      expect(res.headers.get("location")).toBe("https://terno.app/es/download/");
+      await down.settle();
+      expect((cold.DB as unknown as { counts: () => string[] }).counts()).toEqual(["/download/mac-intel agent=browser 1"]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it("plan 363: the redirect never waits on counting, and a broken limiter or D1 never fails it", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = latest(release({ files: ALL })) as typeof fetch;
+    try {
+      const hanging = { limit: () => new Promise(() => {}) } as unknown as RateLimit;
+      const res = await worker.fetch(click("/download/mac"), { ...env(), DOWNLOAD_LIMIT: hanging }, ctx);
+      expect(res.status).toBe(302);
+      const broken = keeping();
+      const failing = await worker.fetch(click("/download/mac"), { ...env(), DB: fakeDb({ fail: true }), DOWNLOAD_LIMIT: { limit: async () => { throw new Error("down"); } } as unknown as RateLimit }, broken.ctx);
+      expect(failing.status).toBe(302);
+      await expect(broken.settle()).resolves.toBeDefined();
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it("plan 363: each environment gives downloads their own limiter, apart from the waitlist's", () => {
+    const config = JSON.parse(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+    const limits = (l: { name: string; namespace_id: string }[]) => Object.fromEntries(l.map((r) => [r.name, r.namespace_id]));
+    expect(limits(config.ratelimits)).toEqual({ WAITLIST_LIMIT: "9601", DOWNLOAD_LIMIT: "9603" });
+    expect(limits(config.env.preview.ratelimits)).toEqual({ WAITLIST_LIMIT: "9602", DOWNLOAD_LIMIT: "9604" });
   });
 
   it("caches hashed assets for a year", async () => {
