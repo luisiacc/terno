@@ -320,7 +320,7 @@ function Joining({ joining, pairing, account, busy, act }: { joining: JoiningVie
         </Button>
       </div>
     );
-  if (pairing || joining?.phase === "code") return <CodeField pairing={pairing} codeShowing={joining?.codeShowing ?? true} />;
+  if (pairing || joining?.phase === "code") return <CodeField pairing={pairing} codeShowing={joining?.codeShowing ?? true} mailboxFailed={joining?.failure === "mailbox"} />;
   if (!joining) return null;
 
   const codeInstead = joining.offerCode && (
@@ -351,7 +351,7 @@ function Joining({ joining, pairing, account, busy, act }: { joining: JoiningVie
     return (
       <div className="py-3" data-testid="devices-joining" data-phase="failed" data-failure={joining.failure ?? undefined}>
         <p role="alert" className="text-sm">
-          {t(mailbox ? "devices.joining.mailbox" : "devices.joining.expired")}
+          {t(mailbox ? "devices.joining.mailbox" : joining.failure === "ended" ? "devices.joining.ended" : "devices.joining.expired")}
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {!mailbox && (
@@ -378,8 +378,11 @@ function Joining({ joining, pairing, account, busy, act }: { joining: JoiningVie
   );
 }
 
-/** §4.7 item 5, on N: the code shown on the other device, one field, sent as the sixth digit is typed (§4.3) */
-function CodeField({ pairing, codeShowing }: { pairing: PairingView | null; codeShowing: boolean }) {
+/**
+ * §4.7 item 5, on N: the code shown on the other device, one field, sent as the sixth digit is typed (§4.3); after the
+ * mailbox couldn't confirm this device, why it's a code now, above the field (the code review, G11)
+ */
+function CodeField({ pairing, codeShowing, mailboxFailed }: { pairing: PairingView | null; codeShowing: boolean; mailboxFailed: boolean }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -404,6 +407,11 @@ function CodeField({ pairing, codeShowing }: { pairing: PairingView | null; code
 
   return (
     <div className="py-3" data-testid="devices-join" data-phase={working ? "joining" : "code"}>
+      {mailboxFailed && (
+        <p role="alert" className="mb-2 text-sm" data-testid="devices-join-mailbox-failed">
+          {t("devices.joining.mailbox")}
+        </p>
+      )}
       <p id={label} className="text-sm font-medium">
         {t("devices.join.label")}
       </p>

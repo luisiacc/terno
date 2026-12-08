@@ -49,6 +49,8 @@ export async function notMe(): Promise<DevicesOutcome> {
 }
 /** §4.7 item 7: "{device} was added" dismissed */
 export const dismissAdded = (installId: string) => run(() => client.call("devices.dismissAdded", { installId }));
+/** §4.7 items 5 and 7 (the code review, G12): "Terno couldn't confirm" or "The code is showing on {device}" dismissed */
+export const dismissNotice = (notice: "suspected" | "codeShownOn") => run(() => client.call("devices.dismissNotice", { notice }));
 export const removeDevice = (installId: string, lostOrStolen: boolean) => run(() => client.call("devices.remove", { installId, lostOrStolen }));
 export const startOver = () => run(() => client.call("devices.startOver", {}));
 export const setDevicesSwitch = (name: "shareAiWork" | "syncSettings", on: boolean) => run(() => client.call("devices.setSwitch", { switch: name, on }));

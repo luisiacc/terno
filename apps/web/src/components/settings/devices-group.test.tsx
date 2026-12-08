@@ -341,6 +341,42 @@ describe("plan 320: Devices in My Account", () => {
     expect(host.childElementCount).toBe(0);
   });
 
+  it("the code review, G12: the code shown elsewhere and the unconfirmed join can be dismissed; the main window says when this Mac's own join needs the person, opening Devices", async () => {
+    await show({ ...PAIRED, codeShownOn: { installId: "inst_lap00001", name: null }, suspected: true }, <MainDevicesNotices />);
+    answers.set("devices.dismissNotice", (p) => ({ ...shown, ...((p as { notice: string }).notice === "suspected" ? { suspected: false } : { codeShownOn: null }) }));
+    await click("devices-code-shown-on-dismiss");
+    await settle();
+    expect(calls("devices.dismissNotice")).toEqual([{ notice: "codeShownOn" }]);
+    expect(q("devices-code-shown-on")).toBeNull();
+    await click("devices-suspected-dismiss");
+    await settle();
+    expect(calls("devices.dismissNotice")).toEqual([{ notice: "codeShownOn" }, { notice: "suspected" }]);
+    expect(q("devices-suspected")).toBeNull();
+
+    // this Mac's own join: waiting needs nothing; a code, a code to the account, or a stop does
+    await show({ ...OFF, joining: joiningAs({ phase: "waiting" }) }, <MainDevicesNotices />);
+    expect(q("devices-joining-banner")).toBeNull();
+    for (const joining of [joiningAs({ phase: "code" }), joiningAs({ phase: "stepUp" }), joiningAs({ phase: "failed", failure: "expired" })]) {
+      await hear({ ...OFF, joining });
+      expect(text("devices-joining-banner")).toContain("Finish adding this device to your Terno account.");
+    }
+    await click("devices-joining-open");
+    expect(useApp.getState().dialog).toBe("settings");
+    expect(useApp.getState().settingsTab).toBe("account");
+    await act(async () => useApp.setState({ dialog: null }));
+  });
+
+  it("the code review, G11, G14: the mailbox's failure stays said beside the code field; a join the other side stopped says so, with Try again", async () => {
+    await show({ ...OFF, joining: joiningAs({ phase: "code", failure: "mailbox" }) });
+    expect(text("devices-join-mailbox-failed")).toBe("Terno couldn’t add this device through your mailbox. Use a code instead.");
+    expect(q("devices-join-code")).not.toBeNull();
+    await hear({ ...OFF, joining: joiningAs({ phase: "code" }) });
+    expect(q("devices-join-mailbox-failed")).toBeNull();
+    await hear({ ...OFF, joining: joiningAs({ phase: "failed", failure: "ended" }) });
+    expect(q("devices-joining")!.textContent).toContain("Your other device stopped adding this one.");
+    expect(q("devices-join-again")).not.toBeNull();
+  });
+
   it("set up again elsewhere, or removed: says so, with no way to add from here; Start over is offered", async () => {
     await show({ ...OFF, status: "setUpElsewhere" });
     expect(q("devices-stopped-here")!.textContent).toBe("Sharing was set up again on another device.");

@@ -161,5 +161,52 @@ test.describe("Devices", () => {
     await group.getByTestId("devices-added-dismiss").click();
     await expect(group.getByTestId("devices-added")).toHaveCount(0);
     await expect(list.getByTestId("devices-added")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    // the code review, G12: the code shown elsewhere and a join that couldn't be confirmed, each with its own dismiss
+    devices.dismissNotice = (notice) => {
+      now = notice === "suspected" ? { ...now, suspected: false } : { ...now, codeShownOn: null };
+      return now;
+    };
+    say({ ...paired, codeShownOn: { installId: "inst_laptop01", name: "Laptop" }, suspected: true });
+    await expect(list.getByTestId("devices-code-shown-on")).toContainText("The code is showing on Laptop.");
+    await expect(list.getByTestId("devices-suspected")).toBeVisible();
+    if (SHOTS) {
+      await list.screenshot({ path: `${SHOTS}/notices-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await list.screenshot({ path: `${SHOTS}/notices-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-suspected]");
+    await list.getByTestId("devices-code-shown-on-dismiss").click();
+    await expect(list.getByTestId("devices-code-shown-on")).toHaveCount(0);
+    await list.getByTestId("devices-suspected-dismiss").click();
+    await expect(list.getByTestId("devices-suspected")).toHaveCount(0);
+
+    // this Mac's own join needing the person: said at the top of the main window, opening Devices
+    say({ ...off, joining: { phase: "code", offerCode: false, codeShowing: false, failure: "mailbox" } });
+    const own = list.getByTestId("devices-joining-banner");
+    await expect(own).toContainText("Finish adding this device to your Terno account.");
+    if (SHOTS) {
+      await list.screenshot({ path: `${SHOTS}/own-join-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await list.screenshot({ path: `${SHOTS}/own-join-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-joining-banner]");
+    await own.getByTestId("devices-joining-open").click();
+    await expect(group.getByTestId("devices-join-mailbox-failed")).toHaveText("Terno couldn’t add this device through your mailbox. Use a code instead.");
+    await expect(group.getByTestId("devices-join-code")).toBeVisible();
+    if (SHOTS) {
+      await group.screenshot({ path: `${SHOTS}/code-field-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await group.screenshot({ path: `${SHOTS}/code-field-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=devices-group]");
   });
 });

@@ -5,7 +5,8 @@ import { Announcement } from "@terno/ui/components/announcement";
 import { Button } from "@terno/ui/components/button";
 import { Spinner } from "@terno/ui/components/spinner";
 import { CircleAlert, Laptop } from "@terno/ui/icons";
-import { askRemove, askSignOutOthers, cancelPairing, dismissAdded, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
+import { askRemove, askSignOutOthers, cancelPairing, dismissAdded, dismissNotice, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
+import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
@@ -59,6 +60,9 @@ export function DevicesNotices({ onNotYou, onSignOutOthers, onError, signingOut 
               {t("devices.showCodeHere")}
             </Button>
           }
+          onClose={() => void dismissNotice("codeShownOn").then(said)}
+          closeLabel={t("devices.addedNotice.dismiss")}
+          closeProps={{ "data-testid": "devices-code-shown-on-dismiss" }}
         />
       )}
       {afterNotMe && (
@@ -89,6 +93,9 @@ export function DevicesNotices({ onNotYou, onSignOutOthers, onError, signingOut 
               {t("devices.signOutOthers")}
             </Button>
           }
+          onClose={() => void dismissNotice("suspected").then(said)}
+          closeLabel={t("devices.addedNotice.dismiss")}
+          closeProps={{ "data-testid": "devices-suspected-dismiss" }}
         />
       )}
       {state.added.map((notice) => {
@@ -227,9 +234,16 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
   );
 }
 
+/** this Mac's own join needs the person (a code to type, a code to the account first, or why it stopped) */
+const joinNeedsYou = (state: DevicesState) => {
+  const j = state.joining;
+  return !!j && (j.phase === "code" || j.phase === "stepUp" || j.phase === "failed") && state.pairing?.role !== "joiner";
+};
+
 /**
  * The main window's: above the list, with what may need a code to the Terno account first (Remove, Sign out all other
- * devices) handed to Settings → My Account → Devices, where that code is asked.
+ * devices) handed to Settings → My Account → Devices, where that code is asked; and this Mac's own join, when it needs
+ * the person, as a line that opens Devices (the code review, G12).
  */
 export function MainDevicesNotices() {
   // a window opening after the backend last published hears the notices without asking the server (no request)
@@ -237,7 +251,25 @@ export function MainDevicesNotices() {
     void client.call("devices.current", {}).then((devices) => setApp({ devices }), () => {});
   }, []);
   const shown = useApp((s) => s.devices.added.length > 0 || s.devices.pairing?.role === "opener" || s.devices.codeShownOn !== null || s.devices.suspected);
+  const ownJoin = useApp((s) => joinNeedsYou(s.devices));
   const afterNotMe = useDevicesAsk((s) => s.notMe);
-  if (!shown && !afterNotMe) return null;
-  return <DevicesNotices onNotYou={(notice) => askRemove(notice.installId)} onSignOutOthers={askSignOutOthers} onError={(message) => snack.error(message)} />;
+  if (!shown && !afterNotMe && !ownJoin) return null;
+  return (
+    <>
+      {ownJoin && (
+        <Announcement
+          role="group"
+          data-testid="devices-joining-banner"
+          icon={<Laptop />}
+          title={t("devices.joining.needsYou")}
+          actions={
+            <Button size="xs" variant="outline" data-testid="devices-joining-open" onClick={() => openSettings("account")}>
+              {t("devices.joining.open")}
+            </Button>
+          }
+        />
+      )}
+      <DevicesNotices onNotYou={(notice) => askRemove(notice.installId)} onSignOutOthers={askSignOutOthers} onError={(message) => snack.error(message)} />
+    </>
+  );
 }
