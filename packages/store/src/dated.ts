@@ -339,6 +339,11 @@ export interface DatedStore {
      * it's consumed)
      */
     claimLook(messageId: number, now: number): Promise<boolean>;
+    /**
+     * Plan 362: the claim given back, when the look couldn't be answered yet and nothing of the reading was written (the
+     * message is read again whole). Only the claim made at `claimedAt`: a later one is another reading's.
+     */
+    releaseLook(messageId: number, claimedAt: number): Promise<void>;
   };
   /**
    * an account's received mail since then a check could read, newest first: inbound, not a draft, sent, spam or trash, not

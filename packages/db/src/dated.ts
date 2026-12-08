@@ -80,6 +80,8 @@ export function datedMarksAmong(db: Db, messageIds: readonly number[]): Set<numb
 
 /** Plan 210 (iteration 5, revision 3): the second look's one claim, in one statement (a mark claimed or gone changes nothing). */
 export const claimDatedLook = (db: Db, messageId: number, now: number): boolean => Number(db.run("UPDATE ai_dated_mail SET looked_at = ? WHERE message_id = ? AND looked_at IS NULL", now, messageId).changes) === 1;
+/** Plan 362: that claim given back (the message is read again whole) */
+export const releaseDatedLook = (db: Db, messageId: number, claimedAt: number): void => void db.run("UPDATE ai_dated_mail SET looked_at = NULL WHERE message_id = ? AND looked_at = ?", messageId, claimedAt);
 
 /** Not marked, not read: what a check may still take. */
 const UNREAD_SQL = "NOT EXISTS (SELECT 1 FROM ai_dated_mail d WHERE d.message_id = m.id) AND NOT EXISTS (SELECT 1 FROM dated_items i WHERE i.message_id = m.id)";

@@ -170,6 +170,19 @@ export function defineDatedConformance(fresh: () => Promise<MailStore>, reopen: 
         expect(await back.dated.marks.claimLook(999_999, NOW)).toBe(false);
       });
 
+      it("plan 362: a claim is given back only by the claim it names, and can then be claimed again", async () => {
+        const { store, got } = await setup();
+        const a = await got();
+        expect(await store.dated.marks.claimLook(a.id, NOW)).toBe(true);
+        await store.dated.marks.releaseLook(a.id, NOW + 1);
+        expect(await store.dated.marks.claimLook(a.id, NOW + 2)).toBe(false);
+        await store.dated.marks.releaseLook(a.id, NOW);
+        expect(await store.dated.marks.claimLook(a.id, NOW + 3)).toBe(true);
+        const back = await reopen(store);
+        expect(await back.dated.marks.claimLook(a.id, NOW + 4)).toBe(false);
+        await back.dated.marks.releaseLook(999_999, NOW);
+      });
+
       it("the source says what the reader needs, without the body", async () => {
         const { store, got } = await setup();
         const promo = await got({ gmailLabels: ["INBOX", "CATEGORY_PROMOTIONS"], listId: "deals.bank.test", subject: "Your bill" });

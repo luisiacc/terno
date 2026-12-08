@@ -87,6 +87,13 @@ export function claimDatedLook(c: Ctx, messageId: number, now: number): boolean 
   return true;
 }
 
+/** Plan 362: that claim given back (the message is read again whole); only the claim made at `claimedAt`. */
+export function releaseDatedLook(c: Ctx, messageId: number, claimedAt: number): void {
+  const marks = T(c, "ai_dated_mail");
+  const mark = marks.get(messageId);
+  if (mark && mark.looked_at === claimedAt) marks.update(mark, { looked_at: null });
+}
+
 /** Not marked, not read: what a check may still take. */
 const unread = (c: Ctx, id: number): boolean => !T(c, "ai_dated_mail").has(id) && T(c, "dated_items").count("message", id) === 0;
 
