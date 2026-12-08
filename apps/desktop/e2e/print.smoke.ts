@@ -19,11 +19,12 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { printFixtures, type PrintFixtureKey } from "@terno/mock-data";
 import { cleanupOwned, closePackaged, copyTree } from "./packaged-fixture";
 import { pdfProblems, QUERY, readPdf } from "../../web/e2e/print-pdf";
+import { PACKAGED_APP } from "./packaged-app";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../../..");
 const DEV = process.env.TERNO_PRINT_SMOKE_DEV === "1";
-const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = PACKAGED_APP;
 const KEEP = process.env.TERNO_SMOKE_PDF_OUT;
 const me = { name: "Luis Cordero", email: "" };
 const fixtures = new Map(printFixtures(me).map((f) => [f.key, f]));

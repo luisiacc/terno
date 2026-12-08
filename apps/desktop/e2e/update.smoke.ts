@@ -254,6 +254,8 @@ test("a corrupted download is refused (sha512): an integrity error, and the app 
   expect(requests).toEqual([]);
   // the manual check is one grant, the download a second
   expect((await updates<{ status: string }>("check")).status).toBe("available");
+  // plan 359: the size offered is this Mac's own zip's, not the Intel decoy's listed first
+  expect((await updates<{ available: { size: number | null } | null }>("state")).available?.size).toBe(statSync(join(work, "feed", "Terno-0.1.1-arm64-mac.zip")).size);
   await updates("download");
   await expect.poll(async () => (await state()).error, { timeout: 120_000 }).toMatchObject({ stage: "download", kind: "integrity" });
   expect((await state()).ready).toBeNull();

@@ -8,9 +8,10 @@ import { nativeDeadline, nativeLifecycle, preserveNativeProfile, traceNative } f
 import { blockExternal, cleanupOwned, closePackaged, copyTree, seededProfile } from "./packaged-fixture";
 import { openDatabase, SqlMailStore } from "../../../packages/db/src/index";
 import { BACKOFF_MS } from "../src/diag/supervisor";
+import { PACKAGED_APP } from "./packaged-app";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
-const DEV = process.env.TERNO_RELOAD_SMOKE_DEV === "1", source = join(here, "../release/mac-arm64/Terno.app");
+const DEV = process.env.TERNO_RELOAD_SMOKE_DEV === "1", source = PACKAGED_APP;
 const requireWeb = createRequire(join(repo, "apps/web/package.json"));
 const axeSource = readFileSync(requireWeb.resolve("axe-core/axe.min.js"), "utf8");
 const shots = process.env.TERNO_RELOAD_SMOKE_SHOTS ?? mkdtempSync("/tmp/terno-native-reload-shots-");

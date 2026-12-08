@@ -1,7 +1,7 @@
 /**
  * Plan 283 (CASA 6.2.1): a packaged Terno can't be started with a debugger. Nothing here attaches Playwright, so it runs
  * on a shipped build too: TERNO_SMOKE_SHIPPED=1 says that's what it's given (`playwright.shipped.config.ts`, the release
- * jobs), otherwise it expects the inspectable build `pnpm dist:mac` makes. macOS: release/mac-arm64/Terno.app (or
+ * jobs), otherwise it expects the inspectable build `pnpm dist:mac` makes. macOS: this Mac's architecture's app (e2e/packaged-app.ts; or
  * TERNO_SMOKE_APP), copied out of the repo; Linux: the installed package (TERNO_LINUX_APP, else /opt/Terno/terno).
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -9,18 +9,17 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 // @ts-expect-error a build script (plain JS)
 import { assertFuses } from "../scripts/fuses.mjs";
 // @ts-expect-error a build script (plain JS)
 import { electronDist } from "../scripts/package-stage.mjs";
 import { copyTree, stopSpawned } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
-const here = dirname(fileURLToPath(import.meta.url));
 const linux = process.platform === "linux";
 const shipped = process.env.TERNO_SMOKE_SHIPPED === "1";
-const SOURCE = linux ? (process.env.TERNO_LINUX_APP ?? "/opt/Terno/terno") : (process.env.TERNO_SMOKE_APP ?? join(here, "../release/mac-arm64/Terno.app"));
+const SOURCE = linux ? (process.env.TERNO_LINUX_APP ?? "/opt/Terno/terno") : (PACKAGED_APP);
 let work: string;
 /** what the fuses are read from: the .app, or the Linux executable */
 let app: string;

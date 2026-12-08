@@ -4,13 +4,12 @@
  * from a draft; each item reaches the window. Runs against the packaged app (`pnpm dist:mac`).
  */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { copyTree, seededProfile, closePackaged } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = PACKAGED_APP;
 
 let workdir: string;
 let app: ElectronApplication;

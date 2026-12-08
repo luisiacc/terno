@@ -9,15 +9,23 @@ import { createServer } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect as baseExpect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { copyTree, closePackaged } from "./packaged-fixture";
 import { parseRaw } from "@terno/mail";
 import { SMTPServer } from "smtp-server";
+import { PACKAGED_APP } from "./packaged-app";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SOURCE_APP = process.env.TERNO_SMOKE_APP ?? join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = PACKAGED_APP;
 /** the app's architecture as lipo and `file` name it (arm64, x86_64), read from what was built */
-let lipo: string;
+const lipo = existsSync(SOURCE_APP) ? execFileSync("lipo", ["-archs", join(SOURCE_APP, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim() : "";
+/**
+ * plan 359: the Intel app on an Apple silicon Mac runs under Rosetta, which translates each fresh copy as it first runs
+ * (measured 93 s to the first mail on a busy machine): longer waits there, the same checks
+ */
+const translated = lipo === "x86_64" && process.arch === "arm64";
+const expect = translated ? baseExpect.configure({ timeout: 30_000 }) : baseExpect;
+if (translated) test.describe.configure({ timeout: 180_000 });
 let workdir: string;
 let app: ElectronApplication;
 let page: Page;
@@ -31,7 +39,7 @@ test.beforeAll(async () => {
   // an app asked for by name never passes by skipping
   if (process.env.TERNO_SMOKE_APP && !existsSync(SOURCE_APP)) throw new Error(`${SOURCE_APP} missing`);
   test.skip(!existsSync(SOURCE_APP), "run `pnpm dist:mac` first");
-  lipo = execFileSync("lipo", ["-archs", join(SOURCE_APP, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim();
+  if (translated) test.setTimeout(420_000);
   workdir = mkdtempSync(join("/tmp", "terno-smoke-"));
   appPath = join(workdir, "Terno.app");
   copyTree(SOURCE_APP, appPath);
@@ -54,7 +62,7 @@ test.beforeAll(async () => {
   delete env.ELECTRON_RUN_AS_NODE;
   app = await electron.launch({ executablePath: join(appPath, "Contents/MacOS/Terno"), env });
   page = await app.firstWindow();
-  await page.locator("[data-testid=thread-row]").first().waitFor({ timeout: 60_000 });
+  await page.locator("[data-testid=thread-row]").first().waitFor({ timeout: translated ? 360_000 : 60_000 });
 });
 
 test.afterAll(async () => {

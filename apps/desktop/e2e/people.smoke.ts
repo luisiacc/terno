@@ -15,10 +15,11 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 
 import { blockExternal, cleanupOwned, closePackaged, copyTree } from "./packaged-fixture";
 import { assertPackagedUpgrade, packagedSchemaVersion, profileFacts, toV13 } from "./people-profile";
+import { PACKAGED_APP } from "./packaged-app";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../../..");
-const SOURCE_APP = process.env.TERNO_PEOPLE_SOURCE_APP ?? join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = process.env.TERNO_PEOPLE_SOURCE_APP ?? PACKAGED_APP;
 
 let workdir: string;
 let app: ElectronApplication;

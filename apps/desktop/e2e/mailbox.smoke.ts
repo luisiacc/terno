@@ -15,25 +15,24 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { MIGRATIONS, SCHEMA_VERSION } from "../../../packages/db/src/migrations";
 import { nodeSqliteDriver } from "../../../packages/db/src/node-driver";
 import { Db } from "../../../packages/db/src/sqlite";
 import { BODY_READY_APPLICATION_ID } from "../../../packages/db/src/body-upgrade";
 import { closePackaged } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const APP = join(here, "../release/mac-arm64/Terno.app");
+const APP = PACKAGED_APP;
 const PREV = SCHEMA_VERSION - 1;
 
 let work: string;
 let app: ElectronApplication | undefined;
 
 test.beforeAll(() => {
-  if (!existsSync(APP)) throw new Error("release/mac-arm64/Terno.app missing: run `pnpm dist:mac` first");
+  if (!existsSync(APP)) throw new Error(`${APP} missing: run \`pnpm dist:mac\` first`);
   work = mkdtempSync(join(tmpdir(), "terno-mailbox-smoke-"));
 });
 

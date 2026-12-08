@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { copyTree, closePackaged } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
-const sourceApp = fileURLToPath(new URL("../release/mac-arm64/Terno.app", import.meta.url));
+const sourceApp = PACKAGED_APP;
 
 test("the signed copied app executes its shipped incoming worker inside a utility process", async () => {
   test.skip(!existsSync(sourceApp), "run `pnpm dist:mac` first");

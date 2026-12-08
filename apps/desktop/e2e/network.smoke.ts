@@ -9,10 +9,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { copyTree, closePackaged } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.TERNO_NETWORK_SMOKE_DEV === "1";
-const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = PACKAGED_APP;
 
 let workdir: string;
 let app: ElectronApplication | null = null;

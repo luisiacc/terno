@@ -11,15 +11,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import imapkit from "imapkit";
 import { SMTPServer } from "smtp-server";
 import { blockExternal, cleanupOwned, closePackaged, copyTree } from "./packaged-fixture";
+import { PACKAGED_APP } from "./packaged-app";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = PACKAGED_APP;
 const ME = "memory@test.local";
 const MESSAGES = 2500;
 /** at least this many PDFs stored (the sync takes what its body policy fetches: ~75 of the 145 here) */
