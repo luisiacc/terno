@@ -100,14 +100,9 @@ test.describe("follow-ups (plan 142)", () => {
       // the fourth panel round (revision 10): a promise that named no day says none, never the moment it's placed at; the
       // person once, by their first name
       await expect(line.getByTestId("thread-dated-text")).toHaveText("You told Tom you’d send the contract");
-      // one vocabulary with the conversation's dated line, in its weights: Done outlined, Later and Remove quiet
-      await expect(line.getByTestId("thread-dated-done")).toHaveText("Done");
-      await expect(line.getByTestId("thread-dated-later")).toHaveText("Later");
-      await expect(line.getByTestId("thread-dated-dismiss")).toHaveText("Remove");
-      const look = (id: string) => page.getByTestId(id).evaluate((el) => { const s = getComputedStyle(el); return { color: s.color, border: s.borderTopColor, background: s.backgroundColor }; });
-      expect(await look("thread-dated-later")).toEqual(await look("thread-dated-dismiss"));
-      expect((await look("thread-dated-done")).border).not.toBe("rgba(0, 0, 0, 0)");
-      expect((await look("thread-dated-dismiss")).border).toBe("rgba(0, 0, 0, 0)");
+      // one vocabulary with the conversation's dated line (plan 355): its tick, and the rest under ⋯
+      await expect(line.getByRole("checkbox", { name: "Done: send the contract" })).toBeVisible();
+      await expect(line.getByTestId("thread-dated-more")).toHaveAccessibleName("More: send the contract");
       // plan 161, pass 3: on the AI card, as Reply ready is: its edge on the subject's line, its text inset
       const left = async (id: string) => (await page.getByTestId(id).first().boundingBox())!.x;
       expect(Math.abs((await left("thread-dated")) - (await left("reader-subject")))).toBeLessThanOrEqual(1);

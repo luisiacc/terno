@@ -8,7 +8,7 @@ import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-t
 import type { ReaderItem } from "~/lib/reader-items";
 import { getApp, setApp } from "~/state/app";
 import { listKey, moveNextRows, reloadList } from "~/state/list";
-import { feedRow, feedRowsOfItem, readerHeld, rowOfThread, useFeedRow, useReaderChoice, useToday, type FeedRow } from "~/state/today";
+import { feedRow, feedRowsOfItem, noteDone, readerHeld, rowOfThread, useFeedRow, useReaderChoice, useToday, type FeedRow } from "~/state/today";
 
 type TaskAction = "done" | "dismiss" | "later";
 
@@ -49,7 +49,8 @@ function leaveFeedRows(ids: readonly FeedRowId[]): LeftRows | undefined {
  * merged row's act is on every item it is (the backend's one act).
  */
 export function actOnTodayRow(rowId: FeedRowId, task: TodayTask, action: TaskAction, at?: number): Promise<boolean> {
-  return actOnTask(task, action, at, leaveFeedRows([rowId]));
+  const threadId = task.kind === "waiting" ? task.threadId : feedRow(rowId)?.threadId;
+  return doneHere(threadId, action, keysOfTask(task), () => actOnTask(task, action, at, leaveFeedRows([rowId])));
 }
 
 /** The feed's rows standing for this item, by their ids. */
@@ -75,8 +76,22 @@ export function actOnThreadPromise(row: FollowupRow, action: TaskAction, at?: nu
 
 /** Done, Later and Remove on the reader's item, its feed rows leaving with it (its line, and D, b and ⇧D while it leads by a choice made there). */
 export function actOnReaderItem(threadId: number, item: ReaderItem, action: TaskAction, at?: number): Promise<boolean> {
-  return item.source === "dated" ? actOnThreadItem(threadId, item.row, action, at) : actOnThreadPromise(item.row, action, at);
+  return doneHere(threadId, action, [item.key], () => (item.source === "dated" ? actOnThreadItem(threadId, item.row, action, at) : actOnThreadPromise(item.row, action, at)));
 }
+
+/** Plan 355 (iteration 4): Done notes what it finishes for its open conversation's card (struck there), as it starts; a failure lets it go. */
+function doneHere(threadId: number | undefined, action: TaskAction, keys: readonly string[], run: () => Promise<boolean>): Promise<boolean> {
+  if (action !== "done" || threadId === undefined) return run();
+  noteDone(threadId, keys);
+  return run().then((ok) => {
+    if (!ok) noteDone(threadId, keys, false);
+    return ok;
+  });
+}
+
+/** The card's keys a feed row's task stands for: its item and (a merged row) its members, or a waiting row's line. */
+const keysOfTask = (task: TodayTask): string[] =>
+  task.kind === "dated" ? [`dated:${task.item.id}`] : task.kind === "promise" ? [`promise:${task.id}`, ...(task.with ?? []).map((w) => `${w.source}:${w.id}`)] : ["waiting"];
 
 /**
  * Plan 210 (iteration 5, R7): the moment after which a reminder about the item in hand comes too late: its time, or its

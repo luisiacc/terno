@@ -5,23 +5,23 @@ import { Checkbox } from "@terno/ui/components/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Popover, PopoverContent } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { CalendarClock, ChevronDown, Ellipsis } from "@terno/ui/icons";
+import { Ellipsis } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { aiAllowed, followupsOffered } from "~/lib/ai";
 import { itemLaterWindow, laterNote, laterPresets, laterStart, laterWindow, type LaterWindow, type TodayTask } from "~/lib/dated";
 import { keysOnTo } from "~/lib/feed-leave";
+import { slideInMs } from "~/lib/flash";
 import { setFollowupsShown, useFollowupsShown } from "~/lib/followups-shown";
 import { readerItems, readerLine, readerText, waitingLine, type ReaderItem, type ReaderItems } from "~/lib/reader-items";
-import { presetLabel, presetWhen } from "~/lib/reminders";
 import { handTo, seenOfReaderItem } from "~/lib/hand-to";
 import { historyWhen, todayWhen } from "~/lib/today-sentence";
-import { actOnReaderItem, actOnTodayRow, closeReaderLater, openReaderLater } from "~/lib/today-task";
+import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-task";
 import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
-import { AI_CARD, AI_INSET, AI_TITLE } from "./ai-card";
+import { noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
+import { AI_CARD, AI_INSET } from "./ai-card";
 import { ItemActionItems, type ItemActs, type ItemMenuParts } from "./item-actions";
 import { WhenForm } from "./when-fields";
 
@@ -122,69 +122,6 @@ export function useReaderItems(detail: ThreadDetail): ReaderModel {
   return { ...items, ready, waitingRow, shown, setShown };
 }
 
-/**
- * Later on the line: a dated item's presets in its window (a timed one still ahead, only what's before its moment; a Plan,
- * before its end; a Missed one, every preset), a promise's and (plan 216) a person waiting's anywhere ahead, and a moment of
- * your own. It goes through the row's flow: the feed's row leaves at once, Undo is exact, a failure brings it back. `text`,
- * the words its button names.
- */
-function ItemLater({ text, span, act }: { text: string; span: LaterWindow; act: (at: number) => void }) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  // the app's (b opens it on a chosen item); an item that goes takes its open menu with it, and the app's keys come back
-  const open = useReaderChoice((s) => s.later);
-  useEffect(() => closeReaderLater, []);
-  const [picking, setPicking] = useState(false);
-  const now = Date.now();
-  const presets = laterPresets(span, now);
-  const back = () => triggerRef.current?.focus({ preventScroll: true });
-  return (
-    <>
-      <DropdownMenu open={open} onOpenChange={(next) => (next ? openReaderLater() : closeReaderLater())}>
-        <DropdownMenuTrigger render={<Button ref={triggerRef} variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" data-testid="thread-dated-later" aria-label={t("dated.laterItem", { text })} />}>
-          {t("dated.later")}
-          <ChevronDown aria-hidden />
-        </DropdownMenuTrigger>
-        {/* as wide as what it holds, each moment in the shortcut's place */}
-        <DropdownMenuContent align="end" className="w-max" data-testid="thread-dated-later-menu">
-          {presets.map((p) => (
-            <DropdownMenuItem key={p.id} data-testid={`thread-dated-later-${p.id}`} onClick={() => act(p.at)}>
-              <span className="whitespace-nowrap">{presetLabel(p.id)}</span>
-              <DropdownMenuShortcut className="tracking-normal whitespace-nowrap tabular-nums">{presetWhen(p, now)}</DropdownMenuShortcut>
-            </DropdownMenuItem>
-          ))}
-          {presets.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem data-testid="thread-dated-later-pick" onClick={() => setPicking(true)}>
-            <CalendarClock aria-hidden />
-            <span className="whitespace-nowrap">{t("dated.pickDate")}</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Popover
-        open={picking}
-        onOpenChange={(open) => {
-          setPicking(open);
-          if (!open) back();
-        }}
-      >
-        <PopoverContent anchor={triggerRef} align="end" className="w-80" data-testid="thread-dated-later-custom" aria-label={t("dated.later")}>
-          <WhenForm
-            start={laterStart(span, now)}
-            before={span.before}
-            notes={laterNote(span)}
-            testPrefix="thread-dated-later"
-            submit={t("dated.laterSet")}
-            onSet={(at) => {
-              setPicking(false);
-              back();
-              act(at);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-    </>
-  );
-}
-
 /** An item's Later window on the line: a dated item's own, a promise of yours anywhere ahead (its Later is its own). */
 const itemSpan = (item: ReaderItem, now = Date.now()): LaterWindow => (item.source === "dated" ? itemLaterWindow(item.row, now) : { before: null, limit: null });
 
@@ -194,7 +131,7 @@ const itemSpan = (item: ReaderItem, now = Date.now()): LaterWindow => (item.sour
  * leaves the keys on the feed's row that's open now, or holds its place: never on the page. Focus moved elsewhere on purpose
  * stays where it is.
  */
-const LINE_PORTALS = "[data-testid=thread-dated-later-menu], [data-testid=thread-dated-later-custom], [data-testid=thread-dated-menu], [data-testid=thread-dated-menu-later-list]";
+const LINE_PORTALS = "[data-testid=thread-dated-later-custom], [data-testid=thread-dated-menu], [data-testid=thread-dated-menu-later-list]";
 
 function useKeysWhenGone<E extends HTMLElement = HTMLDivElement>(): RefObject<E | null> {
   const ref = useRef<E>(null);
@@ -244,6 +181,7 @@ function outcomeOf(item: ReaderItem): string {
 
 /** (a waiting row held after an act elsewhere is words only: nothing to say or do here for it) */
 const waitingTaskOf = (row: FeedRow | null) => (row?.task?.kind === "waiting" ? row.task : null);
+type WaitingTask = Extract<TodayTask, { kind: "waiting" }>;
 
 /**
  * Plan 296: how many lines `ThreadItems` draws, by the same conditions; 0, nothing drawn. A waiting row held after an act
@@ -254,42 +192,130 @@ export function readerItemCount({ ready, top, others, waiting, waitingRow }: Rea
   return (waiting === "top" ? (waitingTaskOf(waitingRow) ? 1 : 0) : top ? 1 : 0) + others.length;
 }
 
+/** A line of the card: an item, or (plan 216) the feed's open row a person waiting on you. */
+type Line = { key: string; kind: "item"; item: ReaderItem; targeted: boolean } | { key: "waiting"; kind: "waiting"; row: FeedRow; task: WaitingTask };
+/** Plan 355 (iteration 4): live, done here (kept, struck), or leaving (put off or removed: folding away) */
+type Shown = Line & { state: "live" | "done" | "leaving"; /** live again after it was done here (Undo) */ back?: boolean };
+
+/** The model's lines, the feed's open row's first; null while a read is on its way (the card holds what it shows). */
+function liveLines(items: ReaderModel): Line[] | null {
+  if (!items.ready) return null;
+  const task = waitingTaskOf(items.waitingRow);
+  return [
+    ...(items.waiting === "top" && task ? [{ key: "waiting" as const, kind: "waiting" as const, row: items.waitingRow!, task }] : []),
+    ...(items.top ? [{ key: items.top.key, kind: "item" as const, item: items.top, targeted: items.targeted }] : []),
+    ...items.others.map((o) => ({ key: o.key, kind: "item" as const, item: o, targeted: false })),
+  ];
+}
+
+/** What a line is, for whether the card changed (a re-read makes new objects of the same items). */
+const lineSig = (l: Shown) => `${l.key}|${l.state}|${l.back ?? ""}|${l.kind === "item" ? `${l.item.row.revision}|${l.targeted}|${l.item.open}` : `${l.task.rev}`}`;
+
+/**
+ * Plan 355 (iteration 4, the owner): the card's lines as they were first shown, in that order (nothing jumps when one is
+ * done or the feed opens another): live ones as the model has them, one done here kept and struck, one gone otherwise (put
+ * off, removed, settled elsewhere) folding away, then dropped. A conversation's own; a read on its way changes nothing.
+ */
+function useCardLines(threadId: number, live: readonly Line[] | null, done: ReadonlySet<string>): { lines: Shown[]; drop: () => void } {
+  const [held, setHeld] = useState<{ threadId: number; lines: Shown[] }>({ threadId, lines: [] });
+  const base = held.threadId === threadId ? held.lines : [];
+  let lines = base;
+  if (live) {
+    const now = new Map(live.map((l) => [l.key, l]));
+    lines = [];
+    for (const b of base) {
+      const l = now.get(b.key);
+      // (back after it was done here: so till its note is let go, then a tick again strikes it again)
+      if (l) lines.push({ ...l, state: "live", ...((b.state === "done" || b.back) && done.has(b.key) && { back: true }) });
+      else lines.push({ ...b, state: b.state === "done" || done.has(b.key) ? "done" : "leaving" });
+      now.delete(b.key);
+    }
+    for (const l of now.values()) lines.push({ ...l, state: "live" });
+  }
+  if (held.threadId !== threadId || lines.map(lineSig).join() !== base.map(lineSig).join()) setHeld({ threadId, lines });
+  // an item back after it was done here (Undo) is no longer done here
+  const back = lines.filter((l) => l.back).map((l) => l.key).join(" ");
+  useEffect(() => {
+    if (back) noteDone(threadId, back.split(" "), false);
+  }, [back, threadId]);
+  // a folding row goes once folded
+  const leaving = lines.filter((l) => l.state === "leaving").map((l) => l.key).join(" ");
+  const anyLive = lines.some((l) => l.state === "live");
+  // (with nothing live the card folds as one, its rows with it)
+  useEffect(() => {
+    if (!leaving || !anyLive) return;
+    const t = setTimeout(() => setHeld((h) => ({ ...h, lines: h.lines.filter((l) => l.state !== "leaving") })), slideInMs());
+    return () => clearTimeout(t);
+  }, [leaving, anyLive]);
+  return { lines, drop: () => setHeld({ threadId, lines: [] }) };
+}
+
+/** Plan 355 (iteration 4): a beat for the last tick to land before the card goes (no beat when nothing was done here). */
+const LAST_TICK_BEAT_MS = 450;
+
 /**
  * Plan 210 (iteration 3, Codex revision 10): the conversation's items on the AI card's surface at its top, in one design for
  * a dated item and a promise of yours ("Due Friday · Pay the electricity bill", "Due today · You told Jess you'd send the
- * script"). The feed's open row's item comes first (a history line's, closed, says what happened). Only while dates or
- * follow-ups are read; never in Trash or Spam. Plan 216: the feed's open row a person waiting on you, its line comes first
- * ("Lucas is waiting on your reply · since Oct 21") with the row's own acts. One line shows its controls (Done, Later,
- * Hand to…, Remove; plan 357: Later is the one way to move it); plan 355 (the owner), two or more are a row each, Done and ⋯ at its end on hover, nothing
- * moving when one is clicked.
+ * script"), the feed's open row's first (a history line's, closed, says what happened). Only while dates or follow-ups are
+ * read; never in Trash or Spam. Plan 216: the feed's open row a person waiting on you is a line too ("Lucas is waiting on
+ * your reply · since Oct 21"). Plan 355 (the owner): a row each, a round tick (Done) at its start and ⋯ at its end on
+ * hover; iteration 4: always so, one alone too; one done here stays, faded and struck through; one put off or removed
+ * folds away; once nothing on it is left to do, a beat, then the whole card fades, lifts and folds (the drawer's curve,
+ * the owner's exception to the motion cap as new mail's slide is: 3.5 × the motion setting, at most 300 ms; none when
+ * motion is off).
  */
 export default function ThreadItems({ detail, items }: { detail: ThreadDetail; items: ReaderModel }) {
-  const { top, others, targeted, waiting, waitingRow } = items;
   const threadId = detail.thread.id;
-  const task = waitingTaskOf(waitingRow);
-  const count = readerItemCount(items);
-  if (!count) return null;
+  const done = useDoneHere((s) => (s.threadId === threadId ? s.keys : NO_KEYS));
+  const { lines, drop } = useCardLines(threadId, liveLines(items), done);
+  const active = lines.some((l) => l.state === "live");
+  const ticked = lines.some((l) => l.state === "done");
+  const [folding, setFolding] = useState(false);
+  useEffect(() => {
+    if (active || !lines.length) return void setFolding(false);
+    const ms = slideInMs();
+    const beat = setTimeout(() => setFolding(true), ms === 0 || !ticked ? 0 : LAST_TICK_BEAT_MS);
+    const gone = setTimeout(drop, (ms === 0 || !ticked ? 0 : LAST_TICK_BEAT_MS) + ms);
+    return () => {
+      clearTimeout(beat);
+      clearTimeout(gone);
+    };
+    // the card's own: what's on it, not each render's new objects
+  }, [active, lines.length, ticked, threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lines.length) return null;
   const now = Date.now();
-  if (count > 1)
-    return (
-      // its own query container: a row's layout follows the card's width, not the pane's (Codex code review, #9)
-      <section aria-label={t("dated.section")} data-testid="thread-dated" data-rows className={cn(AI_CARD, AI_INSET, "@container/items mb-4 py-2")}>
-        <ul className="flex flex-col">
-          {waiting === "top" && task && <WaitingRow key={`${waitingRow!.id}:${task.message}:${task.rev}`} row={waitingRow!} task={task} now={now} />}
-          {top && <ItemRow key={top.key} threadId={threadId} item={top} targeted={targeted} now={now} />}
-          {others.map((o) => (
-            <ItemRow key={o.key} threadId={threadId} item={o} targeted={false} now={now} />
-          ))}
-        </ul>
-      </section>
-    );
+  const fold = slideInMs();
   return (
-    // the summary card's surface and inset (plan 181): a model's reading, not the sender's words
-    <section aria-label={t("dated.section")} data-testid="thread-dated" className={cn(AI_CARD, AI_INSET, "mb-4")}>
-      {waiting === "top" && task ? <WaitingLine row={waitingRow!} task={task} now={now} /> : top ? <ItemLine threadId={threadId} item={top} targeted={targeted} now={now} /> : <ItemLine threadId={threadId} item={others[0]!} targeted={false} now={now} />}
-    </section>
+    // the fold: its rows' height to none on the drawer's curve, fading and lifting a little as it goes, its margin with it
+    <div data-testid="thread-dated-fold" data-folding={folding || undefined} className={FOLD} style={{ transitionDuration: `${fold}ms` }}>
+      <div className="min-h-0 overflow-hidden">
+        {/* the summary card's surface and inset (plan 181): a model's reading; its own query container (Codex code review, #9) */}
+        <section aria-label={t("dated.section")} data-testid="thread-dated" className={cn(AI_CARD, AI_INSET, "@container/items py-2")}>
+          <ul className="flex flex-col">
+            {lines.map((l) =>
+              l.kind === "waiting" ? (
+                <WaitingRow key={`waiting:${l.row.id}:${l.task.message}:${l.task.rev}`} row={l.row} task={l.task} state={rowState(l, done)} now={now} fold={fold} />
+              ) : (
+                <ItemRow key={l.key} threadId={threadId} item={l.item} targeted={l.targeted} state={rowState(l, done)} now={now} fold={fold} />
+              ),
+            )}
+          </ul>
+        </section>
+      </div>
+    </div>
   );
 }
+
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+/** A row's look: struck once done here (from the tick, before the re-read drops it), folding when it's leaving. */
+type RowState = "live" | "done" | "leaving";
+const rowState = (l: Shown, done: ReadonlySet<string>): RowState => (l.state === "live" && done.has(l.key) && !l.back ? "done" : l.state);
+
+/** The card's and a row's fold: a grid whose one row goes from its height to none (no measuring), on the drawer's curve. */
+const FOLD =
+  "mb-4 grid grid-rows-[1fr] transition-[grid-template-rows,opacity,translate,margin] ease-drawer data-folding:mb-0 data-folding:-translate-y-1 data-folding:grid-rows-[0fr] data-folding:opacity-0";
+const ROW_FOLD = "grid grid-rows-[1fr] transition-[grid-template-rows,opacity] ease-drawer data-leaving:grid-rows-[0fr] data-leaving:opacity-0";
 
 /**
  * Plan 355 (Codex review, #2): while the keyboard is in an item's line, D, b, ⇧D, ⇧B and ⇧F are that item's (`keyTarget`),
@@ -323,82 +349,10 @@ function useHoldKeys(threadId: number, item: ReaderItem | null) {
   };
 }
 
-/** The lead line's layout: the sentence on a line of its own, its controls (or what happened) under it on the same edge. */
-const LINE = "flex flex-col items-start gap-2 pt-3 pb-2.5 text-sm";
-const LINE_TEXT = cn(AI_TITLE, "w-full min-w-0 text-pretty wrap-anywhere tabular");
 const QUIET = "text-muted-foreground hover:text-foreground";
 
-/** The one item on the card: its line, and Done · Later · Hand to… · Remove (a history line's: what happened). */
-function ItemLine({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
-  const text = readerText(item);
-  const lineRef = useKeysWhenGone();
-  const hold = useHoldKeys(threadId, item);
-  return (
-    <>
-      <div
-        ref={lineRef}
-        {...hold}
-        data-testid="thread-dated-item"
-        data-key={item.key}
-        data-source={item.source}
-        data-kind={item.source === "dated" ? item.row.kind : "promise"}
-        data-target={targeted || undefined}
-        data-closed={!item.open || undefined}
-        // plan 210 (iteration 5, R8): the sentence on a line of its own, the card's whole width, and its controls under it on
-        // the same edge (Done's outline on the sentence's first letter), never five controls squeezing it into a column
-        className={LINE}
-      >
-        <span data-testid="thread-dated-text" className={cn(LINE_TEXT, !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
-        {item.open ? (
-          // Done outlined (what's usually meant), Later and Remove quiet beside it; on a narrow card they wrap, never shrink
-          <span data-testid="thread-dated-controls" className="flex flex-wrap items-center gap-1.5">
-            <Button variant="outline" size="sm" className="text-foreground" data-testid="thread-dated-done" aria-label={t("dated.doneItem", { text })} onClick={() => void actOnReaderItem(threadId, item, "done")}>
-              {t("dated.done")}
-            </Button>
-            <ItemLater key={item.key} text={text} span={itemSpan(item, now)} act={(at) => void actOnReaderItem(threadId, item, "later", at)} />
-            {/* plan 210 (iteration 4): Hand to…, the forward opening under this line, in the reader */}
-            <Button variant="ghost" size="sm" className={QUIET} data-testid="thread-dated-hand" aria-label={t("whatMatters.handTo.item", { text })} onClick={() => void handTo(seenOfReaderItem(item))}>
-              {t("whatMatters.handTo.action")}
-            </Button>
-            <Button variant="ghost" size="sm" className={QUIET} data-testid="thread-dated-dismiss" aria-label={t("dated.removeItem", { text })} onClick={() => void actOnReaderItem(threadId, item, "dismiss")}>
-              {t("dated.remove")}
-            </Button>
-          </span>
-        ) : (
-          // a history line opened: it's done, so what happened, no buttons
-          <span data-testid="thread-dated-outcome" className="shrink-0 text-muted-foreground tabular">{outcomeOf(item)}</span>
-        )}
-      </div>
-    </>
-  );
-}
-
 /** Plan 216: who's waiting, and the feed row's own when ("since Oct 21", "back Fri 9:00 AM"). */
-const waitingWords = (row: FeedRow, task: Extract<TodayTask, { kind: "waiting" }>, now: number): string => waitingLine(task.name, (row.entry && todayWhen(row.entry, now).text) ?? "");
-
-/**
- * Plan 216: the feed's open row a person waiting on you, alone on the card: its line, then the row's own Done · Later ·
- * Remove (`actOnTodayRow`, as its hover controls, D, b, ⇧D, the menu and the palette). Its Later is the task's as drawn: a
- * newer message or another window's choice is another task, and remounts it (closing what was open: Codex review, #4).
- */
-function WaitingLine({ row, task, now }: { row: FeedRow; task: Extract<TodayTask, { kind: "waiting" }>; now: number }) {
-  const act = (action: "done" | "dismiss" | "later", at?: number) => void actOnTodayRow(row.id, task, action, at);
-  const lineRef = useKeysWhenGone();
-  return (
-    <div ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target className={LINE}>
-      <span data-testid="thread-dated-text" className={LINE_TEXT}>{waitingWords(row, task, now)}</span>
-      <span data-testid="thread-dated-controls" className="flex flex-wrap items-center gap-1.5">
-        <Button variant="outline" size="sm" className="text-foreground" data-testid="thread-dated-done" aria-label={t("dated.doneItem", { text: task.name })} onClick={() => act("done")}>
-          {t("dated.done")}
-        </Button>
-        <ItemLater key={`${row.id}:${task.message}:${task.rev}`} text={task.name} span={laterWindow(task, now)} act={(at) => act("later", at)} />
-        <Button variant="ghost" size="sm" className={QUIET} data-testid="thread-dated-dismiss" aria-label={t("dated.removeItem", { text: task.name })} onClick={() => act("dismiss")}>
-          {t("dated.remove")}
-        </Button>
-      </span>
-    </div>
-  );
-}
+const waitingWords = (row: FeedRow, task: WaitingTask, now: number): string => waitingLine(task.name, (row.entry && todayWhen(row.entry, now).text) ?? "");
 
 /**
  * Plan 355: a row of a card with two or more: a round tick on the card's edge, always there (the owner: a row is a thing to
@@ -412,15 +366,34 @@ const ROW_TEXT = "min-w-0 flex-1 py-1 text-pretty wrap-anywhere text-foreground 
 const ROW_CONTROLS =
   "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
 
+/**
+ * A row's frame: the fold (a leaving row's height to none, fading) around its layout; a leaving row is out of the tab order
+ * and a screen reader's list while it folds.
+ */
+function RowFrame({ state, fold, children, ...li }: { state: RowState; fold: number; children: ReactNode } & ComponentProps<"li">) {
+  return (
+    <li {...li} data-state={state} data-leaving={state === "leaving" || undefined} inert={state === "leaving" || undefined} className={cn("group/item", ROW_FOLD, li.className)} style={{ transitionDuration: `${fold}ms` }}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </li>
+  );
+}
+
+/** The words, struck once done here: muted, the strike fading in rather than snapping (a transition, so Undo retargets it). */
+const struckText = (state: RowState) => cn("decoration-transparent transition-[color,text-decoration-color] duration-base ease-motion", state === "done" && "text-muted-foreground line-through decoration-muted-foreground");
+
 /** An item's row: its tick (Done), and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
-function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
+function ItemRow({ threadId, item, targeted, state, now, fold }: { threadId: number; item: ReaderItem; targeted: boolean; state: RowState; now: number; fold: number }) {
   const text = readerText(item);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
-  const hold = useHoldKeys(threadId, item);
+  // done here, it's history on the card: no keys, no menu
+  const acting = item.open && state === "live";
+  const hold = useHoldKeys(threadId, acting ? item : null);
   return (
-    <li
+    <RowFrame
       ref={lineRef}
       {...hold}
+      state={state}
+      fold={fold}
       data-testid="thread-dated-item"
       data-key={item.key}
       data-source={item.source}
@@ -429,14 +402,13 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
       data-closed={!item.open || undefined}
       // the feed's open row's item: in medium, and said so to a screen reader (Codex review, #7)
       aria-current={targeted ? "true" : undefined}
-      className="group/item flex flex-col"
     >
       <div className={ROW}>
         {/* a closed one has nothing to tick: its place kept, so the words stay on one edge */}
-        {item.open ? <RowTick text={text} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className="-ms-1 w-6 shrink-0" />}
+        {item.open ? <RowTick text={text} finished={state === "done"} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className="-ms-1 w-6 shrink-0" />}
         <div className={ROW_BODY}>
-          <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
-          {item.open ? (
+          <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground", struckText(state))}>{readerLine(item, now)}</span>
+          {acting ? (
             <RowControls
               text={text}
               itemKey={item.key}
@@ -448,38 +420,41 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
               }}
             />
           ) : (
-            <span data-testid="thread-dated-outcome" className="shrink-0 py-1 text-muted-foreground tabular">{outcomeOf(item)}</span>
+            !item.open && <span data-testid="thread-dated-outcome" className="shrink-0 py-1 text-muted-foreground tabular">{outcomeOf(item)}</span>
           )}
         </div>
       </div>
-    </li>
+    </RowFrame>
   );
 }
 
 /** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */
-function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask, { kind: "waiting" }>; now: number }) {
+function WaitingRow({ row, task, state, now, fold }: { row: FeedRow; task: WaitingTask; state: RowState; now: number; fold: number }) {
   const act = (action: "done" | "dismiss" | "later", at?: number) => actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
-    <li ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true" className={cn("group/item", ROW)}>
-      <RowTick text={task.name} done={() => act("done")} />
-      <div className={ROW_BODY}>
-        <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium")}>{waitingWords(row, task, now)}</span>
-        <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} acts={{ later: (at) => void act("later", at), hand: null, remove: () => void act("dismiss") }} />
+    <RowFrame ref={lineRef} state={state} fold={fold} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true">
+      <div className={ROW}>
+        <RowTick text={task.name} finished={state === "done"} done={() => act("done")} />
+        <div className={ROW_BODY}>
+          <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium", struckText(state))}>{waitingWords(row, task, now)}</span>
+          {state === "live" && <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} acts={{ later: (at) => void act("later", at), hand: null, remove: () => void act("dismiss") }} />}
+        </div>
       </div>
-    </li>
+    </RowFrame>
   );
 }
 
 const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent, Separator: DropdownMenuSeparator, Shortcut: DropdownMenuShortcut };
 
 /**
- * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once and kept so till the row leaves with the
- * act (Codex code review: never clickable again meanwhile); unticked again only when the act failed, the row back with it.
- * Space ticks it from the keyboard; it's named for its item. Centred on the words' first line, whatever the design's leading.
+ * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once, and kept so: done here, the row stays,
+ * struck (`finished`, iteration 4), never clickable again; unticked only when the act failed. Space ticks it from the
+ * keyboard; it's named for its item. Centred on the words' first line, whatever the design's leading.
  */
-function RowTick({ text, done }: { text: string; done: () => Promise<boolean> }) {
-  const [ticked, setTicked] = useState(false);
+function RowTick({ text, finished, done }: { text: string; finished: boolean; done: () => Promise<boolean> }) {
+  const [pending, setPending] = useState(false);
+  const ticked = finished || pending;
   return (
     <span className="flex shrink-0 py-1">
       <span className="flex h-lh items-center">
@@ -488,11 +463,12 @@ function RowTick({ text, done }: { text: string; done: () => Promise<boolean> })
           data-testid="thread-dated-done"
           aria-label={t("dated.doneItem", { text })}
           checked={ticked}
+          readOnly={finished}
           className="-ms-1"
           onCheckedChange={(next) => {
             if (!next || ticked) return;
-            setTicked(true);
-            void done().then((ok) => ok || setTicked(false));
+            setPending(true);
+            void done().finally(() => setPending(false));
           }}
         />
       </span>
@@ -507,6 +483,8 @@ function RowTick({ text, done }: { text: string; done: () => Promise<boolean> })
  */
 function RowControls({ text, itemKey, span, acts }: { text: string; itemKey: string | null; span: LaterWindow; acts: Pick<ItemActs, "later" | "hand" | "remove"> }) {
   const moreRef = useRef<HTMLButtonElement>(null);
+  // Hand to… opens a composer that takes the focus: the menu closing mustn't take it back to ⋯ (as the message menu's)
+  const handedOff = useRef(false);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   // b: the app's (`openReaderLater`), for the item whose line held the keys (the palette's, as it opened)
@@ -538,8 +516,32 @@ function RowControls({ text, itemKey, span, acts }: { text: string; itemKey: str
           </TooltipTrigger>
           <TooltipContent>{t("dated.more")}</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="end" className="w-max min-w-60" data-testid="thread-dated-menu">
-          <ItemActionItems parts={DROPDOWN_ITEM_PARTS} now={now} testPrefix="thread-dated-menu" acts={{ ...acts, presets: laterPresets(span, now), pickLater: () => setPicking(true) }} />
+        <DropdownMenuContent
+          align="end"
+          className="w-max min-w-60"
+          data-testid="thread-dated-menu"
+          finalFocus={() => {
+            const back = !handedOff.current;
+            handedOff.current = false;
+            return back;
+          }}
+        >
+          <ItemActionItems
+            parts={DROPDOWN_ITEM_PARTS}
+            now={now}
+            testPrefix="thread-dated-menu"
+            acts={{
+              ...acts,
+              hand:
+                acts.hand &&
+                (() => {
+                  handedOff.current = true;
+                  acts.hand!();
+                }),
+              presets: laterPresets(span, now),
+              pickLater: () => setPicking(true),
+            }}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       <Popover

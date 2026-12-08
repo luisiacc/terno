@@ -145,9 +145,10 @@ test("Hand to… from the reader's line, in Spanish: the forward's line and Earl
   await page.getByTestId("nav-today").click();
   await expect(openItem(page)).toBeVisible({ timeout: 15_000 });
   await openItem(page).getByTestId("wm-item-open").click();
-  const hand = page.getByTestId("thread-dated-hand");
-  await expect(hand).toHaveText("Delegar…");
-  await expect(hand).toHaveAccessibleName("Delegar: Sign the field trip form");
+  // plan 355: under the row's ⋯
+  await page.getByTestId("thread-dated-more").click();
+  const hand = page.getByTestId("thread-dated-menu-hand");
+  await expect(hand).toContainText("Delegar…");
   await hand.click();
   const body = page.getByTestId("compose-body");
   await expect(body.locator("p").first()).toHaveText(/^¿Puedes encargarte de esto: sign the field trip form \(para hoy \d{1,2}:\d{2}\)\?$/);

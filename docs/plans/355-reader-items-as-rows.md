@@ -217,3 +217,31 @@ in. The round tick now is that: `ROUND_BOX` borrows the house Radio dot's rest a
 the motion cap (none when motion is off). The flat secondary-ink ring went: the house controls' edge and shadow carry it,
 as the square checkbox's and the radio's do. Centring was measured in every design (Lumen, Atelier, Luma, Graphite,
 Relief, macOS): 0 px between the circle's centre and the first line's; `today.spec.ts` now asserts it (≤ 1 px).
+
+## Iteration 4 (owner, 2026-12-07): always rows; done stays struck; the card goes when nothing's left
+
+> ok lets do this, we will always show this ui with the circle, if there are more than 1, they just get faded and
+> strikenthru. when all of them have been strikenthru or not active right now (so moved for later or removed), we have a
+> nice natural animation dissappearing the entire box with them. use emil kowalski skills to choose the proper animation
+
+- One item alone is a row too (tick, words, ⋯); the one-line design (`ItemLine`, `WaitingLine`, `ItemLater`) went.
+- **Done here stays.** `useDoneHere` (state/today) notes what Done finishes while its conversation is open, as the act
+  starts (the re-read that drops it can come first), from the tick, D, the palette or the feed's row (`actOnReaderItem`,
+  `actOnTodayRow`); a failure lets it go. The card keeps that row where it was, faded and struck (the strike's colour
+  fading in), its tick filled and still, no ⋯, no keys. Undo brings it back unstruck.
+- **Put off is off the card.** An item deferred with Later is not to do right now (`readerItems` leaves it out unless the
+  feed opened it); it and one removed fold away.
+- **The card's lines keep their first order** (`useCardLines`): nothing jumps when one is done or the feed opens another;
+  the open one is marked (medium, `aria-current`), not moved. A read on its way changes nothing (no flicker, no lost focus).
+- **The animation** (Emil Kowalski's rules): it explains a change (the card leaving would otherwise make the mail jump),
+  so it animates; an exit, so ease-out (the drawer's curve, strong at the start); a fold of the row's height via
+  `grid-template-rows` (no measuring), with opacity, and for the card a 4 px lift; transitions, not keyframes, so Undo
+  mid-fold retargets; 3.5 × the motion setting, at most 300 ms (the owner's exception, as new mail's slide), none when
+  motion is off. The last tick gets a 450 ms beat to land before the card goes; with nothing ticked (all put off or
+  removed) it goes at once. Measured per frame at 75 ms motion: a row folds in ~200 ms, the card in ~225 ms after its
+  beat, then unmounts.
+- Tests: `thread-items.test.tsx` (struck row kept with a filled, still tick and no ⋯; all done, the card goes; one alone
+  is a row; Undo unstrikes; put off elsewhere, the card goes), `thread-items-line.test.tsx`, `reader-items.test.ts` (put
+  off leaves unless opened), e2e `today.spec.ts` (the struck draft keeps the focus on its tick; z brings it back live;
+  rows keep their order), `followups`, `what-matters-feed`, `hand-to` (Hand to… from ⋯ keeps the composer's focus),
+  `people-view`.

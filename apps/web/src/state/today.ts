@@ -223,6 +223,24 @@ export function useReaderHeld(threadId: number | null | undefined): ReaderItem |
   return today && at.threadId === threadId ? at.item : null;
 }
 
+/**
+ * Plan 355 (iteration 4, the owner): what was done while its conversation is open, by its line's key ("dated:42", a
+ * waiting row's "waiting"): the reader keeps it on its card, faded and struck through, till nothing on the card is left to
+ * do. Noted as the act starts (the re-read that drops it may come first), let go when it fails or the item comes back
+ * (Undo). One conversation's at a time.
+ */
+export const useDoneHere = create<{ threadId: number | null; keys: ReadonlySet<string> }>(() => ({ threadId: null, keys: new Set<string>() }));
+
+export function noteDone(threadId: number, keys: readonly string[], done = true): void {
+  const s = useDoneHere.getState();
+  const next = new Set(s.threadId === threadId ? s.keys : []);
+  for (const k of keys) {
+    if (done) next.add(k);
+    else next.delete(k);
+  }
+  useDoneHere.setState({ threadId, keys: next });
+}
+
 /** A row by its id, from the rows loaded. */
 export const feedRow = (id: FeedRowId | null | undefined): FeedRow | undefined => (id == null ? undefined : useToday.getState().rows.find((r) => r.id === id));
 

@@ -54,6 +54,15 @@ describe("the reader's one line (plan 210, iteration 3, Codex revision 10)", () 
     expect(readerLine(r.others[0]!, NOW)).toBe("Saturday 8:00 AM\u00a0·\u00a0Board meeting");
   });
 
+  it("plan 355 (iteration 4): one put off with Later is off the card till it's back, unless the feed opened it", () => {
+    const later = dated({ id: 2, kind: "event", text: "Board meeting", dueAt: at(24, 8), timed: true, deferredUntil: NOW + 3_600_000 });
+    expect(keys(read({ dated: [draft, later] }))).toEqual(["dated:1"]);
+    expect(keys(read({ dated: [draft, later], target: [{ source: "dated", id: 2 }] }))).toEqual(["dated:2", "dated:1"]);
+    const off = promise({ id: 9, text: "send Jess the script", deferredUntil: NOW + 3_600_000 });
+    expect(keys(read({ followups: [off] }))).toEqual(["dated:2", "dated:1"]);
+    expect(keys(read({ followups: [{ ...off, deferredUntil: NOW - 1 }] }))).toContain("promise:9");
+  });
+
   it("a merged row's members are one line, its lead's words; a true duplicate outside the row is one line too", () => {
     const owed = promise({ id: 9, text: "send the slip and $12", sameAs: "dated:1" });
     const merged = read({ followups: [owed], target: [{ source: "dated", id: 1 }, { source: "promise", id: 9 }] });

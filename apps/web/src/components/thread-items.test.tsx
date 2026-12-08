@@ -11,7 +11,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: vi.fn((name: s
 
 const { client } = await import("~/rpc/connection");
 const { useApp } = await import("~/state/app");
-const { useToday, useFeedRow, useReaderChoice } = await import("~/state/today");
+const { useToday, useFeedRow, useReaderChoice, useDoneHere } = await import("~/state/today");
 const { default: ThreadItems, readerItemCount, useReaderItems } = await import("./thread-items");
 type Model = ReturnType<typeof useReaderItems>;
 
@@ -43,6 +43,7 @@ async function render(id: number) {
 /** Answers held until the test lets each go, in any order. */
 const pending: { threadId: number; resolve: (rows: DatedRow[]) => void }[] = [];
 beforeEach(() => {
+  useDoneHere.setState({ threadId: null, keys: new Set() });
   pending.length = 0;
   vi.mocked(client.call).mockImplementation(((method: string, args: { threadId: number }) =>
     method === "dated.ofThread" ? new Promise((resolve) => pending.push({ threadId: args.threadId, resolve: (rows) => resolve({ rows }) })) : Promise.resolve({})) as never);
@@ -149,7 +150,7 @@ describe("the reader's items, read (plan 210, iteration 3)", () => {
 const rowButton = (n: number, testId: string) => document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")[n]!.querySelector<HTMLButtonElement>(`[data-testid=${testId}]`)!;
 
 describe("plan 355: two or more items are a row each", () => {
-  it("in the card's order, the soonest first; each with its own tick (Done) and ⋯, named for its item; one item alone keeps its line", async () => {
+  it("in the card's order, the soonest first; each with its own tick (Done) and ⋯, named for its item; one done stays struck; all done, the card goes", async () => {
     card = true;
     await render(7);
     await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
@@ -167,11 +168,42 @@ describe("plan 355: two or more items are a row each", () => {
     // the second row's Done is its own item's
     await act(async () => rowButton(1, "thread-dated-done").click());
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("dated.act", expect.objectContaining({ id: 1, action: "done" }));
-    // one item alone: its line and its five controls, as before
+    // plan 355 (iteration 4): done here, the row stays where it was, faded and struck, its tick filled and still; no ⋯
     await act(async () => listeners.get("todayChanged")!());
     await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
-    expect(document.querySelector("[data-testid=thread-dated] li")).toBeNull();
-    expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
+    const after = [...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")];
+    expect(after.map((r) => [r.dataset.key, r.dataset.state])).toEqual([["dated:2", "live"], ["dated:1", "done"]]);
+    expect(after[1]!.querySelector("[data-testid=thread-dated-text]")!.className).toMatch(/\bline-through\b/u);
+    expect(after[1]!.querySelector("[data-testid=thread-dated-done]")!.getAttribute("aria-checked")).toBe("true");
+    expect(after[1]!.querySelector("[data-testid=thread-dated-more]")).toBeNull();
+    // the last one done too: nothing left to do, the whole card folds away
+    await act(async () => rowButton(0, "thread-dated-done").click());
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(2, []);
+    expect([...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")].map((r) => r.dataset.state)).toEqual(["done", "done"]);
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=thread-dated]")).toBeNull());
+  });
+
+  it("plan 355 (iteration 4): one item alone is a row too; one put off folds away, and with nothing left the card goes with no beat; Undo brings a done one back unstruck", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY)]);
+    expect([...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")].map((r) => r.dataset.state)).toEqual(["live"]);
+    expect(document.querySelector("[data-testid=thread-dated-more]")).not.toBeNull();
+    // done, then Undo before the card goes: back, unstruck
+    await act(async () => rowButton(0, "thread-dated-done").click());
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, []);
+    expect(document.querySelector<HTMLElement>("[data-testid=thread-dated] li")!.dataset.state).toBe("done");
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(2, [{ ...dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), revision: 3 }]);
+    expect(document.querySelector<HTMLElement>("[data-testid=thread-dated] li")!.dataset.state).toBe("live");
+    await vi.waitFor(() => expect(useDoneHere.getState().keys.size).toBe(0));
+    expect(document.querySelector("[data-testid=thread-dated-text]")!.className).not.toMatch(/\bline-through\b/u);
+    // put off elsewhere (not done here): it leaves, and the card with it
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(3, []);
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=thread-dated]")).toBeNull());
   });
 
   it("a tick shows ticked at once and stays so once done (never clicked twice); unticked again when the act fails", async () => {
@@ -250,7 +282,8 @@ describe("plan 355 (Codex code review): the palette and an open row menu", () =>
     // the rent settled elsewhere: its row goes, the meeting's menu still open and holding the keys
     await act(async () => listeners.get("todayChanged")!());
     await answer(1, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
-    expect(document.querySelectorAll("[data-testid=thread-dated] li")).toHaveLength(2);
+    // (folding away, then gone)
+    await vi.waitFor(() => expect(document.querySelectorAll("[data-testid=thread-dated] li")).toHaveLength(2));
     expect(useApp.getState().menuOpen).toBe(true);
     // closed: let go
     await act(async () => rowButton(0, "thread-dated-more").click());

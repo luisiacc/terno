@@ -1215,17 +1215,15 @@ test("plan 210 (iteration 5): Today's own by one key, a broken promise needed to
     await expect.poll(async () => (await reach(page, "Send Gary the year-end numbers"), await openLine(page, "Send Gary the year-end numbers").getAttribute("data-cursor"))).toBe("true");
   });
 
-  await scenario("the reader's line: the sentence on a line of its own, its controls under it on its edge", async () => {
+  await scenario("the reader's line (plan 355): its tick on the card's edge, the words beside it, ⋯ at the end", async () => {
     await reach(page, "send Ms. Ruiz");
     await openLine(page, "send Ms. Ruiz").getByTestId("wm-item-open").click();
     const text = page.getByTestId("thread-dated-text");
     await expect(text).toContainText("send the signed slip");
-    const box = async (id: string) => page.getByTestId(id).evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
-    const [t, done, dismiss] = [await box("thread-dated-text"), await box("thread-dated-done"), await box("thread-dated-dismiss")];
-    expect(done.top).toBeGreaterThanOrEqual(t.bottom);
-    expect(Math.abs(done.left - t.left)).toBeLessThanOrEqual(1);
-    // the sentence has the card's width, nothing beside it
-    expect(dismiss.top).toBeGreaterThanOrEqual(t.bottom);
+    const box = async (id: string) => page.getByTestId(id).first().evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+    const [t, done, card] = [await box("thread-dated-text"), await box("thread-dated-done"), await box("thread-dated")];
+    expect(done.right).toBeLessThanOrEqual(t.left);
+    expect(done.left).toBeGreaterThanOrEqual(card.left);
     await axeBothModes(page, '[data-testid="thread-dated"]');
   });
 
@@ -1681,11 +1679,12 @@ test("plan 216: Remove on Waiting on you's rows (the right-click menu, ⇧D), th
     await back();
   });
 
-  await scenario("open, its line leads the reader's card with Done, Later and Remove; the row at rest shows none; axe", async () => {
+  await scenario("open, its line leads the reader's card with its tick and ⋯; the row at rest shows none; axe", async () => {
     await openRow();
     await expect(card.getByTestId("thread-dated-item")).toHaveAttribute("data-source", "waiting");
     await expect(card.getByTestId("thread-dated-text")).toHaveText(/^Lucas Fajardo Gutiérrez is waiting on your reply · since /u);
-    await expect(card.getByTestId("thread-dated-controls").getByRole("button")).toHaveText(["Done", "Later", "Remove"]);
+    await expect(card.getByRole("checkbox", { name: "Done: Lucas Fajardo Gutiérrez" })).toBeVisible();
+    await expect(card.getByTestId("thread-dated-more")).toHaveAccessibleName("More: Lucas Fajardo Gutiérrez");
     await page.mouse.move(5, 5);
     await expect(row(lucas).getByTestId("wm-controls")).toHaveCSS("opacity", "0");
     await shoot("reader");
@@ -1693,7 +1692,8 @@ test("plan 216: Remove on Waiting on you's rows (the right-click menu, ⇧D), th
   });
 
   await scenario("the card's Remove: the row leaves, the keys go on to the feed's row; z brings it back open", async () => {
-    await card.getByTestId("thread-dated-dismiss").click();
+    await card.getByTestId("thread-dated-more").click();
+    await page.getByTestId("thread-dated-menu-dismiss").click();
     await expect(row(lucas)).toHaveCount(0);
     await expect(snack).toContainText("Removed from “What matters”: Lucas Fajardo Gutiérrez");
     await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-testid=wm-feed]") !== null)).toBe(true);
@@ -1710,8 +1710,9 @@ test("plan 216: Remove on Waiting on you's rows (the right-click menu, ⇧D), th
     await expect(snack).toContainText("Removed from “What matters”: Lucas Fajardo Gutiérrez");
     await back();
     await openRow();
-    await card.getByTestId("thread-dated-later").click();
-    await page.getByTestId("thread-dated-later-menu").getByTestId("thread-dated-later-tomorrow").click();
+    await card.getByTestId("thread-dated-more").click();
+    await page.getByTestId("thread-dated-menu-later").click();
+    await page.getByTestId("thread-dated-menu-later-tomorrow").click();
     await expect(snack).toContainText(/^Later: Lucas Fajardo Gutiérrez, back tomorrow/);
     await expect.poll(waitingCount).toBe(before - 1);
     await back();

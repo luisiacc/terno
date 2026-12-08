@@ -16,6 +16,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({ undoId
 
 const { client } = await import("~/rpc/connection");
 const { default: ThreadItems } = await import("./thread-items");
+const { useDoneHere } = await import("~/state/today");
 const { resetSnacks } = await import("~/lib/snack");
 
 const DAY = 86_400_000;
@@ -42,6 +43,7 @@ async function render(r: DatedRow, open?: boolean) {
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 beforeEach(() => {
+  useDoneHere.setState({ threadId: null, keys: new Set() });
   setLocale("en", en);
   vi.mocked(client.call).mockClear();
   resetSnacks();
@@ -52,22 +54,21 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("the reader's line (plan 210, iteration 5, R8)", () => {
-  it("the sentence is a line of its own, the card's width; its controls are under it, on its edge, in their order", async () => {
+describe("one item alone (plan 355, iteration 4: a row as several are)", () => {
+  it("its tick, its words and ⋯, nothing else on the line; a proposal the backend holds offers nothing; a history line says what happened", async () => {
     await render(row());
-    const line = q("thread-dated-item")!;
-    // a column: the sentence first, the controls after it, nothing beside the sentence
-    expect(line.className).toContain("flex-col");
-    expect([...line.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(["thread-dated-text", "thread-dated-controls"]);
-    expect(q("thread-dated-text")!.className).toContain("w-full");
-    expect([...q("thread-dated-controls")!.querySelectorAll("button")].map((b) => b.dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
+    const li = q("thread-dated-item")!;
+    expect(li.dataset.state).toBe("live");
+    expect([...li.querySelectorAll("[role=checkbox], button")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-more"]);
+    expect(q("thread-dated-later")).toBeNull();
     // plan 357 (Codex code review): a proposal the backend still holds offers nothing: Later is the one way to move it
     await render(row({ changedAt: NOW - DAY, proposal: { dueDay: "2026-12-31", dueAt: NOW + 5 * DAY, timed: false, by: "Elena Ruiz", messageId: 9, at: NOW } }));
     expect(q("thread-dated-proposal")).toBeNull();
     expect(host.textContent).not.toMatch(/\bUse\b|says .* now/u);
-    // a history line opened: what happened, under the sentence too
+    // a history line opened: what happened, at the row's end, nothing to tick
     await render(row({ state: "done", closedAt: NOW }), false);
-    expect([...q("thread-dated-item")!.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(["thread-dated-text", "thread-dated-outcome"]);
+    expect(q("thread-dated-outcome")).not.toBeNull();
+    expect(q("thread-dated-done")).toBeNull();
   });
 });
 
@@ -97,16 +98,13 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     await act(async () => root!.render(<ThreadItems detail={detail} items={m as never} />));
   };
 
-  it("says who is waiting and since when, with the row's Done, Later and Remove, named for a screen reader; Remove is the row's act", async () => {
+  it("says who is waiting and since when, its tick and ⋯ named for a screen reader; ⋯'s Remove is the row's act", async () => {
     await show(waitingModel());
     expect(q("thread-dated-item")?.dataset.source).toBe("waiting");
-    expect(q("thread-dated-text")?.textContent).toMatch(/^Lucas Fajardo is waiting on your reply · since /u);
-    expect([...q("thread-dated-controls")!.querySelectorAll("button")].map((b) => [b.dataset.testid, b.getAttribute("aria-label")])).toEqual([
-      ["thread-dated-done", "Done: Lucas Fajardo"],
-      ["thread-dated-later", "Later: Lucas Fajardo"],
-      ["thread-dated-dismiss", "Remove from “What matters”: Lucas Fajardo"],
-    ]);
-    await act(async () => q("thread-dated-dismiss")!.click());
+    expect(q("thread-dated-text")?.textContent).toMatch(/^Lucas Fajardo is waiting on your reply\u00a0·\u00a0since /u);
+    expect([...q("thread-dated-item")!.querySelectorAll("[role=checkbox], button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "More: Lucas Fajardo"]);
+    await act(async () => q("thread-dated-more")!.click());
+    await act(async () => document.querySelector<HTMLElement>("[data-testid=thread-dated-menu-dismiss]")!.click());
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "remove" });
   });
 
@@ -124,9 +122,10 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "remove" });
     await act(async () => rows[0]!.querySelector<HTMLElement>("[data-testid=thread-dated-done]")!.click());
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "done" });
+    // done here: the row held after it shows nothing of its own; the card, with nothing left to do, goes
     await show(waitingModel({ held: true }));
-    expect(q("thread-dated")).toBeNull();
-    // held with an item beside it: the item's line still shows, alone (Codex code review, #5)
+    await vi.waitFor(() => expect(q("thread-dated")).toBeNull());
+    // held with an item beside it: the item's line still shows (Codex code review, #5)
     await show(waitingModel({ held: true, beside: row() }));
     expect([...document.querySelectorAll<HTMLElement>("[data-testid=thread-dated-item]")].map((r) => r.dataset.source)).toEqual(["dated"]);
   });
@@ -181,7 +180,7 @@ describe("plan 355: a line that goes never having had the focus", () => {
   });
 });
 
-describe("plan 216 (Codex code review, round 2): the line going while its Later menu holds the focus", () => {
+describe("plan 216 (Codex code review, round 2): the line going while its menu holds the focus", () => {
   it("leaves the keys on the feed's open row, not the page", async () => {
     const { setApp } = await import("~/state/app");
     const { useFeedRow } = await import("~/state/today");
@@ -193,9 +192,10 @@ describe("plan 216 (Codex code review, round 2): the line going while its Later 
     useFeedRow.setState({ opened: "waiting:7" });
     try {
       await render(row());
-      await act(async () => q("thread-dated-later")!.click());
+      q("thread-dated-more")!.focus();
+      await act(async () => q("thread-dated-more")!.click());
       const preset = await vi.waitFor(() => {
-        const item = document.querySelector<HTMLElement>("[data-testid=thread-dated-later-menu] [role=menuitem]");
+        const item = document.querySelector<HTMLElement>("[data-testid=thread-dated-menu] [role=menuitem]");
         expect(item).toBeTruthy();
         return item!;
       });

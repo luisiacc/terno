@@ -1361,9 +1361,8 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(card).toHaveAttribute("data-source", "promise");
       await expect(card).toHaveAttribute("data-target", "true");
       await expect(card.getByTestId("thread-dated-text")).toHaveText("Due today · You told Tom you’d send the agenda");
-      await expect(card.getByTestId("thread-dated-done")).toHaveText("Done");
-      await expect(card.getByTestId("thread-dated-later")).toHaveText("Later");
-      await expect(card.getByTestId("thread-dated-dismiss")).toHaveText("Remove");
+      await expect(card.getByRole("checkbox", { name: "Done: send the agenda" })).toBeVisible();
+      await expect(card.getByTestId("thread-dated-more")).toHaveAccessibleName("More: send the agenda");
       await expect(page.getByTestId("followup-line")).toHaveCount(0);
       if (SHOTS) {
         for (const mode of ["light", "dark"] as const) {
@@ -1398,7 +1397,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await page.keyboard.press("Escape");
     });
 
-    await scenario("the reader's line: on the AI card's surface, with its Done, Later and Remove", async () => {
+    await scenario("the reader's line: on the AI card's surface, its tick and ⋯ (Later, Hand to…, Remove)", async () => {
       await show(page, "Electricity bill");
       await item(page, "Electricity bill").click();
       const line = page.getByTestId("thread-dated");
@@ -1406,11 +1405,12 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(line.getByTestId("thread-dated-text")).toHaveText("Due Saturday · Electricity bill");
       await expect(line).toHaveClass(/\bai-card\b/);
       await expect(line.getByTestId("thread-dated-done")).toHaveAccessibleName("Done: Electricity bill");
-      await expect(line.getByTestId("thread-dated-dismiss")).toHaveAccessibleName("Remove from “What matters”: Electricity bill");
-      await expect(line.getByTestId("thread-dated-dismiss")).toHaveText("Remove");
-      // Remove here: the item leaves What matters as from its own menu (the next conversation opens), and the snack's
+      const more = line.getByTestId("thread-dated-more");
+      await expect(more).toHaveAccessibleName("More: Electricity bill");
+      // Remove here (⋯): the item leaves What matters as from its own menu (the next conversation opens), and the snack's
       // Undo brings it back, open again with its line
-      await line.getByTestId("thread-dated-dismiss").click();
+      await more.click();
+      await page.getByTestId("thread-dated-menu-dismiss").click();
       await expect(item(page, "Electricity bill")).toHaveCount(0);
       await expect(page.locator("[data-testid=snack]")).toContainText(/Removed( from “What matters”)?.*Electricity bill/);
       await focusList(page);
@@ -1424,18 +1424,14 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
         await page.emulateMedia({ colorScheme: "light" });
       }
       expect((await new AxeBuilder({ page }).include("[data-testid=thread-dated]").analyze()).violations).toEqual([]);
-      // the third panel round: Later beside Done and Remove, on their line, with the item's presets and a day of your own
-      const later = line.getByTestId("thread-dated-later");
-      await expect(later).toHaveAccessibleName("Later: Electricity bill");
-      const box = async (id: string) => line.getByTestId(id).evaluate((el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; });
-      expect(await box("thread-dated-later")).toEqual(await box("thread-dated-done"));
-      expect(await box("thread-dated-later")).toEqual(await box("thread-dated-dismiss"));
-      // keyboard: Tab from Done reaches it, Enter opens it
+      // the third panel round: Later, with the item's presets and a day of your own (plan 355: under ⋯)
+      // keyboard: Tab from the tick reaches ⋯, Enter opens it, Later's submenu holds the presets
       await line.getByTestId("thread-dated-done").focus();
       await page.keyboard.press("Tab");
-      await expect(later).toBeFocused();
+      await expect(more).toBeFocused();
       await page.keyboard.press("Enter");
-      const menu = page.getByTestId("thread-dated-later-menu");
+      await page.getByTestId("thread-dated-menu-later").click();
+      const menu = page.getByTestId("thread-dated-menu-later-list");
       await expect(menu).toBeVisible();
       await expect(menu.getByRole("menuitem")).toHaveText([/^Later today/, /^Tomorrow/, /^This weekend/, /^Next week/, "Pick a date…"]);
       if (SHOTS) {
@@ -1445,14 +1441,16 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
         }
         await page.emulateMedia({ colorScheme: "light" });
       }
-      expect((await new AxeBuilder({ page }).include("[data-testid=thread-dated-later-menu]").analyze()).violations).toEqual([]);
-      // Escape gives the keys back to Later, as the follow-up's Later
+      expect((await new AxeBuilder({ page }).include("[data-testid=thread-dated-menu]").analyze()).violations).toEqual([]);
+      // Escape gives the keys back to ⋯
+      await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
-      await expect(later).toBeFocused();
+      await expect(more).toBeFocused();
       // Tomorrow: the item leaves What matters as from its own menu, and z brings it back, open with its line
-      await later.click();
-      await page.getByTestId("thread-dated-later-tomorrow").click();
+      await more.click();
+      await page.getByTestId("thread-dated-menu-later").click();
+      await page.getByTestId("thread-dated-menu-later-tomorrow").click();
       await leftSoon(page, server, "Electricity bill");
       await expect(page.locator("[data-testid=snack]")).toContainText("Later: Electricity bill");
       await expect.poll(async () => (await server.backend.store.dated.active()).find((r) => r.text === "Electricity bill")?.deferredUntil ?? null).not.toBeNull();
@@ -1461,9 +1459,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(open(page)).toContainText("Electricity bill");
       await expect(line.getByTestId("thread-dated-text")).toHaveText("Due Saturday · Electricity bill");
       await expect.poll(async () => (await server.backend.store.dated.active()).find((r) => r.text === "Electricity bill")?.deferredUntil).toBeNull();
-      // Pick a date…: the reminder's own fields, in a popover by Later
-      await later.click();
-      await page.getByTestId("thread-dated-later-pick").click();
+      // Pick a date…: the reminder's own fields, in a popover by ⋯
+      await more.click();
+      await page.getByTestId("thread-dated-menu-later").click();
+      await page.getByTestId("thread-dated-menu-later-pick").click();
       const custom = page.getByTestId("thread-dated-later-custom");
       await expect(custom).toBeVisible();
       await expect(custom.getByTestId("thread-dated-later-date")).toBeVisible();
@@ -1476,8 +1475,9 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       }
       await page.keyboard.press("Escape");
       await expect(custom).toHaveCount(0);
-      await expect(later).toBeFocused();
-      // Done here: the item leaves What matters at once (not held in place: the user finished it)
+      await expect(more).toBeFocused();
+      // Done here: the item leaves What matters at once (not held in place: the user finished it); plan 355 (iteration 4):
+      // on the card it's struck, then (nothing left to do) the card folds away
       await line.getByTestId("thread-dated-done").click();
       await expect(item(page, "Electricity bill")).toHaveCount(0);
       await expect(page.locator("[data-testid=snack]")).toContainText("Done: Electricity bill");
@@ -1592,9 +1592,11 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(jess()).not.toHaveAttribute("data-open", "true");
       await expect(page.getByTestId("reader-subject")).toHaveText(subject);
       await expect(target.getByTestId("thread-dated-text")).toContainText("Board meeting");
-      await expect(lines.getByTestId("thread-dated-text")).toHaveText(["Saturday 8:00 AM · Board meeting", /Send Jess your draft$/]);
+      // plan 355 (iteration 4): the rows stay where they were first shown; the open one is marked, not moved
+      await expect(lines.getByTestId("thread-dated-text")).toHaveText([/Send Jess your draft$/, "Saturday 8:00 AM · Board meeting"]);
+      await expect(lines.nth(1)).toHaveAttribute("aria-current", "true");
       // the draft's row (not the open one): ⋯ lists the rest with what each does; Later puts the draft off, the meeting stays
-      const draftRow = lines.nth(1);
+      const draftRow = lines.filter({ hasText: "Send Jess your draft" });
       await draftRow.hover();
       await draftRow.getByTestId("thread-dated-more").click();
       const menu = page.getByTestId("thread-dated-menu");
@@ -1612,18 +1614,20 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await focusList(page);
       await page.keyboard.press("z");
       await expect.poll(deferred).toBeNull();
-      // Done on the draft's row (not the open one): the draft goes, the meeting stays (now the line, alone), Undo brings it back
+      // Done on the draft's row (not the open one): the draft leaves the feed, the meeting stays; plan 355 (iteration 4): on the
+      // card the draft stays, struck, its tick keeping the focus (never the page); Undo brings it back unstruck
       await expect(board()).toHaveAttribute("data-open", "true");
       await expect(lines).toHaveCount(2);
-      await page.getByRole("checkbox", { name: "Done: Send Jess your draft" }).click();
+      const draftTick = page.getByRole("checkbox", { name: "Done: Send Jess your draft" });
+      await draftTick.click();
       await expect(page.locator("[data-testid=snack]"), "after the tick").toContainText("Done: Send Jess your draft");
       await expect(jess()).toHaveCount(0);
       await expect(board()).toHaveCount(1);
-      await expect(page.locator("[data-testid=thread-dated-item]")).toHaveCount(1);
-      // the keys went to the feed's open row with it, never to the page (Codex code review, #11)
-      await expect.poll(() => board().evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "done");
+      await expect(draftTick).toBeFocused();
       await page.keyboard.press("z");
       await expect(jess()).toHaveCount(1);
+      await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "live");
       await expect.poll(async () => (await store.dated.ofThread(m.thread_id)).map((r) => r.text).sort()).toEqual(["Board meeting", "Send Jess your draft"]);
       // the meeting's row stayed open through both
       await expect(board()).toHaveAttribute("data-open", "true");
