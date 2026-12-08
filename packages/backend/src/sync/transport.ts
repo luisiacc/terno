@@ -1,4 +1,4 @@
-import { SHARE_SIG_HEADER, sharePath, WAIT_MS, type ShareMeta, type ShareRoute, type ShareSignedRoute } from "@terno/cloud-protocol";
+import { SHARE_SIG_HEADER, sharePath, WAIT_MS, type ShareMeta, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
 import { serverOffset, signRequest, type ShareKeys } from "@terno/sync";
 import { CLOUD_TIMEOUT_MS, CloudRequestError } from "../cloud/client";
 import type { ShareAccess } from "../cloud/pro";
@@ -62,8 +62,11 @@ interface Schema<T> {
 }
 
 export interface CallOptions {
-  /** signs the body under the epoch's key (`SHARE_SIGNED_ROUTES`); the body's own `epoch` must be the same */
-  sign?: { keys: ShareKeys; epoch: number; route: ShareSignedRoute };
+  /**
+   * signs the body under the epoch's key (`SHARE_SIGNED_ROUTES`; the body's own `epoch` must be the same), or under the
+   * key of the epoch a call starts (`SHARE_NEW_KEY_ROUTES`, that new epoch)
+   */
+  sign?: { keys: ShareKeys; epoch: number; route: ShareSigRoute };
   /** stops waiting sooner than the route's budget (a pull before ingest: 1 s) */
   budgetMs?: number;
   signal?: AbortSignal;

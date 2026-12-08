@@ -5,11 +5,11 @@
  * ends, so an idle object keeps nothing running and can hibernate. One alarm, armed only while something can expire.
  */
 import { DurableObject } from "cloudflare:workers";
-import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSignedRoute } from "@terno/cloud-protocol";
+import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, Meta, requireMember, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as pairing from "./pairing";
@@ -39,7 +39,7 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "pair/cancel": pairing.cancel,
 };
 
-const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);
+const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);
 
 /** the sweep's page (§3.3) */
 const PAGE = SHARE_BOUNDS.sweepPage;
@@ -99,23 +99,38 @@ export class AccountShare extends DurableObject<Env> implements Core {
   }
 
   /**
-   * §4.2: the signature over the exact body bytes, under the epoch's key (the bootstrap's, under the key it registers).
-   * Membership is checked before the crypto and again by the route after it, with the epoch the body names.
+   * §4.2: the signature over the exact body bytes, under the epoch's key, or under the key a call registers (the
+   * bootstrap, Start over and a lost-or-stolen removal: proof the caller holds it, the post-quantum review's A4). Who may
+   * ask is checked before the crypto (G4: verifying costs the object ~1 ms of pure JS) and again by the route after it.
    */
   private async verify(call: ShareCall): Promise<void> {
-    const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string };
-    let key: string | null;
-    let epoch: number;
-    if (call.route === "pair/open" && body.bootstrap) {
-      key = body.verifyKey!;
-      epoch = 1;
-    } else {
-      requireMember(this, call.installId);
-      key = this.meta.get("verify_key");
-      epoch = body.epoch!;
+    const signer = this.signer(call);
+    if (!signer) return;
+    const raw = signer.key === null ? null : fromBase64Url(signer.key);
+    if (!raw || !call.raw || !(await verifySharedSignature(raw, call.sig ?? null, call.route as ShareSigRoute, signer.epoch, call.installId, call.raw))) throw new Refusal("bad_signature", 403);
+  }
+
+  /** the key a call is signed under and the epoch it names, once the caller may make it; null: a call that isn't signed */
+  private signer(call: ShareCall): { key: string | null; epoch: number } | null {
+    const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; lostOrStolen?: { epoch: number; verifyKey: string } };
+    switch (call.route) {
+      case "pair/open":
+        if (!body.bootstrap) break;
+        requireStepUp(call);
+        // set up already: only the same key from a member (a repeat whose answer was lost) goes on to be verified
+        if (initialized(this) && (this.meta.get("verify_key") !== body.verifyKey || !isMember(this, call.installId))) throw new Refusal("already_initialized", 409);
+        return { key: body.verifyKey!, epoch: 1 };
+      case "start-over":
+        requireStepUp(call);
+        return { key: body.verifyKey!, epoch: body.epoch! };
+      case "devices/remove":
+        // a plain removal starts nothing: step-up alone, checked by the route
+        if (!body.lostOrStolen) return null;
+        requireStepUp(call);
+        return { key: body.lostOrStolen.verifyKey, epoch: body.lostOrStolen.epoch };
     }
-    const raw = key === null ? null : fromBase64Url(key);
-    if (!raw || !call.raw || !(await verifySharedSignature(raw, call.sig ?? null, call.route as ShareSignedRoute, epoch, call.installId, call.raw))) throw new Refusal("bad_signature", 403);
+    requireMember(this, call.installId);
+    return { key: this.meta.get("verify_key"), epoch: body.epoch! };
   }
 
   /** `POST /v1/auth/signout { unpair }`: the device leaves and releases its homes */

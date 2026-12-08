@@ -28,6 +28,19 @@ describe("plan 320: pairing", () => {
     expect(forged).toMatchObject({ status: 403, body: { error: "bad_signature" } });
   });
 
+  it("the post-quantum review, G4: a bootstrap is refused for step-up or an account already set up before its signature is checked", async () => {
+    const s = await shared(h, "boot-order");
+    const stranger = await another(h, s.O, s.email);
+    const other = await deriveShareKeys(newRoot());
+    const body = { bootstrap: true, verifyKey: toBase64Url(other.verifyKey), pairingId: pid(), nO: nonce() };
+    // a stolen session (no step-up), its signature not even looked at
+    expect(await stranger.share("pair/open", body, { sig: "x" })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    await stranger.stepUp();
+    expect(await stranger.share("pair/open", body, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+    // the account's own key from a non-member isn't the repeat either
+    expect(await stranger.share("pair/open", { ...body, verifyKey: s.verifyKey }, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+  });
+
   it("no step-up, no bootstrap; with no object yet, Devices says so and every other route is gone (410)", async () => {
     const { proAccount } = await import("./harness");
     const { Device, email } = await import("./share-kit");
@@ -193,14 +206,16 @@ describe("plan 320: devices and epochs", () => {
     const next = await deriveShareKeys(newRoot());
     const mappedNew = rand();
     const lostOrStolen = { epoch: 2, verifyKey: toBase64Url(next.verifyKey), homes: [{ from: mapped, to: mappedNew }] };
+    // signed by the key it registers, for the epoch it starts (A4)
+    const signed = (epoch: number) => ({ keys: next, sigRoute: "devices/remove" as const, epoch });
     // the epoch it starts must be the next one
-    expect(await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen: { ...lostOrStolen, epoch: 3 } })).toMatchObject({ status: 409, body: { error: "stale" } });
-    const removed = await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen });
+    expect(await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen: { ...lostOrStolen, epoch: 3 } }, signed(3))).toMatchObject({ status: 409, body: { error: "stale" } });
+    const removed = await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen }, signed(2));
     expect(removed.body).toMatchObject({ epoch: 2 });
     expect(await objectSql(h, s.O.accountId, "SELECT count(*) AS n FROM records")).toEqual([{ n: 0 }]);
     expect(await objectSql(h, s.O.accountId, "SELECT k FROM meta WHERE k LIKE 'seeded:%'")).toEqual([]);
     // a repeat (a lost answer) succeeds and changes nothing
-    expect((await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen })).status).toBe(200);
+    expect((await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen }, signed(2))).status).toBe(200);
     // the old key no longer writes; the new one does, and seeds again
     expect(await s.O.share("records/push", { epoch: 1, records: [record()] }, { keys: s.keys })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
     expect((await s.O.share("records/push", { epoch: 2, seedFamily: "settings", records: [record()] }, { keys: next })).status).toBe(200);
@@ -221,12 +236,45 @@ describe("plan 320: devices and epochs", () => {
     const fresh = await another(h, s.O, s.email);
     const next = await deriveShareKeys(newRoot());
     const body = { epoch: 2, verifyKey: toBase64Url(next.verifyKey) };
-    expect(await fresh.share("start-over", body)).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    const signed = { keys: next, sigRoute: "start-over" as const };
+    expect(await fresh.share("start-over", body, signed)).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     await fresh.stepUp();
-    expect(startOverResponse.parse((await fresh.share("start-over", body)).body)).toMatchObject({ epoch: 2 });
-    expect((await fresh.share("start-over", body)).status).toBe(200);
+    expect(startOverResponse.parse((await fresh.share("start-over", body, signed)).body)).toMatchObject({ epoch: 2 });
+    expect((await fresh.share("start-over", body, signed)).status).toBe(200);
     expect((await fresh.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId)).toEqual([fresh.id]);
     expect(await s.O.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member", epoch: 2 } });
+  });
+});
+
+describe("the post-quantum review, A4: an epoch's start proves it holds the key it registers", () => {
+  it("Start over or a lost-or-stolen removal unsigned, signed by another key, for another epoch or install, is refused with nothing deleted", async () => {
+    const s = await shared(h, "proof");
+    await s.O.share("records/push", { epoch: 1, seedFamily: "settings", records: [record()] }, { keys: s.keys });
+    await s.O.stepUp();
+    const next = await deriveShareKeys(newRoot());
+    const other = await deriveShareKeys(newRoot());
+    const newEpoch = { epoch: 2, verifyKey: toBase64Url(next.verifyKey) };
+    const remove = { installId: s.N.id, lostOrStolen: newEpoch };
+    const refusals = [
+      ["start-over", newEpoch, {}],
+      ["start-over", newEpoch, { keys: other, sigRoute: "start-over" }],
+      ["start-over", newEpoch, { keys: next, sigRoute: "start-over", epoch: 1 }],
+      ["start-over", newEpoch, { keys: next, sigRoute: "devices/remove" }],
+      ["start-over", newEpoch, { keys: next, sigRoute: "start-over", installId: s.N.id }],
+      ["devices/remove", remove, {}],
+      ["devices/remove", remove, { keys: other, sigRoute: "devices/remove", epoch: 2 }],
+      // the epoch's own key (a stolen Mac's) doesn't prove the new one
+      ["devices/remove", remove, { keys: s.keys, sigRoute: "devices/remove", epoch: 2 }],
+      ["devices/remove", remove, { keys: next, sigRoute: "start-over", epoch: 2 }],
+    ] as const;
+    for (const [route, body, o] of refusals) expect(await s.O.share(route, body, o), `${route} ${JSON.stringify(o)}`).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    // nothing changed: the epoch, its key, both members, the record and the seeded mark
+    expect(await objectSql(h, s.O.accountId, "SELECT count(*) AS n FROM records")).toEqual([{ n: 1 }]);
+    expect(await objectSql(h, s.O.accountId, "SELECT k FROM meta WHERE k LIKE 'seeded:%'")).toEqual([{ k: "seeded:settings" }]);
+    expect((await s.N.share("devices/list", {})).body).toMatchObject({ member: true, epoch: 1 });
+    expect((await s.O.share("records/push", { epoch: 1, records: [record()] }, { keys: s.keys })).status).toBe(200);
+    // a plain removal starts nothing and isn't signed
+    expect((await s.O.share("devices/remove", { installId: s.N.id })).status).toBe(200);
   });
 });
 

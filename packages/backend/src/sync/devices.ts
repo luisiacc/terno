@@ -999,7 +999,7 @@ export class DevicesService {
         return this.publish();
       }
       const epoch = this.local.epoch;
-      await this.newEpoch(access, epoch, epoch + 1, (body) => t.call("devices/remove", { installId, lostOrStolen: body }, devicesRemoveResponse));
+      await this.newEpoch(access, epoch, epoch + 1, (body, sign) => t.call("devices/remove", { installId, lostOrStolen: body }, devicesRemoveResponse, { sign: { ...sign, route: "devices/remove" } }));
       return this.publish();
     });
   }
@@ -1021,7 +1021,7 @@ export class DevicesService {
       } else if (listed.failure.kind === "notMember" && listed.failure.epoch !== null) server = listed.failure.epoch;
       else throw shareError(listed.failure);
       const current = Math.max(server, this.local.epoch ?? 0);
-      await this.newEpoch(access, this.local.epoch, current + 1, (body) => t.call("start-over", body, startOverResponse));
+      await this.newEpoch(access, this.local.epoch, current + 1, (body, sign) => t.call("start-over", body, startOverResponse, { sign: { ...sign, route: "start-over" } }));
       return this.publish();
     });
   }
@@ -1029,16 +1029,22 @@ export class DevicesService {
   /**
    * An epoch this Mac starts: its `R` made and stored first (kept on a refusal, so a retry sends the same verify key),
    * and that it's starting one kept before the request (A1: a quit after the server took it finishes on the next start);
-   * the homes it can map re-keyed in the same request; then the move (`moveTo`).
+   * the homes it can map re-keyed in the same request, signed under the new key (proof this Mac holds it, the
+   * post-quantum review's A4); then the move (`moveTo`).
    */
-  private async newEpoch(access: ShareAccess, from: number | null, epoch: number, send: (body: { epoch: number; verifyKey: string; homes?: { from: string; to: string }[] }) => Promise<{ ok: true } | { ok: false; failure: ShareFailure }>): Promise<void> {
+  private async newEpoch(
+    access: ShareAccess,
+    from: number | null,
+    epoch: number,
+    send: (body: { epoch: number; verifyKey: string; homes?: { from: string; to: string }[] }, sign: { keys: ShareKeys; epoch: number }) => Promise<{ ok: true } | { ok: false; failure: ShareFailure }>,
+  ): Promise<void> {
     const acct = access.accountId;
     const old = from !== null ? await this.keyring.keys(acct, from) : null;
     const keys = (await this.keyring.keys(acct, epoch)) ?? (await this.keyring.create(acct, epoch));
     const held = await this.host.heldAccounts();
     const homes = old ? [...new Map(held.map((a) => [toBase64Url(addressToken(old.kIndex, a.email)), toBase64Url(addressToken(keys.kIndex, a.email))])).entries()].map(([from, to]) => ({ from, to })) : [];
     await this.saveLocal(acct, { ...this.local, starting: epoch });
-    const res = await send({ epoch, verifyKey: toBase64Url(keys.verifyKey), ...(homes.length ? { homes } : {}) });
+    const res = await send({ epoch, verifyKey: toBase64Url(keys.verifyKey), ...(homes.length ? { homes } : {}) }, { keys, epoch });
     if (!res.ok) {
       // no answer: the server may have taken it, and the next start (or Devices opening) finds out
       if (res.failure.kind !== "unreachable") await this.saveLocal(acct, { ...this.local, starting: null });

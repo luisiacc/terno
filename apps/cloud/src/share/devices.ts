@@ -1,7 +1,9 @@
 /**
  * Plan 320 §4.4: the devices of the current epoch, removing one, and starting a new epoch (Remove with "It was lost or
  * stolen", and Start over). An epoch change deletes every record, seeded mark, answer and open pairing in one
- * transaction and re-keys `homes`; it's idempotent on its verify key, as the bootstrap is.
+ * transaction and re-keys `homes`; it's idempotent on its verify key, as the bootstrap is. The request that starts one
+ * is signed under the key it registers, checked before any of this runs (`AccountShare.verify`, the post-quantum
+ * review's A4): a key its sender can't sign with would leave the epoch with no device able to write.
  */
 import { DEVICES_MAX } from "@terno/cloud-protocol";
 import { Refusal } from "../http";

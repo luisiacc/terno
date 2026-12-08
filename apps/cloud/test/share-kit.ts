@@ -1,5 +1,5 @@
 /** Plan 320: devices of one Terno account talking to its share object through the real Worker, signing as the app does. */
-import { formatHlc, toBase64Url, type ShareSignedRoute } from "@terno/cloud-protocol";
+import { formatHlc, toBase64Url, type ShareSigRoute } from "@terno/cloud-protocol";
 import { deriveShareKeys, newRoot, signRequest, type ShareKeys } from "@terno/sync";
 import { install, proAccount, signIn, type Harness, type Install } from "./harness";
 
@@ -37,13 +37,13 @@ export class Device {
   }
 
   /** a share route; with `keys`, signed as the app signs (the body's epoch, or 1 for the bootstrap) */
-  async share(route: string, body: unknown, o: { keys?: ShareKeys; sigRoute?: ShareSignedRoute; epoch?: number; installId?: string; sig?: string } = {}): Promise<Answer> {
+  async share(route: string, body: unknown, o: { keys?: ShareKeys; sigRoute?: ShareSigRoute; epoch?: number; installId?: string; sig?: string } = {}): Promise<Answer> {
     const text = JSON.stringify(body);
     const headers: Record<string, string> = {};
     if (o.sig !== undefined) headers["x-terno-sig"] = o.sig;
     else if (o.keys) {
       const epoch = o.epoch ?? (body as { epoch?: number }).epoch ?? 1;
-      headers["x-terno-sig"] = await signRequest(o.keys.signingKey, o.sigRoute ?? (route as ShareSignedRoute), epoch, o.installId ?? this.id, utf8.encode(text));
+      headers["x-terno-sig"] = await signRequest(o.keys.signingKey, o.sigRoute ?? (route as ShareSigRoute), epoch, o.installId ?? this.id, utf8.encode(text));
     }
     const res = await this.h.post(`/v1/share/${route}`, text, this.auth, headers);
     return { status: res.status, body: (await res.json()) as Record<string, any> };

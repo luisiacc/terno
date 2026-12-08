@@ -16,6 +16,7 @@ import {
   PULL_PAGE_RECORDS,
   recordsPullRequest,
   recordsPushRequest,
+  SHARE_NEW_KEY_ROUTES,
   SHARE_SIG_HEADER,
   SHARE_SIGNED_ROUTES,
   startOverRequest,
@@ -24,6 +25,7 @@ import {
   verifySharedSignature,
   type PairStep,
   type ShareRoute,
+  type ShareSigRoute,
   type ShareSignedRoute,
 } from "@terno/cloud-protocol";
 
@@ -133,6 +135,12 @@ export class FakeShare {
       const epoch = typeof body.epoch === "number" ? body.epoch : 1;
       const key = body.bootstrap === true && typeof body.verifyKey === "string" ? fromBase64Url(body.verifyKey) : this.verifyKey;
       if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSignedRoute, epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
+    }
+    // an epoch's start, signed under the key it registers (the post-quantum review, A4)
+    const starts = (SHARE_NEW_KEY_ROUTES as readonly string[]).includes(route) ? ((route === "start-over" ? body : body.lostOrStolen) as { epoch: number; verifyKey: string } | undefined) : undefined;
+    if (starts) {
+      const key = fromBase64Url(starts.verifyKey);
+      if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSigRoute, starts.epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
     }
     const stepUp = s.stepUpUntil > this.now();
     switch (route as ShareRoute) {

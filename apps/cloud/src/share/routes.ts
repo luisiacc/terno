@@ -24,6 +24,7 @@ import {
   recordsPushRequest,
   SEED_PUSH_MAX_BYTES,
   SHARE_BODY_MAX_BYTES,
+  SHARE_NEW_KEY_ROUTES,
   SHARE_SIG_HEADER,
   SHARE_SIGNED_ROUTES,
   shareClearRequest,
@@ -73,7 +74,8 @@ const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", 
 const FREE_HOME_OPS: ReadonlySet<string> = new Set(["confirm", "release"]);
 const needsPro = (route: ShareRoute, body: unknown) => !FREE.has(route) && !(route === "homes/set" && FREE_HOME_OPS.has((body as { op: string }).op));
 
-const SIGNED: ReadonlySet<string> = new Set(SHARE_SIGNED_ROUTES);
+/** the routes whose body bytes and signature header go to the object (always signed, or signed when they start an epoch) */
+const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);
 
 /** the account's object, by the session's account id */
 export const shareObject = (env: Env, accountId: string) => env.SHARE.get(env.SHARE.idFromName(accountId));
