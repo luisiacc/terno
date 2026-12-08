@@ -1,24 +1,20 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { fromBase64Url, signedMessage, toBase64Url, type ShareSignedRoute } from "@terno/cloud-protocol";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { SHARE_SIG_BYTES, signedMessage, toBase64Url, ED25519_SIG_BYTES, type ShareSignedRoute } from "@terno/cloud-protocol";
+import type { SigningKey } from "./keys";
 
 /**
- * Plan 320 §4.2: one signature per destructive request, over `signedMessage` of the exact body bytes sent (its SHA-256,
- * from WebCrypto off the event loop, so Ed25519 runs over a few dozen bytes whatever the body's size), carried in
- * `SHARE_SIG_HEADER`. The object verifies with WebCrypto (`verifySharedSignature` in cloud-protocol); this is the
- * devices' side.
+ * Plan 320 §4.2: one hybrid signature per destructive request, over `signedMessage` of the exact body bytes sent (its
+ * SHA-256, from WebCrypto off the event loop, so both signatures run over a few dozen bytes whatever the body's size):
+ * Ed25519's 64 bytes then ML-DSA-65's 3,309, carried in `SHARE_SIG_HEADER`. The object needs both to verify
+ * (`verifySharedSignature` in cloud-protocol); this is the devices' side. ML-DSA signs through WebCrypto where the platform
+ * has it: noble's pure-JS signing costs ~10 ms, with rejection sampling's tail past 60 ms, too long for the event loop.
  */
-export async function signRequest(signingKey: Uint8Array, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<string> {
-  return toBase64Url(ed25519.sign(await signedMessage(route, epoch, installId, body), signingKey));
-}
-
-/** strict RFC 8032 (not ZIP-215), as WebCrypto checks */
-export async function verifyRequest(verifyKey: Uint8Array, sig: string, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<boolean> {
-  const bytes = fromBase64Url(sig);
-  if (!bytes || bytes.length !== 64) return false;
+export async function signRequest(key: SigningKey, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<string> {
   const message = await signedMessage(route, epoch, installId, body);
-  try {
-    return ed25519.verify(bytes, message, verifyKey, { zip215: false });
-  } catch {
-    return false;
-  }
+  const pq = "webCrypto" in key.mlDsa ? new Uint8Array(await crypto.subtle.sign({ name: "ML-DSA-65" }, key.mlDsa.webCrypto, new Uint8Array(message))) : ml_dsa65.sign(message, key.mlDsa.noble);
+  const out = new Uint8Array(SHARE_SIG_BYTES);
+  out.set(ed25519.sign(message, key.ed25519));
+  out.set(pq, ED25519_SIG_BYTES);
+  return toBase64Url(out);
 }

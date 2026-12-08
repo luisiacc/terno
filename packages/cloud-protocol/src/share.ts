@@ -1,3 +1,4 @@
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { z } from "zod";
 import { fromBase64Url } from "./base64url";
 
@@ -108,8 +109,20 @@ export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
 /** §4.2: every write that could destroy something carries a signature under the epoch's key */
 export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit"] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
-/** the header carrying it: base64url Ed25519 over `signedMessage` of the exact request body bytes */
+/** the header carrying it: base64url of the hybrid signature (`SHARE_SIG_BYTES`) over `signedMessage` of the exact request body bytes */
 export const SHARE_SIG_HEADER = "x-terno-sig";
+
+/**
+ * §4.2, post-quantum (2026-12-08): the epoch's verify key is Ed25519's public key then ML-DSA-65's (FIPS 204), and a
+ * request's signature is Ed25519's then ML-DSA-65's over the same message, each at its fixed size. The object needs
+ * both to verify, so a forger has to break Ed25519 and ML-DSA alike.
+ */
+export const ED25519_PUBLIC_BYTES = 32;
+export const ED25519_SIG_BYTES = 64;
+export const ML_DSA65_PUBLIC_BYTES = 1952;
+export const ML_DSA65_SIG_BYTES = 3309;
+export const SHARE_VERIFY_KEY_BYTES = ED25519_PUBLIC_BYTES + ML_DSA65_PUBLIC_BYTES;
+export const SHARE_SIG_BYTES = ED25519_SIG_BYTES + ML_DSA65_SIG_BYTES;
 
 /** WebCrypto wants bytes on an ArrayBuffer of their own (copied only when they aren't) */
 const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => (u.buffer instanceof ArrayBuffer ? (u as Uint8Array<ArrayBuffer>) : new Uint8Array(u));
@@ -117,23 +130,26 @@ const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => (u.buffer instanceof Arr
 /**
  * What a signature covers: the route, epoch and install bound in, so it can't be replayed on another (§4.2), and the
  * body's SHA-256. The digest is WebCrypto's, off the event loop on both sides: Ed25519 over an 8 MiB seed push itself
- * held a Mac's backend for 200 ms (plan 320's substrate review, A14).
+ * held a Mac's backend for 200 ms (plan 320's substrate review, A14). v2: the hybrid signature (a v1 one never verifies).
  */
 export async function signedMessage(route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<Uint8Array> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", own(body)));
-  return frame(`terno/sig/${route}/v1`, epoch, installId, digest);
+  return frame(`terno/sig/${route}/v2`, epoch, installId, digest);
 }
 
 /**
- * The object's check (workerd, WebCrypto's Ed25519): `sig` is the header's value, `verifyKey` the epoch's raw public key.
- * False on anything malformed.
+ * The object's check: `sig` is the header's value, `verifyKey` the epoch's hybrid key. Ed25519 through WebCrypto first
+ * (native, and it refuses most forgeries cheaply), then ML-DSA-65 through noble (workerd has no ML-DSA in WebCrypto; about
+ * 2 ms over the few dozen bytes of `signedMessage`, once per signed request). False on anything malformed.
  */
 export async function verifySharedSignature(verifyKey: Uint8Array, sig: string | null, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<boolean> {
   const sigBytes = sig === null ? null : fromBase64Url(sig);
-  if (!sigBytes || sigBytes.length !== 64 || verifyKey.length !== 32) return false;
+  if (!sigBytes || sigBytes.length !== SHARE_SIG_BYTES || verifyKey.length !== SHARE_VERIFY_KEY_BYTES) return false;
   try {
-    const key = await crypto.subtle.importKey("raw", own(verifyKey), { name: "Ed25519" }, false, ["verify"]);
-    return await crypto.subtle.verify({ name: "Ed25519" }, key, own(sigBytes), own(await signedMessage(route, epoch, installId, body)));
+    const message = own(await signedMessage(route, epoch, installId, body));
+    const edKey = await crypto.subtle.importKey("raw", own(verifyKey.slice(0, ED25519_PUBLIC_BYTES)), { name: "Ed25519" }, false, ["verify"]);
+    if (!(await crypto.subtle.verify({ name: "Ed25519" }, edKey, own(sigBytes.slice(0, ED25519_SIG_BYTES)), message))) return false;
+    return ml_dsa65.verify(sigBytes.subarray(ED25519_SIG_BYTES), message, verifyKey.subarray(ED25519_PUBLIC_BYTES));
   } catch {
     return false;
   }
@@ -166,8 +182,10 @@ export const hlcTooFar = (hlc: string, serverTime: number): boolean => (parseHlc
 // ---- field shapes ----
 
 const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).regex(/^[A-Za-z0-9_-]*$/);
-/** 32 bytes (an HMAC, a key, a token, an Ed25519 public key), base64url */
+/** 32 bytes (an HMAC, a key, a token), base64url */
 const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** an epoch's hybrid verify key (`SHARE_VERIFY_KEY_BYTES`), base64url */
+const verifyKeyB64 = z.string().length(Math.ceil((SHARE_VERIFY_KEY_BYTES * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/);
 const id = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const ms = z.number().int().nonnegative();
 const epoch = z.number().int().min(1);
@@ -337,7 +355,7 @@ const homesRekey = z.array(z.strictObject({ from: b32, to: b32 })).max(PULL_MAX_
  * call) and its verify key; idempotent on the verify key. Records and seeded marks go with the old epoch; the starter
  * seeds again with `records/push`.
  */
-const newEpoch = z.strictObject({ epoch, verifyKey: b32, homes: homesRekey.optional() });
+const newEpoch = z.strictObject({ epoch, verifyKey: verifyKeyB64, homes: homesRekey.optional() });
 /** member with step-up; `lostOrStolen` also starts a new epoch with the remover alone */
 export const devicesRemoveRequest = z.strictObject({ installId: id, lostOrStolen: newEpoch.optional() });
 /** the response's `epoch` is the account's after it (the new one, for a lost-or-stolen removal) */
@@ -362,7 +380,7 @@ export const PAIR_STEP_SENDER: Readonly<Record<PairStep, "opener" | "joiner">> =
  */
 export const pairOpenRequest = z.union([
   z.strictObject({ epoch, pairingId: id, nO: nonce }),
-  z.strictObject({ bootstrap: z.literal(true), verifyKey: b32, pairingId: id, nO: nonce }),
+  z.strictObject({ bootstrap: z.literal(true), verifyKey: verifyKeyB64, pairingId: id, nO: nonce }),
 ]);
 export const pairOpenResponse = shareMeta.and(z.object({ until: ms }));
 

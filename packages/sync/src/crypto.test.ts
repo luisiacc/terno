@@ -1,8 +1,8 @@
-import { RECORD_MAX_BYTES, toBase64Url, verifySharedSignature } from "@terno/cloud-protocol";
+import { fromBase64Url, RECORD_MAX_BYTES, SHARE_SIG_BYTES, SHARE_VERIFY_KEY_BYTES, toBase64Url, verifySharedSignature } from "@terno/cloud-protocol";
 import { describe, expect, it } from "vitest";
 import { deriveShareKeys, newRoot } from "./keys";
 import { openAnswer, openRecord, pad, sealAnswer, sealRecord, SealTooLarge, unpad } from "./seal";
-import { signRequest, verifyRequest } from "./sign";
+import { signRequest } from "./sign";
 import { addressToken, callKey, callKeyAsync, canonicalJson, holdsToken, recordId } from "./tokens";
 
 const utf8 = new TextEncoder();
@@ -16,8 +16,8 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
     expect(a.kIndex).toEqual(b.kIndex);
     expect(a.verifyKey).toEqual(b.verifyKey);
     expect(a.kIndex).not.toEqual(c.kIndex);
-    expect(a.kIndex).not.toEqual(a.signingKey);
-    expect(a.verifyKey).toHaveLength(32);
+    expect(a.kIndex).not.toEqual(a.signingKey.ed25519);
+    expect(a.verifyKey).toHaveLength(SHARE_VERIFY_KEY_BYTES);
     await expect(deriveShareKeys(new Uint8Array(16))).rejects.toThrow(RangeError);
   });
 
@@ -90,20 +90,32 @@ describe("plan 320 §4.1–4.2, §5.1: keys, tokens, sealing and signing", () =>
     await expect(sealRecord(kSeal, recordAd, new Uint8Array(largest + 1))).rejects.toThrow(SealTooLarge);
   });
 
-  it("a device's signature (noble) verifies under the object's WebCrypto Ed25519, bound to its route, epoch, install and body", async () => {
+  it("a device's hybrid signature verifies under the object's check, bound to its route, epoch, install and body", async () => {
     const { signingKey, verifyKey } = await deriveShareKeys(ROOT);
+    // WebCrypto's ML-DSA-65 where the platform has it (Node 24 here), off the event loop
+    expect("webCrypto" in signingKey.mlDsa).toBe(true);
     const body = utf8.encode('{"epoch":1,"records":[]}');
     const sig = await signRequest(signingKey, "records/push", 1, "inst_abcdef12", body);
-    expect(await verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
+    expect(fromBase64Url(sig)).toHaveLength(SHARE_SIG_BYTES);
     expect(await verifySharedSignature(verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(true);
-    // also straight through WebCrypto's raw import, as the task's Worker would do it, over the body's SHA-256 (A14)
-    const key = await crypto.subtle.importKey("raw", new Uint8Array(verifyKey), { name: "Ed25519" }, false, ["verify"]);
-    const { frame, fromBase64Url } = await import("@terno/cloud-protocol");
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
-    expect(await crypto.subtle.verify({ name: "Ed25519" }, key, new Uint8Array(fromBase64Url(sig)!), frame("terno/sig/records/push/v1", 1, "inst_abcdef12", digest))).toBe(true);
     expect(await verifySharedSignature(verifyKey, sig, "calls/put", 1, "inst_abcdef12", body)).toBe(false);
-    expect(await verifyRequest(verifyKey, sig, "records/push", 1, "inst_abcdef12", utf8.encode("{}"))).toBe(false);
-    expect(await verifyRequest((await deriveShareKeys(newRoot())).verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(false);
-    expect(await verifyRequest(verifyKey, toBase64Url(new Uint8Array(64)), "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    expect(await verifySharedSignature(verifyKey, sig, "records/push", 1, "inst_abcdef12", utf8.encode("{}"))).toBe(false);
+    expect(await verifySharedSignature((await deriveShareKeys(newRoot())).verifyKey, sig, "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    expect(await verifySharedSignature(verifyKey, toBase64Url(new Uint8Array(SHARE_SIG_BYTES)), "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    // either half flipped is refused: the object needs both
+    for (const at of [10, 64 + 100]) {
+      const bytes = fromBase64Url(sig)!;
+      bytes[at]! ^= 1;
+      expect(await verifySharedSignature(verifyKey, toBase64Url(bytes), "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    }
+  });
+
+  it("noble's ML-DSA (a platform without it in WebCrypto) makes the same key, and its signatures verify alike", async () => {
+    const web = await deriveShareKeys(ROOT);
+    const noble = await deriveShareKeys(ROOT, { webCrypto: false });
+    expect("noble" in noble.signingKey.mlDsa).toBe(true);
+    expect(noble.verifyKey).toEqual(web.verifyKey);
+    const body = utf8.encode("{}");
+    expect(await verifySharedSignature(web.verifyKey, await signRequest(noble.signingKey, "clear", 2, "inst_abcdef12", body), "clear", 2, "inst_abcdef12", body)).toBe(true);
   });
 });
