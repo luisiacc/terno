@@ -94,17 +94,20 @@ describe("where Settings opens", () => {
     expect(mount().el.scrollTop).toBe(600);
   });
 
-  it("a section switched to inside Settings is the place, also without a scroll", () => {
+  it("a section switched to inside Settings starts at its top and is the place, also without a scroll", () => {
     openSettings();
     const p = mount();
     p.scroll(300);
     setApp({ settingsTab: "storage" });
     state.tab = "storage";
     p.tracker.changed();
+    // one pane scrolls every section: the one left's scroll isn't carried over
+    expect(p.el.scrollTop).toBe(0);
+    p.scroll(200);
     close(p);
     openSettings();
     expect(getApp().settingsTab).toBe("storage");
-    expect(mount().el.scrollTop).toBe(300);
+    expect(mount().el.scrollTop).toBe(200);
   });
 
   it("a link opens its section at the top, with nothing reopened, and is then the place", () => {

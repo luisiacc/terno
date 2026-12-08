@@ -49,7 +49,7 @@ export interface PaneState {
 /**
  * Settings' pane mounted: comes back to the place if this open asked for it, and keeps the place as the pane scrolls
  * (one passive listener while Settings is open, writing two fields). `changed` after a section switch or a page
- * opening or closing (no scroll event need come), `dispose` as the pane unmounts (its DOM still there): the rows open
+ * opening or closing (no scroll event need come; another section starts at its top), `dispose` as the pane unmounts (its DOM still there): the rows open
  * then are kept, and nothing is left running.
  */
 export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState): { changed(): void; dispose(): void } {
@@ -72,10 +72,17 @@ export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState)
   }
   if (!back) note(!next.returning);
   next.returning = false;
+  /** the section on show: one pane scrolls them all, so another one starts at its top, not where the last was left */
+  let shownTab = start.tab;
   scroller.addEventListener("scroll", onScroll, { passive: true });
   return {
     changed() {
       back?.(false);
+      const tab = state().tab;
+      if (tab !== shownTab) {
+        shownTab = tab;
+        scroller.scrollTop = 0;
+      }
       note();
     },
     dispose() {
