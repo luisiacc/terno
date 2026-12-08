@@ -1,0 +1,273 @@
+[
+ {
+  "id": "s0901",
+  "account": "acme",
+  "lang": "en",
+  "tags": [
+   "client",
+   "work"
+  ],
+  "subject": "Hushline settings: recommended changes",
+  "state": {
+   "inbox": true
+  },
+  "people": [
+   {
+    "id": "noah-kessler",
+    "name": "Noah Kessler",
+    "email": "noah@kesslerdata.example",
+    "lang": "en",
+    "timezone": "Europe/Amsterdam",
+    "accounts": [
+     "acme"
+    ],
+    "relationship": "search and data privacy consultant helping Acme with the Tandem City support assistant",
+    "style": {
+     "register": "precise, courteous, plain",
+     "length": "long, numbered points for recommendations",
+     "greeting": "the name alone (\"Luis,\")",
+     "signoff": "\"Best,\"",
+     "signature": "Noah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example",
+     "quoting": "bottom",
+     "quirks": [
+      "numbers every recommendation",
+      "says what he tested and on which version",
+      "writes from his own webmail once the work starts"
+     ]
+    },
+    "facts": [
+     "independent consultant in Amsterdam; runs Kessler Data",
+     "travelling 2 to 13 November 2026 with limited hours",
+     "his work address's spam filter caught Luis's 14 October update"
+    ]
+   },
+   {
+    "id": "noah-kessler-gmail",
+    "name": "Noah Kessler",
+    "email": "noah.kessler.data@gmail.com",
+    "lang": "en",
+    "timezone": "Europe/Amsterdam",
+    "accounts": [
+     "acme"
+    ],
+    "relationship": "search and data privacy consultant helping Acme with the Tandem City support assistant",
+    "style": {
+     "register": "precise, courteous, plain",
+     "length": "long, numbered points for recommendations",
+     "greeting": "the name alone (\"Luis,\")",
+     "signoff": "\"Best,\"",
+     "signature": "Noah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example",
+     "quoting": "bottom",
+     "quirks": [
+      "numbers every recommendation",
+      "says what he tested and on which version",
+      "writes from his own webmail once the work starts"
+     ]
+    },
+    "facts": [
+     "independent consultant in Amsterdam; runs Kessler Data",
+     "travelling 2 to 13 November 2026 with limited hours",
+     "his work address's spam filter caught Luis's 14 October update"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "from": "noah-kessler",
+    "to": [
+     "me"
+    ],
+    "date": "2026-09-30T11:25:00+02:00",
+    "read": true,
+    "text": "Luis,\n\nThanks for your time on the call yesterday. As promised, here are my recommended Hushline settings for the support assistant.\n\nI can't see your setup directly, but from the output it looks like the scrub runs with the full entity list (including ORGANIZATION and MONEY, which Hushline leaves off by default), the built-in DATE_TIME and URL detectors with no allow list, and one replace operator that turns everything into [REDACTED]. Correct me if I'm wrong. If you can send me the script or config you ran (Hushline version, language model, entity list and anonymiser setup), I can check these changes against it directly.\n\nHere are the changes I suggest:\n\n1. Drop ORGANIZATION and MONEY from the entity list. Neither is personal data on its own, and they're what removed \"Tandem\", \"Day Pass\" and your prices.\n2. Replace the built-in DATE_TIME with a pattern recogniser for full dates (e.g. 03/14/1982 or 14 March 1982), with \"DOB\" and \"date of birth\" as context words. Weekdays, times and phrases like \"next week\" should stay.\n3. Pass an allow list to analyze(). It should cover product, feature and setting names, partners (the card processor, the dock maker, the councils), support terms (ride credit, dock fault, pause, refund), your support team's first names, and common sentence openers (\"Thank\", \"Can\", \"Please\"). I'll build the list from your help centre and send it as a follow-up.\n4. Add a regex allow list entry for tandemcity.example links (allow_list_match=\"regex\"), so links to your help articles survive. All other links still get tagged.\n5. Add custom recognisers for things the defaults miss: membership numbers (with context words like \"member number\" and \"account\") and postcodes.\n6. Set one replace operator per entity type (<PERSON>, <DATE>, <LOCATION>, <PHONE_NUMBER>, <EMAIL_ADDRESS>, <URL>, etc.) instead of one [REDACTED], so the text still reads and I can tell a rider's name from a price.\n\nIn short, the plan is to keep your staff names, prices, weekdays, times, years, borough names, time zones and links to tandemcity.example, and to tag rider names, full dates, street, town and postcode, phone numbers, email addresses and other links. Please run that by Priya or whoever owns data protection on your side, since they have the final word.\n\nBefore you rerun all of it, I'd test on a few hundred conversations first. Compare the redaction rate (about 6% of words today) and spot-check a sample by hand, both for misses and for words that shouldn't have been removed.\n\nAlso, when you rerun the export, please include created and closed dates (month and year is fine), helpdesk tags and conversation state. Even with these changes, the output should still be handled as personal data under the processing agreement.\n\nI know you're at a client workshop tomorrow, so no rush.\n\nBest,\n\nNoah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example"
+   },
+   {
+    "from": "me",
+    "to": [
+     "noah-kessler"
+    ],
+    "date": "2026-09-30T16:30:00+01:00",
+    "read": true,
+    "text": "Hi Noah,\n\nThanks for the detailed recommendations. We'll use them and build the pipeline, and hopefully we'll get back to you next week.\n\nThanks,\nLuis\n\nLuis Cordero\nLead Product Designer, Acme Studio\n3rd floor, 48 Turnmill Street, London EC1M 5RR\nacme.example"
+   },
+   {
+    "from": "noah-kessler-gmail",
+    "to": [
+     "me"
+    ],
+    "date": "2026-10-05T10:21:00+02:00",
+    "read": true,
+    "text": "Luis,\n\nI hope the workshop went well. As promised in my 30 Sep email, I've attached the allow list, along with the analyser config and a small file of test sentences. The README in the zip explains how to load everything and which tag to use for each entity type.\n\nBefore sending it over, I tested it on my machine (Hushline 3.4.1 with its large English model) against the help centre text and my own test sentences:\n\n- Words removed from the help centre: 6.05% with the old-style settings vs. 0.80% with the new ones. The 6.05% lines up with the roughly 6% removed from your sample, so I'm fairly confident my guess about the original settings was right.\n- Fake rider details tagged: 31 of 31 (the old settings caught 30 of 31).\n- Product and support words kept: 40 of 40 (the old settings kept 18 of 40).\n\nTo be clear, those are my own sentences, so treat them as a sanity check, not proof. The hand review of your sample is the real test.\n\nA few notes on how it works. The allow list is built from the titles, headings and button names of all 118 help articles (about 1,100 words), and a span is only kept if every word in it is on the list, so \"Meet Odile\" or \"Rider Maria\" still gets tagged. I left out words that are also common names (Grace, Mark, Bill, Jack, etc.). I also found that Hushline already has UK recognisers (National Insurance number, sort code, account number, etc.), they're just off by default, so I turned those on instead of writing custom ones, and added recognisers for street addresses and postcodes.\n\nI built and tested this on Hushline 3.4.1; if you're on an older version, some of the UK recognisers may not load, so it's worth upgrading first.\n\nThree things before you rerun everything:\n\n1. Add your support team's first names to the allow list (only Joel is in there now).\n2. Confirm that 020 7946 0321 is your support number; if not, remove that line.\n3. Test on a few hundred conversations first and hand-review about 50, both for missed rider details and for words that shouldn't have been removed.\n\nIf the hand review turns up a miss or something removed that shouldn't have been, add a version of it (with fake details) to check-sentences.json, so every future change gets tested against it.\n\nI'm happy to review the sample whenever it's ready.\n\nBest,\n\nNoah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example",
+    "attachments": [
+     {
+      "filename": "hushline-tandem-round1.zip",
+      "mime": "application/zip",
+      "size": 12751
+     }
+    ]
+   },
+   {
+    "from": "noah-kessler-gmail",
+    "to": [
+     "me"
+    ],
+    "date": "2026-10-21T10:05:00+02:00",
+    "read": true,
+    "text": "Luis,\n\nI hope all is well. I wanted to check in on the rescrub. Did the allow list and config I sent on 5 October load OK, and have you had a chance to run it on a few hundred conversations yet?\n\nWhen the sample is ready, send it over and I'll review it. One note on timing: I'm travelling from 2 to 13 November with limited hours, so if you can get it to me in the next week or so, I can turn the review around before I leave.\n\nIf anything in the README or the config didn't work on your setup, let me know and I'm happy to help sort it out.\n\nBest,\n\nNoah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example"
+   },
+   {
+    "from": "me",
+    "to": [
+     "noah-kessler-gmail"
+    ],
+    "date": "2026-10-21T10:19:00+01:00",
+    "read": true,
+    "text": "Hi Noah,\n\nYes, we used it and it was good enough for us. I sent you an update last week to noah@kesslerdata.example, so the details are there. In short, our first iteration didn't produce good articles, and we wanted your advice on that.\n\nSince then we've made progress and I've worked out how to make them much better. Here's an example of an article as it is now (attached).\n\nDo you have time to meet this week to go through what we have in mind and review what we've done? Also have a look at the questions in that other email, I think they're good ones. If you can't find it, I can paste it here.\n\nThanks,\nLuis\n\nLuis Cordero\nLead Product Designer, Acme Studio\n3rd floor, 48 Turnmill Street, London EC1M 5RR\nacme.example",
+    "attachments": [
+     {
+      "filename": "help-article-example.md",
+      "mime": "text/markdown",
+      "size": 25564
+     }
+    ]
+   },
+   {
+    "from": "noah-kessler-gmail",
+    "to": [
+     "me",
+     "priya-raman"
+    ],
+    "date": "2026-10-21T12:19:00+02:00",
+    "read": true,
+    "text": "Luis,\n\nYour 14 Oct email ended up in my spam folder, so I only saw it today after your reply. Sorry for the delay. Priya, please ignore what I said about the rescrub sample in my note this morning; I hadn't seen this update yet.\n\nIt's good to hear the scrub settings worked and the pipeline runs end to end. I looked at the three drafts about unlocking and the new example (help-article-example.md). Short answers are below, and I'd like to go deeper on a call.\n\n1. Article format. I'd label the bike-won't-unlock draft as troubleshooting, not how-to, and give each cause (dock fault, low battery, payment hold, etc.) its own heading, with the most common cause first. The conversations can tell you which cause comes up most. I'd keep it as one article with clear branches instead of splitting it. The headings in the example are good; each section answers one question, so when you split by heading each part works like its own entry. The problem is that the front matter covers the whole file, so the questions, visibility and updated date apply to all 31 sections at once. When one feature changes, someone has to recheck the whole article. I'm happy to walk through an example of the format I would use on the call.\n\n2. Knowledge base structure and search. Product area, then workflow, then task is a good structure. Splitting by heading with a 2,400-character cap is fine, but I'd add the article title and section heading to the top of each chunk, so every chunk makes sense on its own. To test it, use the answer key from my proposal (real questions, each with the entry it should find). Run the same questions against both structures and count how often the right section comes back in the top results.\n\n3. Prompts. I'd use separate prompts that each do one job, which is what you have now. Keep the instructions that vary by audience in their own small block, picked by the article's visibility field. Then rerun the answer key after every prompt change.\n\nOne more thing: in the example, staff-only details (like how refunds get approved) sit next to text written for riders. If some sections are public and some are staff only, visibility needs to be set per section, not per file.\n\nI'm free for a call this week. Send me a few times that work for you.\n\nBest,\n\nNoah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example"
+   },
+   {
+    "from": "priya-raman",
+    "to": [
+     "noah-kessler-gmail"
+    ],
+    "cc": [
+     "kate-sutherland",
+     "zainab-bello",
+     "me"
+    ],
+    "date": "2026-10-21T11:56:00+01:00",
+    "read": true,
+    "text": "Hi Noah,\n\nThank you so much for sending this over. The answers on article format, structure and prompts are really helpful, and the point about setting visibility per section is a great catch. I've added Kate and Zainab here so the whole team is in the loop.\n\nI want to be candid about where we are so we can make the most of your time. We've started testing the output in a sandbox, and right now the quality is quite poor. It would take a huge amount of manual correction to get these articles where they need to be. The encouraging part is that our inputs are strong. We're drawing from three sources:\n\n- raw helpdesk tickets\n- the support team's internal chat threads\n- a small set of help centre articles they've written\n\nAll three are good, so the gap is in how we're turning them into output. That's where we'd most value your hands-on guidance. We'd love you to dig into the current flow with Luis and pressure-test it: where is the approach going wrong, and what should we change first? We're working on the prompts at the same time and would welcome your direct feedback on those too.\n\nCould we meet on Friday? That would be ideal. Monday also works, and Thursday is possible but harder for me. Please pick a time that ends before 4pm London: https://book.acme.example/priya\n\nWe'll prepare beforehand. If there's anything you'd like in advance (sample outputs, our current prompts, the source files, or anything else), just say and we'll get it to you before the call. Luis can explain more about how we've been getting on.\n\nThanks again,\nP\n\nPriya Raman\nDesign Director, Acme Studio\nacme.example"
+   },
+   {
+    "from": "noah-kessler-gmail",
+    "to": [
+     "priya-raman"
+    ],
+    "cc": [
+     "kate-sutherland",
+     "zainab-bello",
+     "me"
+    ],
+    "date": "2026-10-21T15:06:00+02:00",
+    "read": true,
+    "text": "Priya,\n\nThanks for the candid update, and for adding the team. I booked Friday at 2:00pm London through your link.\n\nI've already taken a first pass at the drafts and the example Luis sent, and I have a few findings on where the approach is going wrong and what to change first. I'll walk through them on the call. I'm also happy to review the long example article in detail, and we can go through it together.\n\nYou offered to send material in advance, and two things would help me make the most of the hour:\n\n1. The prompts for each step of the flow, especially the one that writes the articles.\n2. Two or three articles you consider poor, with a note on what the reviewer had to fix.\n\nIf you can send them tonight or early tomorrow, I'll review them before the call. Rough copies are fine.\n\nTalk to you Friday,\n\nNoah Kessler\nSearch and data privacy consultant\nKessler Data\nkesslerdata.example"
+   },
+   {
+    "from": "me",
+    "to": [
+     "noah-kessler-gmail"
+    ],
+    "date": "2026-10-22T08:40:00+01:00",
+    "read": true,
+    "text": "Hi Noah, here's a quick update before tomorrow. We've run two iterations of the article pipeline. It works end to end, and the quality is still poor. Important guidance gets lost or is hard to find, and some replies take too much editing to save the support team time.\n\nThe first iteration produced 92 drafts. In the second, we rebuilt those drafts, grouped them by product area and workflow, and added coverage where we found gaps. Across the work, we reviewed 8,412 helpdesk conversations, grouped into 27,605 sets of related messages and notes. We also scanned 1,640 internal chat threads and looked more closely at 480 to understand how the team worked through cases and corrected answers.\n\nThe knowledge base now has 164 written articles and 118 help centre pages. Dockhand searches both and follows the written articles when they disagree.\n\nYesterday's tests missed useful guidance on refunds and membership cancellations that we could find in past helpdesk replies. Some of it was poorly captured in the articles. For other misses, we still need to check whether the right passage existed and search missed it. These questions come up less often and are harder to group than product questions about things like unlocking or docking.\n\nPriya talked about giving two different models the same article task to see what each carries over from the source. Zainab suggested picking about 100 strong helpdesk replies and comparing Dockhand's replies with the answers we actually sent. We'd do that separately after the meeting. Kate suggested checking the facts and steps first, then the wording, and tracing each miss back to the article, the search or the draft.\n\nTomorrow we can show you one case we fixed and one we're still getting wrong, then walk through the long article you offered to review. We have a prototype that pulls in related article passages. Searching past helpdesk replies when drafting is a separate idea we're still considering.\n\nI've attached the prompts and some of the pipeline code too.\n\nThanks,\nLuis\n\nLuis Cordero\nLead Product Designer, Acme Studio\n3rd floor, 48 Turnmill Street, London EC1M 5RR\nacme.example",
+    "attachments": [
+     {
+      "filename": "dockhand-prompts-for-noah.zip",
+      "mime": "application/zip",
+      "size": 54148
+     }
+    ]
+   },
+   {
+    "from": "me",
+    "to": [
+     "noah-kessler-gmail"
+    ],
+    "cc": [
+     "priya-raman",
+     "kate-sutherland",
+     "zainab-bello"
+    ],
+    "date": "2026-10-22T08:47:00+01:00",
+    "read": true,
+    "text": "cc'ing the team\n\nLuis Cordero\nLead Product Designer, Acme Studio\n3rd floor, 48 Turnmill Street, London EC1M 5RR\nacme.example"
+   }
+  ],
+  "truth": {
+   "summary": "Noah Kessler, a search and data privacy consultant, recommended redaction settings for the Tandem City support assistant's pipeline and sent an allow list. After his check-in, Luis and Priya asked for help with poor article quality; Noah answered on format, structure and prompts, booked a call with the team for Friday 23 October at 2pm London, offered to review the long example article and asked for the prompts and two or three poor articles in advance. On Thursday morning Luis sent an update with the prompts and code and copied the team.",
+   "ownerOwes": [
+    "On Friday's call, show Noah one fixed case and one still wrong, then walk through the long article with him",
+    "Check whether the right passage existed for the refund and cancellation misses and search missed it",
+    "After the meeting, pick about 100 strong helpdesk replies and compare Dockhand's replies with the answers actually sent",
+    "Send Noah two or three poor articles with a note on what the reviewer had to fix"
+   ],
+   "othersOwe": [
+    "Noah: review the long example article",
+    "Noah: review the rescrub sample once it's sent"
+   ],
+   "promisesByOwner": [
+    {
+     "text": "use Noah's recommendations to build the pipeline and get back to him next week",
+     "kept": false
+    },
+    {
+     "text": "show Noah one fixed case and one still wrong, then walk through the long article",
+     "due": "2026-10-23",
+     "kept": false
+    },
+    {
+     "text": "check whether the right passage existed and search missed it",
+     "kept": false
+    },
+    {
+     "text": "pick about 100 strong helpdesk replies and compare Dockhand's replies with the answers actually sent, after the meeting",
+     "kept": false
+    }
+   ],
+   "promisesToOwner": [
+    {
+     "who": "noah-kessler",
+     "text": "build the allow list from the help centre and send it",
+     "kept": true
+    },
+    {
+     "who": "noah-kessler-gmail",
+     "text": "review the long example article",
+     "due": "2026-10-23",
+     "kept": false
+    },
+    {
+     "who": "noah-kessler-gmail",
+     "text": "review the rescrub sample when it's ready",
+     "kept": false
+    }
+   ],
+   "keyDates": [
+    {
+     "date": "2026-10-23",
+     "what": "call with Noah and the team, Friday 2pm London"
+    },
+    {
+     "date": "2026-11-02",
+     "what": "Noah travels until 13 November with limited hours"
+    }
+   ],
+   "facts": [
+    "Noah tested the allow list on Hushline 3.4.1 with its large English model",
+    "Words removed from the help centre fell from 6.05% to 0.80% with the new settings",
+    "The support number to confirm in the config is 020 7946 0321",
+    "The first iteration produced 92 drafts",
+    "8,412 helpdesk conversations were grouped into 27,605 sets",
+    "The knowledge base has 164 written articles and 118 help centre pages",
+    "Noah booked Friday 23 October at 2pm London through Priya's booking link"
+   ]
+  }
+ }
+]

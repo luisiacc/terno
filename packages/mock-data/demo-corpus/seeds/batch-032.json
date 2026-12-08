@@ -1,0 +1,36 @@
+[
+ {
+  "id": "s0901",
+  "account": "acme",
+  "lang": "en",
+  "kind": "planted: several of the owner's promises in one conversation, and one the other side made (the reader's follow-up cards)",
+  "people": [
+   "priya-raman",
+   "kate-sutherland",
+   "zainab-bello"
+  ],
+  "shape": "group",
+  "outcome": "waiting on Luis",
+  "messages": [
+   10,
+   10
+  ],
+  "window": [
+   "2026-09-30",
+   "2026-10-22"
+  ],
+  "length": "mixed",
+  "attachments": "some",
+  "tags": [
+   "client",
+   "work"
+  ],
+  "inbox": true,
+  "firstFrom": "them",
+  "lastFrom": "me",
+  "plant": "owner-promise",
+  "must": [
+   "A consultant writes first from his work address, then from his webmail; Luis's update the anchor's morning holds three promises of his own (check whether search missed the right passage; compare about 100 strong past replies with the bot's after the meeting; tomorrow, show one fixed case and one still wrong and walk through the long article) and refers to the consultant's offer to review the long article; Luis's last message copies the team."
+  ]
+ }
+]

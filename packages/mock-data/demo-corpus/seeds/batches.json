@@ -215,5 +215,12 @@
   "seeds": 10,
   "planted": 0,
   "spanish": 0
+ },
+ {
+  "batch": "batch-032",
+  "writer": "claude",
+  "seeds": 1,
+  "planted": 1,
+  "spanish": 0
  }
 ]
