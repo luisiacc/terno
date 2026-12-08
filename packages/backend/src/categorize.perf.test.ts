@@ -503,6 +503,9 @@ async function importAB(label: string, shape: (m: IncomingMessage) => IncomingMe
       await b.ingestSliced(extra.slice(0, ONCE));
       // CPU time, not wall time: other processes (pnpm test runs the unit project alongside) don't skew it
       const before = sqlDb(b.store).get<{ c: number }>("SELECT count(*) AS c FROM cls_decisions")!.c;
+      // nor the garbage of earlier tests and rounds: the process's CPU counts V8's GC threads, and a marking cycle that
+      // falls in one window (more likely the bigger the heap) is the heap's cost, not this import's
+      gc();
       const cpu = process.cpuUsage();
       await b.ingestSliced(extra.slice(ONCE));
       const used = process.cpuUsage(cpu);
