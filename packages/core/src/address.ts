@@ -470,8 +470,8 @@ export function storedAddresses(m: { from_name: string; from_email: string; to_j
     from: SUSPECT_NAME.test(from.name) || MOJIBAKE.test(from.name) || from.name.length > NAME_MAX ? { ...repairAddress(from), email: from.email } : from,
     // plan 27's column ('[]' when the message has none or was stored before it; an IDB row before version 5 lacks it)
     // never split: Reply-To is where a plain reply goes, so a display name never adds a destination there (reconciliation review 1)
-    replyTo: repairAddresses(JSON.parse(m.reply_to_json ?? "[]") as Address[], { split: false }),
-    to: repairAddresses(JSON.parse(m.to_json) as Address[]),
-    cc: repairAddresses(JSON.parse(m.cc_json) as Address[]),
+    replyTo: !m.reply_to_json || m.reply_to_json === "[]" ? [] : repairAddresses(JSON.parse(m.reply_to_json) as Address[], { split: false }),
+    to: m.to_json === "[]" ? [] : repairAddresses(JSON.parse(m.to_json) as Address[]),
+    cc: m.cc_json === "[]" ? [] : repairAddresses(JSON.parse(m.cc_json) as Address[]),
   };
 }

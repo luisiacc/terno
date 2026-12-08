@@ -86,10 +86,16 @@ export async function withBodySelection<T, R>(db: Db, select: () => { value: T; 
   try {
     const value = db.tx(() => {
       const selected = select();
-      for (const id of selected.ids) {
-        if (references.has(id)) continue;
+      const ids = selected.ids;
+      if (ids.length === 1) {
+        const id = ids[0]!;
         const reference = bodyReadReference(db, id);
         if (reference) { releases.push(retainBody(db, reference.version)); references.set(id, reference); }
+      } else if (ids.length > 1) {
+        for (const [id, reference] of bodyReadReferences(db, [...new Set(ids)])) {
+          releases.push(retainBody(db, reference.version));
+          references.set(id, reference);
+        }
       }
       return selected.value;
     });
@@ -192,4 +198,22 @@ export async function finishBodyStage(db: Db, id: string, yieldTo: () => Promise
 export function bodyReadReference(db: Db, messageId: number): import("@terno/core").BodyReadReference | null {
   const row = db.get<{ capture_id: string; text_parts: number | null; html_parts: number | null }>("SELECT b.capture_id,c.text_parts,c.html_parts FROM body_heads b JOIN body_captures c ON c.id=b.capture_id WHERE b.message_id=? AND c.ready=1", messageId);
   return row ? { version: row.capture_id, textParts: row.text_parts, htmlParts: row.html_parts } : null;
+}
+
+/** Batch lookup of external body references for multiple messages in one query (plan 360). */
+export function bodyReadReferences(db: Db, messageIds: readonly number[]): Map<number, import("@terno/core").BodyReadReference> {
+  const out = new Map<number, import("@terno/core").BodyReadReference>();
+  if (messageIds.length === 0) return out;
+  if (messageIds.length === 1) {
+    const ref = bodyReadReference(db, messageIds[0]!);
+    if (ref) out.set(messageIds[0]!, ref);
+    return out;
+  }
+  for (const row of db.all<{ message_id: number; capture_id: string; text_parts: number | null; html_parts: number | null }>(
+    "SELECT b.message_id,b.capture_id,c.text_parts,c.html_parts FROM json_each(?) j JOIN body_heads b ON b.message_id=j.value JOIN body_captures c ON c.id=b.capture_id WHERE c.ready=1",
+    JSON.stringify(messageIds),
+  )) {
+    out.set(row.message_id, { version: row.capture_id, textParts: row.text_parts, htmlParts: row.html_parts });
+  }
+  return out;
 }

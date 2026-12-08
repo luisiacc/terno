@@ -122,7 +122,7 @@ import { oneFolderAccounts, placeReadFolder } from "./message-folders";
 import { tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, factsIdle, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { changeOwner, claimOwner, getOwner } from "./owner";
-import { countScopeThreads, getCounts, getSummaries, getThread, warmThreadRead, listThreads, scopeThreadIds, SUMMARY_COLUMNS, toSummary, type SummaryRow } from "./queries";
+import { countScopeThreads, getCounts, getSummaries, getThread, isCurrentStamp, readThreadForSelection, listThreads, scopeThreadIds, SUMMARY_COLUMNS, toSummary, type SummaryRow } from "./queries";
 import {
   accountStamp,
   awaitAuthOp,
@@ -449,20 +449,23 @@ export class SqlMailStore implements MailStore {
     summaries: async (ids) => getSummaries(this.db, ids),
     scopeIds: async (p) => scopeThreadIds(this.db, p),
     scopeCount: async (p) => countScopeThreads(this.db, p),
-    get: async (id, options) => this.bodyCommand(() => (warmThreadRead(this.db, id), withBodySelection(this.db, () => {
-      const found = getThread(this.db, id);
-      const value = found ? { ...found, messages: found.messages.map((message) => ({ ...message })), categorization: { auto: autoReasons(this.db, id), suggestions: pendingSuggestions(this.db, { threadId: id, limit: 5 }) } } : null;
-      return { value, ids: value?.messages.map((message) => message.id) ?? [] };
-    }, async (thread, references) => {
-      if (!thread) return null;
-      for (const message of thread.messages) {
-        const reference = references.get(message.id);
-        if (!reference) continue;
-        if (options?.bodyFormat === "parts") { message.bodyText = null; message.bodyHtml = null; message.bodyReference = reference; }
-        else Object.assign(message, await hydrateBodyReference(this.db, reference, this.yieldTo));
-      }
-      return thread;
-    }))),
+    get: async (id, options) => this.bodyCommand(() => {
+      const pre = readThreadForSelection(this.db, id);
+      return withBodySelection(this.db, () => {
+        const found = pre.valid && pre.stamp && isCurrentStamp(this.db, pre.stamp) ? pre.detail : getThread(this.db, id);
+        const value = found ? { ...found, categorization: { auto: autoReasons(this.db, id), suggestions: pendingSuggestions(this.db, { threadId: id, limit: 5 }) } } : null;
+        return { value, ids: value?.messages.map((message) => message.id) ?? [] };
+      }, async (thread, references) => {
+        if (!thread) return null;
+        for (const message of thread.messages) {
+          const reference = references.get(message.id);
+          if (!reference) continue;
+          if (options?.bodyFormat === "parts") { message.bodyText = null; message.bodyHtml = null; message.bodyReference = reference; }
+          else Object.assign(message, await hydrateBodyReference(this.db, reference, this.yieldTo));
+        }
+        return thread;
+      });
+    }),
     unsubscribeSource: async (id) => this.bodyCommand(async () => {
       const result = unsubscribeSource(this.db, id);
       if (!result || result.unsubscribe) return result;

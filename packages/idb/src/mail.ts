@@ -1521,7 +1521,7 @@ export function getThread(c: Ctx, threadId: number): ThreadDetail | null {
         isTrash: m.is_trash === 1,
         isDraft: m.is_draft === 1,
         rfcMessageId: m.rfc_message_id,
-        references: JSON.parse(m.references_json),
+        references: m.references_json === "[]" ? [] : JSON.parse(m.references_json),
         listId: m.list_id,
         attachments: m.has_attachments
           ? attachments

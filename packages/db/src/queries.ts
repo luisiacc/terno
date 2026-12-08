@@ -16,7 +16,7 @@ import { factsReady } from "./facts";
 import { accountsOffSql, hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
 
 export { accountsOffSql, hiddenCategories, hidingSql, inboxHiding, NO_HIDING, shownInInbox, type InboxHiding } from "./inbox-hiding";
-import { readThread, warmThread } from "./thread-read-cache";
+import { isCurrentStamp, readThread, readThreadSnapshot, warmThread, type ThreadSnapshot } from "./thread-read-cache";
 
 export type { Cursor, ListParams, Page } from "@terno/store";
 
@@ -369,6 +369,13 @@ export function getThread(db: Db, threadId: number): ThreadDetail | null {
   return readThread(db, threadId, () => loadThread(db, threadId));
 }
 
+/** Before a selection transaction: loads once, warms the LRU cache, and returns a validated snapshot to reuse inside the tx. */
+export function readThreadForSelection(db: Db, threadId: number): ThreadSnapshot {
+  return readThreadSnapshot(db, threadId, () => loadThread(db, threadId));
+}
+
+export { isCurrentStamp };
+
 /** Before a selection transaction: a repeated open then copies the committed image instead of materializing it again. */
 export function warmThreadRead(db: Db, threadId: number): void {
   warmThread(db, threadId, () => loadThread(db, threadId));
@@ -425,7 +432,7 @@ function loadThread(db: Db, threadId: number): ThreadDetail | null {
         isTrash: m.is_trash === 1,
         isDraft: m.is_draft === 1,
         rfcMessageId: m.rfc_message_id,
-        references: JSON.parse(m.references_json),
+        references: m.references_json === "[]" ? [] : JSON.parse(m.references_json),
         listId: m.list_id,
         attachments: attachments.get(m.id) ?? [],
       }),
