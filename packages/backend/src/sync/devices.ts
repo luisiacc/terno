@@ -449,14 +449,17 @@ export class DevicesService {
     this.settled = access && { pro: access.pro, accountId: access.accountId, session: access.session };
     if (!access) {
       this.stopEngine();
+      // signed out without Sign out here (the session ended elsewhere: a removal, Sign out all other devices): nothing
+      // of the account's joins or pairing carries over, or its "synced with your other devices" stays (the staging run)
+      if (this.acct !== null) this.dropPairing();
       this.acct = null;
       this.local = NO_LOCAL;
       return this.become("signedOut");
     }
     if (access.accountId !== this.acct) {
       this.stopEngine();
-      // A2: what the joining halves were doing for the account before stops here, and nothing of it carries over
-      this.forgetJoins();
+      // A2: what the joining halves (and a pairing) were doing for the account before stops here, and nothing of it carries over
+      this.dropPairing();
       this.acct = access.accountId;
       this.local = await this.readLocal(access.accountId);
       this.listed = null;
@@ -875,6 +878,13 @@ export class DevicesService {
       now: () => this.host.now(),
       log: (level, message, extra) => this.host.log(level, message, extra),
     };
+  }
+
+  /** the account this Mac was in is left: its joining halves and any pairing (under way or finished) go with it */
+  private dropPairing(): void {
+    this.forgetJoins();
+    this.cancelOwnPairing();
+    this.pairing = null;
   }
 
   /** the account or session changed, or this Mac signed out (A2): its joining halves stop, nothing of theirs carries over */

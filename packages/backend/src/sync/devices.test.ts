@@ -154,6 +154,19 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect((await p.devices.enterCode(code)).status).toBe("paired");
   });
 
+  it("the staging run: N's \"synced with your other devices\" goes once its session does (removed elsewhere), and isn't back on signing in again", async () => {
+    const { n } = await paired();
+    expect(n.last().pairing).toMatchObject({ role: "joiner", phase: "added" });
+    // removed on another Mac: the server ended N's session, which N finds as signed out, never through its own Sign out
+    n.signOut();
+    await n.devices.refresh();
+    expect(n.last().status).toBe("signedOut");
+    expect(n.last().pairing).toBeNull();
+    n.signInAgain("sess-again");
+    await n.devices.refresh();
+    expect(n.last().pairing).toBeNull();
+  });
+
   it("O's list holds the new device once it says Added, without Devices being opened again", async () => {
     const { o } = await paired();
     await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added", added: "Laptop" }), { timeout: 8_000 });
