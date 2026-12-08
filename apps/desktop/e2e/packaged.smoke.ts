@@ -84,6 +84,16 @@ test("boots from app:// with the backend in a utility process", async () => {
   expect(await page.evaluate(() => document.documentElement.classList.contains("is-desktop"))).toBe(true);
 });
 
+test("plan 320 (the post-quantum review, G7): Electron's Node signs ML-DSA-65 through WebCrypto, so the backend never signs on its loop", async () => {
+  // the backend's utility process runs this same Node: WebCrypto's ML-DSA is still there (experimental in Node 24)
+  const signed = await app.evaluate(async () => {
+    const seed = new Uint8Array(32).fill(7);
+    const key = await crypto.subtle.importKey("raw-seed" as "raw", seed, { name: "ML-DSA-65" }, false, ["sign"]);
+    return { name: key.algorithm.name, bytes: (await crypto.subtle.sign({ name: "ML-DSA-65" }, key, new Uint8Array([1, 2, 3]))).byteLength };
+  });
+  expect(signed).toEqual({ name: "ML-DSA-65", bytes: 3309 });
+});
+
 test("the window follows the design and the theme: Lumen by default (opaque, its faces in the bundle), macOS on the vibrancy, remembered", async () => {
   const file = join(userData, "appearance.json");
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
