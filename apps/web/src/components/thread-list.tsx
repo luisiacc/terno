@@ -49,6 +49,7 @@ import { PutAwayNotice, PutAwaySource, usePutAwayNotice } from "./put-away-notic
 import { usePutAway } from "~/state/put-away";
 import { ForwardQuestion } from "./forward-question";
 import { ForwardSyncNotices } from "./forward-sync-notices";
+import { MainDevicesNotices } from "./devices-notices";
 import { ReportRow } from "./diag/report-row";
 import { DesktopBanner } from "~/lib/web-parts";
 import { iconsAllowed, iconsAllowedForList } from "~/lib/sender-icons";
@@ -1449,6 +1450,7 @@ export function ThreadList() {
           <ReportRow />
           <ForwardQuestion />
           <ForwardSyncNotices />
+          <MainDevicesNotices />
           {DesktopBanner && <DesktopBanner />}
         </>
       )}
