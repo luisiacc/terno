@@ -18,7 +18,7 @@ import { handTo, seenOfReaderItem } from "~/lib/hand-to";
 import { historyWhen, todayWhen } from "~/lib/today-sentence";
 import { actOnReaderItem, actOnTodayRow, closeReaderLater, openReaderLater } from "~/lib/today-task";
 import { client } from "~/rpc/connection";
-import { getApp, useApp } from "~/state/app";
+import { getApp, setApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
 import { useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET, AI_TITLE } from "./ai-card";
@@ -288,10 +288,13 @@ function outcomeOf(item: ReaderItem): string {
 /** (a waiting row held after an act elsewhere is words only: nothing to say or do here for it) */
 const waitingTaskOf = (row: FeedRow | null) => (row?.task?.kind === "waiting" ? row.task : null);
 
-/** Plan 296: how many lines `ThreadItems` draws, by the same conditions; 0, nothing drawn. */
+/**
+ * Plan 296: how many lines `ThreadItems` draws, by the same conditions; 0, nothing drawn. A waiting row held after an act
+ * elsewhere draws nothing of its own, its conversation's items still drawn (Codex code review of plan 355, #5).
+ */
 export function readerItemCount({ ready, top, others, waiting, waitingRow }: ReaderModel): number {
-  if (!ready || (waiting === "top" ? !waitingTaskOf(waitingRow) : !top)) return 0;
-  return 1 + others.length;
+  if (!ready) return 0;
+  return (waiting === "top" ? (waitingTaskOf(waitingRow) ? 1 : 0) : top ? 1 : 0) + others.length;
 }
 
 /**
@@ -312,7 +315,8 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
   const now = Date.now();
   if (count > 1)
     return (
-      <section aria-label={t("dated.section")} data-testid="thread-dated" data-rows className={cn(AI_CARD, AI_INSET, "mb-4 py-2")}>
+      // its own query container: a row's layout follows the card's width, not the pane's (Codex code review, #9)
+      <section aria-label={t("dated.section")} data-testid="thread-dated" data-rows className={cn(AI_CARD, AI_INSET, "@container/items mb-4 py-2")}>
         <ul className="flex flex-col">
           {waiting === "top" && task && <WaitingRow key={`${waitingRow!.id}:${task.message}:${task.rev}`} row={waitingRow!} task={task} now={now} />}
           {top && <ItemRow key={top.key} threadId={threadId} item={top} targeted={targeted} now={now} />}
@@ -325,7 +329,7 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
   return (
     // the summary card's surface and inset (plan 181): a model's reading, not the sender's words
     <section aria-label={t("dated.section")} data-testid="thread-dated" className={cn(AI_CARD, AI_INSET, "mb-4")}>
-      {waiting === "top" ? <WaitingLine row={waitingRow!} task={task!} now={now} /> : <ItemLine threadId={threadId} item={top!} targeted={targeted} now={now} />}
+      {waiting === "top" && task ? <WaitingLine row={waitingRow!} task={task} now={now} /> : top ? <ItemLine threadId={threadId} item={top} targeted={targeted} now={now} /> : <ItemLine threadId={threadId} item={others[0]!} targeted={false} now={now} />}
     </section>
   );
 }
@@ -447,10 +451,10 @@ function WaitingLine({ row, task, now }: { row: FeedRow; task: Extract<TodayTask
  * at rest (their room kept, so the words wrap the same) but shown only on hover, while the row holds the focus or its menu
  * or picker is open, always on a touch screen, and under the words on a narrow card.
  */
-const ROW = "group/item flex flex-col gap-1 py-1 text-sm @min-[480px]:flex-row @min-[480px]:items-start @min-[480px]:gap-3";
+const ROW = "flex flex-col gap-1 py-1 text-sm @min-[480px]/items:flex-row @min-[480px]/items:items-start @min-[480px]/items:gap-3";
 const ROW_TEXT = "min-w-0 flex-1 py-1 text-pretty wrap-anywhere text-foreground tabular";
 const ROW_CONTROLS =
-  "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
+  "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
 
 /** An item's row: Done, and ⋯ with Later, Change…, Hand to… and Remove (a history row's: what happened, always shown). */
 function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
@@ -470,7 +474,8 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
       data-closed={!item.open || undefined}
       // the feed's open row's item: in medium, and said so to a screen reader (Codex review, #7)
       aria-current={targeted ? "true" : undefined}
-      className="flex flex-col"
+      // the row's group is the whole item, its proposal too (Codex code review, #10)
+      className="group/item flex flex-col"
     >
       <div className={ROW}>
         <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
@@ -501,7 +506,7 @@ function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask,
   const act = (action: "done" | "dismiss" | "later", at?: number) => void actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
-    <li ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true" className={ROW}>
+    <li ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true" className={cn("group/item", ROW)}>
       <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium")}>{waitingWords(row, task, now)}</span>
       <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} done={() => act("done")} acts={{ later: (at) => act("later", at), change: null, hand: null, remove: () => act("dismiss") }} />
     </li>
@@ -519,12 +524,21 @@ function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKe
   const moreRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
-  // b: the app's (`openReaderLater`), for the row holding the keys; the menu then holds them itself
-  const keyed = useReaderChoice((s) => itemKey !== null && s.later && s.held?.item.key === itemKey);
+  // b: the app's (`openReaderLater`), for the item whose line held the keys (the palette's, as it opened)
+  const keyed = useReaderChoice((s) => itemKey !== null && s.later && s.laterKey === itemKey);
   useEffect(() => {
     if (keyed) setOpen(true);
   }, [keyed]);
-  useEffect(() => closeReaderLater, []);
+  // the open menu holds the app's keys (⌘⌫ under it would reach the mail behind), however it opened, until it closes or its
+  // row goes; never another row's (Codex code review, #2)
+  useEffect(() => {
+    if (!open) return;
+    setApp({ menuOpen: true });
+    return () => {
+      closeReaderLater();
+      setApp({ menuOpen: false });
+    };
+  }, [open]);
   const now = Date.now();
   const back = () => moreRef.current?.focus({ preventScroll: true });
   return (
@@ -534,10 +548,7 @@ function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKe
       </Button>
       <DropdownMenu
         open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) closeReaderLater();
-        }}
+        onOpenChange={setOpen}
       >
         <Tooltip>
           <TooltipTrigger render={<DropdownMenuTrigger render={<Button ref={moreRef} variant="ghost" size="icon-sm" className={QUIET} data-testid="thread-dated-more" aria-label={t("dated.moreItem", { text })} />} />}>

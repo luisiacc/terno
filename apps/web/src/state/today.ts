@@ -1,6 +1,7 @@
 import { todayAvailable } from "~/lib/ai";
 import { addressKey, dayKeyOf, DIGEST_FEED_ROW, DIGEST_ROW_ID, type DigestItem, type DigestRow, type FeedRowId, type HistoryKey, type ItemRef, type TodayCounts, type TodayGroupKind, type TodayHistoryItem, type TodayItem, type TodayList, type TodayWhy, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
+import { useState } from "react";
 import { create } from "zustand";
 import { alsoLine, taskOf, type TodayTask } from "~/lib/dated";
 import { momentsOfList, type Moment } from "~/lib/clear";
@@ -187,24 +188,30 @@ export function openFeedRow(id: FeedRowId | null): void {
 }
 
 /**
- * Plan 210 (iteration 3, code review): the reader's top item while it leads by a choice made there, with no feed row of its
- * own (behind Coming up, held): what D, b and ⇧D and the palette's Done, Later and Remove act on for its conversation, never
- * the open row's item it took the place of. The reader sets it while the choice holds; `later`, the reader's Later menu
- * open (its button, or b on that item).
+ * The reader's item whose line holds the keyboard (plan 355; plan 210's iteration 3 had it chosen from an Also line): what
+ * D, b, ⇧D, ⇧B and ⇧F and the palette's item commands act on for its conversation, never the feed's open row's item. The
+ * line sets it on focus and lets go on blur or when it goes; `later`, the reader's Later menu open (its button, or b), for
+ * `laterKey`'s item when a row's (the palette takes the focus, and the line lets go).
  */
-export const useReaderChoice = create<{ held: { threadId: number; item: ReaderItem } | null; later: boolean }>(() => ({ held: null, later: false }));
+export const useReaderChoice = create<{ held: { threadId: number; item: ReaderItem } | null; later: boolean; laterKey: string | null }>(() => ({ held: null, later: false, laterKey: null }));
 
-/** The reader's chosen item of this conversation, while What matters is shown (else the feed's row is what's acted on). */
-export const readerHeld = (threadId: number | null | undefined): ReaderItem | null => {
+const heldOf = (threadId: number | null | undefined): ReaderItem | null => {
   const held = useReaderChoice.getState().held;
-  return getApp().today && threadId != null && held?.threadId === threadId ? held.item : null;
+  return threadId != null && held?.threadId === threadId ? held.item : null;
 };
 
-/** `readerHeld`, as the palette reads it. */
+/** The reader's held item of this conversation, while What matters is shown (else the feed's row is what's acted on). */
+export const readerHeld = (threadId: number | null | undefined): ReaderItem | null => (getApp().today ? heldOf(threadId) : null);
+
+/**
+ * `readerHeld`, as the palette reads it: as it was when the palette opened for this conversation (Codex code review of plan
+ * 355, #1: opening it takes the focus and the line lets go, yet what ⌘K was pressed over is what its commands act on).
+ */
 export function useReaderHeld(threadId: number | null | undefined): ReaderItem | null {
   const today = useApp((s) => s.today);
-  const item = useReaderChoice((s) => (threadId != null && s.held?.threadId === threadId ? s.held.item : null));
-  return today ? item : null;
+  const [at, setAt] = useState<{ threadId: number | null | undefined; item: ReaderItem | null }>({ threadId: null, item: null });
+  if (at.threadId !== threadId) setAt({ threadId, item: heldOf(threadId) });
+  return today && at.threadId === threadId ? at.item : null;
 }
 
 /** A row by its id, from the rows loaded. */

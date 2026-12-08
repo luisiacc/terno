@@ -1604,7 +1604,8 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(jess()).toHaveCount(0);
       await expect(board()).toHaveCount(1);
       await expect(page.locator("[data-testid=thread-dated-item]")).toHaveCount(1);
-      await focusList(page);
+      // the keys went to the feed's open row with it, never to the page (Codex code review, #11)
+      await expect.poll(() => board().evaluate((el) => el.contains(document.activeElement))).toBe(true);
       await page.keyboard.press("z");
       await expect(jess()).toHaveCount(1);
       await expect.poll(async () => (await store.dated.ofThread(m.thread_id)).map((r) => r.text).sort()).toEqual(["Board meeting", "Send Jess your draft"]);

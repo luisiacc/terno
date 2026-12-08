@@ -9,7 +9,7 @@
 >
 > also what's the difference between 'later' and 'change'
 >
-> also i think this box is pretty big and it can be smaller [screenshot: "Sam Estrin promised to review the long article for
+> also i think this box is pretty big and it can be smaller [screenshot: "<the consultant> promised to review the long article for
 > you", "Promised Dec 7, no day given", Done · Later · Not a promise, "Your message, 6:11 PM →" … "Found with AI"], less tall.
 >
 > go grab that conversation from the local installation and put it as an example on the demoai command data, so that i can
@@ -113,7 +113,7 @@ opens (Base UI's portal).
 - One item alone keeps its lead line and its five controls (the owner asked about several; offered as a follow-up).
 - The feed's row design and its context menu's look (only its entries move into the shared component, unchanged but for
   Later's new note).
-- Why this promise of theirs points at "Your message" (the model quoted Sam's offer from the owner's update, so its
+- Why this promise of theirs points at "Your message" (the model quoted the consultant's offer from the owner's update, so its
   `message_id` is the owner's message): a prompt question, noted for the follow-ups prompt.
 
 ## Revisions after the Codex review (plan, 12 points)
@@ -146,5 +146,25 @@ opens (Base UI's portal).
   the open one, Undo, the feed menu's order with Later's note), `what-matters-change.spec.ts`, `followups.spec.ts`,
   `hand-to.spec.ts`, `what-matters-feed.spec.ts`.
 - Known and not this change's: today.spec's "Coming up's pill" colour check fails on a clean HEAD too.
-- The demo conversation: `packages/mock-data/demo-corpus/{threads,seeds,facts}/batch-032.json`, "Hushline settings:
+- The demo conversation: `packages/mock-data/demo-corpus/{threads,seeds,facts}/batch-032.json`, "Quillmask settings:
   recommended changes" on the Acme account.
+
+## What the Codex code review changed (12 points)
+
+- #1 The palette's item commands act on the line that held the keys when it opened (`useReaderHeld` keeps it for that
+  opening; opening it takes the focus and the line lets go). The reader's Later carries the item's key (`laterKey`), so b
+  or the palette's Later opens that row's ⋯ though the focus has left it.
+- #2 An open row menu holds the app's keys however it opened (pointer or b), released only when that menu closes or its
+  row goes, never by a sibling.
+- #3 The plan no longer names the source conversation's people.
+- #5 A waiting row held after an act elsewhere draws nothing, and its conversation's items still show.
+- #8 The demo's invented products are Quillmask and Wickbot (Hushline and Dockhand are real).
+- #9 The card is its own query container (`@container/items`): a row's layout and hidden controls follow the card.
+- #10 The hover group is the whole row, its proposal too.
+- #11 The e2e checks the keys land on the feed's open row after a row's Done, then presses z without help.
+- #12 The waiting row's test opens its ⋯: Later and Remove, no Change… or Hand to….
+- Not taken: #4 (a picker loses its date if a sibling settles while it's open: rare, and the item itself survives); #6 (b
+  on a waiting row opens the feed row's Later, as the waiting line's always has); #7 (the corpus gives people webmail
+  addresses by design, plan 292, as 15 of its cast have).
+- Tests: `thread-items.test.tsx` (#1 fails with the old live read; #2 fails without the menu's own hold),
+  `thread-items-change.test.tsx` (#5, #12). hand-to.spec's palette scenario is flaky on a clean HEAD too (2 in 8).

@@ -106,15 +106,15 @@ export function remindLimit(target: { task: TodayTask } | { item: ReaderItem }, 
 }
 
 /** The reader's Later menu, opened (its button, b): it holds the app's keys while it's open, as the feed's does. */
-export function openReaderLater(): void {
-  useReaderChoice.setState({ later: true });
+export function openReaderLater(key: string | null = null): void {
+  useReaderChoice.setState({ later: true, laterKey: key });
   setApp({ menuOpen: true });
 }
 
 /** The reader's Later menu closes (chosen, Esc, a click away, or its item gone). */
 export function closeReaderLater(): void {
   if (!useReaderChoice.getState().later) return;
-  useReaderChoice.setState({ later: false });
+  useReaderChoice.setState({ later: false, laterKey: null });
   setApp({ menuOpen: false });
 }
 
@@ -169,7 +169,7 @@ export const removeOnSelected = (): boolean => actOnKeyTarget("dismiss");
 export function laterOnSelected(): boolean {
   const target = keyTarget();
   if (!target) return false;
-  if ("item" in target) openReaderLater();
+  if ("item" in target) openReaderLater(target.item.key);
   else openLater(target.row.id, target.row.task, target.next);
   return true;
 }

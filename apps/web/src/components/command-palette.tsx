@@ -634,7 +634,7 @@ export function CommandPalette() {
     // Plan 210 (iteration 5, R7): its own group, first, under its words: Done, Later, Change…, Hand to…, Remove
     if (itemInHand && single !== null) {
       const actOn = (action: "done" | "dismiss") => void (readerItem ? actOnReaderItem(single, readerItem, action) : todayTask && actOnTodayRow(todayTask.rowId, todayTask.task, action));
-      const later = () => (readerItem ? openReaderLater() : todayTask && openLater(todayTask.rowId, todayTask.task));
+      const later = () => (readerItem ? openReaderLater(readerItem.key) : todayTask && openLater(todayTask.rowId, todayTask.task));
       add({ id: "dated.done", group: "item", label: t("dated.done"), icon: <CircleCheck />, shortcut: keysOf("today.done"), testId: "palette-dated-done", keywords: english("dated.done"), run: () => actOn("done") });
       // plan 210 (iteration 1): Later's picker for the item as it is now (once the palette has gone), and Remove, with their keys
       add({ id: "dated.later", group: "item", label: t("palette.todayLater"), icon: <Clock />, shortcut: keysOf("today.later"), testId: "palette-dated-later", keywords: english("palette.todayLater"), takesFocus: true, run: () => requestAnimationFrame(later) });

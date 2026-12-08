@@ -153,10 +153,19 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     expect(rows.map((r) => r.dataset.source)).toEqual(["waiting", "dated"]);
     expect(rows[0]!.querySelector("[data-testid=thread-dated-text]")!.textContent).toMatch(/^Lucas Fajardo is waiting on your reply/u);
     expect([...rows[0]!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "More: Lucas Fajardo"]);
+    // its ⋯: Later and Remove, never Change… or Hand to… (Codex code review, #12)
+    await act(async () => rows[0]!.querySelector<HTMLButtonElement>("[data-testid=thread-dated-more]")!.click());
+    const menu = document.querySelector("[data-testid=thread-dated-menu]")!;
+    expect([...menu.querySelectorAll("[data-testid^=thread-dated-menu-]")].map((e) => (e as HTMLElement).dataset.testid)).toEqual(["thread-dated-menu-later", "thread-dated-menu-later-note", "thread-dated-menu-dismiss", "thread-dated-menu-keeps"]);
+    await act(async () => document.querySelector<HTMLElement>("[data-testid=thread-dated-menu-dismiss]")!.click());
+    expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "remove" });
     await act(async () => rows[0]!.querySelector<HTMLButtonElement>("[data-testid=thread-dated-done]")!.click());
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "done" });
     await show(waitingModel({ held: true }));
     expect(q("thread-dated")).toBeNull();
+    // held with an item beside it: the item's line still shows, alone (Codex code review, #5)
+    await show(waitingModel({ held: true, beside: row() }));
+    expect([...document.querySelectorAll<HTMLElement>("[data-testid=thread-dated-item]")].map((r) => r.dataset.source)).toEqual(["dated"]);
   });
 });
 

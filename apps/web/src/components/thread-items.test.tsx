@@ -191,6 +191,51 @@ describe("plan 355: two or more items are a row each", () => {
   });
 });
 
+describe("plan 355 (Codex code review): the palette and an open row menu", () => {
+  it("#1: the palette keeps the item whose line held the keys when it opened, though opening it takes the focus", async () => {
+    const { useReaderHeld } = await import("~/state/today");
+    let got: unknown = "unset";
+    function Palette({ id }: { id: number | null }) {
+      got = useReaderHeld(id);
+      return null;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const palette = createRoot(host);
+    const item = { key: "dated:2" } as never;
+    useApp.setState({ today: true } as never);
+    useReaderChoice.setState({ held: { threadId: 7, item } });
+    await act(async () => palette.render(<Palette id={7} />));
+    expect(got).toBe(item);
+    // the line lets go as the palette takes the focus: still the item it opened over
+    await act(async () => useReaderChoice.setState({ held: null }));
+    await act(async () => palette.render(<Palette id={7} />));
+    expect(got).toBe(item);
+    // closed and opened again: what holds the keys now
+    await act(async () => palette.render(<Palette id={null} />));
+    await act(async () => palette.render(<Palette id={7} />));
+    expect(got).toBeNull();
+    act(() => palette.unmount());
+  });
+
+  it("#2: an open row menu holds the app's keys however it opened, and a sibling going leaves them held", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY), dated(3, 7, "Pay the rent", NOW + 3 * DAY)]);
+    await act(async () => rowButton(0, "thread-dated-more").click());
+    expect(document.querySelector("[data-testid=thread-dated-menu]")).not.toBeNull();
+    expect(useApp.getState().menuOpen).toBe(true);
+    // the rent settled elsewhere: its row goes, the meeting's menu still open and holding the keys
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(document.querySelectorAll("[data-testid=thread-dated] li")).toHaveLength(2);
+    expect(useApp.getState().menuOpen).toBe(true);
+    // closed: let go
+    await act(async () => rowButton(0, "thread-dated-more").click());
+    expect(useApp.getState().menuOpen).toBe(false);
+  });
+});
+
 describe("plan 296: the reader's count of what the items card draws", () => {
   const item = { key: "a" } as never;
   const waitingRow = (task: unknown) => ({ id: "w", task }) as never;
