@@ -13,12 +13,8 @@ const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 
 type TestMac = ReturnType<typeof macOn>;
 
-/**
- * §4.7 item 5: N's code-mode join, O the account's first device showing the code by itself: its bootstrap's open needs
- * a step-up (a fresh sign-in on the Worker), which it gets first.
- */
+/** §4.7 item 5: N's code-mode join, O the account's first device showing the code by itself (no step-up of its own, G2) */
 async function showCode(o: TestMac, n: TestMac): Promise<string> {
-  await o.devices.verifyCode("123456");
   return codeShown(o, n);
 }
 
@@ -202,7 +198,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(share.devices.size).toBe(0);
   });
 
-  it("the first device's open needs a step-up (or a fresh sign-in): without one a knock shows nothing; with one, the code", async () => {
+  it("the code review, G2: the first device's open needs no step-up of its own (nothing is set up before N types its code): a knock shows the code", async () => {
     const share = new FakeShare();
     const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });
     const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop" });
@@ -212,14 +208,9 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await n.devices.useCode();
     expect(n.last().joining).toMatchObject({ phase: "code" });
     o.devices.knock({ wait: false });
-    await until(() => share.calls.some((c) => c.route === "pair/open"), () => share.calls);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(o.last().pairing).toBeNull();
-    expect(share.pairing).toBeNull();
-    await o.devices.verifyCode("123456");
-    o.devices.knock({ wait: false });
     await until(() => o.last().pairing?.code, () => o.last().pairing);
     expect(share.pairing).toMatchObject({ opener: "inst_oooooooo", state: "open" });
+    expect(share.calls.filter((c) => c.installId === "inst_oooooooo").map((c) => c.route)).not.toContain("auth/step-up/verify");
   });
 
   it("a Mac about to set the account up for a code join, set up by another meanwhile, shows nothing and keeps no key", async () => {
@@ -291,6 +282,7 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
 
   it("a plain Remove keeps the epoch: the removed Mac's next pull is refused in its own epoch, and it says it was removed", async () => {
     const { share, o, n } = await paired();
+    await o.devices.verifyCode("123456");
     await o.devices.remove("inst_nnnnnnnn", false);
     expect(share.epoch).toBe(1);
     n.devices.wake();

@@ -60,14 +60,15 @@ export interface PairingView {
 /**
  * §4.7 item 7, this Mac joining by signing in: `adding` (the key is here, the server adding it), `waiting` for one of
  * the other devices (`offerCode`: "Use a code instead" after 2 minutes), `code` (type the code shown on another device;
- * `codeShowing`: one shows it now), `stepUp` (a code to the account first), `failed` (`mailbox`: couldn't be confirmed
- * through the mailbox; `expired`: a day without an answer, Try again).
+ * `codeShowing`: one shows it now), `stepUp` (a code to the account first), `failed` (`expired`: a day without an
+ * answer; `ended`: the other side stopped it twice; Try again). `failure: "mailbox"` (couldn't be confirmed through the
+ * mailbox) stays beside the code field it moved to (the code review, G11).
  */
 export interface JoiningView {
   phase: "adding" | "waiting" | "code" | "stepUp" | "failed";
   offerCode: boolean;
   codeShowing: boolean;
-  failure: "mailbox" | "expired" | null;
+  failure: "mailbox" | "expired" | "ended" | null;
 }
 
 /** §4.7 item 7 (the design review, A5): a device the server added since this Mac last looked, until dismissed */

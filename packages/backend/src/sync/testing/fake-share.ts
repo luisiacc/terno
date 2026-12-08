@@ -3,6 +3,7 @@ import {
   compareHlc,
   devicesRemoveRequest,
   fromBase64Url,
+  toBase64Url,
   hlcTooFar,
   PAIR_STEP_SENDER,
   PAIR_STEPS,
@@ -57,6 +58,8 @@ export class FakeShare {
   pairing: Pairing | null = null;
   readonly joins = new Map<string, Join>();
   devicesRev = 0;
+  /** §4.7 item 7 (the code review, A1): each install the root was handed to, by `devicesRev`, kept when it leaves */
+  readonly addedEvents: { rev: number; installId: string; at: number }[] = [];
   /** the cron deleted the account's object (Pro ended long ago): the list says so, everything else is 410 */
   deleted = false;
   readonly sessions = new Map<string, FakeSession>();
@@ -190,7 +193,8 @@ export class FakeShare {
       case "devices/list": {
         if (!member && !stepUp) return this.notMember();
         const devices = [...this.devices].map(([id, d]) => ({ ...(member ? { installId: id } : {}), addedAt: d.addedAt, seenAt: d.seenAt }));
-        return this.ok({ member, initialized: this.verifyKey !== null, devices });
+        const since = typeof body.since === "number" ? body.since : 0;
+        return this.ok({ member, initialized: this.verifyKey !== null, devices, ...(member ? { added: this.addedEvents.filter((e) => e.rev > since) } : {}) });
       }
       case "devices/remove": {
         if (!member) return this.notMember();
@@ -210,8 +214,7 @@ export class FakeShare {
         if (!s.pro) return this.err(403, "not_pro");
         const p = pairOpenRequest.parse(body);
         if ("bootstrap" in p) {
-          if (!stepUp) return this.err(403, "step_up_required");
-          // §4.7 item 4: set up only at the commit
+          // §4.7 item 4: set up only at the commit (no step-up of its own: the code review, G2)
           if (this.verifyKey) return this.err(409, "already_initialized");
         } else if (!member || p.epoch !== this.epoch) return this.notMember();
         const joinId = (p as { joinId?: string }).joinId;
@@ -298,7 +301,7 @@ export class FakeShare {
           state: pr.state,
           ...(pr.opener === s.installId && pr.joiner ? { installN: pr.joiner, nN: pr.nN } : {}),
           msgs: pr.msgs.slice(p.after),
-          ...(pr.joiner === s.installId && pr.commit ? { commit: pr.commit } : {}),
+          ...(pr.joiner === s.installId && pr.commit ? { commit: { ...pr.commit, verifyKey: toBase64Url(this.verifyKey!) } } : {}),
           until: pr.until,
         });
       }
@@ -313,9 +316,10 @@ export class FakeShare {
           this.verifyKey = fromBase64Url(pr.boot);
           this.epoch = 1;
           this.devices.set(s.installId, { addedAt: this.now(), seenAt: null });
+          this.added(s.installId);
         }
         this.devices.set(p.installN, { addedAt: this.now(), seenAt: null });
-        this.devicesRev++;
+        this.added(p.installN);
         if (pr.joinId !== undefined) this.joins.delete(pr.joinId);
         pr.state = "committed";
         pr.commit = { epoch: p.epoch, sealed: p.sealed };
@@ -339,6 +343,11 @@ export class FakeShare {
 
   private readonly toldJoined = new Set<string>();
 
+  /** the root handed to an install: `devicesRev` rises, the event kept */
+  private added(installId: string): void {
+    this.addedEvents.push({ rev: ++this.devicesRev, installId, at: this.now() });
+  }
+
   private live(): Pairing | null {
     const pr = this.pairing;
     return pr && (pr.state === "open" || pr.state === "joined") && pr.until > this.now() ? pr : null;
@@ -351,6 +360,7 @@ export class FakeShare {
     this.seeded.clear();
     this.devices.clear();
     this.devices.set(starter, { addedAt: this.now(), seenAt: null });
+    this.added(starter);
     // every join ends with the epoch (the Worker's endAllJoins)
     this.joins.clear();
     this.wake();

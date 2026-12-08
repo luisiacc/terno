@@ -929,6 +929,7 @@ const en = {
   "errors.devices.stopped": "Syncing stopped because Pro ended. Each device keeps what it has.",
   "errors.devices.nothingToRestore": "There are no earlier settings from this Mac to put back.",
   "errors.devices.notThisOne": "To take this Mac off, sign out of your Terno account here.",
+  "errors.devices.locked": "One of your devices changed your Terno account’s key in the last 7 days, so this Mac can’t start over until then. Start over from one of your devices instead.",
   // plan 320 §3.5, §4.3–4.4, §12; plan 348 §3, §6: Settings → My Account → Devices
   "devices.title": "Devices",
   "devices.join.hintNoMailbox": "If it isn’t showing, open Terno there and go to Settings → My Account → Devices.",
@@ -938,6 +939,9 @@ const en = {
   "devices.joining.expired": "Your other devices didn’t answer.",
   "devices.joining.tryAgain": "Try again",
   "devices.joining.mailbox": "Terno couldn’t add this device through your mailbox. Use a code instead.",
+  "devices.joining.ended": "Your other device stopped adding this one.",
+  "devices.joining.needsYou": "Finish adding this device to your Terno account.",
+  "devices.joining.open": "Open Devices",
   "devices.joining.stepUp.body": "Adding this device needs a code sent to your Terno account’s address.",
   "devices.joining.stepUp": "Confirm it’s you to add this device: Terno sent a code to your Terno account’s address.",
   "devices.joining.done": "This device is synced with your other devices.",

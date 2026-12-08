@@ -1,6 +1,6 @@
 import { fromBase64Url, PAIR_NONCE_BYTES, PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, pairCancelResponse, pairCommitResponse, pairJoinResponse, pairMsgResponse, pairOpenResponse, pairWaitResponse, toBase64Url, type PairStep } from "@terno/cloud-protocol";
 import type { PairingFailure } from "@terno/core";
-import { PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type ShareKeys } from "@terno/sync";
 import type { ShareFailure, ShareTransport } from "./transport";
 
 /**
@@ -319,12 +319,20 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
     }
     if (w.commit) {
       const sealed = fromBase64Url(w.commit.sealed);
+      let committed: Committed | null = null;
       try {
-        if (sealed) return await joiner.openCommit(w.commit.epoch, sealed);
+        if (sealed) committed = await joiner.openCommit(w.commit.epoch, sealed);
       } catch (error) {
         if (!(error instanceof PairingError)) throw error;
       }
-      throw new PairingFailed("mismatch");
+      if (!committed) throw new PairingFailed("mismatch");
+      // the code review (A13, G9): R must give the verify key the object registered for that epoch, or this Mac would
+      // keep a root that can't sign for it (an opener's inconsistent key, a lying server): nothing is kept
+      if (toBase64Url((await deriveShareKeys(committed.root)).verifyKey) !== w.commit.verifyKey) {
+        committed.root.fill(0);
+        throw new PairingFailed("mismatch");
+      }
+      return committed;
     }
     if (w.state === "ended") throw new PairingFailed(after >= PAIR_STEPS.length ? "notAdded" : confirmedOwn ? "mismatch" : "expired");
   }

@@ -605,6 +605,7 @@ export function createHandlers(b: Backend): Handlers {
     "devices.showCodeHere": () => b.devices.showCodeHere(),
     "devices.notMe": () => b.devices.notMe(),
     "devices.dismissAdded": ({ installId }) => b.devices.dismissAdded(installId),
+    "devices.dismissNotice": ({ notice }) => b.devices.dismissNotice(notice),
     "devices.sendCode": () => b.devices.sendCode(),
     "devices.verifyCode": ({ code }) => b.devices.verifyCode(code),
     "devices.remove": ({ installId, lostOrStolen }) => b.devices.remove(installId, lostOrStolen),

@@ -936,6 +936,8 @@ export const contract = {
   "devices.notMe": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
   /** §4.7 item 7: the "{device} was added" notice dismissed */
   "devices.dismissAdded": m<DevicesState>()(z.object({ installId: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) }).strict()),
+  /** §4.7 items 5 and 7 (the code review, G12): "Terno couldn't confirm" or "The code is showing on {device}" dismissed */
+  "devices.dismissNotice": m<DevicesState>()(z.object({ notice: z.enum(["suspected", "codeShownOn"]) }).strict()),
   /** step-up: a sign-in code to the Terno account's address (Remove, Start over and the first Add need one) */
   "devices.sendCode": m<{ email: string }>()(empty, { timeoutMs: 30_000 }),
   /** step-up: the code, verified for this session (no new session: Pro and AI work go on) */

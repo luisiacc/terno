@@ -919,6 +919,7 @@ const es = {
   "errors.devices.stopped": "La sincronización se detuvo porque terminó Pro. Cada dispositivo conserva lo que tiene.",
   "errors.devices.nothingToRestore": "No hay ajustes anteriores de este Mac que recuperar.",
   "errors.devices.notThisOne": "Para quitar este Mac, cierra aquí la sesión de tu cuenta de Terno.",
+  "errors.devices.locked": "Uno de tus dispositivos cambió la clave de tu cuenta de Terno en los últimos 7 días, así que este Mac no puede empezar de nuevo hasta entonces. Empieza de nuevo desde uno de tus dispositivos.",
   // plan 320 §3.5, §4.3–4.4, §12; plan 348 §3, §6: Settings → My Account → Devices
   "devices.title": "Dispositivos",
   "devices.join.hintNoMailbox": "Si no aparece, abre Terno allí y ve a Ajustes → Mi cuenta → Dispositivos.",
@@ -928,6 +929,9 @@ const es = {
   "devices.joining.expired": "Tus otros dispositivos no respondieron.",
   "devices.joining.tryAgain": "Reintentar",
   "devices.joining.mailbox": "Terno no pudo añadir este dispositivo a través de tu buzón. Usa un código.",
+  "devices.joining.ended": "Tu otro dispositivo dejó de añadir este.",
+  "devices.joining.needsYou": "Termina de añadir este dispositivo a tu cuenta de Terno.",
+  "devices.joining.open": "Abrir Dispositivos",
   "devices.joining.stepUp.body": "Para añadir este dispositivo hace falta un código enviado a la dirección de tu cuenta de Terno.",
   "devices.joining.stepUp": "Confirma que eres tú para añadir este dispositivo: Terno envió un código a la dirección de tu cuenta de Terno.",
   "devices.joining.done": "Este dispositivo está sincronizado con tus otros dispositivos.",
