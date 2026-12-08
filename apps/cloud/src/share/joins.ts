@@ -122,7 +122,10 @@ export const addedSince = (core: Core, since: number): { rev: number; installId:
 export function ask(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { mode: "mailbox" | "code"; joinId: string; nN: string; ek?: string; ptr?: JoinPointerWire; proof?: string };
   const prev = initialized(core) && previousMember(core, call.installId);
-  if (!prev) requireJoinStepUp(call);
+  // a mailbox join needs no fresh sign-in or code (the owner, the real-mailbox run: "why, if it's already the Pro
+  // account?"): nothing comes of it without the proof only reading the mailbox gives, and whoever reads the mailbox
+  // could read a step-up code there too. A code join still does: a member shows its code to the person by itself
+  if (!prev && body.mode === "code") requireJoinStepUp(call);
   const same = current(core, body.joinId);
   if (same) {
     const j = same.j;

@@ -165,13 +165,19 @@ function headerIn(lines: readonly string[], name: string): string | null {
   return found;
 }
 
+/** Gmail's stamp on a message its API wrote (`messages.insert`): "… by gmailapi.google.com with HTTPREST;" */
+const GMAIL_INSERT = /\sby\s+gmailapi\.google\.com\s+with\s+HTTPREST\s*;/i;
+
 /** fields delivery adds and a written message never carries (RFC 5321 §4.4, RFC 8601; an LDA's Delivered-To) */
 const DELIVERY_ONLY = /^(?:return-path|delivered-to|authentication-results)$/i;
 
 /**
  * Whether the header block shows a delivery, read field by field once unfolded (the code review, A12: a folded
  * `Received:` with its `from` on the next line passed a line-by-line check). A delivery hop names the host it came
- * from; a provider's own stamp on a written message (Gmail's "Received: by … with HTTPREST") doesn't.
+ * from; a provider's own stamp on a written message doesn't count. Gmail's `messages.insert` stamps "Received: from
+ * <number> named unknown by gmailapi.google.com with HTTPREST" (seen on the real-mailbox run, where it refused every
+ * Gmail join): that one alone is the insert's. A message that really arrived carries its receiving server's hop too
+ * (mx.google.com, SMTP), so it still reads as delivered.
  */
 function delivered(lines: readonly string[]): boolean {
   const fields: string[] = [];
@@ -183,7 +189,8 @@ function delivered(lines: readonly string[]): boolean {
     const colon = f.indexOf(":");
     if (colon <= 0) return false;
     const name = f.slice(0, colon).trim();
-    return DELIVERY_ONLY.test(name) || (/^received$/i.test(name) && /^\s*from\b/i.test(f.slice(colon + 1)));
+    const value = f.slice(colon + 1);
+    return DELIVERY_ONLY.test(name) || (/^received$/i.test(name) && /^\s*from\b/i.test(value) && !GMAIL_INSERT.test(value));
   });
 }
 

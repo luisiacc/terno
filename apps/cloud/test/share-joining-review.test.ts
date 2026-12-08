@@ -72,22 +72,18 @@ describe("plan 320 §4.7, the code review: step-up", () => {
     expect(N.net.sent).not.toContain("pair/join");
   }, 90_000);
 
-  it("A4, G3: N's sign-in too old to join asks for a code; once it checks out, the same join asks again and N joins", async () => {
+  it("the real-mailbox run (was A4, G3): N signed in long ago, holding the Pro mailbox, joins through it with nothing typed", async () => {
     const address = email("old-n");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true });
     const M = await cloudMac(h, { email: address, name: "Book", store: "idb" });
     await M.devices.signedIn();
     await joinAll([O], [M]);
     const N = await cloudMac(h, { email: address, name: "Air", store: "sqlite", beforeStart: aged });
-    await settle(() => N.last().joining?.phase === "stepUp", () => N.last().joining);
-    const join = (await kept(N, N.accountId)) as unknown as { joinId: string };
-    expect(mailbox(address)).toMatchObject({ request: 1, shown: 0 });
-    await N.stepUp();
     await joinAll([O, M], [N]);
-    // the same join, its request written once, asked again after the code
-    expect(N.net.heard.filter((r) => r.route === "join/ask").map((r) => r.status)).toEqual([403, 200]);
+    // asked once, through the mailbox: no code to the account first (its messages gone once it's in)
+    expect(N.net.heard.filter((r) => r.route === "join/ask").map((r) => r.status)).toEqual([200]);
     expect(N.net.heard.filter((r) => r.route === "join/done").map((r) => r.status)).toEqual([200]);
-    expect(await objectSql(h, O.accountId, "SELECT id FROM joins WHERE id = ?", join.joinId)).toEqual([]);
+    expect(await objectSql(h, O.accountId, "SELECT id FROM joins")).toEqual([]);
   }, 90_000);
 });
 

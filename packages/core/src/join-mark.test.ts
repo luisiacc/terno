@@ -67,6 +67,14 @@ describe("join messages' header (plan 320 §4.7 item 6)", () => {
     // a provider's own stamp on a message it was handed (Gmail's API) isn't a delivery
     const stamped = new Uint8Array([...new TextEncoder().encode("Received: by 2002:a05:6a10:1 with HTTPREST; Tue, 8 Dec 2026 09:30:00 -0800\r\n"), ...raw]);
     expect(readJoinMessage(stamped, me)?.kind).toBe("request");
+    // the stamp Gmail's messages.insert really writes (the real-mailbox run: refused as a delivery, every Gmail join failed)
+    const inserted = new Uint8Array([...new TextEncoder().encode("Received: from 616504883804\r\n named unknown\r\n by gmailapi.google.com\r\n with HTTPREST;\r\n Tue, 8 Dec 2026 13:20:41 -0800\r\n"), ...raw]);
+    expect(readJoinMessage(inserted, me)?.kind).toBe("request");
+    // …but sent from another Gmail and delivered here: its receiving hop is a delivery
+    const relayed = new Uint8Array([...new TextEncoder().encode("Received: from mail-sor-f41.google.com (mail-sor-f41.google.com. [209.85.220.41]) by mx.google.com with SMTPS id x; Tue, 8 Dec 2026 13:20:42 -0800\r\nReceived: from 616504883804 named unknown by gmailapi.google.com with HTTPREST; Tue, 8 Dec 2026 13:20:41 -0800\r\n"), ...raw]);
+    expect(readJoinMessage(relayed, me)).toBeNull();
+    // the stamp's words anywhere but its own place don't pass
+    expect(readJoinMessage(new Uint8Array([...new TextEncoder().encode("Received: from evil.example by mx.example.com (via gmailapi.google.com with HTTPREST); x\r\n"), ...raw]), me)).toBeNull();
   });
 
   it("reads the delivery trace unfolded, and refuses every field only delivery adds (the code review, A12, G7)", () => {

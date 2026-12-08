@@ -217,6 +217,17 @@ describe("plan 320 §4.7, the code review: N's state machine", () => {
     again.stop();
   });
 
+  it("the real-mailbox run: two wakes at once (a start and the window to the front) begin one join, which writes its request and asks", async () => {
+    const r = rig();
+    r.replies["join/ask"] = () => r.ok({ until: r.clock.now + 86_400_000 });
+    r.replies["join/wait"] = (_b, signal) => new Promise((resolve) => signal?.addEventListener("abort", () => resolve(r.ok({ state: "waiting", until: r.clock.now }))));
+    const j = joinerOf(r);
+    await Promise.all([j.wake({ fresh: true }), j.wake({ fresh: true })]);
+    await vi.waitFor(() => expect(routes(r, "join/ask")).toHaveLength(1));
+    expect(r.kept()).toMatchObject({ phase: "waiting", mode: "mailbox" });
+    j.stop();
+  });
+
   it("the staging run: a new mailbox join reads as adding for its first minute, then as waiting for the other devices, said once by itself", async () => {
     const r = rig();
     r.seed({ mode: "mailbox", phase: "waiting", ptr: PTR });

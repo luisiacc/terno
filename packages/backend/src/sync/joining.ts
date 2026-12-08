@@ -252,7 +252,17 @@ export class Joiner {
    * Start or resume: a join kept from before goes on while it lives; otherwise a new one when `fresh` (signed in with
    * another device signed in, not a member). Runs a burst of held waits; nothing more once the burst ends.
    */
-  async wake(o: { fresh?: boolean } = {}): Promise<void> {
+  wake(o: { fresh?: boolean } = {}): Promise<void> {
+    // one at a time: two wakes at once (a start and the window to the front) each began a join, the second replacing the
+    // first under its run, which then stopped with the request half written (the real-mailbox run)
+    const next = this.waking.then(() => this.wakeNow(o));
+    this.waking = next.catch(() => {});
+    return next;
+  }
+
+  private waking: Promise<void> = Promise.resolve();
+
+  private async wakeNow(o: { fresh?: boolean }): Promise<void> {
     const s = this.host.scope();
     if (!s) return;
     try {
@@ -348,6 +358,7 @@ export class Joiner {
   private async begin(s: JoinScope, mode: "auto" | "code", failures: number, o: { keepFailure?: boolean } = {}): Promise<void> {
     if (!o.keepFailure) this.failure = null;
     const box = mode === "code" ? null : await this.host.mailbox(s);
+    this.host.log("info", `join: starting (${box ? `mailbox, ${box.kind}` : mode === "code" ? "code" : "code, no mailbox here"})`);
     const joinId = random(16);
     const now = this.host.now();
     const k: Kept = { joinId: b64(joinId), mode: box ? "mailbox" : "code", nN: b64(random(16)), until: now + JOIN_DAY_MS, phase: box ? "writing" : "asking", failures, startedAt: now };
@@ -409,6 +420,7 @@ export class Joiner {
     const raw = message(s.email, "request", joinId, joinData("request", joinId, sec.cN, bindN, k.until), this.host.now());
     if (!this.host.live(s)) throw new Stale();
     const ptr = await box.write(raw, (p) => this.apply(s, k, { ...k, ptr: p }), signal);
+    this.host.log("info", `join: request ${ptr ? "written" : "not written; a code instead"}`);
     if (!ptr) return this.switchToCode(s, k);
     await this.apply(s, k, { ...k, ptr, phase: "asking" });
   }
@@ -421,6 +433,7 @@ export class Joiner {
       body = { mode: "mailbox", joinId: k.joinId, nN: k.nN, ek: b64(joinPublicKey(sec.seed)), ptr: k.ptr, proof: b64(joinProof(sec.cN, bytes(k.joinId))) };
     }
     const res = await t.call("join/ask", body, joinAskResponse, { signal });
+    this.host.log("info", `join: asked (${k.mode}) ${res.ok ? "ok" : res.failure.kind}`);
     if (res.ok) {
       const until = Math.min(k.until, this.host.now() + (res.value.until - res.value.time));
       const { retryAt: _, ...rest } = k;
@@ -436,6 +449,7 @@ export class Joiner {
     if (this.kept?.joinId !== k.joinId || !this.host.live(s)) throw new Stale();
     if (!res.ok) return this.refused(s, k, res.failure);
     const w = res.value;
+    if (w.state !== "waiting" || w.declined) this.host.log("info", `join: heard ${w.state}${w.declined ? ", declined" : ""}${w.refused ? ", refused" : ""}`);
     if (this.codeShowing !== (w.pairing ?? false)) {
       this.codeShowing = w.pairing ?? false;
       this.host.changed();
@@ -541,6 +555,7 @@ export class Joiner {
   }
 
   private async switchToCode(s: JoinScope, k: Kept): Promise<void> {
+    this.host.log("info", `join: to a code (from ${k.mode}, ${k.phase})`);
     await this.cancelOwn(s, k);
     await this.begin(s, "code", k.failures, { keepFailure: true });
   }
@@ -556,6 +571,7 @@ export class Joiner {
    * while this Mac hasn't started RESTARTS_MAX by itself (A7: no loop at a full quota or a member's "That's not me").
    */
   private async end(s: JoinScope, k: Kept, why: "gone" | "expired" | "refused"): Promise<void> {
+    this.host.log("info", `join: ended (${k.mode}, ${why})`);
     await this.clear(s, k);
     if (k.mode === "code" && this.typing > 0) return;
     if (why === "refused") {
@@ -651,6 +667,8 @@ export interface ResponderHost extends JoiningHost {
   pendingSeen?(views: readonly JoinView[]): void;
   /** a join this Mac couldn't confirm (O's warning, item 7) */
   suspected(): void;
+  /** `join/pending` refused this Mac as not one of the account's devices (set up by another meanwhile): it joins */
+  notMember?(): void;
 }
 
 /** O: a member (or the first device) answering joins it hears of. */
@@ -687,8 +705,11 @@ export class Responder {
       if (!this.host.live(s)) return;
       const t = await this.host.transport(s);
       if (!t) return;
-      const got = await pendingJoins(t, wait, signal).catch(() => null);
+      const got = await pendingJoins(t, wait, signal, (f) => {
+        if (f.kind === "notMember") this.host.notMember?.();
+      }).catch(() => null);
       if (got) this.host.pendingSeen?.(got.views);
+      this.host.log("info", `join: knock, ${got ? `${got.views.length} pending` : "refused"}`);
       // the knock came before any join made the account's object (A7): asked again while the Worker says a code is fresh
       if (got && !got.views.length && got.until !== null && got.until > got.serverNow) {
         await sleep(Math.min(KNOCK_RETRY_MS, got.until - got.serverNow), signal);
@@ -713,6 +734,7 @@ export class Responder {
 
   private async answer(s: JoinScope, t: ShareTransport, v: JoinView, signal: AbortSignal): Promise<void> {
     if (!v.ptr || !v.ek) return;
+    this.host.log("info", `join: answering a ${v.ptr.kind} request`);
     const keptRaw = await this.host.state.get(s, answerKey(v.joinId));
     let kept = keptRaw ? (JSON.parse(keptRaw) as KeptAnswer) : null;
     if (kept?.over) return;
@@ -720,14 +742,20 @@ export class Responder {
     const resumed = !!kept?.ptr;
     const box = await this.host.mailbox(s);
     // another kind of connection, or not the mailbox at all, can't read the pointer: say so, and N moves to a code (G8, G10)
-    if (!box || box.kind !== v.ptr.kind) return this.decline(s, t, v.joinId, signal);
+    if (!box || box.kind !== v.ptr.kind) {
+      this.host.log("info", `join: declined (${box ? `this Mac reads it as ${box.kind}` : "no Pro mailbox here"})`);
+      return this.decline(s, t, v.joinId, signal);
+    }
     const joinId = bytes(v.joinId);
     const secretOf = answerSecretName(s.accountId, v.joinId);
     if (!kept) {
       const req = await readAt(box, v.ptr, s.email, "request", joinId, signal, () => this.host.now());
       if (req.kind === "aborted") throw new Stale();
       // not there (deleted, never shown, or something else at the pointer): ended plainly, never as suspect (G8, A8)
-      if (req.kind === "missing") return this.endPlainly(s, t, v.joinId, signal);
+      if (req.kind === "missing") {
+        this.host.log("info", "join: the request wasn't at its pointer");
+        return this.endPlainly(s, t, v.joinId, signal);
+      }
       const bindN = requestBind(s.accountId, v.installN, joinId, bytes(v.nN), bytes(v.ek));
       if (b64(bindN) !== b64(req.msg.bind)) {
         // this join's own request, its binding failed: a swapped key, which a member reports (the evidence the object counts)
@@ -738,7 +766,9 @@ export class Responder {
       if (epoch === null) {
         if (!this.host.live(s)) throw new Stale();
         // the account's first device: set up for this join with the proof only its request gives (item 4)
-        if (!(await this.host.bootstrap(s, v, proof))) return;
+        const set = await this.host.bootstrap(s, v, proof);
+        this.host.log("info", `join: first device ${set ? "set the account up" : "couldn't set the account up"}`);
+        if (!set) return;
         epoch = 1;
       }
       const nO = random(16);
@@ -775,6 +805,7 @@ export class Responder {
       joinAnswerResponse,
       { sign: { keys, epoch: kept.epoch, route: "join/answer" }, signal },
     );
+    this.host.log("info", `join: answer ${res.ok ? (res.value.won ? "taken" : "another's taken") : res.failure.kind}`);
     if (!res.ok && res.failure.kind === "unreachable") return;
     // another member's answer stood: this one's message goes (only a confirmed loser deletes, A6)
     if (res.ok && !res.value.won && kept.ptr) await box.remove(kept.ptr, signal).catch(() => {});
@@ -842,7 +873,8 @@ export class Responder {
 }
 
 /** `join/pending` as the transport answers it (null: refused or unreachable) */
-export async function pendingJoins(t: ShareTransport, wait: boolean, signal?: AbortSignal): Promise<{ views: JoinView[]; until: number | null; serverNow: number } | null> {
+export async function pendingJoins(t: ShareTransport, wait: boolean, signal?: AbortSignal, refused?: (f: ShareFailure) => void): Promise<{ views: JoinView[]; until: number | null; serverNow: number } | null> {
   const res = await t.call("join/pending", wait ? { wait: true } : {}, joinPendingResponse, signal ? { signal } : {});
+  if (!res.ok) refused?.(res.failure);
   return res.ok ? { views: res.value.pending, until: res.value.until ?? null, serverNow: res.value.time } : null;
 }

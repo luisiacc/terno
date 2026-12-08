@@ -187,6 +187,13 @@ export class DevicesService {
         this.suspected = true;
         this.publish();
       },
+      // a knock answered "not one of the account's devices": the account was set up by another device meanwhile, so this
+      // Mac joins it now, rather than waiting for its next sign-in (the real-mailbox run)
+      notMember: () => {
+        if (!this.notJoinedYet()) return;
+        this.host.log("info", "join: the account was set up by another device; joining it");
+        void this.joiner.wake({ fresh: true }).then(() => this.publish(), () => {});
+      },
     });
   }
 
@@ -364,7 +371,7 @@ export class DevicesService {
     void this.records()?.pull();
     // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said, once
     // its session is confirmed (the Codex review: never on cached access)
-    void (this.rejoins() ? this.rejoin() : this.joiner.wake()).catch(() => {});
+    void (this.rejoins() ? this.rejoin() : this.notJoinedYet() ? this.maybeJoin() : this.joiner.wake()).catch(() => {});
     // …and the windows hear what it found (with no engine, nothing else publishes it)
     if (this.isMember()) void this.serial(() => this.list()).then(() => this.publish(), () => {});
   }
@@ -471,6 +478,15 @@ export class DevicesService {
     await this.refresh();
     const now = this.settled;
     if (before && now && !before.pro && now.pro && before.accountId === now.accountId && before.session === now.session) await this.maybeJoin().catch(() => {});
+    // not one of the account's devices yet, with no join under way: another device signed in since (Pro's refresh says
+    // `others`), so this one joins now (the real-mailbox run: the first device never joined once another set the
+    // account up). maybeJoin asks nothing of the server unless another device is signed in
+    else if (this.notJoinedYet()) await this.maybeJoin().catch(() => {});
+  }
+
+  /** under Pro, not one of the account's devices, no join under way or said: it joins once another device is signed in */
+  private notJoinedYet(): boolean {
+    return !!this.access?.pro && this.local.epoch === null && !this.local.stopped && !this.joiner.current() && !this.joiner.standing();
   }
 
   private async settle(): Promise<void> {

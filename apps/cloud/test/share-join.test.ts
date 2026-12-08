@@ -122,9 +122,11 @@ describe("plan 320 §4.7: joining through the mailbox", () => {
     expect(await stolen.share("bootstrap", { joinId: asked.joinId, proof: rand(), verifyKey: toBase64Url(keys.verifyKey) }, { keys })).toMatchObject({ status: 403, body: { error: "bad_proof" } });
     // its own join from its own install can't set the account up (the join must be another install's)
     expect(await stolen.share("bootstrap", { joinId: own.joinId, proof: own.proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys })).toMatchObject({ status: 404, body: { error: "join_gone" } });
-    // without step-up it can't even ask
+    // without step-up it can't ask for a code join (a member would show the person a code for it); a mailbox join it may
+    // ask, as the person's own device does with nothing typed, but nothing comes of it without the mailbox's proof
     await stolen.noStepUp();
-    expect((await askJoin(stolen)).res).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    expect(await stolen.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    expect((await askJoin(stolen)).res.status).toBe(200);
     // the real join is untouched: still answerable
     expect((await objectSql(h, O.accountId, "SELECT json ->> '$.state' AS state FROM joins WHERE id = ?", asked.joinId))[0]).toEqual({ state: "open" });
   });
@@ -185,12 +187,12 @@ describe("plan 320 §4.7: joining through the mailbox", () => {
     expect((await askJoin(s.O)).res).toMatchObject({ status: 429, body: { error: "share_busy" } });
   });
 
-  it("a member that lost its key joins again with step-up only (A8, G6), keeping its row", async () => {
+  it("a member that lost its key joins again through the mailbox with nothing typed (A8, G6; the real-mailbox run), keeping its row; with a code it needs step-up", async () => {
     const s = await members("repair");
     await s.N.noStepUp();
-    expect((await askJoin(s.N)).res).toMatchObject({ status: 403, body: { error: "step_up_required" } });
-    await s.N.stepUp();
+    expect(await s.N.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     const asked = await askJoin(s.N);
+    expect(asked.res.status).toBe(200);
     const [view] = (await pendingOf(s.O)).pending;
     const ans = await answerAs(s.O, s.keys, s.root, view!, asked);
     await finish(s.N, asked, ans.m, ans.bindO);

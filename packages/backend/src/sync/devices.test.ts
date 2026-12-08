@@ -50,6 +50,20 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(Object.keys(AGENT_METHODS).filter((m) => m.startsWith("devices."))).toEqual([]);
   });
 
+  it("the real-mailbox run: a Mac alone when it signed in joins once another device is signed in, on its next wake, with no new sign-in", async () => {
+    const share = new FakeShare();
+    let others = 0;
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", others: async () => others });
+    await n.devices.start();
+    n.devices.wake();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(share.calls.filter((c) => c.route === "join/ask")).toEqual([]);
+    // Pro's refresh says another device signed in since
+    others = 1;
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.last().joining).not.toBeNull());
+  });
+
   it("§4.7 item 2 (the staging run): a sign-in heard before its Pro (the code checks out, then the entitlement) joins once Pro arrives, not on the next start", async () => {
     const share = new FakeShare();
     const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", pro: false, others: async () => 1 });
