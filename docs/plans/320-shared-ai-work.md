@@ -1148,3 +1148,14 @@ The email code alone can't carry `R`: Terno's server makes it, so it could add a
 - Worker: the pre-session join made only for an account set up for syncing; the install-credential routes reach only that join's pairing; the vouch mints a session only after the commit, once, for that install; That's not me ends it; the limits.
 - Backend: C signs in and joins with one code; the email code still works; a wrong code spends the pairing as today.
 - E2E: C's field and the member's prompt.
+
+**Codex's critique of the one-code design. Not built; the owner decides the shape first.**
+1. **Trying the email code first leaks the device code to Terno.** Sending typed digits to the email verifier first hands Terno's server the live pairing secret, which §8 says it never learns. The two codes must be told apart on the device, for example an 8-digit device code beside the 6-digit email code, and never fall through from one to the other.
+2. **An address alone could make the person's devices show a real code.** Today a code join needs a fresh sign-in or step-up. Codex's simpler design is member-initiated: "Show a sign-in code" on a member, typed once on the new device. But that is the manual "Add a device" the owner rejected for joining ("no need to add manually a device"). Keeping it automatic means bounding these prompts: in front only, That's not me, and the limits in 8.
+3. **The follow-up routes could tell which addresses have syncing set up.** The new device also needs the account's id before CPace starts.
+4. **The pairing routes are too broad for an install credential.** They need an immutable binding to the account, install, request, join and pairing, enforced in the object.
+5. **Today's commit deletes the join that `/auth/device` would check.** A short-lived authorization must be kept in the same transaction.
+6. **Minting a session once can strand a device after a lost response.** The exchange must be idempotent, without a plaintext token at rest.
+7. **The email fallback races a pairing already showing.** One winner must be defined.
+8. **Unverified requests can use up the three-join cap and the day's failed pairings.** Legitimate joins must keep their capacity.
+9. **A send, a delivered email and a live pre-session join are different states.** Each must be checked where it lives.
