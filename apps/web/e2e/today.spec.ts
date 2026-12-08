@@ -1587,6 +1587,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(menu.getByTestId("thread-dated-menu-change-note")).toHaveText("Sets its own day");
       await expect(menu.getByTestId("thread-dated-menu-hand")).toBeVisible();
       await expect(menu.getByTestId("thread-dated-menu-dismiss")).toBeVisible();
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-item-rows-menu-light.png` });
       await menu.getByTestId("thread-dated-menu-later").click();
       await page.getByTestId("thread-dated-menu-later-list").getByTestId("thread-dated-menu-later-tomorrow").click();
       await expect(page.locator("[data-testid=snack]")).toContainText("Later: Send Jess your draft");
