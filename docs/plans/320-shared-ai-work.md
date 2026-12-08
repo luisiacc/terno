@@ -1035,3 +1035,47 @@ Three dev windows on throwaway profiles against staging, with a throwaway Gmail 
 
   The next section designs these three.
 - **Passed after the fixes:** A, already signed in long before, joined B's and C's devices through Gmail with nothing typed. B, a member holding the mailbox, answered A's request.
+
+### Pro from the connected account itself (owner, 2026-12-08)
+
+**Request (verbatim):** "why are we trying to read from the mail, instead just actually checking that the connected account has a pro plan, why do we even need a code at all, we don't need a code or check on mail, we are seeing the user who connected his google account, why is a step where we need to check a code or sign in mail even necessary". Asked which accounts to check, the owner chose **every Google/Outlook account** (Terno's server then learns the address of everyone who connects one, Free users too, and the privacy page says so).
+
+**What exists.**
+- Google's sign-in asks `openid email profile` with `gmail.modify`; Outlook's asks `openid email profile offline_access User.Read Mail.ReadWrite Mail.Send`. Both token responses, at connect and on every refresh, carry an **ID token**: a JWT the provider signed, naming the person.
+- Plan 50 §12.2 and plan 298 designed `POST /v1/auth/google|microsoft { idToken }` and deferred it until the scopes were reviewed. They're granted and verified now (CASA, Google's verification on 2026-12-07; Entra publisher verified).
+- Today Terno's server learns an address only from a code the person asks for. The automatic sign-in just built (a code read from a mailbox holding Terno mail) stays for password (IMAP) mailboxes only, which have no ID token.
+
+**Design.**
+1. **Server: `POST /v1/auth/provider` (install credential).** The body is `{ provider: "google" | "microsoft", idToken }`. The server verifies the token itself:
+   - the signature against the provider's published keys (Google `oauth2/v3/certs`, Microsoft `common/discovery/v2.0/keys`), cached for their `max-age`, one fetch per key rotation;
+   - RS256 only;
+   - `exp` in the future and `iat` within the last 10 minutes;
+   - `aud` one of Terno's own client ids for that provider, from the Worker's configuration (Desktop and Web for Google; Terno and Terno Dev for Entra);
+   - **Google:** `iss` is `https://accounts.google.com` or `accounts.google.com`, and `email_verified` is true;
+   - **Microsoft:** `iss` is `https://login.microsoftonline.com/<tid>/v2.0` for the token's own `tid`. The address is taken only for personal accounts (`tid` = the consumer tenant, `CONSUMER_TENANT`), from `email`. A work or school account is taken only when `xms_edov` (the domain owner verified the email) is true. Otherwise the answer is `{ verified: false }`, and the app falls back to the code.
+   - Each token is accepted once: its SHA-256 is kept until its `exp` (D1 `provider_tokens`), and a reuse is refused.
+2. **The answer signs in only where there's Pro.** The address is normalized, then, by the same rules as the code's verify:
+   - it adopts a purchase made before the address was proven (plan 344's `ADOPTION_ORDER`);
+   - it redeems a paid claim of this install's.
+
+   If the resulting account is eligible for Pro, there's a session (and `others`, `codeFrom`, a fresh sign-in for joining, §4.7 item 2), exactly what the code's verify gives. Otherwise it's `{ pro: false }`: **no account is made and no session**, so a Free user who connects Gmail leaves nothing on Terno's server but its log line's absence and the throttle counters.
+
+   Throttled per install (20 a day) and per network as the code's sends are. The address isn't kept for a Free user.
+3. **The app: when to ask.** An OAuth account (Gmail, Outlook) of this Mac is checked once, with the ID token of its connect, or its next refresh if the connect's has aged past 10 minutes. This happens whenever this Mac isn't signed in to Terno:
+   - It's checked again at most once a day while still not signed in. Pro bought on another Mac later then reaches this one within a day, or at once if the person opens My Account.
+   - Once per address per day, persisted (`autoTried` becomes `{ email, at }`).
+   - A sign-out sticks: a signed-out address isn't checked again until the person signs in once by hand.
+   - The token goes only to Terno's configured server, never logged.
+4. **What the person sees.** Nothing. Pro simply starts, with Terno AI on as a restore turns it, and Devices joins through the mailbox (§4.7, no code). My Account says "Pro · Signed in with Google", and Restore purchase stays for other addresses.
+5. **Privacy.**
+   - Plan 97's rule that nothing reaches Terno until the person acts changes for this one purpose (owner, above).
+   - The privacy page says: "When you connect a Google or Outlook account, Terno checks with its server whether that address has Pro, using the sign-in Google or Microsoft confirms. The address isn't kept unless it has Pro."
+   - Dev and demo builds, and a build with no server, check nothing.
+
+**Tests.**
+- Worker (Miniflare, keys from a local JWKS): each refusal, namely signature, `alg`, `aud`, `iss`, `exp`, `iat` age, `email_verified`, a Microsoft work account without `xms_edov`, and reuse; Pro and Free answers; adopting a pre-proof purchase.
+- Backend: connect → Pro, Free → nothing kept, once per day, a sign-out sticks, an IMAP mailbox still uses the mailbox code.
+- E2E: My Account's line.
+- Perf: none (one request at connect).
+
+**Out of scope:** the code on every device, and one code for a device without the Pro mailbox (the owner's other two decisions; designed next).
