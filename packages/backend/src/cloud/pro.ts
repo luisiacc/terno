@@ -1,4 +1,4 @@
-import { aiCredentialResponse, changeResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, changeResponse, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
@@ -536,7 +536,11 @@ export class ProService implements ProAccess {
     this.endChallenge();
     await this.serial(async () => {
       const record = await this.load();
-      if (record.accountId || record.email) await this.leave(record);
+      // the person's own sign-out sticks: the connected account's proof doesn't sign this address in again (plan 320)
+      const out = record.email ? normal(record.email) : null;
+      const kept = out ? { ...record, signedOutOf: [...record.signedOutOf.filter((e) => e !== out), out].slice(-AUTO_TRIED_MAX) } : record;
+      if (kept !== record) await this.save(kept);
+      if (record.accountId || record.email) await this.leave(kept);
     });
     // signed out once the account's key is gone here (G11; its rows follow in the background, resumed if a quit cuts them short)
     await this.hooks;
@@ -603,7 +607,7 @@ export class ProService implements ProAccess {
     // the secret before the id that names it: a crash between leaves an id-less secret, replaced next time
     await this.host.secrets.put(this.names.install, made.installSecret, "other");
     // a new install has no purchase or account the server knows of; the plans read are the server's, kept (plan 308)
-    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog, autoTried: record.autoTried };
+    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog, autoTried: record.autoTried, signedOutOf: record.signedOutOf };
     await this.save(next);
     return { record: next, auth: { install: { id: made.installId, secret: made.installSecret } } };
   }
@@ -978,14 +982,7 @@ export class ProService implements ProAccess {
         // plan 304 (Codex review #4): the server took the code: nothing watches for it any more, whatever follows
         this.endChallenge();
         if (normal(signed.email) !== normal(email)) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
-        // plan 320: another Terno account held here is left (its session ended, unpaired) before this one's is kept
-        if (record.accountId && record.accountId !== signed.accountId) record = await this.leave(record);
-        await this.host.secrets.put(this.names.session, signed.session, "other");
-        this.sessionEnded();
-        const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, owner: owner.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }), ...joinHintsOf(signed, record) };
-        await this.save(record);
-        this.tellSignedIn(signed.accountId);
+        record = await this.keepSignIn(record, signed, owner.email);
         // plan 320: a purchase made on this Mac goes to the account the person here just proved, whatever its address,
         // while the owner is still the one it was signed in under (an owner change meanwhile leaves it, so nothing moves)
         const now = await this.host.store.owner.get();
@@ -1205,6 +1202,69 @@ export class ProService implements ProAccess {
       });
     }
     return (await this.load()).others;
+  }
+
+  /**
+   * A sign-in the server took (a code, or the provider's own proof): another Terno account held here is left first (its
+   * session ended, unpaired), then this one's session kept, its address no longer one signed out of here, and Devices told
+   */
+  private async keepSignIn(before: CloudRecord, signed: { session: string; accountId: string; email: string; others?: number; codeFrom?: string }, owner: string): Promise<CloudRecord> {
+    let record = before;
+    if (record.accountId && record.accountId !== signed.accountId) record = await this.leave(record);
+    await this.host.secrets.put(this.names.session, signed.session, "other");
+    this.sessionEnded();
+    const sameAccount = record.accountId === signed.accountId;
+    record = { ...record, accountId: signed.accountId, email: signed.email, owner, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }), ...joinHintsOf(signed, record), signedOutOf: record.signedOutOf.filter((e) => e !== normal(signed.email)) };
+    await this.save(record);
+    this.tellSignedIn(signed.accountId);
+    return record;
+  }
+
+  /**
+   * Plan 320 (owner, 2026-12-08): Pro from the connected account itself. Before a Google or Microsoft sign-in opens to
+   * connect a mailbox, a one-time value from Terno for it (null: not looked for: signed in already, no server, or it
+   * couldn't be had, and the connect goes on without it).
+   */
+  async providerNonce(): Promise<string | null> {
+    if (!this.client || this.host.standIn) return null;
+    return this.serial(async () => {
+      const record = await this.load();
+      if (record.signedIn) return null;
+      const { auth } = await this.install(record);
+      return (await this.need().post("/v1/auth/provider/nonce", {}, providerNonceResponse, auth)).nonce;
+    }).catch(() => null);
+  }
+
+  /**
+   * …and that sign-in's ID token, once the mailbox is connected: where Terno's server finds Pro for the address the
+   * provider proves, this Mac is signed in to it, nothing typed, and Pro starts (no purchase made here is moved by it,
+   * Codex's critique #6). Nothing where it hasn't: no account, no session. Never for an address signed out of here, never
+   * over a sign-in. True when Pro started.
+   */
+  async signInWithProvider(provider: "google" | "microsoft", idToken: string, email: string): Promise<boolean> {
+    if (!this.client || this.host.standIn) return false;
+    const address = normal(email);
+    const started = await this.serial(async () => {
+      let record = await this.load();
+      if (record.signedIn || record.signedOutOf.includes(address) || !record.installId) return false;
+      const owner = await this.host.store.owner.get();
+      const install = await this.secret(this.names.install);
+      if (!owner || !install) return false;
+      const res = await this.need().post("/v1/auth/provider", { provider, idToken }, providerSignInResponse, { install: { id: record.installId, secret: install } });
+      if (!res.pro || normal(res.email) !== address) return false;
+      // still not signed in, and still the same owner, now that the answer is here
+      if ((await this.load()).signedIn || normal((await this.host.store.owner.get())?.email ?? "") !== normal(owner.email)) return false;
+      record = await this.keepSignIn(await this.load(), res, owner.email);
+      await this.fetchEntitlement(record, res.session);
+      const after = await this.load();
+      if (after.entitlement && !after.aiConsent && !after.aiOff) await this.save({ ...after, aiConsent: true });
+      return !!(await this.load()).entitlement;
+    }).catch((error: unknown) => {
+      this.host.log?.("warn", "pro from the connected account failed", error instanceof Error ? error.name : error);
+      return false;
+    });
+    await this.publish();
+    return started;
   }
 
   /** Plan 320 §4.7 item 1: the address Terno's sign-in mail comes from, as the server said (the knock's sender) */

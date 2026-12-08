@@ -100,6 +100,14 @@ export const codeVerifyRequest = z.object({ email, code: z.string().regex(/^\d{6
 export const idTokenRequest = z.object({ idToken: z.string().min(20).max(8192) });
 export const sessionResponse = z.object({ session: z.string().min(32).max(128), accountId: id, email, ...joinHints });
 export type SessionResponse = z.infer<typeof sessionResponse>;
+/**
+ * Plan 320 (owner, 2026-12-08): Pro from the connected account itself. A nonce for this install, put in the Google or
+ * Microsoft sign-in it's about to open; then that sign-in's ID token, which signs in only where the address has Pro.
+ */
+export const providerNonceResponse = z.object({ nonce: z.string().min(32).max(128) });
+export const providerSignInRequest = z.object({ provider: z.enum(["google", "microsoft"]), idToken: z.string().min(20).max(16_384) });
+export const providerSignInResponse = z.union([sessionResponse.extend({ pro: z.literal(true) }), z.object({ pro: z.literal(false) })]);
+export type ProviderSignInResponse = z.infer<typeof providerSignInResponse>;
 
 /** The signed entitlement (entitlement.ts), or none: the account has no Pro to give. */
 export const entitlementResponse = z.object({ token: z.string().max(4096).nullable(), ...joinHints });
@@ -251,6 +259,8 @@ export const CLOUD_ROUTES = {
   "POST /v1/claims/redeem": "session",
   "POST /v1/auth/code": "install",
   "POST /v1/auth/code/verify": "install",
+  "POST /v1/auth/provider/nonce": "install",
+  "POST /v1/auth/provider": "install",
   "POST /v1/auth/signout": "session",
   "POST /v1/entitlement": "session",
   "POST /v1/portal": "session",

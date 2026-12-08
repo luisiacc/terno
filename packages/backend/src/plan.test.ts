@@ -1211,3 +1211,41 @@ describe("plan 320, the owner's decision: a connected mailbox linked to a Pro pl
     expect(fake.calls.length).toBe(n);
   });
 });
+
+describe("plan 320 (owner, 2026-12-08): Pro from the connected account itself", () => {
+  it("the connect's ID token, with Terno's nonce in it: Pro with nothing typed; a sign-out sticks; a Mac signed in asks for no nonce", async () => {
+    const fake = await cloud();
+    const buyer = await proRun(fake);
+    await buyer.client.call("plan.sendCode", {});
+    await buyer.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    // a Mac signed in already asks for none
+    expect(await buyer.backend.pro.providerNonce()).toBeNull();
+    const nonce = (await backend.pro.providerNonce())!;
+    expect(nonce).toEqual(expect.any(String));
+    expect(await backend.pro.signInWithProvider("google", `stand-in:ana@example.com:${nonce}`, "ana@example.com")).toBe(true);
+    expect(backend.pro.isPro()).toBe(true);
+    expect((await client.call("app.bootstrap", {})).plan?.purchase?.account).toBe("ana@example.com");
+    // signed out by the person: the same address's proof doesn't sign it in again
+    await client.call("plan.signOut", {});
+    const again = (await backend.pro.providerNonce())!;
+    expect(await backend.pro.signInWithProvider("google", `stand-in:ana@example.com:${again}`, "ana@example.com")).toBe(false);
+    expect(backend.pro.isPro()).toBe(false);
+    // …until the person signs in by hand once
+    await client.call("plan.sendCode", {});
+    await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    await client.call("plan.signOut", {}).catch(() => {});
+  });
+
+  it("an address without Pro: false, no session, the plan stays Free", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("accounts.addImap", imap("free@example.com"));
+    const nonce = (await backend.pro.providerNonce())!;
+    expect(await backend.pro.signInWithProvider("microsoft", `stand-in:free@example.com:${nonce}`, "free@example.com")).toBe(false);
+    expect((await client.call("app.bootstrap", {})).plan?.purchase?.account ?? null).toBeNull();
+  });
+});

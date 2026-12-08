@@ -464,6 +464,8 @@ export interface GmailConnectResult {
   emailVerified: boolean;
   /** effective grant; omitted token-response scope means the originally requested scopes */
   grantedScopes?: string[];
+  /** plan 320: the sign-in's ID token, for Terno's server to check Pro by (never stored) */
+  idToken?: string;
 }
 
 /** Plan 259: an Outlook account over Microsoft Graph. */
@@ -495,6 +497,8 @@ export interface MicrosoftConnectResult {
   tenant: MicrosoftTenant;
   /** effective grant; an omitted token-response scope means the requested scopes */
   grantedScopes: string[];
+  /** plan 320: the sign-in's ID token, for Terno's server to check Pro by (never stored) */
+  idToken?: string;
   /** the id_token's `preferred_username` (a sign-in hint: OutlookAccountConfig.microsoftUsername) */
   username?: string;
 }
@@ -509,6 +513,8 @@ export interface MicrosoftConnectOptions {
   loginHint?: string;
   /** the cooldown ledger's admission for the code exchange and the identity reads (as Gmail's `google`): review round 3 */
   requests?: Pick<AccountRequests, "request">;
+  /** plan 320: Terno's one-time value for this sign-in, so its ID token proves this install's own sign-in to Terno */
+  nonce?: string;
 }
 
 /** The web's Gmail sign-in: short-lived access tokens from Google's token model, kept in memory. */

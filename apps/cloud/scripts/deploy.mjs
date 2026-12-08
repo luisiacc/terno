@@ -160,6 +160,8 @@ if (!Object.keys(ai).length) fail(`no AI keys in ${envFile} (pass --env-file)`);
 // plan 340 (Codex's critique, 8): Pro's routing uses all three, so production never goes up with one missing
 if (ENV.live) for (const k of AI_KEYS) if (!ai[k]) fail(`${k} is missing from ${envFile}: production needs every provider Pro routes to`);
 
+const repoEnv = withDotEnv();
+const audiences = (names) => names.map((n) => repoEnv[n]).filter(Boolean).join(",");
 const secrets = {
   CREEM_API_KEY: state.creemKey,
   SIGNING_KEY: state.signing.privateKey,
@@ -167,6 +169,10 @@ const secrets = {
   CODE_HMAC_SECRET: state.codeHmac,
   ...(state.webhookSecret ? { CREEM_WEBHOOK_SECRET: state.webhookSecret } : {}),
   ...(staging ? { SIGN_IN_ALLOW: state.signInAllow.join(",") } : {}),
+  // plan 320 (owner, 2026-12-08): the desktop OAuth clients an ID token may be for (public ids, from .env): production
+  // the shipped ones only; staging the dev builds' too (Codex's critique #4)
+  GOOGLE_AUDIENCES: audiences(staging ? ["TERNO_GOOGLE_DESKTOP_ID", "TERNO_GOOGLE_DESKTOP_DEV_ID"] : ["TERNO_GOOGLE_DESKTOP_ID"]),
+  MICROSOFT_AUDIENCES: audiences(staging ? ["TERNO_MICROSOFT_CLIENT_ID", "TERNO_MICROSOFT_DEV_CLIENT_ID"] : ["TERNO_MICROSOFT_CLIENT_ID"]),
   // plan 303: the server's bugs to the `terno` Sentry project, set on every deploy (TERNO_SENTRY_DSN overrides it, and
   // empty turns reports off: "off" isn't a DSN, so nothing is sent)
   SENTRY_DSN: (process.env.TERNO_SENTRY_DSN ?? TERNO_DSN) || "off",

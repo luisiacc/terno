@@ -1569,6 +1569,8 @@ export function createHandlers(b: Backend): Handlers {
       // plan 125: a removal's revoke would end the grant this consent is about to make for the same person
       await revokesSettled(b);
       const mark = removalMark(b);
+      // plan 320 (owner, 2026-12-08): Terno's one-time value in the sign-in, so its ID token can show Pro for this address
+      const nonce = await b.pro.providerNonce();
       const google = await b.initialGoogleRequests(true);
       const result = await b.options.providers.connectGmail({
         clientId: oauth.clientId,
@@ -1577,6 +1579,7 @@ export function createHandlers(b: Backend): Handlers {
         signal: b.abort.signal,
         fetch: b.net.fetchFor("mail"),
         google,
+        ...(nonce ? { nonce } : {}),
       }).finally(() => google.close());
       googleFlowActive(b);
       validateGoogleConnection(result, "initial");
@@ -1621,6 +1624,8 @@ export function createHandlers(b: Backend): Handlers {
       // plan 321 §3: synced filters for this account resolve here now
       await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
+      // plan 320: this address's Pro, from the sign-in itself (in the background: the mailbox is connected either way)
+      if (nonce && result.idToken) void b.pro.signInWithProvider("google", result.idToken, result.email);
       return (await b.accountViews([added]))[0]!;
     },
 
@@ -1632,8 +1637,10 @@ export function createHandlers(b: Backend): Handlers {
       const oauth = await oauthClientFor(b, "microsoft");
       if (!oauth) throw new RpcError("BAD_REQUEST", L("errors.microsoft.noClient"));
       // admitted by the ledger as Google's sign-in is (review round 3)
+      // plan 320 (owner, 2026-12-08): Terno's one-time value in the sign-in, so its ID token can show Pro for this address
+      const nonce = await b.pro.providerNonce();
       const requests = await b.initialOAuthRequests("outlook", true);
-      const result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: b.abort.signal, fetch: b.net.fetchFor("mail"), requests }).finally(() => requests.close());
+      const result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: b.abort.signal, fetch: b.net.fetchFor("mail"), requests, ...(nonce ? { nonce } : {}) }).finally(() => requests.close());
       microsoftFlowActive(b);
       validateMicrosoftConnection(result);
       const existing = (await store.accounts.list()).find((a) => a.email === result.email.toLowerCase());
@@ -1669,6 +1676,8 @@ export function createHandlers(b: Backend): Handlers {
       // plan 321 §3: synced filters for this account resolve here now
       await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
+      // plan 320: this address's Pro, from the sign-in itself (in the background: the mailbox is connected either way)
+      if (nonce && result.idToken) void b.pro.signInWithProvider("microsoft", result.idToken, result.email);
       return (await b.accountViews([added]))[0]!;
     },
 

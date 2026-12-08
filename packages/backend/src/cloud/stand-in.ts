@@ -87,6 +87,8 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   const { privateKey, publicKey } = await newSigningKey();
   const keyId = "fake-1";
   const installs = new Map<string, string>();
+  /** plan 320: provider sign-in nonces, by install */
+  const nonces = new Map<string, string>();
   const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year" }>();
   const codes = new Map<string, string>();
   const sessions = new Map<string, { account: string; email: string }>();
@@ -235,6 +237,25 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         const token = secret();
         sessions.set(token, { account: accountOf(email), email });
         return [200, { session: token, accountId: accountOf(email), email }];
+      }
+      // plan 320: Pro from the connected account itself. The stand-in trusts a token "stand-in:<email>:<nonce>" (a dev
+      // run's and the tests' own), never a provider's; the nonce must be this install's, spent once
+      case "/v1/auth/provider/nonce": {
+        if (!installId) return fail(401, "unauthorized");
+        const nonce = secret();
+        nonces.set(nonce, installId);
+        return [200, { nonce }];
+      }
+      case "/v1/auth/provider": {
+        if (!installId) return fail(401, "unauthorized");
+        const [kind, email, nonce] = String(body.idToken).split(":");
+        if (kind !== "stand-in" || !email || !nonce || nonces.get(nonce) !== installId) return fail(400, "bad_request");
+        nonces.delete(nonce);
+        const address = email.toLowerCase();
+        if (!accounts.has(address) || !subs.has(accountOf(address))) return [200, { pro: false }];
+        const token = secret();
+        sessions.set(token, { account: accountOf(address), email: address });
+        return [200, { pro: true, session: token, accountId: accountOf(address), email: address }];
       }
       case "/v1/entitlement": {
         if (!signedIn) return fail(401, "unauthorized");

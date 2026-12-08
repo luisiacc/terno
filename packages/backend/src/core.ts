@@ -1472,7 +1472,10 @@ export class BackendCore {
     const look = await this.pro.autoSignIn();
     if (!look) return;
     const account = await this.store.accounts.get(accountId);
-    const email = account?.email.trim().toLowerCase();
+    // a Google or Outlook account proves its address with its own sign-in (`signInWithProvider`); only a password
+    // mailbox, which has no such proof, is read for Terno's mail (Codex's critique #11)
+    if (account?.kind !== "imap") return;
+    const email = account.email.trim().toLowerCase();
     if (!email || look.tried.includes(email)) return;
     const hit = await this.store.sync.latestCode({ accountId, fromEmail: look.sender, since: this.now() - 400 * 24 * 60 * 60_000, includeTrash: true });
     if (!hit || this.autoPro) return;

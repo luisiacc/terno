@@ -2,7 +2,7 @@ import { L } from "@terno/i18n";
 import { callbackPage } from "./oauth-page";
 import { signInLog } from "./login-log";
 import { openLoopback, pkce } from "./oauth-loopback";
-import { validTokenResponse } from "./oauth-flow";
+import { idTokenOf, validTokenResponse } from "./oauth-flow";
 import { createOAuthSession } from "./oauth-session";
 import { buildRaw } from "./compose";
 import { readGoogleIdentity, withGoogleSignIn } from "./gmail-web";
@@ -30,6 +30,8 @@ export interface ConnectOptions {
   loginHint?: string;
   /** Only an existing-account caller that will prove the stored grant may accept true wire omission. */
   allowOmittedRefreshToken?: boolean;
+  /** plan 320: Terno's one-time value for this sign-in, so its ID token proves this install's own sign-in to Terno */
+  nonce?: string;
 }
 
 /**
@@ -56,6 +58,7 @@ export async function connectGmail(options: ConnectOptions): Promise<GmailConnec
         access_type: "offline",
         prompt: "consent",
         ...(options.loginHint && { login_hint: options.loginHint }),
+        ...(options.nonce && { nonce: options.nonce }),
       },
       refused: (error) => {
         const adminPolicy = error === "admin_policy_enforced";
@@ -76,7 +79,7 @@ export async function connectGmail(options: ConnectOptions): Promise<GmailConnec
       const grantedScopes = typeof tokens.scope === "string" ? tokens.scope.split(/\s+/).filter(Boolean) : requestedScopes;
       if (!grantedScopes.includes("https://www.googleapis.com/auth/gmail.modify") && !grantedScopes.includes("https://mail.google.com/")) throw new ProviderError(L("errors.google.mailScopeRequired"), false);
       const identity = await readGoogleIdentity(tokens.access_token, ep, flow);
-      return { ...identity, refreshToken: (tokens.refresh_token as string | undefined) ?? null, grantedScopes };
+      return { ...identity, refreshToken: (tokens.refresh_token as string | undefined) ?? null, grantedScopes, ...idTokenOf(tokens) };
     } finally {
       await loopback.close();
     }

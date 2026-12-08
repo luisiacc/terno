@@ -104,6 +104,9 @@ export const oauthToken = (value: unknown): value is string => typeof value === 
  * RFC 6749 §5.1: an authorization-code answer every provider shares. A refresh token is required unless the caller
  * accepts its omission (an existing account that proves its stored grant instead); an omitted scope is the request's.
  */
+/** plan 320: the token response's ID token, handed to Terno's server only (bounded; none when it's missing or odd) */
+export const idTokenOf = (tokens: Record<string, unknown>): { idToken?: string } => (typeof tokens.id_token === "string" && tokens.id_token.length <= 16_384 ? { idToken: tokens.id_token } : {});
+
 export function validTokenResponse(tokens: Record<string, unknown>, options: { allowOmittedRefreshToken?: boolean } = {}): tokens is Record<string, unknown> & { access_token: string; token_type: string } {
   return oauthToken(tokens.access_token) &&
     (Object.hasOwn(tokens, "refresh_token") ? oauthToken(tokens.refresh_token) : !!options.allowOmittedRefreshToken) &&

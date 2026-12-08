@@ -20,6 +20,7 @@ import { logRequest } from "./log";
 import { mailSinkFor } from "./mail";
 import { relay, relayRoute } from "./relay";
 import { reportError } from "./report";
+import { providerNonce, providerSignIn } from "./provider";
 import { sweepShareObjects } from "./share/cron";
 import { share } from "./share/routes";
 
@@ -40,6 +41,9 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   "POST /v1/claims/start": start,
   "POST /v1/auth/code": sendCode,
   "POST /v1/auth/code/verify": verifyCode,
+  // plan 320 (owner, 2026-12-08): Pro from the connected account itself
+  "POST /v1/auth/provider/nonce": providerNonce,
+  "POST /v1/auth/provider": providerSignIn,
   "POST /v1/auth/signout": signOut,
   "POST /v1/entitlement": entitlement,
   "POST /v1/portal": portal,

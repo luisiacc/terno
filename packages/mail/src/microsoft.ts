@@ -8,7 +8,7 @@ import { L } from "@terno/i18n";
 import { readResponseText } from "./http-body";
 import { CONSUMER_TENANT, MICROSOFT_SCOPES, microsoftMailGranted } from "./microsoft-scopes";
 import { captureHttpResponseEvidence } from "./http-response-evidence";
-import { readJsonObject, validTokenResponse, withSignIn, type SignInFlow, type SignInWords } from "./oauth-flow";
+import { idTokenOf, readJsonObject, validTokenResponse, withSignIn, type SignInFlow, type SignInWords } from "./oauth-flow";
 import { openLoopback, pkce } from "./oauth-loopback";
 import { callbackPage, type CallbackKey } from "./oauth-page";
 import { exchangeOAuthRefresh, type OAuthRefreshExchange, type OAuthRefreshOptions } from "./oauth-refresh";
@@ -162,6 +162,7 @@ export async function connectMicrosoft(options: MicrosoftConnectOptions & { endp
         code_challenge_method: "S256",
         state,
         ...(options.loginHint ? { login_hint: options.loginHint } : { prompt: "select_account" }),
+        ...(options.nonce ? { nonce: options.nonce } : {}),
       },
       refused: microsoftRefusal,
     });
@@ -180,7 +181,7 @@ export async function connectMicrosoft(options: MicrosoftConnectOptions & { endp
       const grantedScopes = typeof tokens.scope === "string" ? tokens.scope.split(/\s+/).filter(Boolean) : [...MICROSOFT_SCOPES];
       if (!microsoftMailGranted(grantedScopes)) throw new ProviderError(L("errors.microsoft.mailScopeRequired"), false);
       const identity = await readMicrosoftIdentity(flow, reach, ep, { accessToken: tokens.access_token, idToken: tokens.id_token, clientId: options.clientId });
-      return { ...identity, refreshToken: tokens.refresh_token as string, grantedScopes };
+      return { ...identity, refreshToken: tokens.refresh_token as string, grantedScopes, ...idTokenOf(tokens) };
     } finally {
       await loopback.close();
     }

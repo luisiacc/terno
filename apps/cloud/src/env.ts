@@ -31,6 +31,13 @@ export interface Env extends CloudConfig {
   ADMIN_TOKEN?: string;
   /** plan 302: whose database a local admin shows (`pnpm admin:staging`), marked on every page */
   ADMIN_TARGET?: string;
+  /**
+   * Plan 320 (owner, 2026-12-08): Terno's own desktop OAuth client ids an ID token may be for, comma-separated, per
+   * deployment (production: the shipped clients only); and, in dev only (tests), the providers' keys instead of a fetch
+   */
+  GOOGLE_AUDIENCES?: string;
+  MICROSOFT_AUDIENCES?: string;
+  PROVIDER_TEST_JWKS?: string;
   /** plan 320: one share object per Terno account */
   SHARE: DurableObjectNamespace<AccountShare>;
 }

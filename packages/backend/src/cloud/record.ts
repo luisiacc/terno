@@ -60,6 +60,11 @@ export interface CloudRecord {
    * already acted on (it signed in with each by itself once, whatever came of it): never again, so a sign-out sticks
    */
   autoTried: string[];
+  /**
+   * Plan 320 (Codex's critique #10): addresses the person signed out of here. The connected account's own proof never
+   * signs this install back in to one; a sign-in by hand (a code) takes it off.
+   */
+  signedOutOf: string[];
 }
 
 export interface Claim {
@@ -96,7 +101,7 @@ export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null, autoTried: [] });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null, autoTried: [], signedOutOf: [] });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -147,6 +152,7 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     others: typeof r.others === "number" && Number.isInteger(r.others) && r.others >= 0 ? r.others : null,
     codeFrom: str(r.codeFrom),
     autoTried: Array.isArray(r.autoTried) ? r.autoTried.flatMap((e) => str(e) ?? []).slice(-AUTO_TRIED_MAX) : [],
+    signedOutOf: Array.isArray(r.signedOutOf) ? r.signedOutOf.flatMap((e) => str(e) ?? []).slice(-AUTO_TRIED_MAX) : [],
   };
 }
 
