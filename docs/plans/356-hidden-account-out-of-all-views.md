@@ -83,3 +83,7 @@ The switch keeps its label (it is still "the all-accounts Inbox"). Its hint says
 7. Not taken: a "select all" action already resolving its pages while another window turns the switch reads the new set for its later pages. The Inbox has the same window since plan 238; rare, and the renderer's selection ends with the switch.
 
 Every account out: Inbox, Sent, Follow-ups and People of every account are empty (as plan 238's Inbox); each account's own places keep its mail.
+
+## Gates
+
+Typecheck, lint, the touched unit files, both stores' conformance, the perf gates for Sent (both stores), the e2e specs for the account menu, People, Follow-ups and spaces: green. `pnpm test:all` (load 17–22 on the shared machine): what failed on its second pass also fails on the base commit (ee9fe02fd), so this series didn't cause it: `scan.test.ts` (hard-coded strings in `apps/cloud/src/copy.ts`), four plan 83 tests in `categorize.test.ts`, the design baselines (`designs.spec.ts:219`, `list-layout.spec.ts:708`) and `design-axe.spec.ts:455`. The perf gates that failed pass on both checkouts once the load fell. The packaged smoke failures (the mailbox gate, native reload) are desktop paths this series doesn't touch.
