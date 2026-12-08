@@ -5,3 +5,4 @@ export { ANSWER_PAD, openAnswer, openRecord, RECORD_PAD, sealAnswer, sealRecord,
 export { signRequest } from "./sign";
 export { compareHlc, HlcClock, serverOffset } from "./clock";
 export { PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type PairContext, type PairFailure } from "./pairing";
+export { answerBind, joinContext, joinData, JoinError, joinKey, joinProof, joinPublicKey, openHandover, requestBind, sealHandover, JOIN_ID_BYTES, JOIN_NONCE_BYTES, JOIN_SECRET_BYTES, JOIN_SEED_BYTES, XWING_CT_BYTES, XWING_EK_BYTES, type JoinContext } from "./join";

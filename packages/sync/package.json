@@ -4,7 +4,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "type": "module",
-  "description": "Plan 320 §4–5: the account key, tokens and record ids, sealing, signing, the hybrid clock and CPace pairing; platform-neutral (WebCrypto and @noble only)",
+  "description": "Plan 320 \u00a74\u20135: the account key, tokens and record ids, sealing, signing, the hybrid clock and CPace pairing; platform-neutral (WebCrypto and @noble only)",
   "exports": {
     ".": "./src/index.ts",
     "./ml-dsa-worker": "./src/ml-dsa-worker.ts"
@@ -19,6 +19,7 @@
     "@terno/cloud-protocol": "workspace:*"
   },
   "devDependencies": {
+    "@terno/core": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   }
