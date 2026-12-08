@@ -1557,6 +1557,8 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(page.getByTestId("thread-dated-also")).toHaveCount(0);
       const meetingRow = lines.nth(1);
       await page.getByTestId("reader-subject").hover();
+      // the tick (Done) always there, a checkbox named for its item; ⋯ waits for hover
+      await expect(meetingRow.getByRole("checkbox", { name: "Done: Board meeting" })).toBeVisible();
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "0");
       await meetingRow.hover();
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "1");
@@ -1597,7 +1599,6 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // Done on the draft's row (not the open one): the draft goes, the meeting stays (now the line, alone), Undo brings it back
       await expect(board()).toHaveAttribute("data-open", "true");
       await expect(lines).toHaveCount(2);
-      await lines.nth(1).hover();
       await lines.nth(1).getByTestId("thread-dated-done").click();
       await expect(page.locator("[data-testid=snack]")).toContainText("Done: Send Jess your draft");
       await expect(jess()).toHaveCount(0);

@@ -168,3 +168,19 @@ opens (Base UI's portal).
   addresses by design, plan 292, as 15 of its cast have).
 - Tests: `thread-items.test.tsx` (#1 fails with the old live read; #2 fails without the menu's own hold),
   `thread-items-change.test.tsx` (#5, #12). hand-to.spec's palette scenario is flaky on a clean HEAD too (2 in 8).
+
+## Iteration 2 (owner, 2026-12-07): Done must read at a glance
+
+> hmm i'm not liking it, its not known immediatly that is something you can say its done, how can we improve that
+
+The owner picked, from three mockups, a round tick at the start of every row, always there (Reminders' checklist):
+
+- `Checkbox target="round"` (`packages/ui`, a deviation noted in `BOARDUI.md`): a 24 px target, a 16 px circle on the
+  card's edge centred on the words' first line, the tick faint on hover (what a click does), the accent once ticked.
+- A click (or Space) is Done for that row's item, with the snack's Undo; it shows ticked at once and unticked again if
+  the act fails (the row back with it). It's a checkbox named "Done: …" for a screen reader.
+- ⋯ alone waits for hover at the row's end. A closed row keeps the tick's place empty, so every row's words share an edge.
+- One item alone keeps its line with Done · Later · Hand to… · Remove (the owner chose the rows-only option).
+- Tests: `thread-items.test.tsx` (each row's checkbox and ⋯ named for its item, no Done among the hover controls, ticked at
+  once and unticked on failure), `thread-items-line.test.tsx` (the waiting row), `today.spec.ts` (the tick visible at rest,
+  ⋯ only on hover, Done from the tick on the row that isn't the open one).

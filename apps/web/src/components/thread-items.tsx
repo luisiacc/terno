@@ -1,6 +1,7 @@
 import { HANDED, refKey, type DatedRow, type FollowupRow, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { Checkbox } from "@terno/ui/components/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Popover, PopoverContent } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -387,16 +388,20 @@ function WaitingLine({ row, task, now }: { row: FeedRow; task: Extract<TodayTask
 }
 
 /**
- * Plan 355: a row of a card with two or more: the words on the card's text edge, wrapping, and Done and ⋯ at the end, there
- * at rest (their room kept, so the words wrap the same) but shown only on hover, while the row holds the focus or its menu
- * or picker is open, always on a touch screen, and under the words on a narrow card.
+ * Plan 355: a row of a card with two or more: a round tick on the card's edge, always there (the owner: a row is a thing to
+ * finish, and that should read at a glance), the words beside it, wrapping, and ⋯ at the end, its room kept at rest (so the
+ * words wrap the same) but shown only on hover, while the row holds the focus or its menu or picker is open, always on a
+ * touch screen, and under the words on a narrow card.
  */
-const ROW = "flex flex-col gap-1 py-1 text-sm @min-[480px]/items:flex-row @min-[480px]/items:items-start @min-[480px]/items:gap-3";
+const ROW = "flex items-start gap-2 py-1 text-sm";
+const ROW_BODY = "flex min-w-0 flex-1 flex-col gap-1 @min-[480px]/items:flex-row @min-[480px]/items:items-start @min-[480px]/items:gap-3";
+/** the tick's 24 px target: its circle on the card's edge, centred on the words' first line */
+const TICK = "-ms-1 mt-0.5";
 const ROW_TEXT = "min-w-0 flex-1 py-1 text-pretty wrap-anywhere text-foreground tabular";
 const ROW_CONTROLS =
   "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
 
-/** An item's row: Done, and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
+/** An item's row: its tick (Done), and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
 function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
   const text = readerText(item);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
@@ -415,22 +420,25 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
       className="group/item flex flex-col"
     >
       <div className={ROW}>
-        <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
-        {item.open ? (
-          <RowControls
-            text={text}
-            itemKey={item.key}
-            span={itemSpan(item, now)}
-            done={() => void actOnReaderItem(threadId, item, "done")}
-            acts={{
-              later: (at) => void actOnReaderItem(threadId, item, "later", at),
-              hand: () => void handTo(seenOfReaderItem(item)),
-              remove: () => void actOnReaderItem(threadId, item, "dismiss"),
-            }}
-          />
-        ) : (
-          <span data-testid="thread-dated-outcome" className="shrink-0 py-1 text-muted-foreground tabular">{outcomeOf(item)}</span>
-        )}
+        {/* a closed one has nothing to tick: its place kept, so the words stay on one edge */}
+        {item.open ? <RowTick text={text} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className={cn("size-6 shrink-0", TICK)} />}
+        <div className={ROW_BODY}>
+          <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
+          {item.open ? (
+            <RowControls
+              text={text}
+              itemKey={item.key}
+              span={itemSpan(item, now)}
+              acts={{
+                later: (at) => void actOnReaderItem(threadId, item, "later", at),
+                hand: () => void handTo(seenOfReaderItem(item)),
+                remove: () => void actOnReaderItem(threadId, item, "dismiss"),
+              }}
+            />
+          ) : (
+            <span data-testid="thread-dated-outcome" className="shrink-0 py-1 text-muted-foreground tabular">{outcomeOf(item)}</span>
+          )}
+        </div>
       </div>
     </li>
   );
@@ -438,12 +446,15 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
 
 /** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */
 function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask, { kind: "waiting" }>; now: number }) {
-  const act = (action: "done" | "dismiss" | "later", at?: number) => void actOnTodayRow(row.id, task, action, at);
+  const act = (action: "done" | "dismiss" | "later", at?: number) => actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
     <li ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true" className={cn("group/item", ROW)}>
-      <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium")}>{waitingWords(row, task, now)}</span>
-      <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} done={() => act("done")} acts={{ later: (at) => act("later", at), hand: null, remove: () => act("dismiss") }} />
+      <RowTick text={task.name} done={() => act("done")} />
+      <div className={ROW_BODY}>
+        <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium")}>{waitingWords(row, task, now)}</span>
+        <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} acts={{ later: (at) => void act("later", at), hand: null, remove: () => void act("dismiss") }} />
+      </div>
     </li>
   );
 }
@@ -451,11 +462,33 @@ function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask,
 const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent, Separator: DropdownMenuSeparator, Shortcut: DropdownMenuShortcut };
 
 /**
- * A row's Done and ⋯: the menu What matters' right-click has (`ItemActionItems`), without Done (it's beside it) or the keys
- * (they're the line's that holds the focus); its "Pick a date…" opens the Later picker under the ⋯. b on a row holding the
- * keys (`itemKey`) opens its menu.
+ * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once (the row leaves with the act); a failure
+ * leaves it unticked again, the row back with it. Space ticks it from the keyboard; it's named for its item.
  */
-function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKey: string | null; span: LaterWindow; done: () => void; acts: Pick<ItemActs, "later" | "hand" | "remove"> }) {
+function RowTick({ text, done }: { text: string; done: () => Promise<unknown> }) {
+  const [ticked, setTicked] = useState(false);
+  return (
+    <Checkbox
+      target="round"
+      data-testid="thread-dated-done"
+      aria-label={t("dated.doneItem", { text })}
+      checked={ticked}
+      className={TICK}
+      onCheckedChange={(next) => {
+        if (!next) return;
+        setTicked(true);
+        void done().finally(() => setTicked(false));
+      }}
+    />
+  );
+}
+
+/**
+ * A row's ⋯: the menu What matters' right-click has (`ItemActionItems`), without Done (the tick is) or the keys (they're the
+ * line's that holds the focus); its "Pick a date…" opens the Later picker under the ⋯. b on a row holding the keys
+ * (`itemKey`) opens its menu.
+ */
+function RowControls({ text, itemKey, span, acts }: { text: string; itemKey: string | null; span: LaterWindow; acts: Pick<ItemActs, "later" | "hand" | "remove"> }) {
   const moreRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -478,9 +511,6 @@ function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKe
   const back = () => moreRef.current?.focus({ preventScroll: true });
   return (
     <span data-testid="thread-dated-controls" data-picking={picking || undefined} className={ROW_CONTROLS}>
-      <Button variant="outline" size="sm" className="text-foreground" data-testid="thread-dated-done" aria-label={t("dated.doneItem", { text })} onClick={done}>
-        {t("dated.done")}
-      </Button>
       <DropdownMenu
         open={open}
         onOpenChange={setOpen}

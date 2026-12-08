@@ -29,19 +29,36 @@ const QUIET_BOX = [
   "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-disabled/checkbox:opacity-50",
 ].join(" ")
 
-function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props & { /** a 24 px target of its own, its hover a fill the target's size (plan 161); `quiet`, outlined when ticked (pass 3) */ target?: boolean | "quiet" }) {
+/**
+ * Plan 355 (the owner): a to-do's tick, round as a checklist's (Reminders'), for a row that is a thing to finish: the
+ * card's edge at rest, the tick shown faintly on hover so a click reads as "done", the accent once ticked.
+ */
+const ROUND_BOX = [
+  "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-control-edge-hover bg-card text-muted-foreground transition-colors",
+  "group-hover/checkbox:border-primary group-hover/checkbox:text-primary",
+  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-disabled/checkbox:opacity-50",
+  "group-data-checked/checkbox:border-primary group-data-checked/checkbox:bg-primary group-data-checked/checkbox:text-primary-foreground",
+].join(" ")
+
+function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props & { /** a 24 px target of its own, its hover a fill the target's size (plan 161); `quiet`, outlined when ticked (pass 3); `round`, a to-do's tick (plan 355) */ target?: boolean | "quiet" | "round" }) {
   if (target)
     return (
       <CheckboxPrimitive.Root
         data-slot="checkbox-target"
         data-quiet={target === "quiet" || undefined}
-        className={cn("group/checkbox grid size-6 shrink-0 place-items-center rounded-md outline-none transition-colors hover:not-disabled:bg-row-hover disabled:cursor-not-allowed", className)}
+        data-round={target === "round" || undefined}
+        className={cn("group/checkbox grid size-6 shrink-0 place-items-center rounded-md outline-none transition-colors disabled:cursor-not-allowed", target === "round" ? "rounded-full" : "hover:not-disabled:bg-row-hover", className)}
         {...props}
       >
-        <span data-slot="checkbox" className={target === "quiet" ? QUIET_BOX : TARGET_BOX}>
-          <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="grid place-content-center text-current transition-none [&>svg]:size-4 [&>svg]:[--icon-line:2px]">
-            <CheckIcon />
-          </CheckboxPrimitive.Indicator>
+        <span data-slot="checkbox" className={target === "quiet" ? QUIET_BOX : target === "round" ? ROUND_BOX : TARGET_BOX}>
+          {target === "round" ? (
+            // the tick there faintly on hover (what a click does), whole once ticked
+            <CheckIcon aria-hidden className="size-3 opacity-0 transition-opacity group-hover/checkbox:opacity-100 group-data-checked/checkbox:opacity-100 [--icon-line:2px]" />
+          ) : (
+            <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="grid place-content-center text-current transition-none [&>svg]:size-4 [&>svg]:[--icon-line:2px]">
+              <CheckIcon />
+            </CheckboxPrimitive.Indicator>
+          )}
         </span>
       </CheckboxPrimitive.Root>
     )

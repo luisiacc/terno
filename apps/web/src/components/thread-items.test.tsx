@@ -149,17 +149,19 @@ describe("the reader's items, read (plan 210, iteration 3)", () => {
 const rowButton = (n: number, testId: string) => document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")[n]!.querySelector<HTMLButtonElement>(`[data-testid=${testId}]`)!;
 
 describe("plan 355: two or more items are a row each", () => {
-  it("in the card's order, the soonest first; each with its own Done and ⋯, named for its item; one item alone keeps its line", async () => {
+  it("in the card's order, the soonest first; each with its own tick (Done) and ⋯, named for its item; one item alone keeps its line", async () => {
     card = true;
     await render(7);
     await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
     const rows = [...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")];
     expect(rows.map((r) => r.dataset.testid)).toEqual(["thread-dated-item", "thread-dated-item"]);
     expect(rows.map((r) => r.querySelector("[data-testid=thread-dated-text]")!.textContent)).toEqual([expect.stringMatching(/Board meeting$/u), expect.stringMatching(/Send Jess your draft$/u)]);
-    expect(rows.map((r) => [...r.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")))).toEqual([
-      ["Done: Board meeting", "More: Board meeting"],
-      ["Done: Send Jess your draft", "More: Send Jess your draft"],
+    // plan 355 (the owner): Done is a round tick at the row's start, always there, a checkbox named for its item; ⋯ after the words
+    expect(rows.map((r) => [...r.querySelectorAll("[role=checkbox], button")].map((b) => [b.getAttribute("role") ?? "button", b.getAttribute("aria-label")]))).toEqual([
+      [["checkbox", "Done: Board meeting"], ["button", "More: Board meeting"]],
+      [["checkbox", "Done: Send Jess your draft"], ["button", "More: Send Jess your draft"]],
     ]);
+    expect(rows.map((r) => r.querySelector("[data-testid=thread-dated-controls] [data-testid=thread-dated-done]"))).toEqual([null, null]);
     // no Also line, nothing to choose
     expect(document.querySelector("[data-testid=thread-dated-also]")).toBeNull();
     // the second row's Done is its own item's
@@ -170,6 +172,18 @@ describe("plan 355: two or more items are a row each", () => {
     await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
     expect(document.querySelector("[data-testid=thread-dated] li")).toBeNull();
     expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
+  });
+
+  it("a tick shows ticked at once, and unticked again when the act fails (the row back with it)", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(client.call).mockImplementation(((method: string) => (method === "dated.act" ? new Promise((_, reject) => (fail = reject)) : Promise.resolve({}))) as never);
+    await act(async () => rowButton(1, "thread-dated-done").click());
+    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("true");
+    await act(async () => fail(new Error("stale")));
+    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
   });
 
   it("the keys are the row's that holds the focus (Codex review, #2), let go when the focus leaves it or it goes", async () => {
