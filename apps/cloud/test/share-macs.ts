@@ -3,7 +3,7 @@
  * install and session, and the app's own Devices, records engine, transport and CloudClient; only Pro is played by the
  * test (its session, its Pro, its code sends), as `ProService` would.
  */
-import { actsOn, categoriesOn, choicesOn, CloudClient, createMemoryJoinMailbox, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type KindAdapter, type MemoryJoinBoxes, type ShareAccess } from "@terno/backend/sync-testing";
+import { actsOn, categoriesOn, choicesOn, CloudClient, createMemoryJoinMailbox, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type KindAdapter, type MemoryJoinBoxes, type ShareAccess, type TestMacHost } from "@terno/backend/sync-testing";
 import { install, lastCode, proAccount, signIn, type Harness, type Install } from "./harness";
 
 /** the Worker's address as the harness dispatches to it */
@@ -34,9 +34,18 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   }
   // its own network, so the Worker's per-network limits never add up across a file's Macs
   const ip = `198.19.${Math.floor(++networks / 250)}.${networks % 250}`;
-  const client = new CloudClient(ORIGIN, (input, init) => {
+  // this Mac's network, for tests: the share routes it sent, and a request or a response lost (as the network fails)
+  const net: { sent: string[]; heard: { route: string; status: number }[]; lose: ((route: string, at: "request" | "response") => boolean) | null } = { sent: [], heard: [], lose: null };
+  const client = new CloudClient(ORIGIN, async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
-    return h.fetch(`${url.pathname}${url.search}`, { ...init, headers: { ...(init?.headers as Record<string, string>), "cf-connecting-ip": ip } });
+    const route = url.pathname.replace(/^\/v1\/share\//, "");
+    if (url.pathname.startsWith("/v1/share/")) net.sent.push(route);
+    if (net.lose?.(route, "request")) throw new TypeError("fetch failed");
+    const res = await h.fetch(`${url.pathname}${url.search}`, { ...init, headers: { ...(init?.headers as Record<string, string>), "cf-connecting-ip": ip } });
+    // the Worker did its work; the answer never arrives
+    if (net.lose?.(route, "response")) throw new TypeError("fetch failed");
+    if (url.pathname.startsWith("/v1/share/")) net.heard.push({ route, status: res.status });
+    return res;
   });
   const notes = memoryKind("note", "notes", { defaults: { density: "airy" } });
   for (const [k, v] of Object.entries(o.notes ?? {})) notes.table.set(k, v);
@@ -51,7 +60,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const categories = categoriesOn(store, () => records(), () => Date.now() + clock.skew);
   const acts = actsOn(store, () => records(), () => Date.now() + clock.skew);
   const gmail = o.threads || o.categories || o.acts ? (await store.accounts.create({ kind: "gmail", email: o.email, displayName: o.name, color: "brown", now: 0 })).account : null;
-  const mac = testMac({
+  const host: TestMacHost = {
     store,
     name: o.name,
     kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : []), ...(o.categories ? categories.kinds : []), ...(o.acts ? acts.kinds : []), ...(o.kinds ?? [])],
@@ -71,11 +80,20 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     sessionRefused: async (refused) => {
       if (session === refused) session = null;
     },
-  });
+  };
+  const mac = testMac(host);
   records = () => mac.devices.records();
   await mac.devices.start();
   return {
     ...mac,
+    net,
+    /** the same Mac after a quit: a new Devices on its store and secrets (not started; the old one stopped first) */
+    again() {
+      mac.devices.stop();
+      const next = testMac(host);
+      records = () => next.devices.records();
+      return next;
+    },
     ins,
     accountId,
     notes,
