@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CalendarDays, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -39,7 +39,6 @@ import { useReaderHeld, useToday, useTodayTask, type FeedRow } from "~/state/tod
 import { actOnReaderItem, actOnTodayRow, openLater, openReaderLater, remindLimit } from "~/lib/today-task";
 import { readerText, type ReaderItem } from "~/lib/reader-items";
 import { historySentence, todaySentence } from "~/lib/today-sentence";
-import { changeOfItem, changeOfTask, openChange } from "~/lib/change";
 import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-to";
 import { draftCommands, type DraftCommands } from "~/lib/draft-commands";
 import { isInstruction } from "~/lib/imperative";
@@ -638,9 +637,6 @@ export function CommandPalette() {
       add({ id: "dated.done", group: "item", label: t("dated.done"), icon: <CircleCheck />, shortcut: keysOf("today.done"), testId: "palette-dated-done", keywords: english("dated.done"), run: () => actOn("done") });
       // plan 210 (iteration 1): Later's picker for the item as it is now (once the palette has gone), and Remove, with their keys
       add({ id: "dated.later", group: "item", label: t("palette.todayLater"), icon: <Clock />, shortcut: keysOf("today.later"), testId: "palette-dated-later", keywords: english("palette.todayLater"), takesFocus: true, run: () => requestAnimationFrame(later) });
-      // plan 210 (iteration 4): Change…, the item's own day and time, in the dialog once the palette has gone (iteration 5: ⇧B)
-      const change = readerItem ? changeOfItem(readerItem) : todayTask ? changeOfTask(todayTask.task) : null;
-      if (change) add({ id: "dated.change", group: "item", label: t("palette.todayChange"), icon: <CalendarDays />, shortcut: keysOf("today.change"), testId: "palette-dated-change", keywords: english("palette.todayChange"), takesFocus: true, run: () => requestAnimationFrame(() => openChange(change)) });
       // plan 210 (iteration 4): Hand to…, the item's forward opening in the reader (its To field focused) once the palette has gone
       // plan 215: Hand to… is an item's: a conversation waiting on you has none
       const item = readerItem ? null : todayTask && todayTask.task.kind !== "waiting" ? todayTask.task : undefined;

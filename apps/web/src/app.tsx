@@ -36,7 +36,6 @@ import { TodayLaterDialog } from "./components/today-later-dialog";
 import { PersonLaterDialog } from "./components/people/person-later-dialog";
 import DigestPage from "./components/digest-page";
 import { digestBeside as digestBesideOf, useToday } from "./state/today";
-import { TodayChangeDialog } from "./components/change-form";
 import { SelectionBar } from "./components/selection-bar";
 import { SnackDock } from "./components/snack-dock";
 import { Sidebar } from "./components/sidebar";
@@ -296,7 +295,6 @@ export function App() {
       {dialog === "remind" && <RemindDialog />}
       {dialog === "todayLater" && <TodayLaterDialog />}
       {dialog === "personLater" && <PersonLaterDialog />}
-      {dialog === "todayChange" && <TodayChangeDialog />}
       {/* plan 344: the welcome after buying Pro, over Settings, after the setup */}
       <ProWelcome held={setup} />
       {/* plan 207: asked once, when What matters is first offered */}

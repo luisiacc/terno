@@ -169,7 +169,7 @@ describe("plan 355: two or more items are a row each", () => {
     await act(async () => listeners.get("todayChanged")!());
     await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
     expect(document.querySelector("[data-testid=thread-dated] li")).toBeNull();
-    expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-change", "thread-dated-hand", "thread-dated-dismiss"]);
+    expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
   });
 
   it("the keys are the row's that holds the focus (Codex review, #2), let go when the focus leaves it or it goes", async () => {

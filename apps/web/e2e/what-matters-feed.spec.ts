@@ -1237,8 +1237,8 @@ test("plan 210 (iteration 5): Today's own by one key, a broken promise needed to
     const groups = page.locator("[data-group]");
     await expect(groups.first()).toHaveAttribute("data-group", "item");
     await expect(page.getByTestId("palette-item")).toHaveText("Team dinner.");
-    await expect(groups.first().locator("[data-command]")).toHaveCount(5);
-    expect(await groups.first().locator("[data-command]").evaluateAll((els) => els.map((e) => e.getAttribute("data-command")))).toEqual(["dated.done", "dated.later", "dated.change", "dated.handTo", "dated.dismiss"]);
+    await expect(groups.first().locator("[data-command]")).toHaveCount(4);
+    expect(await groups.first().locator("[data-command]").evaluateAll((els) => els.map((e) => e.getAttribute("data-command")))).toEqual(["dated.done", "dated.later", "dated.handTo", "dated.dismiss"]);
     // Remind me with the email's actions, never among the item's
     await expect(page.locator('[data-group="item"]').getByTestId("palette-remind")).toHaveCount(0);
     await page.getByTestId("palette-input").fill("later");
@@ -1262,20 +1262,18 @@ test("plan 210 (iteration 5): Today's own by one key, a broken promise needed to
     await expect(page.getByTestId("palette-input")).toHaveCount(0);
   });
 
-  await scenario("the menu says what Change… and Hand to… do; ⇧B opens Change… for the open row", async () => {
+  await scenario("the menu says what Later and Hand to… do; plan 357: no Change…, and ⇧B opens nothing", async () => {
     await openLine(page, "Team dinner").click({ button: "right" });
-    await expect(page.getByTestId("menu-dated-change-note")).toHaveText("Sets its own day");
+    await expect(page.getByTestId("menu-dated-later-note")).toHaveText("Hides it until then");
     await expect(page.getByTestId("menu-dated-hand-note")).toHaveText("Forwards it to someone");
-    await expect(page.getByTestId("menu-dated-change")).toHaveAttribute("aria-describedby", /.+/);
+    await expect(page.getByTestId("menu-dated-hand")).toHaveAttribute("aria-describedby", /.+/);
+    await expect(page.getByTestId("menu-dated-change")).toHaveCount(0);
     await page.keyboard.press("Escape");
     if (await page.getByTestId("menu-dated-done").isVisible()) await page.keyboard.press("Escape");
     await expect(page.getByTestId("menu-dated-done")).toHaveCount(0);
     // (on the row open, or the one a conversation was put away from: the feed's place)
     await page.keyboard.press("Shift+B");
-    await expect(page.getByTestId("today-change-dialog")).toBeVisible();
-    await expect(page.getByTestId("today-change-text")).toContainText("Team dinner");
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("today-change-dialog")).toHaveCount(0);
+    await expect(page.locator("[role=dialog]")).toHaveCount(0);
   });
 
   const shots = process.env.WM_IT5_SHOTS;

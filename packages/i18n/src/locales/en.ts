@@ -169,7 +169,6 @@ const en = {
   "palette.remind": "Remind me…",
   "palette.todayLater": "Later…",
   "palette.todayRemove": "Remove from “What matters”",
-  "palette.todayChange": "Change day and time…",
   "palette.goReminders": "Reminders",
   "palette.focusAccount": "Focus on {account}",
   "shortcuts.remind": "Remind me",
@@ -179,7 +178,6 @@ const en = {
   "shortcuts.todayLater": "Put a “What matters” item off until later",
   "shortcuts.todayRemove": "Remove an item from “What matters”",
   // plan 210 (iteration 5): ⇧B and ⇧F
-  "shortcuts.todayChange": "Change a “What matters” item's day and time",
   "shortcuts.todayHandTo": "Hand a “What matters” item to someone",
   "shortcuts.goReminders": "Go to Reminders",
   "shortcuts.goPeople": "Go to People",
@@ -3456,7 +3454,6 @@ It contains none of your mail, contacts, settings or keys.
   // plan 210 (iteration 5): what Change… and Hand to… do, under each, as Remove's note is
   // plan 355: what Later does, under it, so it reads apart from Change…
   "whatMatters.menu.laterHides": "Hides it until then",
-  "whatMatters.menu.changeSets": "Sets its own day",
   "whatMatters.menu.handForwards": "Forwards it to someone",
   // plan 210 (iteration 4): the palette's Done, Later and Remove with nothing selected in What matters
   "whatMatters.selectFirst": "Select an item first",
@@ -4015,18 +4012,6 @@ It contains none of your mail, contacts, settings or keys.
   "dated.snack.removedItem": "Removed from “What matters”: {text}",
   "dated.snack.laterItem": "Later: {text}",
   "dated.actFailed": "That couldn’t be changed. Try again.",
-  "dated.change": "Change…",
-  "dated.changeItem": "Change day and time: {text}",
-  "dated.changeTitle": "Change day and time",
-  "dated.changeTimed": "At a time",
-  "dated.changeSet": "Change",
-  "dated.changeUndo": "Undo the change",
-  "dated.changeFailed": "The day couldn’t be changed. Try again.",
-  "dated.snack.changed": "Changed to {when}",
-  "dated.snack.changedItem": "Changed to {when}: {text}",
-  "dated.proposal": "{name} says {when} now",
-  "dated.proposalUse": "Use",
-  "dated.proposalUseItem": "Use {when} for {text}",
   "dated.section": "What to do in this conversation",
   // plan 355: a row's ⋯ (its tooltip, and its name for a screen reader)
   "dated.more": "More",

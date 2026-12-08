@@ -26,7 +26,7 @@ import { acceptSuggestion, answerReview, rejectSuggestion } from "~/lib/categori
 import { leaveReview } from "~/lib/review";
 import { digestMorph } from "~/lib/morph";
 import { backToDigest, digestHasKeys, digestKeys, digestListBeside, openFeedRow, useFeedRow, useToday } from "~/state/today";
-import { changeOnSelected, doneOnSelected, handOnSelected, laterOnSelected, removeOnSelected } from "~/lib/today-task";
+import { doneOnSelected, handOnSelected, laterOnSelected, removeOnSelected } from "~/lib/today-task";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { printCommand } from "~/lib/print-open";
 import { checkForUpdates } from "~/lib/updates";
@@ -363,7 +363,6 @@ const DECIDES: Partial<Record<Command, () => boolean>> = {
   "today.later": () => !digestHasKeys() && (personKeyAct("later") || laterOnSelected()),
   "today.remove": () => !digestHasKeys() && (personKeyAct("dismiss") || removeOnSelected()),
   // plan 210 (iteration 5): Change… (⇧B) and Hand to… (⇧F) on that same item
-  "today.change": () => !digestHasKeys() && changeOnSelected(),
   "today.handTo": () => !digestHasKeys() && handOnSelected(),
   // plan 317: the open conversation's find bar, and the reader's next and previous match; with nothing to find in, ⌘F is
   // the browser's (the web) and ⌘G nothing

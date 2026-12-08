@@ -93,7 +93,6 @@ import { reachesSeveral } from "~/lib/compose-fields";
 import { loadThread, useThreads } from "~/state/threads";
 import { useToday, useTodayTask } from "~/state/today";
 import { laterChoices } from "~/lib/dated";
-import { changeOfTask, openChange } from "~/lib/change";
 import { actOnTodayRow, openTodayLater } from "~/lib/today-task";
 import { handTo, othersOfTask, seenOfTask } from "~/lib/hand-to";
 import { ItemActionItems, type ItemMenuParts } from "./item-actions";
@@ -463,7 +462,6 @@ function TaskItems({ threadId }: { threadId: number }) {
   if (!row) return null;
   const { rowId, task } = row;
   const now = Date.now();
-  const change = changeOfTask(task);
   return (
     <>
       {/* plan 355: the entries are the reader row's ⋯ too (`ItemActionItems`), here with Done and the keys */}
@@ -477,7 +475,6 @@ function TaskItems({ threadId }: { threadId: number }) {
           presets: laterChoices(task, now),
           later: (at) => void actOnTodayRow(rowId, task, "later", at),
           pickLater: () => openTodayLater(rowId, task),
-          change: change && (() => openChange(change)),
           // plan 215: a conversation waiting on you is no item to hand on; plan 210 (iteration 4): the inline forward (its
           // composer takes focus, as Forward's does)
           hand:

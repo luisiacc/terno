@@ -1,4 +1,4 @@
-import { HANDED, refKey, type DatedRow, type FollowupRow, type ScheduleProposal, type ThreadDetail } from "@terno/core";
+import { HANDED, refKey, type DatedRow, type FollowupRow, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
@@ -8,7 +8,6 @@ import { CalendarClock, ChevronDown, Ellipsis } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { aiAllowed, followupsOffered } from "~/lib/ai";
-import { changeItem, changeOfItem, openChange, proposalSaid, whenSaid, type ChangeTarget } from "~/lib/change";
 import { itemLaterWindow, laterNote, laterPresets, laterStart, laterWindow, type LaterWindow, type TodayTask } from "~/lib/dated";
 import { keysOnTo } from "~/lib/feed-leave";
 import { setFollowupsShown, useFollowupsShown } from "~/lib/followups-shown";
@@ -22,7 +21,6 @@ import { getApp, setApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
 import { useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET, AI_TITLE } from "./ai-card";
-import { ChangeForm } from "./change-form";
 import { ItemActionItems, type ItemActs, type ItemMenuParts } from "./item-actions";
 import { WhenForm } from "./when-fields";
 
@@ -220,60 +218,6 @@ function useKeysWhenGone<E extends HTMLElement = HTMLDivElement>(): RefObject<E 
   return ref;
 }
 
-/**
- * Plan 210 (iteration 4, the owner's "Change…"): the item's own day and time, in the shared form beside its Later, quiet as
- * Later is. Its schedule is the user's from then on.
- */
-function ItemChange({ item, target }: { item: ReaderItem; target: ChangeTarget }) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const back = () => triggerRef.current?.focus({ preventScroll: true });
-  return (
-    <>
-      <Button ref={triggerRef} variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" data-testid="thread-dated-change" aria-haspopup="dialog" aria-expanded={open} aria-label={t("dated.changeItem", { text: readerText(item) })} onClick={() => setOpen(true)}>
-        {t("dated.change")}
-      </Button>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) back();
-        }}
-      >
-        <PopoverContent anchor={triggerRef} align="end" className="w-80" data-testid="thread-dated-change-custom" aria-label={t("dated.changeTitle")}>
-          <ChangeForm
-            target={target}
-            testPrefix="thread-dated-change"
-            onSet={(to) => {
-              setOpen(false);
-              back();
-              void changeItem(target, to);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-    </>
-  );
-}
-
-/**
- * Plan 210 (iteration 4): a later mail's move of an item whose day the user chose, under its line: who says what now, and
- * Use, which takes it (a change like the user's own, with its Undo). Quiet, on the line's edge.
- */
-function ItemProposal({ item, target, proposal }: { item: ReaderItem; target: ChangeTarget; proposal: ScheduleProposal }) {
-  const now = Date.now();
-  const when = whenSaid(proposal, now);
-  return (
-    <p data-testid="thread-dated-proposal" className="-mt-1 flex flex-wrap items-baseline gap-x-1.5 pb-2 text-sm text-muted-foreground tabular">
-      <span data-testid="thread-dated-proposal-text">{proposalSaid(proposal, now)}</span>
-      <span aria-hidden>·</span>
-      <Button variant="link-secondary" size="xs" className="text-sm font-medium" data-testid="thread-dated-proposal-use" aria-label={t("dated.proposalUseItem", { when, text: readerText(item) })} onClick={() => void changeItem(target, { accept: true, when })}>
-        {t("dated.proposalUse")}
-      </Button>
-    </p>
-  );
-}
-
 /** What happened to a closed item, as its history line says it ("Done Tuesday"). */
 function outcomeOf(item: ReaderItem): string {
   const state = item.row.state;
@@ -303,7 +247,7 @@ export function readerItemCount({ ready, top, others, waiting, waitingRow }: Rea
  * script"). The feed's open row's item comes first (a history line's, closed, says what happened). Only while dates or
  * follow-ups are read; never in Trash or Spam. Plan 216: the feed's open row a person waiting on you, its line comes first
  * ("Lucas is waiting on your reply · since Oct 21") with the row's own acts. One line shows its controls (Done, Later,
- * Change…, Hand to…, Remove); plan 355 (the owner), two or more are a row each, Done and ⋯ at its end on hover, nothing
+ * Hand to…, Remove; plan 357: Later is the one way to move it); plan 355 (the owner), two or more are a row each, Done and ⋯ at its end on hover, nothing
  * moving when one is clicked.
  */
 export default function ThreadItems({ detail, items }: { detail: ThreadDetail; items: ReaderModel }) {
@@ -371,11 +315,9 @@ const LINE = "flex flex-col items-start gap-2 pt-3 pb-2.5 text-sm";
 const LINE_TEXT = cn(AI_TITLE, "w-full min-w-0 text-pretty wrap-anywhere tabular");
 const QUIET = "text-muted-foreground hover:text-foreground";
 
-/** The one item on the card: its line, and Done · Later · Change… · Hand to… · Remove (a history line's: what happened). */
+/** The one item on the card: its line, and Done · Later · Hand to… · Remove (a history line's: what happened). */
 function ItemLine({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
   const text = readerText(item);
-  // plan 210 (iteration 4): an open item with a day to change (a person's ask has none)
-  const change = changeOfItem(item);
   const lineRef = useKeysWhenGone();
   const hold = useHoldKeys(threadId, item);
   return (
@@ -400,7 +342,6 @@ function ItemLine({ threadId, item, targeted, now }: { threadId: number; item: R
               {t("dated.done")}
             </Button>
             <ItemLater key={item.key} text={text} span={itemSpan(item, now)} act={(at) => void actOnReaderItem(threadId, item, "later", at)} />
-            {change && <ItemChange key={`change:${item.key}`} item={item} target={change} />}
             {/* plan 210 (iteration 4): Hand to…, the forward opening under this line, in the reader */}
             <Button variant="ghost" size="sm" className={QUIET} data-testid="thread-dated-hand" aria-label={t("whatMatters.handTo.item", { text })} onClick={() => void handTo(seenOfReaderItem(item))}>
               {t("whatMatters.handTo.action")}
@@ -414,7 +355,6 @@ function ItemLine({ threadId, item, targeted, now }: { threadId: number; item: R
           <span data-testid="thread-dated-outcome" className="shrink-0 text-muted-foreground tabular">{outcomeOf(item)}</span>
         )}
       </div>
-      {change && item.row.proposal && <ItemProposal item={item} target={change} proposal={item.row.proposal} />}
     </>
   );
 }
@@ -456,11 +396,9 @@ const ROW_TEXT = "min-w-0 flex-1 py-1 text-pretty wrap-anywhere text-foreground 
 const ROW_CONTROLS =
   "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
 
-/** An item's row: Done, and ⋯ with Later, Change…, Hand to… and Remove (a history row's: what happened, always shown). */
+/** An item's row: Done, and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
 function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: ReaderItem; targeted: boolean; now: number }) {
   const text = readerText(item);
-  // computed for each row (Codex review, #8): a sibling's proposal is its own
-  const change = changeOfItem(item);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   const hold = useHoldKeys(threadId, item);
   return (
@@ -474,7 +412,6 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
       data-closed={!item.open || undefined}
       // the feed's open row's item: in medium, and said so to a screen reader (Codex review, #7)
       aria-current={targeted ? "true" : undefined}
-      // the row's group is the whole item, its proposal too (Codex code review, #10)
       className="group/item flex flex-col"
     >
       <div className={ROW}>
@@ -487,7 +424,6 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
             done={() => void actOnReaderItem(threadId, item, "done")}
             acts={{
               later: (at) => void actOnReaderItem(threadId, item, "later", at),
-              change: change && (() => openChange(change)),
               hand: () => void handTo(seenOfReaderItem(item)),
               remove: () => void actOnReaderItem(threadId, item, "dismiss"),
             }}
@@ -496,19 +432,18 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
           <span data-testid="thread-dated-outcome" className="shrink-0 py-1 text-muted-foreground tabular">{outcomeOf(item)}</span>
         )}
       </div>
-      {change && item.row.proposal && <ItemProposal item={item} target={change} proposal={item.row.proposal} />}
     </li>
   );
 }
 
-/** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Change…, no Hand to…). */
+/** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */
 function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask, { kind: "waiting" }>; now: number }) {
   const act = (action: "done" | "dismiss" | "later", at?: number) => void actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
     <li ref={lineRef} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true" className={cn("group/item", ROW)}>
       <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium")}>{waitingWords(row, task, now)}</span>
-      <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} done={() => act("done")} acts={{ later: (at) => act("later", at), change: null, hand: null, remove: () => act("dismiss") }} />
+      <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} done={() => act("done")} acts={{ later: (at) => act("later", at), hand: null, remove: () => act("dismiss") }} />
     </li>
   );
 }
@@ -520,7 +455,7 @@ const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: Dropdo
  * (they're the line's that holds the focus); its "Pick a date…" opens the Later picker under the ⋯. b on a row holding the
  * keys (`itemKey`) opens its menu.
  */
-function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKey: string | null; span: LaterWindow; done: () => void; acts: Pick<ItemActs, "later" | "change" | "hand" | "remove"> }) {
+function RowControls({ text, itemKey, span, done, acts }: { text: string; itemKey: string | null; span: LaterWindow; done: () => void; acts: Pick<ItemActs, "later" | "hand" | "remove"> }) {
   const moreRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);

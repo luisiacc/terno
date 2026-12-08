@@ -1169,12 +1169,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const menuOrder = await page.locator("[role=menu]").first().evaluate((menu) => [...menu.children].map((el) => el.getAttribute("data-testid") ?? el.getAttribute("role") ?? el.getAttribute("data-slot")));
       const at = menuOrder.indexOf("menu-dated-dismiss");
       // plan 210 (iteration 4): then Reply, and the mail's actions (Delete among them) under More, nothing else (what's under
-      // More: what-matters-feed.spec); Change… and Hand to… after Later, each (iteration 5) with its key and what it does under it
-      // plan 355: Later's note too, so it reads apart from Change…
-      expect(menuOrder.slice(at - 7)).toEqual(["menu-dated-done", "menu-dated-later", "menu-dated-later-note", "menu-dated-change", "menu-dated-change-note", "menu-dated-hand", "menu-dated-hand-note", "menu-dated-dismiss", "menu-dated-keeps", "separator", "menu-reply", "separator", "menu-more"]);
+      // More: what-matters-feed.spec); Hand to… after Later, each (iteration 5) with its key and what it does under it (plan
+      // 355: Later's too); plan 357: no Change…, Later the one way to move an item
+      expect(menuOrder.slice(at - 5)).toEqual(["menu-dated-done", "menu-dated-later", "menu-dated-later-note", "menu-dated-hand", "menu-dated-hand-note", "menu-dated-dismiss", "menu-dated-keeps", "separator", "menu-reply", "separator", "menu-more"]);
       await expect(page.getByTestId("menu-dated-later")).toHaveAccessibleDescription("Hides it until then");
-      await expect(page.getByTestId("menu-dated-change")).toContainText("⇧B");
-      await expect(page.getByTestId("menu-dated-change")).toHaveAccessibleDescription("Sets its own day");
       await expect(page.getByTestId("menu-dated-hand")).toContainText("⇧F");
       await expect(page.getByTestId("menu-dated-hand")).toHaveAccessibleDescription("Forwards it to someone");
       // Later replaces Remind me on a task's item: every preset that applies now, and a day of your own
@@ -1584,7 +1582,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const menu = page.getByTestId("thread-dated-menu");
       await expect(menu.getByTestId("thread-dated-menu-done")).toHaveCount(0);
       await expect(menu.getByTestId("thread-dated-menu-later-note")).toHaveText("Hides it until then");
-      await expect(menu.getByTestId("thread-dated-menu-change-note")).toHaveText("Sets its own day");
+      await expect(menu.getByTestId("thread-dated-menu-change")).toHaveCount(0);
       await expect(menu.getByTestId("thread-dated-menu-hand")).toBeVisible();
       await expect(menu.getByTestId("thread-dated-menu-dismiss")).toBeVisible();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-item-rows-menu-light.png` });

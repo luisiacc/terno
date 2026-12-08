@@ -4,7 +4,6 @@ import { dropFeedRows, feedBefore, keysOnTo, restoreFeedRow } from "~/lib/feed-l
 import type { LeftRows } from "~/lib/actions";
 import { actOnDated, actOnTask, type DatedRef, type TodayTask } from "~/lib/dated";
 import { actOnFollowup } from "~/lib/followups";
-import { changeOfItem, changeOfTask, openChange } from "~/lib/change";
 import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-to";
 import type { ReaderItem } from "~/lib/reader-items";
 import { getApp, setApp } from "~/state/app";
@@ -171,18 +170,6 @@ export function laterOnSelected(): boolean {
   if (!target) return false;
   if ("item" in target) openReaderLater(target.item.key);
   else openLater(target.row.id, target.row.task, target.next);
-  return true;
-}
-
-/**
- * Plan 210 (iteration 5): ⇧B opens Change… on the key's item, for it as it is now; one with no day to change (a person's
- * ask) leaves the key alone. Only a day set there moves the item, with its own Undo.
- */
-export function changeOnSelected(): boolean {
-  const target = keyTarget();
-  const change = !target ? null : "item" in target ? changeOfItem(target.item) : changeOfTask(target.row.task);
-  if (!change) return false;
-  openChange(change);
   return true;
 }
 

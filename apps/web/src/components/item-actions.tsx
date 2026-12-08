@@ -1,6 +1,6 @@
 import type { Command, RemindPreset } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Ban, CalendarClock, CalendarDays, CircleCheck, Clock, Forward } from "@terno/ui/icons";
+import { Ban, CalendarClock, CircleCheck, Clock, Forward } from "@terno/ui/icons";
 import { useId, type ComponentType, type ReactNode } from "react";
 import { presetLabel, presetWhen } from "~/lib/reminders";
 
@@ -25,8 +25,6 @@ export interface ItemActs {
   later: (at: number) => void;
   /** Later's "Pick a date…": a moment of your own */
   pickLater: () => void;
-  /** Change…: the item's own day (a person's ask has none) */
-  change: (() => void) | null;
   /** Hand to…: a conversation waiting on you is no item to hand on */
   hand: (() => void) | null;
   remove: () => void;
@@ -34,13 +32,12 @@ export interface ItemActs {
 
 /**
  * Plan 355: an item's acts as menu entries, one list for every place that offers them, so they never drift: Done, Later ▸
- * (presets, Pick a date…), Change…, Hand to…, Remove from "What matters", each with what it does under it (plan 210's
- * iteration 5: Later's too, so it reads apart from Change…). `hint`, a command's key where the keys act on this item.
+ * (presets, Pick a date…), Hand to…, Remove from "What matters", each with what it does under it (plan 210's iteration 5).
+ * Plan 357: Later is the one way to move an item (Change… went). `hint`, a command's key where the keys act on this item.
  */
 export function ItemActionItems({ parts, acts, now, testPrefix, hint }: { parts: ItemMenuParts; acts: ItemActs; now: number; testPrefix: string; hint?: (command: Command) => ReactNode }) {
   const { Item, Sub, SubTrigger, SubContent, Separator, Shortcut } = parts;
   const laterId = useId();
-  const changeId = useId();
   const handId = useId();
   const keepsId = useId();
   return (
@@ -74,17 +71,6 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint }: { parts:
         </SubContent>
       </Sub>
       <MenuNote id={laterId} testId={`${testPrefix}-later-note`} text={t("whatMatters.menu.laterHides")} />
-      {/* plan 210 (iteration 4): the item's own day and time; iteration 5: its key (⇧B) and what it does under it */}
-      {acts.change && (
-        <>
-          <Item data-testid={`${testPrefix}-change`} data-wide aria-describedby={changeId} onClick={acts.change}>
-            <CalendarDays />
-            <span className="min-w-0 flex-1 truncate">{t("dated.change")}</span>
-            {hint?.("today.change")}
-          </Item>
-          <MenuNote id={changeId} testId={`${testPrefix}-change-note`} text={t("whatMatters.menu.changeSets")} />
-        </>
-      )}
       {/* plan 210 (iteration 4): Hand to…, an inline forward asking someone to take care of it; iteration 5: ⇧F and its note */}
       {acts.hand && (
         <>
