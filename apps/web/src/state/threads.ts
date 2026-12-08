@@ -201,6 +201,22 @@ export function staleMarksForTests(): number {
   return staleSince.size;
 }
 
+/**
+ * Plan 360 (Codex critique #4): the specific selection placed by rapid keyboard stepping (holding j/k)
+ * that should wait 40 ms before fetching/hydrating. Cleared on any explicit open (click, Enter, non-rapid step)
+ * so an explicit click immediately after rapid stepping never stalls.
+ */
+let debouncedSelection: number | null = null;
+export function markRapidSelection(id: number): void {
+  debouncedSelection = id;
+}
+export function clearRapidSelection(): void {
+  debouncedSelection = null;
+}
+export function isRapidSelection(id: number): boolean {
+  return debouncedSelection === id;
+}
+
 /** The thread is gone from the backend (and not on screen any more). */
 export function useThreadGone(id: number | null): boolean {
   return useThreads((s) => id !== null && s.gone.has(id));

@@ -316,7 +316,6 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         const dark = convert(flow, now.work, darkUndo);
         lookRef.current = lookOf(dark, now.appearance, now.ownColors, now.mode);
         paint(d.documentElement, lookRef.current);
-        flushSync(() => setDarkened(dark));
         // (counted, and scrolled to, once the height measured below is on the frame)
         if (!section && marksRef.current) {
           markDocument(flow, marksRef.current);
@@ -324,32 +323,50 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         }
         const tabStops = section ? [] : [...d.querySelectorAll<HTMLElement>("a[href], area[href], button, input, select, textarea, [tabindex]")].map((element) => ({ element, tab: element.getAttribute("tabindex") }));
         loaded.current = { markup: flow.dataset.ternoDocument!, doc: d, tabs: new WeakMap(tabStops.map(({ element, tab }) => [element, tab])) };
-        // (and what the mail's sheet positions or crops: plan 315)
-        const styled = [...new Set([...d.body.querySelectorAll<HTMLElement>(section ? "[style]:not(svg *)" : "[style]"), ...watchedIn(d.body, styles.watched)])];
-        const positioned = styled.filter((element) => ["absolute", "fixed"].includes(getComputedStyle(element).position));
-        const cropped = styled.filter((element) => {
-          const overflow = getComputedStyle(element).overflowY;
-          if (overflow === "auto" || overflow === "scroll") element.style.setProperty("overflow-y", "clip", "important");
-          return overflow === "hidden" || overflow === "clip" || overflow === "auto" || overflow === "scroll";
-        });
+        // plan 315 & plan 360: only elements positioned/cropped by the sheet or inline style need computed styles;
+        // read all computed styles first and batch overflow-y writes afterwards to avoid layout thrashing
+        const candidates = new Set<HTMLElement>(watchedIn(d.body, styles.watched));
+        for (const element of d.body.querySelectorAll<HTMLElement>(section ? "[style]:not(svg *)" : "[style]")) {
+          const raw = element.getAttribute("style");
+          if (raw && /position|overflow|\ball\b/i.test(raw)) candidates.add(element);
+        }
+        const positioned: HTMLElement[] = [];
+        const cropped: HTMLElement[] = [];
+        const toClip: HTMLElement[] = [];
+        for (const element of candidates) {
+          const cs = getComputedStyle(element);
+          if (cs.position === "absolute" || cs.position === "fixed") positioned.push(element);
+          const overflow = cs.overflowY;
+          if (overflow === "auto" || overflow === "scroll") {
+            toClip.push(element);
+            cropped.push(element);
+          } else if (overflow === "hidden" || overflow === "clip") {
+            cropped.push(element);
+          }
+        }
+        for (const element of toClip) element.style.setProperty("overflow-y", "clip", "important");
         // Reserve media growth before displaying a section, so late loads/width changes
         // cannot force repartitioning underneath a native text selection.
         const mediaAllowance = section ? d.querySelectorAll("img:not(svg *),svg:not(svg *),video:not(svg *),canvas:not(svg *),input:not(svg *),select:not(svg *)").length * 4096 : 0;
         const clippedParents = new Set(cropped);
         const disabledStops = new Map<HTMLElement, string | null>();
         let sized = false;
+        let initialWidth = -1;
+        let initialHeight = -1;
+        let skipInitialRo = false;
         // Measure the flow independently of the preview box, including positioned overflow.
         // Reset that box first so changed bodies and image reflows can shrink; round up fractional pixels.
         const measure = () => {
           if (!active || frame.contentDocument !== d || !flow.isConnected) return;
-          if (!section) d.body.style.height = "auto";
+          if (!section && d.body.style.height) d.body.style.height = "auto";
           const padding = getComputedStyle(d.body);
+          const width = d.documentElement.clientWidth;
           // (a mail scaled to fit, plan 315: its scroll extent is in its own, unscaled pixels; its box in the frame's)
           // plan 314: at its words, unless that runs it past the frame; plan 315: one still wider is scaled to fit (a full
           // view's section always breaks anywhere and flattens)
-          if (!section) fitMailWrap(flow, d.documentElement.clientWidth - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight), true);
+          if (!section) fitMailWrap(flow, width - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight), true);
           const content = Math.ceil(Math.max(Math.max(flow.getBoundingClientRect().height, flow.scrollHeight * (Number(flow.style.zoom) || 1)) + Number.parseFloat(padding.paddingTop) + Number.parseFloat(padding.paddingBottom), d.body.scrollHeight, positioned.reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)));
-          if (section && heightRef.current?.(content + mediaAllowance) === false) { setHeight(120); return; }
+          if (section && heightRef.current?.(content + mediaAllowance) === false) { setDarkened(dark); setHeight(120); return; }
           if (!section) d.body.style.height = `${Math.min(MAX_HEIGHT, content)}px`;
           const clipped = !section && (content > MAX_HEIGHT || cropped.some((element) => element.scrollHeight > element.clientHeight));
           setClipping((previous) => previous.source === clean && previous.clipped === clipped ? previous : { source: clean, clipped });
@@ -375,19 +392,31 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
             disabledStops.clear();
           }
           const h = section ? content : Math.min(MAX_HEIGHT, content);
+          initialWidth = width;
+          initialHeight = h;
           // (folded only: a frame opens folded, and opening at an unfolded height would shrink as it measures)
           if (!section && !quoteShown) rememberHeight(messageId, h);
-          // a document's first height lands in the paint that shows it, so the mail appears whole
-          if (!section && !sized) { sized = true; flushSync(() => { setHeight(h); setShown(true); }); } else setHeight(h);
+          // a document's first height and dark state land together in one paint, so the mail appears whole (plan 360)
+          if (!section && !sized) { sized = true; flushSync(() => { setDarkened(dark); setHeight(h); setShown(true); }); }
+          else { if (section && !sized) { sized = true; setDarkened(dark); } setHeight(h); }
         };
         for (const img of d.images) if (img.complete && !img.naturalWidth && img.getAttribute("src")) holdHeight(img);
         measure();
+        skipInitialRo = true;
         measureRef.current = measure;
         // (a picture that loaded, or failed, can change what runs past the frame: its wrap is chosen again)
-        const loadedMedia = (event: Event) => { pictureSettled(event); forgetMailWrap(flow); measure(); };
+        const loadedMedia = (event: Event) => { skipInitialRo = false; pictureSettled(event); forgetMailWrap(flow); measure(); };
         d.addEventListener("load", loadedMedia, true);
         d.addEventListener("error", loadedMedia, true);
-        observer = new ResizeObserver(measure);
+        // plan 360 (Codex #9): skip only the immediate initial observation when nothing changed; all later resizes measure unconditionally
+        observer = new ResizeObserver((entries) => {
+          if (skipInitialRo) {
+            skipInitialRo = false;
+            const rect = entries[entries.length - 1]?.contentRect;
+            if (rect && Math.abs(rect.width - initialWidth) < 0.5 && Math.abs(rect.height - initialHeight) < 0.5) return;
+          }
+          measure();
+        });
         observer.observe(d.documentElement);
         // a link in mail opens outside Terno; an address is a new draft to it, as the menu's New message to (plan 311)
         const onClick = (e: MouseEvent) => {

@@ -20,7 +20,7 @@ const setupShown = () => {
 };
 import { openSettings } from "~/lib/settings-place";
 import { loadMore, useList } from "~/state/list";
-import { useThreads } from "~/state/threads";
+import { clearRapidSelection, loadThread, markRapidSelection, useThreads } from "~/state/threads";
 import { warmNext } from "~/lib/warm";
 import { acceptSuggestion, answerReview, rejectSuggestion } from "~/lib/categorize";
 import { leaveReview } from "~/lib/review";
@@ -37,7 +37,7 @@ import { popupOpen } from "~/components/composer/controller";
 import { feedPlace, feedScroller, focusFeed, openFeedKeyRow } from "~/lib/feed-focus";
 import { snackbarControls } from "~/components/category-snackbar";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
-import { closePage, currentPage, goBack, goForward, listLayout, openThread, uncoverList } from "~/lib/page";
+import { closePage, currentPage, goBack, goForward, listLayout, openThread, readerShown, uncoverList } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { snack } from "~/lib/snack";
@@ -62,6 +62,9 @@ const lastMenu = new Map<Command, number>();
 let stepping = false;
 /** every move: a page that answers after the user moved again (or left the page) doesn't move for them */
 let moves = 0;
+/** timestamp of the previous keyboard step (plan 360: only rapid repeat steps debounce hydration) */
+let lastStepAt = 0;
+const RAPID_STEP_MS = 120;
 
 /**
  * Plan 188: a key moved the cursor, so focus comes along or hears where it went. On a control outside the list and the
@@ -110,6 +113,14 @@ function feedMove(delta: number, byKey: boolean): void {
     chooseOpenThread();
     return;
   }
+  const now = performance.now();
+  const rapid = byKey && now - lastStepAt < RAPID_STEP_MS;
+  lastStepAt = byKey ? now : 0;
+  if (rapid) markRapidSelection(next.threadId);
+  else {
+    clearRapidSelection();
+    if (readerShown()) void loadThread(next.threadId);
+  }
   noteOpen(next.threadId);
   const before = document.activeElement;
   openFeedRow(next.id);
@@ -118,7 +129,7 @@ function feedMove(delta: number, byKey: boolean): void {
   feedScroller.toRow?.(next.id);
 }
 
-export function move(delta: number, byKey = false) {
+export function move(delta: number, byKey = false, fromPagination = false) {
   if (getApp().today) return feedMove(delta, byKey);
   // plan 281: People's list is of people; a conversation open from a person's page has no neighbours to step to
   if (getApp().people) return void (getApp().selectedId === null && movePerson(delta));
@@ -141,7 +152,7 @@ export function move(delta: number, byKey = false) {
       stepping = false;
       const still = mine === moves && getApp().selectedId === s.selectedId && listLayout() && currentPage() === "thread";
       if (!ok && still) snack.error(t("reader.olderFailed"));
-      else if (still && useList.getState().items.length > items.length) move(delta, byKey);
+      else if (still && useList.getState().items.length > items.length) move(delta, byKey, true);
     });
     return;
   }
@@ -150,6 +161,14 @@ export function move(delta: number, byKey = false) {
   // plan 87: the user stepped onto it (Split shows it; in List's list page the dwell finds no reader and nothing ends)
   noteOpen(id);
   if (id === s.selectedId) { markSelectionIntent(); chooseOpenThread(); return; }
+  const now = performance.now();
+  const rapid = byKey && !fromPagination && now - lastStepAt < RAPID_STEP_MS;
+  lastStepAt = byKey && !fromPagination ? now : 0;
+  if (rapid) markRapidSelection(id);
+  else {
+    clearRapidSelection();
+    if (readerShown()) void loadThread(id);
+  }
   const before = document.activeElement;
   // the cursor moves; in Split that opens it, in List's list page it's only the cursor (Enter opens)
   setApp({ selectedId: id });

@@ -13,6 +13,7 @@ import { getApp, markSelectionIntent, setApp, type AppState } from "~/state/app"
 import { currentScope, listKey, onlyOnTop, useList } from "~/state/list";
 import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
+import { clearRapidSelection, loadThread } from "~/state/threads";
 import { viewLabel } from "~/lib/format";
 import { addRange, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
 import { listCovered, listLayout, openThread } from "~/lib/page";
@@ -66,8 +67,11 @@ export function pressRow(id: number, m: PressModifiers): void {
   }
   if (s.checked.size > 1 && s.checked.has(id)) {
     collapseOnClick = id;
-    if (s.selectedId !== id) setApp({ selectedId: id, anchorId: id });
-    else markSelectionIntent();
+    if (s.selectedId !== id) {
+      clearRapidSelection();
+      if (!listLayout()) void loadThread(id);
+      setApp({ selectedId: id, anchorId: id });
+    } else markSelectionIntent();
     return;
   }
   // List (plan 24): the press only moves the cursor; the click that ends it opens (a press may be a drag starting)
@@ -75,6 +79,8 @@ export function pressRow(id: number, m: PressModifiers): void {
     setApp({ selectedId: id, anchorId: id });
     return;
   }
+  clearRapidSelection();
+  void loadThread(id);
   const patch: Partial<AppState> = { selectedId: id, readerOpen: true, anchorId: id };
   noteOpen(id);
   if (s.checked.size || s.scope) Object.assign(patch, { checked: EMPTY, scope: null });
@@ -91,6 +97,8 @@ export function releaseRow(id: number): void {
   }
   if (collapseOnClick !== id) return;
   collapseOnClick = null;
+  clearRapidSelection();
+  void loadThread(id);
   noteOpen(id);
   setApp({ checked: EMPTY, scope: null, selectedId: id, readerOpen: true });
 }

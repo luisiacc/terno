@@ -409,3 +409,48 @@ describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
     delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
   });
 });
+
+describe("selection-scoped rapid-step debounce (plan 360, Codex #4)", () => {
+  it("debounces only rapid keyboard repeat steps and clears immediately on an explicit click", async () => {
+    const { isRapidSelection } = await import("~/state/threads");
+    const { pressRow } = await import("~/lib/select");
+    const { useList } = await import("~/state/list");
+    const { useAppearance } = await import("~/lib/appearance");
+    useAppearance.setState({ layout: "split" });
+    const items = [10, 11, 12, 13].map((id) => ({ id, subject: `t${id}`, fromName: "Ana" })) as never[];
+    useList.setState({ items, index: new Map([[10, 0], [11, 1], [12, 2], [13, 3]]), nextCursor: null });
+    setApp({ selectedId: 10, today: false, people: false, checked: new Set(), scope: null });
+
+    // Simulate a pause > 120ms before the first j press
+    const origNow = performance.now;
+    let clock = 1000;
+    performance.now = () => clock;
+    try {
+      // First single j: not rapid -> not debounced
+      move(1, true);
+      expect(getApp().selectedId).toBe(11);
+      expect(isRapidSelection(11)).toBe(false);
+
+      // Second j 30ms later: rapid -> debounced for 12
+      clock += 30;
+      move(1, true);
+      expect(getApp().selectedId).toBe(12);
+      expect(isRapidSelection(12)).toBe(true);
+
+      // Immediate explicit click on another row clears rapid flag even 10ms later
+      clock += 10;
+      pressRow(13, { meta: false, ctrl: false, shift: false });
+      expect(getApp().selectedId).toBe(13);
+      expect(isRapidSelection(13)).toBe(false);
+      expect(isRapidSelection(12)).toBe(false);
+
+      // Stepping at boundary does not mark rapid
+      clock += 20;
+      move(1, true);
+      expect(getApp().selectedId).toBe(13);
+      expect(isRapidSelection(13)).toBe(false);
+    } finally {
+      performance.now = origNow;
+    }
+  });
+});

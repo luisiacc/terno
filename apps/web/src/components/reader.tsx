@@ -55,7 +55,7 @@ import { fullDate, listDate, messageDate, messageTime } from "~/lib/format";
 import { SenderAvatar } from "./sender-avatar";
 import { iconsAllowedForThread } from "~/lib/sender-icons";
 import { chooseOpenThread, inSeparateTab, setApp, useApp } from "~/state/app";
-import { hydrateSelectedThread, useThread, useThreadGone } from "~/state/threads";
+import { hydrateSelectedThread, isRapidSelection, useThread, useThreadGone } from "~/state/threads";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { copyThreadText } from "~/lib/copy-thread";
 import { openPrint } from "~/lib/print-open";
@@ -1398,10 +1398,14 @@ function ReaderContent() {
   const accounts = useApp((s) => s.accounts);
   useEffect(() => {
     if (selectedId === null) return;
-    // the header renders from the cached row immediately; the body follows (debounced while holding j)
+    // the header renders from the cached row immediately; the body follows (debounced only while holding j/k, plan 360)
     let current = true;
-    const t = setTimeout(() => void hydrateSelectedThread(selectedId, () => current), detail ? 0 : 40);
-    return () => { current = false; clearTimeout(t); };
+    if (!detail && isRapidSelection(selectedId)) {
+      const t = setTimeout(() => void hydrateSelectedThread(selectedId, () => current), 40);
+      return () => { current = false; clearTimeout(t); };
+    }
+    void hydrateSelectedThread(selectedId, () => current);
+    return () => { current = false; };
   }, [selectedId]);
   // plan 225: what the reader shows is read, however it came to be open, from when its conversation is drawn
   useReadOnShow(selectedId, detail !== undefined);

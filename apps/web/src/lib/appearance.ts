@@ -386,12 +386,18 @@ export interface MailColors {
   paper: { bg: string; fg: string; quiet: string; link: string; mark: string };
 }
 
+let cachedMailColors: { key: string; value: MailColors } | null = null;
+
 /**
  * The iframe can't see the app's CSS variables: its colors are read from the
  * painted theme and passed in as literals (hex: the iframe's CSP has no say on colors).
+ * Cached by painted theme/design/mode/inline-style state (plan 360).
  */
 export function mailColors(): MailColors {
-  const cs = getComputedStyle(document.documentElement);
+  const html = document.documentElement;
+  const key = `${useAppearance.getState().themeKey}\0${html.dataset.theme ?? ""}\0${html.dataset.design ?? ""}\0${html.classList.contains("dark") ? 1 : 0}\0${html.style.cssText}`;
+  if (cachedMailColors && cachedMailColors.key === key) return cachedMailColors.value;
+  const cs = getComputedStyle(html);
   const hex = (token: string, fallback: string) => {
     try {
       return toHex(cs.getPropertyValue(`--${token}`).trim() || fallback);
@@ -400,9 +406,11 @@ export function mailColors(): MailColors {
     }
   };
   const ink = builtinTheme(DEFAULT_THEME.light)!.tokens;
-  return {
+  const value: MailColors = {
     themed: { bg: hex("background", ink.background), fg: hex("foreground", ink.foreground), quiet: hex("muted-foreground", ink["muted-foreground"]), link: hex("primary", ink.primary), mark: hex("star", ink.star), card: hex("card", ink.card), border: hex("border", ink.border) },
     // a paper mail's greys are its own (the quiet ink only applies to themed mail)
     paper: { bg: hex("mail-paper", ink["mail-paper"]), fg: hex("mail-ink", ink["mail-ink"]), quiet: hex("mail-ink", ink["mail-ink"]), link: hex("mail-link", ink["mail-link"]), mark: hex("star", ink.star) },
   };
+  cachedMailColors = { key, value };
+  return value;
 }

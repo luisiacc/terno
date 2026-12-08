@@ -18,7 +18,7 @@ import { closePreviewRow } from "~/state/action-preview";
 import { backToDigest } from "~/state/today";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { setHeldThreadOpener } from "~/lib/held-sends";
-import { keepOpening, loadThread, useThreads } from "~/state/threads";
+import { clearRapidSelection, keepOpening, loadThread, useThreads } from "~/state/threads";
 import { digestMorph, morph } from "~/lib/morph";
 
 export type { Page };
@@ -53,6 +53,8 @@ dwellOn.shown = readerShown;
  */
 export function openThread(id: number): void {
   const s = getApp();
+  clearRapidSelection();
+  void loadThread(id);
   // plan 87: the user opened it (a due reminder ends after the dwell)
   noteOpen(id);
   // plan 182: a new message's sent view gives way to what was opened (its own conversation, once it went)
