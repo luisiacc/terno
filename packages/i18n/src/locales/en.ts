@@ -2528,6 +2528,12 @@ const en = {
   "compose.quote.hide": "Hide quoted text",
   "compose.quote.remove": "Remove quoted text",
   "compose.quote.removed": "Quoted text removed · <include>Add it back</include>",
+  // plan 353: a reply that leaves people out offers to Cc them, by first name
+  "compose.ccOthers.some": "Add {names} to Cc",
+  "compose.ccOthers.many": { one: "Add {a} and # other to Cc", other: "Add {a} and # others to Cc" },
+  "compose.ccOthers.added": { one: "Added to Cc", other: "Added to Cc" },
+  "compose.ccOthers.undo": "Undo adding to Cc",
+  "compose.ccOthers.tooMany": "Cc can hold up to {max} people. Remove some first.",
   "compose.status.tooLong": "Too long to save · <retry>Retry</retry>",
   "compose.forwardAccountMismatch": "To forward these attachments, choose {account} in From.",
   "compose.forwardFiles.fetching": "Getting {names} from the original…",

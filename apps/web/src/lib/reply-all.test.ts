@@ -5,7 +5,7 @@
  */
 import type { Account, Address, MessageDetail, ThreadDetail } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { answered, autoRecipients, identitiesIn, quoteFor, reachesSeveral, replyFields, replyName } from "./compose-fields";
+import { answered, autoRecipients, identitiesIn, quoteFor, reachesSeveral, replyAllAdds, replyFields, replyName } from "./compose-fields";
 
 const A = (name: string, email: string): Address => ({ name, email });
 const me = A("Luis", "luis@acme.studio");
@@ -99,5 +99,58 @@ describe("reply and reply-all recipients", () => {
     (detail.messages[0] as unknown as { bcc: Address[] }).bcc = [cara];
     const r = autoRecipients("replyAll", detail, [me.email]);
     expect([...emails(r.to), ...emails(r.cc)]).not.toContain("cara@z.com");
+  });
+});
+
+describe("plan 353: who Add … to Cc would add to a reply", () => {
+  const draft = (o: Partial<Parameters<typeof replyAllAdds>[0]> = {}) => ({ mode: "reply" as const, toText: "Ana <ana@x.com>", ccText: "", bccText: "", inReplyToMessageId: null, ...o });
+
+  it("nobody when Reply already reaches everyone", () => {
+    expect(replyAllAdds(draft(), thread(m({ from: ana, to: [me] })), [me.email])).toEqual([]);
+  });
+
+  it("the others on the message, never me", () => {
+    expect(emails(replyAllAdds(draft(), thread(m({ from: ana, to: [me, bob], cc: [cara] })), [me.email]))).toEqual(["bob@y.com", "cara@z.com"]);
+  });
+
+  it("not anyone already on the draft, in any field, typed by hand in any case", () => {
+    const t = thread(m({ from: ana, to: [me, bob], cc: [cara] }));
+    expect(emails(replyAllAdds(draft({ ccText: "BOB@y.com" }), t, [me.email]))).toEqual(["cara@z.com"]);
+    expect(replyAllAdds(draft({ ccText: "bob@y.com", bccText: "cara@z.com" }), t, [me.email])).toEqual([]);
+  });
+
+  it("answers the message the reply answers, not the newest", () => {
+    const first = m({ from: ana, to: [me, bob] });
+    const later = m({ from: ana, to: [me], cc: [cara] });
+    expect(emails(replyAllAdds(draft({ inReplyToMessageId: first.id }), thread(first, later), [me.email]))).toEqual(["bob@y.com"]);
+  });
+
+  it("never Reply's own To: taken out of To by hand, they stay out", () => {
+    expect(emails(replyAllAdds(draft({ toText: "" }), thread(m({ from: ana, to: [me, bob] })), [me.email]))).toEqual(["bob@y.com"]);
+  });
+
+  it("nobody when the message the reply answers is gone from the conversation", () => {
+    expect(replyAllAdds(draft({ inReplyToMessageId: 99_999 }), thread(m({ from: ana, to: [me, bob] })), [me.email])).toEqual([]);
+  });
+
+  it("never another of my accounts, nor an alias seen only in a later message of mine", () => {
+    const alias = A("Luis", "luis@alias.dev");
+    const first = m({ from: ana, to: [me], cc: [A("Luis", "luis@other.dev"), alias, bob] });
+    const mine = m({ from: alias, isSent: true, to: [ana] });
+    expect(emails(replyAllAdds(draft({ inReplyToMessageId: first.id }), thread(first, mine), [me.email, "luis@other.dev"]))).toEqual(["bob@y.com"]);
+  });
+
+  it.each<[string, MessageDetail, string, string[]]>([
+    ["two Reply-To addresses, no one else: Reply has them both", m({ from: ana, replyTo: [bob, cara], to: [me] }), "Bob <bob@y.com>, Cara <cara@z.com>", []],
+    ["a Reply-To that is only me: the others", m({ from: ana, replyTo: [me], to: [me, bob] }), "", ["bob@y.com"]],
+    ["my own message: its To is Reply's, its Cc the others", m({ from: me, isSent: true, to: [bob], cc: [cara] }), "Bob <bob@y.com>", ["cara@z.com"]],
+  ])("%s", (_, message, toText, cc) => {
+    expect(emails(replyAllAdds(draft({ toText }), thread(message), [me.email]))).toEqual(cc);
+  });
+
+  it("nothing for a Reply all or a forward", () => {
+    const t = thread(m({ from: ana, to: [me, bob] }));
+    expect(replyAllAdds(draft({ mode: "replyAll" }), t, [me.email])).toEqual([]);
+    expect(replyAllAdds(draft({ mode: "forward" }), t, [me.email])).toEqual([]);
   });
 });

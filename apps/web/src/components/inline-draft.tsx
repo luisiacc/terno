@@ -12,7 +12,8 @@ import { READ_MEASURE } from "~/lib/pane-lines";
 import { ChevronUp, Forward, PenLine, Pin, PinOff, Reply, ReplyAll, Trash2 } from "@terno/ui/icons";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
 import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
@@ -362,27 +363,36 @@ export function SaveState({ d }: { d: LocalDraft }) {
   );
 }
 
-/** The quoted original: kept apart from the text, shown on demand, removable. */
-export function Quote({ d }: { d: LocalDraft }) {
+/**
+ * The quoted original: kept apart from the text, shown on demand, removable. `aside` (plan 353, the reply's "Add … to Cc")
+ * sits at the far end of the same line, and wraps under it, still at the far end, when the line is too narrow for both.
+ */
+export function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   const [show, setShow] = useState(false);
   const id = useId();
-  if (!d.quotedText) return null;
+  if (!d.quotedText) return aside ? <div className="flex px-3.5 pb-1">{aside}</div> : null;
   if (!d.includeQuote) {
     return (
-      <div className="px-3.5 pb-1 text-xs text-muted-foreground">
-        {richT("compose.quote.removed", {
-          include: (text) => (
-            <Button variant="link-secondary" className="text-xs" onClick={() => editDraft(d.key, { includeQuote: true })}>
-              {text}
-            </Button>
-          ),
-        })}
+      <div className="flex flex-wrap items-center gap-x-3 px-3.5 pb-1 text-xs text-muted-foreground">
+        <span>
+          {richT("compose.quote.removed", {
+            include: (text) => (
+              <Button variant="link-secondary" className="text-xs" onClick={() => editDraft(d.key, { includeQuote: true })}>
+                {text}
+              </Button>
+            ),
+          })}
+        </span>
+        {aside}
       </div>
     );
   }
   return (
     <div className="px-3.5 pb-1">
-      <QuoteToggle open={show} onToggle={() => setShow((v) => !v)} controls={id} testId="compose-quote" className="mt-0" />
+      <div className="flex flex-wrap items-center gap-x-3">
+        <QuoteToggle open={show} onToggle={() => setShow((v) => !v)} controls={id} testId="compose-quote" className="mt-0" />
+        {aside}
+      </div>
       <div id={id}>
         {show && (
           <div className="mt-2 border-l-2 border-hairline pl-3 text-sm whitespace-pre-wrap text-muted-foreground">
@@ -495,6 +505,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
   const d = useDrafts((s) => (draftKey && !pinned ? s.drafts[draftKey] : undefined));
   const accounts = useApp((s) => s.accounts);
   const recovering = useDraftRecovery((s) => s.open);
+  // plan 353: a reply that leaves people out offers to Cc them
+  const ccAdds = useReplyAllAdds(d, threadId);
   const focus = useApp((s) => (draftKey && !pinned && s.draftFocus?.key === draftKey ? s.draftFocus : null));
   const rootRef = useRef<HTMLDivElement>(null);
   const slotMove = useRef<InlineFocusMove | null>(null), slotGeneration = useRef(0);
@@ -692,7 +704,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
             <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-            <Quote d={d} />
+            <Quote d={d} aside={ccAdds.length && !recovering ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
             {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}

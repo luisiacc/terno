@@ -281,6 +281,42 @@ test.describe("drafts are kept", () => {
       await expect(page.getByTestId("compose-subject")).toBeVisible();
       await expect(page.getByTestId("compose-subject")).toHaveValue(/^Fwd: /);
     });
+    await scenario("plan 353: a reply that leaves people out offers to Cc them; the click adds them and nothing else, Undo takes them out", async () => {
+      await freshNoDrafts(page, server);
+      const row = sqlDb(server.backend.store).get<{ thread_id: number; subject: string }>(
+        `SELECT m.thread_id, t.subject FROM messages m JOIN threads t ON t.id = m.thread_id
+         WHERE t.in_inbox = 1 AND m.is_sent = 0 AND json_array_length(m.to_json) >= 3
+           AND m.id = (SELECT id FROM messages WHERE thread_id = m.thread_id AND is_sent = 0 ORDER BY date DESC, id DESC LIMIT 1)
+         ORDER BY t.last_date DESC LIMIT 1`,
+      )!;
+      await selectThread(page, row.thread_id, `in:inbox subject:"${row.subject}"`);
+      await page.keyboard.press("r");
+      await page.getByTestId("compose-body").focus();
+      await page.keyboard.type("Escribiendo.");
+      const offer = page.getByTestId("compose-cc-others");
+      await expect(offer).toHaveText(/^Add .+ to Cc$/);
+      // on the quote's line, at its far end: the right edge of "Save and close"
+      const [toggle, button, close] = [await page.getByTestId("compose-quote").boundingBox(), await offer.boundingBox(), await composer(page).getByTestId("compose-collapse").boundingBox()];
+      expect(Math.abs(toggle!.y + toggle!.height / 2 - (button!.y + button!.height / 2))).toBeLessThan(1);
+      expect(Math.abs(button!.x + button!.width - (close!.x + close!.width - 8))).toBeLessThan(3);
+      // a removed quote stays removed, and the offer moves onto its line
+      await page.getByTestId("compose-quote").click();
+      await page.getByTestId("compose-quote-remove").click();
+      await offer.click();
+      // the Reply all it now is (r takes it back), the text and the removed quote as they were
+      await expect(composer(page)).toHaveAttribute("data-mode", "replyAll");
+      await expect(page.getByTestId("compose-body")).toBeFocused();
+      await expect(page.getByTestId("compose-body")).toHaveText("Escribiendo.");
+      await expect(page.getByTestId("compose-quote")).toHaveCount(0);
+      await expect(offer).toHaveCount(0);
+      const added = await recipientEmails(page, "compose-cc");
+      expect(added.length).toBeGreaterThan(0);
+      await toast(page, "Added to Cc").getByTestId("snack-action").click();
+      await expect(composer(page)).toHaveAttribute("data-mode", "reply");
+      await expect(offer).toBeVisible();
+      // the Cc row goes with them: nobody was in it before
+      await expect(page.getByTestId("compose-cc-field")).toHaveCount(0);
+    });
     await scenario("Discard deletes the draft; Undo brings it back", async () => {
       await freshNoDrafts(page, server);
       await openRow(page, 0);

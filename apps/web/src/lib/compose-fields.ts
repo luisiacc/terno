@@ -81,6 +81,21 @@ export function reachesSeveral(detail: ThreadDetail, mine: Mine | string | reado
   return autoRecipients("replyAll", detail, mine).cc.length > 0;
 }
 
+/**
+ * Plan 353: the people Reply all would put in Cc that this reply leaves out: on the message it answers, and not on the
+ * draft yet in any field (typed in by hand counts). Never Reply's own To (taken out of To by hand, they stay out, Codex's
+ * plan review). Nobody for anything but a Reply, or one whose message is gone from the conversation.
+ */
+export function replyAllAdds(d: Pick<DraftFields, "mode" | "toText" | "ccText" | "bccText" | "inReplyToMessageId">, detail: ThreadDetail, identities: readonly string[]): Address[] {
+  if (d.mode !== "reply" || detail.messages.length === 0) return [];
+  const source = d.inReplyToMessageId === null ? undefined : detail.messages.find((m) => m.id === d.inReplyToMessageId);
+  if (d.inReplyToMessageId !== null && !source) return [];
+  // my identities from the whole conversation (an alias seen only in a later message of mine), the people from its message
+  const { cc } = autoRecipients("replyAll", source ? { ...detail, messages: [source] } : detail, identitiesIn(detail, identities));
+  const on = new Set([d.toText, d.ccText, d.bccText].flatMap((text) => parseAddressList(text)).map((a) => a.email.toLowerCase()));
+  return cc.filter((a) => !on.has(a.email.toLowerCase()));
+}
+
 /** The first names a reply goes to, for "Reply to Ana" ("Ana and Ben" with several): who autoRecipients puts in To. */
 export function replyName(detail: ThreadDetail, mine: Mine | string | readonly string[]): string {
   return formatList(autoRecipients("reply", detail, mine).to.map((a) => (a.name || a.email).split(/\s+/)[0]!));
