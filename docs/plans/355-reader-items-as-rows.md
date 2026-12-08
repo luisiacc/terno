@@ -184,3 +184,23 @@ The owner picked, from three mockups, a round tick at the start of every row, al
 - Tests: `thread-items.test.tsx` (each row's checkbox and ⋯ named for its item, no Done among the hover controls, ticked at
   once and unticked on failure), `thread-items-line.test.tsx` (the waiting row), `today.spec.ts` (the tick visible at rest,
   ⋯ only on hover, Done from the tick on the row that isn't the open one).
+
+### What the Codex code review of iteration 2 changed
+
+- A tick stays ticked once its act is done (it was reset on success too, clickable again with a stale revision): the
+  acts now resolve to whether they were done (`actOnDated`, `actOnTask`, `actOnFollowup` and their callers), and only a
+  failure unticks it.
+- The circle's edge is the secondary ink (3:1 on the card in every palette; Lumen dark was 2.45:1); the hover tick is
+  faint (50 %), the accent only once ticked; a disabled one is dimmed and shows no hover tick.
+- The circle centres on the words' first line in every design (`h-lh`), not a fixed margin.
+- The e2e reads the tick's drawn opacity at rest, and ticks the draft's row by its name.
+- Not taken: D pressed on a focused tick while its own act is in flight can send a second, stale act (the backend's
+  revision check refuses it).
+
+### Found by the e2e while doing it
+
+- D could finish the other item of a conversation after j/k: the reader's card re-reads as j and k open its items, its
+  lines go, and a line that goes used to hand the keys to the open row whenever the page had no focus, so the focus landed
+  on a row k had already left. A line now hands the keys on only when the focus was last in it (or its menus), and a
+  held item counts only while its line has the focus (`readerHeld`). Tests: `thread-items-line.test.tsx` (fails without
+  the fix), `today-task.test.ts`; the scenario passed 8 runs of 8 after.
