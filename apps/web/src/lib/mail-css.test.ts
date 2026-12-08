@@ -178,4 +178,21 @@ describe("selectors", () => {
     expect(p.style.borderBottomColor).toBe("rgb(221, 221, 221)");
     expect((body.querySelector("span") as HTMLElement).style.color).toBe("rgb(68, 85, 102)");
   });
+
+  it("plan 360 (Codex #1 & #2): watches logical overflow-block/inline rules and preserves head + body selectors", () => {
+    const body = new DOMParser().parseFromString(
+      `<!doctype html><head></head><body><style>
+        head + body { background-color: #123456; }
+        .box { overflow-block: auto; }
+        .wide { overflow-inline: scroll; }
+      </style><div class="box">Clipped</div><div class="wide">Wide</div></body>`,
+      "text/html",
+    ).body;
+    const { watched, painted } = applyMailStyles(body);
+    expect(painted).toBe(true);
+    const wrapper = body.firstElementChild as HTMLElement;
+    expect(wrapper.style.backgroundColor).toBe("rgb(18, 52, 86)");
+    expect(watched).toContain(".box");
+    expect(watched).toContain(".wide");
+  });
 });

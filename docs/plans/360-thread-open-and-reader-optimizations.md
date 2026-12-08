@@ -158,3 +158,16 @@ Codex reviewed the plan against the codebase (11 points); all applicable finding
 9. **Initial-only `ResizeObserver` deduplication** (`mail-body.tsx:283,350,383`): only skip the single initial `ResizeObserver` delivery right after `observe()` when the observed box matches the just-measured dimensions; all subsequent resizes, `loadedMedia`, and `look` remeasurements run unconditionally.
 10. **Reader render-count fixture** (`reader.tsx:625,662`): assert single-row render on an isolated toggle among visible rows without crossing the 4-collapsed run threshold, and test 4-collapsed folding and `N`/`P` focus/run membership separately.
 11. **Full database validation gate & RPC benchmark** (`AGENTS.md:51`, `backend.perf.test.ts:63`): run `pnpm test:all` for shared `packages/db` + `packages/idb` changes and capture before/after numbers on `backend.perf.test.ts` (`threads.get` RPC p95) alongside `mail-css.perf.spec.ts` and `mail-dark.perf.spec.ts`.
+
+## Codex code review
+
+Codex reviewed commits `2120fbcf3..ee6ac9b47` and reported 8 findings; all 8 were fixed with regression tests:
+
+1. **Logical overflow watching** (`mail-css.ts:34`): added `overflow-block`, `overflow-inline`, and `all` to `WATCHED` so stylesheet rules setting logical overflow properties remain watched for clipping and Tab-stop hiding (`mail-css.test.ts`).
+2. **Sibling context in selector pre-filter** (`mail-css.ts:196`): `indexDomTokens` now includes `head` and preceding siblings of `root` (and their attributes), preserving selectors like `head + body { background: #123456 }` (`mail-css.test.ts`).
+3. **Entity-encoded inline color properties** (`mail-prepare.ts:115`): `prepareMailHtml` also runs `mailDesignDom` when a `style` attribute contains character references such as `c&#111;lor:red` (`mail-prepare.test.ts`).
+4. **Flushing armed rapid-step hydration on explicit open of the same row** (`threads.ts`, `reader.tsx`, `keyboard.ts`): `clearRapidSelection()` now flushes any armed 40 ms hydration timer immediately, and `openCurrent()` (Enter/o in Split) calls `clearRapidSelection()` + `loadThread(id)` (`reader-message-memo.test.tsx`).
+5. **Timezone change invalidation in `format.ts`** (`format.ts:43`): `dayBounds` tracks `tzOffset` (`getTimezoneOffset()`) so switching timezones at a fixed epoch invalidates cached local day boundaries (`format.test.ts`).
+6. **LRU cache test expectation** (`packages/db/src/navigation.test.ts:101`): updated the 1-entry cache eviction assertion to reflect the 16-entry LRU keeping warm threads across missing-id lookups while still rejecting oversized bodies and closed handles.
+7. **Batch acquisition failure test** (`packages/db/src/s48-batch-read.int.test.ts:46`): fault injection for `failure === "acquisition"` now throws on the 2nd `sqlBodyProtocol(db).retain` call so partial-batch release of the 1st retained capture is exercised.
+8. **Direct SQL query-count assertions through `SqlMailStore.threads.get`** (`packages/db/src/thread-read-cache.test.ts`): added query-count assertions verifying 1 batched `body_heads` `db.all` query (0 per-message `db.get`) on a 10-message thread and 1 message materialization on a > 16 MiB thread.

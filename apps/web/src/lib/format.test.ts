@@ -96,4 +96,21 @@ describe("calendarDay and dayDate across midnight and year boundaries (plan 360)
     expect(dayDate(at(2025, 12, 31, 10, 0), day1)).toBe("Dec 31");
     expect(dayDate(at(2025, 12, 31, 10, 0), day2)).toBe("Dec 31, 2025");
   });
+
+  it("invalidates cached day boundaries when the system timezone changes at the same epoch (Codex code review #5)", () => {
+    const prevTz = process.env.TZ;
+    // 2025-10-22T02:00Z is Oct 22 in UTC, Oct 21 19:00 in America/Los_Angeles;
+    // 2025-10-21T22:00Z is Yesterday in UTC, Today in America/Los_Angeles
+    const fixedNow = Date.UTC(2025, 9, 22, 2, 0);
+    const sample = Date.UTC(2025, 9, 21, 22, 0);
+    try {
+      process.env.TZ = "UTC";
+      expect(calendarDay(sample, fixedNow)).toEqual({ day: "yesterday" });
+      process.env.TZ = "America/Los_Angeles";
+      expect(calendarDay(sample, fixedNow)).toEqual({ day: "today" });
+    } finally {
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+    }
+  });
 });

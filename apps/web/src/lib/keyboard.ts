@@ -193,6 +193,8 @@ function openCurrent() {
   const id = getApp().selectedId;
   if (!listLayout()) {
     if (id !== null) {
+      clearRapidSelection();
+      void loadThread(id);
       markSelectionIntent();
       chooseOpenThread();
       noteOpen(id);

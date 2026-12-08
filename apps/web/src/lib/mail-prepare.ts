@@ -111,8 +111,9 @@ function buildPrepared(
 ): PreparedMail {
   const body = sanitize(html);
   const { css, watched, painted } = applyMailStyles(body);
-  // Skip DOM walk on plain, uncolored mail (Codex critique #6)
-  const designed = painted || DESIGN_HINT.test(html) ? mailDesignDom(body).designed : false;
+  // Skip DOM walk on plain, uncolored mail (Codex critique #6); still run if a style attribute holds entities like `c&#111;lor:` (Codex code review #3)
+  const mayHaveEncodedStyle = /\bstyle\s*=\s*[^>]*(?:&#|&[a-z]+;)/i.test(html);
+  const designed = painted || DESIGN_HINT.test(html) || mayHaveEncodedStyle ? mailDesignDom(body).designed : false;
   const clean = body.innerHTML;
   const remoteFull = REMOTE_HINT.test(clean) ? hasRemoteContentDom(body, protocolRelative) : false;
   let hasCidInClean = false;

@@ -35,13 +35,15 @@ interface DayBounds {
   yesterdayStart: number;
   yearStart: number;
   nextYearStart: number;
+  tzOffset: number;
 }
 let cachedBounds: DayBounds | null = null;
 
-/** Cached local calendar boundaries for `now` (DST and Jan-1 safe): avoids allocating Date + toDateString on every row/message (plan 360). */
+/** Cached local calendar boundaries for `now` (DST, timezone change, and Jan-1 safe): avoids allocating Date + toDateString on every row/message (plan 360). */
 function dayBounds(now: number): DayBounds {
-  if (cachedBounds && now >= cachedBounds.todayStart && now < cachedBounds.tomorrowStart) return cachedBounds;
   const n = new Date(now);
+  const tzOffset = n.getTimezoneOffset();
+  if (cachedBounds && cachedBounds.tzOffset === tzOffset && now >= cachedBounds.todayStart && now < cachedBounds.tomorrowStart) return cachedBounds;
   const y = n.getFullYear(), m = n.getMonth(), d = n.getDate();
   cachedBounds = {
     todayStart: new Date(y, m, d).getTime(),
@@ -49,6 +51,7 @@ function dayBounds(now: number): DayBounds {
     yesterdayStart: new Date(y, m, d - 1).getTime(),
     yearStart: new Date(y, 0, 1).getTime(),
     nextYearStart: new Date(y + 1, 0, 1).getTime(),
+    tzOffset,
   };
   return cachedBounds;
 }

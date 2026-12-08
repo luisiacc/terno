@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BODY_PART_UNITS } from "@terno/store";
 import { ingestMessages } from "./ingest";
 import { SqlMailStore } from "./sql-store";
@@ -179,5 +179,81 @@ describe("thread-read-cache & batch body selection (plan 360)", () => {
       async (_, refs) => [...refs.keys()],
     );
     expect(seen).toEqual([ids[1]!]);
+  });
+
+  it("enforces single materialization for oversized threads and 1 batched body_heads query through SqlMailStore.threads.get (Codex #8)", async () => {
+    const db = testDb();
+    const store = new SqlMailStore(db);
+    const [accountId] = withAccounts(db, 1);
+
+    // 1) Multi-message thread (10 messages): 1 batched body_heads query via db.all, 0 per-message db.get queries
+    await store.sync.ingest(
+      Array.from({ length: 10 }, (_, i) =>
+        msg({
+          accountId: accountId!,
+          providerThreadId: "t-ten",
+          rfcMessageId: `<ten-${i}@test>`,
+          inReplyTo: i > 0 ? `<ten-${i - 1}@test>` : null,
+          date: 1000 + i * 100,
+          bodyText: `msg ${i}`,
+          bodyHtml: null,
+        }),
+      ),
+      { applyFilters: false, now: 5000, classifier: null },
+    );
+    const tenId = (await store.threads.list({ view: "all", limit: 10 })).items[0]!.id;
+    let bodyHeadGets = 0;
+    let bodyHeadAlls = 0;
+    const origGet = db.get.bind(db);
+    const origAll = db.all.bind(db);
+    const getSpy = vi.spyOn(db, "get").mockImplementation((sql, ...args) => {
+      if (sql.includes("body_heads")) bodyHeadGets++;
+      return origGet(sql, ...args);
+    });
+    const allSpy = vi.spyOn(db, "all").mockImplementation((sql, ...args) => {
+      if (sql.includes("body_heads")) bodyHeadAlls++;
+      return origAll(sql, ...args);
+    });
+    try {
+      const got = await store.threads.get(tenId);
+      expect(got?.messages).toHaveLength(10);
+      expect(bodyHeadGets).toBe(0);
+      expect(bodyHeadAlls).toBe(1);
+    } finally {
+      getSpy.mockRestore();
+      allSpy.mockRestore();
+    }
+
+    // 2) Oversized (> 16 MiB) inline thread: SqlMailStore.threads.get runs message materialization ONCE (not twice)
+    const bigBody = "雪".repeat(3 * 2 ** 20);
+    await store.sync.ingest(
+      Array.from({ length: 3 }, (_, i) =>
+        msg({
+          accountId: accountId!,
+          providerThreadId: "t-huge",
+          rfcMessageId: `<huge-${i}@test>`,
+          inReplyTo: i > 0 ? `<huge-${i - 1}@test>` : null,
+          date: 9000 + i * 100,
+          bodyText: "small",
+          bodyHtml: null,
+        }),
+      ),
+      { applyFilters: false, now: 10_000, classifier: null },
+    );
+    const hugeId = (await store.threads.list({ view: "all", limit: 10 })).items[0]!.id;
+    db.run("UPDATE message_bodies SET body_text = ? WHERE message_id IN (SELECT id FROM messages WHERE thread_id = ?)", bigBody, hugeId);
+    let materializations = 0;
+    const matSpy = vi.spyOn(db, "all").mockImplementation((sql, ...args) => {
+      if (sql.includes("FROM messages m LEFT JOIN message_bodies b")) materializations++;
+      return origAll(sql, ...args);
+    });
+    try {
+      const got = await store.threads.get(hugeId);
+      expect(got?.messages).toHaveLength(3);
+      expect(got!.messages[0]!.bodyText!.length).toBe(bigBody.length);
+      expect(materializations).toBe(1);
+    } finally {
+      matSpy.mockRestore();
+    }
   });
 });

@@ -31,7 +31,7 @@ const PAINT = /color|background|shadow|^fill$|^stroke$|^filter$|^mask|^border-im
 /** A value that fetches (a picture by URL or by image-set): written on an element, where the consent for remote content sees it. */
 const FETCHES = /url\(|image-set\(|image\(/i;
 /** Layout the reader looks for in a mail (positioned and cropped boxes, its measure): the rules setting it are named. */
-const WATCHED = /^(?:position|overflow|overflow-x|overflow-y)$/;
+const WATCHED = /^(?:position|overflow|overflow-x|overflow-y|overflow-block|overflow-inline|all)$/;
 /** `<body>`'s attributes that a rule can select it by: the wrapper keeps them. */
 const BODY_ATTRS = ["class", "id", "dir", "lang"];
 
@@ -122,9 +122,9 @@ interface DomTokenIndex {
   ids: Set<string>;
 }
 
-/** Collects lowercase tag, class and id tokens present in `root` (and its html/body ancestors) in one pass. */
+/** Collects lowercase tag, class and id tokens present in `root` (and its html/head/body context) in one pass. */
 function indexDomTokens(root: HTMLElement): DomTokenIndex {
-  const tags = new Set<string>(["html", "body", root.localName.toLowerCase()]);
+  const tags = new Set<string>(["html", "head", "body", root.localName.toLowerCase()]);
   const classes = new Set<string>();
   const ids = new Set<string>();
   const addAttrs = (el: Element | null) => {
@@ -144,6 +144,11 @@ function indexDomTokens(root: HTMLElement): DomTokenIndex {
   };
   addAttrs(root);
   addAttrs(root.ownerDocument.documentElement);
+  addAttrs(root.ownerDocument.head);
+  for (let sib = root.previousElementSibling; sib; sib = sib.previousElementSibling) {
+    tags.add(sib.localName.toLowerCase());
+    addAttrs(sib);
+  }
   const all = root.getElementsByTagName("*");
   for (let i = 0; i < all.length; i++) {
     const el = all[i]!;

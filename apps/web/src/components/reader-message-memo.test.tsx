@@ -5,6 +5,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import type { Account, MessageDetail, ThreadDetail } from "@terno/core";
 
 const counts = vi.hoisted(() => ({ Message: 0, Conversation: 0 }));
+const rpcCall = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 vi.mock("~/lib/render-probe", () => ({
   renderProbe: (name: string) => {
     if (name === "Message") counts.Message++;
@@ -13,7 +14,7 @@ vi.mock("~/lib/render-probe", () => ({
   regressions: {},
   exposeForTests: () => {},
 }));
-vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn().mockResolvedValue({}), on: () => () => {}, connectionVersion: 1 } }));
+vi.mock("~/rpc/connection", () => ({ client: { call: rpcCall, on: () => () => {}, connectionVersion: 1 } }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 HTMLElement.prototype.scrollIntoView = () => {};
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -118,5 +119,55 @@ it("collapses runs of 4+ read messages into one disclosure and reveals them on c
     await act(async () => root.unmount());
     host.remove();
     useThreads.setState({ details: new Map(), gone: new Set(), version: 0 });
+  }
+});
+
+it("flushes an armed 40 ms rapid-step hydration timer immediately when explicitly opening the same row (Codex code review #4)", async () => {
+  const { Reader } = await import("./reader");
+  const { clearRapidSelection, markRapidSelection, useThreads } = await import("~/state/threads");
+  const { setApp } = await import("~/state/app");
+  const { useAppearance } = await import("~/lib/appearance");
+  const account = { id: 1, kind: "imap", email: "me@example.test", displayName: "Me", signatureNew: null, signatureReply: null, color: "brown" } as Account;
+  const partial: ThreadDetail = {
+    thread: { id: 77, accountId: 1, subject: "Header only", snippet: "", lastDate: 1000, fromName: "Ana", fromEmail: "ana@example.test", messageCount: 1, unread: true, starred: false, hasAttachments: false, categoryIds: [], person: true, waitingSince: null, inInbox: true, inTrash: false, inSpam: false },
+    messages: [{ ...makeMessage(771, false), threadId: 77, bodyState: "partial", bodyText: null }],
+  };
+  const calls: string[] = [];
+  rpcCall.mockReset();
+  rpcCall.mockImplementation(async (method: string) => {
+    calls.push(method);
+    if (method === "threads.get") return partial;
+    if (method === "reader.hydrate") return { changed: true };
+    return {};
+  });
+
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    useAppearance.setState({ layout: "split", motionMs: 0 });
+    useThreads.setState({ details: new Map(), gone: new Set(), version: 0 });
+    markRapidSelection(77);
+    setApp({ accounts: [account], selectedId: 77, accountId: 1, checked: new Set(), scope: null, draftFocus: null, draftShown: null, dialog: null, fatal: null });
+    await act(async () => root.render(<Reader />));
+    // Timer is armed for 40 ms: neither threads.get nor reader.hydrate has fired yet
+    expect(calls).not.toContain("threads.get");
+    expect(calls).not.toContain("reader.hydrate");
+
+    // Explicit Enter/click on the SAME row clears rapid selection and flushes hydration immediately before advancing timers
+    await act(async () => {
+      clearRapidSelection();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(calls).toContain("threads.get");
+    expect(calls).toContain("reader.hydrate");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    useThreads.setState({ details: new Map(), gone: new Set(), version: 0 });
+    rpcCall.mockReset().mockResolvedValue({});
   }
 });

@@ -202,19 +202,26 @@ export function staleMarksForTests(): number {
 }
 
 /**
- * Plan 360 (Codex critique #4): the specific selection placed by rapid keyboard stepping (holding j/k)
- * that should wait 40 ms before fetching/hydrating. Cleared on any explicit open (click, Enter, non-rapid step)
- * so an explicit click immediately after rapid stepping never stalls.
+ * Plan 360 (Codex critique #4 & code review #4): the specific selection placed by rapid keyboard stepping
+ * (holding j/k) that should wait 40 ms before fetching/hydrating. Cleared on any explicit open (click, Enter,
+ * non-rapid step) — and if a 40 ms hydration timer is already armed for that same selection, flushes it immediately.
  */
 let debouncedSelection: number | null = null;
+let flushDebounced: (() => void) | null = null;
 export function markRapidSelection(id: number): void {
   debouncedSelection = id;
 }
 export function clearRapidSelection(): void {
   debouncedSelection = null;
+  const flush = flushDebounced;
+  flushDebounced = null;
+  flush?.();
 }
 export function isRapidSelection(id: number): boolean {
   return debouncedSelection === id;
+}
+export function registerRapidHydrationFlush(fn: (() => void) | null): void {
+  flushDebounced = fn;
 }
 
 /** The thread is gone from the backend (and not on screen any more). */

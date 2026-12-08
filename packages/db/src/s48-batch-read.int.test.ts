@@ -40,12 +40,26 @@ for (const failure of ["acquisition", "read"] as const) it(`releases the whole s
     const [accountId] = await withAccounts(store, 1);
     const r = await store.sync.ingest([msg({ accountId: accountId!, providerThreadId: "batch", bodyText: "first complete body ".repeat(3000) }), msg({ accountId: accountId!, providerThreadId: "batch", bodyText: "second complete body ".repeat(3000) })], { now: 1, classifier: null, applyFilters: false });
     const rows = db.all<{ message_id: number; capture_id: string }>("SELECT message_id,capture_id FROM body_heads ORDER BY message_id");
-    const fault = new Error("Synthetic selected source failure"), get = db.get.bind(db);
-    let armed = true;
-    const spy = vi.spyOn(db, "get").mockImplementation((sql, ...args) => {
-      if (armed && (failure === "acquisition" ? sql.includes("WHERE b.message_id=? AND c.ready=1") && args[0] === rows[1]!.message_id : sql === "SELECT ordinal,value FROM body_parts WHERE capture_id=? AND field=? AND ordinal=?")) { armed = false; throw fault; }
-      return get(sql, ...args);
-    });
+    const fault = new Error("Synthetic selected source failure");
+    let spy: { mockRestore(): void };
+    if (failure === "acquisition") {
+      // plan 360 (Codex code review #7): batch acquisition fetches refs in one db.all, then retains each capture;
+      // throw on the 2nd retain so partial-batch release of the 1st retained capture is exercised
+      const protocol = sqlBodyProtocol(db);
+      const retain = protocol.retain.bind(protocol);
+      let calls = 0;
+      spy = vi.spyOn(protocol, "retain").mockImplementation((id) => {
+        if (++calls === 2) throw fault;
+        return retain(id);
+      });
+    } else {
+      const get = db.get.bind(db);
+      let armed = true;
+      spy = vi.spyOn(db, "get").mockImplementation((sql, ...args) => {
+        if (armed && sql === "SELECT ordinal,value FROM body_parts WHERE capture_id=? AND field=? AND ordinal=?") { armed = false; throw fault; }
+        return get(sql, ...args);
+      });
+    }
     try { await expect(store.threads.get(r.touched[0]!)).rejects.toBe(fault); }
     finally { spy.mockRestore(); }
     for (const row of rows) expect(sqlBodyProtocol(db).held(row.capture_id)).toBe(false);

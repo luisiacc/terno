@@ -91,19 +91,20 @@ it("never retains a transaction or nested rollback image", () => {
   expect(getThread(db, id)!.messages[0]!.bodyText).toBe("committed");
 });
 
-it("evicts the previous thread and does not retain oversized bodies or closed handles", () => {
+it("keeps warm threads in its bounded LRU and does not retain oversized bodies or closed handles", () => {
   const { db, id } = fixture();
   const reads = materializations(db);
   getThread(db, id); getThread(db, id);
   expect(reads()).toBe(1);
+  // plan 360: looking up a missing thread does not evict a warm LRU entry
   expect(getThread(db, -1)).toBeNull();
   getThread(db, id);
-  expect(reads()).toBe(2);
+  expect(reads()).toBe(1);
   const body = "雪".repeat(3 * 2 ** 20);
   db.run("UPDATE message_bodies SET body_text=?", body);
   expect(getThread(db, id)!.messages.map((m) => m.bodyText)).toEqual([body, body, body]);
   getThread(db, id);
-  expect(reads()).toBe(4);
+  expect(reads()).toBe(3);
   db.close();
   expect(() => getThread(db, id)).toThrow();
 });

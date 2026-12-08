@@ -55,6 +55,14 @@ describe("prepareMailHtml (plan 360)", () => {
     expect(standalone.html).not.toContain(QUIET_ATTR);
   });
 
+  it("classifies entity-encoded inline colors as designed (Codex code review #3)", () => {
+    const html = `<p style="c&#111;lor:red">Brand red</p>`;
+    const res = prepareMailHtml(html, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(res.designed).toBe(true);
+    const hexEntity = prepareMailHtml(`<p style="&#x62;ackground:#123456">Dark box</p>`, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(hexEntity.designed).toBe(true);
+  });
+
   it("detects cid: images including entity-encoded ones in sanitized DOM, and skips them when absent", () => {
     const plain = prepareMailHtml("<p>Hello world</p>", parseBody, { section: false, protocolRelative: false, cache: null });
     expect(plain.hasCidInClean).toBe(false);
