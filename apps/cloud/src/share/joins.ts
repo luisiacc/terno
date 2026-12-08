@@ -10,7 +10,8 @@
 import { ADDED_EVENTS_MAX, JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
-import { countFailure, endPairingForJoin, failuresToday, pairingForJoin } from "./pairing";
+import { countFailure, countPreFailure, endPairingForJoin, failuresToday, pairingForJoin, PRE_FAILED_MAX, preFailuresToday } from "./pairing";
+import { dropAllGrants, dropGrantsOf } from "./presession";
 
 interface Join {
   installN: string;
@@ -30,6 +31,13 @@ interface Join {
   declined?: boolean;
   /** the install that set the account up for this join: only it may answer (A3) */
   bootstrapBy?: string;
+  /**
+   * The one-code design (A): asked with a sign-in code by a device without a session, bound to the challenge that was
+   * mailed (its id and `created_at`); it lives as long as that code. A session's ask of it promotes it (`pre` goes).
+   */
+  pre?: { challengeId: string; challengeAt: number };
+  /** when it was asked (the members' prompt says so) */
+  askedAt?: number;
   answer?: { answerId: string; installO: string; nO: string; ct: string; ptr: JoinPointerWire; sealed: string; epoch: number };
 }
 type Stored = { id: string; j: Join; until: number };
@@ -78,7 +86,8 @@ export const openJoins = (core: Core): number => core.sql.exec<{ n: number }>("S
  */
 function end(core: Core, s: Stored, counted: boolean, refused = false): void {
   if (s.j.state === "ended") return;
-  if (counted) countFailure(core);
+  // a pre-session join's are its own budget's, never the account's (the critique of A, 4)
+  if (counted) (s.j.pre ? countPreFailure : countFailure)(core);
   s.j.state = "ended";
   if (refused) s.j.refused = true;
   save(core, s);
@@ -131,7 +140,16 @@ export function ask(core: Core, call: ShareCall): ShareReply {
     const j = same.j;
     // the same ask again (a lost response): the same success, a refused one too, so its wait hears the refusal rather
     // than a join gone, which would start another (the Codex review)
-    if (j.installN === call.installId && j.mode === body.mode && j.nN === body.nN && j.ek === body.ek && j.proof === body.proof && JSON.stringify(j.ptr) === JSON.stringify(body.ptr) && (j.state !== "ended" || j.refused)) return ok(core, { until: same.until });
+    if (j.installN === call.installId && j.mode === body.mode && j.nN === body.nN && j.ek === body.ek && j.proof === body.proof && JSON.stringify(j.ptr) === JSON.stringify(body.ptr) && (j.state !== "ended" || j.refused)) {
+      // the one-code design (A): the device signed in with the email code asks the join it asked before it had a session:
+      // it's a verified code join from now (a day's life, the install routes closed), any pairing for it kept
+      if (j.pre && j.state === "open") {
+        delete j.pre;
+        same.until = core.now() + JOIN_TTL_MS;
+        save(core, same);
+      }
+      return ok(core, { until: same.until });
+    }
     throw new Refusal("join_gone", 409);
   }
   if (body.mode === "mailbox" && locked(core) && !prev) throw new Refusal("code_only", 403, lockUntil(core));
@@ -141,9 +159,11 @@ export function ask(core: Core, call: ShareCall): ShareReply {
   // an install that keeps ending its own joins waits for its day to pass, alone (A8)
   const mine = cancelsToday(core, call.installId, now);
   if (mine.count >= SHARE_BOUNDS.joinCancelsPerInstallPerDay) throw busy(mine.start + DAY);
-  if (liveJoins(core).length >= JOINS_MAX) throw busy(Math.min(...liveJoins(core).map((s) => s.until)));
+  // a pre-session join never takes a verified one's place (the critique of A, 4)
+  const verified = liveJoins(core).filter((s) => !s.j.pre);
+  if (verified.length >= JOINS_MAX) throw busy(Math.min(...verified.map((s) => s.until)));
   const until = now + JOIN_TTL_MS;
-  const j: Join = { installN: call.installId, mode: body.mode, nN: body.nN, state: "open", seenAt: now, ...(body.mode === "mailbox" ? { ek: body.ek!, ptr: body.ptr!, proof: body.proof! } : {}) };
+  const j: Join = { installN: call.installId, mode: body.mode, nN: body.nN, state: "open", seenAt: now, askedAt: now, ...(body.mode === "mailbox" ? { ek: body.ek!, ptr: body.ptr!, proof: body.proof! } : {}) };
   core.storage.transactionSync(() => {
     // a refused join stays till its day ends, so its joiner hears the refusal rather than a join gone (it starts no other)
     core.sql.exec("DELETE FROM joins WHERE until <= ? OR (json ->> '$.state' = 'ended' AND json ->> '$.refused' IS NULL)", now);
@@ -158,7 +178,7 @@ export function ask(core: Core, call: ShareCall): ShareReply {
 /** the waiters' key for "a join was asked" */
 const PENDING = "~pending";
 
-const view = (s: Stored): JoinView => ({ joinId: s.id, installN: s.j.installN, mode: s.j.mode, nN: s.j.nN, ...(s.j.ek ? { ek: s.j.ek, ptr: s.j.ptr! } : {}), until: s.until });
+const view = (s: Stored): JoinView => ({ joinId: s.id, installN: s.j.installN, mode: s.j.mode, nN: s.j.nN, ...(s.j.ek ? { ek: s.j.ek, ptr: s.j.ptr! } : {}), until: s.until, ...(s.j.pre ? { pre: true as const } : {}), ...(s.j.askedAt !== undefined ? { askedAt: s.j.askedAt } : {}) });
 
 /** the live joins this caller may look at now, each mailbox one claimed for it for JOIN_CLAIM_MS (another's claim hides it) */
 function pendingFor(core: Core, installId: string): JoinView[] {
@@ -169,7 +189,9 @@ function pendingFor(core: Core, installId: string): JoinView[] {
   // Codex review). A mailbox join is answered with no one watching, so it still goes, last
   const present = (s: Stored) => (s.j.seenAt ?? 0) > now - PRESENT_MS;
   const joins = liveJoins(core);
-  for (const s of [...joins.filter(present), ...joins.filter((s) => !present(s) && s.j.mode === "mailbox")]) {
+  // verified joins before the pre-session one (the critique of A, 4)
+  const order = [...joins.filter((s) => present(s) && !s.j.pre), ...joins.filter((s) => present(s) && s.j.pre), ...joins.filter((s) => !present(s) && s.j.mode === "mailbox")];
+  for (const s of order) {
     if (s.j.installN === installId || (s.j.bootstrapBy && s.j.bootstrapBy !== installId)) continue;
     if (s.j.mode === "mailbox") {
       if (s.j.claim && s.j.claim.by !== installId && s.j.claim.until > now) continue;
@@ -342,7 +364,9 @@ export function cancel(core: Core, call: ShareCall): ShareReply {
       core.meta.set(cancelKey(call.installId), `${mine.start}:${mine.count + 1}`);
     }
     const refused = !own && body.suspect === true;
-    end(core, s, refused, refused);
+    // a pre-session join's refusal is counted once: by its pairing when a device had bound it, else here
+    const pairingCounted = s.j.pre ? endPairingForJoin(core, s.id) : false;
+    end(core, s, refused && !pairingCounted, refused);
     endPairingForJoin(core, s.id);
     // nothing is left to hear about its own end (its wait answers `join_gone`, which the joiner reads as the end); a
     // member's refusal is kept for the joiner's next wait (the staging run: it restarted, prompting the members again)
@@ -354,10 +378,22 @@ export function cancel(core: Core, call: ShareCall): ShareReply {
 /** the signer of `join/cancel`: none for the joiner's own (null), the epoch's key for a member */
 export const cancelIsOwn = (core: Core, call: ShareCall): boolean => load(core, (call.body as { joinId: string }).joinId)?.j.installN === call.installId;
 
-/** a code-mode join for a member's `pair/open` (null: none live) and whether the bootstrap may use it */
-export function codeJoin(core: Core, joinId: string): { installN: string } | null {
+/** a live code-mode join (null: none): its install, its nonce, and its challenge when it's a pre-session one */
+export function codeJoin(core: Core, joinId: string): { installN: string; nN: string; pre?: { challengeId: string; challengeAt: number } } | null {
   const s = current(core, joinId);
-  return s && s.j.state === "open" && s.j.mode === "code" ? { installN: s.j.installN } : null;
+  return s && s.j.state === "open" && s.j.mode === "code" ? { installN: s.j.installN, nN: s.j.nN, ...(s.j.pre ? { pre: s.j.pre } : {}) } : null;
+}
+
+/** a live pre-session join's binding (null: none, or no longer pre-session) */
+export function preJoinRecord(core: Core, joinId: string): { installN: string; nN: string; pre: { challengeId: string; challengeAt: number } } | null {
+  const s = current(core, joinId);
+  return s?.j.pre && s.j.state === "open" ? { installN: s.j.installN, nN: s.j.nN, pre: s.j.pre } : null;
+}
+
+/** a pairing opened for a pre-session join: the join outlives it, so its commit still finds the binding */
+export function outlive(core: Core, joinId: string, until: number): void {
+  const s = current(core, joinId);
+  if (s?.j.pre && s.j.state === "open" && s.until < until) save(core, { ...s, until });
 }
 
 /** a code-mode join's pairing was committed: N is in, its join is done */
@@ -393,8 +429,52 @@ export function bootstrap(core: Core, call: ShareCall): ShareReply {
   return ok(core);
 }
 
+/**
+ * The one-code design (A): a code join asked with a sign-in code by a device without a session, bound to that challenge.
+ * One per account: the same install's newer send replaces its own; an older one (a deferred call arriving late) is
+ * dropped; another install's while one lives isn't made. Never counted against the verified joins' JOINS_MAX, and none is
+ * made once the day's pre-session failures are spent (the critique of A, 3, 4).
+ */
+export function askPre(core: Core, a: { installId: string; joinId: string; nN: string; challengeId: string; challengeAt: number; until: number }): void {
+  const now = core.now();
+  if (preFailuresToday(core, now).count >= PRE_FAILED_MAX || current(core, a.joinId)) return;
+  const live = liveJoins(core).filter((s) => s.j.pre);
+  for (const s of live) {
+    if (s.j.installN !== a.installId) return;
+    const p = s.j.pre!;
+    if (p.challengeAt > a.challengeAt || (p.challengeAt === a.challengeAt && p.challengeId > a.challengeId)) return;
+  }
+  const j: Join = { installN: a.installId, mode: "code", nN: a.nN, state: "open", seenAt: now, askedAt: now, pre: { challengeId: a.challengeId, challengeAt: a.challengeAt } };
+  core.storage.transactionSync(() => {
+    // the device's own earlier one: replaced, uncounted (it sent a new code)
+    for (const s of live) {
+      endPairingForJoin(core, s.id, true);
+      core.sql.exec("DELETE FROM joins WHERE id = ?", s.id);
+    }
+    save(core, { id: a.joinId, j, until: a.until });
+  });
+  for (const s of live) core.joinWaiters.wake(s.id, null);
+  core.armAlarm();
+  core.joinWaiters.wake(PENDING, null);
+}
+
+/** the device's own cancel of its pre-session join (nothing if there's none: the answer is the same either way) */
+export function cancelPre(core: Core, installId: string, joinId: string): void {
+  const s = current(core, joinId);
+  if (!s || !s.j.pre || s.j.installN !== installId) return;
+  core.storage.transactionSync(() => {
+    const now = core.now();
+    const mine = cancelsToday(core, installId, now);
+    core.meta.set(cancelKey(installId), `${mine.start}:${mine.count + 1}`);
+    end(core, s, false);
+    endPairingForJoin(core, s.id);
+    core.sql.exec("DELETE FROM joins WHERE id = ?", s.id);
+  });
+}
+
 /** a device leaving (removed, unpaired): its own joins end with it, so no member shows a code for one (the staging run) */
 export function endJoinsOf(core: Core, installId: string): void {
+  dropGrantsOf(core, installId);
   const ids = core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray().map((r) => r.id);
   for (const id of ids) endPairingForJoin(core, id);
   core.sql.exec("DELETE FROM joins WHERE install_id = ?", installId);
@@ -404,6 +484,7 @@ export function endJoinsOf(core: Core, installId: string): void {
 
 /** an epoch change ends every join (each was for the old epoch's key) */
 export function endAllJoins(core: Core): void {
+  dropAllGrants(core);
   for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins").toArray()) core.joinWaiters.wake(id, null);
   core.sql.exec("DELETE FROM joins");
 }

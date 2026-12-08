@@ -23,6 +23,11 @@ export interface ShareCall {
   sig?: string | null;
   /** `join/pending` (§4.7 item 1): until when a code for the account's address counts as just sent or used (D1) */
   knockUntil?: number;
+  /**
+   * The one-code design (A): a device without a session, by its install credential, for the pre-session join it asked
+   * (`installId` is that install's); only `DEVICE_ROUTES`, only that join and its pairing (`presession.preCall`)
+   */
+  pre?: { joinId: string };
 }
 
 /** an answer the Worker sends as is */

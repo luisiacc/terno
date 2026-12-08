@@ -7,7 +7,8 @@
 import { PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, SHARE_BOUNDS, WAIT_MS, type PairMsg, type PairStep } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
-import { admit, codeJoin, joinCommitted } from "./joins";
+import { admit, codeJoin, joinCommitted, outlive, preJoinRecord } from "./joins";
+import { GRANT_MS, saveGrant } from "./presession";
 
 interface Pairing {
   opener: string;
@@ -23,6 +24,8 @@ interface Pairing {
   boot?: string;
   /** the code, sealed by the opener under the epoch's key, for every other member to show (the owner, 2026-12-08) */
   sealedCode?: string;
+  /** the one-code design (A): for a pre-session join; its failures are that budget's, and a verified open replaces it */
+  pre?: true;
 }
 type Stored = { id: string; p: Pairing; until: number };
 
@@ -47,13 +50,32 @@ export function countFailure(core: Core): void {
   core.meta.set("pair_failed", `${f.start}:${f.count + 1}`);
 }
 
-/** Ends a pairing; one a joiner had bound counts as a failed try. Wakes both sides. */
-function end(core: Core, s: Stored): void {
-  if (!live(s.p)) return;
-  if (s.p.joiner !== undefined) countFailure(core);
+/**
+ * The one-code design (A): pre-session joins' own day of failures (a pairing bound and never committed, a member's That's
+ * not me), so requests no one verified never spend the account's (the critique of A, 4); past it, none is made that day.
+ */
+export const PRE_FAILED_MAX = 5;
+export function preFailuresToday(core: Core, now: number): { start: number; count: number } {
+  const [start, count] = (core.meta.get("pre_failed") ?? "0:0").split(":").map(Number) as [number, number];
+  return now - start >= DAY ? { start: now, count: 0 } : { start, count };
+}
+export function countPreFailure(core: Core): void {
+  const f = preFailuresToday(core, core.now());
+  core.meta.set("pre_failed", `${f.start}:${f.count + 1}`);
+}
+
+/**
+ * Ends a pairing; one a joiner had bound counts as a failed try (`quiet`: not, a verified join taking a pre-session one's
+ * place). Wakes both sides. True when it counted.
+ */
+function end(core: Core, s: Stored, quiet = false): boolean {
+  if (!live(s.p)) return false;
+  const counted = s.p.joiner !== undefined && !quiet;
+  if (counted) (s.p.pre ? countPreFailure : countFailure)(core);
   s.p.state = "ended";
   save(core, s);
   core.pairs.wake(s.id, null);
+  return counted;
 }
 
 /** read with its expiry applied: past PAIR_TTL_MS an open or joined pairing has ended */
@@ -91,8 +113,10 @@ export function open(core: Core, call: ShareCall): ShareReply {
     requireMember(core, call.installId);
     requireEpoch(core, body.epoch!);
   }
-  if (body.joinId !== undefined && !codeJoin(core, body.joinId)) throw new Refusal("join_gone", 404);
-  if (body.joinId !== undefined && codeJoin(core, body.joinId)!.installN === call.installId) throw new Refusal("bad_request", 400);
+  const forJoin = body.joinId !== undefined ? codeJoin(core, body.joinId) : null;
+  if (body.joinId !== undefined && !forJoin) throw new Refusal("join_gone", 404);
+  if (forJoin && forJoin.installN === call.installId) throw new Refusal("bad_request", 400);
+  const pre = !!forJoin?.pre;
   const same = current(core, body.pairingId);
   if (same) {
     // a resend whose answer was lost
@@ -102,17 +126,20 @@ export function open(core: Core, call: ShareCall): ShareReply {
   const f = failuresToday(core, now);
   if (f.count >= SHARE_BOUNDS.failedPairingsPerDay) throw busy(f.start + DAY);
   const last = active(core);
-  // its own opener opening again (a new code after its own flow ended) replaces it, as a take-over does
-  if (last && body.joinId !== undefined && !(last.p.joinId === body.joinId && (last.p.opener === call.installId || body.takeOver))) {
+  // its own opener opening again (a new code after its own flow ended) replaces it, as a take-over does; a verified
+  // join's open takes a pre-session pairing's place rather than waiting behind it (the critique of A, 4)
+  const yields = !!last?.p.pre && !pre && last.p.joinId !== body.joinId;
+  if (last && body.joinId !== undefined && !yields && !(last.p.joinId === body.joinId && (last.p.opener === call.installId || body.takeOver))) {
     throw new Refusal("pairing_busy", 409, last.until, undefined, undefined, { opener: last.p.opener });
   }
   const until = now + PAIR_TTL_MS;
   core.storage.transactionSync(() => {
-    // one open pairing per account: a new one ends the last
-    if (last) end(core, last);
+    // one open pairing per account: a new one ends the last (a pre-session one a verified join replaces, uncounted)
+    if (last) end(core, last, yields);
     core.sql.exec("DELETE FROM pairings WHERE until <= ? OR json ->> '$.state' = 'ended'", now);
-    const p: Pairing = { opener: call.installId, nO: body.nO, msgs: [], state: "open", ...(body.joinId !== undefined ? { joinId: body.joinId } : {}), ...(body.bootstrap ? { boot: body.verifyKey! } : {}) };
+    const p: Pairing = { opener: call.installId, nO: body.nO, msgs: [], state: "open", ...(body.joinId !== undefined ? { joinId: body.joinId } : {}), ...(body.bootstrap ? { boot: body.verifyKey! } : {}), ...(pre ? { pre: true as const } : {}) };
     save(core, { id: body.pairingId, p, until });
+    if (pre) outlive(core, body.joinId!, until);
   });
   core.armAlarm();
   core.joinWaiters.wake(body.joinId ?? "", null);
@@ -137,6 +164,12 @@ export function code(core: Core, call: ShareCall): ShareReply {
   return ok(core, { sealed: s.p.sealedCode, pairingId: s.id, opener: s.p.opener, until: s.until });
 }
 
+/** a pairing's join and whether it's a pre-session one (null: no such pairing) */
+export function joinOfPairing(core: Core, pairingId: string): { joinId?: string; pre: boolean } | null {
+  const s = load(core, pairingId);
+  return s ? { ...(s.p.joinId !== undefined ? { joinId: s.p.joinId } : {}), pre: !!s.p.pre } : null;
+}
+
 /** the key a bootstrap pairing's commit is signed under (null: not one) */
 export function bootKeyOf(core: Core, pairingId: string): string | null {
   return load(core, pairingId)?.p.boot ?? null;
@@ -148,10 +181,10 @@ export function pairingForJoin(core: Core, joinId: string): boolean {
   return !!s && s.p.joinId === joinId;
 }
 
-/** a code-mode join ended: its pairing ends too */
-export function endPairingForJoin(core: Core, joinId: string): void {
+/** a code-mode join ended: its pairing ends too (true: that counted as a failed try; `quiet`: never counted) */
+export function endPairingForJoin(core: Core, joinId: string, quiet = false): boolean {
   const s = active(core);
-  if (s && s.p.joinId === joinId) end(core, s);
+  return !!s && s.p.joinId === joinId && end(core, s, quiet);
 }
 
 /** Any signed-in install of the account joins the one open pairing, which binds it to that install (one joiner per code). */
@@ -237,7 +270,10 @@ export function commit(core: Core, call: ShareCall): ShareReply {
   }
   if (s.p.state !== "joined" || s.p.msgs.length !== PAIR_STEPS.length || s.p.joiner !== body.installN) throw pairingGone(409);
   const now = core.now();
+  // the one-code design (A): a pre-session join's, read before admission deletes it, becomes its device's grant to a session
+  const pre = s.p.joinId !== undefined ? preJoinRecord(core, s.p.joinId) : null;
   core.storage.transactionSync(() => {
+    if (pre && pre.installN === body.installN) saveGrant(core, s.p.joinId!, { installN: body.installN, pairingId: s.id, epoch: body.epoch, challengeId: pre.pre.challengeId, until: now + GRANT_MS });
     if (s.p.boot) {
       for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", s.p.boot]] as const) core.meta.set(k, v);
       admit(core, call.installId, 1, now);

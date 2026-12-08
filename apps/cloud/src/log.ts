@@ -17,6 +17,7 @@ export type LogNote =
   | "internal_error"
   /** plan 320: a sign-out's unpair didn't reach the share object (the session ended anyway) */
   | "share_unpair_failed"
+  | "pre_join_failed"
   /** plan 320: the daily cron's sweep of lapsed share objects failed */
   | "share_sweep_failed";
 

@@ -14,6 +14,7 @@ import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
 import * as pairing from "./pairing";
+import { grantSession, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
 import { pull, push } from "./records";
 import { migrate } from "./schema";
 
@@ -101,6 +102,8 @@ export class AccountShare extends DurableObject<Env> implements Core {
   async call(call: ShareCall): Promise<ShareReply> {
     this.ready();
     try {
+      // a device without a session: its own join's routes only, none of them signed (the Worker sends nothing else)
+      if (call.pre) return await preCall(this, call as ShareCall & { pre: { joinId: string } });
       if (SIGNED.has(call.route)) await this.verify(call);
       return await ROUTES[call.route](this, call);
     } catch (error) {
@@ -168,6 +171,23 @@ export class AccountShare extends DurableObject<Env> implements Core {
     return { key: this.meta.get("verify_key"), epoch: body.epoch! };
   }
 
+  /** the one-code design (A): a sign-in code with `device` went out for this account's address (`POST /v1/auth/code`) */
+  async preJoin(a: PreJoinArgs): Promise<void> {
+    this.ready();
+    preJoin(this, a);
+  }
+
+  /** …and the device's exchange of its grant for a session (`POST /v1/auth/device`): the bound challenge, or a refusal */
+  async grantSession(a: { installId: string; joinId: string; tokenHash: string }): Promise<{ challengeId: string } | { refused: string }> {
+    this.ready();
+    try {
+      return grantSession(this, a);
+    } catch (error) {
+      if (error instanceof Refusal) return { refused: error.error };
+      throw error;
+    }
+  }
+
   /** `POST /v1/auth/signout { unpair }`: the device leaves and releases its homes */
   async unpair(installId: string): Promise<void> {
     this.ready();
@@ -191,6 +211,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.alarmAt = null;
     const now = this.now();
     let full = false;
+    let grantsLeft = false;
     this.storage.transactionSync(() => {
       const page = (sql: string, ...args: SqlStorageValue[]) => {
         const rows = this.sql.exec<{ n: number | null }>(sql, ...args, PAGE).toArray();
@@ -209,8 +230,9 @@ export class AccountShare extends DurableObject<Env> implements Core {
       }
       pairing.sweepPairings(this, now);
       joins.sweepJoins(this, now);
+      if (sweepGrants(this, now)) grantsLeft = true;
     });
-    if (full || this.expiring()) {
+    if (full || grantsLeft || this.expiring()) {
       this.alarmAt = Date.now() + (full ? 1_000 : DAY);
       await this.storage.setAlarm(this.alarmAt);
     } else await this.storage.deleteAlarm();

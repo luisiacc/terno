@@ -6,6 +6,7 @@ import { hmacHex, randomId, randomToken, sameText, sha256, sixDigits } from "./c
 import { json, readCapped, readJson, Refusal } from "./http";
 import { codeMail, languageOf } from "./copy";
 import { MailError, mayMailCode } from "./mail";
+import { preJoinAfterSend } from "./device";
 import { endSessions, shareObject } from "./share/routes";
 import { networkKey, throttle } from "./throttle";
 
@@ -60,7 +61,7 @@ export const ADOPTION_ORDER = "EXISTS (SELECT 1 FROM subscriptions s WHERE s.acc
 /** `POST /v1/auth/code` (install): a 6-digit code to the address, 10 minutes; a new one replaces the install's earlier one. */
 export async function sendCode(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
-  const { email } = await readJson(c.req, codeRequest);
+  const { email, device } = await readJson(c.req, codeRequest);
   // plan 344: an unproven account's stand-in address is no one's
   if (!mayMailCode(c.env, email) || isStandIn(email)) throw new Refusal("bad_request", 400);
   const db = c.env.DB;
@@ -117,6 +118,9 @@ export async function sendCode(c: Ctx): Promise<Response> {
     .prepare("UPDATE email_challenges SET used_at = ?1 WHERE install_id = ?2 AND email = ?3 AND used_at IS NULL AND (created_at < ?4 OR (created_at = ?4 AND id < ?5))")
     .bind(c.now, installId, email, c.now, id)
     .run();
+  // plan 320, the one-code design (A): the device's join for the address's account, bound to this challenge, asked after the
+  // answer (its time says nothing about the address either way)
+  if (device) c.exec.waitUntil(preJoinAfterSend(c, { email, installId, joinId: device.joinId, nN: device.nN, challengeId: id, until: expiresAt }));
   // plan 304: the sender it went out as, so the app can find it in the owner's inbox; none when only kept (the outbox)
   return json({ expiresAt, ...(sent.from ? { from: sent.from } : {}) } satisfies CodeSent);
 }

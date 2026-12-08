@@ -120,6 +120,16 @@ export const SHARE_ROUTES = [
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
 export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
 
+/**
+ * Plan 320, the one-code design (A): what a new device without a session reaches with its install credential, for the
+ * code join it asked with its sign-in code (`/v1/auth/code { device }`) and only that join's pairing, as
+ * `{ email, joinId, body }`. The object enforces the binding.
+ */
+export const DEVICE_ROUTES = ["pair/join", "pair/msg", "pair/wait", "pair/cancel", "join/cancel"] as const satisfies readonly ShareRoute[];
+export type DeviceRoute = (typeof DEVICE_ROUTES)[number];
+export const devicePath = (route: DeviceRoute) => `/v1/auth/device/${route}` as const;
+export const deviceCallRequest = z.strictObject({ email: z.string().trim().toLowerCase().email().max(320), joinId: z.string().regex(/^[A-Za-z0-9_-]{22}$/), body: z.unknown() });
+
 /** §4.2: every write that could destroy something carries a signature under the epoch's key */
 export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit", "join/answer", "join/decline", "join/done", "join/cancel"] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
@@ -441,7 +451,8 @@ export const pairOpenResponse = shareMeta.and(z.object({ until: ms }));
 
 /** the install bound to a code-mode join joins that join's pairing (`joinId`), which binds it to that install */
 export const pairJoinRequest = z.strictObject({ nN: nonce, joinId: nonce.optional() });
-export const pairJoinResponse = shareMeta.and(z.object({ pairingId: id, nO: nonce, installO: id, until: ms }));
+/** `accountId`: to a device joining before it has a session (the one-code design), for CPace's binding */
+export const pairJoinResponse = shareMeta.and(z.object({ pairingId: id, nO: nonce, installO: id, until: ms, accountId: id.optional() }));
 export type PairJoinResponse = z.infer<typeof pairJoinResponse>;
 
 /** a pairing message, accepted only as the next step from its sender (anything else ends the pairing) */
@@ -508,7 +519,11 @@ export const joinAskRequest = z.discriminatedUnion("mode", [
 export const joinAskResponse = shareMeta.and(z.object({ until: ms }));
 
 /** what a member sees of a join: never `proof` (A3) */
-export const joinView = z.object({ joinId: nonce, installN: id, mode: z.enum(["mailbox", "code"]), nN: nonce, ek: ekB64.optional(), ptr: joinPointer.optional(), until: ms });
+/**
+ * `pre`: a code join asked with a sign-in code by a device without a session (the one-code design, A): its code signs that
+ * device in to the account. `askedAt`: when it was asked (the prompt's time).
+ */
+export const joinView = z.object({ joinId: nonce, installN: id, mode: z.enum(["mailbox", "code"]), nN: nonce, ek: ekB64.optional(), ptr: joinPointer.optional(), until: ms, pre: z.literal(true).optional(), askedAt: ms.optional() });
 export type JoinView = z.infer<typeof joinView>;
 /**
  * A member's (or, before the account is set up, any session's) look at live joins, each handed to one caller at a time
@@ -516,7 +531,8 @@ export type JoinView = z.infer<typeof joinView>;
  * used in the last KNOCK_WINDOW_MS. `until`: while that holds, when it ends (ask again till then).
  */
 export const joinPendingRequest = z.strictObject({ wait: z.boolean().optional() });
-export const joinPendingResponse = shareMeta.and(z.object({ pending: z.array(joinView).max(JOINS_MAX), until: ms.optional() }));
+/** up to JOINS_MAX verified joins and the account's one pre-session join */
+export const joinPendingResponse = shareMeta.and(z.object({ pending: z.array(joinView).max(JOINS_MAX + 1), until: ms.optional() }));
 export type JoinPendingResponse = z.infer<typeof joinPendingResponse>;
 
 /**

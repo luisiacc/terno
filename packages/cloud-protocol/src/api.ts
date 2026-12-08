@@ -95,7 +95,17 @@ export type ClaimStartResponse = z.infer<typeof claimStartResponse>;
 export const UNPROVEN_DOMAIN = "unproven.invalid";
 export type ClaimStatus = z.infer<typeof claimStatusResponse>;
 
-export const codeRequest = z.object({ email });
+/**
+ * Plan 320, the one-code design (A): a new device signing in by another address asks, with the code, for a code join to
+ * that account's devices before it has any session (its `joinId` and pairing nonce). Answered the same either way.
+ */
+const preNonce = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+export const codeRequest = z.object({ email, device: z.strictObject({ joinId: preNonce, nN: preNonce }).optional() });
+/**
+ * …and once a member committed that join's pairing, a session for it: `token` is the session itself, 32 random bytes the
+ * device made and kept before asking, so a lost answer is the same success on a retry and nothing plain is kept at rest.
+ */
+export const deviceSessionRequest = z.strictObject({ email, joinId: preNonce, token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 export const codeVerifyRequest = z.object({ email, code: z.string().regex(/^\d{6}$/) });
 export const idTokenRequest = z.object({ idToken: z.string().min(20).max(8192) });
 export const sessionResponse = z.object({ session: z.string().min(32).max(128), accountId: id, email, ...joinHints });

@@ -54,7 +54,7 @@ interface Schema {
   safeParse(value: unknown): { success: true; data: unknown } | { success: false };
 }
 
-const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
+export const SHARE_REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "calls/lookup": callsLookupRequest,
   "calls/claim": callsClaimRequest,
   "calls/wait": callsWaitRequest,
@@ -146,7 +146,7 @@ async function readBody(c: Ctx, route: ShareRoute): Promise<{ raw: Uint8Array; b
       throw new Refusal("bad_request", 400);
     }
   }
-  const parsed = REQUESTS[route].safeParse(value);
+  const parsed = SHARE_REQUESTS[route].safeParse(value);
   if (!parsed.success) throw new Refusal("bad_request", 400);
   // only a family's seed may be that large
   if (route === "records/push" && raw.byteLength > PUSH_MAX_BYTES && (parsed.data as { seedFamily?: string }).seedFamily === undefined) throw new Refusal("too_large", 413);

@@ -3,7 +3,7 @@
  * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
  * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
-import { SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
+import { DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { webhook } from "./billing";
@@ -14,6 +14,7 @@ import { sendCode, signOut, signOutOthers, stepUpVerify, verifyCode } from "./co
 import { configProblem } from "./config";
 import type { Ctx } from "./context";
 import { creemClient } from "./creem";
+import { deviceCall, deviceSession } from "./device";
 import type { Env } from "./env";
 import { json, Refusal } from "./http";
 import { logRequest } from "./log";
@@ -55,6 +56,9 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   "POST /v1/auth/step-up/verify": stepUpVerify,
   "POST /v1/auth/signout-others": signOutOthers,
   ...Object.fromEntries(SHARE_ROUTES.map((r) => [`POST ${sharePath(r)}`, (c: Ctx) => share(c, r)])),
+  // plan 320, the one-code design (A): a device without a session, by its install credential
+  "POST /v1/auth/device": deviceSession,
+  ...Object.fromEntries(DEVICE_ROUTES.map((r) => [`POST ${devicePath(r)}`, (c: Ctx) => deviceCall(c, r)])),
 };
 
 export default {
