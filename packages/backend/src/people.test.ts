@@ -436,6 +436,10 @@ describe("People's filter (plan 287)", () => {
     // both, and an account that's gone (as none: every account)
     expect(ids((await t.client.call("people.list", { filter: { accounts: [t.account.id, w.work.id] } })).everyone)).toEqual(["marco@people.test", "zoe@people.test"]);
     expect(ids((await t.client.call("people.list", { filter: { accounts: [999] } })).everyone)).toEqual(["marco@people.test", "zoe@people.test"]);
+    // plan 356: an empty list asked for (every account out of the all-accounts Inbox) is nobody
+    expect(await t.client.call("people.list", { filter: { accounts: [] } })).toMatchObject({ open: [], everyone: [] });
+    expect((await t.client.call("people.search", { query: "people.test", filter: { accounts: [] } })).hits).toEqual([]);
+    expect(await t.client.call("people.person", { email: "ana@people.test", filter: { accounts: [] } })).toBeNull();
 
     // the search finds whoever was seen in those accounts, each with what's open there
     const found = await t.client.call("people.search", { query: "people.test", filter: home });

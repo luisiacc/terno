@@ -365,6 +365,12 @@ it("plan 356: an account leaving (or coming back to) the all-accounts Inbox ends
   setApp({ scope, checked: new Set([1]) });
   setAccounts([account(1), account(2)]);
   expect(getApp().scope).toBeNull();
+  // a space's names its accounts: the switch doesn't change it (Codex code review)
+  setApp({ settings: { ...getApp().settings, useSpaces: true } as never, spaces: [{ id: "s", name: "S", accounts: [1] }], spaceId: "s" });
+  setApp({ scope, checked: new Set([1]) });
+  setAccounts([account(1), account(2, false)]);
+  expect(getApp().scope).not.toBeNull();
+  setApp({ spaceId: null, spaces: [], accounts: [account(1), account(2)] });
   setApp({ accountId: 1 });
   setApp({ scope, checked: new Set([1]) });
   expect(getApp().scope).not.toBeNull();

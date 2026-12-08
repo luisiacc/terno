@@ -34,6 +34,7 @@ export class PeopleService {
     if (!(await this.b.today.offered())) return { open: [], everyone: [], everyoneVersion: -1, index: "ready" };
     void this.b.warmAutocomplete().catch(() => {});
     const scope = await this.scope(filter);
+    if (!scope) return { open: [], everyone: [], everyoneVersion: -1, index: "ready" };
     const open = this.within(await this.open(), scope);
     const index = this.b.autocomplete.peopleIndex();
     if (!index) return { open, everyone: [], everyoneVersion: -1, index: this.indexState() };
@@ -79,6 +80,7 @@ export class PeopleService {
     if (!index) return { hits: [], index: this.indexState() };
     const now = this.b.now();
     const scope = await this.scope(filter);
+    if (!scope) return { hits: [], index: "ready" };
     // (each hit's count is what's open with them in the filter's accounts, as their row and page say it)
     const open = new Map(this.within(await this.open(), { ...scope, since: 0, until: 0 }).map((p) => [p.key, p.items.filter((i) => openNow(i, now)).length]));
     const mine = await this.mine();
@@ -108,6 +110,7 @@ export class PeopleService {
     if ((await this.mine()).has(key)) return null;
     // plan 287: the page is the person whole in the filter's accounts (its date chooses who's listed, not what they show)
     const scope = await this.scope({ accounts: filter?.accounts });
+    if (!scope) return null;
     const found = this.within(await this.open(), scope).find((p) => p.key === key);
     const want = Math.max(0, Math.min(conversations, PERSON_CONVERSATIONS_MAX));
     // the address as it was seen (the search is exact on it), All Mail: Spam and Trash are left out by the store
@@ -155,7 +158,9 @@ export class PeopleService {
   async lastEmails(emails: readonly string[], filter?: PeopleFilter): Promise<{ last: Record<string, number> }> {
     if (!(await this.b.today.offered())) return { last: {} };
     // plan 287: in the filter's accounts, as the page reads them
-    const { accounts } = await this.scope({ accounts: filter?.accounts });
+    const scope = await this.scope({ accounts: filter?.accounts });
+    if (!scope) return { last: {} };
+    const { accounts } = scope;
     const last: Record<string, number> = {};
     for (const email of new Set(emails)) last[email] = (await this.conversations(email, 1, accounts)).items[0]?.lastDate ?? 0;
     return { last };
@@ -171,12 +176,15 @@ export class PeopleService {
    * Plan 287: a filter as People applies it: the accounts that still exist (none left: every account, as an empty choice
    * is), the oldest last email it lets in, and the index's form of both. `key` names it for Everyone's version.
    */
-  private async scope(filter: PeopleFilter | undefined): Promise<Scope> {
+  private async scope(filter: PeopleFilter | undefined): Promise<Scope | null> {
     // the cutoff by the hour: Everyone's list, its cache and its version are of one cutoff (Codex code review); a custom
     // range's days are its own
     const exact = filter?.range ? 0 : peopleSince(filter?.within, this.b.now());
     const since = filter?.range ? filter.range.from : exact ? Math.floor(exact / HOUR) * HOUR : 0;
     const until = filter?.range?.to ?? 0;
+    // plan 356: an empty list asked for is no account (People of every account with every one out of the all-accounts
+    // Inbox): nobody; accounts that are all gone are every account, as before
+    if (filter?.accounts?.length === 0) return null;
     let accounts: number[] | null = null;
     if (filter?.accounts?.length) {
       const ids = new Set((await this.b.store.accounts.list()).map((a) => a.id));

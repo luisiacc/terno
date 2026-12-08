@@ -78,10 +78,13 @@ describe("the filter as set", () => {
     expect(effectivePeopleFilter({ ...NO_PEOPLE_FILTER, accounts: [2] }, out, null, null, all)).toEqual({ accounts: [2] });
     // focused on it: it alone
     expect(effectivePeopleFilter(NO_PEOPLE_FILTER, out, 2, null, all)).toEqual({ accounts: [2] });
-    // every account out: every account (People would have nobody to show otherwise)
+    // a choice stored when it was a choice, now just what All accounts holds: shown as All accounts, and a tick starts from that
+    // (Codex code review: ticking Home ticked Club alone)
+    expect(toggleAccount({ ...NO_PEOPLE_FILTER, accounts: [1, 3] }, 1, out, all).accounts).toEqual([1]);
+    // every account out: nobody, as that Inbox (an empty list asked for)
     setApp({ accounts: out.map((a) => ({ ...a, unified: false })) });
-    expect(peopleAllAccounts(getApp())).toBe(getApp().accounts);
-    expect(peopleFilter()).toEqual({});
+    expect(peopleAllAccounts(getApp())).toEqual([]);
+    expect(peopleFilter()).toEqual({ accounts: [] });
     // none out: as it was
     setApp({ accounts });
     expect(peopleAllAccounts(getApp())).toBe(accounts);

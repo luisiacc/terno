@@ -27,8 +27,7 @@
 
 - One rule in one place: `outOfAllInbox(accounts)` in core (the ids whose `inAllInbox` is false), applied to `store.accounts.list()` (a handful of rows) where it's needed:
   - `FollowupService.threads(onTop, scope)`: with scope `all`, a thread of an account out of the all-accounts Inbox is left out.
-  - `PeopleService.scope(filter)`: no accounts chosen (or none left) and some account out → `accounts` = every other account (sorted; the key changes with it, so Everyone's cache and version follow). Every People read goes through it, so Open, Everyone, search, the person page and last emails agree. Every account out → People of all accounts shows nobody, as that Inbox is empty (`scope.none`: Open, Everyone, search, the page and last emails answer empty; the index reads an empty account list as "no filter", so it's never asked). Chosen accounts are used as chosen.
-- Index limit (plan 287): accounts past the 32nd have no bit; with more than 32 accounts and one out, people known only from accounts 33+ fall out of Everyone. Documented, not handled (as plan 287).
+- People is the renderer's (revision 2): `peopleAllAccounts(s)` is what its "All accounts" holds, sent with every People read through `effectivePeopleFilter`; the backend's `PeopleService` is unchanged.
 
 ### Renderer: the Follow-ups number
 
@@ -47,10 +46,11 @@ The switch keeps its label (it is still "the all-accounts Inbox"). Its hint says
 ## 3. Tests
 
 - **Conformance** (`account-out-of-inbox.ts`, both stores): with B out, all-accounts Sent's pages, scope ids and count leave B out; B's own Sent (`accountId`) and a space naming B (`accounts`) keep it; Starred / All Mail keep it; back on, it's back.
-- **Backend** (`followups.test.ts`): `threads(false)` leaves out a thread of an account out; `threads(false, { kind: "one", id })` keeps it. (`people.test.ts`): `list()` with B out leaves out B-only Open items and B-only Everyone people; `list(undefined, { accounts: [B] })` keeps them; every account out → empty.
+- **Backend** (`followups.test.ts`): `followups.threads` of every account leaves out a thread of an account out; its own and a space's keep it; each of its due promises is said in a notice of its own.
+- **Web unit** (`people-filter.test.ts`): "All accounts" is those in the all-accounts Inbox; ticking them is All accounts, ticking every account is a choice; focused, the account; every account out, every account.
 - **Web unit** (`spaces` badges): outside a space with an account out, the Follow-ups number is the read one; with none out, the snapshot's; the key changes when the switch turns.
-- **e2e** (`account-menu.spec.ts`, the plan 238 scenario): after hiding B, Sent at the top leaves B's sent thread out and B's own Sent keeps it. Follow-ups/People need AI rows: covered by backend tests, not e2e.
-- **Perf**: `store.perf.test.ts` gains all-accounts Sent's first page with an account holding most of it out (both stores), within the Inbox case's budget.
+- **e2e** (`account-menu.spec.ts`, the plan 238 scenario): after hiding B, Sent at the top leaves B's sent threads out; the switch's description says so. Follow-ups/People need AI rows: covered by backend tests, not e2e.
+- **Perf**: see revision 10.
 
 ## 4. Out of scope
 
@@ -71,4 +71,15 @@ The switch keeps its label (it is still "the all-accounts Inbox"). Its hint says
 9. **Sent conformance** also covers kept rows of a filtered page and a Sent thread of a shown account in a category hidden from the Inbox (Sent leaves out the account alone, never the Inbox's other hiding).
 10. **Perf:** both gates (`store.perf.test.ts`, `idb.perf.test.ts`) time Sent with the hidden account holding its newest 95%: first and next page, select all's ids and count, its own Sent, and every account out.
 
-Every account out: Inbox, Sent and Follow-ups of every account are empty (as plan 238's Inbox); People shows every account (its filter has no "none", and there'd be no People at all).
+
+## Codex code review
+
+1. **Every account out showed everyone in People** (revision 2's exception contradicted the request). `peopleAllAccounts` is then empty, People sends `accounts: []`, and the backend reads an explicit empty list as nobody (`PeopleService.scope` → null: Open, Everyone, search, the page and last emails answer empty; accounts that are all gone stay every account, as plan 287 had it). The reader's card names no filter and is whole. Tests in `people-filter.test.ts` and `people.test.ts`.
+2. **The badge could count the old set:** the optimistic account update read Follow-ups before `accounts.update` reached the backend. The badge now names the accounts in the all-accounts Inbox as its key has them (`followups.threads({ accounts })`), so the answer is of that set whenever it's written. Test in `spaces.test.ts`.
+3. **Counts moving read Follow-ups again** outside a space (every mail read, with a late follow-up): only a space's badge listens to counts (its reminders need it); outside one, the snapshot's late set and a changed conversation are what can move the number. Test in `spaces.test.ts`.
+4. **People's checkboxes toggled the stored choice, not the one shown:** a choice of A and B stored before C went out is now just "All accounts" and shown so; ticking A removed A. `toggleAccount` starts from what the menu shows. Test in `people-filter.test.ts`.
+5. **A space's "select all" ended** when another account's switch turned: the regroup is the all-accounts lists' only (no space). Test in `list.test.ts`.
+6. **The e2e could pass without the fix** (B's sent mail below the rows drawn): B's newest sent conversation is put at the top, seen in Sent before the switch and gone after; checked to fail with the old store.
+7. Not taken: a "select all" action already resolving its pages while another window turns the switch reads the new set for its later pages. The Inbox has the same window since plan 238; rare, and the renderer's selection ends with the switch.
+
+Every account out: Inbox, Sent, Follow-ups and People of every account are empty (as plan 238's Inbox); each account's own places keep its mail.

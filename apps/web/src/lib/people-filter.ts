@@ -111,7 +111,8 @@ export function effectivePeopleFilter(choice: PeopleFilterChoice, accounts: read
 
 /** The choice with one account ticked or unticked (just those "All accounts" holds ticked is that: none). */
 export function toggleAccount(choice: PeopleFilterChoice, id: number, accounts: readonly Account[], all: readonly Account[] = accounts): PeopleFilterChoice {
-  const live = choice.accounts.filter((a) => accounts.some((x) => x.id === a));
+  // (from what the menu shows: a stored choice that's now just "All accounts" is shown, and toggled, as none)
+  const live = chosenAccounts(choice, accounts, all).map((a) => a.id);
   const next = live.includes(id) ? live.filter((a) => a !== id) : [...live, id];
   return { ...choice, accounts: sameIds(next, all) ? [] : next };
 }

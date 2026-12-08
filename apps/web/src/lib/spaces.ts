@@ -302,11 +302,14 @@ async function readBadges(): Promise<void> {
   const key = badgeKey(s);
   if (!key) return useBadges.setState(null, true);
   const accounts = windowAccounts(s);
-  const within = accounts ? { accounts: [...accounts] } : {};
+  // (outside a space, the accounts in the all-accounts Inbox named as the key has them: a read the backend answers before
+  // the switch is written can't count the old set, Codex code review)
+  const out = new Set(outOfAllInbox(s.accounts));
+  const within = accounts ?? s.accounts.filter((a) => !out.has(a.id)).map((a) => a.id);
   try {
     const [due, followups] = await Promise.all([
-      !accounts ? null : useReminders.getState().due ? client.call("reminders.threads", { dueOnly: true, ...within }).then((r) => r.items.length) : 0,
-      useFollowups.getState().late.size ? client.call("followups.threads", { onTop: false, ...within }).then((r) => r.items.filter((t) => useFollowups.getState().late.has(t.id)).length) : 0,
+      !accounts ? null : useReminders.getState().due ? client.call("reminders.threads", { dueOnly: true, accounts: [...within] }).then((r) => r.items.length) : 0,
+      useFollowups.getState().late.size ? client.call("followups.threads", { onTop: false, accounts: [...within] }).then((r) => r.items.filter((t) => useFollowups.getState().late.has(t.id)).length) : 0,
     ]);
     if (mine === badgeAsk && badgeKey(getApp()) === key) useBadges.setState({ key, reminders: due, followups }, true);
   } catch {
@@ -333,9 +336,10 @@ function installBadges(): () => void {
     useFollowups.subscribe((s, prev) => {
       if (badgeKey(getApp()) && s.late !== prev.late) void readBadges();
     }),
-    // mail moved (another client's Trash, a sync): the space's counts came again, its due numbers with them
+    // mail moved (another client's Trash, a sync): the space's counts came again, its due numbers with them (a space's
+    // reminders too; outside one, a late follow-up moving changes the snapshot or names its conversation, Codex code review)
     useApp.subscribe((s, prev) => {
-      if (badgeKey(s) && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
+      if (spaceKey(s) && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
     }),
     // and a conversation with a reminder or a late follow-up changed (Trash elsewhere), though no total did
     client.on("changed", ({ threadIds }) => {

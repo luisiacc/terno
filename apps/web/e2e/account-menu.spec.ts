@@ -304,6 +304,12 @@ test.describe("the account menu", () => {
     const inboxCount = page.getByTestId("nav-inbox").locator("[data-slot=nav-count]");
     const accountOf = (thread: number) => db.get<{ a: number }>("SELECT account_id AS a FROM threads WHERE id = ?", thread)!.a;
     const shownAccounts = async () => (await rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))))).map(accountOf);
+    // plan 356: its newest sent conversation at the top of Sent, there before the switch
+    const sentTop = db.get<{ id: number }>("SELECT id FROM threads WHERE account_id = ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0 ORDER BY last_date DESC LIMIT 1", b)!.id;
+    db.run("UPDATE threads SET last_date = (SELECT max(last_date) FROM threads) + 1000 WHERE id = ?", sentTop);
+    const sentRow = page.locator(`[data-testid=thread-row][data-thread-id="${sentTop}"]`);
+    await page.getByTestId("nav-sent").click();
+    await expect(sentRow).toBeVisible();
     await page.getByTestId("nav-inbox").click();
     await rows(page).first().waitFor();
     await expect(inboxCount).toHaveText(String(total));
@@ -331,10 +337,10 @@ test.describe("the account menu", () => {
       await openMenu(page, b);
       await expect(page.getByTestId("account-menu-all-inbox")).toHaveAttribute("aria-checked", "false");
       await page.keyboard.press("Escape");
-      // plan 356: Sent of every account leaves it out too (the demo's accounts each have sent mail)
-      expect(db.get<{ n: number }>("SELECT count(*) AS n FROM threads WHERE account_id = ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0", b)!.n).toBeGreaterThan(0);
+      // plan 356: Sent of every account leaves it out too
       await page.getByTestId("nav-sent").click();
       await rows(page).first().waitFor();
+      await expect(sentRow).toHaveCount(0);
       await expect.poll(shownAccounts).not.toContain(b);
       await page.getByTestId("nav-inbox").click();
       await rows(page).first().waitFor();

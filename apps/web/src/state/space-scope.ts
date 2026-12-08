@@ -58,7 +58,8 @@ export function windowAccountList<A extends { id: number }>(s: Omit<SpaceInput, 
 const inAll = new WeakMap<readonly { id: number }[], readonly { id: number }[]>();
 /**
  * Plan 356: what People's "All accounts" holds: a space's accounts (the space names them), else those in the all-accounts
- * Inbox, as Sent and Follow-ups of every account have them (none in: every one). The same array while they don't change.
+ * Inbox, as Sent and Follow-ups of every account have them (none in: none, as that Inbox). The same array while they don't
+ * change.
  */
 export function peopleAllAccounts<A extends { id: number; unified?: boolean }>(s: Omit<SpaceInput, "accounts"> & { accounts: readonly A[] }): readonly A[] {
   const list = windowAccountList(s);
@@ -66,7 +67,7 @@ export function peopleAllAccounts<A extends { id: number; unified?: boolean }>(s
   let all = inAll.get(list);
   if (!all) {
     const kept = list.filter(inAllInbox);
-    all = kept.length && kept.length < list.length ? kept : list;
+    all = kept.length < list.length ? kept : list;
     inAll.set(list, all);
   }
   return all as readonly A[];

@@ -302,13 +302,19 @@ it("plan 356: with an account out of the all-accounts Inbox, the late follow-ups
   const off = installSpaces();
   try {
     // threads 10 and 11 late; Follow-ups of every account lists 10 alone (11 is the hidden account's)
-    answers["followups.threads"] = (p) => ({ items: p.accounts ? [{ id: 10 }, { id: 11 }] : [{ id: 10 }] });
+    answers["followups.threads"] = (p) => ({ items: (p.accounts as number[]).includes(2) ? [{ id: 10 }, { id: 11 }] : [{ id: 10 }] });
     useFollowups.setState({ late: new Set([10, 11]), due: 2 });
     useReminders.setState({ due: 3 });
     expect(windowBadges()).toBeNull();
     setApp({ accounts: [account(1), { ...account(2), unified: false }, account(3)] });
     await vi.waitFor(() => expect(windowBadges()).toMatchObject({ reminders: null, followups: 1 }));
-    expect(calls.filter((c) => c.method === "followups.threads").at(-1)!.params).toEqual({ onTop: false });
+    // the accounts in the all-accounts Inbox named, so a read the backend answers before the switch is written counts them
+    expect(calls.filter((c) => c.method === "followups.threads").at(-1)!.params).toEqual({ onTop: false, accounts: [1, 3] });
+    // counts moving (mail read) don't read it again outside a space: the snapshot or a changed conversation does
+    const asked = calls.length;
+    setApp({ counts: { ...getApp().counts } });
+    await Promise.resolve();
+    expect(calls.length).toBe(asked);
     expect(calls.some((c) => c.method === "reminders.threads")).toBe(false);
     // another goes late: read again
     answers["followups.threads"] = () => ({ items: [{ id: 10 }, { id: 12 }] });
