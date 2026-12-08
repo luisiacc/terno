@@ -15,7 +15,7 @@
 // recovery lock (A2). Devices keep their join states before each step that sends, and resume from them after a quit.
 // After this model's first run (the fixes it led to, §4.7): a fresh sign-in is step-up for joining only (Start over and
 // Remove take a code verified for the act); the lock records who set it (a member's stops a non-member's Start over, a
-// non-member's doesn't); a wrong proof isn't counted; a decline frees its claim and N waits 60 s; the notice's baseline
+// non-member's doesn't, and a member of the epoch it replaced, never the removed one, may Start over); a wrong proof isn't counted; a decline frees its claim and N waits 60 s; the notice's baseline
 // is the devices added before this one; a join message carrying a delivery hop is never read.
 import { DAY, HOUR, MIN, Rng, SEC, h } from "./core.ts";
 
@@ -251,6 +251,8 @@ class ShareObject {
   /** who set the lock: a member's stops a non-member's Start over, a non-member's doesn't */
   lockBy: "member" | "nonMember" | null = null;
   prevMembers = new Set<string>();
+  /** the members of the epoch the last Start over or lost-or-stolen removal replaced (never the removed one): any of them may Start over during a lock */
+  replaced = new Set<string>();
   joins = new Map<string, Join>();
   ended = new Map<string, string>();
   done = new Map<string, { install: string; answerId: string; epoch: number }>();
@@ -300,7 +302,8 @@ class ShareObject {
   private failedToday(now: number): number {
     return this.failed.filter((t) => t > now - DAY).length;
   }
-  private newEpoch(starter: string, vk: string, now: number, kind: "lost" | "startOver", prev: Set<string>, by: "member" | "nonMember"): void {
+  private newEpoch(starter: string, vk: string, now: number, kind: "lost" | "startOver", prev: Set<string>, by: "member" | "nonMember", removed = ""): void {
+    this.replaced = new Set(this.list().filter((i) => i !== removed));
     for (const j of this.joins.keys()) this.end(j, "epoch"); // a Map may drop the entry it's on
     this.setUp = true;
     this.epoch++;
@@ -447,7 +450,7 @@ class ShareObject {
       }
       case "share/start-over": {
         if (!coded) return r({ ok: false, err: "step_up" });
-        if (!isMember && now < this.lockUntil && this.lockBy === "member") return r({ ok: false, err: "locked", until: this.lockUntil });
+        if (!isMember && now < this.lockUntil && this.lockBy === "member" && !this.replaced.has(me)) return r({ ok: false, err: "locked", until: this.lockUntil });
         if (!b.vk || !sigOk(b.vk, b.sig, "start-over")) return r({ ok: false, err: "bad_sig" });
         this.newEpoch(me, b.vk, now, "startOver", new Set(), isMember ? "member" : "nonMember");
         for (const x of this.sessions.values()) if (x.install !== me) x.ended = true;
@@ -463,7 +466,7 @@ class ShareObject {
         }
         if (!b.vk || !sigOk(b.vk, b.sig, "remove", b.target ?? "")) return r({ ok: false, err: "bad_sig" });
         const prev = new Set(this.list().filter((i) => i !== me && i !== b.target));
-        this.newEpoch(me, b.vk, now, "lost", prev, "member");
+        this.newEpoch(me, b.vk, now, "lost", prev, "member", b.target);
         for (const x of this.sessions.values()) if (x.install === b.target) x.ended = true;
         return r({ ok: true });
       }
@@ -1897,7 +1900,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "reader-joins-then-starts-over",
-    about: "a mailbox reader joins (announced), then Starts over as a member; the person tries to take it back 10 min later",
+    about: "a mailbox reader joins (announced), then Starts over as a member; the person takes it back 10 min later (a member of the replaced epoch)",
     spec: () => ({
       setUp: true,
       devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "X2", rogue: true, signInAt: MIN }],
@@ -1919,17 +1922,15 @@ const SCENARIOS: Scenario[] = [
     extra: (o, x) => {
       const w = o.w;
       for (const [k, v] of Object.entries(w.x)) x[k] = (x[k] ?? 0) + v;
-      x.regained = (x.regained ?? 0) + (w.devs.some((d) => !d.rogue && d.member && w.obj.member(d.install)) ? 1 : 0);
+      const back = w.devs.filter((d) => !d.rogue && d.member && w.obj.member(d.install) && d.R && vkHash(d.R) === w.obj.vk);
+      x.regained = (x.regained ?? 0) + (back.length === 2 ? 1 : 0);
+      x.bByCode = (x.bByCode ?? 0) + (w.dev("B").viaCode ? 1 : 0);
+      x.xOut = (x.xOut ?? 0) + (w.obj.member("inst-X2") ? 0 : 1);
     },
     attackerWins: true,
-    known: ["stranded"],
-    expect: () => [],
+    expect: (a) => (a.x.personStartOver !== a.runs || a.x.regained !== a.runs || a.x.xOut !== a.runs ? ["the person didn't take it back"] : []),
     show: (a) =>
-      `it joined ${a.x.joined ?? 0}/${a.runs}, announced on ${a.x.announced ?? 0} of ${2 * a.runs}; its Start over (a member's) ${a.x.startOver ?? 0}; the person's Start over accepted ${a.x.personStartOver ?? 0}; A and B back in within 2 days ${a.x.regained ?? 0}`,
-    note: (a) =>
-      a.x.startOver && !a.x.personStartOver
-        ? `  FINDING: a mailbox reader that joins first is a member, so its Start over sets a member's lock: the person's Start over is refused and their devices can't rejoin (code-only, the code only on its install) for 7 days (${a.x.startOver} of ${a.runs}). Their one window is Remove with "It was lost or stolen" between its join (announced) and its Start over`
-        : "",
+      `it joined ${a.x.joined ?? 0}/${a.runs}, announced on ${a.x.announced ?? 0} of ${2 * a.runs}; its Start over (a member's lock) ${a.x.startOver ?? 0}; the person's Start over accepted ${a.x.personStartOver ?? 0}, A and B back on its root ${a.x.regained ?? 0} (B by the code on A ${a.x.bByCode ?? 0}), X out ${a.x.xOut ?? 0}`,
     scale: 0.2,
   },
   {
