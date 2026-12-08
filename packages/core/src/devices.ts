@@ -30,10 +30,10 @@ export interface DeviceView {
 }
 
 /**
- * Adding a device, on either side (§4.3):
- * - the opener (`add`): `showing` the code until `until`, `entering` once the other device joined, `adding` while the
+ * The code fallback, on either side (§4.3, prompted by itself, §4.7 item 5):
+ * - the opener (a member, for a joining device): `showing` the code until `until`, `entering` once the other device joined, `adding` while the
  *   confirmations, the first upload and the commit go, `waiting` for the new device's own record, `added`; or `failed`;
- * - the joiner (`join`): `joining` through the steps, then `added`; or `failed`.
+ * - the joiner (`enterCode`): `joining` through the steps, then `added`; or `failed`.
  */
 export type PairingPhase = "showing" | "entering" | "adding" | "waiting" | "added" | "joining" | "failed";
 /**
@@ -57,6 +57,27 @@ export interface PairingView {
   failure: PairingFailure | null;
 }
 
+/**
+ * §4.7 item 7, this Mac joining by signing in: `adding` (the key is here, the server adding it), `waiting` for one of
+ * the other devices (`offerCode`: "Use a code instead" after 2 minutes), `code` (type the code shown on another device;
+ * `codeShowing`: one shows it now), `stepUp` (a code to the account first), `failed` (`mailbox`: couldn't be confirmed
+ * through the mailbox; `expired`: a day without an answer, Try again).
+ */
+export interface JoiningView {
+  phase: "adding" | "waiting" | "code" | "stepUp" | "failed";
+  offerCode: boolean;
+  codeShowing: boolean;
+  failure: "mailbox" | "expired" | null;
+}
+
+/** §4.7 item 7 (the design review, A5): a device the server added since this Mac last looked, until dismissed */
+export interface AddedNotice {
+  installId: string;
+  /** its name once its record arrived; null: "A device was added" */
+  name: string | null;
+  at: number;
+}
+
 export interface DevicesState {
   status: DevicesStatus;
   /** the Terno account's address (where a step-up code goes) */
@@ -76,6 +97,14 @@ export interface DevicesState {
   notAdded: { kind: string; count: number }[];
   /** the local guard (§3.3): past the day's lookups, this device works on its own until then (its next midnight) */
   aloneUntil: number | null;
+  /** §4.7: this Mac joining the account's devices by itself; null: not joining */
+  joining: JoiningView | null;
+  /** §4.7 item 7: devices added since this Mac last looked, each with "Not you?" */
+  added: AddedNotice[];
+  /** §4.7 item 5: another device shows the code for a joining device, with "Show code here" */
+  codeShownOn: { installId: string; name: string | null } | null;
+  /** §4.7 item 7: a device asked to join and couldn't be confirmed (the warning, with Sign out all other devices) */
+  suspected: boolean;
 }
 
 export const DEVICES_UNAVAILABLE: DevicesState = {
@@ -89,4 +118,8 @@ export const DEVICES_UNAVAILABLE: DevicesState = {
   restoreUntil: null,
   notAdded: [],
   aloneUntil: null,
+  joining: null,
+  added: [],
+  codeShownOn: null,
+  suspected: false,
 };

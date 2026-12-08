@@ -920,12 +920,20 @@ export const contract = {
    * (unreachable, a code to the account first: `STEP_UP` in details), never an older list
    */
   "devices.list": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
-  /** Add a device: a pairing opens and its code is in `pairing` (the first time, a step-up first: `STEP_UP` in details) */
-  "devices.add": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
   /** the opener's Cancel, or the joiner's: this Mac's side of the pairing ends (its code is spent) */
   "devices.cancelPairing": m<DevicesState>()(empty),
-  /** Add this device: the code shown on the other device; resolves once this Mac is added (or why not, in `pairing`) */
-  "devices.join": m<DevicesState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 6 * 60_000 }),
+  /** §4.7 item 5: this Mac's code-mode join, the code shown on the other device; resolves once this Mac is added */
+  "devices.enterCode": m<DevicesState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 6 * 60_000 }),
+  /** §4.7: "Use a code instead" while this Mac waits for its other devices */
+  "devices.useCode": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** §4.7: "Try again" after this Mac's join ran out */
+  "devices.joinAgain": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** §4.7 item 5: "Show code here", for the joining device whose code another device shows */
+  "devices.showCodeHere": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** §4.7 item 7: "That's not me" on the code prompt: the join ends */
+  "devices.notMe": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** §4.7 item 7: the "{device} was added" notice dismissed */
+  "devices.dismissAdded": m<DevicesState>()(z.object({ installId: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) }).strict()),
   /** step-up: a sign-in code to the Terno account's address (Remove, Start over and the first Add need one) */
   "devices.sendCode": m<{ email: string }>()(empty, { timeoutMs: 30_000 }),
   /** step-up: the code, verified for this session (no new session: Pro and AI work go on) */

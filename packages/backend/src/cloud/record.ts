@@ -48,6 +48,13 @@ export interface CloudRecord {
   hintQuietUntil: number;
   /** when the month's AI allowance renews, as the relay last said with its hint (0: not said) */
   hintUntil: number;
+  /**
+   * Plan 320 §4.7 items 1–2: how many other installs of the account were signed in when the server last said (sign-in,
+   * the entitlement; null: never said, a Mac signed in before this release), and the address sign-in codes come from
+   * (the knock's sender; null: not said, a dev server's outbox)
+   */
+  others: number | null;
+  codeFrom: string | null;
 }
 
 export interface Claim {
@@ -82,7 +89,7 @@ export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0 });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -130,6 +137,8 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     hintAt: num(r.hintAt),
     hintQuietUntil: num(r.hintQuietUntil),
     hintUntil: num(r.hintUntil),
+    others: typeof r.others === "number" && Number.isInteger(r.others) && r.others >= 0 ? r.others : null,
+    codeFrom: str(r.codeFrom),
   };
 }
 

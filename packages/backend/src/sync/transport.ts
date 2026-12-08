@@ -32,6 +32,13 @@ export type ShareFailure =
   | { kind: "stale" }
   | { kind: "badSignature" }
   | { kind: "homeActive"; until: number | null }
+  /** §4.7: the join ended, expired or isn't this install's */
+  | { kind: "joinGone" }
+  /** §4.7 item 8: the recovery lock holds until `until` (a mailbox join: use a code; a Start over: a member's only) */
+  | { kind: "codeOnly"; until: number | null }
+  | { kind: "locked"; until: number | null }
+  /** §4.7 item 5: another device shows this join's code (`opener`), or another join's pairing is live */
+  | { kind: "pairingBusy"; opener: string | null; until: number | null }
   /** offline, timed out, or an answer that wasn't the server's own */
   | { kind: "unreachable" }
   /** anything else the server said no to (a bad request, too large) */
@@ -145,6 +152,14 @@ export class ShareTransport {
         return { kind: "badSignature" };
       case "home_active":
         return { kind: "homeActive", until: error.until ?? null };
+      case "join_gone":
+        return { kind: "joinGone" };
+      case "code_only":
+        return { kind: "codeOnly", until: error.until ?? null };
+      case "locked":
+        return { kind: "locked", until: error.until ?? null };
+      case "pairing_busy":
+        return { kind: "pairingBusy", opener: error.opener ?? null, until: error.until ?? null };
       case "network":
       case "unavailable":
       case "upstream":

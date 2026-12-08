@@ -45,6 +45,12 @@ function offerTier(t: CatalogTier, lang: string): OfferTier {
 /** Plan 320: what the share routes are called with (`shareAccess`) */
 export type ShareAccess = { client: CloudClient; accountId: string; email: string; installId: string; session: string; pro: boolean };
 
+/** Plan 320 §4.7 items 1–2: what a sign-in or the entitlement said of the account's other installs and the codes' sender */
+const joinHintsOf = (said: { others?: number; codeFrom?: string }, record: CloudRecord): Pick<CloudRecord, "others" | "codeFrom"> => ({
+  others: said.others ?? record.others,
+  codeFrom: said.codeFrom ?? record.codeFrom,
+});
+
 /** an answer whose body says nothing more than that it worked */
 const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
 const normal = (email: string) => email.trim().toLowerCase();
@@ -931,7 +937,7 @@ export class ProService implements ProAccess {
         await this.host.secrets.put(this.names.session, signed.session, "other");
         this.sessionEnded();
         const sameAccount = record.accountId === signed.accountId;
-        record = { ...record, accountId: signed.accountId, email: signed.email, owner: owner.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }) };
+        record = { ...record, accountId: signed.accountId, email: signed.email, owner: owner.email, signedIn: true, entitlement: sameAccount ? record.entitlement : null, aiConsent: sameAccount && record.aiConsent, ...(sameAccount ? {} : { hintAt: 0, hintQuietUntil: 0, hintUntil: 0, welcomeAt: 0 }), ...joinHintsOf(signed, record) };
         await this.save(record);
         this.tellSignedIn(signed.accountId);
         // plan 320: a purchase made on this Mac goes to the account the person here just proved, whatever its address,
@@ -1002,8 +1008,11 @@ export class ProService implements ProAccess {
 
   private async fetchEntitlement(record: CloudRecord, session: string): Promise<void> {
     let token: string | null;
+    let hints: { others?: number; codeFrom?: string } = {};
     try {
-      token = (await this.need().post("/v1/entitlement", {}, entitlementResponse, { session })).token;
+      const res = await this.need().post("/v1/entitlement", {}, entitlementResponse, { session });
+      token = res.token;
+      hints = res;
     } catch (error) {
       // 404: the account has no Pro to give
       if (!(error instanceof CloudRequestError && error.code === "not_found")) throw error;
@@ -1012,7 +1021,7 @@ export class ProService implements ProAccess {
     // what doesn't verify isn't kept: Pro comes only from a token this build trusts
     const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
     const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
-    await this.save({ ...record, entitlement, refreshedAt: this.host.now(), stale: false });
+    await this.save({ ...record, entitlement, refreshedAt: this.host.now(), stale: false, ...joinHintsOf(hints, record) });
   }
 
   /** The linked account's Pro, asked for again (and a pending purchase's state). */
@@ -1132,6 +1141,29 @@ export class ProService implements ProAccess {
   /** Plan 320: a code sent for a step-up was used (or given up): its watch ends */
   codeUsed(): void {
     this.endChallenge();
+  }
+
+  /**
+   * Plan 320 §4.7 item 2 (the design review, A12): how many other installs of the account are signed in. A Mac signed
+   * in before this release has never been told: it asks the entitlement once (no code is mailed), and only a "more than
+   * none" there leads to a join (and its step-up code).
+   */
+  async others(): Promise<number | null> {
+    const record = await this.load();
+    if (!record.signedIn) return null;
+    if (record.others === null && this.client) {
+      await this.serial(async () => {
+        const now = await this.verify();
+        const session = await this.secret(this.names.session);
+        if (session && now.signedIn) await this.fetchEntitlement(now, session).catch(() => {});
+      });
+    }
+    return (await this.load()).others;
+  }
+
+  /** Plan 320 §4.7 item 1: the address Terno's sign-in mail comes from, as the server said (the knock's sender) */
+  async codeFrom(): Promise<string | null> {
+    return (await this.load()).codeFrom ?? this.challenge?.fromEmail ?? null;
   }
 
   // ───────────────────────────── ProAccess ─────────────────────────────

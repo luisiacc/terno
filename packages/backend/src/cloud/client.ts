@@ -22,6 +22,8 @@ export class CloudRequestError extends Error {
     readonly time?: number,
     /** plan 320 §4.4: the account's current epoch, on `not_member` */
     readonly epoch?: number,
+    /** plan 320 §4.7 item 5: on `pairing_busy`, the install showing the code */
+    readonly opener?: string,
   ) {
     super(`Terno's server: ${code} (${status})`);
     this.name = "CloudRequestError";
@@ -107,7 +109,7 @@ export class CloudClient {
     }
     if (!res.ok) {
       const parsed = errorResponse.safeParse(json);
-      if (parsed.success) throw new CloudRequestError(parsed.data.error, res.status, parsed.data.until, parsed.data.time, parsed.data.epoch);
+      if (parsed.success) throw new CloudRequestError(parsed.data.error, res.status, parsed.data.until, parsed.data.time, parsed.data.epoch, parsed.data.opener);
       // review 2026-11-28 (Astra #6): only the server's own words change the app's state; a gateway's bare 403 or 404 is
       // something in the way, retried later, never a sign-out or "no Pro"
       throw new CloudRequestError("unavailable", res.status);

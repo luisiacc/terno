@@ -36,7 +36,9 @@ import {
  */
 
 type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; ct: string; expires?: number; thread?: number };
-type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number };
+type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string };
+/** §4.7: a join as the fake keeps it (code mode is what the backend's unit tests drive; the mailbox runs on the real Worker) */
+type Join = { id: string; installN: string; mode: "mailbox" | "code"; nN: string; state: "open" | "ended"; until: number };
 
 export interface FakeSession {
   installId: string;
@@ -53,6 +55,8 @@ export class FakeShare {
   readonly devices = new Map<string, { addedAt: number; seenAt: number | null }>();
   readonly records = new Map<string, Rec>();
   pairing: Pairing | null = null;
+  readonly joins = new Map<string, Join>();
+  devicesRev = 0;
   /** the cron deleted the account's object (Pro ended long ago): the list says so, everything else is 410 */
   deleted = false;
   readonly sessions = new Map<string, FakeSession>();
@@ -75,7 +79,7 @@ export class FakeShare {
   }
 
   private ok(extra: object = {}): Response {
-    return Response.json({ ...this.meta(), ...extra });
+    return Response.json({ ...this.meta(), devicesRev: this.devicesRev, ...extra });
   }
 
   private err(status: number, error: string, extra: object = {}): Response {
@@ -130,10 +134,13 @@ export class FakeShare {
       return this.err(410, "share_gone");
     }
     const member = this.devices.has(s.installId);
-    const signed = (SHARE_SIGNED_ROUTES as readonly string[]).includes(route);
+    // a joiner cancels its own join unsigned
+    const ownCancel = route === "join/cancel" && this.joins.get(body.joinId as string)?.installN === s.installId;
+    const signed = (SHARE_SIGNED_ROUTES as readonly string[]).includes(route) && !ownCancel;
     if (signed) {
       const epoch = typeof body.epoch === "number" ? body.epoch : 1;
-      const key = body.bootstrap === true && typeof body.verifyKey === "string" ? fromBase64Url(body.verifyKey) : this.verifyKey;
+      const bootCommit = route === "pair/commit" && this.pairing?.id === body.pairingId ? this.pairing.boot : undefined;
+      const key = body.bootstrap === true && typeof body.verifyKey === "string" ? fromBase64Url(body.verifyKey) : bootCommit ? fromBase64Url(bootCommit) : this.verifyKey;
       if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSignedRoute, epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
     }
     // an epoch's start, signed under the key it registers (the post-quantum review, A4)
@@ -204,22 +211,58 @@ export class FakeShare {
         const p = pairOpenRequest.parse(body);
         if ("bootstrap" in p) {
           if (!stepUp) return this.err(403, "step_up_required");
-          if (this.verifyKey) {
-            if (p.verifyKey !== b64(this.verifyKey)) return this.err(409, "already_initialized");
-          } else {
-            this.verifyKey = fromBase64Url(p.verifyKey);
-            this.epoch = 1;
-            this.devices.set(s.installId, { addedAt: this.now(), seenAt: null });
-          }
+          // §4.7 item 4: set up only at the commit
+          if (this.verifyKey) return this.err(409, "already_initialized");
         } else if (!member || p.epoch !== this.epoch) return this.notMember();
-        this.pairing = { id: p.pairingId, opener: s.installId, nO: p.nO, joiner: null, nN: null, msgs: [], state: "open", commit: null, until: this.now() + PAIR_TTL_MS };
+        const joinId = (p as { joinId?: string }).joinId;
+        const live = this.live();
+        if (live && joinId !== undefined && live.joinId === joinId && live.opener !== s.installId && !(p as { takeOver?: boolean }).takeOver) return this.err(409, "pairing_busy", { opener: live.opener });
+        this.pairing = { id: p.pairingId, opener: s.installId, nO: p.nO, joiner: null, nN: null, msgs: [], state: "open", commit: null, until: this.now() + PAIR_TTL_MS, ...(joinId !== undefined ? { joinId } : {}), ...("bootstrap" in p ? { boot: p.verifyKey } : {}) };
+        this.wake();
         return this.ok({ until: this.pairing.until });
+      }
+      case "join/ask": {
+        if (!s.pro) return this.err(403, "not_pro");
+        if (!stepUp) return this.err(403, "step_up_required");
+        const j = body as { joinId: string; mode: "mailbox" | "code"; nN: string };
+        const had = this.joins.get(j.joinId);
+        const until = had?.until ?? this.now() + 24 * 60 * 60_000;
+        if (!had) this.joins.set(j.joinId, { id: j.joinId, installN: s.installId, mode: j.mode, nN: j.nN, state: "open", until });
+        this.wake();
+        return this.ok({ until });
+      }
+      case "join/pending": {
+        if (this.verifyKey && !member) return this.notMember();
+        const pending = [...this.joins.values()].filter((j) => j.state === "open" && j.installN !== s.installId).map((j) => ({ joinId: j.id, installN: j.installN, mode: j.mode, nN: j.nN, until: j.until }));
+        return this.ok({ pending });
+      }
+      case "join/wait": {
+        const j = this.joins.get(body.joinId as string);
+        if (!j || j.installN !== s.installId) return this.err(404, "join_gone");
+        const pairing = this.live()?.joinId === j.id;
+        const knows = body.knows as { pairing?: boolean } | undefined;
+        if (j.state === "open" && pairing === (knows?.pairing ?? false))
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 2_000);
+            this.waiters.push(() => (clearTimeout(timer), resolve()));
+          });
+        return this.ok({ state: j.state === "ended" ? "ended" : "waiting", pairing: this.live()?.joinId === j.id, until: j.until });
+      }
+      case "join/cancel": {
+        const j = this.joins.get(body.joinId as string);
+        if (!j) return this.err(404, "join_gone");
+        if (j.installN !== s.installId && !member) return this.notMember();
+        this.joins.delete(j.id);
+        if (this.pairing?.joinId === j.id && (this.pairing.state === "open" || this.pairing.state === "joined")) this.pairing.state = "ended";
+        this.wake();
+        return this.ok();
       }
       case "pair/join": {
         if (!s.pro) return this.err(403, "not_pro");
         const p = pairJoinRequest.parse(body);
         const pr = this.live();
         if (!pr || pr.joiner || pr.opener === s.installId) return this.err(404, "pairing_gone");
+        if (pr.joinId !== undefined && (pr.joinId !== p.joinId || this.joins.get(pr.joinId)?.installN !== s.installId)) return this.err(404, "pairing_gone");
         pr.joiner = s.installId;
         pr.nN = p.nN;
         pr.state = "joined";
@@ -263,7 +306,15 @@ export class FakeShare {
         const p = pairCommitRequest.parse(body);
         const pr = this.pairing;
         if (!pr || pr.id !== p.pairingId || pr.opener !== s.installId || pr.joiner !== p.installN || pr.msgs.length < PAIR_STEPS.length) return this.err(404, "pairing_gone");
+        if (pr.boot) {
+          if (this.verifyKey) return this.err(409, "already_initialized");
+          this.verifyKey = fromBase64Url(pr.boot);
+          this.epoch = 1;
+          this.devices.set(s.installId, { addedAt: this.now(), seenAt: null });
+        }
         this.devices.set(p.installN, { addedAt: this.now(), seenAt: null });
+        this.devicesRev++;
+        if (pr.joinId !== undefined) this.joins.delete(pr.joinId);
         pr.state = "committed";
         pr.commit = { epoch: p.epoch, sealed: p.sealed };
         this.wake();
@@ -306,6 +357,5 @@ export class FakeShare {
   }
 }
 
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 /** the skew the object allows, for tests that move a clock past it */
 export const SKEW_MS = CLOCK_SKEW_MAX_MS;

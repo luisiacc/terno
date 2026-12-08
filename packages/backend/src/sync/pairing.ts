@@ -105,8 +105,11 @@ export interface OpenerSide {
   accountId: string;
   epoch: number;
   keys: ShareKeys;
-  /** whether the account is being set up by this pairing (`pair/open { bootstrap }`, with step-up) */
+  /** whether the account is being set up by this pairing (`pair/open { bootstrap }`, with step-up; set up at the commit) */
   bootstrap: boolean;
+  /** §4.7 item 5: the code-mode join it serves; `takeOver`: "Show code here" ends another member's pairing for it */
+  joinId?: string;
+  takeOver?: boolean;
   /** `R`, for the commit */
   root(): Promise<Uint8Array>;
   /** N joined: the person on this Mac sees "A device is entering the code…" */
@@ -148,7 +151,10 @@ export class OpenerPairing {
 
   async open(): Promise<void> {
     const { transport, epoch, keys } = this.side;
-    const body = this.side.bootstrap ? { bootstrap: true, verifyKey: b64(keys.verifyKey), pairingId: this.pairingId, nO: b64(this.nO) } : { epoch, pairingId: this.pairingId, nO: b64(this.nO) };
+    const join = this.side.joinId !== undefined ? { joinId: this.side.joinId } : {};
+    const body = this.side.bootstrap
+      ? { bootstrap: true, verifyKey: b64(keys.verifyKey), pairingId: this.pairingId, nO: b64(this.nO), ...join }
+      : { epoch, pairingId: this.pairingId, nO: b64(this.nO), ...join, ...(this.side.takeOver ? { takeOver: true } : {}) };
     const res = await transport.call("pair/open", body, pairOpenResponse, { sign: { keys, epoch, route: "pair/open" }, signal: this.side.signal });
     if (!res.ok) throw new PairingFailed(failureOf(res.failure), res.failure);
     this.heard(res.value.until);
@@ -242,6 +248,8 @@ export class OpenerPairing {
 export interface JoinerSide {
   transport: ShareTransport;
   accountId: string;
+  /** §4.7 item 5: the code-mode join whose pairing this is */
+  joinId?: string;
   /** the code found its pairing: Cancel from now on ends it on the server too */
   bound?(cancel: () => Promise<void>): void;
   /** the server's time (the pairing's `until` is on its clock) */
@@ -261,7 +269,7 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
   // fixed before anything is sent: the code's 5 minutes as this Mac counts them (A3)
   const deadline = new PairingDeadline(side.monotonic ? () => side.monotonic!() : undefined);
   const nN = random(PAIR_NONCE_BYTES);
-  const joined = await transport.call("pair/join", { nN: b64(nN) }, pairJoinResponse, { signal });
+  const joined = await transport.call("pair/join", { nN: b64(nN), ...(side.joinId !== undefined ? { joinId: side.joinId } : {}) }, pairJoinResponse, { signal });
   if (!joined.ok) throw new PairingFailed(joined.failure.kind === "refused" && joined.failure.code === "not_found" ? "expired" : failureOf(joined.failure), joined.failure);
   const { pairingId, installO } = joined.value;
   side.bound?.(() => cancelPairing(transport, pairingId));
