@@ -171,3 +171,19 @@ Codex reviewed commits `2120fbcf3..ee6ac9b47` and reported 8 findings; all 8 wer
 6. **LRU cache test expectation** (`packages/db/src/navigation.test.ts:101`): updated the 1-entry cache eviction assertion to reflect the 16-entry LRU keeping warm threads across missing-id lookups while still rejecting oversized bodies and closed handles.
 7. **Batch acquisition failure test** (`packages/db/src/s48-batch-read.int.test.ts:46`): fault injection for `failure === "acquisition"` now throws on the 2nd `sqlBodyProtocol(db).retain` call so partial-batch release of the 1st retained capture is exercised.
 8. **Direct SQL query-count assertions through `SqlMailStore.threads.get`** (`packages/db/src/thread-read-cache.test.ts`): added query-count assertions verifying 1 batched `body_heads` `db.all` query (0 per-message `db.get`) on a 10-message thread and 1 message materialization on a > 16 MiB thread.
+
+## Verification
+
+- Typecheck (`@terno/core`, `@terno/db`, `@terno/idb`, `@terno/backend`, `@terno/web`): passed (`apps/site` excluded due to unrelated concurrent edits in the shared checkout).
+- Lint (`pnpm lint`): passed (0 warnings, 0 errors across 2,797 files).
+- Unit suites:
+  - `packages/core/src`: 62/62 files passed (1,264 passed, 2 skipped).
+  - `packages/db/src`, `packages/idb/src`, `packages/store/src`: 157/157 files passed (3,576 passed, 1 skipped).
+  - `db-wasm` (full SQLite-WASM suite, including `store.conformance.test.ts`): 58/58 files passed.
+  - Renderer unit suites (`mail-prepare`, `mail`, `mail-css`, `mail-dark`, `quote-html`, `format`, `keyboard`, `selection`, `warm`, `threads`, `threads-hydration`, `reader-message-memo`, `reader-compose-focus`, `reader-pane-transition`): all passed.
+  - `architecture.test.ts` (including no-lazy-loading) and `source-scan.test.ts`: 2/2 files passed (10/10 tests).
+- Playwright e2e (`reader`, `reader-mark-read`, `reader-find`, `warm`, `list-layout`, `mail-repaint`, `themes`): 46/48 passed; the 2 failures were pre-existing screenshot baseline drift unrelated to this series (`list-light.png` sidebar rows and `settings-appearance-{light,dark}.png` settings dialog; all HTML reader screenshots passed).
+- Perf gates:
+  - `mail-css.perf.spec.ts`, `mail-dark.perf.spec.ts`, `cid-render.perf.spec.ts`, `reader-input.perf.spec.ts`: 4/4 passed.
+  - `e2e/perf.spec.ts` (`holding j`, `a long conversation`, `1,500 rows deep`): 3/3 passed (`j: keydown → selection committed` 4.40ms p50 / 8.40ms p95; `long conversation: expanding` 16.70ms p50 / 16.80ms max, 0 long animation frames; `List Enter → first frame with conversation` 25.00ms p50 / 25.80ms max).
+  - `packages/backend/src/backend.perf.test.ts` (`idle: RPC round trip`, 29.5k threads): `rpc: open thread` 0.12ms p50 / 0.25ms p95 / 0.35ms max (budget 2ms).
