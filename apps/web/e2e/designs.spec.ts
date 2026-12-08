@@ -732,9 +732,9 @@ test.describe("Lumen: search behind a button", () => {
 test.describe("a new install", () => {
   test.use({ design: null });
   test("a new install, and an install from before designs", async ({ app: page, server }) => {
-    await scenario("opens in Atelier, in the GitHub palettes (plans 98, 358)", async () => {
+    await scenario("opens in Atelier, in its own colors (plan 358)", async () => {
       await expect(page.locator("html")).toHaveAttribute("data-design", "atelier");
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "github-light");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "atelier-light");
     });
     await scenario("Lumen in GitHub goes to Graphite in its own colors, and every style comes back as it was left, in both modes and after a reload", async () => {
       await server.backend.server.invoke("settings.update", { theme: "light", design: "lumen", lightTheme: "github-light", darkTheme: "github-dark" }, ctx);

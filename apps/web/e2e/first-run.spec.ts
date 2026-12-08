@@ -20,7 +20,7 @@ const step = (page: Page) => page.getByTestId("first-run");
 const preview = (page: Page) => page.getByTestId("first-run-preview");
 
 test.describe("first-run setup", () => {
-  // a new install: its own defaults (Atelier in the GitHub palettes, plan 358), not a project's design
+  // a new install: its own defaults (Atelier in its own colors, plan 358), not a project's design
   test.use({ backendOptions: { empty: true, ownerClaims: true }, design: null });
 
   test("the preview's sidebar is spaced as Graphite's real one (plan 137)", async ({ app: page }) => {
@@ -80,9 +80,9 @@ test.describe("first-run setup", () => {
   test("layout, then style and colors, each live in the app and the preview; Back keeps the picks", async ({ app: page, server }) => {
     await open(page);
     await expect(step(page)).toHaveAttribute("data-step", "layout");
-    // the defaults: Atelier in GitHub Light, Split, with the sample mail and its open conversation
+    // the defaults: Atelier in its own colors, Split, with the sample mail and its open conversation
     await expect(preview(page)).toHaveAttribute("data-design", "atelier");
-    await expect(preview(page)).toHaveAttribute("data-theme", "github-light");
+    await expect(preview(page)).toHaveAttribute("data-theme", "atelier-light");
     await expect(preview(page)).toHaveAttribute("data-layout", "split");
     await expect(preview(page).getByTestId("thread-row")).toHaveCount(7);
     await expect(preview(page)).toContainText("Dinner on Friday?");
@@ -239,8 +239,12 @@ test.describe("first-run setup", () => {
   test("a style brings its own palettes back, in view, wherever the list was scrolled (plan 138)", async ({ app: page, server }) => {
     await open(page);
     await page.getByTestId("first-run-continue").click();
+    // the default: the style's own colors, first in the list
+    await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("theme-card-design-light")).toBeInViewport();
+    // a palette partway down the list, for Atelier
+    await page.getByTestId("theme-card-github-light").click();
     await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("theme-card-github-light")).toBeInViewport();
     await page.getByTestId("first-run-design-lumen").click();
     await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("theme-card-design-light")).toBeInViewport({ ratio: 1 });

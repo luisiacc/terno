@@ -43,9 +43,8 @@
     // plan 248: or a family installed on the computer, "local:<name>", a plain name (@terno/core LOCAL_FAMILY_RE)
     // oxlint-disable-next-line no-control-regex -- a family's name refuses control characters
     var FAMILY = /^(?! )[^"'\\;{}<>\u0000-\u001f\u007f]{1,100}(?<! )$/;
+    // plan 358: a new install's defaults (the backend's DEFAULT_SETTINGS: Atelier in its own colors), and what older caches move to
     var DEFAULT = { v: 2, design: "atelier", light: "atelier-light", dark: "atelier-dark", vibrancy: { light: false, dark: false } };
-    // plan 98: a new install's defaults (the backend's DEFAULT_SETTINGS); DEFAULT above is what older caches move to
-    var FRESH = { design: "atelier", light: "github-light", dark: "github-dark" };
     var a = null;
     var cached = localStorage.getItem(KEY);
     try {
@@ -54,9 +53,7 @@
     if (!a || typeof a !== "object") {
       // v1 kept only the mode under unica:theme (terno:theme since the move above): convert it once
       var legacy = localStorage.getItem("terno:theme");
-      // nothing cached at all (not a broken cache) and no v1 key: a new install, in the new defaults
-      var base = cached === null && legacy === null ? FRESH : DEFAULT;
-      a = { v: 2, mode: MODES.indexOf(legacy) >= 0 ? legacy : "system", design: base.design, light: base.light, dark: base.dark, motion: 75, vibrancy: DEFAULT.vibrancy };
+      a = { v: 2, mode: MODES.indexOf(legacy) >= 0 ? legacy : "system", design: DEFAULT.design, light: DEFAULT.light, dark: DEFAULT.dark, motion: 75, vibrancy: DEFAULT.vibrancy };
       localStorage.setItem(KEY, JSON.stringify(a));
       localStorage.removeItem("terno:theme");
     } else if (a.v !== 2) {

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { DEFAULT_DESIGN, FONT_IDS, LOCAL_FAMILY_RE } from "@terno/core";
+import { designById } from "@terno/ui/designs/index";
 import { motionVars } from "@terno/ui/themes/apply";
 import { describe, expect, it } from "vitest";
 
@@ -49,15 +50,16 @@ describe("theme.js", () => {
     expect(run({ desktop: "linux" }).attrs.has("data-vibrancy")).toBe(false);
   });
 
-  it("defaults: system mode on a light OS, Atelier in the GitHub palettes (plans 98, 358), motion 75", () => {
+  it("defaults: system mode on a light OS, Atelier in its own colors (plan 358), motion 75", () => {
     const r = run();
     expect(r.classes.has("dark")).toBe(false);
     expect(r.attrs.get("data-design")).toBe("atelier");
-    // the backend's default, so the first frame never paints another style and swaps
-    expect(r.attrs.get("data-design")).toBe(DEFAULT_DESIGN);
-    expect(r.attrs.get("data-theme")).toBe("github-light");
-    expect(run({ dark: true }).attrs.get("data-theme")).toBe("github-dark");
-    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ design: "atelier", light: "github-light", dark: "github-dark" });
+    expect(r.attrs.get("data-theme")).toBe("atelier-light");
+    expect(run({ dark: true }).attrs.get("data-theme")).toBe("atelier-dark");
+    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ design: "atelier", light: "atelier-light", dark: "atelier-dark" });
+    // the backend's default style in its own colors, so the first frame never paints another look and swaps
+    const { palette } = designById(DEFAULT_DESIGN);
+    expect([r.attrs.get("data-design"), r.attrs.get("data-theme"), run({ dark: true }).attrs.get("data-theme")]).toEqual([DEFAULT_DESIGN, palette.light, palette.dark]);
     expect(r.attrs.get("data-motion")).toBe("on");
     expect(r.style.colorScheme).toBe("light");
     expect(r.attrs.has("data-vibrancy")).toBe(false);

@@ -326,7 +326,7 @@ describe("app.import: designs (plan 15)", () => {
     expect((await to.client.call("app.bootstrap", {})).settings).toMatchObject({ design: "atelier", lightTheme: "github-light", darkTheme: "design" });
 
     const fresh = setup();
-    // the palettes this install shows stay (plan 98: a new install's are GitHub's)
+    // the palettes this install shows stay (plan 358: a new install's are the style's own)
     const { lightTheme, darkTheme } = (await fresh.client.call("app.bootstrap", {})).settings;
     const { design: _d, previousLightTheme: _pl, previousDarkTheme: _pd, ...legacy } = dump.settings;
     await fresh.client.call("app.import", { data: { ...dump, settings: { ...legacy, lightTheme: "solarized-light", darkTheme: "nord" } as never } });

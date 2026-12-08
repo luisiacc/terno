@@ -31,10 +31,10 @@ const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 const nord = { id: "mi-nord", name: "Mi Nord", mode: "dark" as const, extends: "nord" as const, tokens: { primary: "#88c0d0" } };
 
 describe("appearance settings", () => {
-  it("new installs get the defaults: Atelier in the GitHub palettes, following the system (plans 98, 358)", async () => {
+  it("new installs get the defaults: Atelier in its own colors, following the system (plan 358)", async () => {
     const { client } = await setup();
     const s = (await client.call("app.bootstrap", {})).settings;
-    expect(s).toMatchObject({ theme: "system", design: "atelier", lightTheme: "github-light", darkTheme: "github-dark", previousLightTheme: null, previousDarkTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
+    expect(s).toMatchObject({ theme: "system", design: "atelier", lightTheme: "design", darkTheme: "design", previousLightTheme: null, previousDarkTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
   });
 
   it("a legacy blob keeps its mode and gets the new fields' defaults", async () => {
@@ -74,7 +74,7 @@ describe("appearance settings", () => {
     // a light-mode slot can't take a dark custom theme
     expect(await errorOf(client.call("settings.update", { customThemes: [nord], lightTheme: "custom:mi-nord" }))).toMatchObject({ code: "BAD_REQUEST" });
     expect(await errorOf(client.call("settings.update", { customThemes: [{ ...nord, tokens: { primary: "red;}body{display:none" } }] }))).toMatchObject({ code: "BAD_REQUEST" });
-    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark", customThemes: [] });
+    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design", customThemes: [] });
   });
 
   it("deleting a custom theme in use falls back to Style colors", async () => {
@@ -202,7 +202,7 @@ describe("designs (plan 15)", () => {
     await client.call("settings.update", { motionMs: 50 });
     expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {})).toMatchObject({ appearanceVersion: 3 });
     expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {}).lightTheme).toBeUndefined();
-    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark" });
+    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design" });
   });
 
   it("plan 138: a style's kept palettes persist and read like the slots: legacy names, and anything that no longer fits is its own colors", async () => {

@@ -244,7 +244,7 @@ for (const scheme of ["light", "dark"] as const) {
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`first run (${scheme})`, () => {
-    // plan 98: a new install's own look (Atelier in the GitHub palettes, plan 358)
+    // plan 98: a new install's own look (Atelier in its own colors, plan 358)
     test.use({ backendOptions: { empty: true, ownerClaims: true }, design: null, colorScheme: scheme });
 
     test("setup: layout, style and colors, account", async ({ app: page }) => {

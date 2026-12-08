@@ -68,9 +68,9 @@ export const APPEARANCE_VERSION = 3;
  * Plan 15 (v2): everyone moves to the full Lumen look (Lumen and its own
  * colors): the user asked for it to be the default. A palette chosen before is
  * remembered as "previous", one click away under Colors, but no longer
- * applied. Plan 98 (v3): new installs default to the GitHub palettes; a
- * profile that already exists keeps what it shows ("design" where it never
- * chose). `fresh` is read from the raw stored object, before any migration
+ * applied. Plan 98 (v3): new installs defaulted to the GitHub palettes; a
+ * profile that already existed kept what it showed ("design" where it never
+ * chose). Since plan 358 a new install's default is "design" too. `fresh` is read from the raw stored object, before any migration
  * adds a field. Pure: reads apply it until the next write persists it.
  */
 export function migrateAppearance(s: StoredSettings, fresh = Object.keys(s).length === 0): StoredSettings {
@@ -189,10 +189,10 @@ export const DEFAULT_SETTINGS: General = {
   // new installs start local; migration v3 writes false for installs that predate it
   localMode: true,
   theme: "system",
-  // plan 358: Atelier (Lumen before); plan 98: in the GitHub palettes (profiles from before keep the style's own, see migrateAppearance)
+  // plan 358: Atelier in its own colors (plan 98 had Lumen in the GitHub palettes)
   design: DEFAULT_DESIGN,
-  lightTheme: "github-light",
-  darkTheme: "github-dark",
+  lightTheme: DESIGN_PALETTE,
+  darkTheme: DESIGN_PALETTE,
   previousLightTheme: null,
   previousDarkTheme: null,
   designPalettes: {},

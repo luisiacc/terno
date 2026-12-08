@@ -278,7 +278,7 @@ export const test = base.extend<Fixtures>({
     // plan 333: and the key hints after the mouse: Settings' Tips off, as someone who turned them off has it
     if (!tips) await server.backend.server.invoke("settings.update", { tips: false }, { clientId: "setup", origin: "dev" as const });
     if (formatBar) await page.addInitScript(() => { if (localStorage.getItem("terno:format-bar") === null) localStorage.setItem("terno:format-bar", "shown"); });
-    // a project's design in its own colors, as its baselines show it (plan 98's GitHub defaults are a new install's: `design: null`)
+    // a project's design in its own colors, as its baselines show it (a new install's defaults, plan 358: `design: null`)
     if (design) await server.backend.server.invoke("settings.update", { design, lightTheme: "design", darkTheme: "design" }, { clientId: "setup", origin: "dev" as const });
     if (layout) await server.backend.server.invoke("settings.update", { layout }, { clientId: "setup", origin: "dev" as const });
     await page.goto(`/?backend=${encodeURIComponent(server.url)}&token=e2e`);
