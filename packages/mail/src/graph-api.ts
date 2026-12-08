@@ -5,7 +5,7 @@
 // delta cursor (learn.microsoft.com/graph/delta-query-messages): a first sync lists the window newest first, then starts
 // the folder's delta; `@removed` only says a message left that folder. Bodies are `$value` MIME through the incoming
 // pool, as Gmail's are. Writes (flags, moves, folders, send) are stage 2b's, in graph-writes.ts.
-import { CAT_OTHER, CAT_PERSONAL, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES, isValidEmail, type MessageCategory } from "@terno/core";
+import { CAT_OTHER, CAT_PERSONAL, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES, JOIN_HEADER, isJoinEnvelope, isValidEmail, type MessageCategory } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { FlagUpdate, IncomingMessage, ProviderFolder } from "@terno/store";
@@ -18,7 +18,7 @@ import { retainedIncomingBytes } from "./incoming-size";
 import { createMicrosoftSession, MICROSOFT_ENDPOINTS, type MicrosoftEndpoints } from "./microsoft";
 import { codesOf, IMMUTABLE, isRecord, mailboxRefusedCodes, ROLES, type Call, type Catalog, type Role, type SyncedFolder } from "./graph-shared";
 import { createGraphWrites } from "./graph-writes";
-import { parseRaw, type ParsedMessage } from "./mime";
+import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { failedBeforeRequest, isFetchNetworkFailure, RequestNotDispatchedError } from "./net-errors";
 import { throttled } from "./provider-http";
 import { deadlineSignal, download, inlineCandidate, IncomingCaptureRefusal, IncomingResourceError, MESSAGE_FAILURES, NEVER, processingError, READ_TIMEOUT_MS, SEND_TIMEOUT_MS, type Held, type RequestDeadline } from "./rest-provider";
@@ -820,6 +820,8 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
       // plan 275: Graph's classification, wherever the message is (only the Inbox's decides a tab); none said: a new row is
       // Focused, a stored one keeps its own (code review #6)
       ...(envelope.inference ? { category: categoryOfInference(envelope.inference) } : { defaultCategory: CAT_PERSONAL }),
+      // plan 320 §4.7 item 6: a hidden join message (a search may find one in the hidden folder), which the stores drop
+      ...(parsed.joinHeader !== null && isJoinEnvelope(parsed, ctx.account.email) && { ternoJoin: true as const }),
     };
   }
 
@@ -1707,9 +1709,21 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
     async describe(providerId, signal) {
       ctx.requests?.check(MAIL, "reader");
       try {
-        const m = await api(`/me/messages/${enc(providerId)}?$select=id,subject,from,receivedDateTime`, { signal, preparation: signal, admission: "reader", limit: SMALL_BYTES });
+        const m = await api(`/me/messages/${enc(providerId)}?$select=id,subject,from,toRecipients,receivedDateTime`, { signal, preparation: signal, admission: "reader", limit: SMALL_BYTES });
         if (!isRecord(m) || m.id !== providerId) return;
         const from = isRecord(m.from) && isRecord(m.from.emailAddress) ? m.from.emailAddress : undefined;
+        // plan 320 §4.7 item 6: a hidden join message isn't mail to describe; its header is read only for one from and to
+        // the account alone (one more small read, never for other mail)
+        const address = (a: unknown) => (isRecord(a) && isRecord(a.emailAddress) && typeof a.emailAddress.address === "string" ? [{ name: "", email: a.emailAddress.address.toLowerCase() }] : []);
+        const fromAddress = address(m.from)[0];
+        const to = Array.isArray(m.toRecipients) ? m.toRecipients.flatMap(address) : [];
+        const own = ctx.account.email.toLowerCase();
+        if (fromAddress?.email === own && to.length === 1 && to[0]!.email === own) {
+          const h = await api(`/me/messages/${enc(providerId)}?$select=internetMessageHeaders`, { signal, preparation: signal, admission: "reader", limit: SMALL_BYTES });
+          const headers = isRecord(h) && Array.isArray(h.internetMessageHeaders) ? h.internetMessageHeaders : [];
+          const join = headers.flatMap((x) => (isRecord(x) && typeof x.name === "string" && x.name.toLowerCase() === JOIN_HEADER && typeof x.value === "string" ? [x.value] : []));
+          if (isJoinEnvelope({ joinHeader: oneHeader(join), from: fromAddress, to }, own)) return;
+        }
         const sender = from && (nonempty(from.name) ? from.name : nonempty(from.address) ? from.address : undefined);
         const date = typeof m.receivedDateTime === "string" ? Date.parse(m.receivedDateTime) : NaN;
         return { ...(nonempty(m.subject) && { subject: m.subject.trim() }), ...(sender && { from: sender.trim() }), ...(Number.isSafeInteger(date) && date > 0 && { date }) };

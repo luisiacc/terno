@@ -1,6 +1,6 @@
 import PostalMime, { type PostalMimeOptions } from "postal-mime";
 import { messageText } from "./visible-mail-text";
-import { MAX_INCOMING_MIME_BYTES, attachmentFilename, attachmentMime, bulkHeaders, parseAddressHeader, repairAddresses, parseListUnsubscribe, type Address, type Unsubscribe } from "@terno/core";
+import { JOIN_HEADER, MAX_INCOMING_MIME_BYTES, attachmentFilename, attachmentMime, bulkHeaders, parseAddressHeader, repairAddresses, parseListUnsubscribe, type Address, type Unsubscribe } from "@terno/core";
 import type { IncomingAttachment } from "@terno/store";
 
 export interface ParsedMessage {
@@ -19,6 +19,8 @@ export interface ParsedMessage {
   bulk: boolean;
   /** plan 96: List-Unsubscribe and List-Unsubscribe-Post, parsed */
   unsubscribe: Unsubscribe | null;
+  /** plan 320 §4.7 item 6: the X-Terno-Join header, unfolded; null when absent or repeated (`isJoinEnvelope` decides) */
+  joinHeader: string | null;
   bodyParts?: import("@terno/core").ExactBodyParts;
   preparedBodyTokens?: Uint16Array[];
   text: string | null;
@@ -98,6 +100,11 @@ export function headerFields(block: Uint8Array | undefined): (name: string) => s
   return (name) => fields.get(name) ?? [];
 }
 
+/** a header that must appear once: its value, else null (absent, or repeated) */
+export function oneHeader(values: readonly string[]): string | null {
+  return values.length === 1 ? values[0]! : null;
+}
+
 export function splitIds(value: string | null | undefined): string[] {
   return value ? (value.match(/<[^>]+>/g) ?? value.split(/\s+/)).map((s) => s.replace(/[<>]/g, "").trim()).filter(Boolean) : [];
 }
@@ -154,6 +161,7 @@ export async function parseRaw(raw: Uint8Array | string, options: { captureUnava
     listId: parseListId(header("list-id")),
     bulk: bulkHeaders({ listUnsubscribe: header("list-unsubscribe"), precedence: header("precedence"), autoSubmitted: header("auto-submitted") }),
     unsubscribe: parseListUnsubscribe(header("list-unsubscribe"), header("list-unsubscribe-post")),
+    joinHeader: oneHeader(values(JOIN_HEADER)),
     ...(unavailable ? { captureUnavailable: "size" as const } : {}),
     text: unavailable ? null : await messageText(email.text, email.html),
     html: unavailable ? null : email.html ?? null,

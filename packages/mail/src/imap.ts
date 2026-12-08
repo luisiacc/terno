@@ -4,10 +4,10 @@ import { sentCopyWarning, type SentCopyHooks } from "./sent-copy";
 import { FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES } from "@terno/core";
 import { createHash } from "node:crypto";
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
-import { bulkHeaders, parseListUnsubscribe } from "@terno/core";
+import { JOIN_HEADER, bulkHeaders, isJoinEnvelope, parseListUnsubscribe } from "@terno/core";
 import { L, type Localized } from "@terno/i18n";
 import type { IncomingMessage, ProviderFolder, ImapLocation, FlagSnapshotPage } from "@terno/store";
-import { headerFields, messageAddresses, parseListId, parseRaw, splitIds } from "./mime";
+import { headerFields, messageAddresses, oneHeader, parseListId, parseRaw, splitIds } from "./mime";
 import { isNetworkError } from "./net-errors";
 import { captureReasonOf, IncomingProcessingError } from "./incoming-processing";
 import { ImapIdentityError, LEAVE_FOLDER, MOVE_TO_FOLDER, type LeaveFolderPayload, type MoveToFolderPayload } from "@terno/store";
@@ -1302,7 +1302,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       for (let i = 0; i < found.length; i += 250) {
         const batch = found.slice(i, i + 250);
         const expected = new Set(batch);
-        for await (const msg of c.fetch(batch, { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true, headers: ["references", "list-id", "list-unsubscribe", "list-unsubscribe-post", "precedence", "auto-submitted", ...ADDRESS_HEADERS] }, { uid: true })) {
+        for await (const msg of c.fetch(batch, { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true, headers: ["references", "list-id", "list-unsubscribe", "list-unsubscribe-post", "precedence", "auto-submitted", JOIN_HEADER, ...ADDRESS_HEADERS] }, { uid: true })) {
           const m = msg as FetchMessageObject;
           if (!expected.delete(m.uid) || !(m.flags instanceof Set)) throw new ProviderError(L("errors.imap.listRefused"), false);
           const flags = [...m.flags];
@@ -1372,7 +1372,9 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           if (old) continue;
           const role = roleOf(path);
           // the raw address fields, read by our parser (plan 34); the server's envelope where one is missing
-          const addrs = messageAddresses(headerFields(m.headers), { from: env?.from, to: env?.to, cc: env?.cc, bcc: env?.bcc, replyTo: env?.replyTo });
+          const fields = headerFields(m.headers);
+          const addrs = messageAddresses(fields, { from: env?.from, to: env?.to, cc: env?.cc, bcc: env?.bcc, replyTo: env?.replyTo });
+          const joinHeader = oneHeader(fields(JOIN_HEADER));
           const incoming: IncomingMessage = {
             accountId,
             providerMsgId: key,
@@ -1406,6 +1408,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             hasAttachments: hasAttachmentPart(m.bodyStructure),
             size: m.size ?? 0,
             locations: [{ mailbox: path, uidvalidity, uid: m.uid, flags }],
+            // plan 320 §4.7 item 6: a hidden join message (APPENDed to Trash), which the stores drop
+            ...(joinHeader !== null && isJoinEnvelope({ joinHeader, from: addrs.from, to: addrs.to }, ctx.account.email) && { ternoJoin: true as const }),
           };
           fresh.push(incoming);
         }

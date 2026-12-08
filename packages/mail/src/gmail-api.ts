@@ -3,8 +3,8 @@ import { gmailSendBody } from "./outgoing-wire";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import { LEAVE_FOLDER, MOVE_TO_FOLDER, type IncomingMessage, type LeaveFolderPayload, type MoveToFolderPayload, type ProviderFolder } from "@terno/store";
-import { CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, decodeEncodedWords, isValidEmail, parseAddressHeader } from "@terno/core";
-import { parseRaw, type ParsedMessage } from "./mime";
+import { CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
+import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { cancelResponse, readResponseText, ResponseBodyLimitError, untilAborted } from "./http-body";
 import { readIncomingBody, type IncomingBody } from "./incoming-body";
 import { decodeGmailRaw } from "./gmail-original";
@@ -859,6 +859,8 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
             gmailLabels: labels,
             size: m.sizeEstimate ?? 0,
             attachments: parsed.captureUnavailable ? undefined : parsed.attachments,
+            // plan 320 §4.7 item 6: a hidden join message, which the stores drop
+            ...(parsed.joinHeader !== null && isJoinEnvelope(parsed, ctx.account.email) && { ternoJoin: true as const }),
           }, resource.promoted);
           if (admitted) await admitted;
         } catch (error) {
@@ -1592,13 +1594,16 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
       const q = new URLSearchParams({ format: "metadata", fields: "id,internalDate,payload/headers" });
       q.append("metadataHeaders", "Subject");
       q.append("metadataHeaders", "From");
+      // plan 320 §4.7 item 6: enough to tell a hidden join message, which isn't mail to describe
+      q.append("metadataHeaders", "To");
+      q.append("metadataHeaders", "X-Terno-Join");
       try {
         const m = await api<{ id?: unknown; internalDate?: unknown; payload?: { headers?: { name?: unknown; value?: unknown }[] } }>(`/messages/${encodeURIComponent(providerId)}?${q}`, { signal, preparationSignal: signal, admission: "background" });
         if (!isRecord(m) || m.id !== providerId) return;
-        const header = (name: string) => {
-          const value = Array.isArray(m.payload?.headers) ? m.payload.headers.find((h) => isRecord(h) && typeof h.name === "string" && h.name.toLowerCase() === name)?.value : undefined;
-          return typeof value === "string" ? value : undefined;
-        };
+        const values = (name: string) => (Array.isArray(m.payload?.headers) ? m.payload.headers : []).flatMap((h) => isRecord(h) && typeof h.name === "string" && h.name.toLowerCase() === name && typeof h.value === "string" ? [h.value] : []);
+        const header = (name: string) => values(name)[0];
+        const joinHeader = oneHeader(values(JOIN_HEADER));
+        if (joinHeader !== null && isJoinEnvelope({ joinHeader, from: parseAddressHeader(header("from") ?? "", { single: true })[0], to: parseAddressHeader(values("to").join(", ")) }, ctx.account.email)) return;
         // the sender parsed as written, then its name decoded (an encoded "Doe, Jane" is one name, never two addresses)
         const sender = parseAddressHeader(header("from") ?? "", { single: true })[0];
         const name = sender?.name ? decodeEncodedWords(sender.name).trim() : "";
