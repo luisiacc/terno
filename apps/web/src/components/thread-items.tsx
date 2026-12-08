@@ -12,7 +12,7 @@ import { aiAllowed, followupsOffered } from "~/lib/ai";
 import { itemLaterWindow, laterNote, laterPresets, laterStart, laterWindow, type LaterWindow, type TodayTask } from "~/lib/dated";
 import { keysOnTo } from "~/lib/feed-leave";
 import { slideInMs } from "~/lib/flash";
-import { runUndo, type Undo } from "~/lib/snack";
+import { runUndo, snack, type Undo } from "~/lib/snack";
 import type { Acted } from "~/lib/dated";
 import { setFollowupsShown, useFollowupsShown } from "~/lib/followups-shown";
 import { readerItems, readerLine, readerText, waitingLine, type ReaderItem, type ReaderItems } from "~/lib/reader-items";
@@ -22,7 +22,7 @@ import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-ta
 import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { forgetDone, noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
+import { forgetDone, noteDone, releaseDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET } from "./ai-card";
 import { ItemActionItems, type ItemActs, type ItemMenuParts } from "./item-actions";
 import { WhenForm } from "./when-fields";
@@ -278,10 +278,22 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
   const threadId = detail.thread.id;
   const done = useDoneHere((s) => (s.threadId === threadId ? s.keys : NO_KEYS));
   const undos = useDoneHere((s) => (s.threadId === threadId ? s.undos : NO_UNDOS));
-  // (iteration 5) a struck row's tick unticks with its Done's own Undo (the snack's and z's), its note let go with it
+  // (iteration 5) a struck row's tick unticks with its Done's own Undo (the snack's and z's), its note let go with it; one
+  // already running or used (z, another member of a merged row) asks nothing, and a failure says so, as z's does
   const untick = (key: string) => {
     const undo = undos.get(key);
-    return undo ? () => runUndo(undo).then(() => noteDone(threadId, [key], false)) : null;
+    if (!undo) return null;
+    return async (): Promise<boolean> => {
+      if (undo.state !== "ready") return false;
+      try {
+        await runUndo(undo);
+      } catch (error) {
+        snack.error((error as { message?: string }).message ?? t("dated.actFailed"));
+        return false;
+      }
+      releaseDone(threadId, key, undo);
+      return true;
+    };
   };
   const { lines, drop } = useCardLines(threadId, liveLines(items), done);
   const active = lines.some((l) => l.state === "live");
@@ -405,7 +417,7 @@ function RowFrame({ state, fold, children, ...li }: { state: RowState; fold: num
 const struckText = (state: RowState) => cn("decoration-transparent transition-[color,text-decoration-color] duration-base ease-motion", state === "done" && "text-muted-foreground line-through decoration-muted-foreground");
 
 /** An item's row: its tick (Done), and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
-function ItemRow({ threadId, item, targeted, state, untick, now, fold }: { threadId: number; item: ReaderItem; targeted: boolean; state: RowState; untick: (() => Promise<unknown>) | null; now: number; fold: number }) {
+function ItemRow({ threadId, item, targeted, state, untick, now, fold }: { threadId: number; item: ReaderItem; targeted: boolean; state: RowState; untick: (() => Promise<boolean>) | null; now: number; fold: number }) {
   const text = readerText(item);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   // done here, it's history on the card: no keys, no menu
@@ -480,7 +492,7 @@ function useFocusStaysInRow(ref: RefObject<HTMLElement | null>, state: RowState)
 }
 
 /** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */
-function WaitingRow({ row, task, state, untick, now, fold }: { row: FeedRow; task: WaitingTask; state: RowState; untick: (() => Promise<unknown>) | null; now: number; fold: number }) {
+function WaitingRow({ row, task, state, untick, now, fold }: { row: FeedRow; task: WaitingTask; state: RowState; untick: (() => Promise<boolean>) | null; now: number; fold: number }) {
   const act = (action: "done" | "dismiss" | "later", at?: number) => actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
@@ -505,7 +517,7 @@ const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: Dropdo
  * Undo to run it stays still. Shown at once either way, back if the act fails. Space ticks and unticks it from the
  * keyboard; it's named for its item. Centred on the words' first line, whatever the design's leading.
  */
-function RowTick({ text, finished, untick, done }: { text: string; finished: boolean; untick: (() => Promise<unknown>) | null; done: () => Promise<Acted> }) {
+function RowTick({ text, finished, untick, done }: { text: string; finished: boolean; untick: (() => Promise<boolean>) | null; done: () => Promise<Acted> }) {
   // what was asked, till the row says it's so (`finished` turning) or the act fails
   const [asked, setAsked] = useState<"done" | "undo" | null>(null);
   useEffect(() => setAsked(null), [finished]);
@@ -527,7 +539,7 @@ function RowTick({ text, finished, untick, done }: { text: string; finished: boo
               void done().then((acted) => acted || setAsked(null));
             } else if (!next && finished && untick) {
               setAsked("undo");
-              void untick().catch(() => setAsked(null));
+              void untick().then((ran) => ran || setAsked(null));
             }
           }}
         />

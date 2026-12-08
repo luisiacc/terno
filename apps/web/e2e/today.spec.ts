@@ -1631,6 +1631,8 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // plan 355 (iteration 5, the owner): a struck row unticks by its own tick, with the same Undo
       await draftTick.click();
       await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "done");
+      // (once its Done is through: till then there's no Undo to untick with)
+      await expect(draftTick).not.toHaveAttribute("aria-readonly", "true");
       await draftTick.click();
       await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "live");
       await expect(draftTick).not.toBeChecked();

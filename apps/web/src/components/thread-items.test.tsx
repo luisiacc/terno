@@ -218,35 +218,70 @@ describe("plan 355: two or more items are a row each", () => {
     useApp.setState({ today: false } as never);
   });
 
-  it("plan 355 (iteration 5, the owner): a struck row's tick unticks with its Done's own Undo, the row back to do", async () => {
+  it("plan 355 (iteration 5, the owner): a struck row's tick unticks with its own Done's Undo (never the last one's), the row back to do", async () => {
+    const { useSnack } = await import("~/lib/snack");
     card = true;
     await render(7);
     await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
     const calls: [string, unknown][] = [];
     const base = vi.mocked(client.call).getMockImplementation()!;
-    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) => {
+    vi.mocked(client.call).mockImplementation(((method: string, args: { id?: number }) => {
       calls.push([method, args]);
-      if (method === "dated.act") return Promise.resolve({ undoId: "u1" });
+      if (method === "dated.act") return Promise.resolve({ undoId: `u${args.id}` });
       if (method === "dated.undo") return Promise.resolve({});
+      return (base as (m: string, a: unknown) => unknown)(method, args);
+    }) as never);
+    const row = (id: number) => document.querySelector<HTMLElement>(`[data-testid=thread-dated] li[data-key='dated:${id}']`)!;
+    const tick = (id: number) => row(id).querySelector<HTMLElement>("[data-testid=thread-dated-done]")!;
+    // both done, the draft first: the snack and z hold the meeting's Undo
+    await act(async () => tick(1).click());
+    await act(async () => tick(2).click());
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, []);
+    expect([row(1).dataset.state, row(2).dataset.state]).toEqual(["done", "done"]);
+    const meetings = useSnack.getState().undo;
+    // untick the draft: its own Undo, at once unticked; the meeting's still the snack's and z's
+    await act(async () => tick(1).click());
+    expect(calls.filter(([m]) => m === "dated.undo")).toEqual([["dated.undo", { undoId: "u1" }]]);
+    expect(tick(1).getAttribute("aria-checked")).toBe("false");
+    expect(useSnack.getState().undo).toBe(meetings);
+    expect(meetings?.state).toBe("ready");
+    // back from the backend: to do again, unstruck, its ⋯ back, the card staying
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(2, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY)]);
+    expect(row(1).dataset.state).toBe("live");
+    expect(row(1).querySelector("[data-testid=thread-dated-more]")).not.toBeNull();
+    expect(useDoneHere.getState().keys.has("dated:1")).toBe(false);
+    // the meeting's untick: its own, and z has nothing left
+    await act(async () => tick(2).click());
+    expect(calls.filter(([m]) => m === "dated.undo").map(([, a]) => a)).toEqual([{ undoId: "u1" }, { undoId: "u2" }]);
+    expect(useSnack.getState().undo).toBeNull();
+  });
+
+  it("plan 355 (iteration 5, Codex code review): an Undo already running or used (z) unticks nothing, and a newer Done keeps its own", async () => {
+    const { runUndo } = await import("~/lib/snack");
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    let finishUndo: () => void = () => {};
+    const undos: unknown[] = [];
+    const base = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) => {
+      if (method === "dated.act") return Promise.resolve({ undoId: "u1" });
+      if (method === "dated.undo") return (undos.push(args), new Promise<void>((r) => (finishUndo = r)));
       return (base as (m: string, a: unknown) => unknown)(method, args);
     }) as never);
     await act(async () => rowButton(1, "thread-dated-done").click());
     await act(async () => listeners.get("todayChanged")!());
     await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
-    const draft = () => document.querySelector<HTMLElement>("[data-testid=thread-dated] li[data-key='dated:1']")!;
-    expect(draft().dataset.state).toBe("done");
-    const tick = () => draft().querySelector<HTMLElement>("[data-testid=thread-dated-done]")!;
-    expect(tick().getAttribute("aria-readonly")).not.toBe("true");
-    // untick: the same Undo the snack and z run, at once unticked
+    // z runs it, still on its way: the tick asks nothing more and stays ticked
+    const undo = useDoneHere.getState().undos.get("dated:1")!;
+    void runUndo(undo);
+    const tick = () => document.querySelector<HTMLElement>("[data-testid=thread-dated] li[data-key='dated:1'] [data-testid=thread-dated-done]")!;
     await act(async () => tick().click());
-    expect(calls.filter(([m]) => m === "dated.undo")).toEqual([["dated.undo", { undoId: "u1" }]]);
-    expect(tick().getAttribute("aria-checked")).toBe("false");
-    // back from the backend: to do again, unstruck, its ⋯ back
-    await act(async () => listeners.get("todayChanged")!());
-    await answer(2, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
-    expect(draft().dataset.state).toBe("live");
-    expect(draft().querySelector("[data-testid=thread-dated-more]")).not.toBeNull();
-    expect(useDoneHere.getState().keys.has("dated:1")).toBe(false);
+    expect(undos).toHaveLength(1);
+    expect(tick().getAttribute("aria-checked")).toBe("true");
+    await act(async () => finishUndo());
   });
 
   it("Codex code review of iteration 4: a late failure in a conversation left never touches the open one's", async () => {

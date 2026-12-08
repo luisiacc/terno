@@ -271,3 +271,13 @@ Relief, macOS): 0 px between the circle's centre and the first line's; `today.sp
   again if the Undo fails; with no Undo to run (none was given) it stays still.
 - Tests: `thread-items.test.tsx` (the struck tick runs the same `dated.undo`, unticks at once, the row comes back live
   with its ⋯), e2e `today.spec.ts` (tick, untick by the tick, the draft back in What matters).
+
+### What the Codex code review of iteration 5 changed
+
+- An Undo already running or used (z, the other member of a merged row) unticks nothing: the tick stays ticked.
+- An untick lets go of its note only while the key still holds that Undo (`releaseDone`): a newer Done keeps its own.
+- A failed untick says so, as z's does, and the tick comes back ticked.
+- Tests: two Dones with their own Undos, unticked one by one (the other's stays the snack's and z's); one running from z
+  asks nothing more; the e2e waits for the tick to be writable before unticking.
+- Not taken: an Undo the backend no longer holds (after 50 more acts) answers success with nothing restored; the tick
+  would stay empty on a struck row. Rare; the backend's ring is the place to fix it.

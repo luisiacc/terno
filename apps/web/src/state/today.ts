@@ -248,6 +248,13 @@ export function noteDone(threadId: number, keys: readonly string[], done = true)
   useDoneHere.setState({ threadId, keys: next, undos });
 }
 
+/** Plan 355 (iteration 5): an untick done, its note let go, unless a newer Done of the key holds another Undo by now. */
+export function releaseDone(threadId: number, key: string, undo: Undo): void {
+  const s = useDoneHere.getState();
+  if (s.threadId !== threadId || s.undos.get(key) !== undo) return;
+  noteDone(threadId, [key], false);
+}
+
 /** Plan 355 (iteration 5): the Undo of a Done noted here, kept for its row's tick (the snack's and z's own). */
 export function noteDoneUndo(threadId: number, keys: readonly string[], undo: Undo | null): void {
   const s = useDoneHere.getState();
