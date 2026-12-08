@@ -30,15 +30,22 @@ const QUIET_BOX = [
 ].join(" ")
 
 /**
- * Plan 355 (the owner): a to-do's tick, round as a checklist's (Reminders'), for a row that is a thing to finish: the
- * card's edge at rest, the tick shown faintly on hover so a click reads as "done", the accent once ticked.
+ * Plan 355 (the owner): a to-do's tick, round as a checklist's (Reminders'), in BoardUI's radio and checkbox family (the
+ * owner, iteration 3: "more premium"): white over a contact shadow at rest, its edge firming on hover with the tick there
+ * faintly (what a click does); ticked, the accent lit from the top, the tick scaling in.
  */
 const ROUND_BOX = [
-  // the edge in the secondary ink: 3:1 on the card in every palette, the one mark of the control at rest (Codex review)
-  "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground bg-card text-primary transition-colors",
-  "group-hover/checkbox:not-group-data-disabled/checkbox:border-primary",
+  "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-control-edge bg-card shadow-(--depth-box) transition-[border-color,background-color,box-shadow] duration-fast",
+  "group-hover/checkbox:not-group-data-disabled/checkbox:border-control-edge-hover",
   "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-data-disabled/checkbox:opacity-50",
-  "group-data-checked/checkbox:border-primary group-data-checked/checkbox:bg-primary group-data-checked/checkbox:text-primary-foreground",
+  "group-data-checked/checkbox:border-primary group-data-checked/checkbox:bg-primary group-data-checked/checkbox:bg-linear-to-b group-data-checked/checkbox:from-highlight group-data-checked/checkbox:to-transparent group-data-checked/checkbox:shadow-(--depth-box-on) dark:group-data-checked/checkbox:bg-primary",
+].join(" ")
+
+/** The round tick's mark: faint and muted on hover, white and whole once ticked, scaling in. */
+const ROUND_MARK = [
+  "size-3 scale-50 text-muted-foreground opacity-0 transition-[opacity,scale] duration-fast [--icon-line:2px]",
+  "group-hover/checkbox:not-group-data-disabled/checkbox:scale-100 group-hover/checkbox:not-group-data-disabled/checkbox:opacity-60",
+  "group-data-checked/checkbox:scale-100 group-data-checked/checkbox:text-primary-foreground group-data-checked/checkbox:opacity-100",
 ].join(" ")
 
 function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props & { /** a 24 px target of its own, its hover a fill the target's size (plan 161); `quiet`, outlined when ticked (pass 3); `round`, a to-do's tick (plan 355) */ target?: boolean | "quiet" | "round" }) {
@@ -54,7 +61,7 @@ function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props 
         <span data-slot="checkbox" className={target === "quiet" ? QUIET_BOX : target === "round" ? ROUND_BOX : TARGET_BOX}>
           {target === "round" ? (
             // the tick there faintly on hover (what a click does), whole once ticked
-            <CheckIcon aria-hidden className="size-3 opacity-0 transition-opacity group-hover/checkbox:not-group-data-disabled/checkbox:opacity-50 group-data-checked/checkbox:opacity-100 [--icon-line:2px]" />
+            <CheckIcon aria-hidden className={ROUND_MARK} />
           ) : (
             <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="grid place-content-center text-current transition-none [&>svg]:size-4 [&>svg]:[--icon-line:2px]">
               <CheckIcon />

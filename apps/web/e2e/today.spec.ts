@@ -1562,6 +1562,19 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(tick).toBeVisible();
       // drawn at rest, not only there (toBeVisible takes a transparent one): its circle's own opacity and every ancestor's in the row
       expect(await tick.evaluate((el) => { let o = 1; for (let n: Element | null = el.querySelector("[data-slot=checkbox]"); n && n.tagName !== "LI"; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; })).toBe(1);
+      // each tick's circle centred on its words' first line (the owner, iteration 3), to the pixel
+      const offsets = await lines.evaluateAll((lis) =>
+        lis.map((li) => {
+          const circle = li.querySelector("[data-slot=checkbox]")!.getBoundingClientRect();
+          const text = li.querySelector("[data-testid=thread-dated-text]")!;
+          const range = document.createRange();
+          range.setStart(text.firstChild!, 0);
+          range.setEnd(text.firstChild!, 1);
+          const first = range.getClientRects()[0]!;
+          return Math.abs(circle.top + circle.height / 2 - (first.top + first.height / 2));
+        }),
+      );
+      for (const o of offsets) expect(o).toBeLessThanOrEqual(1);
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "0");
       await meetingRow.hover();
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "1");

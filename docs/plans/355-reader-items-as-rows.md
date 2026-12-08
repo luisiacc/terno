@@ -204,3 +204,16 @@ The owner picked, from three mockups, a round tick at the start of every row, al
   on a row k had already left. A line now hands the keys on only when the focus was last in it (or its menus), and a
   held item counts only while its line has the focus (`readerHeld`). Tests: `thread-items-line.test.tsx` (fails without
   the fix), `today-task.test.ts`; the scenario passed 8 runs of 8 after.
+
+## Iteration 3 (owner, 2026-12-07): a premium tick, centred
+
+> i'd like a more premium feeling of these boxes, it feels cheap now, see what is boardui uis for this, also make sure the
+> circle is aligned center with the first line of the text
+
+BoardUI's round control is its Radio (16 px, white over a contact shadow, the edge firming on hover; chosen, the
+blue/500→600 gradient with the inset highlight, the checkbox family's), and its Checkbox ticks with a mark that draws
+in. The round tick now is that: `ROUND_BOX` borrows the house Radio dot's rest and hover and the Checkbox's lit accent
+(`from-highlight`, `--depth-box-on`); its mark is muted and faint on hover, white and whole once ticked, scaling in within
+the motion cap (none when motion is off). The flat secondary-ink ring went: the house controls' edge and shadow carry it,
+as the square checkbox's and the radio's do. Centring was measured in every design (Lumen, Atelier, Luma, Graphite,
+Relief, macOS): 0 px between the circle's centre and the first line's; `today.spec.ts` now asserts it (≤ 1 px).
