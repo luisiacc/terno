@@ -612,7 +612,7 @@ const es = {
   "account.otherTab.hidden": "Otros vuelve a estar en {account}",
   "account.allInbox": "Mostrar en Entrada de todas las cuentas",
   "account.menu.allInbox": "Mostrar en Entrada",
-  "account.allInbox.hint": "Desactivado: su correo queda bajo esta cuenta, fuera de Entrada de todas las cuentas y de su número de no leídos.",
+  "account.allInbox.hint": "Desactivado: su correo queda bajo esta cuenta, fuera de Entrada, Enviados, Personas y Seguimientos de todas las cuentas, y del número de no leídos.",
   "account.allInbox.hidden": "{account} queda fuera de Entrada de todas las cuentas",
   "account.allInbox.shown": "{account} vuelve a aparecer en Entrada de todas las cuentas",
   "account.allInbox.badge": "Oculta en Entrada de todas las cuentas",

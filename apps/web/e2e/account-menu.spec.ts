@@ -331,6 +331,13 @@ test.describe("the account menu", () => {
       await openMenu(page, b);
       await expect(page.getByTestId("account-menu-all-inbox")).toHaveAttribute("aria-checked", "false");
       await page.keyboard.press("Escape");
+      // plan 356: Sent of every account leaves it out too (the demo's accounts each have sent mail)
+      expect(db.get<{ n: number }>("SELECT count(*) AS n FROM threads WHERE account_id = ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0", b)!.n).toBeGreaterThan(0);
+      await page.getByTestId("nav-sent").click();
+      await rows(page).first().waitFor();
+      await expect.poll(shownAccounts).not.toContain(b);
+      await page.getByTestId("nav-inbox").click();
+      await rows(page).first().waitFor();
     });
 
     await scenario("Undo (z) puts it back; its own Inbox had it all along", async () => {
@@ -346,7 +353,7 @@ test.describe("the account menu", () => {
       await page.getByTestId("account-menu-settings").click();
       const sw = page.locator(`[data-testid=settings-account][data-account-id="${b}"]`).getByTestId("account-all-inbox");
       await expect(sw).toHaveAccessibleName("Show in all-accounts Inbox");
-      await expect(sw).toHaveAccessibleDescription(/out of the all-accounts Inbox and its unread count/);
+      await expect(sw).toHaveAccessibleDescription(/out of the all-accounts Inbox, Sent, People and Follow-ups, and the unread count/);
       await sw.click();
       await expect(sw).toHaveAttribute("aria-checked", "false");
       await expect.poll(async () => (await server.backend.store.accounts.get(b))!.unified).toBe(false);

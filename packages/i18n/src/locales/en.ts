@@ -620,7 +620,7 @@ const en = {
   "account.otherTab.hidden": "Other is under {account} again",
   "account.allInbox": "Show in all-accounts Inbox",
   "account.menu.allInbox": "Show in Inbox",
-  "account.allInbox.hint": "Off: its mail stays under this account, out of the all-accounts Inbox and its unread count.",
+  "account.allInbox.hint": "Off: its mail stays under this account, out of the all-accounts Inbox, Sent, People and Follow-ups, and the unread count.",
   "account.allInbox.hidden": "{account} is out of the all-accounts Inbox",
   "account.allInbox.shown": "{account} shows in the all-accounts Inbox again",
   "account.allInbox.badge": "Hidden from the all-accounts Inbox",
