@@ -1,7 +1,7 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { errorResponse } from "./api";
-import { toBase64Url } from "./base64url";
+import { fromBase64Url, toBase64Url } from "./base64url";
 import {
   callsClaimResponse,
   compareHlc,
@@ -16,11 +16,18 @@ import {
   recordsPullResponse,
   recordsPushRequest,
   SHARE_SIG_BYTES,
+  SHARE_SIG_TEXT_LENGTH,
   SHARE_VERIFY_KEY_BYTES,
   signedMessage,
   startOverRequest,
   verifySharedSignature,
 } from "./share";
+
+// counts the decodes: a signature header of the wrong length is refused before one (the post-quantum review, G9)
+vi.mock("./base64url", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./base64url")>();
+  return { ...real, fromBase64Url: vi.fn(real.fromBase64Url) };
+});
 
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const KEY = toBase64Url(new Uint8Array(32).fill(7));
@@ -35,11 +42,14 @@ describe("plan 320: the share wire contract", () => {
     expect(toHex(frame(""))).toBe("00000000");
     expect(() => frame(-1)).toThrow(RangeError);
     expect(() => frame(1.5)).toThrow(RangeError);
-    // the route, epoch and install are bound in: no two of them sign the same message; the body by its SHA-256 (A14)
+    // the route, epoch and install are bound in: no two of them sign the same message; the body by its SHA-512 (A14; the
+    // post-quantum review's G5: ML-DSA-65's 192-bit collision strength)
     const body = new TextEncoder().encode("{}");
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", body));
     expect(await signedMessage("records/push", 1, "inst_abcdef12", body)).toEqual(frame("terno/sig/records/push/v2", 1, "inst_abcdef12", digest));
     expect(toHex(await signedMessage("calls/put", 1, "inst_abcdef12", body))).not.toBe(toHex(await signedMessage("clear", 1, "inst_abcdef12", body)));
+    // an epoch's start is signed under its new key in its own domain (A4)
+    expect(await signedMessage("start-over", 2, "inst_abcdef12", body)).toEqual(frame("terno/sig/start-over/v2", 2, "inst_abcdef12", digest));
   });
 
   it("a clock is a string that sorts as the clock does, and the object refuses one more than 5 minutes ahead", () => {
@@ -96,6 +106,11 @@ describe("plan 320: the share wire contract", () => {
     expect(await verifySharedSignature(pub, sig, "records/push", 1, "inst_abcdef12", new TextEncoder().encode("{}"))).toBe(false);
     expect(await verifySharedSignature(pub, null, "records/push", 1, "inst_abcdef12", body)).toBe(false);
     expect(await verifySharedSignature(pub, "!!", "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    // a header of any other length is refused without decoding it (G9), however long
+    expect(sig).toHaveLength(SHARE_SIG_TEXT_LENGTH);
+    vi.mocked(fromBase64Url).mockClear();
+    for (const wrong of [sig.slice(1), `${sig}A`, "A".repeat(1_000_000)]) expect(await verifySharedSignature(pub, wrong, "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    expect(fromBase64Url).not.toHaveBeenCalled();
     // either half alone, or either half wrong, is refused: one half from another route's signature
     const [edOther, pqOther] = await sign("homes/set");
     expect(await verifySharedSignature(pub, toBase64Url(new Uint8Array([...edOther, ...pq])), "records/push", 1, "inst_abcdef12", body)).toBe(false);
@@ -106,6 +121,10 @@ describe("plan 320: the share wire contract", () => {
     const v1 = frame("terno/sig/records/push/v1", 1, "inst_abcdef12", new Uint8Array(await crypto.subtle.digest("SHA-256", body)));
     const [edV1, pqV1] = await sign("records/push", v1);
     expect(await verifySharedSignature(pub, toBase64Url(new Uint8Array([...edV1, ...pqV1])), "records/push", 1, "inst_abcdef12", body)).toBe(false);
+    // nor one over the body's SHA-256 (G5)
+    const sha256 = frame("terno/sig/records/push/v2", 1, "inst_abcdef12", new Uint8Array(await crypto.subtle.digest("SHA-256", body)));
+    const [edOld, pqOld] = await sign("records/push", sha256);
+    expect(await verifySharedSignature(pub, toBase64Url(new Uint8Array([...edOld, ...pqOld])), "records/push", 1, "inst_abcdef12", body)).toBe(false);
   });
 
   it("an epoch's verify key on the wire is the hybrid key's size exactly; a pairing message has room for ML-KEM", () => {

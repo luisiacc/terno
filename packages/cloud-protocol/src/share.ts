@@ -109,6 +109,15 @@ export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
 /** §4.2: every write that could destroy something carries a signature under the epoch's key */
 export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit"] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
+/**
+ * §4.4 (the post-quantum review, A4): a request that starts an epoch (Start over, a lost-or-stolen removal) is signed
+ * under the verify key it registers, over the same message with the new epoch: proof that the caller holds that key, as
+ * the bootstrap's is. Step-up is still what allows it; a plain removal starts nothing and isn't signed.
+ */
+export const SHARE_NEW_KEY_ROUTES = ["start-over", "devices/remove"] as const satisfies readonly ShareRoute[];
+export type ShareNewKeyRoute = (typeof SHARE_NEW_KEY_ROUTES)[number];
+/** every route a signature can name */
+export type ShareSigRoute = ShareSignedRoute | ShareNewKeyRoute;
 /** the header carrying it: base64url of the hybrid signature (`SHARE_SIG_BYTES`) over `signedMessage` of the exact request body bytes */
 export const SHARE_SIG_HEADER = "x-terno-sig";
 
@@ -123,17 +132,21 @@ export const ML_DSA65_PUBLIC_BYTES = 1952;
 export const ML_DSA65_SIG_BYTES = 3309;
 export const SHARE_VERIFY_KEY_BYTES = ED25519_PUBLIC_BYTES + ML_DSA65_PUBLIC_BYTES;
 export const SHARE_SIG_BYTES = ED25519_SIG_BYTES + ML_DSA65_SIG_BYTES;
+/** the header's exact length (base64url, no padding): any other is refused before it's decoded (the post-quantum review, G9) */
+export const SHARE_SIG_TEXT_LENGTH = Math.floor(SHARE_SIG_BYTES / 3) * 4 + (SHARE_SIG_BYTES % 3 ? (SHARE_SIG_BYTES % 3) + 1 : 0);
 
 /** WebCrypto wants bytes on an ArrayBuffer of their own (copied only when they aren't) */
 const own = (u: Uint8Array): Uint8Array<ArrayBuffer> => (u.buffer instanceof ArrayBuffer ? (u as Uint8Array<ArrayBuffer>) : new Uint8Array(u));
 
 /**
  * What a signature covers: the route, epoch and install bound in, so it can't be replayed on another (§4.2), and the
- * body's SHA-256. The digest is WebCrypto's, off the event loop on both sides: Ed25519 over an 8 MiB seed push itself
+ * body's SHA-512. The digest is WebCrypto's, off the event loop on both sides: Ed25519 over an 8 MiB seed push itself
  * held a Mac's backend for 200 ms (plan 320's substrate review, A14). v2: the hybrid signature (a v1 one never verifies).
+ * SHA-512, not SHA-256 (the post-quantum review, G5): FIPS 204's guidance wants a pre-hash at least as collision
+ * resistant as the parameter set (192 bits for ML-DSA-65); v2 never shipped, so it changed in place.
  */
-export async function signedMessage(route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<Uint8Array> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", own(body)));
+export async function signedMessage(route: ShareSigRoute, epoch: number, installId: string, body: Uint8Array): Promise<Uint8Array> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", own(body)));
   return frame(`terno/sig/${route}/v2`, epoch, installId, digest);
 }
 
@@ -142,9 +155,10 @@ export async function signedMessage(route: ShareSignedRoute, epoch: number, inst
  * (native, and it refuses most forgeries cheaply), then ML-DSA-65 through noble (workerd has no ML-DSA in WebCrypto; about
  * 2 ms over the few dozen bytes of `signedMessage`, once per signed request). False on anything malformed.
  */
-export async function verifySharedSignature(verifyKey: Uint8Array, sig: string | null, route: ShareSignedRoute, epoch: number, installId: string, body: Uint8Array): Promise<boolean> {
-  const sigBytes = sig === null ? null : fromBase64Url(sig);
-  if (!sigBytes || sigBytes.length !== SHARE_SIG_BYTES || verifyKey.length !== SHARE_VERIFY_KEY_BYTES) return false;
+export async function verifySharedSignature(verifyKey: Uint8Array, sig: string | null, route: ShareSigRoute, epoch: number, installId: string, body: Uint8Array): Promise<boolean> {
+  if (sig === null || sig.length !== SHARE_SIG_TEXT_LENGTH || verifyKey.length !== SHARE_VERIFY_KEY_BYTES) return false;
+  const sigBytes = fromBase64Url(sig);
+  if (!sigBytes || sigBytes.length !== SHARE_SIG_BYTES) return false;
   try {
     const message = own(await signedMessage(route, epoch, installId, body));
     const edKey = await crypto.subtle.importKey("raw", own(verifyKey.slice(0, ED25519_PUBLIC_BYTES)), { name: "Ed25519" }, false, ["verify"]);
