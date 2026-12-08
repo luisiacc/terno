@@ -770,7 +770,7 @@ export const en = {
           title: "This website",
           body: [
             "This site is served by Cloudflare. It has no cookies, no tracking and no third-party scripts or fonts.",
-            "It counts downloads. A click on a download button adds one to that day’s count for the file. It also adds one to three separate counts, never combined: the country Cloudflare places you in, where the click came from (a page of this site, or a kind of site such as a search engine, never its address) and your kind of computer. Nothing that tells one person from another is stored: not your IP address, not your browser’s details. The Terno app itself counts nothing.",
+            "It counts downloads. A click on a download button adds one to that day’s count for the file, as a browser’s or, when the request says it’s a bot, a bot’s. When a browser is sent to a file, it also adds one to three separate counts for that file: the country Cloudflare places you in, where the click came from (a page of this site, or a kind of site such as a search engine, never its address) and your kind of computer. Nothing that tells one person from another is stored: not your IP address, not your browser’s details. The Terno app itself counts nothing.",
             "Besides those counts, it stores only what you give the waitlist: your email address, the platform you chose and the time you joined. That is deleted once we write to tell you Terno is ready for your platform, or sooner if you ask. Your IP address is used for a moment to stop abuse and is not stored, and the server doesn’t log what you submit.",
           ],
         },

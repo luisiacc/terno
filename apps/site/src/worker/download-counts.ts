@@ -25,7 +25,8 @@ export function countable(req: Request): boolean {
 }
 
 /** agents that say what they are: crawlers, scanners and tools; no agent at all counts as one too */
-const BOT = /bot|crawl|spider|slurp|scan|fetch|preview|monitor|headless|curl|wget|python|go-http|java\/|okhttp|axios|node-fetch|undici|libwww|httpie|aiohttp|^$/i;
+// link previewers too (Facebook's, WhatsApp's, Embedly's…): they fetch a shared link before anyone clicks it
+const BOT = /bot|crawl|spider|slurp|scan|fetch|preview|monitor|headless|curl|wget|python|go-http|java\/|okhttp|axios|node-fetch|undici|libwww|httpie|aiohttp|facebookexternalhit|facebookcatalog|meta-externalagent|whatsapp|embedly|iframely|^$/i;
 export const isBot = (ua: string) => BOT.test(ua.trim());
 
 /** the system, from the user agent; order matters (iPhones say "like Mac OS X", Android says Linux) */

@@ -1,6 +1,6 @@
 # Plan 363: count downloads on terno.app
 
-- **Status:** planned
+- **Status:** built
 - **Changes:** plan 97 (the site keeps only the waitlist), plan 254 (the download redirects)
 
 ## The request
@@ -89,3 +89,22 @@ One D1 write per real download, after the response. Nothing on the redirect's pa
 9. **The harness.** `fakeDb` applies every migration in order, and the Worker tests collect `waitUntil` work and await it before reading counts; the cold-cache rush test also counts.
 10. **The report's edges.** `--days` is an integer from 1 to 3650 (1 = today, UTC); D1's rows print even when `gh` is missing or fails, and GitHub's column then says `?`, never 0. `pnpm downloads` is wired in both package manifests.
 11. **The privacy test.** The "Last updated" check moves to its own test with the new date, which also checks both languages' `#site` section for the disclosure; the waitlist paragraph no longer says the site stores only that.
+
+## What the Codex code review changed
+
+1. **"Never combined" was too strong.** With one browser click on a file in a day, its separate tallies can be put back together, so the privacy page no longer says "never combined". It says which clicks add which counts (browsers and bots; the three breakdowns only for a browser sent to a file), and what is never stored. Nothing that tells one person from another is kept either way.
+2. **Linux apart from Mac.** The report's country, source and system breakdowns are now per platform (Mac, Linux), which is the question that started this.
+3. **GitHub-only files show.** Every installer of a version in the report, and of the newest release even with no clicks, gets a row, so a file only crawlers fetched is visible beside zero site clicks.
+4. **`?`, never an invented 0**, for a file GitHub didn't list.
+5. **Output limits.** `gh` prints one `name<TAB>count` line per file (`--jq`), and both commands get a 64 MB buffer.
+6. **Link previewers are bots** (Facebook's, WhatsApp's, Embedly's, Iframely's).
+7. **The report's window has an upper bound** (`BETWEEN since AND today`), so a click after midnight UTC stays out of a report begun before it.
+8. (with 1) **The privacy copy names the bot classification.**
+9. **The Worker test proves counting outlives the response**: with the limiter held, the redirect returns while exactly one background task (the count) is still open, and the write lands once it's released; removing `waitUntil` fails it (checked). The D1-outage case now reaches D1.
+10. **An agent value the report doesn't know** is listed apart, never added to browsers.
+
+The tests also caught a bug the review didn't: a nightly's file (`Terno-1.0.3-nightly.1-arm64.dmg`) read as stable 1.0.3. Versions now skip nightlies.
+
+## Verification
+
+`pnpm exec vitest run --project unit apps/site` (worker and render suites), the site's typecheck and `oxlint --deny-warnings apps/site` pass. End to end with `wrangler dev` and a local D1: a Firefox-on-Linux click from `/download/linux/` was sent to the 1.0.2 `.deb` and counted browser, country, `/download/linux/` and linux; `curl` counted only as a bot; a `HEAD` wasn't counted; `pnpm downloads --local` printed it.

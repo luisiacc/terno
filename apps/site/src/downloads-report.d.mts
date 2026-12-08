@@ -6,6 +6,7 @@ export interface CountRow {
 }
 export const MAX_DAYS: number;
 export function sinceDay(days: number, now?: number): string;
-export function downloadsQuery(since: string): string;
-export function githubCounts(releases: { assets?: { name: string; download_count: number }[] }[]): Map<string, number>;
+export function downloadsQuery(since: string, until: string): string;
+export const GITHUB_JQ: string;
+export function githubCounts(tsv: string): Map<string, number>;
 export function formatReport(rows: CountRow[], o: { days: number; since: string; today: string; github: Map<string, number> | null }): string;

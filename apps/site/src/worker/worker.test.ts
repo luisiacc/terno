@@ -416,12 +416,14 @@ describe("downloads report", () => {
     expect(sinceDay(1, DAY0)).toBe("2026-12-08");
     expect(sinceDay(30, DAY0)).toBe("2026-11-09");
     for (const bad of [0, -1, 1.5, Number.NaN, 3651]) expect(() => sinceDay(bad, DAY0), String(bad)).toThrow(/whole number/);
-    expect(downloadsQuery("2026-12-08")).toContain("WHERE day >= '2026-12-08'");
-    expect(() => downloadsQuery("2026-12-08' OR 1=1 --")).toThrow(/not a day/);
+    // both ends: a click after midnight stays out of a report begun before it
+    expect(downloadsQuery("2026-11-09", "2026-12-08")).toContain("WHERE day BETWEEN '2026-11-09' AND '2026-12-08'");
+    expect(() => downloadsQuery("2026-12-08' OR 1=1 --", "2026-12-08")).toThrow(/not a day/);
+    expect(() => downloadsQuery("2026-12-08", "x")).toThrow(/not a day/);
   });
 
-  it("reads GitHub's count of every file of every release", () => {
-    expect(githubCounts([{ assets: [{ name: "a.dmg", download_count: 3 }] }, { assets: [{ name: "b.deb", download_count: 0 }] }, {}])).toEqual(
+  it("reads GitHub's count of every file of every release from gh's lines", () => {
+    expect(githubCounts("a.dmg\t3\nb.deb\t0\n\nbroken line\nc.rpm\tx\n")).toEqual(
       new Map([
         ["a.dmg", 3],
         ["b.deb", 0],
@@ -439,22 +441,40 @@ describe("downloads report", () => {
     { file: "Terno-1.0.2-arm64.dmg", dimension: "from", value: "/", count: 2 },
     { file: "Terno-1.0.2-arm64.dmg", dimension: "from", value: "hackernews", count: 1 },
     { file: "Terno-1.0.2-arm64.dmg", dimension: "os", value: "plan9", count: 3 },
+    { file: "Terno-1.0.2-linux-amd64.deb", dimension: "os", value: "linux", count: 1 },
     { file: "/download/mac-intel", dimension: "agent", value: "browser", count: 4 },
   ];
 
   it("lists versions newest first, each file's browsers and bots beside GitHub's count; clicks with no file apart", () => {
-    const text = formatReport(rows, { days: 30, since: "2026-11-09", today: "2026-12-08", github: new Map([["Terno-1.0.2-arm64.dmg", 9]]) });
+    const github = new Map([
+      ["Terno-1.0.2-arm64.dmg", 9],
+      ["Terno-1.0.2-linux-amd64.deb", 0],
+      // a file only GitHub saw, of a version shown; another version's, and a zip and a nightly, stay out
+      ["Terno-1.0.2-linux-aarch64.rpm", 1],
+      ["Terno-1.0.0-x64.dmg", 2],
+      ["Terno-1.0.2-arm64-mac.zip", 40],
+      ["Terno-1.0.3-nightly.1-arm64.dmg", 1],
+    ]);
+    const text = formatReport(rows, { days: 30, since: "2026-11-09", today: "2026-12-08", github });
     const lines = text.split("\n");
     const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
     expect(at("1.0.2")).toBeLessThan(at("1.0.1"));
     expect(lines[at("Mac, Apple chip (.dmg)")]).toMatch(/1\.0\.2\s+Mac, Apple chip \(\.dmg\)\s+3\s+0\s+9$/);
     expect(lines[at("Linux x64 (.deb)")]).toMatch(/Linux x64 \(\.deb\)\s+1\s+5\s+0$/);
+    expect(lines[at("Linux arm64 (.rpm)")]).toMatch(/Linux arm64 \(\.rpm\)\s+0\s+0\s+1$/);
+    // GitHub didn't list 1.0.1's DMG: ?, never a zero it didn't give
+    expect(lines.find((l) => l.startsWith("1.0.1"))).toMatch(/\?$/);
+    expect(text).not.toMatch(/1\.0\.0|mac\.zip|nightly/);
     expect(lines[at("Total")]).toMatch(/Total\s+6\s+5$/);
     expect(text).toContain("No file to send (the page that says where else): Mac, Intel 4");
-    // the breakdowns: browsers sent to a file, a fallback never in them; own pages read as addresses, unknown values as themselves
-    expect(text).toMatch(/Country:\s+US 4\n/);
-    expect(text).toMatch(/Came from:\s+terno\.app\/ 2 · hackernews 1/);
-    expect(text).toMatch(/System:\s+plan9 3/);
+    // the breakdowns, Mac and Linux apart: browsers sent to a file, a fallback never in them; own pages read as addresses, unknown values as themselves
+    const mac = text.slice(text.indexOf("Browsers sent to a Mac file"), text.indexOf("Browsers sent to a Linux file"));
+    const linux = text.slice(text.indexOf("Browsers sent to a Linux file"));
+    expect(mac).toMatch(/Country:\s+US 3\n/);
+    expect(mac).toMatch(/Came from:\s+terno\.app\/ 2 · hackernews 1/);
+    expect(mac).toMatch(/System:\s+plan9 3/);
+    expect(linux).toMatch(/Country:\s+US 1\n/);
+    expect(linux).toMatch(/System:\s+linux 1/);
     expect(text).toContain("2026-11-09 to 2026-12-08 (UTC)");
   });
 
@@ -464,6 +484,16 @@ describe("downloads report", () => {
     expect(text).toContain("couldn't be read");
     expect(text).toContain("terno.app downloads, 2026-12-08 (UTC)");
     expect(formatReport([], { days: 7, since: "2026-12-02", today: "2026-12-08", github: null })).toContain("No downloads in this time.");
+    // with no clicks at all, the newest release still shows GitHub's side
+    const quiet = formatReport([], { days: 7, since: "2026-12-02", today: "2026-12-08", github: new Map([["Terno-1.0.2-linux-amd64.deb", 4], ["Terno-1.0.1-linux-amd64.deb", 6]]) });
+    expect(quiet).toMatch(/1\.0\.2\s+Linux x64 \(\.deb\)\s+0\s+0\s+4/);
+    expect(quiet).not.toContain("1.0.1");
+  });
+
+  it("never reads an agent it doesn't know as a browser", () => {
+    const text = formatReport([{ file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "robot-ish", count: 2 }, { file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "browser", count: 1 }], { days: 1, since: "2026-12-08", today: "2026-12-08", github: null });
+    expect(text).toMatch(/Mac, Apple chip \(\.dmg\)\s+1\s+0/);
+    expect(text).toContain("Agents this report doesn't know (not in the columns): robot-ish 2");
   });
 });
 
@@ -570,13 +600,36 @@ describe("worker", () => {
     const real = globalThis.fetch;
     globalThis.fetch = latest(release({ files: ALL })) as typeof fetch;
     try {
-      const hanging = { limit: () => new Promise(() => {}) } as unknown as RateLimit;
-      const res = await worker.fetch(click("/download/mac"), { ...env(), DOWNLOAD_LIMIT: hanging }, ctx);
+      // the limiter holds on: the redirect is back, the count isn't written yet but is in the Worker's hands
+      let allow: (v: { success: boolean }) => void = () => {};
+      const slow = { limit: () => new Promise((r) => (allow = r)) } as unknown as RateLimit;
+      const e = { ...env(), DOWNLOAD_LIMIT: slow };
+      const handed: Promise<unknown>[] = [];
+      let open = 0;
+      const watching = {
+        waitUntil: (w: Promise<unknown>) => {
+          open++;
+          handed.push(w.finally(() => open--));
+        },
+        passThroughOnException: () => {},
+      } as unknown as ExecutionContext;
+      const res = await worker.fetch(click("/download/mac"), e, watching);
       expect(res.status).toBe(302);
-      const broken = keeping();
-      const failing = await worker.fetch(click("/download/mac"), { ...env(), DB: fakeDb({ fail: true }), DOWNLOAD_LIMIT: { limit: async () => { throw new Error("down"); } } as unknown as RateLimit }, broken.ctx);
-      expect(failing.status).toBe(302);
-      await expect(broken.settle()).resolves.toBeDefined();
+      await new Promise((r) => setTimeout(r, 0));
+      const db = e.DB as unknown as { counts: () => string[] };
+      expect(db.counts()).toEqual([]);
+      // the release lookup is done; what's still open is the count, waiting on the limiter
+      expect(open).toBe(1);
+      allow({ success: true });
+      await Promise.all(handed);
+      expect(db.counts()).toContain("Terno-1.2.0-arm64.dmg agent=browser 1");
+      // a limiter that throws, and (apart) a D1 that's down: still a 302, and the handed work settles
+      for (const broken of [{ DOWNLOAD_LIMIT: { limit: async () => { throw new Error("down"); } } as unknown as RateLimit }, { DB: fakeDb({ fail: true }), DOWNLOAD_LIMIT: limiter(true) }]) {
+        const bg = keeping();
+        const failing = await worker.fetch(click("/download/mac"), { ...env(), ...broken }, bg.ctx);
+        expect(failing.status).toBe(302);
+        await expect(bg.settle()).resolves.toBeDefined();
+      }
     } finally {
       globalThis.fetch = real;
     }

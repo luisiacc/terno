@@ -9,16 +9,24 @@ export function sinceDay(days, now = Date.now()) {
   return new Date(now - (days - 1) * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** the tallies since `since` (a YYYY-MM-DD from sinceDay, never a person's input), summed over the days */
-export function downloadsQuery(since) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error(`not a day: ${since}`);
-  return `SELECT file, dimension, value, SUM(count) AS count FROM download_counts WHERE day >= '${since}' GROUP BY file, dimension, value`;
+/**
+ * the tallies from `since` to `until` (YYYY-MM-DD days the script works out, never a person's input), summed over
+ * the days; the upper bound keeps a click after midnight out of a report that began before it
+ */
+export function downloadsQuery(since, until) {
+  for (const day of [since, until]) if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`not a day: ${day}`);
+  return `SELECT file, dimension, value, SUM(count) AS count FROM download_counts WHERE day BETWEEN '${since}' AND '${until}' GROUP BY file, dimension, value`;
 }
 
-/** GitHub's download count of every file of every release, by name, from `gh api …/releases` pages */
-export function githubCounts(releases) {
+/** what `gh api` is asked to print: one line per release file, its name and GitHub's count (a small output) */
+export const GITHUB_JQ = ".[] | .assets[] | [.name, .download_count] | @tsv";
+/** GitHub's download count of every file of every release, by name, from GITHUB_JQ's lines */
+export function githubCounts(tsv) {
   const counts = new Map();
-  for (const r of releases) for (const a of r.assets ?? []) counts.set(a.name, a.download_count);
+  for (const line of tsv.split("\n")) {
+    const [name, n] = line.split("\t");
+    if (name && /^\d+$/.test(n ?? "")) counts.set(name, Number(n));
+  }
   return counts;
 }
 
@@ -44,7 +52,11 @@ const kindOrder = (file) => {
   const i = KINDS.findIndex(([re]) => re.test(file));
   return i < 0 ? KINDS.length : i;
 };
-const versionOf = (file) => /^Terno-(\d+\.\d+\.\d+)-/.exec(file)?.[1] ?? null;
+/** a stable release's version (a nightly's file, Terno-1.0.3-nightly.1-…, has none) */
+const versionOf = (file) => /^Terno-(\d+\.\d+\.\d+)-(?!nightly)/.exec(file)?.[1] ?? null;
+/** a stable release's installer (never a nightly's, an update zip or a blockmap) */
+const isInstaller = (file) => versionOf(file) !== null && KINDS.some(([re]) => re.test(file));
+const platformOf = (file) => (file.endsWith(".dmg") ? "Mac" : file.endsWith(".deb") || file.endsWith(".rpm") ? "Linux" : "other");
 const newerFirst = (a, b) => {
   const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
@@ -59,8 +71,9 @@ const sorted = (m) => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[
  */
 export function formatReport(rows, { days, since, today, github }) {
   const files = new Map(); // file → { browser, bot }
+  const odd = new Map(); // an agent value this report doesn't know → clicks, never read as a browser
   const missed = new Map(); // download path → clicks
-  const breakdown = { country: new Map(), from: new Map(), os: new Map() };
+  const breakdown = new Map(); // platform → { country, from, os }
   for (const r of rows) {
     const n = Number(r.count);
     if (r.file.startsWith("/")) {
@@ -69,13 +82,24 @@ export function formatReport(rows, { days, since, today, github }) {
     }
     if (r.dimension === "agent") {
       const f = files.get(r.file) ?? { browser: 0, bot: 0 };
-      if (r.value === "bot") f.bot += n;
-      else f.browser += n;
+      if (r.value === "browser" || r.value === "bot") f[r.value] += n;
+      else odd.set(r.value, (odd.get(r.value) ?? 0) + n);
       files.set(r.file, f);
-    } else if (breakdown[r.dimension]) {
+    } else if (["country", "from", "os"].includes(r.dimension)) {
+      const platform = platformOf(r.file);
+      const b = breakdown.get(platform) ?? { country: new Map(), from: new Map(), os: new Map() };
       const key = label(r.dimension, r.value);
-      breakdown[r.dimension].set(key, (breakdown[r.dimension].get(key) ?? 0) + n);
+      b[r.dimension].set(key, (b[r.dimension].get(key) ?? 0) + n);
+      breakdown.set(platform, b);
     }
+  }
+  // GitHub's side of the same versions, and of the newest release even when the site sent nobody to it
+  if (github) {
+    const installers = [...github.keys()].filter(isInstaller);
+    const versions = new Set([...files.keys()].map(versionOf).filter(Boolean));
+    const newest = installers.map(versionOf).sort(newerFirst)[0];
+    if (newest) versions.add(newest);
+    for (const file of installers) if (versions.has(versionOf(file)) && !files.has(file)) files.set(file, { browser: 0, bot: 0 });
   }
 
   const out = [`terno.app downloads, ${days === 1 ? today : `${since} to ${today}`} (UTC)`];
@@ -84,6 +108,7 @@ export function formatReport(rows, { days, since, today, github }) {
   out.push("");
   if (!files.size && !missed.size) {
     out.push("No downloads in this time.");
+    if (!github) out.push("(GitHub's counts couldn't be read: is `gh` installed and signed in?)");
     return `${out.join("\n")}\n`;
   }
   const byVersion = new Map();
@@ -101,12 +126,14 @@ export function formatReport(rows, { days, since, today, github }) {
       const f = files.get(file);
       browsers += f.browser;
       bots += f.bot;
-      const gh = github ? String(github.get(file) ?? 0) : "?";
+      // ? when GitHub couldn't be read or doesn't list the file (deleted, say): never a zero it didn't give
+      const gh = github?.has(file) ? String(github.get(file)) : "?";
       out.push(`${(i === 0 ? v : "").padEnd(8)}${kindOf(file).padEnd(width)}${String(f.browser).padStart(9)}${String(f.bot).padStart(6)}${gh.padStart(9)}`);
     });
   }
   out.push(`${"".padEnd(8)}${"Total".padEnd(width)}${String(browsers).padStart(9)}${String(bots).padStart(6)}`);
   if (!github) out.push("(GitHub's counts couldn't be read: is `gh` installed and signed in?)");
+  if (odd.size) out.push(`Agents this report doesn't know (not in the columns): ${sorted(odd).map(([k, n]) => `${k} ${n}`).join(" · ")}`);
   if (missed.size) {
     out.push("");
     out.push(`No file to send (the page that says where else): ${sorted(missed).map(([p, n]) => `${PATHS[p] ?? p} ${n}`).join(" · ")}`);
@@ -116,11 +143,13 @@ export function formatReport(rows, { days, since, today, github }) {
     ["from", "Came from"],
     ["os", "System"],
   ];
-  if (browsers) {
+  for (const platform of ["Mac", "Linux", "other"]) {
+    const b = breakdown.get(platform);
+    if (!b) continue;
     out.push("");
-    out.push("Browsers sent to a file, each counted apart:");
+    out.push(`Browsers sent to a ${platform === "other" ? "file of another kind" : `${platform} file`}, each counted apart:`);
     for (const [dimension, title] of lines) {
-      const m = breakdown[dimension];
+      const m = b[dimension];
       if (m.size) out.push(`  ${`${title}:`.padEnd(12)}${sorted(m).map(([k, n]) => `${k} ${n}`).join(" · ")}`);
     }
   }
