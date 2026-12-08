@@ -1,6 +1,6 @@
 import { PEOPLE_WITHIN, type PeopleWithin } from "@terno/core";
 import { t } from "@terno/i18n";
-import { windowAccountList } from "~/state/space-scope";
+import { peopleAllAccounts, windowAccountList } from "~/state/space-scope";
 import { ListFilter } from "@terno/ui/icons";
 import { Button } from "@terno/ui/components/button";
 import { AccountMark } from "@terno/ui/components/category-dot";
@@ -29,9 +29,11 @@ const focusButton = () => document.querySelector<HTMLElement>("[data-testid=peop
 export function PeopleFilterButton() {
   const choice = usePeople((s) => s.filter);
   const accounts = useApp(windowAccountList);
+  // plan 356: "All accounts" leaves out one out of the all-accounts Inbox (ticked by name, it's there)
+  const all = useApp(peopleAllAccounts);
   const solo = useApp((s) => peopleSolo(s) !== null);
-  const summary = filterSummary(choice, accounts, solo);
-  const chosen = solo ? [] : chosenAccounts(choice, accounts);
+  const summary = filterSummary(choice, accounts, solo, all);
+  const chosen = solo ? [] : chosenAccounts(choice, accounts, all);
   // (a focused account's People is that account's: no other to choose, plan 287)
   const withAccounts = !solo && accounts.length > 1;
   const name = summary ? t("people.filter.buttonOn", { what: summary }) : t("people.filter.button");
@@ -98,7 +100,7 @@ export function PeopleFilterButton() {
                 {t("people.filter.allAccounts")}
               </DropdownMenuCheckboxItem>
               {accounts.map((a) => (
-                <DropdownMenuCheckboxItem key={a.id} checked={chosen.some((c) => c.id === a.id)} onCheckedChange={() => setPeopleFilter(toggleAccount(choice, a.id, accounts))} data-testid={`people-filter-account-${a.id}`}>
+                <DropdownMenuCheckboxItem key={a.id} checked={chosen.some((c) => c.id === a.id)} onCheckedChange={() => setPeopleFilter(toggleAccount(choice, a.id, accounts, all))} data-testid={`people-filter-account-${a.id}`}>
                   <AccountMark color={a.color} />
                   <span className="min-w-0 flex-1 truncate">{a.displayName}</span>
                 </DropdownMenuCheckboxItem>
@@ -128,8 +130,9 @@ export function PeopleFilterButton() {
 export function PeopleFilterChips() {
   const choice = usePeople((s) => s.filter);
   const accounts = useApp(windowAccountList);
+  const all = useApp(peopleAllAccounts);
   const solo = useApp((s) => peopleSolo(s) !== null);
-  const chosen = solo ? [] : chosenAccounts(choice, accounts);
+  const chosen = solo ? [] : chosenAccounts(choice, accounts, all);
   if (!hasDate(choice) && !chosen.length) return null;
   const date = dateLabel(choice);
   const named = chosen.length ? accountsLabel(chosen) : null;

@@ -1,6 +1,6 @@
 import { PEOPLE_LAST_MAX, personItemId, personKey, personSince, sortPeopleOpen, type PeopleFilter, type PeopleOpenOrder, type PeopleList, type PersonItem, type PersonPage } from "@terno/core";
 import { t } from "@terno/i18n";
-import { spaceAccounts, windowAccountList } from "~/state/space-scope";
+import { peopleAllAccounts, spaceAccounts, windowAccountList } from "~/state/space-scope";
 import type { LeftRows } from "~/lib/actions";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { actOnTask, taskOf } from "~/lib/dated";
@@ -44,8 +44,9 @@ export const peopleSolo = (s: Pick<AppState, "people" | "soloAccountId" | "accou
 /** Plan 287: what every read of People asks for: the filter as set, a focused account alone. */
 export function peopleFilter(): PeopleFilter {
   const s = getApp();
-  // plan 326: a space's People: its accounts' chips, and the space as a bound of its own
-  return effectivePeopleFilter(usePeople.getState().filter, windowAccountList(s), peopleSolo(s), spaceAccounts(s));
+  // plan 326: a space's People: its accounts' chips, and the space as a bound of its own; plan 356: every account's leaves
+  // out one out of the all-accounts Inbox (the reader's card names no filter: it's whole)
+  return effectivePeopleFilter(usePeople.getState().filter, windowAccountList(s), peopleSolo(s), spaceAccounts(s), peopleAllAccounts(s));
 }
 
 /**

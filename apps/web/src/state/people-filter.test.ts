@@ -56,6 +56,38 @@ describe("the filter as set", () => {
     expect(effectivePeopleFilter({ within: null, range: null, accounts: [9] }, accounts, null)).toEqual({});
   });
 
+  it("plan 356: an account out of the all-accounts Inbox is out of All accounts; ticked by name, or every account ticked, it's there", async () => {
+    const { peopleAllAccounts } = await import("~/state/space-scope");
+    const out = [accounts[0]!, { ...accounts[1]!, unified: false }, accounts[2]!];
+    setApp({ accounts: out });
+    const all = peopleAllAccounts(getApp());
+    expect(all.map((a) => a.id)).toEqual([1, 3]);
+    expect(peopleAllAccounts(getApp())).toBe(all);
+    // none chosen: the accounts in the all-accounts Inbox
+    expect(peopleFilter()).toEqual({ accounts: [1, 3] });
+    expect(effectivePeopleFilter(NO_PEOPLE_FILTER, out, null, null, all)).toEqual({ accounts: [1, 3] });
+    // ticking those is All accounts; ticking the one out too is a choice of its own (never collapsed back to All)
+    let c = toggleAccount(NO_PEOPLE_FILTER, 1, out, all);
+    expect(c.accounts).toEqual([1]);
+    c = toggleAccount(c, 3, out, all);
+    expect(c.accounts).toEqual([]);
+    c = toggleAccount(toggleAccount(toggleAccount(NO_PEOPLE_FILTER, 1, out, all), 2, out, all), 3, out, all);
+    expect(c.accounts).toEqual([1, 2, 3]);
+    expect(effectivePeopleFilter(c, out, null, null, all)).toEqual({ accounts: [1, 2, 3] });
+    expect(filterSummary(c, out, false, all)).toBe("3 accounts");
+    expect(effectivePeopleFilter({ ...NO_PEOPLE_FILTER, accounts: [2] }, out, null, null, all)).toEqual({ accounts: [2] });
+    // focused on it: it alone
+    expect(effectivePeopleFilter(NO_PEOPLE_FILTER, out, 2, null, all)).toEqual({ accounts: [2] });
+    // every account out: every account (People would have nobody to show otherwise)
+    setApp({ accounts: out.map((a) => ({ ...a, unified: false })) });
+    expect(peopleAllAccounts(getApp())).toBe(getApp().accounts);
+    expect(peopleFilter()).toEqual({});
+    // none out: as it was
+    setApp({ accounts });
+    expect(peopleAllAccounts(getApp())).toBe(accounts);
+    expect(peopleFilter()).toEqual({});
+  });
+
   it("in a focused account, that account alone (whatever was chosen); the date holds", () => {
     expect(effectivePeopleFilter({ within: "week", range: null, accounts: [2, 3] }, accounts, 1)).toEqual({ within: "week", accounts: [1] });
   });

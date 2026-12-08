@@ -2,7 +2,7 @@
  * Plan 326: what the window's space reaches, read from the app state alone (no imports of it: the app state's own checks
  * use these). `lib/spaces` switches and keeps them.
  */
-import { spacesOffered, type Space } from "@terno/core";
+import { inAllInbox, spacesOffered, type Space } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 
 /** (the spaces are the window's own slot, `spaces`, kept by their revision: a settings reply never brings an older list back) */
@@ -53,6 +53,23 @@ export function windowAccountList<A extends { id: number }>(s: Omit<SpaceInput, 
   const list = s.accounts.filter((a) => ids.includes(a.id));
   listed.set(s.accounts, { ids, list });
   return list;
+}
+
+const inAll = new WeakMap<readonly { id: number }[], readonly { id: number }[]>();
+/**
+ * Plan 356: what People's "All accounts" holds: a space's accounts (the space names them), else those in the all-accounts
+ * Inbox, as Sent and Follow-ups of every account have them (none in: every one). The same array while they don't change.
+ */
+export function peopleAllAccounts<A extends { id: number; unified?: boolean }>(s: Omit<SpaceInput, "accounts"> & { accounts: readonly A[] }): readonly A[] {
+  const list = windowAccountList(s);
+  if (spaceAccounts(s) !== null) return list;
+  let all = inAll.get(list);
+  if (!all) {
+    const kept = list.filter(inAllInbox);
+    all = kept.length && kept.length < list.length ? kept : list;
+    inAll.set(list, all);
+  }
+  return all as readonly A[];
 }
 
 const NONE: Space[] = [];

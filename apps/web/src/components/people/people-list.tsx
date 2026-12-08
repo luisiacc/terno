@@ -1,6 +1,6 @@
 import { PEOPLE_SEARCH_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
-import { windowAccountList } from "~/state/space-scope";
+import { peopleAllAccounts, windowAccountList } from "~/state/space-scope";
 import { Badge } from "@terno/ui/components/badge";
 import { Button } from "@terno/ui/components/button";
 import { SearchField } from "@terno/ui/components/search-field";
@@ -189,8 +189,9 @@ function PeopleList({ wide }: { wide: boolean }) {
   });
   // (as the button says it: an account gone isn't a filter)
   const accounts = useApp(windowAccountList);
+  const all = useApp(peopleAllAccounts);
   const choice = usePeople((s) => s.filter);
-  const filtered = hasDate(choice) || (soloAccount === null && chosenAccounts(choice, accounts).length > 0);
+  const filtered = hasDate(choice) || (soloAccount === null && chosenAccounts(choice, accounts, all).length > 0);
   const everyoneCount = (rows.find((r) => r.kind === "heading" && r.id === "everyone") as Extract<PeopleRow, { kind: "heading" }> | undefined)?.count ?? 0;
   /** a section's heading to the top of the list (the header's jump) */
   const jump = (id: "open" | "everyone") => {

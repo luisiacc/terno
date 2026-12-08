@@ -82,30 +82,38 @@ export function savePeopleFilter(choice: PeopleFilterChoice, storage: Pick<Stora
   }
 }
 
-/** The accounts chosen that still exist, in the sidebar's order; every one of them chosen is none (every account). */
-export function chosenAccounts(choice: PeopleFilterChoice, accounts: readonly Account[]): Account[] {
+/** two lists of accounts hold the same ones */
+const sameIds = (a: readonly number[], b: readonly { id: number }[]): boolean => a.length === b.length && b.every((x) => a.includes(x.id));
+
+/**
+ * The accounts chosen that still exist, in the sidebar's order; just those "All accounts" holds (`all`, plan 356: not an
+ * account out of the all-accounts Inbox) is none. Every account ticked, one out of it among them, is a choice of its own.
+ */
+export function chosenAccounts(choice: PeopleFilterChoice, accounts: readonly Account[], all: readonly Account[] = accounts): Account[] {
   const chosen = accounts.filter((a) => choice.accounts.includes(a.id));
-  return chosen.length === accounts.length ? [] : chosen;
+  return sameIds(chosen.map((a) => a.id), all) ? [] : chosen;
 }
 
 /**
  * What a read asks for: the date, and the accounts (a focused account alone, else those chosen that still exist).
  * `space` (plan 326): the window's space, always a bound of its own: every one of its accounts chosen (none chosen) is the
- * space's, never every account's.
+ * space's, never every account's. `all` (plan 356, `peopleAllAccounts`): what "All accounts" holds, a bound too when it
+ * leaves an account out (one out of the all-accounts Inbox).
  */
-export function effectivePeopleFilter(choice: PeopleFilterChoice, accounts: readonly Account[], solo: number | null, space: readonly number[] | null = null): PeopleFilter {
-  const chosen = solo !== null ? [solo] : chosenAccounts(choice, accounts).map((a) => a.id);
-  const ids = chosen.length || !space ? chosen : [...space];
+export function effectivePeopleFilter(choice: PeopleFilterChoice, accounts: readonly Account[], solo: number | null, space: readonly number[] | null = null, all: readonly Account[] = accounts): PeopleFilter {
+  const chosen = solo !== null ? [solo] : chosenAccounts(choice, accounts, all).map((a) => a.id);
+  const bound = space ?? (all.length < accounts.length ? all.map((a) => a.id) : null);
+  const ids = chosen.length || !bound ? chosen : [...bound];
   // a range from the local start of its first day to the local end of its last
   const range = choice.range ? { from: dayOf(choice.range.from).getTime(), to: endOfDay(choice.range.to) } : null;
-  return { ...(range ? { range } : choice.within ? { within: choice.within } : {}), ...(ids.length || space ? { accounts: ids } : {}) };
+  return { ...(range ? { range } : choice.within ? { within: choice.within } : {}), ...(ids.length || bound ? { accounts: ids } : {}) };
 }
 
-/** The choice with one account ticked or unticked (all of them ticked is every account: none). */
-export function toggleAccount(choice: PeopleFilterChoice, id: number, accounts: readonly Account[]): PeopleFilterChoice {
+/** The choice with one account ticked or unticked (just those "All accounts" holds ticked is that: none). */
+export function toggleAccount(choice: PeopleFilterChoice, id: number, accounts: readonly Account[], all: readonly Account[] = accounts): PeopleFilterChoice {
   const live = choice.accounts.filter((a) => accounts.some((x) => x.id === a));
   const next = live.includes(id) ? live.filter((a) => a !== id) : [...live, id];
-  return { ...choice, accounts: next.length >= accounts.length ? [] : next };
+  return { ...choice, accounts: sameIds(next, all) ? [] : next };
 }
 
 export const withinLabel = (within: PeopleWithin | null): string => t(within ? `people.filter.${within}` : "people.filter.any");
@@ -136,11 +144,11 @@ export function accountsLabel(chosen: readonly Account[]): string {
 }
 
 /** The filter as the button's name says it ("Past month, 2 accounts"), or null when none is on. */
-export function filterSummary(choice: PeopleFilterChoice, accounts: readonly Account[], solo: boolean): string | null {
+export function filterSummary(choice: PeopleFilterChoice, accounts: readonly Account[], solo: boolean, all: readonly Account[] = accounts): string | null {
   const parts: string[] = [];
   const date = dateLabel(choice);
   if (date) parts.push(date);
-  const chosen = solo ? [] : chosenAccounts(choice, accounts);
+  const chosen = solo ? [] : chosenAccounts(choice, accounts, all);
   if (chosen.length) parts.push(accountsLabel(chosen));
   return parts.length ? parts.join(", ") : null;
 }
