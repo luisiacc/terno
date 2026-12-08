@@ -7,6 +7,50 @@ export const LINUX_ARCHES = [
   { arch: "arm64", deb: "arm64", rpm: "aarch64", elf: "ARM aarch64", unpacked: "linux-arm64-unpacked" },
 ];
 
+/**
+ * The Mac architectures Terno ships (plan 359): one app each, never a universal one (that would double every download
+ * and update for the Apple silicon majority); electron-updater takes the zip with "arm64" in its name on an Apple
+ * silicon Mac and the other on an Intel one. `dir`: electron-builder's output folder; `lipo`/`clang`: the tools' names.
+ */
+export const MAC_ARCHES = [
+  { arch: "arm64", lipo: "arm64", clang: "arm64", dir: "mac-arm64" },
+  { arch: "x64", lipo: "x86_64", clang: "x86_64", dir: "mac" },
+];
+
+/** One Mac architecture's entry; throws for one Terno doesn't ship. */
+export function macArch(arch) {
+  const a = MAC_ARCHES.find((x) => x.arch === arch);
+  if (!a) throw new Error(`unknown Mac architecture ${arch}`);
+  return a;
+}
+
+/** The Mac files for one architecture: the update zip and its blockmap, and the DMG people download. */
+export function macPackages(version, arch) {
+  macArch(arch);
+  return [`Terno-${version}-${arch}-mac.zip`, `Terno-${version}-${arch}-mac.zip.blockmap`, `Terno-${version}-${arch}.dmg`];
+}
+
+/**
+ * The zips a Mac channel file lists for the updater: its `files` entries (url, sha512, size), never the old top-level
+ * `path`, which electron-updater doesn't choose from. Reads electron-builder's own layout; throws on anything else.
+ */
+export function channelZips(yml) {
+  const block = /^files:\n((?:[ ]{2}.*\n?)*)/m.exec(yml)?.[1];
+  if (!block) throw new Error("the channel file has no files list");
+  return block
+    .split(/^ {2}- /m)
+    .filter((e) => e.trim())
+    .map((entry) => {
+      const field = (name) => new RegExp(`^(?:\\s*)${name}: (\\S+)$`, "m").exec(entry)?.[1];
+      const url = field("url");
+      const sha512 = field("sha512");
+      const size = Number(field("size"));
+      if (!url || !sha512 || !Number.isInteger(size)) throw new Error(`a channel file entry isn't url, sha512 and size: ${entry.trim()}`);
+      return { url, sha512, size };
+    })
+    .filter((f) => f.url.endsWith(".zip"));
+}
+
 export const PLATFORMS = ["mac", "linux"];
 
 /** The update channel a version is released on: "latest" for x.y.z, "nightly" for x.y.z-nightly.n. */
@@ -56,7 +100,8 @@ export function linuxPackages(version, arch) {
 export function releaseAssets(version, platforms) {
   for (const p of platforms) if (!PLATFORMS.includes(p)) throw new Error(`unknown platform ${p}`);
   const files = [];
-  if (platforms.includes("mac")) files.push(`Terno-${version}-arm64-mac.zip`, `Terno-${version}-arm64-mac.zip.blockmap`, `${channelOf(version)}-mac.yml`, `Terno-${version}-arm64.dmg`);
+  // one channel file lists every architecture's zip
+  if (platforms.includes("mac")) files.push(...MAC_ARCHES.flatMap((a) => macPackages(version, a.arch)), `${channelOf(version)}-mac.yml`);
   if (platforms.includes("linux")) for (const a of LINUX_ARCHES) files.push(...linuxPackages(version, a.arch));
   return files;
 }

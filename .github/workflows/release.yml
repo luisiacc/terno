@@ -197,6 +197,10 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/sentry" auth login --token "$SENTRY_AUTH_TOKEN"
 
+      # plan 359: the Intel app's Contacts reader and its debugging probe run under Rosetta on this Apple silicon runner
+      - name: Install Rosetta
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+
       # a throwaway keychain with a random password: codesign may use the key without a prompt, and nothing outlives the job
       - name: Import the Developer ID certificate
         env:
@@ -248,6 +252,12 @@ jobs:
       # plan 283: what ships can't be started with a debugger (fuses, DevTools protocol, NODE_OPTIONS). It doesn't
       # launch the app itself: a runner's login keychain isn't one Terno could use (the Mac's smoke suite and Linux's do)
       - name: Nothing debugs the app
+        run: pnpm --filter @terno/desktop exec playwright test -c playwright.shipped.config.ts --grep-invert @launches
+
+      # plan 359: the same for the Intel app (under Rosetta)
+      - name: Nothing debugs the Intel app
+        env:
+          TERNO_SMOKE_APP: ${{ github.workspace }}/apps/desktop/release/mac/Terno.app
         run: pnpm --filter @terno/desktop exec playwright test -c playwright.shipped.config.ts --grep-invert @launches
 
       - name: Keep the app for the draft

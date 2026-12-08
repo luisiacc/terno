@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
-import { channelOf, compareRelease, LINUX_ARCHES, linuxPackages, packageVersion, publishConfig, releaseAssets } from "../scripts/release-assets.mjs";
+import { channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
 import { builderIdentity } from "../scripts/sign-identity.mjs";
 
@@ -68,12 +68,21 @@ describe("plan 126: the release preflight", () => {
 });
 
 describe("plan 189: what a release carries", () => {
-  it("macOS: the zip, its blockmap, the channel file and the DMG; Linux: a deb and an rpm per architecture", () => {
-    expect(releaseAssets("1.4.0", ["mac"])).toEqual(["Terno-1.4.0-arm64-mac.zip", "Terno-1.4.0-arm64-mac.zip.blockmap", "latest-mac.yml", "Terno-1.4.0-arm64.dmg"]);
+  it("macOS: per architecture the zip, its blockmap and the DMG, and one channel file; Linux: a deb and an rpm per architecture", () => {
+    // plan 359: Apple silicon and Intel, named as electron-updater tells them apart ("arm64" in the name or not)
+    expect(releaseAssets("1.4.0", ["mac"])).toEqual([
+      "Terno-1.4.0-arm64-mac.zip",
+      "Terno-1.4.0-arm64-mac.zip.blockmap",
+      "Terno-1.4.0-arm64.dmg",
+      "Terno-1.4.0-x64-mac.zip",
+      "Terno-1.4.0-x64-mac.zip.blockmap",
+      "Terno-1.4.0-x64.dmg",
+      "latest-mac.yml",
+    ]);
     // each format's own architecture name, as electron-builder writes it and as users look for it
     expect(releaseAssets("1.4.0", ["linux"])).toEqual(["Terno-1.4.0-linux-amd64.deb", "Terno-1.4.0-linux-x86_64.rpm", "Terno-1.4.0-linux-arm64.deb", "Terno-1.4.0-linux-aarch64.rpm"]);
     // GitHub's draft has both; --local only macOS
-    expect(releaseAssets("1.4.0", ["mac", "linux"])).toHaveLength(8);
+    expect(releaseAssets("1.4.0", ["mac", "linux"])).toHaveLength(11);
     expect(() => releaseAssets("1.4.0", ["windows"])).toThrow(/unknown platform/);
   });
 
@@ -84,6 +93,34 @@ describe("plan 189: what a release carries", () => {
     expect(() => linuxPackages("1.4.0", "ia32")).toThrow(/unknown architecture/);
     expect(packageVersion("1.4.0-nightly.3")).toBe("1.4.0~nightly.3");
     expect(packageVersion("1.4.0")).toBe("1.4.0");
+  });
+
+  it("plan 359: each Mac architecture's folder and tool names, and only those two", () => {
+    expect(MAC_ARCHES.map((a: { arch: string; lipo: string; clang: string; dir: string }) => [a.arch, a.lipo, a.clang, a.dir])).toEqual([
+      ["arm64", "arm64", "arm64", "mac-arm64"],
+      ["x64", "x86_64", "x86_64", "mac"],
+    ]);
+    // electron-updater picks the Apple silicon zip by "arm64" in its name, and excludes it on Intel
+    const [arm, intel] = MAC_ARCHES.map((a: { arch: string }) => macPackages("1.4.0", a.arch)[0]);
+    expect(arm).toContain("arm64");
+    expect(intel).not.toContain("arm64");
+    expect(() => macArch("universal")).toThrow(/unknown Mac architecture/);
+  });
+
+  it("plan 359: reads the zips the updater chooses from, never the old `path` key", () => {
+    const yml = (files: string) => `version: 1.4.0\nfiles:\n${files}path: Terno-1.4.0-x64-mac.zip\nsha512: zzz\nreleaseDate: '2026-12-07T00:00:00.000Z'\n`;
+    const arm = "  - url: Terno-1.4.0-arm64-mac.zip\n    sha512: a+b/c==\n    size: 120\n";
+    const intel = "  - url: Terno-1.4.0-x64-mac.zip\n    sha512: def\n    size: 130\n";
+    expect(channelZips(yml(arm + intel))).toEqual([
+      { url: "Terno-1.4.0-arm64-mac.zip", sha512: "a+b/c==", size: 120 },
+      { url: "Terno-1.4.0-x64-mac.zip", sha512: "def", size: 130 },
+    ]);
+    // the Intel zip only in `path`: not listed, so release.mjs refuses the feed
+    expect(channelZips(yml(arm)).map((f: { url: string }) => f.url)).toEqual(["Terno-1.4.0-arm64-mac.zip"]);
+    // a nightly's file reads the same; anything else throws
+    expect(channelZips(yml(arm).replace("1.4.0", "1.4.0-nightly.3"))).toHaveLength(1);
+    expect(() => channelZips("version: 1.4.0\n")).toThrow(/no files list/);
+    expect(() => channelZips(yml("  - url: Terno-1.4.0-arm64-mac.zip\n    size: 1\n"))).toThrow(/url, sha512 and size/);
   });
 
   it("names each architecture as deb, rpm and `file` do", () => {
@@ -242,6 +279,13 @@ describe("plan 126: the release workflow", () => {
     expect(probe).toContain("playwright test -c playwright.shipped.config.ts --grep-invert @launches");
     expect(mac.indexOf("- name: Build, sign and notarize")).toBeLessThan(mac.indexOf("- name: Nothing debugs the app"));
     expect(mac.indexOf("- name: Nothing debugs the app")).toBeLessThan(mac.indexOf("- name: Keep the app for the draft"));
+    // plan 359: the Intel app too, under Rosetta, which the runner has before the build checks its Contacts reader
+    const intel = step("Nothing debugs the Intel app");
+    expect(intel).toContain("TERNO_SMOKE_APP: ${{ github.workspace }}/apps/desktop/release/mac/Terno.app");
+    expect(intel).toContain("playwright test -c playwright.shipped.config.ts --grep-invert @launches");
+    expect(mac.indexOf("- name: Nothing debugs the Intel app")).toBeLessThan(mac.indexOf("- name: Keep the app for the draft"));
+    expect(step("Install Rosetta")).toContain("softwareupdate --install-rosetta --agree-to-license");
+    expect(mac.indexOf("- name: Install Rosetta")).toBeLessThan(mac.indexOf("- name: Build, sign and notarize"));
   });
 
   it("pins every action to a commit and keeps the checkout's token off the disk (the job holds the signing key)", () => {

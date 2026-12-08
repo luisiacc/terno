@@ -7,12 +7,14 @@ import { demoRegistry } from "@terno/mail";
 import { LOST, NOT_RUNNING, offlineManifest, REJECTED, serveMcp, type OfflineManifest } from "@terno/mcp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { bridgeCompiler, buildBridge } from "../scripts/mcp-bridge.mjs";
+import { electronDist } from "../scripts/package-stage.mjs";
+// @ts-expect-error a build script (plain JS)
+import { bridgeCompiler, buildBridge, MACOS_MIN, machoKind } from "../scripts/mcp-bridge.mjs";
 
 // Plan 293 (CASA 6.2.1): the agents' command is a native bridge to the MCP server inside the app. Compiled here with the
 // host's compiler, from this tree's server, and run as an agent runs it: stdio in, stdio out.
 
-const host = process.platform === "darwin" ? { os: "darwin", arch: "arm64" } : { os: "linux", arch: process.arch };
+const host = { os: process.platform === "darwin" ? "darwin" : "linux", arch: process.arch };
 const compiler = spawnSync(process.platform === "darwin" ? "cc" : "gcc", ["--version"]).status === 0;
 // short: unix socket paths are limited to ~104 bytes on macOS
 const dir = mkdtempSync(join("/tmp", "tbridge-"));
@@ -82,6 +84,24 @@ async function stopTerno(): Promise<void> {
 }
 
 const text = (answer: any): string => answer.result.content[0].text;
+
+// plan 359: a thin binary per Mac architecture, cross-compiled by the stock clang, at the bundled Electron's minimum macOS
+describe.skipIf(!compiler || process.platform !== "darwin")("the agents' bridge on each Mac (plan 359)", () => {
+  it("builds for Apple silicon and Intel alike, and nothing else", async () => {
+    const manifest = await offlineManifest("t");
+    for (const arch of ["arm64", "x64"]) {
+      const out = buildBridge({ manifest, target: { os: "darwin", arch }, out: join(dir, `terno-mcp-${arch}`) });
+      expect(spawnSync("file", ["-b", out], { encoding: "utf8" }).stdout.trim()).toBe(machoKind(arch));
+      expect(spawnSync("otool", ["-l", out], { encoding: "utf8" }).stdout).toMatch(new RegExp(`minos ${MACOS_MIN.replace(".", "\\.")}`));
+    }
+    expect(() => bridgeCompiler({ os: "darwin", arch: "ia32" })).toThrow(/unknown Mac architecture/);
+  }, 60_000);
+
+  it("MACOS_MIN is the bundled Electron's own minimum", () => {
+    const plist = spawnSync("plutil", ["-extract", "LSMinimumSystemVersion", "raw", join(electronDist, "Electron.app/Contents/Info.plist")], { encoding: "utf8" });
+    expect(plist.stdout.trim()).toBe(MACOS_MIN);
+  });
+});
 
 describe.skipIf(!compiler)("the agents' bridge (plan 293)", () => {
   beforeAll(async () => {

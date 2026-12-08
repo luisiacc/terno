@@ -1,16 +1,17 @@
 // `pnpm release`: starts the release on GitHub (plans 126 and 189, .github/workflows/release.yml, set up per
 // RELEASING.md), which runs this same script there, one phase per job:
 //
-//   build-mac     the signed, notarized app and its update files (macOS runner)
+//   build-mac     the signed, notarized apps (Apple silicon and Intel) and their update files (macOS runner)
 //   build-linux   the deb and rpm packages, x64 and arm64 (Linux runner)
 //   draft         every platform's files in one DRAFT release (the only phase that writes to GitHub)
 //
 // `pnpm release --local` builds macOS on this Mac and drafts it (macOS only). A stable release reaches users only
-// when the maintainer reviews the draft and publishes it: the zip, its blockmap, the channel file (latest-mac.yml, or
-// nightly-mac.yml for an x.y.z-nightly.n version), the DMG, and the Linux packages. A nightly (plan 257) is started
+// when the maintainer reviews the draft and publishes it: each Mac architecture's zip, blockmap and DMG, the channel
+// file (latest-mac.yml, or nightly-mac.yml for an x.y.z-nightly.n version), and the Linux packages. A nightly (plan 257) is started
 // only by .github/workflows/nightly.yml and publishes itself as a prerelease that is never "Latest".
 // Never run by tests.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { assertFuses } from "./fuses.mjs";
 import { assertLinuxBridge, assertMacBridge } from "./mcp-bridge.mjs";
 import { assertNightlyVersion, deleteFailedDraft, dispatch, isMainTip, KEEP_NIGHTLIES, publishNightly, pruneNightlies, STEP_ENV, tagExists } from "./release-ci.mjs";
-import { channelOf, LINUX_ARCHES, linuxPackages, PLATFORMS, releaseAssets } from "./release-assets.mjs";
+import { channelOf, channelZips, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macPackages, PLATFORMS, releaseAssets } from "./release-assets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -76,12 +77,18 @@ function must(cmd, args, message, o = {}) {
   return r;
 }
 
-/** The signed app and its update files, checked; never touches GitHub. */
+/** The signed apps and their update files, one per Mac architecture (plan 359), checked; never touches GitHub. */
 function buildMac() {
   if (process.platform !== "darwin") fail("build-mac runs on a Mac");
+  if (process.env.TERNO_MAC_ARCH) fail("TERNO_MAC_ARCH is set: a release packages every Mac architecture");
   step("pnpm", ["build"], repo);
   step("node", [join(here, "package.mjs")], root);
-  const app = join(out, "mac-arm64", "Terno.app");
+  for (const a of MAC_ARCHES) checkMacApp(join(out, a.dir, "Terno.app"), join(out, macPackages(version, a.arch)[0]), a.arch);
+  checkFiles([out], ["mac"]);
+}
+
+/** One architecture's app and the update zip users download, as a release must ship them. */
+function checkMacApp(app, zip, arch) {
   const signature = run("codesign", ["-dv", "--verbose=2", app]).stderr;
   if (/Signature=adhoc|TeamIdentifier=not set/.test(signature)) fail("this build is ad-hoc signed: it couldn't update itself, and updates to it would be refused. Sign with a stable identity (TERNO_SIGN_IDENTITY).");
   if (!/Authority=Developer ID Application/.test(signature)) {
@@ -89,29 +96,27 @@ function buildMac() {
     console.warn("! not signed with a Developer ID: users must bypass Gatekeeper the first time (updates after that need nothing)");
   }
   // a release from GitHub is always notarized: Gatekeeper must open it without a warning
-  if (ci && !/source=Notarized Developer ID/.test(run("spctl", ["-a", "-vv", "-t", "exec", app]).stderr)) fail("the app isn't notarized: check the APPLE_API_* secrets (RELEASING.md)");
-  if (!existsSync(join(app, "Contents/Resources/app-update.yml"))) fail("app-update.yml missing from the app");
+  if (ci && !/source=Notarized Developer ID/.test(run("spctl", ["-a", "-vv", "-t", "exec", app]).stderr)) fail(`the ${arch} app isn't notarized: check the APPLE_API_* secrets (RELEASING.md)`);
+  if (!existsSync(join(app, "Contents/Resources/app-update.yml"))) fail(`app-update.yml missing from the ${arch} app`);
   // plan 283: the app, the hardened runtime that keeps a native debugger out, and the update zip users download
   // (package.mjs checks the DMG's copy): fused for users, the zip's copy still sealed by its signature
   verify((dir) => {
     assertFuses(app, { platform: "darwin", shipped: true });
     // plan 293: the agents' bridge, in the app and in the zip, signed as the app is
     const developerId = /Authority=Developer ID Application/.test(signature);
-    assertMacBridge(app, { signed: true, hardened: developerId });
+    assertMacBridge(app, { signed: true, hardened: developerId, arch });
     if (/Authority=Developer ID Application/.test(signature)) {
-      if (!/flags=0x[0-9a-f]*\(runtime\)/.test(signature)) throw new Error("the app isn't signed with the hardened runtime");
+      if (!/flags=0x[0-9a-f]*\(runtime\)/.test(signature)) throw new Error(`the ${arch} app isn't signed with the hardened runtime`);
       const plist = join(dir, "entitlements.plist");
       must("codesign", ["-d", "--entitlements", plist, "--xml", app], "couldn't read the app's entitlements");
       const entitlements = existsSync(plist) ? JSON.parse(must("plutil", ["-convert", "json", "-o", "-", plist], "couldn't read the app's entitlements").stdout) : {};
-      if (entitlements["com.apple.security.get-task-allow"] === true) throw new Error("the app may be debugged (get-task-allow)");
+      if (entitlements["com.apple.security.get-task-allow"] === true) throw new Error(`the ${arch} app may be debugged (get-task-allow)`);
     }
-    const zip = join(out, releaseAssets(version, ["mac"]).find((f) => f.endsWith("-mac.zip")));
     must("ditto", ["-x", "-k", zip, dir], `couldn't unpack ${zip}`);
     must("codesign", ["--verify", "--deep", "--strict", join(dir, "Terno.app")], `the app in ${zip} doesn't verify`);
     assertFuses(join(dir, "Terno.app"), { platform: "darwin", shipped: true });
-    assertMacBridge(join(dir, "Terno.app"), { signed: true, hardened: developerId });
+    assertMacBridge(join(dir, "Terno.app"), { signed: true, hardened: developerId, arch });
   });
-  checkFiles([out], ["mac"]);
 }
 
 /** The deb and rpm packages for both architectures, checked by package-linux.mjs; never touches GitHub. */
@@ -154,7 +159,15 @@ function checkFiles(dirs, platforms) {
   if (missing.length) fail(`missing artifacts: ${missing.join(", ")}`);
   if (platforms.includes("mac")) {
     const yml = readFileSync(found.get(`${channel}-mac.yml`), "utf8");
-    if (!yml.includes(`version: ${version}`) || !yml.includes(`Terno-${version}-arm64-mac.zip`)) fail(`${channel}-mac.yml doesn't describe ${version}`);
+    if (!new RegExp(`^version: ${version.replace(/\./g, "\\.")}$`, "m").test(yml)) fail(`${channel}-mac.yml doesn't describe ${version}`);
+    // plan 359: every architecture's zip in the list the updater picks from, as it is on disk, so each Mac gets its own
+    const listed = channelZips(yml);
+    const zips = MAC_ARCHES.map((a) => macPackages(version, a.arch)[0]);
+    if (listed.map((f) => f.url).sort().join() !== [...zips].sort().join()) fail(`${channel}-mac.yml lists ${listed.map((f) => f.url).join(", ")}, not ${zips.join(", ")}`);
+    for (const f of listed) {
+      const bytes = readFileSync(found.get(f.url));
+      if (f.size !== bytes.length || f.sha512 !== createHash("sha512").update(bytes).digest("base64")) fail(`${channel}-mac.yml's size or sha512 for ${f.url} isn't the file's`);
+    }
   }
   return want.map((f) => found.get(f));
 }

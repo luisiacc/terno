@@ -11,21 +11,33 @@ import { afterAll, describe, expect, it } from "vitest";
 import { ACCESS as MAIN_ACCESS } from "./contacts";
 import { CONTACTS_SETTINGS_URL } from "./contacts-settings";
 // @ts-expect-error a build script (plain JS)
-import { ACCESS, buildContactsHelper, CONTACTS_SOURCE, contactsUsage, infoPlistStrings } from "../scripts/contacts-helper.mjs";
+import { ACCESS, buildContactsHelper, canRun, CONTACTS_SOURCE, contactsCompiler, contactsUsage, infoPlistStrings } from "../scripts/contacts-helper.mjs";
+// @ts-expect-error a build script (plain JS)
+import { MACOS_MIN, machoKind } from "../scripts/mcp-bridge.mjs";
 
 const swift = process.platform === "darwin" && spawnSync("swiftc", ["--version"], { stdio: "ignore" }).status === 0;
 const dir = mkdtempSync(join(tmpdir(), "terno-contacts-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("the Contacts reader (plan 328)", () => {
-  it.skipIf(!swift)("builds for arm64 at the app's minimum macOS and answers status with a known word", { timeout: 180_000 }, () => {
+  it.skipIf(!swift)("builds for this Mac at the app's minimum macOS and answers status with a known word", { timeout: 180_000 }, () => {
     const out = buildContactsHelper(join(dir, "terno-contacts"));
-    expect(spawnSync("file", ["-b", out], { encoding: "utf8" }).stdout.trim()).toBe("Mach-O 64-bit executable arm64");
+    expect(spawnSync("file", ["-b", out], { encoding: "utf8" }).stdout.trim()).toBe(machoKind(process.arch));
     const status = spawnSync(out, ["status"], { encoding: "utf8", timeout: 15_000 });
     expect(status.status).toBe(0);
     expect(ACCESS).toContain(status.stdout.trim());
     const usage = spawnSync(out, [], { encoding: "utf8" });
     expect(usage.status).toBe(64);
+  });
+
+  // plan 359: the Intel app's reader, cross-compiled here; it runs under Rosetta where the Mac has it
+  it.skipIf(!swift)("builds for both Mac architectures; the Intel one runs where this Mac can run Intel code", { timeout: 180_000 }, () => {
+    for (const arch of ["arm64", "x64"]) {
+      const out = buildContactsHelper(join(dir, `terno-contacts-${arch}`), arch);
+      expect(spawnSync("file", ["-b", out], { encoding: "utf8" }).stdout.trim()).toBe(machoKind(arch));
+      if (canRun(arch)) expect(ACCESS).toContain(spawnSync(out, ["status"], { encoding: "utf8", timeout: 15_000 }).stdout.trim());
+    }
+    expect(contactsCompiler("/x", "x64")).toContain(`x86_64-apple-macos${MACOS_MIN}`);
   });
 
   it("reads only each contact's addresses and thumbnail, and nothing goes to the network", () => {

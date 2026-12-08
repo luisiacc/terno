@@ -7,11 +7,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { macArch } from "./release-assets.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BRIDGE_SOURCE = join(root, "native/terno-mcp.c");
-/** what macOS Electron 45 runs on, and so the bridge (and plan 328's Contacts reader) */
-export const MACOS_MIN = "12.0";
+/** what the bundled Electron runs on (its LSMinimumSystemVersion), and so the bridge (and plan 328's Contacts reader) */
+export const MACOS_MIN = "13.0";
 
 /** A JSON text as a C string literal (ASCII only: anything else is already a \u escape). */
 function cString(json) {
@@ -41,8 +42,8 @@ export function bridgeHeader(manifest) {
 export function bridgeCompiler({ os, arch }) {
   const warnings = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"];
   if (os === "darwin") {
-    if (arch !== "arm64") throw new Error(`the bridge is built for macOS arm64 only, not ${arch}`);
-    return { cc: "cc", flags: [...warnings, "-arch", "arm64", `-mmacosx-version-min=${MACOS_MIN}`] };
+    // plan 359: each Mac architecture's own thin binary (clang cross-compiles from either)
+    return { cc: "cc", flags: [...warnings, "-arch", macArch(arch).clang, `-mmacosx-version-min=${MACOS_MIN}`] };
   }
   if (os === "linux") {
     const cross = { x64: "x86_64-linux-gnu-gcc", arm64: "aarch64-linux-gnu-gcc" }[arch];
@@ -81,21 +82,25 @@ export const bridgeDir = (stage, os, arch) => join(stage, "bridge", `${os === "d
 /** Where an .app keeps the bridge: the path Settings → Agents has always handed out. */
 export const macBridgePath = (app) => join(app, "Contents/Resources/bin/terno-mcp");
 
+/** `file`'s words for a thin executable of each Mac architecture */
+export const machoKind = (arch) => `Mach-O 64-bit executable ${macArch(arch).lipo}`;
+
 /**
- * Throws unless the .app's bridge is a thin arm64 executable that verifies on its own, signed by the app's team and,
- * on a Developer ID build (`hardened`), with the hardened runtime and a secure timestamp, which notarization needs.
+ * Throws unless the .app's bridge is a thin executable for `arch` (the app's) that verifies on its own, signed by the
+ * app's team and, on a Developer ID build (`hardened`), with the hardened runtime and a secure timestamp, which
+ * notarization needs.
  */
-export function assertMacBridge(app, { signed, hardened }) {
-  assertMacExecutable(app, macBridgePath(app), { signed, hardened });
+export function assertMacBridge(app, { signed, hardened, arch }) {
+  assertMacExecutable(app, macBridgePath(app), { signed, hardened, arch });
 }
 
 /** The same for any executable the .app ships in Resources/bin (plan 328: the Contacts reader too). */
-export function assertMacExecutable(app, path, { signed, hardened }) {
+export function assertMacExecutable(app, path, { signed, hardened, arch }) {
   const kind = execFileSync("file", ["-b", path], { encoding: "utf8" }).trim();
-  if (!/^Mach-O 64-bit executable arm64$/.test(kind)) throw new Error(`${path} isn't a thin arm64 executable: ${kind}`);
+  if (kind !== machoKind(arch)) throw new Error(`${path} isn't a thin ${arch} executable: ${kind}`);
   const verify = spawnSync("codesign", ["--verify", "--strict", "--verbose=2", path], { encoding: "utf8" });
   if (verify.status !== 0) throw new Error(`${path} doesn't verify: ${verify.stderr.trim()}`);
-  if (!signed) return console.log(`✓ ${path}: arm64, verifies (ad-hoc)`);
+  if (!signed) return console.log(`✓ ${path}: ${arch}, verifies (ad-hoc)`);
   const details = (p) => spawnSync("codesign", ["-dv", "--verbose=2", p], { encoding: "utf8" }).stderr;
   const team = (text) => /^TeamIdentifier=(.+)$/m.exec(text)?.[1];
   const own = details(path);
@@ -104,7 +109,7 @@ export function assertMacExecutable(app, path, { signed, hardened }) {
     if (!/flags=0x[0-9a-f]*\(runtime\)/.test(own)) throw new Error(`${path} isn't signed with the hardened runtime`);
     if (!/^Timestamp=/m.test(own)) throw new Error(`${path} has no secure timestamp`);
   }
-  console.log(`✓ ${path}: arm64, signed by ${team(own)}${hardened ? ", hardened runtime, timestamped" : ""}`);
+  console.log(`✓ ${path}: ${arch}, signed by ${team(own)}${hardened ? ", hardened runtime, timestamped" : ""}`);
 }
 
 /** The newest `GLIBC_x.y` a binary names (its version needs are in .dynstr), as [x, y]; null when it names none. */

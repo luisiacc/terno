@@ -46,7 +46,7 @@ None: build tooling only.
 
 ## Out of scope
 
-- Intel or universal builds (arm64 only, as today).
+- Intel or universal builds (arm64 only, as today). Plan 359 later added a separate Intel build (no universal one).
 - Publishing the draft automatically: the maintainer still reviews and publishes.
 - A tag-push trigger: the version lives in `apps/desktop/package.json`, and the release creates the tag.
 

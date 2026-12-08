@@ -1,6 +1,8 @@
 /**
- * Smoke test of the PACKAGED arm64 app, copied outside the repo so nothing can
+ * Smoke test of the PACKAGED app, copied outside the repo so nothing can
  * resolve from the workspace. Demo mode seeds a mock mailbox in a temp profile.
+ * The Apple silicon app by default; TERNO_SMOKE_APP names another, such as the
+ * Intel one (release/mac/Terno.app), which runs under Rosetta (plan 359).
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -13,7 +15,9 @@ import { parseRaw } from "@terno/mail";
 import { SMTPServer } from "smtp-server";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SOURCE_APP = join(here, "../release/mac-arm64/Terno.app");
+const SOURCE_APP = process.env.TERNO_SMOKE_APP ?? join(here, "../release/mac-arm64/Terno.app");
+/** the app's architecture as lipo and `file` name it (arm64, x86_64), read from what was built */
+let lipo: string;
 let workdir: string;
 let app: ElectronApplication;
 let page: Page;
@@ -24,7 +28,10 @@ const smtpReceived: string[] = [];
 let smtp: SMTPServer | null = null;
 
 test.beforeAll(async () => {
+  // an app asked for by name never passes by skipping
+  if (process.env.TERNO_SMOKE_APP && !existsSync(SOURCE_APP)) throw new Error(`${SOURCE_APP} missing`);
   test.skip(!existsSync(SOURCE_APP), "run `pnpm dist:mac` first");
+  lipo = execFileSync("lipo", ["-archs", join(SOURCE_APP, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim();
   workdir = mkdtempSync(join("/tmp", "terno-smoke-"));
   appPath = join(workdir, "Terno.app");
   copyTree(SOURCE_APP, appPath);
@@ -54,6 +61,11 @@ test.afterAll(async () => {
   await closePackaged(app);
   await new Promise<void>((r) => (smtp ? smtp.close(() => r()) : r()));
   if (workdir) rmSync(workdir, { recursive: true, force: true });
+});
+
+test("runs as the app's own architecture, thin (plan 359: the Intel app under Rosetta is Intel code)", async () => {
+  expect(["arm64", "x86_64"]).toContain(lipo);
+  expect(await app.evaluate(() => process.arch)).toBe(lipo === "x86_64" ? "x64" : "arm64");
 });
 
 test("boots from app:// with the backend in a utility process", async () => {
@@ -243,8 +255,8 @@ test("plan 295: a mail frame's pictures come back readable by it (fresh, redirec
 
 test("the bundled terno-mcp bridge answers MCP requests against the running app while agents are allowed, as they are by default (plans 183, 293)", async () => {
   const wrapper = join(appPath, "Contents/Resources/bin/terno-mcp");
-  // plan 293: a native arm64 bridge signed with the app, no script that would run Terno as Node
-  expect(execFileSync("file", ["-b", wrapper], { encoding: "utf8" })).toMatch(/^Mach-O 64-bit executable arm64/);
+  // plan 293: a native bridge of the app's architecture signed with the app, no script that would run Terno as Node
+  expect(execFileSync("file", ["-b", wrapper], { encoding: "utf8" }).trim()).toBe(`Mach-O 64-bit executable ${lipo}`);
   execFileSync("codesign", ["--verify", "--strict", wrapper]);
   const env = { ...process.env, TERNO_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;

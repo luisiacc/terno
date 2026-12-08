@@ -1,6 +1,6 @@
 # Releasing Terno
 
-`pnpm release` starts the release on GitHub and returns straight away (`pnpm release:mac` is the same command). Two builds run side by side: a Mac at GitHub builds, signs and notarizes Terno for macOS, and a Linux machine builds the `.deb` and `.rpm` packages for x64 and arm64, installs the x64 one and smoke-tests it. When both pass, a third job leaves one **draft** release with every file on the Releases page. Nothing reaches users until you review the draft and publish it. (Plans 126 and 189; the workflow is `.github/workflows/release.yml`.)
+`pnpm release` starts the release on GitHub and returns straight away (`pnpm release:mac` is the same command). Two builds run side by side: a Mac at GitHub builds, signs and notarizes Terno for macOS (one app for Apple silicon and one for Intel, plan 359), and a Linux machine builds the `.deb` and `.rpm` packages for x64 and arm64, installs the x64 one and smoke-tests it. When both pass, a third job leaves one **draft** release with every file on the Releases page. Nothing reaches users until you review the draft and publish it. (Plans 126 and 189; the workflow is `.github/workflows/release.yml`.)
 
 ## One-time setup
 
@@ -74,14 +74,14 @@ You need these eight: `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `
 
 1. Bump `version` in `apps/desktop/package.json`, commit, and `git push`. GitHub builds the commit, so it must be on `main` there.
 2. `pnpm release`. It prints the run's link. `gh run watch` follows it, or close the terminal: it runs without you (about 15 to 25 minutes, mostly notarization). GitHub emails you if it fails.
-3. Open the draft on the [Releases page](https://github.com/luisiacc/terno/releases), check the notes and the eight files, and **Publish**. Copies of Terno on macOS see it on their next update check.
-   - macOS: `Terno-<v>-arm64-mac.zip`, its `.blockmap`, `latest-mac.yml` and `Terno-<v>-arm64.dmg`.
+3. Open the draft on the [Releases page](https://github.com/luisiacc/terno/releases), check the notes and the eleven files, and **Publish**. Copies of Terno on macOS see it on their next update check.
+   - macOS: for Apple silicon `Terno-<v>-arm64-mac.zip`, its `.blockmap` and `Terno-<v>-arm64.dmg`; for Intel `Terno-<v>-x64-mac.zip`, its `.blockmap` and `Terno-<v>-x64.dmg`; and one `latest-mac.yml` listing both zips (each Mac's copy updates from its own). The site's Mac button offers both DMGs (`/download/mac` and `/download/mac-intel`).
    - Linux: `Terno-<v>-linux-amd64.deb`, `Terno-<v>-linux-x86_64.rpm`, `Terno-<v>-linux-arm64.deb` and `Terno-<v>-linux-aarch64.rpm`.
 
 **Linux users** install with `sudo apt install ./Terno-<v>-linux-amd64.deb` (Debian, Ubuntu) or `sudo dnf install ./Terno-<v>-linux-x86_64.rpm` (Fedora), and update by installing the next one: Terno can't update itself on Linux yet, and Settings says so. There's no AppImage on purpose: it can't keep Chromium's sandbox on, which Terno needs for mail (plan 189).
 
 
-**On this Mac instead:** `pnpm release --local` builds macOS here and drafts it, without Linux. It uses your keychain and `.env`, and notarizes only when `APPLE_API_KEY` (the path to the `.p8`), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are set.
+**On this Mac instead:** `pnpm release --local` builds macOS here (both architectures; the Intel app's checks run under Rosetta, `softwareupdate --install-rosetta`) and drafts it, without Linux. It uses your keychain and `.env`, and notarizes only when `APPLE_API_KEY` (the path to the `.p8`), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are set.
 
 ## Nightly
 

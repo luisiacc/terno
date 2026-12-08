@@ -125,6 +125,9 @@ function stopBundle() {
   for (const until = Date.now() + 5_000; pidsOfBundle().length && Date.now() < until; ) spawnSync("sleep", ["0.05"]);
 }
 
+/** the Intel zip a release's feed lists beside the Apple silicon one (plan 359) */
+const INTEL_ZIP = "Terno-0.1.1-x64-mac.zip";
+
 /** A fresh 0.1.0 in a temp "Applications", a fresh profile, and the 0.1.1 feed (its zip tampered with when asked). */
 function stage(o: { tamper: boolean; minimum?: string }) {
   // first: the last test's quit may have handed a staged update to ShipIt, which swaps the bundle at this path once
@@ -156,6 +159,11 @@ function stage(o: { tamper: boolean; minimum?: string }) {
     buf[at] = buf[at]! ^ 0xff;
     writeFileSync(file, buf);
   }
+  // plan 359: a release's feed lists a zip per Mac architecture; the Intel one first here, so a copy that took the first
+  // zip would ask for it (it isn't served: the request alone would show it)
+  const feedYml = join(work, "feed", "latest-mac.yml");
+  const decoy = `files:\n  - url: ${INTEL_ZIP}\n    sha512: ${Buffer.alloc(64).toString("base64")}\n    size: 1\n`;
+  writeFileSync(feedYml, readFileSync(feedYml, "utf8").replace(/^files:\n/m, decoy));
   // plan 95: the release requires a version (what package.mjs writes from TERNO_MINIMUM_VERSION)
   if (o.minimum) {
     const yml = join(work, "feed", "latest-mac.yml");
@@ -251,6 +259,8 @@ test("a corrupted download is refused (sha512): an integrity error, and the app 
   expect((await state()).ready).toBeNull();
   expect(bundleVersion()).toBe("0.1.0");
   expect(requests.some((r) => r.includes("Terno-0.1.1-arm64-mac.zip"))).toBe(true);
+  // plan 359: this Mac's own zip, never the Intel one listed before it
+  expect(requests.some((r) => r.includes(INTEL_ZIP))).toBe(false);
   // no staged-rollout id, cookie or credential went out, and no id file was made in the profile
   for (const name of ["x-user-staging-id", "cookie", "authorization"]) expect(headerNames).not.toContain(name);
   // the probe filtered above can't hide the updater: it never sends Node's user agent

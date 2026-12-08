@@ -1,8 +1,11 @@
-// Packages Terno for macOS Apple Silicon: a self-contained staging app
-// (bundles only, no node_modules), electron-builder for the .app and its
-// update artifacts (zip, blockmap, latest-mac.yml / nightly-mac.yml), signed
-// with one stable identity (plan 11 §8.1), verified, then the drag-to-install
-// DMG (plan 226).
+// Packages Terno for macOS, Apple silicon and Intel (plan 359): a self-contained
+// staging app (bundles only, no node_modules), electron-builder for each
+// architecture's .app and update artifacts (zip, blockmap, one latest-mac.yml /
+// nightly-mac.yml listing both zips), signed with one stable identity (plan 11
+// §8.1), verified, then each one's drag-to-install DMG (plan 226).
+//
+// TERNO_MAC_ARCH=arm64 (or x64) packages one architecture; a test build packages
+// only this Mac's.
 //
 // Signing: TERNO_SIGN_IDENTITY ("-" = ad-hoc), else a "Developer ID
 // Application" identity, else "Apple Development", else ad-hoc. Squirrel
@@ -24,11 +27,11 @@ import { build, Platform, Arch } from "electron-builder";
 import { dmgConfig } from "../src/dmg-layout.ts";
 import { dmgProblems, hasCustomIconFlag, withMounted, withRetries } from "../src/dmg-mount.ts";
 import { assertFuses } from "./fuses.mjs";
-import { channelOf } from "./release-assets.mjs";
+import { channelOf, channelZips, MAC_ARCHES, macArch, macPackages } from "./release-assets.mjs";
 import { builderIdentity } from "./sign-identity.mjs";
 import { assertMacBridge } from "./mcp-bridge.mjs";
 import { assertMacContacts, contactsUsage, USAGE_KEY } from "./contacts-helper.mjs";
-import { appId, commonConfig, commonResources, electronDist, productName, release, root, shipped, stageApp, stageBridges, stageContacts, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
+import { appId, commonConfig, commonResources, macElectronDist, productName, release, root, shipped, stageApp, stageBridges, stageContacts, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
 
 /** The identity to sign with: explicit, else the best one in the keychain, else ad-hoc ("-"). */
 function pickIdentity() {
@@ -98,23 +101,28 @@ assertCanSign(identity);
 if (process.env.GITHUB_ACTIONS === "true" && process.env.TERNO_RELEASE === "1" && !testBuild && !notarize) throw new Error(`a release on GitHub must be notarized: ${developerId ? "set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER" : "no Developer ID Application identity in the keychain"}`);
 console.log(`signing with ${identity === "-" ? "an ad-hoc signature (this build can't update itself)" : identity}${developerId ? `, hardened runtime${notarize ? ", notarized" : ", not notarized (no APPLE_* credentials)"}` : ""}`);
 
+/** the architectures this run packages: TERNO_MAC_ARCH's, a test build this Mac's, else every one Terno ships */
+const host = process.arch === "x64" ? "x64" : "arm64";
+const wanted = process.env.TERNO_MAC_ARCH ? process.env.TERNO_MAC_ARCH.split(",").map((a) => a.trim()) : testBuild ? [host] : MAC_ARCHES.map((a) => a.arch);
+const arches = wanted.map((a) => macArch(a));
+
 await uploadReleaseMaps();
 const stage = stageApp();
 // plan 293: the agents' command, compiled before electron-builder signs the bundle around it
-stageBridges("darwin", ["arm64"]);
+stageBridges("darwin", wanted);
 // plan 328: the Contacts reader beside it, and why the app asks for Contacts, in each language (from the i18n catalog)
 const usage = await contactsUsage();
-const contactsStrings = stageContacts(usage);
+const contactsStrings = stageContacts(usage, wanted);
 
 await build({
-  // the zip target builds the .app too; with a publish config it also writes the channel file, the
-  // blockmap and Resources/app-update.yml (electron-updater needs it, even with a feed set in code)
-  targets: Platform.MAC.createTarget(["zip"], Arch.arm64),
+  // the zip target builds the .app too; with a publish config it also writes the channel file (one, listing every
+  // architecture's zip), the blockmaps and Resources/app-update.yml (electron-updater needs it, even with a feed set in code)
+  targets: Platform.MAC.createTarget(["zip"], ...arches.map((a) => Arch[a.arch])),
   projectDir: stage,
   publish: "never",
   config: {
     ...commonConfig("darwin"),
-    electronDist,
+    electronDist: macElectronDist,
     directories: { output: release, buildResources: join(root, "resources") },
     extraResources: [
       ...commonResources,
@@ -142,29 +150,35 @@ await build({
   },
 });
 
-const appDir = readdirSync(release).map((d) => join(release, d)).find((d) => existsSync(join(d, `${productName}.app`)));
-if (!appDir) throw new Error("packaged app not found");
-const app = join(appDir, `${productName}.app`);
-
-execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], { stdio: "inherit" });
-if (identity !== "-") {
-  // the designated requirement Squirrel compares updates against: the identifier and the certificate, never a cdhash
-  const requirement = execFileSync("codesign", ["-d", "-r-", app], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (!requirement.includes(`identifier "${appId}"`) || !/certificate leaf|anchor apple generic/.test(requirement)) throw new Error(`unexpected designated requirement:\n${requirement}`);
+/** Every check one architecture's app must pass, read back from what was built */
+function assertApp(app, arch) {
+  execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], { stdio: "inherit" });
+  if (identity !== "-") {
+    // the designated requirement Squirrel compares updates against: the identifier and the certificate, never a cdhash
+    const requirement = execFileSync("codesign", ["-d", "-r-", app], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (!requirement.includes(`identifier "${appId}"`) || !/certificate leaf|anchor apple generic/.test(requirement)) throw new Error(`unexpected designated requirement:\n${requirement}`);
+  }
+  // plan 359: thin, of its own architecture (an Intel copy with arm64 code, or a universal one, is a packaging slip)
+  const lipo = execFileSync("lipo", ["-archs", join(app, "Contents/MacOS", productName)]).toString().trim();
+  if (lipo !== macArch(arch).lipo) throw new Error(`${app}: architecture ${lipo}, not ${macArch(arch).lipo}`);
+  if (!existsSync(join(app, "Contents/Resources/app-update.yml"))) throw new Error("app-update.yml missing: electron-updater can't run without it");
+  assertIcon(app);
+  // plan 283: what electron-builder flipped, read back from the signed binary
+  assertFuses(app, { platform: "darwin", shipped });
+  // plan 293: the agents' bridge, signed as the app is
+  assertMacBridge(app, { signed: identity !== "-", hardened: developerId, arch });
+  // plan 328: the Contacts reader too, and the reason and entitlement the prompt needs
+  assertMacContacts(app, { signed: identity !== "-", hardened: developerId, usage, arch });
+  // plan 335: Alerts by default, read back from the built app (without it a code's notification has no Copy)
+  const alertStyle = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }))[ALERT_STYLE_KEY];
+  if (alertStyle !== "alert") throw new Error(`Info.plist's ${ALERT_STYLE_KEY} is ${JSON.stringify(alertStyle)}, not "alert"`);
 }
-const arch = execFileSync("lipo", ["-archs", join(app, "Contents/MacOS", productName)]).toString().trim();
-if (arch !== "arm64") throw new Error(`unexpected architecture: ${arch}`);
-if (!existsSync(join(app, "Contents/Resources/app-update.yml"))) throw new Error("app-update.yml missing: electron-updater can't run without it");
-assertIcon(app);
-// plan 283: what electron-builder flipped, read back from the signed binary
-assertFuses(app, { platform: "darwin", shipped });
-// plan 293: the agents' bridge, signed as the app is
-assertMacBridge(app, { signed: identity !== "-", hardened: developerId });
-// plan 328: the Contacts reader too, and the reason and entitlement the prompt needs
-assertMacContacts(app, { signed: identity !== "-", hardened: developerId, usage });
-// plan 335: Alerts by default, read back from the built app (without it a code's notification has no Copy)
-const alertStyle = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }))[ALERT_STYLE_KEY];
-if (alertStyle !== "alert") throw new Error(`Info.plist's ${ALERT_STYLE_KEY} is ${JSON.stringify(alertStyle)}, not "alert"`);
+
+const apps = arches.map((a) => ({ arch: a.arch, app: join(release, a.dir, `${productName}.app`) }));
+for (const { arch, app } of apps) {
+  if (!existsSync(app)) throw new Error(`the ${arch} app wasn't packaged at ${app}`);
+  assertApp(app, arch);
+}
 
 // plan 257: exactly the version's channel (a nightly once wrote latest-mac.yml, which no Nightly copy reads)
 const channelFile = `${channelOf(version)}-mac.yml`;
@@ -173,33 +187,45 @@ if (channelFiles.length !== 1 || channelFiles[0] !== channelFile) throw new Erro
 
 stampMinimumVersion(channelFile);
 
+// plan 359: the channel file lists exactly the zips this run built, one per architecture (the updater picks by name)
+const listed = channelZips(readFileSync(join(release, channelFile), "utf8")).map((f) => f.url).sort();
+const zips = wanted.map((a) => macPackages(version, a)[0]).sort();
+if (listed.join() !== zips.join()) throw new Error(`${channelFile} lists ${listed.join(", ") || "no zip"}, not ${zips.join(", ")}`);
+
 // a test build makes one only when asked (TERNO_PACKAGE_DMG=1, plan 226's real run of the move)
 if (process.env.TERNO_PACKAGE_DMG === "1" || (!testBuild && process.env.TERNO_PACKAGE_DMG !== "0")) {
-  // plan 226: the drag-to-install window, made from the finished app (prepackaged: nothing is packed or signed again),
-  // so a busy hdiutil on a hosted runner costs one DMG retry, never another notarization
-  const dmg = join(release, `${productName}-${version}-arm64.dmg`);
   const channel = readFileSync(join(release, channelFile));
-  await withRetries(
-    () =>
-      build({
-        targets: Platform.MAC.createTarget(["dmg"], Arch.arm64),
-        projectDir: stage,
-        prepackaged: app,
-        publish: "never",
-        config: { ...commonConfig("darwin"), electronDist, directories: { output: release, buildResources: join(root, "resources") }, dmg: dmgConfig(join(root, "resources")) },
-      }),
-    { tries: 3, waitMs: 5_000, label: "the DMG", cleanup: () => rmSync(dmg, { force: true }) },
-  );
-  if (!readFileSync(join(release, channelFile)).equals(channel)) throw new Error(`the DMG step changed ${channelFile}: the update contract is the zip's alone`);
-  if (existsSync(`${dmg}.blockmap`)) throw new Error("the DMG step wrote a blockmap: the DMG is a download, never an update");
-  withMounted(dmg, true, (volume) => {
-    const problems = dmgProblems(volume, productName, mountedVolume);
-    if (problems.length) throw new Error(`the DMG isn't a drag-to-install window: ${problems.join("; ")}`);
-    // plan 283: the copy people download, fused as the app is; plan 293: its bridge signed as the app is
-    assertFuses(join(volume, `${productName}.app`), { platform: "darwin", shipped });
-    assertMacBridge(join(volume, `${productName}.app`), { signed: identity !== "-", hardened: developerId });
-    assertMacContacts(join(volume, `${productName}.app`), { signed: identity !== "-", hardened: developerId, usage });
-  });
-  console.log(`\n✓ ${dmg}`);
+  for (const { arch, app } of apps) {
+    // plan 226: the drag-to-install window, made from the finished app (prepackaged: nothing is packed or signed again),
+    // so a busy hdiutil on a hosted runner costs one DMG retry, never another notarization
+    const dmg = join(release, macPackages(version, arch)[2]);
+    await withRetries(
+      () =>
+        build({
+          targets: Platform.MAC.createTarget(["dmg"], Arch[arch]),
+          projectDir: stage,
+          prepackaged: app,
+          publish: "never",
+          config: { ...commonConfig("darwin"), electronDist: macElectronDist, directories: { output: release, buildResources: join(root, "resources") }, dmg: dmgConfig(join(root, "resources")) },
+        }),
+      { tries: 3, waitMs: 5_000, label: `the ${arch} DMG`, cleanup: () => rmSync(dmg, { force: true }) },
+    );
+    if (!existsSync(dmg)) throw new Error(`the ${arch} DMG isn't at ${dmg}`);
+    if (!readFileSync(join(release, channelFile)).equals(channel)) throw new Error(`the DMG step changed ${channelFile}: the update contract is the zip's alone`);
+    if (existsSync(`${dmg}.blockmap`)) throw new Error("the DMG step wrote a blockmap: the DMG is a download, never an update");
+    withMounted(dmg, true, (volume) => {
+      const problems = dmgProblems(volume, productName, mountedVolume);
+      if (problems.length) throw new Error(`the DMG isn't a drag-to-install window: ${problems.join("; ")}`);
+      // plan 283: the copy people download, fused as the app is; plan 293: its bridge signed as the app is; plan 359: its own architecture
+      const inside = join(volume, `${productName}.app`);
+      const lipo = execFileSync("lipo", ["-archs", join(inside, "Contents/MacOS", productName)]).toString().trim();
+      if (lipo !== macArch(arch).lipo) throw new Error(`${dmg} holds a ${lipo} app, not ${macArch(arch).lipo}`);
+      assertFuses(inside, { platform: "darwin", shipped });
+      assertMacBridge(inside, { signed: identity !== "-", hardened: developerId, arch });
+      assertMacContacts(inside, { signed: identity !== "-", hardened: developerId, usage, arch });
+    });
+    console.log(`\n✓ ${dmg}`);
+  }
 }
-console.log(`✓ ${app}\n✓ ${join(release, channelFile)}`);
+for (const { app } of apps) console.log(`✓ ${app}`);
+console.log(`✓ ${join(release, channelFile)}`);

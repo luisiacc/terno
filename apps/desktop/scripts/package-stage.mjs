@@ -19,8 +19,13 @@ export const productName = "Terno";
 /** the legal entity behind Terno: the LICENSE's Licensor, the Developer ID team, the packages' maintainer */
 export const publisher = "Luisiacc LLC";
 export const electronVersion = JSON.parse(readFileSync(require.resolve("electron/package.json"), "utf8")).version;
-/** the host's own Electron: macOS packages it as is; Linux never does (each architecture downloads its own, plan 189) */
+/** the host's own Electron: Linux never packages it (each architecture downloads its own, plan 189) */
 export const electronDist = join(dirname(require.resolve("electron/package.json")), "dist");
+/**
+ * macOS's Electron for each architecture (plan 359): the host's own as is for its own architecture; for the other,
+ * none (null), so electron-builder downloads it and checks it against Electron's checksums, as Linux does.
+ */
+export const macElectronDist = ({ arch }) => (arch === process.arch ? electronDist : null);
 export const testBuild = process.env.TERNO_TEST_BUILD ? JSON.parse(process.env.TERNO_TEST_BUILD) : undefined;
 /** plan 283: what release.mjs packages, with Node's inspector fused off; anything else stays inspectable for the smoke suite */
 export const shipped = process.env.TERNO_SHIPPED === "1";
@@ -66,13 +71,15 @@ export function stageBridges(os, arches) {
 }
 
 /**
- * Plan 328: the Mac's Contacts reader, compiled into the same folder as the bridge (so Resources/bin/terno-contacts),
- * and the Spanish reason for its prompt (es.lproj/InfoPlist.strings; Info.plist holds the English). macOS arm64 only.
- * Returns the extraResources entry for the strings.
+ * Plan 328: the Mac's Contacts reader, compiled into the same folder as the bridge (so Resources/bin/terno-contacts)
+ * for each architecture (plan 359), and the Spanish reason for its prompt (es.lproj/InfoPlist.strings; Info.plist
+ * holds the English). Returns the extraResources entry for the strings.
  */
-export function stageContacts(usage) {
-  const out = buildContactsHelper(join(bridgeDir(stage, "darwin", "arm64"), "terno-contacts"));
-  console.log(`✓ the Contacts reader for darwin arm64: ${out}`);
+export function stageContacts(usage, arches) {
+  for (const arch of arches) {
+    const out = buildContactsHelper(join(bridgeDir(stage, "darwin", arch), "terno-contacts"), arch);
+    console.log(`✓ the Contacts reader for darwin ${arch}: ${out}`);
+  }
   const strings = join(stage, "InfoPlist", "es.lproj", "InfoPlist.strings");
   mkdirSync(dirname(strings), { recursive: true });
   writeFileSync(strings, infoPlistStrings(usage.es));
