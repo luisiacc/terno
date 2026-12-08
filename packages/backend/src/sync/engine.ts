@@ -938,6 +938,18 @@ export class RecordsEngine {
    * `taken`: another device seeded it first; nothing was written.
    */
   async seed(family: string, source: "local" | "mirror"): Promise<SeedResult> {
+    // plan 320 §4.7 (A4): seeding now follows admission while the engine runs, so a change made meanwhile is recorded
+    // (an outbox entry the seed's own clock settles), never dropped as a family not yet joined
+    const holding = !this.joining.has(family);
+    if (holding) this.joining.add(family);
+    try {
+      return await this.seedFamily(family, source);
+    } finally {
+      if (holding) this.joining.delete(family);
+    }
+  }
+
+  private async seedFamily(family: string, source: "local" | "mirror"): Promise<SeedResult> {
     await this.load();
     const t = await this.host.transport();
     if (!t || this.halted) return "failed";

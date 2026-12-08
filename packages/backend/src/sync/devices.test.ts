@@ -567,7 +567,7 @@ describe("plan 348's code review: Devices", () => {
   // Skipped: a real gap since seeding moved after admission (§4.7 A4). The seed now runs inside the engine, and
   // `RecordsEngine.change` answers null for a family neither joined nor joining, so an edit made while the seed push is
   // on the wire is neither recorded nor noted (`unrecorded` is only for no engine): it never syncs until edited again.
-  it.skip("A8: a setting changed on the opener while its first seed is going up (just after the commit) reaches the new device", async () => {
+  it("A8: a setting changed on the opener while its first seed is going up (just after the commit) reaches the new device", async () => {
     const share = new FakeShare();
     const oSet = memoryKind("set", "settings");
     oSet.table.set("theme", "dark");
