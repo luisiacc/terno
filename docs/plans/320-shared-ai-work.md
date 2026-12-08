@@ -1241,3 +1241,27 @@ The owner, asked why the email alone can't add a device: "ok that's fine to have
 10. **The email fallback hands the same request to the Joiner.** The Pro record keeps the request from the send. The Joiner's `begin` takes it for the account's address in place of a new id and nonce. A session's ask of that join promotes it: verified, a day's life, the install routes closed, any pairing kept. A refusal stands. A join the deferred call never made is created by that ask as any code join is.
 11. **Crash windows.** The token, the address, the owner and the request are kept from the send: the token in the secret store, the rest in the Pro record. After the commit is read, `R` and C's standing are kept first, then the exchange runs. A quit after that resumes the exchange and the device record at start. A quit between the confirmation and reading the commit leaves C admitted without `R`. That window is the same as today's code join (CPace lives in memory). C recovers as a member without its key does: any sign-in, then a code join.
 12. **Device sign-in is its own intent in Pro**, kept apart from the mailbox watcher's challenge. It's cancelled on an owner change or a new send. At completion the answer's address and account must match the request and the CPace account before `keepSignIn`. The entitlement check and `aiOff` are kept as Restore keeps them.
+
+### Build notes: the one-code design (A)
+
+**The server** (`apps/cloud/src/device.ts`, `share/presession.ts`):
+- `sendCode` asks `preJoin` after answering (`waitUntil`).
+- The object's `askPre` keeps one per account and drops a stale send.
+- `preCall` enforces the binding for the five install routes.
+- The commit's grant lives in `meta` (`grant:<joinId>`, 10 minutes). It's dropped with a removal, an unpair or a new epoch, and swept by the alarm.
+- `/v1/auth/device` marks the bound challenge `device:<hash>` and inserts the session under that mark in one batch.
+- A pre-session join lasts at least as long as its pairing, so the commit still finds the binding.
+
+**The app.**
+- `DeviceTransport` speaks the install routes; `joinPairing` takes a transport, the join's nonce, and the account the server names.
+- `ProService` keeps the request (`deviceJoin` in the record, the token in the secret store), hands the Joiner its seed (`preJoinFor`), and asks for the session (`deviceSession`), again at start after a quit.
+- `DevicesService.signInWithCode` keeps `R` and C's standing first, then asks for the session. A paired start writes C's own record when it's missing.
+- `plan.deviceCode` is the RPC. The Restore field routes 6 digits to `plan.verifyCode` and 8 to `plan.deviceCode`, only after a code went to another address.
+
+**Tests:**
+- cloud `share-presession.test.ts` (7) and `share-presession-macs.test.ts` (3: one code end to end, the email code instead, a quit before the session);
+- backend `plan.test.ts` (Pro's half, 2);
+- web `pro-confirm.test.tsx` (the count routes, 2);
+- 8-digit codes in `devices-group.test.tsx` and `devices.spec.ts`.
+
+No e2e drives C's field against a member: the stand-in has no devices, and the field's routing is a unit test.
